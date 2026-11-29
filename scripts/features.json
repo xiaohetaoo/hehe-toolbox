@@ -43,7 +43,8 @@
       "lib/page-lifecycle.js",
       "lib/job-queue.js",
       "js/page-lifecycle-boot.js",
-      "js/page-hotkeys.js"
+      "js/page-hotkeys.js",
+      "cli/hehe-cli.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -80,7 +81,8 @@
       "test-page-hotkeys.js",
       "test-page-hotkeys-wiring.js",
       "test-round34-fixes.js",
-      "test-i18n-coverage-media.js"
+      "test-i18n-coverage-media.js",
+      "test-cli.js"
     ]
   },
   "ui-shell": {

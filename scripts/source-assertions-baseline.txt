@@ -131,3 +131,4 @@ scripts/test-backup-incremental.js | A=3 | B=0 | exact:这 3 处读的是测试�
 scripts/test-page-hotkeys.js | A=2 | B=0 | exact:这 2 处是 vm.runInContext 的入参，必须在隔离上下文里执行脚本原文 —— readSrc 会剥注释、改变行号，vm 报错时的 filename:line 就与源文件对不上，排障会指向错误的位置。
 scripts/test-page-hotkeys-wiring.js | A=2 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉）。这里校验的是「模块加载顺序」这个结构事实：page-hotkeys 必须在 lib/hotkey 之后、js/app.js 之前。
 scripts/test-i18n-coverage-media.js | A=4 | B=0 | exact:一处在 vm 沙箱里执行 js/tools/i18n.js（必须用原文：剥注释会破坏语法），其余三处读工具源码用于「表与调用点两边集合是否相等」的比对 —— 需要剥注释后的文本做正则扫描，readSrc 不做这件事。这 7 条守卫锁的是「英文界面漏成中文」这一类缺陷。
+scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本断言」—— 一处读 package.json 用 node crypto 独立算一遍哈希，与 CLI 输出比对（测试数据）；一处读 cli/hehe-cli.js 检查它有没有 require electron（依赖检查）。都不涉及剥注释后的语义比对，所以不用 readSrc。

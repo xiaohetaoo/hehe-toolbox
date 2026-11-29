@@ -22,7 +22,9 @@
     "typecheck": "tsc -p jsconfig.json",
     "test:list": "node scripts/run-tests.js --list",
     "dist:fetch": "node scripts/fetch-dist.js",
-    "dist:verify": "node scripts/verify-fixes-in-package.js"
+    "dist:verify": "node scripts/verify-fixes-in-package.js",
+    "cli": "node cli/hehe-cli.js",
+    "test:cli": "node scripts/test-cli.js"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",
@@ -132,5 +134,8 @@
       "zh-CN",
       "en-US"
     ]
+  },
+  "bin": {
+    "hehe-cli": "cli/hehe-cli.js"
   }
 }
