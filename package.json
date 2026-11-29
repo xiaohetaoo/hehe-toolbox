@@ -65,6 +65,7 @@
       "js/**/*",
       "lib/**/*",
       "ipc/**/*",
+      "cli/**/*",
       "assets/**/*",
       "!assets/splash.bmp",
       "package.json",
