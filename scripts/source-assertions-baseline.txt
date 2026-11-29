@@ -124,3 +124,4 @@ scripts/test-err-human-wiring.js | A=1 | B=0 | exact:这里读 lib/err-human.js 
 scripts/test-backup-copy.js | A=5 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 4 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容），与项目源码无关，只是扫描器按 readFileSync 一律计数
 scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
 scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。
+scripts/test-page-lifecycle-boot.js | A=2 | B=0 | exact:这两处读的是 lib/page-lifecycle.js 与 js/page-lifecycle-boot.js 的原文，用来在 vm 沙箱里**真正执行**它们，验证「模块存在/缺失两种环境下行为一致」。readSrc 会剥注释，剥完的文本不保证仍可执行；而剥注释恰恰会破坏 vm 里的语法。这两个模块的行为正确性由本文件 12 条 + test-page-lifecycle.js 20 条覆盖。

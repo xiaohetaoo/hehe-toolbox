@@ -25,11 +25,23 @@
        * 变量用外层闭包承装，点击流程里只更新它的字段。 */
       let runUnsub = null;
       let runClaimedId = null;
-      if (window.App && App.onCleanup) {
+      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('dir-move', {
+          onLeave() {
+            if (runUnsub) { try { runUnsub(); } catch (e) {} runUnsub = null; }
+            /* 尽力请求停止：主进程若登记了 cancel 就真能停，没有也只是空操作，
+             * 但至少不会再把事件推给已经销毁的页面。 */
+            if (runClaimedId) {
+              try { invoke(Channels.CHANNELS.JOB.KILL, runClaimedId).catch(() => {}); } catch (e) {}
+              runClaimedId = null;
+            }
+          },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           if (runUnsub) { try { runUnsub(); } catch (e) {} runUnsub = null; }
-          /* 尽力请求停止：主进程若登记了 cancel 就真能停，没有也只是空操作，
-           * 但至少不会再把事件推给已经销毁的页面。 */
           if (runClaimedId) {
             try { invoke(Channels.CHANNELS.JOB.KILL, runClaimedId).catch(() => {}); } catch (e) {}
             runClaimedId = null;

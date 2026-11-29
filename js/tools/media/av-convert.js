@@ -77,8 +77,19 @@ register({
           if (!/^完成|^✗/.test(status.textContent || '')) status.textContent = leftPage !== false ? '已离开页面，转换已取消' : '已取消转换，已完成的文件保留';
         } catch (e) {}
       }
-      window.App.onCleanup(pageCleanup);
-      if (window.App.onEnter) {
+      /* 【页面生命周期】pageCleanup 与 onEnter 的具体动作不变，只把
+       * 注册方式换成统一接入（模块缺失时是空壳，但 onLeave/onEnter 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('av-convert', {
+          onLeave() { pageCleanup(true); },
+          onEnter() {
+            try { if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
+            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc) window.App.onCleanup(() => pageCleanup(true));
+      if (!lc && window.App.onEnter) {
         window.App.onEnter(() => {
           try { if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
           try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}

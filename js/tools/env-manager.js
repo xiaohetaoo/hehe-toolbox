@@ -91,7 +91,16 @@
         });
       }
       bindEnvProgress();
-      if (unsubEnv) window.App.onCleanup(() => { if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; } });
+      /* 【页面生命周期】退订进度订阅交给统一接入；
+       * 模块缺失时是空壳，但 onLeave 仍会执行。 */
+      const lcEnv = window.registerPageLifecycle
+        ? window.registerPageLifecycle('env-manager', {
+          onLeave() {
+            if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+          },
+        })
+        : null;
+      if (!lcEnv && unsubEnv) window.App.onCleanup(() => { if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; } });
       /* 【复用回来：重绑进度订阅，并把清单/安装状态重新拉一遍】
        * 离开期间安装可能已经完成或失败，不重拉就一直是旧状态。 */
       if (window.App.onEnter) {

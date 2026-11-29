@@ -249,8 +249,19 @@
           }
         } catch (e) {}
       }
-      window.App.onCleanup(pageCleanup);
-      if (window.App.onEnter) {
+      /* 【页面生命周期】pageCleanup(true) 与 onEnter 的动作不变，
+       * 只把注册方式换成统一接入（模块缺失时是空壳，但两者仍会执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('video-trim', {
+          onLeave() { pageCleanup(true); },
+          onEnter() {
+            try { if (!running) { goBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
+            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc) window.App.onCleanup(() => pageCleanup(true));
+      if (!lc && window.App.onEnter) {
         window.App.onEnter(() => {
           try { if (!running) { goBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
           try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}

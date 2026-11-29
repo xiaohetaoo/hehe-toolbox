@@ -18,7 +18,11 @@ register({
       const result = div('');
       let analyzeSeq = 0;
       /* 离开页面作废在飞的 EXIF 分析：旧结果不写回复用页面。 */
-      if (window.App && App.onCleanup) App.onCleanup(() => { analyzeSeq++; });
+      /* 离开页面作废在飞的 EXIF 读取（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('exif-view', { onLeave() { analyzeSeq++; } })
+        : null;
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { analyzeSeq++; });
       const picker = filePicker({
         text: T('拖入 JPEG 照片查看 EXIF'),
         single: true,

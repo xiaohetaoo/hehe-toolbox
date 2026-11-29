@@ -225,10 +225,19 @@
        * 切页后不应继续写文件，也不应 toast 到新页面。
        * cleanup 必须在同步阶段注册（不能在 async run 内注册——那会落到新页面的队列）。 */
       let pdfImgRunSeq = 0;
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】走统一接入；模块缺失时是空壳，但 onLeave 仍执行。 */
+      const lcPdf = window.registerPageLifecycle
+        ? window.registerPageLifecycle('office-pdfimg', {
+          onLeave() {
+            pdfImgRunSeq++;
+            /* 渲染是长任务：离页时把状态改成"已停止"，但 rendering 闸先保留，
+             * 旧循环到下一页会自己退出；等它退出后再允许下一批，避免两批同时渲染。 */
+            try { if (rendering) status.textContent = '已离开页面，渲染已停止'; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcPdf) window.App.onCleanup(() => {
         pdfImgRunSeq++;
-        /* 渲染是长任务：离页时把状态改成“已停止”，但 rendering 闸先保留，
-         * 旧循环到下一页会自己退出；等它退出后再允许下一批，避免两批同时渲染。 */
         try { if (rendering) status.textContent = '已离开页面，渲染已停止'; } catch (e) {}
       });
       if (window.App.onEnter) {
@@ -493,7 +502,11 @@
       /* 【per-run 序号】OFFICE.CONVERT 是批量阻塞式（LibreOffice/COM 逐个转换），
        * 切页后主进程会跑完，但结果不该 toast 到新页面。 */
       let officeRunSeq = 0;
-      window.App.onCleanup(() => { officeRunSeq++; });
+      /* 第二处：办公格式批量转换的离页作废。 */
+      const lcConv = window.registerPageLifecycle
+        ? window.registerPageLifecycle('office-convert', { onLeave() { officeRunSeq++; } })
+        : null;
+      if (!lcConv) window.App.onCleanup(() => { officeRunSeq++; });
       /* 离页后主进程的批量转换仍会跑完；复用时按钮若保持禁用，用户只会看到
        * 「点了没反应」。保留 running 闸（避免两批 COM 并发），但把入口恢复成
        * 可点，并在 run() 里明确提示「上一批仍在进行」（R24-09）。 */

@@ -65,7 +65,20 @@ register({
       let vBtn = null, hBtn = null;
       /* 离开页面作废在飞拼接：旧图解码完不能画进复用页面。
        * 同时把 stitching 解开——否则在解码/画图期间切页，回来会一直点不动。 */
-      if (window.App && App.onCleanup) App.onCleanup(() => {
+      /* 离开页面作废在飞的解码与拼接（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('img-stitch', {
+          onLeave() {
+            stitchSeq++;
+            stitching = false;
+            if (vBtn) vBtn.disabled = false;
+            if (hBtn) hBtn.disabled = false;
+            try { picker.setLocked(false); } catch (e) {}
+            canvasBox.innerHTML = '';
+          },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => {
         stitchSeq++;
         stitching = false;
         if (vBtn) vBtn.disabled = false;

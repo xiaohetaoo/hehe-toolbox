@@ -269,30 +269,50 @@
         prog.el));
       page.appendChild(resultBox);
 
-      window.App.onCleanup(() => {
-        /* 递增序号：在飞的扫描返回时作废（LAN.SCAN 阻塞且无 job id，
-         * 无法硬取消 —— 见 doScanOnce 里的说明）。 */
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('lan-scan', {
+          onLeave() {
+            /* 递增序号：在飞的扫描返回时作废（LAN.SCAN 阻塞且无 job id，
+             * 无法硬取消 —— 见 doScanOnce 里的说明）。 */
+            scanRunSeq++;
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            /* 【界面必须完整复位，不只是隐藏进度条】
+             * 原来只 prog.hide()，于是用户返回时看到状态行还说在扫描、
+             * 按钮仍是灰的、进度条却没了 —— 用户唯一的判断就是"卡死了"。
+             * 现在把文案、按钮、进度三样一起归位，并说清后台会怎样收尾。 */
+            try {
+              prog.hide();
+              scanBtn.disabled = false;
+              status.textContent = '已离开页面，上一轮扫描结果作废（后台会自行收尾）';
+            } catch (e) {}
+          },
+          onEnter() {
+            scanRunSeq++;
+            /* 复用回来：把状态行与按钮恢复到"可以重新扫描"的一致状态。
+             * 不自动重启扫描 —— 用户离开时那次已经被作废了。 */
+            try {
+              scanBtn.disabled = false;
+              prog.hide();
+              if (/^已离开页面|正在扫描|扫描中|反查主机名/.test(status.textContent || '')) {
+                status.textContent = '上一次扫描已中断，可重新开始';
+              }
+            } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc) window.App.onCleanup(() => {
         scanRunSeq++;
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-        /* 【界面必须完整复位，不只是隐藏进度条】
-         * LAN.SCAN 是阻塞式、没有 job id，cleanup 杀不掉它。
-         * 原来只 prog.hide()，于是用户返回时看到：
-         *   · 状态行还写着「正在扫描本机所在网段…（约 10–30 秒）」；
-         *   · 「开始扫描」按钮仍是灰的（doScanOnce 里置的 disabled 没人恢复）；
-         *   · 进度条却已经不在了 —— 既没进度、也点不动、文案还说在扫描，
-         *     用户唯一的判断就是"卡死了"。
-         * 现在把文案、按钮、进度三样一起归位，并说清后台会怎样收尾。 */
         try {
           prog.hide();
           scanBtn.disabled = false;
           status.textContent = '已离开页面，上一轮扫描结果作废（后台会自行收尾）';
         } catch (e) {}
       });
-      if (window.App.onEnter) {
+      if (!lc && window.App.onEnter) {
         window.App.onEnter(() => {
           scanRunSeq++;
-          /* 复用回来：把状态行与按钮恢复到"可以重新扫描"的一致状态。
-           * 不自动重启扫描 —— 用户离开时那次已经被作废了。 */
           try {
             scanBtn.disabled = false;
             prog.hide();

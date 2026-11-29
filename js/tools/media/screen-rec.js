@@ -210,7 +210,11 @@ register({
        * 光停「当时已知的」stream 挡不住那个迟到的结果（见 startPreview）。
        * 【不要在这里写 stopPreview 之外的清理】停录与按钮复位在文件末尾
        * 那一处 cleanup 里统一做（那里也递增 token），两处都写会重复 STOP。 */
-      window.App.onCleanup(() => { stopPreview(); });
+      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('screen-rec', { onLeave() { stopPreview(); } })
+        : null;
+      if (!lc) window.App.onCleanup(() => { stopPreview(); });
       [fpsSel, audioSel, camPosSel, camSizeSel].forEach(el => el.addEventListener('change', saveRecPrefs));
       gifChk.addEventListener('change', saveRecPrefs);
       async function pickRegion() {

@@ -41,7 +41,8 @@
       "lib/net-parse.js",
       "lib/presets.js",
       "lib/page-lifecycle.js",
-      "lib/job-queue.js"
+      "lib/job-queue.js",
+      "js/page-lifecycle-boot.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -68,7 +69,8 @@
       "test-proc-detail.js",
       "test-presets*",
       "test-page-lifecycle.js",
-      "test-job-queue*"
+      "test-job-queue*",
+      "test-page-lifecycle-boot.js"
     ]
   },
   "ui-shell": {

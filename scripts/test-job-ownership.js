@@ -160,13 +160,19 @@ t('CL3 ffmpeg-setup 的下载订阅在切页时可回收', () => {
 t('CL4 清理用的句柄是外层闭包变量（点击流程只更新它）', () => {
   const src = readSrc('js/tools/dir-move.js');
   /* 锁的是：句柄声明在点击函数内部 —— cleanup 在同步阶段就注册好了，
-   * 那时根本看不到点击函数里的局部变量，只能捕捉到一个永远为 null 的副本。 */
-  const i = src.indexOf('App.onCleanup(');
-  const before = src.slice(Math.max(0, i - 300), i);
+   * 那时根本看不到点击函数里的局部变量，只能捕捉到一个永远为 null 的副本。
+   *
+   * 【判据要兼容两种注册形态】迁移到 lib/page-lifecycle 后，注册点变成
+   * `if (!lc) App.onCleanup(...)`，与声明之间的距离不再是 300 字符内。
+   * 真正要锁的语义是「声明在 render 的同步阶段、早于任何点击处理」，
+   * 所以改为：声明必须出现在**第一个 async function 之前**。
+   * 这样无论 cleanup 是直接注册还是包进统一接入，判据都成立。 */
+  const iAsync = src.search(/\basync\s+function\b/);
+  const beforeFn = iAsync > 0 ? src.slice(0, iAsync) : src;
   /* 锁的是：句柄声明在点击函数里 —— cleanup 注册时看不到它，只能捕捉到 null 副本。 */
-  assert.ok(/let\s+runUnsub\s*=\s*null/.test(before), 'runUnsub 不在 cleanup 外层');
+  assert.ok(/let\s+runUnsub\s*=\s*null/.test(beforeFn), 'runUnsub 不在点击流程之前声明');
   /* 锁的是：只把 unsub 提出来、把 claimedId 留在里面 —— 切页时发不出 JOB.KILL。 */
-  assert.ok(/let\s+runClaimedId\s*=\s*null/.test(before), 'runClaimedId 不在 cleanup 外层');
+  assert.ok(/let\s+runClaimedId\s*=\s*null/.test(beforeFn), 'runClaimedId 不在点击流程之前声明');
 });
 
 done();

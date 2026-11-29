@@ -497,7 +497,12 @@
       // 防抖到停止输入 250ms 后再读。
       searchIn.addEventListener('input', window.ui.debounce(() => refreshList(), 250));
       const saveTimer = setInterval(() => { if (curName && ta.value) save().catch(() => {}); }, 30000);
-      window.App.onCleanup(() => clearInterval(saveTimer));
+      /* 【页面生命周期】自动保存的定时器要随离开页面停掉。
+       * 走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lcNotes = window.registerPageLifecycle
+        ? window.registerPageLifecycle('local-notes', { onLeave() { clearInterval(saveTimer); } })
+        : null;
+      if (!lcNotes) window.App.onCleanup(() => clearInterval(saveTimer));
       panes.appendChild(ta); panes.appendChild(preview);
       /* 【补声明】下面第 409 行与 refreshList 里都在用 status，但本作用域从未
        * 声明过它 —— 会去读 window.status（字符串），赋值静默失效；

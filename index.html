@@ -54,6 +54,10 @@
        把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
        必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
   <script src="lib/page-lifecycle.js"></script>
+  <!-- 一行接入辅助：registerPageLifecycle(name, {onLeave,onEnter})。
+       返回的控制器**始终可用**（模块缺失时是空壳，且 onLeave/onEnter 仍会执行），
+       调用点不必再写 if 分支。 -->
+  <script src="js/page-lifecycle-boot.js"></script>
   <script src="js/api.js"></script>
   <script src="js/job-prefixes.js"></script>
   <!-- lib/fail-text.js 是主进程与渲染层共用的纯逻辑（UMD 写法：node 走

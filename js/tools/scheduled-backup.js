@@ -169,7 +169,29 @@
       /* 【页面生命周期】与全项目一致：离开页面立刻作废本轮、杀掉任务、
        * 退订；回来时复位界面。不这样做的话，切页后备份会继续跑而用户
        * 既看不到进度也没法停（R16 起全项目统一的做法）。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('scheduled-backup', {
+          onLeave() {
+            disposed = true;
+            runSeq++;
+            if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            prog.hide();
+            if (runBtn) runBtn.disabled = false;
+            if (stopBtn) stopBtn.disabled = true;
+            if (status) status.textContent = T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+          },
+          onEnter() {
+            disposed = false;
+            runBtn.disabled = false;
+            stopBtn.disabled = true;
+            status.textContent = '';
+            loadHistory();
+          },
+        })
+        : null;
+      if (!lc) window.App.onCleanup(() => {
         disposed = true;
         runSeq++;
         if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
@@ -179,7 +201,7 @@
         if (stopBtn) stopBtn.disabled = true;
         if (status) status.textContent = T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
       });
-      if (window.App.onEnter) {
+      if (!lc && window.App.onEnter) {
         window.App.onEnter(() => {
           disposed = false;
           runBtn.disabled = false;

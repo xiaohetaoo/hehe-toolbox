@@ -26,7 +26,24 @@ register({
       let installRunSeq = 0;
       let dlJobId = null;
       let dlReqSeq = 0;
-      if (window.App && App.onCleanup) {
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('ffmpeg-setup', {
+          onLeave() {
+            disposed = true;
+            installRunSeq++;
+            if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; }
+            if (dlJobId) { invoke(Channels.CHANNELS.JOB.KILL, dlJobId).catch(() => {}); dlJobId = null; }
+          },
+          onEnter() {
+            /* 复用回来：允许重新检测/重新下载；旧轮由 installRunSeq 判废。 */
+            disposed = false;
+            try { dlBtn.disabled = false; prog.hide(); } catch (e) {}
+            refresh();
+          },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           disposed = true;
           installRunSeq++;
@@ -34,9 +51,8 @@ register({
           if (dlJobId) { invoke(Channels.CHANNELS.JOB.KILL, dlJobId).catch(() => {}); dlJobId = null; }
         });
       }
-      if (window.App && App.onEnter) {
+      if (!lc && window.App && App.onEnter) {
         App.onEnter(() => {
-          /* 复用回来：允许重新检测/重新下载；旧轮由 installRunSeq 判废。 */
           disposed = false;
           try { dlBtn.disabled = false; prog.hide(); } catch (e) {}
           refresh();

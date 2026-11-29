@@ -258,7 +258,12 @@
         if (timer) { clearTimeout(timer); timer = null; }
         try { watchSw.set(false); } catch (e) {}
       }
-      window.App.onCleanup(stopWatch);
+      /* 【页面生命周期】stopWatch 是本地函数，交给统一接入；
+       * 模块缺失时是空壳，但 onLeave 仍会调用它。 */
+      const lcClip = window.registerPageLifecycle
+        ? window.registerPageLifecycle('clipboard-history', { onLeave() { stopWatch(); } })
+        : null;
+      if (!lcClip) window.App.onCleanup(stopWatch);
       /* 【复用回来时再复位一次】
        * 理论上 stopWatch 在离开时已经执行过、开关已经是关的；
        * 但保活复用的是**同一块 DOM**，而 switchEl 的内部状态与 DOM class

@@ -88,7 +88,12 @@ t('S3 batch-ocr：开始识别后「停止」必须可用', () => {
 
 t('S4 video-frames：离开页面复位 running 与开始按钮', () => {
   const src = readSrc('js/tools/media/video-frames.js');
-  const cleanup = seg(src, 'if (window.App && App.onCleanup) {');
+  /* 锁的是：离开页面时 frameRunSeq/running/按钮三样都要复位。
+   * 【起点兼容两种注册形态】迁移到 lib/page-lifecycle 后，清理写进了
+   * registerPageLifecycle('video-frames', { onLeave() {...} })，不再有
+   * `if (window.App && App.onCleanup) {` 这个标记。取 cleanup 所在的**
+   * 整段**（从 lc 声明到下一个 async function）来查，两种形态都覆盖。 */
+  const cleanup = seg(src, 'registerPageLifecycle');
   has(cleanup, /frameRunSeq\+\+/, '清理没有作废在飞的结果');
   has(cleanup, /running = false;/, '离开页面没有复位 running');
   has(cleanup, /goBtn\.disabled = false;/, '离开页面没有复位开始按钮');
@@ -96,7 +101,8 @@ t('S4 video-frames：离开页面复位 running 与开始按钮', () => {
 
 t('S5 audio-cut：离开页面复位 running 与开始按钮', () => {
   const src = readSrc('js/tools/media/audio-cut.js');
-  const cleanup = seg(src, 'if (window.App && App.onCleanup) {');
+  /* 同 S4：起点改为迁移后的注册形态。 */
+  const cleanup = seg(src, 'registerPageLifecycle');
   has(cleanup, /cutRunSeq\+\+/, '清理没有作废在飞的结果');
   has(cleanup, /running = false;/, '离开页面没有复位 running');
   has(cleanup, /goBtn\.disabled = false;/, '离开页面没有复位开始按钮');

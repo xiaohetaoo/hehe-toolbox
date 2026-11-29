@@ -16,15 +16,28 @@ register({
        * 但结果不该 toast 到新页面（用户此刻在做别的事）。 */
       let frameRunSeq = 0;
       /* 清理注册：离开页面既要作废在飞的结果，也要把"运行中"状态复位 */
-      if (window.App && App.onCleanup) {
+      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('video-frames', {
+          onLeave() {
+            frameRunSeq++;
+            /* 【离开页面要把 running / 按钮复位】
+             * run() 里 running 在第一个 await（FFMPEG.STATUS）之前就置真，
+             * 之后还有一次「选输出目录」的模态框（用户可能停留很久）。
+             * 这两段时间里切走页面时，cleanup 只递增了序号，running 仍是 true ——
+             * 保活复用回来会变成「点开始截帧毫无反应」（被开头的 running 挡住），
+             * 而界面没有任何提示。 */
+            try {
+              running = false;
+              goBtn.disabled = false;
+              if (/处理中/.test(outLabel.textContent || '')) outLabel.textContent = '已离开页面，本次截帧结果不再写回';
+            } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           frameRunSeq++;
-          /* 【离开页面要把 running / 按钮复位】
-           * run() 里 running 在第一个 await（FFMPEG.STATUS）之前就置真，
-           * 之后还有一次「选输出目录」的模态框（用户可能停留很久）。
-           * 这两段时间里切走页面时，cleanup 只递增了序号，running 仍是 true ——
-           * 保活复用回来会变成「点开始截帧毫无反应」（被开头的 running 挡住），
-           * 而界面没有任何提示。 */
           try {
             running = false;
             goBtn.disabled = false;

@@ -13,8 +13,12 @@ register({
     render(page) {
       const result = div('');
       let probeSeq = 0;
-      /* 离开页面作废在飞的 PROBE：页面保活复用时旧结果不能再画回来。 */
-      if (window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; });
+      /* 离开页面作废在飞的 PROBE：页面保活复用时旧结果不能再画回来。
+       * 走统一的页面生命周期（模块缺失时是空壳，但 onLeave 仍会执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('av-info', { onLeave() { probeSeq++; } })
+        : null;
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; });
       function evalFps(fr) { try { const [a, b] = fr.split('/').map(Number); return b ? a / b : 0; } catch (e) { return 0; } }
       async function probe(p) {
         const my = ++probeSeq;

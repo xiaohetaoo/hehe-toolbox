@@ -137,12 +137,24 @@
        * 但页面寿命越长、跑得越多，这个队列越长。改成页面级登记一次，
        * 槽位里只放当前那一条订阅。 */
       let avUnsub = null;
-      if (window.App && App.onCleanup) {
+      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('target-size', {
+          onLeave() {
+            canceled = true;
+            if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+            if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+            /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
+            try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
+            if (unlockRef) { try { unlockRef(); } catch (e) {} }
+          },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           canceled = true;
           if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
           if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
-          /* 处理中离页：状态行也要跟着停，否则复用回来显示“处理中”但按钮已可用。 */
           try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
         });

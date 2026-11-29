@@ -150,13 +150,25 @@ register({
        * 那些 blob 会一直被 URL 表引用着（只有 Chrome 主动 GC 才回收），
        * 而 blob 是整块内存，不是小字符串。本页保活复用时也只需保留当前那张。
        * 同时作废在飞的 OCR 与选图：旧 worker / 旧读图返回后不能再写复用页面。 */
-      if (window.App && App.onCleanup) App.onCleanup(() => {
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
+      const lc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('screenshot-ocr', {
+          onLeave() {
+            pageGone = true;
+            cancelOcr();
+            loadSeq++;
+            clearImageState();
+          },
+          onEnter() { pageGone = false; },
+        })
+        : null;
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => {
         pageGone = true;
         cancelOcr();
         loadSeq++;
         clearImageState();
       });
-      if (window.App && App.onEnter) App.onEnter(() => { pageGone = false; });
+      if (!lc && window.App && App.onEnter) App.onEnter(() => { pageGone = false; });
       async function fromBlob(blob, label) {
         if (pageGone) return;
         ++loadSeq;
