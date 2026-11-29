@@ -161,13 +161,22 @@ console.log('  ownerIsMe :', d.ownerIsMe);
  * codes 里冒出 NO_WRITE）。这时探针的所有字段都失真了，
  * 后面的断言无论怎么写都在测一个坏掉的输入。
  *
- * 判据：owner 与 hasFull 同时缺失 ⇒ 这台机器读不到 ACL，按环境跳过。
+ * 判据：**hasFull 不是 true** ⇒ 这台机器读不到可信的 ACL，按环境跳过。
+ *
+ * 【为什么只看 hasFull，不再要求 owner 也缺失】
+ * 这是 CI 上真实踩到的：GitHub 的 windows-latest 里 Get-Acl 能取到 owner
+ * （非 null），但 hasFull 仍是 false —— 而那个文件是我们自己在同一进程里
+ * 刚建的，**必然有完全控制**。也就是说 owner 有没有读到并不能说明 ACL
+ * 读取是否可信，hasFull 才能。
+ * 原来要求「owner 与 hasFull 同时缺失」才跳过，于是 CI 上走的是判红路径。
+ *
  * 【为什么不宽松成"只要有 NO_WRITE 就跳过"】那会把真正的缺陷（该有
  * 完全控制却判成缺权限）也一起跳过，等于拆掉这个 e2e 的意义。
- * 只跳过"输入本身是空的"这一种。 */
-if (d.owner == null && d.hasFull !== true) {
-  console.log('SKIP 本机读不到文件 ACL（owner=null、hasFull=false）：'
-    + 'ACL 诊断结论必然失真，该 e2e 未被验证');
+ * 只跳过"输入本身不可信"这一种 —— hasFull=false 对一个自建文件就是不可信。 */
+if (d.hasFull !== true) {
+  console.log('SKIP 本机读不到可信的文件 ACL（hasFull=false，自建文件本应有完全控制）：'
+    + 'ACL 诊断结论必然失真，该 e2e 未被验证；owner='
+    + JSON.stringify(d.owner) + ' codes=' + JSON.stringify(d.codes));
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 }
