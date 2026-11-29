@@ -443,6 +443,46 @@ body {
   transition: background 0.15s, color 0.15s;
 }
 .tb-btn:hover { background: var(--nav-hover); color: var(--primary); }
+
+/* ===== 任务指示器（顶栏）=====
+ * 只在有后台任务时出现；没有任务时 display:none，不占位。
+ * 用 activity 图标 + 数字，比一行文字省横向空间（顶栏在 720px 窗口下很紧）。 */
+.jt-indicator {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--nav-hover);
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.jt-indicator:hover { background: var(--border); }
+
+.jt-panel {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  z-index: 60;
+  min-width: 320px;
+  max-width: 460px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+}
+.jt-panel-title { font-size: 12px; color: var(--text-3); margin-bottom: 8px; }
+.jt-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.jt-row + .jt-row { border-top: 1px solid var(--border); }
+.jt-row-main { flex: 1; min-width: 0; }
+.jt-row-name { font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
+.jt-row-meta { font-size: 11px; color: var(--text-3); margin-top: 2px; }
 .tb-btn.close:hover { background: var(--danger); color: #fff; }
 
 /* 标签栏
@@ -982,8 +1022,8 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .input[type='date'], .input[type='time'], .input[type='datetime-local'], .input[type='month'] { font-family: inherit; }
 
 .checkbox, .radio { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
-.field-hint { font-size: 12px; color: var(--text-3); }
-.field-err { font-size: 12px; color: var(--danger-text); }
+.field-hint { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.field-err { font-size: 12px; color: var(--danger-text); overflow-wrap: anywhere; }
 
 /* 文本域左右分栏（转换类工具） */
 .split-pane { display: grid; grid-template-columns: 1fr 130px 1fr; gap: 12px; align-items: stretch; }

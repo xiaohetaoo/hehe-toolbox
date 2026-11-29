@@ -100,6 +100,7 @@ register({
         window.App.onEnter(() => {
           try {
             if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; }
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '';
           } catch (e) {}
         });
       }
@@ -258,6 +259,114 @@ register({
         div('form-row', h('label', { class: 'field-hint' }, stripChk, ' 清除元数据（减少体积）')),
         div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', cancelBtn, status)));
+
+      /* ================= 参数方案 =================
+       * 【解决什么】上面 8 个参数每次都要重调一遍，而用户长期就用那两三套。
+       * 存成命名方案后一键套用；同名再存一次算更新，不会堆出两条。
+       *
+       * 【只存工具认可的字段】lib/presets.js 会按 FIELD_LIST 过滤：
+       * 工具改版后旧方案里残留的字段会被丢掉并在 toast 里说明，
+       * 而不是静默读成 undefined（那样用户以为方案生效了其实没有）。
+       *
+       * 【方案里没有的字段保持界面当前值】用户存方案时只关心他改过的那几项，
+       * "没存的别动"比"重置成默认"更符合预期。 */
+      const PRESET_FIELDS = ['preset', 'codec', 'crf', 'speed', 'scale', 'fps', 'audio', 'strip'];
+      const presetKey = 'settings.presets.video-press';
+      /* 读当前界面上的参数值 */
+      function readParams() {
+        return {
+          preset: presetSel.value,
+          codec: codecSel.value,
+          crf: crfIn.value,
+          speed: speedSel.value,
+          scale: scaleSel.value,
+          fps: fpsIn.value,
+          audio: audioSel.value,
+          strip: stripChk.checked,
+        };
+      }
+      /* 把方案值写回界面。**只写方案里有的字段**，其余保持不动。 */
+      function writeParams(values) {
+        if (!values || typeof values !== 'object') return;
+        if ('preset' in values) { presetSel.value = values.preset; presetSel.dispatchEvent(new Event('change')); }
+        if ('codec' in values) codecSel.value = values.codec;
+        if ('crf' in values) crfIn.value = values.crf;
+        if ('speed' in values) speedSel.value = values.speed;
+        if ('scale' in values) scaleSel.value = values.scale;
+        if ('fps' in values) fpsIn.value = values.fps;
+        if ('audio' in values) audioSel.value = values.audio;
+        if ('strip' in values) stripChk.checked = !!values.strip;
+      }
+
+      const presetSelBox = h('select', { class: 'select input-sm', style: { minWidth: '170px' } },
+        h('option', { value: '' }, '（未选择）'));
+      const presetNameIn = h('input', { class: 'input input-sm', placeholder: '方案名，如「网课存档」', style: { width: '170px' } });
+      let presetList = [];
+
+      function syncPresetOptions(selectName) {
+        const keep = selectName || presetSelBox.value || '';
+        presetSelBox.innerHTML = '';
+        presetSelBox.appendChild(h('option', { value: '' }, '（未选择）'));
+        for (const p of presetList) {
+          presetSelBox.appendChild(h('option', { value: p.name }, p.name));
+        }
+        presetSelBox.value = presetList.some((p) => p.name === keep) ? keep : '';
+      }
+
+      async function loadPresets() {
+        let raw = [];
+        try { raw = await invoke(Channels.CHANNELS.STORE.GET, presetKey, []); } catch (e) { raw = []; }
+        presetList = window.Presets ? window.Presets.sanitizeList(raw, PRESET_FIELDS) : [];
+        syncPresetOptions();
+      }
+
+      const savePresetBtn = btn('存为方案', 'btn-sm', async () => {
+        const P = window.Presets;
+        if (!P) { toast('方案模块未就绪', 'error'); return; }
+        const nm = presetNameIn.value.trim() || ('方案 ' + (presetList.length + 1));
+        const r = P.upsert(presetList, nm, readParams(), PRESET_FIELDS);
+        if (r.error === 'name-empty') { toast('方案名不能为空', 'warn'); return; }
+        if (r.error === 'no-values') { toast('当前没有可保存的参数', 'warn'); return; }
+        if (r.error === 'too-many') { toast('方案太多了（上限 ' + P.MAX_PRESETS + ' 个），先删掉不用的', 'warn', 4000); return; }
+        presetList = r.list;
+        try {
+          await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
+          toast('方案「' + nm + '」已保存', 'success', 1800);
+        } catch (e) {
+          toast('保存失败：' + window.api.errText(e), 'error', 5000);
+        }
+        syncPresetOptions(nm);
+        presetNameIn.value = "";
+      });
+
+      const applyPresetBtn = btn('套用', 'btn-sm btn-primary', () => {
+        const nm = presetSelBox.value;
+        if (!nm) { toast('先选择一个方案', 'warn'); return; }
+        const P = window.Presets;
+        const found = presetList.find((p) => p.name === nm);
+        if (!found) { toast('方案不存在（可能已被删除）', 'warn'); return; }
+        writeParams(P ? P.valuesToApply(found, PRESET_FIELDS) : found.values);
+        toast('已套用方案「' + nm + '」', 'success', 1600);
+      });
+
+      const delPresetBtn = btn('删除方案', 'btn-sm btn-danger-plain', async () => {
+        const nm = presetSelBox.value;
+        if (!nm) { toast('先选择一个方案', 'warn'); return; }
+        const P = window.Presets;
+        presetList = P ? P.remove(presetList, nm) : presetList.filter((p) => p.name !== nm);
+        try {
+          await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
+          toast('已删除方案「' + nm + '」', 'success', 1600);
+        } catch (e) {
+          toast('删除失败：' + window.api.errText(e), 'error', 5000);
+        }
+        syncPresetOptions();
+      });
+
+      page.appendChild(div('card', div('card-title', '参数方案'),
+        div('field-hint', '把当前这组参数存下来，下次一键套用。同名会覆盖。'),
+        div('form-row', presetSelBox, ' ', applyPresetBtn, ' ', presetNameIn, ' ', savePresetBtn, ' ', delPresetBtn)));
+      loadPresets();
       // 测试钩子：只在开发态挂载（同上）
       if (window.api.isDev) (window.__heheTest = window.__heheTest || {}).videoPress = {
         setFiles: (arr) => { picker.clear(); picker.add(arr); },

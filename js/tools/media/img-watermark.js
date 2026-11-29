@@ -114,7 +114,11 @@ register({
             const outName = stem + '_wm.' + extPart;
             // 一律取唯一名：既防覆盖原图，也防覆盖目录里已存在的同名输出
             const outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir.replace(/[\\/]$/, '') + '/' + outName);
+            /* UNIQUE_PATH 期间点停止/切页：不再多写这一张。 */
+            if (cancelFlag || wmToken !== wmRunSeq) break;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, dataUrl.split(',')[1]);
+            /* 写盘期间也可能切页：不要把旧轮的预览/计数写回复用页面。 */
+            if (cancelFlag || wmToken !== wmRunSeq) break;
             ok++;
             if (i === 0) {
               preview.innerHTML = '';
@@ -140,6 +144,8 @@ register({
         }
         /* 【点了停止就不能说"完成"】原来 break 之后照样弹「完成，成功 N 张」——
          * 停在第 3 张也报完成。停了就说停了，并点名还剩几个没处理。 */
+        /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
+        if (wmToken !== wmRunSeq) return;
         if (cancelFlag) {
           const leftN = paths.length - ok - fail;
           toast(`已停止：已处理 ${ok} 张${fail ? '，失败 ' + fail + ' 张' : ''}，剩余 ${leftN} 张未处理；已输出的文件在 ${outDir}`, 'warn');
@@ -157,19 +163,49 @@ register({
       }
       /* 【离开页面 = 停止】原来没有任何 cleanup：切页后整批图片继续逐张写盘，
        * 而页面上没有任何停止入口。停止按钮与切页走同一个标志。 */
-      window.App.onCleanup(() => {
-        cancelFlag = true;
-        wmRunSeq++;
-        try {
-          wmStopBtn.disabled = true; prog.hide();
-          /* 【离开页面必须把整页状态复位】原来只置停止标志，running 仍是 true、
-           * picker 仍是 locked。保活复用回到本页时，用户看到的是
-           * 「加不了文件、删不掉列表、点开始也没反应（被 running 挡住）」
-           * 的一个彻底卡死的页面，只能去别的工具页绕一圈再回来。 */
-          running = false;
-          picker.setLocked(false);
-        } catch (e) {}
-      });
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度：
+       * 离页 → leave()（作废本轮 + 执行下面的清理）；
+       * 回页 → enter()（清掉"已停止"类临时状态，恢复可操作）。
+       * 原来只有 cleanup 没有 onEnter —— 复用回来时状态停在上次离开的样子。
+       * 模块没加载时退回原来的手写注册，行为不变。 */
+      const lc = window.PageLifecycle
+        ? window.PageLifecycle.create('img-watermark', {
+          onLeave() {
+            cancelFlag = true;
+            wmRunSeq++;
+            try {
+              wmStopBtn.disabled = true; prog.hide();
+              /* 【离开页面必须把整页状态复位】原来只置停止标志，running 仍是 true、
+               * picker 仍是 locked。保活复用回来时用户看到「加不了文件、删不掉列表、
+               * 点开始也没反应」的卡死页面。 */
+              running = false;
+              picker.setLocked(false);
+            } catch (e) {}
+          },
+          onEnter() {
+            /* 回到页面：按钮与选择器恢复可用（running 已在 onLeave 复位）。 */
+            try {
+              if (!running) { wmRunBtn.disabled = false; wmStopBtn.disabled = true; }
+              picker.setLocked(false);
+            } catch (e) {}
+          },
+        })
+        : null;
+      if (lc) {
+        window.App.onCleanup(() => lc.leave());
+        if (window.App.onEnter) window.App.onEnter(() => lc.enter());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
+          cancelFlag = true;
+          wmRunSeq++;
+          try {
+            wmStopBtn.disabled = true; prog.hide();
+            running = false;
+            picker.setLocked(false);
+          } catch (e) {}
+        });
+      }
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el));
       page.appendChild(div('card', div('card-title', '水印设置'),
         div('form-row', h('span', { class: 'form-label' }, '文字'), textIn),

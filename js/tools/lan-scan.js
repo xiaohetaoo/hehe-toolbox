@@ -296,7 +296,7 @@
           try {
             scanBtn.disabled = false;
             prog.hide();
-            if (/正在扫描|扫描中|反查主机名/.test(status.textContent || '')) {
+            if (/^已离开页面|正在扫描|扫描中|反查主机名/.test(status.textContent || '')) {
               status.textContent = '上一次扫描已中断，可重新开始';
             }
           } catch (e) {}

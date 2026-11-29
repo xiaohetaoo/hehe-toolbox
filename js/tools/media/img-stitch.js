@@ -61,10 +61,27 @@ register({
       const canvasBox = div('');
       let direction = 'v';
       let stitching = false; // 防重入：解码+绘制是重活，连点会并发两份
+      let stitchSeq = 0;
+      let vBtn = null, hBtn = null;
+      /* 离开页面作废在飞拼接：旧图解码完不能画进复用页面。
+       * 同时把 stitching 解开——否则在解码/画图期间切页，回来会一直点不动。 */
+      if (window.App && App.onCleanup) App.onCleanup(() => {
+        stitchSeq++;
+        stitching = false;
+        if (vBtn) vBtn.disabled = false;
+        if (hBtn) hBtn.disabled = false;
+        try { picker.setLocked(false); } catch (e) {}
+        canvasBox.innerHTML = '';
+      });
       async function stitch() {
-        if (stitching) return;
+        if (stitching) { toast('正在拼接，请稍候', 'warn', 1200); return; }
         if (picker.count < 2) return toast('至少需要两张图片', 'warn');
+        const runToken = ++stitchSeq;
         stitching = true;
+        if (vBtn) vBtn.disabled = true;
+        if (hBtn) hBtn.disabled = true;
+        try { picker.setLocked(true); } catch (e) {}
+        canvasBox.innerHTML = '<div class="field-hint">正在解码图片…</div>';
         try {
         const isV = direction === 'v';
 
@@ -78,10 +95,30 @@ register({
         let cw, ch;
         /* 顺序即拼接顺序，且顺序可以被用户改 —— 每次拼接都现取列表里的顺序，
          * 不能沿用「加进来时按文件名排好」的旧快照。 */
+        const srcPaths = picker.paths.slice();
+        const total = srcPaths.length;
+        canvasBox.innerHTML = `<div class="field-hint">正在解码图片 0/${total}…</div>`;
         let loaded;
+        let decodeFailed = false;
         try {
-          loaded = await Promise.all(picker.paths.map((p) => loadImg(p).then((img) => ({ path: p, img }))));
-        } catch (e) { return toast('有图片无法解码：' + (e && e.message ? e.message : e), 'error'); }
+          let decoded = 0;
+          loaded = await Promise.all(srcPaths.map(async (p) => {
+            const img = await loadImg(p);
+            decoded++;
+            if (runToken === stitchSeq && !decodeFailed) {
+              canvasBox.innerHTML = `<div class="field-hint">正在解码图片 ${decoded}/${total}…</div>`;
+            }
+            return { path: p, img };
+          }));
+        } catch (e) {
+          /* 旧轮解码失败不能在新页面弹错。 */
+          if (runToken !== stitchSeq) return;
+          decodeFailed = true;
+          canvasBox.innerHTML = '';
+          return toast('有图片无法解码：' + (e && e.message ? e.message : e), 'error');
+        }
+        /* 解码期间切页：不再计算/绘制，省得把旧结果塞回复用页面。 */
+        if (runToken !== stitchSeq) return;
         if (isV) {
           /* 不用 Math.max(...arr)：图片数量可以很大（批量转 PDF 能选几百张），
            * 而「展开传参」有栈上限（实测约 12-13 万个参数会 RangeError）。
@@ -94,6 +131,7 @@ register({
         }
 
         if (cw > MAX_SIDE || ch > MAX_SIDE || cw * ch > MAX_AREA) {
+          canvasBox.innerHTML = '';
           const areaMB = ((cw * ch) / 1e6).toFixed(1);
           window.ui.alertBox(
             `拼接后的画布 ${cw}×${ch}（${areaMB} 百万像素）超出浏览器上限。\n\n` +
@@ -110,6 +148,7 @@ register({
         const canvas = document.createElement('canvas');
         canvas.width = cw;
         canvas.height = ch;
+        canvasBox.innerHTML = `<div class="field-hint">正在绘制 ${cw}×${ch}…</div>`;
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         let x = 0, y = 0;
@@ -133,13 +172,21 @@ register({
           } catch (e) { toast(e.message || String(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
-        } finally { stitching = false; }
+        } finally {
+          /* 旧轮 finally 不能解开复用页面里新一轮的 stitching，也不能解锁新轮的按钮。 */
+          if (runToken === stitchSeq) {
+            stitching = false;
+            if (vBtn) vBtn.disabled = false;
+            if (hBtn) hBtn.disabled = false;
+            try { picker.setLocked(false); } catch (e) {}
+          }
+        }
       }
       /* 方向按钮的高亮必须跟着 direction 走：原来两个按钮的类在 render 时
        * 定死（纵向恒 primary），点了横向之后高亮还停在纵向上，
        * 用户看到的"当前方向"与实际拼接方向不一致。 */
-      const vBtn = btn('纵向拼接 ↓', 'btn-sm btn-primary', () => { direction = 'v'; paintDir(); stitch(); });
-      const hBtn = btn('横向拼接 →', 'btn-sm btn-secondary', () => { direction = 'h'; paintDir(); stitch(); });
+      vBtn = btn('纵向拼接 ↓', 'btn-sm btn-primary', () => { direction = 'v'; paintDir(); stitch(); });
+      hBtn = btn('横向拼接 →', 'btn-sm btn-secondary', () => { direction = 'h'; paintDir(); stitch(); });
       function paintDir() {
         vBtn.className = 'btn btn-sm ' + (direction === 'v' ? 'btn-primary' : 'btn-secondary');
         hBtn.className = 'btn btn-sm ' + (direction === 'h' ? 'btn-primary' : 'btn-secondary');

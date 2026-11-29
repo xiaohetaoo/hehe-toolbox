@@ -43,6 +43,12 @@ register({
        * 不能只说「已在运行中」，那看不出「上一次可能还在后台耗着」。 */
       let running = false;
       let cancelFlag = false;
+      /* 每一批的序号：离页/重新开始后，旧批的 LIST 返回、单张 OCR 结果
+       * 都不能再写进复用页面的结果框。 */
+      let ocrSeq = 0;
+      /* 旧批虽然已经从界面上“停下”，但底层 Tesseract.recognize 没有中止接口，
+       * 当前这张可能还在跑；用 pending 挡住第二批次并发起 worker。 */
+      let ocrPending = false;
       const ocrRunBtn = btn('开始批量识别', 'btn-primary', run, 'search');
       const ocrStopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; ocrStopBtn.disabled = true; }, 'square');
       ocrStopBtn.disabled = true;
@@ -54,21 +60,31 @@ register({
           toast('上一次识别仍在后台，请稍候', 'warn');
           return;
         }
+        if (ocrPending) {
+          status.textContent = '上一次识别仍在后台收尾（单张超时前无法中止），请稍候再开始';
+          toast('上一次识别仍在后台收尾，请稍候', 'warn');
+          return;
+        }
+        /* 本轮必须锁定开始时的目录：识别期间用户还能点「选择文件夹…」，
+         * 若继续读可变的 dir，后面每张图都会去新目录找旧目录的文件名。 */
+        const runDir = dir;
+        const myRun = ++ocrSeq;
         cancelFlag = false;
-        running = true; prog.show(); out.value = '';
+        running = true; ocrPending = true; prog.show(); out.value = '';
         /* 【停止按钮必须真的可用】它初始 disabled（空闲时不该能点），
          * 但原实现没有在开工时解开：整批识别期间「停止」一直是灰的，
          * 而 cancelFlag 的整套停止机制都以"用户能按到它"为前提。 */
         ocrStopBtn.disabled = false;
         try {
-          const items = await invoke(Channels.CHANNELS.FS.LIST, dir);
+          const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
+          if (myRun !== ocrSeq) return;
           const imgs = items.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name || x));
           if (!imgs.length) { running = false; toast('该文件夹没有图片', 'warn'); return; }
           let done = 0;
           for (const it of imgs) {
-            if (cancelFlag) break;   // 用户点了停止
+            if (cancelFlag || myRun !== ocrSeq) break;   // 用户点了停止，或已离开页面
             const name = it.name || it;
-            const p = (dir.replace(/[\\/]+$/, '')) + '/' + name;
+            const p = (runDir.replace(/[\\/]+$/, '')) + '/' + name;
             status.textContent = `识别中 ${done + 1}/${imgs.length}：` + name;
             try {
               const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
@@ -83,13 +99,18 @@ register({
                 }),
                 OcrGuard.DEFAULT_TIMEOUT_MS
               );
+              /* 单张识别可能跑几十秒；返回时页面若已切走，结果不能再追加。 */
+              if (myRun !== ocrSeq) return;
               out.value += `===== ${name} =====\n${(res.data.text || '').trim()}\n\n`;
             } catch (e) {
+              if (myRun !== ocrSeq) return;
               /* 失败原因走同一套归因，批量导出的文本里也要能看懂为什么失败。 */
               out.value += `===== ${name} =====\n（识别失败：${OcrGuard.failReason(e)}）\n\n`;
             }
             done++; prog.set(done / imgs.length * 100);
           }
+          /* 旧批收尾不能改写复用页面：用户可能已经重新开始一批。 */
+          if (myRun !== ocrSeq) return;
           /* 【点了停止就不能说"完成"】原来 break 之后照样写「完成：N 张」并弹
            * 「批量识别完成」—— 20 张停在第 3 张也报完成。停了就说停了，并给出
            * 已识别的张数（结果仍然可以导出）。 */
@@ -100,16 +121,37 @@ register({
             status.textContent = `完成：${imgs.length} 张`;
             toast('批量识别完成', 'success');
           }
-        } catch (e) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
-        finally { running = false; prog.hide(); ocrStopBtn.disabled = true; }
+        } catch (e) {
+          if (myRun === ocrSeq) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
+        }
+        finally {
+          /* 旧批 finally 不能清掉新批的 running/按钮。 */
+          if (myRun === ocrSeq) { running = false; prog.hide(); ocrStopBtn.disabled = true; }
+          /* 无论哪一批结束，底层 OCR 都已经不再跑，可以放开下一批。 */
+          ocrPending = false;
+        }
       }
       /* 【离开页面 = 停止】原来没有任何 cleanup：切页后整批图片继续逐张识别
        * （每张都可能起一个 tesseract worker），而页面上没有任何停止入口。
        * 单张超时不会终止 worker（库没有中止接口），所以只能保证"不再开始下一张"。 */
       window.App.onCleanup(() => {
         cancelFlag = true;
-        try { prog.hide(); ocrStopBtn.disabled = true; } catch (e) {}
+        ocrSeq++;
+        try {
+          prog.hide(); ocrStopBtn.disabled = true;
+          /* 正在跑：底层 OCR 可能还要等到单张超时才结束，标记 pending
+           * 阻止复用回来立刻再起一批，避免两个 worker 叠加。 */
+          if (running) { status.textContent = '已离开页面，识别已停止'; ocrPending = true; }
+          running = false;
+        } catch (e) {}
       });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try {
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次识别已停止，可重新开始';
+          } catch (e) {}
+        });
+      }
       page.appendChild(div('card', div('card-title', '图片文件夹'), div('form-row', pickBtn, dirLabel, langSel)));
       page.appendChild(div('card', div('card-title', '识别'),
         div('form-row', ocrRunBtn, ocrStopBtn, prog.el, status),

@@ -83,6 +83,7 @@
       async function handleFile(path, blob) {
         const my = ++loadSeq;
         preview.innerHTML = '';
+        result.value = '';
         dropLastUrl();
         let img;
         if (blob) {
@@ -97,7 +98,7 @@
         img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img); });
         /* 解码失败必须有提示：只挂 load 的话，损坏/不支持的图片会让预览区
          * 一直空白，用户以为工具卡死。与 load 对称挂 error。 */
-        img.addEventListener('error', () => { preview.innerHTML = ''; toast(T('图片加载失败，请确认文件是有效的图片'), 'error'); });
+        img.addEventListener('error', () => { preview.innerHTML = ''; result.value = ''; toast(T('图片加载失败，请确认文件是有效的图片'), 'error'); });
       }
       const picker = filePicker({
         text: T('拖入或选择二维码图片'),
@@ -110,7 +111,7 @@
            * 那一步已经自己设好 preview 了，若还往下走会执行 items.length 分支
            * 把刚画好的预览清空 —— 粘贴完就白屏。 */
           if (selfUpdating) return;
-          if (!items.length) { preview.innerHTML = ''; dropLastUrl(); return; }
+          if (!items.length) { preview.innerHTML = ''; result.value = ''; dropLastUrl(); return; }
           if (!items[0].virtual) handleFile(items[0].path).catch((e) => toast(e.message, 'error'));
         }
       });
@@ -120,8 +121,16 @@
       let lastObjUrl = null;
       const dropLastUrl = () => { if (lastObjUrl) { URL.revokeObjectURL(lastObjUrl); lastObjUrl = null; } };
       /* 离开页面时把 objectURL 也放掉：它挂在 document 上，等 GC 可能要很久，
-       * 而这里粘贴是高频操作，攒着不放没意义。 */
-      window.App.onCleanup(dropLastUrl);
+       * 而这里粘贴是高频操作，攒着不放没意义。
+       * 同时递增 loadSeq：在飞的 CLIP.READ_IMAGE / 图片 load 事件不能在
+       * 页面复用回来后再把旧图写进去。 */
+      window.App.onCleanup(() => {
+        loadSeq++;
+        /* objectURL 一旦 revoke，留在预览区的那张 <img> 复用回来就是裂图；
+         * 只在确实释放过 blob URL 时清预览，data URL 图仍可保留。 */
+        if (lastObjUrl) { preview.innerHTML = ''; result.value = ''; }
+        dropLastUrl();
+      });
       const pasteBtn = btn(T('从剪贴板识别'), 'btn-secondary', async () => {
         const my = ++loadSeq;
         try {

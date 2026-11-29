@@ -46,6 +46,12 @@ const diskHealth = require('./lib/disk-health');      // 磁盘健康：诚实�
 /* 临时产物命名的**唯一来源**：生成函数与清理白名单在同一个模块里，
  * 避免"新增一种产物忘了登记白名单"（.hehe-7zx-* 那次残留事故的根因）。 */
 const tempNames = require('./lib/temp-names');
+/* netstat 输出解析：进程详情里的「这个进程开了哪些端口」用它。
+ * 抽成纯函数是为了能脱离 Electron 直接测（IPv6、UDP、中英文表头都在测试里覆盖）。 */
+const netParse = require('./lib/net-parse');
+/* 任务分级（秒级/分钟级/小时级）：决定「离页是否继续跑」与是否出现在任务指示器。
+ * 与渲染层共用同一份实现，避免两边判据分叉。 */
+const jobQueue = require('./lib/job-queue');
 const onceSchedule = require('./lib/once-schedule'); // 一次性定时的时间戳解析/该不该执行（纯逻辑）
 /* 文件名用的**本地**时间戳。原来几处直接用 toISOString()，那是 UTC ——
  * UTC+8 用户看到的 hosts 备份名会差 8 小时，在「恢复 hosts」列表里挑错备份。
@@ -1583,7 +1589,10 @@ const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
   uniqueTarget, isOwnTempName,
 });
 /* 从模块取回被其他域共用的实现（见上面那段说明） */
-const { writeFileAtomic, dirSizeFast, walkDir } = fsIpc;
+const { writeFileAtomic, dirSizeFast, walkDir, copyTree } = fsIpc;
+/* schedFire 里的「定时备份」用它 —— 与手动备份走同一份实现，
+ * 避免「手动成功、定时失败」这种最难查的分叉。 */
+const copyTreeImpl = copyTree;
 
 /* ================= IPC: 开发环境（便携运行时） ================= */
 /* 与 fs-ops 同一个纪律：门禁/推送/任务表都由 main 注入，模块不自己实现。
@@ -1699,6 +1708,36 @@ handle(CH.JOB.KILL, (e, id) => {
   if (j) j.cancel();
   return { ok: true, cancelled: !!j };
 });
+
+/* 【任务指示器】查询当前运行中的任务。
+ *
+ * 【为什么不给渲染层开放全部 jobs】
+ * 任务表里有 ownerWC（别人窗口的 id）与 cancel 闭包（能直接杀任务）。
+ * 只返回"能显示"的那几个字段：id、label、startedAt、tier。
+ * 取消仍走 job:kill <id>（那里有归属校验），不能从这个接口越权。
+ *
+ * 【为什么按 tier 过滤】秒级任务（Ping、内容搜索）离页就杀了，
+ * 它们出现在列表里只会让人疑惑"我什么时候开了这个"。
+ * 分级规则在 lib/job-queue.js，与渲染层共用同一份实现。 */
+  handle(CH.JOB.LIST, () => {
+    const out = [];
+    try {
+      for (const [id, job] of jobs.entries()) {
+        if (!job || typeof job !== 'object') continue;
+        /* 只报「该显示的」：分级由 jobQueue 统一判，主进程不另写一套 */
+        if (!jobQueue.showsInIndicator(id)) continue;
+        out.push({
+          id,
+          label: typeof job.label === 'string' ? job.label : '',
+          startedAt: Number(job.startedAt) || 0,
+          tier: jobQueue.tierOf(id),
+        });
+      }
+    } catch (e) { /* 坏条目跳过，不能因一条坏数据让整个指示器失效 */ }
+    /* 按开始时间排：早开始的在前（用户最关心跑了最久的那个） */
+    out.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+    return out;
+  });
 // 取消最近一次启动的可取消任务（扫描/测速等，renderer 拿不到 job id 时使用）
 /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
 let latestCancelable = null;
@@ -1736,10 +1775,28 @@ handle(CH.PROC.LIST, async () => {
 handle(CH.PROC.DETAIL, async (e, pid) => {
   const n = Number(pid);
   if (!Number.isInteger(n) || n <= 0) throw new Error('进程 ID 无效');
-  const r = await ps(`Get-CimInstance Win32_Process -Filter "ProcessId=${n}" | Select-Object ExecutablePath,CommandLine | ConvertTo-Json -Compress`, 15000);
-  if (!r.stdout.trim()) return { path: '', cmdline: '' };
-  const j = JSON.parse(r.stdout);
-  return { path: j.ExecutablePath || '', cmdline: j.CommandLine || '' };
+  const r = await ps(`Get-CimInstance Win32_Process -Filter "ProcessId=${n}" | Select-Object ExecutablePath,CommandLine,Name,ParentProcessId,CreationDate | ConvertTo-Json -Compress`, 15000);
+  /* 【端口查询与进程信息分开做，互不拖累】
+   * netstat -ano 一次要几百毫秒，而 Get-CimInstance 失败（进程刚退出时常见）
+   * 不该让端口信息也丢掉。反过来 netstat 抛错时进程信息仍然有用。 */
+  let conns = { listening: [], outgoing: [], total: 0 };
+  try {
+    const nr = await runCmd('netstat', ['-ano'], { timeout: 15000, encoding: 'utf8', allowNonZero: true });
+    const parsed = netParse.parseNetstat(nr.stdout);
+    conns = netParse.connectionsOf(parsed, n);
+  } catch (err) { /* 查不到端口不算失败：进程可能刚好退出，可能没有网络连接 */ }
+
+  if (!r.stdout.trim()) return { path: '', cmdline: '', name: '', ppid: 0, startedAt: '', ...conns };
+  let j = {};
+  try { j = JSON.parse(r.stdout); } catch (err) { j = {}; }
+  return {
+    path: j.ExecutablePath || '',
+    cmdline: j.CommandLine || '',
+    name: j.Name || '',
+    ppid: Number(j.ParentProcessId) || 0,
+    startedAt: j.CreationDate || '',
+    ...conns,
+  };
 });
 /* 系统关键进程黑名单：结束它们会导致蓝屏 / 强制重启 / 会话崩溃。
  * 按**进程名**判断（PID 每次启动都变，不可靠）。
@@ -4786,6 +4843,21 @@ function schedFire(s) {
                 const r = await dirSizeFast(full);
                 await fsp.rm(full, { recursive: true, force: true });
                 bytes += r.size;
+              } else if (s.type === 'backup') {
+                /* 【定时备份：复用渲染层同一条实现，不另写一份】
+                 * 两份复制逻辑迟早分叉——「手动备份成功、定时备份失败」是最难查的 bug。
+                 * 失败必须明确发通知：定时在后台跑，silent fail 意味着用户
+                 * 以为每天都有备份，实际从第一周就断了。 */
+                (async () => {
+                  try {
+                    const r = await copyTreeImpl(s.srcDir, s.destDir);
+                    send('sched:fire', { id: s.id, type: s.type,
+                      message: `定时备份完成：${r.copied} 个文件，${Math.round((r.bytes || 0) / 1048576)} MB` });
+                  } catch (err) {
+                    send('sched:fire', { id: s.id, type: s.type,
+                      message: '定时备份失败：' + ((err && err.message) || err) });
+                  }
+                })();
               } else {
                 await fsp.unlink(full);
                 bytes += st.size;
@@ -4839,19 +4911,36 @@ handle(CH.SCHED.LIST, () => storeGet('settings.schedules', []));
 // 周期任务参数校验：渲染层有过滤不代表 IPC 层安全。
 // everyMin 传 NaN 时 Math.max(60000, NaN) 得 NaN，setInterval(fn, NaN) 退化为约 1ms 一次，
 // 会把主进程变成提醒风暴（还连带不断写 store）。这里统一收口成合法值或直接拒绝。
-const SCHED_TYPES = ['loop', 'daily', 'clean'];
+const SCHED_TYPES = ['loop', 'daily', 'clean', 'backup'];
 const SCHED_MIN_EVERY_MIN = 1, SCHED_MAX_EVERY_MIN = 7 * 24 * 60;
 function normSchedule(s) {
   if (!s || typeof s !== 'object') throw new Error('任务参数无效');
   if (!SCHED_TYPES.includes(s.type)) throw new Error('任务类型无效：' + s.type);
   const out = { type: s.type, message: String(s.message || '').slice(0, 500) };
+  if (s.type === 'backup') {
+    /* 【备份任务必须校验两条路径】
+     * 定时在**后台**执行，出错时用户不在旁边看；路径配错了（源不存在、
+     * 目标是源自己、目标在源里面）会在凌晨三点静默失败，第二天才发现
+     * 没备份。所以宁可在**添加时**就拒绝，也不要让它挂上去。 */
+    const srcDir = String(s.srcDir || '').trim();
+    const destDir = String(s.destDir || '').trim();
+    if (!srcDir || !destDir) throw new Error('备份任务必须同时指定源目录与备份位置');
+    if (path.resolve(srcDir) === path.resolve(destDir)) throw new Error('源目录与备份位置不能是同一个');
+    /* 目标在源里面 → 边备份边把备份产物再备份一遍，无限递归直到磁盘满 */
+    const relB = path.relative(path.resolve(srcDir), path.resolve(destDir));
+    if (relB && !relB.startsWith('..') && !path.isAbsolute(relB)) {
+      throw new Error('备份位置不能放在源目录里面（会无限递归）');
+    }
+    out.srcDir = srcDir;
+    out.destDir = destDir;
+  }
   if (s.type === 'loop') {
     const n = Number(s.everyMin);
     if (!Number.isFinite(n)) throw new Error('循环间隔必须是数字（分钟）');
     const mins = Math.floor(n);
     if (mins < SCHED_MIN_EVERY_MIN) throw new Error(`循环间隔不能小于 ${SCHED_MIN_EVERY_MIN} 分钟`);
     out.everyMin = Math.min(mins, SCHED_MAX_EVERY_MIN);
-  } else if (s.type === 'daily' || s.type === 'clean') {
+  } else if (s.type === 'daily' || s.type === 'clean' || s.type === 'backup') {
     /* 【clean 也必须保留 hhmm】armSchedule 对非 loop 类型一律按 `s.hhmm` 算
      * 「下一次几点」，缺了就退回默认 '09:00'。早期这里只给 daily 走时间分支，
      * clean 的 hhmm 被直接丢掉，后果有两个且都不会报错：

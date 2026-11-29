@@ -31,6 +31,10 @@ register({
           } catch (e) {}
         });
       }
+      /* 复用回来：清掉“已离开页面”的临时状态，真正完成/失败结果不动。 */
+      if (window.App && App.onEnter) App.onEnter(() => {
+        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+      });
       const picker = filePicker({
         text: '拖入或选择音频文件（可多选则取第一个）',
         single: true,
@@ -51,6 +55,8 @@ register({
         running = true;
         if (!picker.count) { running = false; return toast('请先选择音频', 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
+        /* 预检期间用户可能已经切页：这里必须先判过期，不能再往下启动 ffmpeg。 */
+        if (runToken !== cutRunSeq) { running = false; return; }
         if (!st.ffmpeg) { running = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
         const dur = Math.max(0, +toIn.value || 0);
@@ -62,6 +68,8 @@ register({
         goBtn.disabled = true; status.textContent = '处理中…';
         try {
           const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, src.replace(/\.\w+$/, '_cut.' + fmt));
+          /* UNIQUE_PATH 也是一次 IPC；期间切页就不能再真正开剪。 */
+          if (runToken !== cutRunSeq) return;
           const r = await invoke(Channels.CHANNELS.FFMPEG.AUDIO_CUT, {
             input: src, out, ss: ssIn.value.trim(), dur, fadeIn: fi, fadeOut: fo, gain, format: fmt
           });

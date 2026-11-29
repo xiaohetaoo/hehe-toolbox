@@ -115,6 +115,8 @@
       'restore-points',
       // 系统操作：断电类动作
       'quick-ops', 'scheduler', 'services-power',
+    // 定时备份：与「定时任务」同属「按计划自动做事」，挨着放
+    'scheduled-backup',
       // 右键菜单：两个同类
       'ctxmenu-manage', 'win-classic-menu',
       // 剩下的单项

@@ -186,3 +186,20 @@
 - 新增测试：`scripts/test-round29-fixes.js` **7 条**（全部 PASS）。
 - 门禁：`npm run lint` 0；`npm run typecheck` 0；完整 `test:count:write` **226 脚本 / 2562 PASS**，基线重拍；`test-source-assertions` 6 条（源码断言 1795、1331 条已写「锁的是」）；`test-i18n-assertions` 228 条。
 - 提交状态：未 commit、未 push；`docs/copyright/` 与 `dist/` 未触碰；7 个环境脚本按既有原因跳过。
+
+## 二十一、第 30 轮五小时深查（2026-11-28 深夜，未提交）
+
+- 范围：0.9.8 干净工作区上继续查，重点转向多媒体工具：预检 await 期间切页仍启动 ffmpeg、`UNIQUE_PATH` 期间多写一张、运行中读可变目录。明细见 `docs/review-round30.md`。
+- 主要修复：FFmpeg 安装页 `disposed` 无 onEnter 导致复用后永久失效，补 `installRunSeq` 与下载 KILL；下载改为点击时预生成 `dl<数字>` id 并在主进程同步校验安装目录后立即登记任务，消除点击后到首个事件之间的漏杀窗口；截图 OCR 改为显式持有 Tesseract worker，超时/离页/换图可 terminate 并清空图片与结果；二维码清理时同步清结果；图片拼接旧轮失败不再弹错，拼接中锁按钮/选择器并显示进行中文案；音频剪辑/视频截帧/视频裁剪补齐预检 await 后的序号检查；图片压缩/批量处理/水印在 `UNIQUE_PATH` 后停止不再写盘；批量 OCR/相似图去重捕获 `runDir`；音视频信息与 EXIF 离页作废旧探测；多个保活页面 `onEnter` 清掉“已离开页面”旧状态，`lan-scan` 返回后转为“上一次扫描已中断”。
+- 新增测试：`scripts/test-round30-fixes.js` **17 条**（全部 PASS）。
+- 门禁：`npm run lint` 0；`npm run typecheck` 0；完整 `test:count:write` **227 脚本 / 2579 PASS**，基线重拍；`test-source-assertions` 6 条（源码断言 1828、1364 条已写「锁的是」）；`test-i18n-assertions` 229 条。
+- 提交状态：未 commit、未 push；`docs/copyright/` 与 `dist/` 未触碰；7 个环境脚本按既有原因跳过。
+- 启动冒烟：`HEHE_SMOKE=1` 真实 `main.js` 遍历全部页面，`pages=111 cssRules=497 PASS`，`snip.html`/`pin.html`/`ruler.html` 均 OK，退出码 0；日志 `reports/smoke-round31b.log`（已忽略）。
+
+## 二十二、第 31 轮补查与收口（2026-11-29 上午，未提交）
+
+- 范围：继续补查保活页面的旧轮写回与同前缀任务认领。明细见 `docs/review-round31.md`。
+- 主要修复：截图 OCR 加 `pageGone` 挡住 cleanup 后才返回的选图/读盘回调；批量图片处理补“处理中 i/N”与写盘后轮次检查；相似图片扫描加 `runSeq`，离页后旧轮不再写结果；水印/混淆在写盘/编码返回后复查轮次，混淆 cleanup 立即复位按钮与选择器；`JobPrefix.subscribe` 新增 `claimId`，两个窗口同时下载 FFmpeg 时不再“先到先得”抢 id；目标体积、批量 OCR 补离页状态与批次隔离，批量 OCR 用 `ocrPending` 避免两个 Tesseract worker 叠加；PDF 水印/提取/瘦身与 PDF 转图片改为按轮次解锁、PDF 页面处理补离页状态，离页后不再“假卡死”。
+- 新增测试：`test-round30-fixes.js` 扩到 **25 条**（含目标体积、批量 OCR、PDF 三工具、PDF 转图片），`test-job-subscribe.js` 增 `claimId` 用例至 **8 条**，全部 PASS。
+- 门禁：`npm run lint` 0；`npm run typecheck` 0；完整 `test:count:write` **227 脚本 / 2588 PASS**，基线重拍；`test-source-assertions` 6 条（源码断言 1861、1397 条已写「锁的是」）；`test-i18n-assertions` 229 条；`HEHE_SMOKE` 111 页 / 497 条 CSS，退出码 0。
+- 提交状态与限制：未 commit、未 push；`docs/copyright/` 与 `dist/` 未触碰；7 个环境脚本按既有原因跳过；未真实点击下载/批量处理，冒烟只验证页面加载。

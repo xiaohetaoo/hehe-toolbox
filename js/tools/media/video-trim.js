@@ -253,6 +253,7 @@
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try { if (!running) { goBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
         });
       }
       const cancelBtn = btn('取消', 'btn-danger-plain', () => { pageCleanup(false); }, 'square');
@@ -296,6 +297,8 @@
           const base = src.replace(/\.[^.\\/]+$/, '');
           const ext = mode === 'copy' ? (src.match(/\.[^.\\/]+$/) || ['.mp4'])[0] : '.mp4';
           const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, base + '_trim' + ext);
+          /* UNIQUE_PATH 期间切页：不再启动 ffmpeg（finally 负责复位 running/按钮）。 */
+          if (runToken !== trimRunSeq) return;
 
           cancelBtn.disabled = false;
           picker.setLocked(true); prog.show(); prog.set(0);

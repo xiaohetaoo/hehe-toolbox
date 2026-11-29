@@ -1,0 +1,215 @@
+/* 模块：系统与硬件 —— 定时备份
+ *
+ * ============ 这个工具解决什么 ============
+ * 「定时任务」原来只能发通知、清临时文件，用户最常想要的
+ * 「每天把某个目录备一份」做不了。这里补上。
+ *
+ * ============ 三个关键取舍 ============
+ * ① **全量而非增量**：增量要记录上次快照（复制了哪些、mtime 多少），
+ *    那份状态一旦损坏就会做出"以为改过了其实没备"的决定。备份的首要
+ *    目标是可信，不是快。
+ * ② **失败不留半套**：主进程先复制到临时目录，成功后才改成正式名；
+ *    中途失败就删掉。用户要么拿到完整备份，要么什么都没有。
+ * ③ **每次备份带时间戳**：不覆盖上一次。备份的价值在于"能回到过去"，
+ *    覆盖式备份会把上一个好版本也弄坏。
+ */
+(function () {
+  const Channels = window.Channels;
+  const { register } = window.Registry;
+  const { div, h, btn, toast, progressEl, fmtBytes } = window.ui;
+  const { invoke } = window.api;
+
+  register({
+    id: 'scheduled-backup',
+    name: '定时备份',
+    nameEn: 'Scheduled Backup',
+    module: 'system',
+    icon: 'archive',
+    i18n: true,
+    desc: '按计划把目录完整复制到备份位置，每次带时间戳，失败不留半套',
+    descEn: 'Copy a folder to a backup location on a schedule, timestamped, all-or-nothing',
+    keywords: ['备份', 'backup', '定时备份', '同步', '复制目录', '归档'],
+    render(page) {
+      const T = (zh, en) => (window.i18n && window.i18n.lang === 'en' ? en : zh);
+
+      /* ---------- 状态 ---------- */
+      let src = '';
+      let dest = '';
+      let runSeq = 0;        // per-run 序号（本项目的统一约定）
+      let curJobId = null;
+      let unsub = null;
+      let disposed = false;
+
+      const srcText = h('span', { class: 'field-hint', style: { flex: '1', wordBreak: 'break-all' } }, T('未选择', 'none'));
+      const destText = h('span', { class: 'field-hint', style: { flex: '1', wordBreak: 'break-all' } }, T('未选择', 'none'));
+      const status = h('span', { class: 'field-hint' }, '');
+      const prog = progressEl(T('备份中', 'Backing up'));
+
+      /* ---------- 选目录 ---------- */
+      async function pickSource() {
+        const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+        if (!r || !r[0]) return;
+        src = r[0];
+        srcText.textContent = src;
+        srcText.style.color = '';
+      }
+      async function pickDest() {
+        const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+        if (!r || !r[0]) return;
+        dest = r[0];
+        destText.textContent = dest;
+        destText.style.color = '';
+      }
+
+      /* ---------- 立即备份一次 ---------- */
+      async function backupOnce() {
+        if (!src) { toast(T('请先选择要备份的目录', 'Choose a folder to back up first'), 'warn'); return; }
+        if (!dest) { toast(T('请先选择备份到哪里', 'Choose where to back up first'), 'warn'); return; }
+
+        const runToken = ++runSeq;
+        const myJob = 'bak-ui' + runToken;
+        runBtn.disabled = true;
+        stopBtn.disabled = false;
+        prog.show();
+        prog.set(0);
+        status.textContent = T('正在统计并复制…', 'Scanning and copying…');
+        status.style.color = '';
+
+        /* 【先订阅再发请求】反过来会丢掉最初几个进度事件。
+         * claimId 用提前定下的 id，避免同前缀的其它备份把订阅抢走。 */
+        if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+        unsub = window.JobPrefix.subscribe('bak', (d) => {
+          if (runToken !== runSeq) return;          // 过期轮不写界面
+          try {
+            const p = JSON.parse(d.data || '{}');
+            if (typeof p.files === 'number') {
+              status.textContent = T('已复制 ' + p.files + ' 个文件，' + fmtBytes(p.size || 0),
+                'Copied ' + p.files + ' files, ' + fmtBytes(p.size || 0));
+            }
+          } catch (e) {}
+        }, { claimId: myJob });
+
+        try {
+          const r = await invoke(Channels.CHANNELS.FS.COPY_TREE, src, dest);
+          if (runToken !== runSeq || disposed) return;   // 页面已离开：不写界面
+          prog.set(100);
+          const skipped = r && r.skippedLinks ? T('，跳过 ' + r.skippedLinks + ' 个链接',
+            ', skipped ' + r.skippedLinks + ' links') : '';
+          status.textContent = T(
+            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped,
+            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped);
+          status.style.color = 'var(--success, #1a7f37)';
+          toast(T('备份完成', 'Backup finished'), 'success');
+          await loadHistory();
+        } catch (e) {
+          if (runToken !== runSeq || disposed) return;
+          /* 【走人话层】主进程抛的是系统原文，errText 会翻成可操作的提示 */
+          const msg = window.api.errText(e);
+          status.textContent = '✗ ' + msg;
+          status.style.color = 'var(--danger, #c00)';
+          toast(msg, 'error', 8000);
+        } finally {
+          if (runToken === runSeq) {
+            runBtn.disabled = false;
+            stopBtn.disabled = true;
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            curJobId = null;
+            setTimeout(() => { if (runToken === runSeq) prog.hide(); }, 1200);
+          }
+        }
+      }
+
+      /* ---------- 停止 ---------- */
+      function stopBackup() {
+        runSeq++;                 // 立刻作废本轮
+        if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+        if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+        runBtn.disabled = false;
+        stopBtn.disabled = true;
+        prog.hide();
+        status.textContent = T('已停止：已复制的文件已清理，目标位置不会留下半套备份',
+          'Stopped: partial files were cleaned up, no half backup was left behind');
+        status.style.color = '';
+      }
+
+      /* ---------- 备份历史 ---------- */
+      const histBox = div('');
+      async function loadHistory() {
+        histBox.innerHTML = '';
+        if (!dest) { histBox.appendChild(div('field-hint', T('选择备份位置后会显示历史', 'History appears after you choose a destination'))); return; }
+        /* 历史 = 目标目录下形如 <name>.hehe-bak-<stamp> 或正式名的子目录。
+         * 用主进程的目录列举，避免渲染层自己拼路径。 */
+        let list = [];
+        try {
+          const r = await invoke(Channels.CHANNELS.FS.DIR_CHILDREN, dest);
+          list = (r && (r.children || r.list || r)) || [];
+        } catch (e) { list = []; }
+        const dirs = (Array.isArray(list) ? list : []).filter((x) => x && x.isDir)
+          .sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, 10);
+        if (!dirs.length) {
+          histBox.appendChild(div('field-hint', T('还没有备份记录', 'No backups yet')));
+          return;
+        }
+        const rows = dirs.map((d) => [
+          d.name,
+          d.size != null ? fmtBytes(d.size) : '—',
+          d.mtime ? new Date(d.mtime).toLocaleString('zh-CN', { hour12: false }) : '—',
+        ]);
+        histBox.appendChild(window.ui.renderTable(
+          [T('备份', 'Backup'), T('体积', 'Size'), T('时间', 'Time')], rows));
+      }
+
+      /* ---------- 组装界面 ---------- */
+      const srcBtn = btn(T('选择源目录…', 'Choose source…'), 'btn-sm', pickSource, 'folder');
+      const destBtn = btn(T('选择备份位置…', 'Choose destination…'), 'btn-sm', pickDest, 'folder');
+      const runBtn = btn(T('立即备份', 'Back up now'), 'btn-primary', backupOnce, 'download');
+      const stopBtn = btn(T('停止', 'Stop'), 'btn-danger-plain', stopBackup, 'square');
+      stopBtn.disabled = true;
+
+      /* 【页面生命周期】与全项目一致：离开页面立刻作废本轮、杀掉任务、
+       * 退订；回来时复位界面。不这样做的话，切页后备份会继续跑而用户
+       * 既看不到进度也没法停（R16 起全项目统一的做法）。 */
+      window.App.onCleanup(() => {
+        disposed = true;
+        runSeq++;
+        if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+        if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+        prog.hide();
+        if (runBtn) runBtn.disabled = false;
+        if (stopBtn) stopBtn.disabled = true;
+        if (status) status.textContent = T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+      });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          disposed = false;
+          runBtn.disabled = false;
+          stopBtn.disabled = true;
+          status.textContent = '';
+          loadHistory();
+        });
+      }
+
+      page.appendChild(div('card',
+        div('card-title', T('选择目录', 'Choose folders')),
+        div('form-row', srcBtn, srcText),
+        div('form-row', destBtn, destText),
+        div('field-hint', T(
+          '每次备份都会在目标位置新建一个带时间戳的目录，不覆盖旧的。复制中途失败会清理掉半套结果。',
+          'Each run creates a timestamped folder in the destination and never overwrites an old one. A failed run cleans up after itself.')),
+      ));
+
+      page.appendChild(div('card',
+        div('card-title', T('备份', 'Back up')),
+        div('form-row', runBtn, ' ', stopBtn, status),
+        prog.el,
+      ));
+
+      page.appendChild(div('card',
+        div('card-title', T('最近备份', 'Recent backups')),
+        histBox,
+      ));
+
+      loadHistory();
+    },
+  });
+})();

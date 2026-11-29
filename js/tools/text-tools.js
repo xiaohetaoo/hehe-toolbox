@@ -568,6 +568,9 @@
         for (const v of r.voices) voiceSel.appendChild(h('option', { value: v }, v));
       }).catch(() => { status.textContent = '语音引擎检测失败'; });
       window.App.onCleanup(() => { doStop(true); });
+      if (window.App.onEnter) window.App.onEnter(() => {
+        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+      });
       async function speak() {
         const text = ta.value.trim();
         if (!text) return toast('请输入文本', 'warn');

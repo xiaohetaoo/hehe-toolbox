@@ -181,10 +181,11 @@ t('S11 batch-rename：执行期间必须防重入并禁用「执行」', () => {
 
 t('S12 screenshot-ocr：离开页面释放预览图的 blob URL', () => {
   const src = readSrc('js/tools/media/screenshot-ocr.js');
-  has(src, /App\.onCleanup\(dropLastUrl\)/, '没有在离开页面时释放 blob URL（整屏截图有几 MB）');
+  has(src, /App\.onCleanup\([\s\S]{0,300}?cancelOcr\(\);[\s\S]{0,300}?clearImageState\(\);/, '离页没有作废 OCR 并清掉预览 blob');
+  has(src, /function clearImageState\(\) \{[\s\S]{0,200}?dropLastUrl\(\);/, 'clearImageState 没有释放 blob URL（整屏截图有几 MB）');
   has(src, /if \(ocrBusy\) return toast\('上一次识别还没结束'/, '识别没有防重入');
-  /* 异常路径也要复位 busy，否则一次失败之后按钮永久失效 */
-  has(src, /finally \{\s*ocrBusy = false;\s*\}/, '识别失败后没有复位 busy');
+  /* 异常路径也要复位 busy，否则一次失败之后按钮永久失效（现在只允许本轮复位） */
+  has(src, /finally \{\s*[\s\S]{0,120}ocrBusy = false;[\s\S]{0,20}\}/, '识别失败后没有复位 busy');
 });
 
 /* ==================================================================

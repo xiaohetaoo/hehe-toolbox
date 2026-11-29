@@ -78,11 +78,25 @@ register({
           if (status.textContent && !/^完成/.test(status.textContent)) status.textContent = '已离开页面，压缩已停止';
         } catch (e) {}
       }
-      window.App.onCleanup(pageCleanup);
-      if (window.App.onEnter) {
-        window.App.onEnter(() => {
-          try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
-        });
+      /* 【页面生命周期】离页/回页的「作废 + 清理」交给 lib/page-lifecycle。
+       * 本页没有可 kill 的 job（纯渲染层编码），只用到它的判废能力。
+       * pageCleanup 仍保留 —— 界面复位是本页特有的，page 不该知道 UI 细节。
+       * 模块没加载时直接挂 pageCleanup，行为与迁移前完全一致。 */
+            /* 变量名用 lc 而非 page：render(page) 的参数已经叫 page。 */
+      const lc = window.PageLifecycle
+        ? window.PageLifecycle.create('img-compress', { onLeave: pageCleanup })
+        : null;
+      if (lc) {
+        window.App.onCleanup(() => lc.leave());
+        if (window.App.onEnter) window.App.onEnter(() => lc.enter());
+      } else {
+        window.App.onCleanup(pageCleanup);
+        if (window.App.onEnter) {
+          window.App.onEnter(() => {
+            try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
+            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          });
+        }
       }
       const startBtn = btn('开始压缩', 'btn-primary', run, 'send');
       const stopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
@@ -278,6 +292,8 @@ register({
             if (cancelFlag || runToken !== imgRunSeq) break;
             let outPath = outDir.replace(/[\\/]$/, '') + '/' + name.replace(/\.\w+$/, '') + outExt;
             outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
+            /* UNIQUE_PATH 也是异步：期间切页/停止就不能再写这一张。 */
+            if (cancelFlag || runToken !== imgRunSeq) break;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, outB64);
             const newSize = (await invoke(Channels.CHANNELS.FS.STAT, outPath)).size;
             /* 【兜底再验一次】上面判的是 dataUrl 的字节数，而写盘的是 base64 解码后的

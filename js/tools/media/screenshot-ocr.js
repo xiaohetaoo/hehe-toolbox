@@ -50,6 +50,22 @@ register({
        * 超时逻辑与归因文案在 lib/ocr-guard.js（两个 OCR 工具共用一份）。 */
       const OCR_TIMEOUT_MS = OcrGuard.DEFAULT_TIMEOUT_MS;
       let ocrBusy = false;
+      let ocrRunSeq = 0;
+      let ocrWorker = null;
+      function terminateWorker(w) {
+        if (!w) return;
+        try { const p = w.terminate(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      }
+      /* 【统一作废本轮 OCR】换图、清空、离页时都必须走这里：
+       * 递增序号让旧结果失效，并 terminate 正在跑的 worker（Tesseract.recognize
+       * 是便捷封装，拿不到 worker，超时/离页后旧 worker 还会继续占着 CPU）。 */
+      function cancelOcr() {
+        ocrRunSeq++;
+        ocrBusy = false;
+        const w = ocrWorker;
+        ocrWorker = null;
+        terminateWorker(w);
+      }
       async function recognize() {
         if (!currentImg) return toast('请先提供图片', 'warn');
         if (!window.Tesseract) return toast('OCR 引擎未加载，请重启应用', 'error');
@@ -58,27 +74,44 @@ register({
          * 两份进度写进同一条状态行，而 Tesseract 的 worker 还都占着内存。 */
         if (ocrBusy) return toast('上一次识别还没结束', 'warn', 2000);
         ocrBusy = true;
+        const myOcr = ++ocrRunSeq;
+        const img = currentImg;
         result.value = ''; prog.show();
         status.textContent = '初始化 OCR 引擎（首次识别需下载语言包，请耐心等待）…';
+        let w = null;
         try {
-          const r = await OcrGuard.withTimeout(
-            window.Tesseract.recognize(currentImg, langSel.value, {
-              workerPath: 'node_modules/tesseract.js/dist/worker.min.js',
-              corePath: 'node_modules/tesseract.js-core',
-              logger: (m) => {
-                if (m.progress != null) {
-                  status.textContent = (m.status || '处理中') + ' ' + (m.progress * 100).toFixed(0) + '%';
-                  prog.set(m.progress * 100);
-                }
+          /* 【不用 Tesseract.recognize 便捷封装】它在内部 createWorker 并在
+           * worker.recognize() 的 finally 才 terminate；外层超时/离页时拿不到
+           * worker，旧任务会继续跑。这里显式持有 worker，超时、换图、离页都能杀。 */
+          const workerPromise = window.Tesseract.createWorker(langSel.value, 1, {
+            workerPath: 'node_modules/tesseract.js/dist/worker.min.js',
+            corePath: 'node_modules/tesseract.js-core',
+            logger: (m) => {
+              if (myOcr !== ocrRunSeq) return;
+              if (m.progress != null) {
+                status.textContent = (m.status || '处理中') + ' ' + (m.progress * 100).toFixed(0) + '%';
+                prog.set(m.progress * 100);
               }
-            }),
-            OCR_TIMEOUT_MS
-          );
+            }
+          });
+          try {
+            w = await OcrGuard.withTimeout(workerPromise, OCR_TIMEOUT_MS);
+          } catch (e) {
+            /* createWorker 超时后底层仍可能晚到：到了就立刻终止，别留孤儿。 */
+            workerPromise.then((x) => { if (x && x !== ocrWorker) terminateWorker(x); }).catch(() => {});
+            throw e;
+          }
+          if (myOcr !== ocrRunSeq) { terminateWorker(w); return; }
+          ocrWorker = w;
+          const r = await OcrGuard.withTimeout(w.recognize(img), OCR_TIMEOUT_MS);
+          /* 离开页面/换图后旧 worker 可能才返回：此刻页面已可能被复用。 */
+          if (myOcr !== ocrRunSeq) return;
           result.value = (r.data.text || '').trim();
           status.textContent = `✓ 识别完成（置信度 ${(r.data.confidence || 0).toFixed(0)}%）`;
           prog.hide();
           toast('识别完成', 'success');
         } catch (e) {
+          if (myOcr !== ocrRunSeq) return;
           prog.hide();
           /* 按错误类型给可操作的说明，而不是把原始报错甩给用户：
            * 最常见的是引擎起不来（wasm/语言包），那时"再试一次"没用，
@@ -87,21 +120,52 @@ register({
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(reason)}</span>`;
           toast('识别失败：' + reason, 'error');
         } finally {
-          ocrBusy = false;
+          /* 旧轮 finally 不能把复用页面里新一轮的 busy 清掉。 */
+          if (ocrWorker === w) ocrWorker = null;
+          terminateWorker(w);
+          if (myOcr === ocrRunSeq) ocrBusy = false;
         }
       }
       /* objectURL 收口：img 挂的是 URL，blob 几 MB 时（全屏截图）
        * 不释放就是持续占用。进函数先释放上一次的。 */
       let lastObjUrl = null;
       const dropLastUrl = () => { if (lastObjUrl) { URL.revokeObjectURL(lastObjUrl); lastObjUrl = null; } };
+      let loadSeq = 0;
+      /* 页面是否已经切走：选图对话框/剪贴板读取可能晚于 cleanup 返回，
+       * 用这个同步门挡住“页面已复用才把旧 blob 写进预览”。 */
+      let pageGone = false;
+      /* 清掉“当前图片 + 旧结果 + 旧状态”三件套。离页、清空 picker、
+       * 换图读盘前都调用，避免空白预览却还能识别/复制上一张的结果。 */
+      function clearImageState() {
+        currentImg = null;
+        preview.innerHTML = '';
+        dropLastUrl();
+        result.value = '';
+        status.textContent = '';
+        status.style.color = '';
+        prog.hide();
+      }
       /* 【离开页面必须释放 blob URL】预览图用的是 URL.createObjectURL，
        * 全屏截图能有几 MB。原来没有任何收口：进过这个工具页、看过多张图，
        * 那些 blob 会一直被 URL 表引用着（只有 Chrome 主动 GC 才回收），
-       * 而 blob 是整块内存，不是小字符串。本页保活复用时也只需保留当前那张。 */
-      if (window.App && App.onCleanup) App.onCleanup(dropLastUrl);
-      let loadSeq = 0;
+       * 而 blob 是整块内存，不是小字符串。本页保活复用时也只需保留当前那张。
+       * 同时作废在飞的 OCR 与选图：旧 worker / 旧读图返回后不能再写复用页面。 */
+      if (window.App && App.onCleanup) App.onCleanup(() => {
+        pageGone = true;
+        cancelOcr();
+        loadSeq++;
+        clearImageState();
+      });
+      if (window.App && App.onEnter) App.onEnter(() => { pageGone = false; });
       async function fromBlob(blob, label) {
+        if (pageGone) return;
         ++loadSeq;
+        /* 换图就作废在飞的识别：旧 worker 不能把上一张的文字写进新图的结果框。
+         * 同时解开 busy，否则旧 finally 因序号过期不归位，用户会一直被告知“上一次识别还没结束”。 */
+        cancelOcr();
+        result.value = '';
+        status.textContent = '';
+        prog.hide();
         currentImg = blob;
         preview.innerHTML = '';
         dropLastUrl();
@@ -110,9 +174,21 @@ register({
         showInList(label || '剪贴板图片', true);
       }
       async function handleFile(pathArg, blob) {
+        if (pageGone) return;
+        /* 读盘/换图从第一毫秒就作废旧图和旧 OCR：不能等 fromBlob
+         * 才递增，否则读盘这几百毫秒里旧 OCR 仍会把上一张的文字写回结果框。 */
+        cancelOcr();
+        clearImageState();
         const my = ++loadSeq;
         if (blob) return fromBlob(blob);
-        const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pathArg);
+        let r;
+        try {
+          r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pathArg);
+        } catch (e) {
+          /* 读盘失败如果发生在切页之后，调用方的 toast 不能再弹到复用页面。 */
+          if (my !== loadSeq || pageGone) return;
+          throw e;
+        }
         if (my !== loadSeq) return;   // 旧图晚到，别再顶掉新图（R24-35）
         const bin = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
         const type = pathArg.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
@@ -126,7 +202,7 @@ register({
         onChange: (items) => {
           // 单文件槽位：列表里最多一项，换图时 preview 跟着换
           if (selfUpdating) return; // 自己登记的条目（剪贴板/贴图），图片已经加载好了
-          if (!items.length) { currentImg = null; preview.innerHTML = ''; dropLastUrl(); return; }
+          if (!items.length) { cancelOcr(); clearImageState(); return; }
           const it = items[0];
           if (it.virtual) return; // 虚拟条目没有磁盘路径，图片也已就位
           handleFile(it.path).catch((e) => toast(e.message, 'error'));
@@ -140,12 +216,15 @@ register({
         if (imgItem) { await fromBlob(imgItem.getAsFile(), '剪贴板图片'); toast('已读取剪贴板截图', 'success', 1200); }
       });
       const pasteBtn = btn('粘贴截图（Win+Shift+S 后点这里）', 'btn-secondary', async () => {
+        const myLoad = ++loadSeq;
         try {
           const imgData = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
+          /* 读剪贴板期间切页：旧图不能写进复用页面。 */
+          if (myLoad !== loadSeq) return;
           if (!imgData) return toast('剪贴板中没有图片', 'warn');
           const bin = Uint8Array.from(atob(imgData.split(',')[1]), c => c.charCodeAt(0));
           await fromBlob(new Blob([bin], { type: 'image/png' }), '剪贴板图片');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { if (myLoad === loadSeq) toast(e.message, 'error'); }
       }, 'clipboard');
       page.appendChild(div('card', div('card-title', '图片'),
         div('form-row', pasteBtn, ' ', h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '语言'), langSel),

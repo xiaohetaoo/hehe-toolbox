@@ -81,6 +81,7 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try { if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
         });
       }
       const cancelBtn = btn('取消', 'btn-danger-plain', () => { pageCleanup(false); }, 'square');

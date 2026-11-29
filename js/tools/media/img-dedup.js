@@ -13,6 +13,9 @@ register({
     keywords: ['相似', '图片', '重复', '去重', 'dhash'],
     render(page) {
       let running = false; // 防重入标志：处理中禁止重复点击
+      /* 每一轮扫描的序号：离开页面/重新开始后，旧轮的 LIST、缩略图与最终文案
+       * 都不能再写回复用页面。 */
+      let runSeq = 0;
       /* 停止标志：停止按钮与离开页面共用。原来整文件夹逐张读图没有任何停止入口，
        * 切页后也照跑（几千张照片的目录要跑好几分钟）。 */
       let cancelFlag = false;
@@ -32,18 +35,22 @@ register({
         if (running) return; // 防重入：重复扫描会叠加两次哈希计算
         running = true;
         if (!dir) { running = false; return toast('请先选择文件夹', 'warn'); }
+        const myRun = ++runSeq;
+        /* 锁定开始目录：扫描中用户还能改选择器，旧文件名不能拿到新目录里拼。 */
+        const runDir = dir;
         cancelFlag = false; stopBtn.disabled = false;
         prog.show(); listBox.innerHTML = ''; status.textContent = '读取图片…';
         try {
-          const items = await invoke(Channels.CHANNELS.FS.LIST, dir);
+          const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
+          if (myRun !== runSeq) return;
           const imgs = items.map(x => x.name || x).filter(n => /\.(png|jpe?g|bmp|webp)$/i.test(n));
-          if (imgs.length < 2) { toast('图片不足 2 张', 'warn'); return; }
+          if (imgs.length < 2) { status.textContent = '图片不足 2 张，请选择至少 2 张图片'; toast('图片不足 2 张', 'warn'); return; }
           const hashes = [];
           for (let i = 0; i < imgs.length; i++) {
-            if (cancelFlag) break;   // 用户点了停止，或已离开页面
+            if (cancelFlag || myRun !== runSeq) break;   // 用户点了停止，或已离开页面
             prog.set(i / imgs.length * 100);
             status.textContent = `计算指纹 ${i + 1}/${imgs.length}`;
-            const p = dir.replace(/[\\/]+$/, '') + '/' + imgs[i];
+            const p = runDir.replace(/[\\/]+$/, '') + '/' + imgs[i];
             try {
               const img = await loadImg(p);
               // dHash：9x8 灰度，水平相邻比较 → 64 bit
@@ -77,6 +84,7 @@ register({
             } catch (e) { /* 跳过损坏图片 */ }
           }
           const scanned = hashes.length, total = imgs.length;
+          if (myRun !== runSeq) return;
           const wasStopped = cancelFlag;
           status.textContent = '比对中…';
           const thresh = Math.max(0, Math.min(20, +threshIn.value || 6));
@@ -122,13 +130,28 @@ register({
             listBox.appendChild(card);
           });
           toast(`发现 ${groups.length} 组相似图片`, wasStopped ? 'warn' : 'success');
-        } catch (e) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); prog.hide(); }
-        finally { prog.hide(); running = false; stopBtn.disabled = true; }
+        } catch (e) { if (myRun === runSeq) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); prog.hide(); } }
+        finally {
+          /* 只复位自己这一轮：旧轮不能在复用页面里清掉新一轮的 running/按钮。 */
+          if (myRun === runSeq) { prog.hide(); running = false; stopBtn.disabled = true; }
+        }
       }
       window.App.onCleanup(() => {
+        runSeq++;
         cancelFlag = true;
-        try { stopBtn.disabled = true; prog.hide(); } catch (e) {}
+        try {
+          stopBtn.disabled = true; prog.hide();
+          if (running) status.textContent = '已离开页面，扫描已停止';
+          running = false;
+        } catch (e) {}
       });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try {
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次扫描已停止，可重新开始';
+          } catch (e) {}
+        });
+      }
       page.appendChild(div('card', div('card-title', '图片文件夹'),
         div('form-row', pickBtn, dirLabel,
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '相似阈值'), threshIn,

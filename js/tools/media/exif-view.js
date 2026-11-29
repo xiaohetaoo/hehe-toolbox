@@ -17,6 +17,8 @@ register({
     render(page) {
       const result = div('');
       let analyzeSeq = 0;
+      /* 离开页面作废在飞的 EXIF 分析：旧结果不写回复用页面。 */
+      if (window.App && App.onCleanup) App.onCleanup(() => { analyzeSeq++; });
       const picker = filePicker({
         text: T('拖入 JPEG 照片查看 EXIF'),
         single: true,

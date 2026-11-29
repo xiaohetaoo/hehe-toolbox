@@ -142,7 +142,17 @@
           canceled = true;
           if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
           if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+          /* 处理中离页：状态行也要跟着停，否则复用回来显示“处理中”但按钮已可用。 */
+          try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
+        });
+      }
+      if (window.App && App.onEnter) {
+        /* 复用回来：清掉离页临时状态，保留真正的完成/取消结果。 */
+        App.onEnter(() => {
+          try {
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始';
+          } catch (e) {}
         });
       }
 

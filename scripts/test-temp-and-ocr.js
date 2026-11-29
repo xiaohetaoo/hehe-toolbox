@@ -78,8 +78,11 @@ t('OCR2 批量 OCR 仍保留超时归因与 finally 复位', () => {
   assert.ok(/OcrGuard\.withTimeout/.test(src), '单张超时保护不见了');
   /* 锁的是：finally 复位 running 与 prog —— v0.9 加停止按钮后还要同步复位
    * 按钮（取消后按钮可回用）。复位丢了表现为「第二次点开始没反应」。 */
-  assert.ok(/finally \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true; \}/.test(src),
-    'finally 复位不见了（应同时复位 running / prog / 停止按钮）');
+  /* 锁的是：v0.9 后期给批量识别加了批次序号，finally 只在当前批复位；
+   * 旧批不能把新批的按钮/进度关掉。复位本身仍必须存在。 */
+  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true; \}/.test(src)
+    && /finally \{[\s\S]{0,300}?ocrPending = false;/.test(src),
+    'finally 复位不见了（应同时复位 running / prog / 停止按钮，并释放 pending）');
 });
 
 /* ============ 17b) MB 口径 ============ */

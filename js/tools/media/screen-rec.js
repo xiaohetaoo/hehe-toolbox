@@ -395,7 +395,8 @@ register({
             stopBtn.disabled = !on;
             pauseBtn.disabled = !on || paused;
             resumeBtn.disabled = !on || !paused;
-            if (!on && /录制中|正在封装/.test(status.textContent || '')) status.textContent = '已离开页面，录制已停止';
+            if (!on && /录制中|正在封装/.test(status.textContent || '')) status.textContent = '上次录制未完成，已停止';
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上次录制已停止';
             /* 恢复预览：录制没在跑时才恢复（录制要独占设备） */
             if (!on) {
               if (camSel.value) startPreview(camSel.value);

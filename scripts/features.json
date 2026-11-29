@@ -35,7 +35,13 @@
       "scripts/lib/*",
       "scripts/features.json",
       "scripts/assertions-baseline.json",
-      "scripts/source-assertions-baseline.txt"
+      "scripts/source-assertions-baseline.txt",
+      "lib/err-human.js",
+      "lib/hotkey.js",
+      "lib/net-parse.js",
+      "lib/presets.js",
+      "lib/page-lifecycle.js",
+      "lib/job-queue.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -54,7 +60,15 @@
       "test-source-assertions.js",
       "test-aux-csp.js",
       "test-window-security*",
-      "test-features-map.js"
+      "test-features-map.js",
+      "test-err-human*",
+      "test-hotkey*",
+      "test-net-parse.js",
+      "test-backup-copy.js",
+      "test-proc-detail.js",
+      "test-presets*",
+      "test-page-lifecycle.js",
+      "test-job-queue*"
     ]
   },
   "ui-shell": {

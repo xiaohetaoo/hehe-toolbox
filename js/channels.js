@@ -163,6 +163,7 @@
       READ_FILE_B64: 'fs:read-file-b64',
       READ_TEXT: 'fs:read-text',
       RENAME: 'fs:rename',
+    COPY_TREE: 'fs:copy-tree',
       SCAN_EMPTY_DIRS: 'fs:scan-empty-dirs',
       SCAN_JUNK: 'fs:scan-junk',
       SCAN_TREE: 'fs:scan-tree',
@@ -187,6 +188,7 @@
     /* ---- 后台任务控制 ---- */
     JOB: {
       KILL: 'job:kill',
+    LIST: 'job:list',
     },
 
     /* ---- 局域网扫描 ---- */

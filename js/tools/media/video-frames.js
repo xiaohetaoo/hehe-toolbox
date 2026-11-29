@@ -32,6 +32,10 @@ register({
           } catch (e) {}
         });
       }
+      /* 复用回来：清掉“已离开页面”的临时状态，保留真正的导出结果。 */
+      if (window.App && App.onEnter) App.onEnter(() => {
+        try { if (/^已离开页面/.test(outLabel.textContent || '')) outLabel.textContent = ''; } catch (e) {}
+      });
       const picker = filePicker({
         text: '拖入或选择视频文件',
         single: true,
@@ -55,6 +59,8 @@ register({
         running = true;
         if (!picker.count) { running = false; return toast('请先选择视频', 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
+        /* 预检期间切页：不能再弹环境提示或继续往下走。 */
+        if (runToken !== frameRunSeq) { running = false; return; }
         if (!st.ffmpeg) { running = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
         /* 【用户点「取消」必须真的取消，不能当成"用默认目录"】
@@ -84,6 +90,8 @@ register({
           return;
         }
         if (!picked || !picked[0]) { running = false; return; }   // 用户取消：什么都不做
+        /* 选目录期间也可能已经切页：不能把刚选的目录当成用户此刻的意图。 */
+        if (runToken !== frameRunSeq) { running = false; return; }
         const finalDir = picked[0];
         goBtn.disabled = true; outLabel.textContent = '处理中…';
         try {

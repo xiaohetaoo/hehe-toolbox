@@ -70,7 +70,20 @@
       /* 【per-run 序号】读文件 / embedFont / 保存框都是 await，期间用户可能切页。
        * 之后写盘与 toast 不该落到新页面上（pdf-lib 处理本身没有可取消的 job）。 */
       let wmRunSeq = 0;
-      window.App.onCleanup(() => { wmRunSeq++; });
+      window.App.onCleanup(() => {
+        wmRunSeq++;
+        /* 处理中离页：旧轮 finally 因序号过期不再回写，必须在这里把按钮/状态复位，
+         * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
+        try {
+          runBtn.disabled = false;
+          if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+        } catch (e) {}
+      });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+        });
+      }
 
       const picker = ui.filePicker({
         text: '选择 PDF 文件',
@@ -257,7 +270,7 @@
           status.textContent = '';
           toast('生成失败：' + (e && e.message || e), 'error', 6000);
         } finally {
-          runBtn.disabled = false;
+          if (runToken === wmRunSeq) runBtn.disabled = false;
         }
       }, 'droplet');
 
@@ -319,7 +332,18 @@
       const OCR_TOOL = 'screenshot-ocr';
       /* 【per-run 序号】逐页取文字有 await，切页后不该继续跑完、更不该弹模态框 */
       let txtRunSeq = 0;
-      window.App.onCleanup(() => { txtRunSeq++; });
+      window.App.onCleanup(() => {
+        txtRunSeq++;
+        try {
+          runBtn.disabled = false;
+          if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
+        } catch (e) {}
+      });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次提取已停止，可重新开始'; } catch (e) {}
+        });
+      }
 
       const picker = ui.filePicker({
         text: '选择 PDF 文件', single: true, emptyText: '还没有选择 PDF',
@@ -421,7 +445,7 @@
           status.textContent = '';
           toast('提取失败：' + (e && e.message || e), 'error', 6000);
         } finally {
-          runBtn.disabled = false;
+          if (runToken === txtRunSeq) runBtn.disabled = false;
         }
       }, 'type');
 
@@ -462,7 +486,18 @@
       const result = div('');
       /* 【per-run 序号】load/save/保存框都是 await，切页后不该再写盘与 toast */
       let slimRunSeq = 0;
-      window.App.onCleanup(() => { slimRunSeq++; });
+      window.App.onCleanup(() => {
+        slimRunSeq++;
+        try {
+          runBtn.disabled = false;
+          if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+        } catch (e) {}
+      });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+        });
+      }
 
       const picker = ui.filePicker({
         text: '选择 PDF 文件', single: true, emptyText: '还没有选择 PDF',
@@ -533,7 +568,7 @@
           status.textContent = '';
           toast('瘦身失败：' + (e && e.message || e), 'error', 6000);
         } finally {
-          runBtn.disabled = false;
+          if (runToken === slimRunSeq) runBtn.disabled = false;
         }
       }, 'filter');
 

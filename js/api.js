@@ -48,6 +48,21 @@
   // 把错误渲染成「原文 + 建议」的文本，供各工具统一使用
   function errText(e) {
     if (!e) return '操作失败';
+    /* 【先过人话层】系统原文（"错误码 29"、"EPERM"、"Command failed: …"）
+     * 普通用户看不懂，也不知道该做什么。lib/err-human.js 把它翻成
+     * 「发生了什么 + 建议怎么办」；**认不出的错误原样返回**——
+     * 编一个错的原因是比不翻译更糟的事，用户会照着错的建议去操作。 */
+    const H = window.ErrHuman;
+    if (H) {
+      const en = !!(window.i18n && window.i18n.lang === 'en');
+      const h = H.humanize(e, en ? 'en' : 'zh');
+      if (h.matched) {
+        const sep = en ? '. ' : '。';
+        const tail = (en ? 'Tip: ' : '建议：') + h.advice;
+        return h.message + sep + tail;
+      }
+      /* 没认出来：保留原文（含 advice，如果主进程给了的话） */
+    }
     const msg = e.message || String(e);
     return e.advice ? (msg + '\n建议：' + e.advice) : msg;
   }

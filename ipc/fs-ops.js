@@ -1465,11 +1465,112 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     throw err;
   }
 });
+  /* ======================= 定时备份：递归复制目录 =======================
+   *
+   * 【为什么需要它】「定时任务」原本只能发通知/清理临时文件，用户最想要的
+   * 「每天把某个目录备一份」做不了。这条通道就是补这个能力。
+   *
+   * 【关键设计：失败不留半套】
+   * 复制到一半失败（磁盘满、某个文件被占用）时，**不能**把半套结果留在目标
+   * 位上让用户以为备份成功了。做法：先复制到 `.hehe-bak-<ts>` 临时目录，
+   * 全部成功后再改成正式名；中途失败就删掉临时目录。用户要么拿到完整备份，
+   * 要么什么都没有 —— 不会拿到一份缺文件的。
+   *
+   * 【抽成独立函数而不是只写在 handler 里】
+   * 定时备份（main.js 的 schedFire）也要用它。如果定时那条另写一份复制逻辑，
+   * 「手动备份成功、定时备份失败」会变成最难查的一类 bug。 */
+  async function copyTree(srcDir, destDir, hooks) {
+    const hk = hooks || {};
+    const src = normalizeRootForScan(srcDir);
+    const destRoot = normalizeRootForScan(destDir);
+    if (path.resolve(src) === path.resolve(destRoot)) throw new Error('源目录与目标目录不能是同一个');
+    /* 【目标不能在源里面】否则会边复制边把复制出来的东西再复制进去，
+     * 无限递归直到磁盘满。这是"备份把自己撑爆"的经典事故。 */
+    const rel = path.relative(src, destRoot);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
+    }
+
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const tmpDir = destRoot + '.hehe-bak-' + stamp;
+    let copied = 0, bytes = 0, skippedLinks = 0, lastEmit = 0, failed = null;
+
+    async function walk(from, to) {
+      await fsp.mkdir(to, { recursive: true });
+      let entries;
+      try { entries = await fsp.readdir(from, { withFileTypes: true }); }
+      catch (err) { throw new Error('无法读取目录：' + from + '（' + (err.code || err.message) + '）'); }
+      for (const ent of entries) {
+        if (typeof hk.cancel === 'function' && hk.cancel()) throw new Error('已取消');
+        const f = path.join(from, ent.name);
+        const t = path.join(to, ent.name);
+        /* 【符号链接一律跳过并计数】链接可能指向目录外，跟进去会备份到
+         * 不相干的东西；跳过并如实报告"有 N 个链接没备"，比静默跟随安全。 */
+        if (ent.isSymbolicLink()) { skippedLinks++; continue; }
+        if (ent.isDirectory()) { await walk(f, t); continue; }
+        if (!ent.isFile()) { skippedLinks++; continue; }
+        try {
+          await fsp.copyFile(f, t);
+          const st = await fsp.stat(t).catch(() => null);
+          if (st) { bytes += st.size; copied++; }
+        } catch (err) {
+          /* 【单个文件失败就整体失败】备份的意义是"完整"，少一个文件就不该
+           * 报告成功。不吞错，让外层回滚临时目录。 */
+          throw new Error('复制失败：' + f + '（' + (err.code || err.message) + '）');
+        }
+        const now = Date.now();
+        if (now - lastEmit > 300) {
+          lastEmit = now;
+          if (typeof hk.onProgress === 'function') {
+            try { hk.onProgress({ copied, bytes }); } catch (err2) {}
+          }
+        }
+      }
+    }
+
+    try {
+      await walk(src, tmpDir);
+      /* 全部成功才把它变成正式名字 */
+      await fsp.rm(destRoot, { recursive: true, force: true }).catch(() => {});
+      await fsp.rename(tmpDir, destRoot);
+    } catch (err) {
+      failed = (err && err.message) || String(err);
+      await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+    if (failed) throw new Error(failed);
+    return { ok: true, src, dest: destRoot, copied, bytes, skippedLinks };
+  }
+
+  handle(CH.FS.COPY_TREE, async (e, srcDir, destDir) => {
+    const id = 'bak' + ctx.nextJobSeq();
+    const cancelRef = { canceled: false };
+    jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
+    setLatestCancelable(() => { cancelRef.canceled = true; });
+    /* 【用显式 hooks 对象，不给函数挂属性】
+     * 挂属性虽然能跑，但 tsc 认不到、多任务并发时也是隐患
+     * （_cancel 是函数级共享状态，两个备份同时跑会互相覆盖）。 */
+    const hooks = {
+      cancel: () => cancelRef.canceled,
+      onProgress: (p) => {
+        try { send('job:progress', { id, kind: 'backup', files: p.copied, size: p.bytes }); } catch (err) {}
+      },
+    };
+    try {
+      const r = await copyTree(srcDir, destDir, hooks);
+      return Object.assign({ id }, r);
+    } finally {
+      jobs.delete(id);
+    }
+  });
+
   /* ======================= 供 main.js 复用的实现 =======================
    * 这些函数在被搬走的这段代码里定义，但域外（main.js 的其他域）也在用。
    * 与其把它们复制一份回去（两份实现迟早分叉），不如反向导出、调用方改从这里取。
    * 这正是「搬」而不是「改」：函数体一个字节都没动。 */
   return {
     writeFileAtomic, dirSizeFast, walkDir, uniqueTarget, isOwnTempName,
+    /* copyTree 同时给「定时备份」用：定时在后台跑、不经过渲染层，
+     * 但必须与手动备份走同一份实现，否则两条路的行为会分叉。 */
+    copyTree,
   };
 };

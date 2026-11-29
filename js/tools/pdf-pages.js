@@ -86,11 +86,23 @@
        * 旧结果会覆盖新文件：界面显示 B，doc/pageOrder 却是 A，
        * 后续「删除这些页 / 另存为」会作用在错的文件上。 */
       let loadSeq = 0;
-      window.App.onCleanup(() => { pagesRunSeq++; loadSeq++; });
+      window.App.onCleanup(() => {
+        pagesRunSeq++; loadSeq++;
+        /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
+         * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
+        try {
+          if (status.textContent && /生成中|读取中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+        } catch (e) {}
+      });
 
       const fileHint = div('field-hint', '未选择文件');
       const pageList = div('pdfp-list');
       const status = div('field-hint', '');
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+        });
+      }
       const toolbar = div('form-row');
       const rangeInput = h('input', {
         class: 'input input-sm', placeholder: '页码范围，如 1,3,5-8', style: { width: '200px' },

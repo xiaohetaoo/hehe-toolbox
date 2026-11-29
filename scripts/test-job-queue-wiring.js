@@ -1,0 +1,110 @@
+'use strict';
+/* 任务队列的接线检查。
+ * 分级逻辑由 test-job-queue.js（21 条）覆盖；这里锁三端：
+ * 主进程真的返回任务、渲染层真的在查、界面真的显示了。 */
+const fs = require('fs');
+const path = require('path');
+const { readSrc } = require('./lib/harness');
+const assert = require('assert');
+
+let pass = 0, fail = 0;
+const t = (name, fn) => {
+  try { fn(); console.log('PASS  ' + name); pass++; }
+  catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
+};
+
+const ROOT = path.resolve(__dirname, '..');
+/* 【index.html 不能用 readSrc】readSrc 剥 // 注释会把 HTML 内容吃掉。 */
+const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const main = readSrc('main.js');
+const ind = readSrc('js/job-indicator.js');
+const app = readSrc('js/app.js');
+
+t('JQ1 JOB.LIST 在主进程里注册了', () => {
+  /* 锁的是：通道登记在表里但没人实现 —— 渲染层轮询永远拿到 undefined，
+   * 指示器一直显示 0（或一直报错）。 */
+  assert.ok(/handle\(CH\.JOB\.LIST/.test(main), '主进程没有 JOB.LIST handler');
+});
+
+t('JQ2 JOB.LIST 只返回安全字段（不泄露 ownerWC 与 cancel 闭包）', () => {
+  /* 锁的是：把整个 job 对象返回给渲染层 —— 那里面能直接杀任务，
+   * 绕开了 job:kill 的归属校验。 */
+  const seg = main.slice(main.indexOf('handle(CH.JOB.LIST'), main.indexOf('handle(CH.JOB.LIST') + 1400);
+  assert.ok(/showsInIndicator/.test(seg), '没有按分级过滤');
+/* 锁的是：把整个 job 对象返回给渲染层 —— 里面带着 ownerWC 与
+   * cancel 闭包，等于绕开 job:kill 的归属校验直接杀别人窗口的任务。
+   * 只能源码断言：要验的是返回值的字段集合。 */
+  assert.ok(!/ownerWC/.test(seg), '把 ownerWC 返回出去了');
+/* 锁的是：cancel 闭包被序列化返回 —— IPC 不能传函数，实战里会变成
+   * undefined，而调用方以为能取消。
+   * 只能源码断言：要验的是返回值里没有这个字段。 */
+  assert.ok(!/cancel:/.test(seg), '把 cancel 闭包返回出去了');
+});
+
+t('JQ3 主进程按分级过滤（秒级任务不进列表）', () => {
+  /* 锁的是：Ping 之类离页即杀的任务也出现在"后台任务"里，
+   * 用户以为有个任务在跑，其实早停了。 */
+/* 锁的是：Ping 这类离页即杀的任务也进"后台任务"列表 ——
+   * 用户以为它在跑，其实早停了。只能源码断言：要验的是过滤调用的存在。 */
+  assert.ok(/jobQueue\.showsInIndicator/.test(main), '没有用分级判据');
+/* 锁的是：返回值缺 tier —— 界面上无法说明"这任务离页后会继续"。 */
+  assert.ok(/jobQueue\.tierOf/.test(main), '没有返回 tier');
+});
+
+t('JQ4 任务登记时自动打 startedAt（不靠调用方记得传）', () => {
+  /* 锁的是：几十个 handler 各自传时间戳，漏一个就显示"已运行 0 秒"。 */
+  const jo = readSrc('lib/job-owner.js');
+/* 锁的是：startedAt 靠几十个 handler 各自记得传，漏一个就显示
+   * "已运行 0 秒"。只能源码断言：要验的是登记入口里自动打点。 */
+  assert.ok(/startedAt/.test(jo), 'OwnerJobMap 没有补 startedAt');
+/* 锁的是：无条件覆盖 startedAt —— 迁移期显式传值的代码会被改掉。 */
+  assert.ok(/'startedAt' in job/.test(jo), '没有防覆盖判断');
+});
+
+t('JQ5 指示器在 index.html 里加载且早于 app.js', () => {
+  /* 锁的是：app.js 挂载时 window.JobIndicator 还没定义 —— 指示器静默不出现。 */
+  const iInd = html.indexOf('<script src="js/job-indicator.js">');
+  const iApp = html.indexOf('<script src="js/app.js">');
+  assert.ok(iInd > 0, '没有引入 job-indicator.js');
+  assert.ok(iInd < iApp, 'job-indicator.js 必须早于 app.js');
+});
+
+t('JQ6 app.js 真的把它挂到顶栏了', () => {
+  /* 锁的是：组件写好了但没人挂 —— 用户永远看不到。 */
+/* 锁的是：组件写好了但没人挂载 —— 用户永远看不到入口。 */
+  assert.ok(/JobIndicator\.mount/.test(app), 'app.js 没有 mount');
+});
+
+t('JQ7 轮询在无任务时放慢（不空转占资源）', () => {
+  /* 锁的是：固定 2 秒一次 —— 没任务时也在不停 IPC，笔记本上费电。 */
+/* 锁的是：固定间隔轮询 —— 没任务时也在不停 IPC，笔记本上费电。 */
+  assert.ok(/POLL_IDLE_MS/.test(ind) && /POLL_BUSY_MS/.test(ind), '没有两档轮询间隔');
+  const idle = Number((/POLL_IDLE_MS\s*=\s*(\d+)/.exec(ind) || [])[1]);
+  const busy = Number((/POLL_BUSY_MS\s*=\s*(\d+)/.exec(ind) || [])[1]);
+  assert.ok(idle > busy, '空闲间隔应该大于忙时间隔：idle=' + idle + ' busy=' + busy);
+});
+
+t('JQ8 请求失败时不把列表清空（避免误报"没有任务"）', () => {
+  /* 锁的是：catch 里把 lastItems 清成 [] —— 主进程抖一下，
+   * 用户就看到"任务全没了"，实际还在跑。 */
+  const seg = ind.slice(ind.indexOf('async function refresh'), ind.indexOf('async function refresh') + 900);
+  const catchSeg = seg.slice(seg.indexOf('catch'));
+/* 锁的是：catch 里把列表清空 —— 主进程抖一下用户就看到"任务全没了"，
+   * 实际它们还在跑。只能源码断言：要验的是 catch 分支不写这个变量。 */
+  assert.ok(!/lastItems\s*=\s*\[\]/.test(catchSeg), '失败时清空了列表');
+});
+
+t('JQ9 面板里能取消任务', () => {
+  /* 锁的是：只能看不能停 —— 发现任务卡住了也没法治。 */
+/* 锁的是：只能看不能停 —— 发现任务卡住也没法治。 */
+  assert.ok(/JOB\.KILL/.test(ind), '面板里没有取消入口');
+});
+
+t('JQ10 没有任务时指示器隐藏（不占顶栏空间）', () => {
+  /* 锁的是：一直显示"0 个任务"—— 顶栏在 720px 窗口下很挤。 */
+/* 锁的是：一直显示"0 个任务"—— 顶栏在 720px 窗口下很挤。 */
+  assert.ok(/display.*none|display = 'none'/.test(ind), '没有隐藏逻辑');
+});
+
+console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
+process.exit(fail ? 1 : 0);

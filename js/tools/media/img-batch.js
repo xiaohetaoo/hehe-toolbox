@@ -58,14 +58,18 @@ register({
         if (!outDir) {
           const firstDir = window.PathText.dirname(paths[0]);
           outDir = firstDir + '/hehe-processed';
-          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); }
-        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); } }
+          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); }
+        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); } }
+        /* 建目录期间切页：不再清空预览/写状态，也不启动这一轮。 */
+        if (batchToken !== batchRunSeq) return;
         let ok = 0, fail = 0;
         preview.innerHTML = '';
+        status.textContent = `处理中 0/${paths.length}…`;
         try {
         for (let i = 0; i < paths.length; i++) {
           if (cancelFlag || batchToken !== batchRunSeq) break;   // 用户点了停止，或已离开页面
           prog.set((i + 1) / paths.length * 100);
+          status.textContent = `处理中 ${i + 1}/${paths.length}…`;
           const p = paths[i];
           try {
             const img = await loadImg(p);
@@ -105,14 +109,24 @@ register({
             //  或上一轮的输出 a.jpg 被这一轮冲掉）。
             // fs:unique-path 在目标不存在时原样返回，所以无损。
             const finalPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
+            /* UNIQUE_PATH 期间点停止/切页：这一张不再落盘。 */
+            if (cancelFlag || batchToken !== batchRunSeq) break;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, finalPath, dataUrl.split(',')[1]);
             ok++;
             const origSize = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
             const newSize = (await invoke(Channels.CHANNELS.FS.STAT, finalPath)).size;
+            /* 写盘与 STAT 期间也可能切页：不要把旧轮结果追加进复用页面。 */
+            if (cancelFlag || batchToken !== batchRunSeq) break;
             preview.appendChild(div('form-row', h('span', { class: 'tag tag-green' }, '✓'), h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, name),
               h('span', { class: 'field-hint' }, `${fmtBytes(origSize)} → ${fmtBytes(newSize)}（${newSize <= origSize ? '-' : '+'}${Math.abs((1 - newSize / origSize) * 100).toFixed(0)}%）`)));
-          } catch (e) { fail++; preview.appendChild(div('form-row', h('span', { class: 'tag tag-red' }, '✗'), h('span', { style: { fontSize: '12px' } }, p), h('span', { class: 'field-err' }, e.message))); }
+          } catch (e) {
+            if (cancelFlag || batchToken !== batchRunSeq) break;
+            fail++;
+            preview.appendChild(div('form-row', h('span', { class: 'tag tag-red' }, '✗'), h('span', { style: { fontSize: '12px' } }, p), h('span', { class: 'field-err' }, e.message)));
+          }
         }
+        /* 旧轮收尾不能改写复用页面的状态：新一轮可能已经开始了。 */
+        if (batchToken !== batchRunSeq) return;
         /* 【点了停止就不能说"完成"】停在第 3 张也报"处理完成"会让人以为整批都做了 */
         if (cancelFlag) {
           const leftN = paths.length - ok - fail;
@@ -137,11 +151,19 @@ register({
         batchRunSeq++;
         try {
           stopBtn.disabled = true; prog.hide();
+          /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
+          if (running) status.textContent = '已离开页面，批量处理已停止';
           /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
           running = false;
           picker.setLocked(false);
         } catch (e) {}
       });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          /* 复用回来：清掉离页临时文案，保留真正的完成/失败结果。 */
+          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+        });
+      }
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el));
       page.appendChild(div('card', div('card-title', '处理参数'),
         div('form-row', h('span', { class: 'form-label' }, '尺寸'), h('span', { class: 'field-hint' }, '缩放%'), scaleIn, ' 或 宽', widthIn, '×高', heightIn,

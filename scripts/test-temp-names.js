@@ -182,6 +182,9 @@ t('17 全项目：凡是从 %TEMP% 提交到用户输出目录的地方，都不
     /* FFmpeg 手动挑选的备用名分支：writeTmp(dest) 就在 dest 的父目录里，
      * 与目标同卷；变量叫 tmp2 只是与上一分支的 tmp 区分。 */
     'fsp.rename(tmp2, dest)',           // FFmpeg 挑选：同目录临时名
+      /* 定时备份：tmpDir = destRoot + '.hehe-bak-<时间戳>'，建在**目标目录的同级**，
+       * 与最终目标同卷，所以这一步改名不会跨卷。变量名带 dir 只是因为它是个目录。 */
+      'fsp.rename(tmpDir, destRoot)',     // 定时备份：同级临时目录改名
     'fsp.rename(srcAbs, bakPath)',      // 搬家：源改名为同级 .bak
     'fsp.rename(bakPath, srcPath)',     // 搬家回滚
     'fsp.rename(src, dst)',             // moveFile 内部（EXDEV 已兜底）

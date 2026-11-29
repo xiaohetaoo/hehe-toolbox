@@ -112,6 +112,18 @@ t('7f subscribe：handler 抛异常不会拖垮订阅', () => {
   assert.strictEqual(calls, 2, '单条事件解析失败不该让订阅停止工作');
 });
 
+t('7h subscribe：调用方已知 id 时不会被同前缀的其它任务抢走', () => {
+  const env = loadJobPrefix();
+  const got = [];
+  /* 两个窗口同时下载 FFmpeg 时，先到的事件属于另一个窗口；claimId 让本页
+   * 从注册那一刻就只认自己的 dl<数字>。 */
+  env.JP.subscribe('dl', (d) => got.push(d.id), { claimId: 'dl999' });
+  env.emit('dl100', { pct: 10 });
+  env.emit('dl999', { pct: 50 });
+  env.emit('dl100', { pct: 80 });
+  assert.deepStrictEqual(got, ['dl999'], 'claimId 没有阻止先到先得：' + JSON.stringify(got));
+});
+
 t('7g 渲染层不再有手写 job 前缀正则（全部走 subscribe）', () => {
   /* 【这是源码断言，理由必须写清】
    * 1) 锁的历史回归：'dl' vs 'dlg' 前缀重叠事故、测速页"先到先得"抢 id、

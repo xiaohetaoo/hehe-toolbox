@@ -20,7 +20,11 @@
     favorites: [], recents: [],
     tabs: [],            // 打开的工具 id 列表
     view: { type: 'home' },
-    collapsed: false
+    collapsed: false,
+    /* hotkeys：用户自定义的快捷键（来自 STORE 的 settings.hotkeys）。
+     * 启动时读一次缓存到这里，onDocKey 是热路径每按一次键都要读，
+     * 不能每次都走 IPC。设置页改完会同步更新这个字段。 */
+    hotkeys: {}
   };
 
   /* ============ 高危功能 ============
@@ -255,6 +259,13 @@
     const rec = await invoke(Channels.CHANNELS.STORE.GET, 'recents', []);
     state.favorites = (Array.isArray(fav) ? fav : []).filter(x => typeof x === 'string');
     state.recents = (Array.isArray(rec) ? rec : []).filter(x => typeof x === 'string');
+    /* 【快捷键配置】onDocKey 是热路径（每按一次键都过），不能每次都 IPC。
+     * 启动读一次缓存到 state.hotkeys；设置页改完会同步更新这里。
+     * 坏 store 同样兜底成空对象，让缺省值（Ctrl+K）生效。 */
+    try {
+      const hk = await invoke(Channels.CHANNELS.STORE.GET, 'settings.hotkeys', {});
+      state.hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
+    } catch (e) { state.hotkeys = {}; }
   }
   async function toggleFavorite(toolId) {
     if (!Array.isArray(state.favorites)) state.favorites = [];
@@ -413,6 +424,8 @@
     maxBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.MAXIMIZE).catch(() => {}));
     const closeBtn = h('button', { class: 'tb-btn close', title: T('common.close') }, icon('x', 'icon-lg'));
     closeBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.CLOSE).catch(() => {}));
+    /* 任务指示器：插在主题按钮之前（离窗口控制按钮远一点，避免误点） */
+    if (window.JobIndicator) window.JobIndicator.mount(tbRight);
     tbRight.appendChild(themeBtn); tbRight.appendChild(minBtn); tbRight.appendChild(maxBtn); tbRight.appendChild(closeBtn);
     titlebar.appendChild(tbRight);
 
@@ -641,7 +654,19 @@
     });
     const onDocClick = (e) => { if (!searchDrop.contains(e.target) && e.target !== searchInput) searchDrop.classList.remove('show'); };
     const onDocKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      /* 【快捷键可自定义】原先是硬编码 Ctrl+K。现在从设置里读，缺省仍是
+       * Ctrl+K —— 老用户升级后行为不变。匹配交给 lib/hotkey.js：
+       * 修饰键顺序、大小写、key/code 的差异都在那一层处理。 */
+      const HK = window.Hotkey;
+      /* 【配置来源必须与设置页一致】设置页写的是 STORE 的
+       * `settings.hotkeys`（缓存在 state.hotkeys），这里也从同一处读。
+       * 早期版本读 state.prefs.hotkeys —— 那条路径从来没人写过，
+       * 等于「改了设置不生效」而且不报错，是最难查的一类。 */
+      const hkMap = state.hotkeys || {};
+      const hkCombo = hkMap.commandPalette || 'Ctrl+K';
+      const hkHit = HK ? HK.matches(e, hkCombo)
+        : ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k');
+      if (hkHit) {
         e.preventDefault();
         /* 【优先打开命令面板，聚焦搜索框作为兜底】
          * 面板能直达任何工具与命令（含首页/设置/主题/语言），
@@ -2593,6 +2618,100 @@
     });
     kaRow.appendChild(div('set-control', kaSel));
     body.appendChild(kaRow);
+
+    /* ================= 快捷键自定义 =================
+     * 【为什么值得做】Ctrl+K 原来是硬编码的。用户如果和别的软件撞键
+     * （某些输入法、IDE、截图工具），没有任何办法绕开，只能不用这个功能。
+     *
+     * 【为什么存主进程】设置要跨重启保留。渲染层 localStorage 在切语言
+     * 重建整壳时会随壳一起丢，所以走 STORE。
+     *
+     * 【非法组合当场拒绝】用 lib/hotkey.js 的 validate：无修饰键的单词键
+     * 会干扰正常输入、系统保留键根本收不到、两个动作撞同一个键时后设的
+     * 会静默失效 —— 这三类都在保存前拦下。 */
+    const hkCard = div('card', div('card-title', T('settings.hotkeys')));
+    hkCard.appendChild(div('field-hint', T('settings.hotkeysDesc')));
+
+    /* 动作清单：以后加新的可自定义快捷键，改这里就行 */
+    const HKEY_ACTIONS = [
+      { id: 'commandPalette', key: 'settings.hotkeyCmdPalette', def: 'Ctrl+K' },
+      { id: 'clipActions', key: 'settings.hotkeyClipActions', def: 'Ctrl+Shift+V' },
+    ];
+    let hkMap = {};
+    try {
+      const rawHk = await invoke(Channels.CHANNELS.STORE.GET, 'settings.hotkeys', {});
+      hkMap = (rawHk && typeof rawHk === 'object' && !Array.isArray(rawHk)) ? rawHk : {};
+    } catch (e) { hkMap = {}; }
+
+    for (const act of HKEY_ACTIONS) {
+      const curHk = hkMap[act.id] || act.def;
+      const actLabel = T(act.key);
+      /* 录制框：点一下进入「请按键」，按下组合键就填进去。
+       * 用 readonly input 而不是普通输入框 —— 用户不该手打，
+       * 手打很容易拼出应用其实收不到的组合。 */
+      const hkBox = h('input', {
+        class: 'input input-sm',
+        readonly: 'readonly',
+        value: window.Hotkey ? window.Hotkey.display(curHk) : curHk,
+        style: { width: '170px', textAlign: 'center', cursor: 'pointer' },
+        title: T('settings.hotkeyTip'),
+      });
+      let hkRecording = false;
+      hkBox.addEventListener('click', () => {
+        hkRecording = true;
+        hkBox.value = T('settings.hotkeyPress');
+        hkBox.style.color = 'var(--accent, #0a7)';
+      });
+      hkBox.addEventListener('blur', () => {
+        if (!hkRecording) return;
+        hkRecording = false;
+        const back = hkMap[act.id] || act.def;
+        hkBox.value = window.Hotkey ? window.Hotkey.display(back) : back;
+        hkBox.style.color = '';
+      });
+      hkBox.addEventListener('keydown', async (e) => {
+        if (!hkRecording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { hkBox.blur(); return; }
+        const HK = window.Hotkey;
+        const combo = HK ? HK.normalize(e) : '';
+        if (!combo) return;   // 只按了修饰键：继续等主键
+        /* 只按「改这一个」来校验，避免与别的动作撞键 */
+        const trial = Object.assign({}, hkMap);
+        trial[act.id] = combo;
+        const vh = HK ? HK.validate(trial) : { ok: true, errors: [] };
+        if (!vh.ok) {
+          const r0 = vh.errors[0].reason;
+          const why = r0 === 'reserved' ? T('settings.hotkeyReserved')
+            : r0 === 'needs-modifier' ? T('settings.hotkeyNeedMod')
+            : r0.startsWith('duplicate') ? T('settings.hotkeyDup')
+            : T('settings.hotkeyBad');
+          toast(why, 'warn', 4000);
+          return;
+        }
+        hkMap[act.id] = combo;
+        try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.hotkeys', hkMap); } catch (err) {}
+        state.hotkeys = Object.assign({}, hkMap);   // 让 onDocKey 立刻生效
+        hkRecording = false;
+        hkBox.value = HK ? HK.display(combo) : combo;
+        hkBox.style.color = '';
+        toast(T('settings.hotkeySaved'), 'success', 1600);
+      });
+
+      const hkReset = btn(T('settings.hotkeyReset'), 'btn-sm btn-text', async () => {
+        delete hkMap[act.id];
+        try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.hotkeys', hkMap); } catch (e) {}
+        state.hotkeys = Object.assign({}, hkMap);   // 让 onDocKey 立刻生效
+        hkBox.value = window.Hotkey ? window.Hotkey.display(act.def) : act.def;
+        toast(T('settings.hotkeySaved'), 'success', 1600);
+      });
+
+      hkCard.appendChild(div('set-row',
+        div('', div('set-label', actLabel)),
+        div('set-control', hkBox, ' ', hkReset)));
+    }
+    body.appendChild(hkCard);
   }
   /* ============ 设置 → 工具默认值 ============
    *

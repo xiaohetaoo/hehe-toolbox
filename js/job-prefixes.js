@@ -42,6 +42,8 @@
     qs: '全局文件快扫',
     cs: '文件内容搜索',
     tts: '文本朗读导出',
+  /* 定时备份（v0.9.9）：后台复制整棵目录树，切页后仍要能 kill。 */
+  bak: '定时备份',
     usn: 'NTFS 索引扫描',
     lanscan: '局域网设备扫描',
     /* 与 lib/job-id.js 同步。目录搬家的 id 由主进程生成（dirmv+序号），
@@ -101,7 +103,9 @@
    *
    * @param {string} prefix 任务 id 前缀（见 JOB_PREFIXES）
    * @param {(data:any, claimedId:string)=>void} handler 只在已认领的事件上调用
-   * @param {{mode?:'strict'|'loose', onCleanup?:boolean}} [opts]
+   * @param {{mode?:'strict'|'loose', onCleanup?:boolean, claimId?:string}} [opts]
+   *   claimId：调用方已经知道自己的任务 id 时直接认领它，避免「先到先得」
+   *   抢走同前缀的其它任务（例如两个窗口同时下载 FFmpeg）。
    * @returns {function():void} 退订函数
    */
   function subscribe(prefix, handler, opts) {
@@ -113,6 +117,8 @@
       if (typeof prefix !== 'string' || !prefix) return false;
       return loose ? id.startsWith(prefix) : belongsTo(id, prefix);
     };
+    /* 预认领只能在确实匹配前缀时生效，防止调用方传错 id 把订阅锁死。 */
+    if (opts && typeof opts.claimId === 'string' && matches(opts.claimId)) claimedId = opts.claimId;
 
     const unsub = window.api.on('job:stream', (d) => {
       if (!d || !d.id) return;

@@ -13,6 +13,8 @@ register({
     render(page) {
       const result = div('');
       let probeSeq = 0;
+      /* 离开页面作废在飞的 PROBE：页面保活复用时旧结果不能再画回来。 */
+      if (window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; });
       function evalFps(fr) { try { const [a, b] = fr.split('/').map(Number); return b ? a / b : 0; } catch (e) { return 0; } }
       async function probe(p) {
         const my = ++probeSeq;

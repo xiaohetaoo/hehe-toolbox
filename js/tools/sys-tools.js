@@ -215,12 +215,29 @@
                 td.appendChild(btn('详情', 'btn-sm btn-text', async () => {
                   try {
                     const d = await invoke(Channels.CHANNELS.PROC.DETAIL, r.pid);
+                    /* 【端口信息】netstat 的输出已在主进程解析成 { listening, outgoing, total }，
+                     * 这里只负责显示。没有连接时说明情况，而不是留空白让人以为加载失败。 */
+                    const portNode = (() => {
+                      const total = d.total || 0;
+                      if (!total) return div('field-hint', '没有网络连接');
+                      const lines = [];
+                      for (const c of (d.listening || []).slice(0, 8)) {
+                        lines.push('监听 ' + c.proto + ' ' + c.localHost + ':' + c.localPort);
+                      }
+                      for (const c of (d.outgoing || []).slice(0, 8)) {
+                        lines.push(c.proto + ' → ' + c.remoteHost + ':' + c.remotePort + '（' + c.state + '）');
+                      }
+                      if (total > lines.length) lines.push('…还有 ' + (total - lines.length) + ' 条');
+                      return div('', ...lines.map((t) => div('', { style: { fontSize: '12px' } }, t)));
+                    })();
                     const dlg = window.ui.modal({
                       title: `进程详情：${r.name} (${r.pid})`,
                       body: (b) => b.appendChild(window.ui.kvGrid([
                         ['进程名', r.name], ['PID', r.pid], ['内存', fmtBytes(r.memKB * 1024)],
                         ['累计 CPU 时间', r.cpu != null ? r.cpu.toFixed(2) + ' s' : '-'],
-                        ['可执行路径', d.path || '-'], ['命令行', d.cmdline || '-']
+                        ['父进程 PID', d.ppid ? String(d.ppid) : '-'],
+                        ['可执行路径', d.path || '-'], ['命令行', d.cmdline || '-'],
+                        ['网络连接' + (d.total ? '（' + d.total + ' 条）' : ''), portNode]
                       ])),
                       /* 走 dlg.close() 而不是 closest('.modal-mask').remove()：
                        * 后者只摘节点、不清 ui.js 里的 openOverlays 记录，

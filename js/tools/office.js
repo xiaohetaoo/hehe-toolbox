@@ -225,7 +225,20 @@
        * 切页后不应继续写文件，也不应 toast 到新页面。
        * cleanup 必须在同步阶段注册（不能在 async run 内注册——那会落到新页面的队列）。 */
       let pdfImgRunSeq = 0;
-      window.App.onCleanup(() => { pdfImgRunSeq++; });
+      window.App.onCleanup(() => {
+        pdfImgRunSeq++;
+        /* 渲染是长任务：离页时把状态改成“已停止”，但 rendering 闸先保留，
+         * 旧循环到下一页会自己退出；等它退出后再允许下一批，避免两批同时渲染。 */
+        try { if (rendering) status.textContent = '已离开页面，渲染已停止'; } catch (e) {}
+      });
+      if (window.App.onEnter) {
+        window.App.onEnter(() => {
+          try {
+            if (rendering) { status.textContent = '上一次渲染仍在进行，完成后可再次开始'; return; }
+            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次渲染已停止，可重新开始';
+          } catch (e) {}
+        });
+      }
       const info = div('field-hint', '未选择');
       const scaleIn = h('input', { type: 'number', class: 'input input-sm', value: '2', min: '1', max: '4', step: '0.5', style: { width: '80px' } });
       const list = div('');
@@ -244,7 +257,10 @@
       async function render() {
         /* 防重入：渲染是长任务，连点会并发两个循环写同一目录、
          * 进度文案互相覆盖。与 pdf-office-convert 的 running 同一形态。 */
-        if (rendering) return;
+        if (rendering) {
+          status.textContent = '上一次渲染仍在进行，请稍候（单页渲染完成时才能停）';
+          return;
+        }
         if (!pdfPath) return toast('请先选择 PDF', 'warn');
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         rendering = true;

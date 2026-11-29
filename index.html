@@ -38,6 +38,22 @@
   <!-- 应用核心 -->
   <script src="js/icons.js"></script>
   <script src="js/i18n.js"></script>
+  <!-- lib/err-human.js：把系统错误原文翻成「发生了什么 + 建议怎么办」
+       （UMD，挂 window.ErrHuman）。js/api.js 的 errText() 在渲染前先过这一层，
+       用户看到的不再是「错误码 29」「EPERM」，而是能照着做的提示。
+       认不出的错误原样返回，绝不编造原因。
+       **必须在 js/api.js 之前** —— errText 可能在任何一次 IPC 失败时被调用。 -->
+  <script src="lib/err-human.js"></script>
+  <!-- lib/hotkey.js：快捷键的规范化/匹配/冲突校验（UMD，挂 window.Hotkey）。
+       js/app.js 的全局快捷键从这里读配置并匹配，不再硬编码 Ctrl+K。 -->
+  <script src="lib/hotkey.js"></script>
+  <!-- lib/presets.js：参数方案的增删改与套用（UMD，挂 window.Presets）。
+       工具页的"存为方案/套用"都走它 —— 纯数据结构，可跨重启、可测试。 -->
+  <script src="lib/presets.js"></script>
+  <!-- lib/page-lifecycle.js：页面进/出的"作废 + 杀任务 + 条件执行 finally"。
+       把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
+       必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
+  <script src="lib/page-lifecycle.js"></script>
   <script src="js/api.js"></script>
   <script src="js/job-prefixes.js"></script>
   <!-- lib/fail-text.js 是主进程与渲染层共用的纯逻辑（UMD 写法：node 走
@@ -142,6 +158,9 @@
   <script src="js/tools/net-tools.js"></script>
   <script src="js/tools/lan-scan.js"></script>
   <script src="js/tools/sys-tools.js"></script>
+  <!-- 定时备份：按计划把目录完整复制到备份位置。与「定时任务」分开成独立页，
+       因为它的逻辑（选源/选目标/进度/历史/中止回滚）比一行提醒复杂得多。 -->
+  <script src="js/tools/scheduled-backup.js"></script>
   <!-- 窗口布局预设（分屏/四宫格/层叠）。依赖 winmgr:place 通道。 -->
   <script src="js/tools/win-layout.js"></script>
   <script src="js/tools/disk-health.js"></script>
@@ -187,6 +206,9 @@
   <script src="js/clip-actions.js"></script>
 
   <!-- 外壳（最后加载） -->
+  <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
+       长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
+  <script src="js/job-indicator.js"></script>
   <script src="js/app.js"></script>
 
   <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的

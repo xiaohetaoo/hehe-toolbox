@@ -18,10 +18,28 @@ register({
        * 这里在 render 的同步阶段登记一次清理，把句柄交给它。 */
       let dlUnsub = null;
       let disposed = false;
+      /* 【页面保活复用后的第二套状态】
+       * disposed 原来只置 true、没有 onEnter 复位：切页后整页的 refresh()
+       * 与下载按钮都会静默失效，回来只能重启程序。
+       * 但只复位 disposed 还不够：上一轮 FFMPEG.DOWNLOAD 可能还在跑，
+       * 它的 finally 会把按钮/状态写回复用页面。用 installRunSeq 区分轮次。 */
+      let installRunSeq = 0;
+      let dlJobId = null;
+      let dlReqSeq = 0;
       if (window.App && App.onCleanup) {
         App.onCleanup(() => {
           disposed = true;
+          installRunSeq++;
           if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; }
+          if (dlJobId) { invoke(Channels.CHANNELS.JOB.KILL, dlJobId).catch(() => {}); dlJobId = null; }
+        });
+      }
+      if (window.App && App.onEnter) {
+        App.onEnter(() => {
+          /* 复用回来：允许重新检测/重新下载；旧轮由 installRunSeq 判废。 */
+          disposed = false;
+          try { dlBtn.disabled = false; prog.hide(); } catch (e) {}
+          refresh();
         });
       }
       const statusBox = div('');
@@ -62,10 +80,26 @@ register({
       const dlBtn = btn('一键下载安装', 'btn-primary', async () => {
         if (!isDesktop) return toast('桌面端可用', 'warn');
         if (disposed) return;
+        const myRun = ++installRunSeq;
+        /* 【点击时就把 job id 定下来】id 只在首个 job:stream 事件到达才赋值的话，
+         * 用户点击后立刻切页，cleanup 还没有 id 可杀，后台会继续下载/安装。
+         * 主进程用这个 requestId 创建同一个 id（纯数字，保持 dl<数字> 前缀）。 */
+        /* 【随机后缀要够宽】两个窗口同一毫秒点击时，Date.now 相同、
+         * dlReqSeq 各自从 01 开始也相同，只剩随机数能区分。
+         * 原来只有 100 种取值（1/100 撞），撞了以后主进程 jobs.set
+         * 会覆盖掉先到那条的 cancel，先到的下载就再也杀不掉。
+         * 改成 10000 种；主进程侧另有查重兜底。 */
+        const reqId = String(Date.now()) + String((++dlReqSeq % 100)).padStart(2, '0') + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+        dlJobId = 'dl' + reqId;
         dlBtn.disabled = true;
         prog.show(); status.textContent = '';
         try {
-          dlUnsub = window.JobPrefix.subscribe('dl', (d) => {
+          dlUnsub = window.JobPrefix.subscribe('dl', (d) => {            if (disposed || myRun !== installRunSeq) {
+              /* 过期轮刚认领到的下载任务要立刻杀掉，别让它在后台装完没人收尾。 */
+              if (!dlJobId && d && d.id) invoke(Channels.CHANNELS.JOB.KILL, d.id).catch(() => {});
+              return;
+            }
+            if (!dlJobId) dlJobId = d.id;
           /* 【必须按 id 过滤】ffmpeg 下载任务 id 形如 dl<数字>（通用下载器现在叫 dlg）。
            * 不过滤的话，任何后台任务的 pct 都会被画进 FFmpeg 下载进度条 ——
            * 用户看着进度条走到 100% 却发现没装上。
@@ -77,13 +111,21 @@ register({
               if (j.totalMB) status.textContent = `下载中 ${j.mb.toFixed(1)} / ${j.totalMB.toFixed(1)} MB（${(j.pct || 0).toFixed(0)}%）`;
               prog.set(j.pct || 0);
             } catch (e) {}
-          });
-          const r = await invoke(Channels.CHANNELS.FFMPEG.DOWNLOAD, srcSel.value);
-          if (disposed) return;
+          }, { claimId: dlJobId });
+          const r = await invoke(Channels.CHANNELS.FFMPEG.DOWNLOAD, srcSel.value, reqId);
+          if (disposed || myRun !== installRunSeq) return;
           toast('FFmpeg 安装完成', 'success');
           status.textContent = '✓ 安装完成：' + (r.ffmpeg || '');
-        } catch (e) { if (!disposed) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(e.message, 'error'); } }
-        finally { if (!disposed) { dlBtn.disabled = false; prog.hide(); } if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; } if (!disposed) refresh(); }
+        } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(e.message, 'error'); } }
+        finally {
+          /* 旧轮的 finally 不能点亮当前轮的按钮、退掉当前轮的订阅。 */
+          if (myRun === installRunSeq) {
+            if (!disposed) { dlBtn.disabled = false; prog.hide(); }
+            if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; }
+            dlJobId = null;
+            if (!disposed) refresh();
+          }
+        }
       }, 'download');
       const pickBtn = btn('手动导入 ffmpeg.exe', 'btn-secondary', async () => {
         try {

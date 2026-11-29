@@ -98,7 +98,16 @@
       /* 【per-run 序号】批量混淆是逐张 canvas 处理 + 写盘（可能几分钟），
        * 切页后不应继续写文件，也不应 toast 到新页面。 */
       let scrambleRunSeq = 0;
-      window.App.onCleanup(() => { scrambleRunSeq++; });
+      window.App.onCleanup(() => {
+        scrambleRunSeq++;
+        /* 旧轮可能在 loadImg/processOne 里卡住；马上把按钮/进度/选择器复位，
+         * 否则复用回来先看到一个锁死的页面。旧轮 finally 会因序号过期不再碰。 */
+        try {
+          stopBtn.disabled = true;
+          prog.hide();
+          picker.setLocked(false);
+        } catch (e) {}
+      });
       const picker = filePicker({
         text: '拖入或选择要处理的图片（可多选）',
         filters: [IMG_FILTER],
@@ -227,6 +236,8 @@
               // 每张图都重建置换表：同一密钥 + 同一尺寸 → 表相同，可还原
               const perm = buildPermutation(n, seedOf(key));
               const dataUrl = await processOne(files[i], img, perm, inverse, outDir[0]);
+              /* processOne 内部会写盘/编码，期间切页时不能把旧预览写回复用页面。 */
+              if (runToken !== scrambleRunSeq) return;
               ok++;
               if (i === 0) {
                 preview.innerHTML = '';
@@ -238,14 +249,17 @@
           if (ok) toast('完成 ' + ok + ' 张，输出：' + outDir[0], 'success');
           if (errs.length) toast('失败 ' + errs.length + ' 张：' + errs.slice(0, 3).join('；'), 'error', 6000);
         } finally {
-          stopBtn.disabled = true;
-          prog.hide();
-          /* 【必须解锁列表】picker.setLocked(true) 之后文件增删全被 ui.js 的
-           * 守卫拦住（见 fileList 的 locked 分支）。只 prog.hide() 不解锁的话，
-           * 一次异常（解码失败、磁盘满、图片过大）就让用户卡在
-           * 「加不了文件、也删不掉列表」的页面上，只能切页重开。
-           * 与 img-batch / target-size 的 finally 保持同一形态。 */
-          try { picker.setLocked(false); } catch (e) {}
+          /* 只复位自己这一轮：旧轮不能在复用页面里关掉新一轮的停止按钮/进度。 */
+          if (runToken === scrambleRunSeq) {
+            stopBtn.disabled = true;
+            prog.hide();
+            /* 【必须解锁列表】picker.setLocked(true) 之后文件增删全被 ui.js 的
+             * 守卫拦住（见 fileList 的 locked 分支）。只 prog.hide() 不解锁的话，
+             * 一次异常（解码失败、磁盘满、图片过大）就让用户卡在
+             * 「加不了文件、也删不掉列表」的页面上，只能切页重开。
+             * 与 img-batch / target-size 的 finally 保持同一形态。 */
+            try { picker.setLocked(false); } catch (e) {}
+          }
         }
       }
 

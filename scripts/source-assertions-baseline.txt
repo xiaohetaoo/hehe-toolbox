@@ -120,3 +120,7 @@ scripts/test-win-layout.js | A=1 | B=0 | exact:读 js/tools/win-layout.js 与 js
 scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/verify-dist-round3.js | A=0 | B=1 | build-meta
 scripts/version.js | A=3 | B=0 | build-meta
+scripts/test-err-human-wiring.js | A=1 | B=0 | exact:这里读 lib/err-human.js 原文是为了用 vm.runInContext **真正执行它**（验证 window.ErrHuman 能否挂上、真实错误能否翻成人话），不是做源码文本断言。readSrc 会剥注释，剥完的文本不保证仍可执行，所以必须读原文；该模块的行为正确性由加上本文件共 17+10 条行为断言覆盖
+scripts/test-backup-copy.js | A=5 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 4 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容），与项目源码无关，只是扫描器按 readFileSync 一律计数
+scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
+scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。

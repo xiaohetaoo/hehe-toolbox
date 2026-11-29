@@ -417,11 +417,35 @@ const FFMPEG_SOURCES = {
   btbn: { name: 'BtbN GitHub 构建（约 90MB，含 ffprobe）', url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip', type: 'zip' }
 };
 
-handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId) => {
+handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
   const src = FFMPEG_SOURCES[sourceId] || FFMPEG_SOURCES.npmmirror;
-  const id = 'dl' + (ctx.nextJobSeq());
+  /* 【允许渲染层预先指定 id】下载按钮点击时就生成 job id，用户在上传/下载
+   * 真正开始前的空窗里切页，cleanup 也能按这个 id KILL。只接受纯数字，
+   * 保持 dl<数字> 的 JobPrefix 约定；非法/缺省时退回主进程序列。 */
+  const reqId = String(requestId || '');
+  let id = /^\d{1,18}$/.test(reqId) ? 'dl' + reqId : 'dl' + (ctx.nextJobSeq());
+  /* 【id 必须查重，否则会覆盖正在跑的任务】
+   * 渲染层的 reqId = Date.now(13) + 2 位序号 + 2 位随机，两个窗口同毫秒点击时
+   * 只有随机数不同（1/100 撞）。而下面 jobs.set 是**覆盖**语义：
+   * 后到的会顶掉先到那条的 cancel 回调 —— 先到那个就再也杀不掉，
+   * 两个下载并行往同一个安装目录写。R31-6 加的 claimId 只解决"订阅认领谁"，
+   * 没解决"两个任务共用一个 id"。
+   * 这里撞了就换一个主进程序列 id：仍以 dl 开头（JobPrefix 不变），
+   * 但保证不与已存在的任务重号。 */
+  if (jobs.has(id)) {
+    let n = 0;
+    do {
+      n++;
+      id = 'dl' + reqId + '.' + n;
+    } while (jobs.has(id) && n < 1000);
+    if (jobs.has(id)) id = 'dl' + (ctx.nextJobSeq());
+  }
   const ctrl = new AbortController();
-  await fsp.mkdir(binDir(), { recursive: true });
+  /* 【先同步校验/创建安装目录，再登记任务】既保证非法目录不会留下幽灵
+   * 任务，又让 jobs.set 之后没有 await 空窗：cleanup 的 job:kill 一定能
+   * 找到刚点下下载的任务。 */
+  const bin = assertOutDir(binDir(), '安装目录');
+  fs.mkdirSync(bin, { recursive: true });
   jobs.set(id, { cancel: () => ctrl.abort() });
   setLatestCancelable(() => ctrl.abort());
   try {

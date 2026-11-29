@@ -1220,7 +1220,10 @@
           status.textContent = '已离开页面，搜索已停止';
         } catch (e) {}
       });
-      if (window.App.onEnter) window.App.onEnter(() => { searchRunSeq++; });
+      if (window.App.onEnter) window.App.onEnter(() => {
+        searchRunSeq++;
+        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+      });
       // 持久单表流式追加
       let resTbody = null;
       const COLS = [

@@ -498,6 +498,27 @@ const CHECKS_BY_VERSION = {
     ['lib/once-schedule.js', 'N12 坏 fireAt 不再启动即执行',
       (s2) => /fireAtOf|decideOnce/.test(s2)],
   ],
+  /* v0.9.9：错误人话化 + 定时备份 + 任务队列 + 参数方案 + 快捷键 + 进程详情 */
+  '0.9.9': [
+    ['lib/err-human.js', 'P1 错误码翻译成人话（含建议）',
+      (s2) => /humanize/.test(s2) && /SHUTDOWN_NO_PLAN/.test(s2)],
+    ['lib/err-human.js', 'P2 认不出的错误保留原文、不编建议',
+      (s2) => /matched/.test(s2) && /UNKNOWN/.test(s2)],
+    ['lib/presets.js', 'P3 参数方案只保留已知字段',
+      (s2) => /cleanValues/.test(s2) && /dropped/.test(s2)],
+    ['lib/page-lifecycle.js', 'P4 页面生命周期统一判废与条件 finally',
+      (s2) => /beginRun/.test(s2) && /stale\(\)/.test(s2)],
+    ['lib/hotkey.js', 'P5 快捷键规范化与冲突校验',
+      (s2) => /normalizeString/.test(s2) && /validate/.test(s2)],
+    ['lib/net-parse.js', 'P6 netstat 解析（IPv6/UDP）',
+      (s2) => /parseNetstat/.test(s2) && /connectionsOf/.test(s2)],
+    ['lib/job-queue.js', 'P7 任务分级（离页是否继续）',
+      (s2) => /tierOf/.test(s2) && /continuesOnLeave/.test(s2)],
+    ['js/tools/scheduled-backup.js', 'P8 定时备份工具页',
+      (s2) => /PTIMED|拷贝|备份/.test(s2) && /COPY_TREE/.test(s2)],
+    ['ipc/fs-ops.js', 'P9 备份失败不留半套（临时目录回滚）',
+      (s2) => /hehe-bak/.test(s2) && /rm\(tmpDir/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
