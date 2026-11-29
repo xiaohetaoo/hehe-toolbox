@@ -519,6 +519,23 @@ const CHECKS_BY_VERSION = {
     ['ipc/fs-ops.js', 'P9 备份失败不留半套（临时目录回滚）',
       (s2) => /hehe-bak/.test(s2) && /rm\(tmpDir/.test(s2)],
   ],
+  /* v0.10.0：页面生命周期迁移到 30 个页面 */
+  '0.10.0': [
+    ['js/page-lifecycle-boot.js', 'Q1 一行接入辅助（空壳回退仍执行清理）',
+      (s2) => /registerPageLifecycle/.test(s2) && /bootstrapPageLifecycle/.test(s2)],
+    ['lib/page-lifecycle.js', 'Q2 领号/判废/条件 finally',
+      (s2) => /beginRun/.test(s2) && /stale\(\)/.test(s2)],
+    ['js/tools/media/audio-cut.js', 'Q3 audio-cut 已接入',
+      (s2) => /registerPageLifecycle/.test(s2)],
+    ['js/tools/media/video-press.js', 'Q4 video-press 已接入',
+      (s2) => /registerPageLifecycle/.test(s2)],
+    ['js/tools/lan-scan.js', 'Q5 lan-scan 已接入',
+      (s2) => /registerPageLifecycle/.test(s2)],
+    ['js/tools/scheduled-backup.js', 'Q6 scheduled-backup 已接入',
+      (s2) => /registerPageLifecycle/.test(s2)],
+    ['js/tools/office.js', 'Q7 office 两处都已接入',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 2],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
