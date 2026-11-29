@@ -1,6 +1,6 @@
 # hehe-toolbox（核核工具箱）项目约定
 
-> 工作区：`D:\zcode\hehe` · 版本：`0.10.1` · 更新：2026-11-29
+> 工作区：`D:\zcode\hehe` · 版本：`0.10.2` · 更新：2026-11-29
 > 本文件记录**项目重要事项与协作约定**（协作规则第 3 条）。
 > 完整交接文档在 `D:\dsh\hehe-tool.md`（架构、逐域说明、踩坑大全、发版流程）。
 
@@ -46,7 +46,7 @@
 
 ## 三、发版流程（与协作约定 1 配合）
 
-1. 本地全绿：`npm test`（**240 脚本 / 2757 断言基线**；dist 与 package 同版本时会多跑 test-packaged-assets 的 27 条）+ `npm run lint` + `npm run typecheck`；
+1. 本地全绿：`npm test`（**251 脚本 / 2853 断言基线**；dist 与 package 同版本时会多跑 test-packaged-assets 的 27 条）+ `npm run lint` + `npm run typecheck`；
 2. 升版本：`node scripts/version.js --next --write` + 同步 `package-lock.json`；
 3. 写 `docs/release-notes/vX.Y.Z.md`（≥400 字）；
 4. commit → **先问用户** → push → 等 CI 绿；
@@ -94,43 +94,25 @@
 
 ## 六、当前状态（2026-11-29 核对）
 
-- 版本 `0.10.1`，tag `v0.10.1` → `55bf12e`；HEAD 与 origin/main 同步。
-- Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.10.1
-  （zip 153.82 MB + exe 99.13 MB）
-- **页面生命周期迁移完成**：**35 个页面全部接入** `registerPageLifecycle`，
-  `js/tools` 下**已无任何页面使用裸 `App.onCleanup`**（剩余统计 = 0）。
-  每个页面都保留「模块未加载则退回原实现」的分支。
-- 质量门禁：`npm test` **240 脚本 / 2757 PASS / 0 失败 / 7 环境跳过**，
-  lint 0、typecheck 0；断言基线 **2757**（240 文件）。
-- `dist/` 已是 0.10.1 两个产物，产物校验 **5/5 通过**（R1~R5）。
-- **发布流程**：CI 断言数守卫读日志不重跑；Release 自动判断是否复用 CI 结果。
-  v0.10.1 实测 Release 用 **5 分 6 秒**，跳过生效。
+- 版本 `0.10.2`，tag `v0.10.2` → `8ab986b`；HEAD 与 origin/main 同步。
+- Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.10.2
+  （zip 153.84 MB + exe 99.13 MB）
+- **v0.10.2 内容（五项待办全部完成）**：
+  ① 任务续跑：离页按 `lib/job-queue` 分级决定杀/留（kill/bg/long），
+     `window.shouldKillJob(id)` 统一判据，判据缺失兜底为"杀"
+  ② 备份增量：`copyTree` 加 `incremental`，跳过大小与 mtime 都没变的文件
+  ③ 页面内快捷键：`js/page-hotkeys.js`，页面层优先于全局面板
+  ④ 工具正文 i18n：13 → **18 个工具**
+  ⑤ **CLI 命令行模式** `cli/hehe-cli.js`（mojibake/expr/hash/base64/csv/job），
+     纯 node 不启动 Electron，已进安装包（`build.files` 含 `cli/**/*`）
+- 质量门禁：`npm test` **251 脚本 / 2853 PASS / 0 失败 / 7 环境跳过**，
+  lint 0、typecheck 0；断言基线 **2853**（251 文件）。
+- `dist/` 已是 0.10.2 两个产物，产物校验 **6/6 通过**（S1~S6）。
 - 待办：
-  · **「任务续跑」的默认行为仍未启用** —— 分级判据（kill/bg/long）与
-    任务指示器都已就绪，但要真正启用需逐页调整 + 真机验证
-    「切页 → 任务继续 → 指示器显示 → 可取消」完整链路。
-  · **所有迁移只做了静态验证 + 单元测试，没有在真实 Electron 里
-    逐页点过「切页 → 回来」的完整交互。**
-  · 备份只做全量，不做增量对比。
-  · 快捷键只接入 2 个全局键，页面内快捷键未纳入。
-
-### 第 32 轮补查（2026-11-29，未提交）
-
-对上面那句“已无任何页面使用裸 `App.onCleanup`”做了独立复核：**当时并不成立**，
-`js/tools/text-tools.js` 的朗读仍是裸注册。本轮按迁移后的形态重修了 5 处：
-
-- `lib/page-lifecycle.js` 的 `killJobs()` 会把同页面其他轮登记的任务也摘掉，
-  真正离页时不再 kill —— 改为只摘本轮；
-- `img-compress` 的 onEnter 被写在 `if (lc) / else` 互斥分支里，`create()`
-  又没传 onEnter，复用回来清不掉“已离开页面”；
-- `av-info` 探测中离页只递增序号、不收 loading 占位，回来是永久转圈；
-- `exif-view` 分析中离页只清空结果，回来一片空白且 picker 仍显示已选照片；
-- `text-tools` 朗读迁入 `registerPageLifecycle('text-speak', …)`，保留无模块回退。
-
-配套：新增 `scripts/test-round32-fixes.js`（5 条，R32-02 经“回滚→FAIL→还原”
-验证有效）；`test-round30-fixes.js` 的 R30-12 改为判“离页递增序号”的语义、
-不再绑死旧的 `App.onCleanup` 形态；`js/tools/i18n.js` 补 `exif` 的中断文案英文词条。
-
-门禁（未提交状态）：lint 0、typecheck 0、**241 脚本 / 2762 PASS / 0 失败 / 7 环境跳过**，
-基线重拍为 2762；冒烟 `pages=112 cssRules=506 PASS`，AUX 三页 CSP 正常。
-
+  · **PDF 加密 / 数字签名**：`pdf-lib` 1.17 **没有加密/签名 API**，
+    要做必须引入 `node-qpdf` 这类带原生二进制的依赖，跨平台打包风险未评估
+  · 音视频高级编辑（滤镜/字幕/时间轴）：工作量最大的候选路线
+  · i18n 仍有 **34 个工具未迁**（18/52）
+  · **所有改动都只做了单元/静态验证，没有在真实 Electron 里逐项点过**
+  · 备份只做全量+增量，不做去重/压缩
+  · 安装包：目前只有 Portable exe 与 win-x64 zip，**没有 NSIS 安装版**（见下）
