@@ -549,6 +549,22 @@ const CHECKS_BY_VERSION = {
     ['js/tools/sys-tools.js', 'R5 sys-tools 五处都已接入（含磁盘分析与定时任务）',
       (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 5],
   ],
+  /* v0.10.2：五项待办（任务续跑 / 备份增量 / 页面快捷键 / i18n / CLI） */
+  '0.10.2': [
+    ['js/page-lifecycle-boot.js', 'S1 任务续跑判据 shouldKillJob',
+      (s2) => /shouldKillJob/.test(s2) && /continuesOnLeave/.test(s2)],
+    ['lib/page-lifecycle.js', 'S2 离页按分级处理任务',
+      (s2) => /continuesOnLeave/.test(s2) && /liveJobs/.test(s2)],
+    ['ipc/fs-ops.js', 'S3 备份增量（跳过未变文件）',
+      (s2) => /incremental/.test(s2) && /skippedUnchanged/.test(s2)],
+    ['js/page-hotkeys.js', 'S4 页面内快捷键',
+      (s2) => /register/.test(s2) && /handleKey/.test(s2)],
+    ['js/tools/i18n.js', 'S5 新增 5 个文案域',
+      (s2) => /avinfo/.test(s2) && /audiocut/.test(s2) && /imgstitch/.test(s2)
+        && /screenshotocr/.test(s2) && /ffmpegsetup/.test(s2)],
+    ['cli/hehe-cli.js', 'S6 CLI 命令行入口',
+      (s2) => /mojibake/.test(s2) && /expr/.test(s2) && /main/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
