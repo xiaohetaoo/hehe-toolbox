@@ -2,12 +2,16 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
+/* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
+ * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
+const T = (zh) => TT('imgstitch', zh);
   const { div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
 
 register({
+    i18n: true,
     id: 'img-stitch', name: '长截图拼接', nameEn: 'Stitch Screenshots', module: MOD, icon: 'merge',
     desc: '多张截图纵向/横向拼接为一张长图', descEn: 'Combine several screenshots into one long image, vertically or horizontally',
     keywords: ['拼接', '长图', '截图'],
@@ -18,7 +22,7 @@ register({
        * const 声明在那一刻处于暂时性死区，直接引用会抛 ReferenceError。 */
       let picker = null;
       picker = filePicker({
-        text: '按顺序拖入多张截图（可多选）',
+        text: T('按顺序拖入多张截图（可多选）'),
         filters: [IMG_FILTER],
         filter: isImgPath,
         onReject: (n) => toast(`已忽略 ${n} 个非图片文件`, 'warn'),
@@ -39,12 +43,12 @@ register({
           }));
           row.appendChild(h('span', { class: 'fl-name', style: { flex: '1' }, title: item.path }, item.name));
           const up = h('button', {
-            class: 'btn btn-text btn-sm', title: '上移', onclick: (e) => { e.stopPropagation(); if (!picker.move(i, -1)) {} }
+            class: 'btn btn-text btn-sm', title: T('上移'), onclick: (e) => { e.stopPropagation(); if (!picker.move(i, -1)) {} }
           }, '↑');
           up.disabled = i === 0;
           row.appendChild(up);
           const down = h('button', {
-            class: 'btn btn-text btn-sm', title: '下移', onclick: (e) => { e.stopPropagation(); picker.move(i, 1); }
+            class: 'btn btn-text btn-sm', title: T('下移'), onclick: (e) => { e.stopPropagation(); picker.move(i, 1); }
           }, '↓');
           down.disabled = i === picker.count - 1;
           row.appendChild(down);
@@ -87,14 +91,14 @@ register({
         canvasBox.innerHTML = '';
       });
       async function stitch() {
-        if (stitching) { toast('正在拼接，请稍候', 'warn', 1200); return; }
-        if (picker.count < 2) return toast('至少需要两张图片', 'warn');
+        if (stitching) { toast(T('正在拼接，请稍候'), 'warn', 1200); return; }
+        if (picker.count < 2) return toast(T('至少需要两张图片'), 'warn');
         const runToken = ++stitchSeq;
         stitching = true;
         if (vBtn) vBtn.disabled = true;
         if (hBtn) hBtn.disabled = true;
         try { picker.setLocked(true); } catch (e) {}
-        canvasBox.innerHTML = '<div class="field-hint">正在解码图片…</div>';
+        canvasBox.innerHTML = T('<div class="field-hint">正在解码图片…</div>');
         try {
         const isV = direction === 'v';
 
@@ -128,7 +132,7 @@ register({
           if (runToken !== stitchSeq) return;
           decodeFailed = true;
           canvasBox.innerHTML = '';
-          return toast('有图片无法解码：' + (e && e.message ? e.message : e), 'error');
+          return toast(T('有图片无法解码：') + (e && e.message ? e.message : e), 'error');
         }
         /* 解码期间切页：不再计算/绘制，省得把旧结果塞回复用页面。 */
         if (runToken !== stitchSeq) return;
@@ -149,11 +153,11 @@ register({
           window.ui.alertBox(
             `拼接后的画布 ${cw}×${ch}（${areaMB} 百万像素）超出浏览器上限。\n\n` +
             `上限：单边 ${MAX_SIDE}px，总面积约 ${(MAX_AREA / 1e6).toFixed(0)} 百万像素。\n\n` +
-            `可以这样做：\n` +
-            `• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n` +
-            `• 或者先用「图片批量处理」把每张缩小一半再拼\n` +
-            `• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）`,
-            '无法拼接：画布超出上限'
+            T('可以这样做：\n') +
+            T('• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n') +
+            T('• 或者先用「图片批量处理」把每张缩小一半再拼\n') +
+            T('• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）'),
+            T('无法拼接：画布超出上限')
           );
           return;
         }
@@ -176,12 +180,12 @@ register({
         canvasBox.appendChild(canvas);
         const b64 = canvas.toDataURL('image/png').split(',')[1];
         const outDefault = (window.PathText.dirname(loaded[0].path)) + (isV ? '/stitch-v.png' : '/stitch-h.png');
-        const saveBtn = btn('保存 PNG', 'btn-primary btn-sm', async () => {
+        const saveBtn = btn(T('保存 PNG'), 'btn-primary btn-sm', async () => {
           try {
             const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
             if (!p) return;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, b64);
-            toast('已保存：' + p, 'success');
+            toast(T('已保存：') + p, 'success');
           } catch (e) { toast(e.message || String(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
@@ -197,15 +201,15 @@ register({
       }
       /* 方向按钮的高亮必须跟着 direction 走：原来两个按钮的类在 render 时
        * 定死（纵向恒 primary），点了横向之后高亮还停在纵向上，
-       * 用户看到的"当前方向"与实际拼接方向不一致。 */
-      vBtn = btn('纵向拼接 ↓', 'btn-sm btn-primary', () => { direction = 'v'; paintDir(); stitch(); });
-      hBtn = btn('横向拼接 →', 'btn-sm btn-secondary', () => { direction = 'h'; paintDir(); stitch(); });
+       * 用户看到的T('当前方向')与实际拼接方向不一致。 */
+      vBtn = btn(T('纵向拼接 ↓'), 'btn-sm btn-primary', () => { direction = 'v'; paintDir(); stitch(); });
+      hBtn = btn(T('横向拼接 →'), 'btn-sm btn-secondary', () => { direction = 'h'; paintDir(); stitch(); });
       function paintDir() {
         vBtn.className = 'btn btn-sm ' + (direction === 'v' ? 'btn-primary' : 'btn-secondary');
         hBtn.className = 'btn btn-sm ' + (direction === 'h' ? 'btn-primary' : 'btn-secondary');
       }
-      page.appendChild(div('card', div('card-title', '添加图片'), picker.el));
-      page.appendChild(div('card', div('card-title', '拼接'),
+      page.appendChild(div('card', div('card-title', T('添加图片')), picker.el));
+      page.appendChild(div('card', div('card-title', T('拼接')),
         div('form-row', vBtn, hBtn),
         canvasBox));
     }

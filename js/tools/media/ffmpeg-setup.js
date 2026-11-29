@@ -2,11 +2,15 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
+/* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
+ * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
+const T = (zh) => TT('ffmpegsetup', zh);
   const { escapeHtml, div, btn, toast, progressEl, confirmBox } = window.ui;
   const { invoke, isDesktop } = window.api;
   const MOD = 'media';
 
 register({
+    i18n: true,
     id: 'ffmpeg-setup', name: 'FFmpeg 环境', nameEn: 'FFmpeg Setup', module: MOD, icon: 'film',
     desc: '一键下载/导入 ffmpeg 与 ffprobe，为音视频功能提供引擎', descEn: 'Download or import ffmpeg and ffprobe to power the media tools',
     keywords: ['ffmpeg', 'ffprobe', '环境', '引擎'],
@@ -64,7 +68,7 @@ register({
       async function refresh() {
         if (disposed) return;
         statusBox.innerHTML = '';
-        statusBox.appendChild(window.ui.loadingBlock('检测 FFmpeg…'));
+        statusBox.appendChild(window.ui.loadingBlock(T('检测 FFmpeg…')));
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.STATUS);
           if (disposed) return;
@@ -73,28 +77,28 @@ register({
           card.style.border = '1px solid var(--border)';
           if (r.ffmpeg) {
             card.appendChild(window.ui.kvGrid([
-              ['状态', '✓ 已就绪'], ['ffmpeg', r.ffmpeg], ['ffprobe', r.ffprobe || '未找到（转换功能需要）'], ['版本', r.version || '-']
+              [T('状态'), T('✓ 已就绪')], ['ffmpeg', r.ffmpeg], ['ffprobe', r.ffprobe || T('未找到（转换功能需要）')], [T('版本'), r.version || '-']
             ]));
-            card.appendChild(div('form-row', btn('移除内置 FFmpeg', 'btn-sm btn-danger-plain', async () => {
-              if (!(await confirmBox({ title: '移除 FFmpeg', message: '将删除内置下载的 ffmpeg/ffprobe，确定？', danger: true, okText: '移除' }))) return;
+            card.appendChild(div('form-row', btn(T('移除内置 FFmpeg'), 'btn-sm btn-danger-plain', async () => {
+              if (!(await confirmBox({ title: T('移除 FFmpeg'), message: T('将删除内置下载的 ffmpeg/ffprobe，确定？'), danger: true, okText: T('移除') }))) return;
               await invoke(Channels.CHANNELS.FFMPEG.REMOVE);
-              toast('已移除', 'success');
+              toast(T('已移除'), 'success');
               refresh();
             }, 'trash')));
           } else {
             card.appendChild(div('', h('p', { class: 'field-hint', style: { textAlign: 'left', lineHeight: 1.8 } },
-              '尚未检测到 FFmpeg。安装后即可使用「音视频信息查看」「音视频格式转换」工具；',
-              '也可以从 ffmpeg.org 下载后手动导入。')));
+              T('尚未检测到 FFmpeg。安装后即可使用「音视频信息查看」「音视频格式转换」工具；'),
+              T('也可以从 ffmpeg.org 下载后手动导入。'))));
           }
           statusBox.appendChild(card);
         } catch (e) { if (!disposed) statusBox.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; }
       }
       const srcSel = h('select', { class: 'select input-sm', style: { flex: '1' } },
-        h('option', { value: 'npmmirror' }, 'npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）'),
-        h('option', { value: 'gyan' }, 'gyan.dev 官方整合包（约 114MB）'),
-        h('option', { value: 'btbn' }, 'BtbN GitHub 构建（约 90MB）'));
-      const dlBtn = btn('一键下载安装', 'btn-primary', async () => {
-        if (!isDesktop) return toast('桌面端可用', 'warn');
+        h('option', { value: 'npmmirror' }, T('npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）')),
+        h('option', { value: 'gyan' }, T('gyan.dev 官方整合包（约 114MB）')),
+        h('option', { value: 'btbn' }, T('BtbN GitHub 构建（约 90MB）')));
+      const dlBtn = btn(T('一键下载安装'), 'btn-primary', async () => {
+        if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         if (disposed) return;
         const myRun = ++installRunSeq;
         /* 【点击时就把 job id 定下来】id 只在首个 job:stream 事件到达才赋值的话，
@@ -123,15 +127,15 @@ register({
            * belongsTo 的「前缀+纯数字」判定天然不会把 dlg123 认成 dl 的任务。 */
             try {
               const j = JSON.parse(d.data);
-              if (j.stage === 'extract') { status.textContent = '下载完成，正在解压…'; return; }
+              if (j.stage === 'extract') { status.textContent = T('下载完成，正在解压…'); return; }
               if (j.totalMB) status.textContent = `下载中 ${j.mb.toFixed(1)} / ${j.totalMB.toFixed(1)} MB（${(j.pct || 0).toFixed(0)}%）`;
               prog.set(j.pct || 0);
             } catch (e) {}
           }, { claimId: dlJobId });
           const r = await invoke(Channels.CHANNELS.FFMPEG.DOWNLOAD, srcSel.value, reqId);
           if (disposed || myRun !== installRunSeq) return;
-          toast('FFmpeg 安装完成', 'success');
-          status.textContent = '✓ 安装完成：' + (r.ffmpeg || '');
+          toast(T('FFmpeg 安装完成'), 'success');
+          status.textContent = T('✓ 安装完成：') + (r.ffmpeg || '');
         } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(e.message, 'error'); } }
         finally {
           /* 旧轮的 finally 不能点亮当前轮的按钮、退掉当前轮的订阅。 */
@@ -143,18 +147,18 @@ register({
           }
         }
       }, 'download');
-      const pickBtn = btn('手动导入 ffmpeg.exe', 'btn-secondary', async () => {
+      const pickBtn = btn(T('手动导入 ffmpeg.exe'), 'btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PICK);
-          if (r.picked && r.picked.length) { toast('已导入：' + r.picked.join('、'), 'success'); refresh(); }
+          if (r.picked && r.picked.length) { toast(T('已导入：') + r.picked.join('、'), 'success'); refresh(); }
         } catch (e) { toast(e.message, 'error'); }
       }, 'folder');
-      page.appendChild(div('card', div('card-title', '当前状态'), statusBox));
-      page.appendChild(div('card', div('card-title', '安装 FFmpeg'),
-        div('form-row', h('span', { class: 'form-label' }, '下载源'), srcSel),
+      page.appendChild(div('card', div('card-title', T('当前状态')), statusBox));
+      page.appendChild(div('card', div('card-title', T('安装 FFmpeg')),
+        div('form-row', h('span', { class: 'form-label' }, T('下载源')), srcSel),
         div('form-row', dlBtn, ' ', pickBtn),
         prog.el, status,
-        div('field-hint', '安装位置：用户数据目录 bin 文件夹；也可手动导入。转 GIF / H.265 等完整功能由同一引擎提供。')));
+        div('field-hint', T('安装位置：用户数据目录 bin 文件夹；也可手动导入。转 GIF / H.265 等完整功能由同一引擎提供。'))));
       refresh();
     }
   })

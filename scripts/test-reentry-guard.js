@@ -175,7 +175,10 @@ t('工具页里没有「running = true 后、finally 之前」的裸 return', ()
 /* ---------- 3. 报告点名的位置都必须已修 ---------- */
 t('两个未装 FFmpeg 的早退都会复位', () => {
   const src = readTree('js/tools/media');
-  const hits = (src.match(/if \(!st\.ffmpeg\) \{ running = false; toast\('未安装 FFmpeg'/g) || []).length;
+  /* 【判据要兼容 i18n 迁移】文案可能已包成 toast(T('未安装 FFmpeg'), …)：
+   * 那种形态下引号位置不同，写死 '未安装 FFmpeg' 会漏数。
+   * 要锁的是「两处早退都复位了 running 并提示未安装」，不是引号的确切位置。 */
+  const hits = (src.match(/if \(!st\.ffmpeg\) \{ running = false; toast\((?:T\()?'未安装 FFmpeg'\)?/g) || []).length;
   assert.ok(hits >= 2, '应有两处（视频截帧 + 音频剪辑），实际 ' + hits);
 });
 

@@ -2,11 +2,15 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
+/* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
+ * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
+const T = (zh) => TT('avinfo', zh);
   const { escapeHtml, div, btn, filePicker, fmtBytes, renderTable } = window.ui;
   const { invoke } = window.api;
   const MOD = 'media';
 
 register({
+    i18n: true,
     id: 'av-info', name: '音视频信息查看', nameEn: 'Media Info', module: MOD, icon: 'film',
     desc: '查看音视频编码、分辨率、码率、时长、声道等详细参数', descEn: 'Inspect codec, resolution, bitrate, duration and channel details of media files',
     keywords: ['音视频', '信息', 'ffprobe', '元数据'],
@@ -18,7 +22,7 @@ register({
        * 里那块 loading 没人收，保活复用回来看到的是永久转圈的「读取媒体信息…」，
        * 既没有错误也没有结果，只能换个文件才恢复。 */
       let loading = false;
-      const LEAVE_TIP = '已离开页面，读取已中断';
+      const LEAVE_TIP = T('已离开页面，读取已中断');
       /* 离开页面作废在飞的 PROBE：页面保活复用时旧结果不能再画回来。
        * 走统一的页面生命周期（模块缺失时是空壳，但 onLeave 仍会执行）。 */
       const lc = window.registerPageLifecycle
@@ -44,7 +48,7 @@ register({
         const my = ++probeSeq;
         loading = true;
         result.innerHTML = '';
-        result.appendChild(window.ui.loadingBlock('读取媒体信息…'));
+        result.appendChild(window.ui.loadingBlock(T('读取媒体信息…')));
         try {
           const m = await invoke(Channels.CHANNELS.FFMPEG.PROBE, p);
           if (my !== probeSeq) return;   // 换文件后旧的探测结果不许回写（R24-35）
@@ -53,13 +57,13 @@ register({
           const fmt = m.format || {};
           const card = div('card');
           card.style.border = '1px solid var(--border)';
-          card.appendChild(div('card-title', '容器信息'));
+          card.appendChild(div('card-title', T('容器信息')));
           card.appendChild(window.ui.kvGrid([
-            ['文件', (fmt.filename || '').split(/[\\/]/).pop()],
-            ['大小', fmtBytes(Number(fmt.size) || 0)],
-            ['时长', fmt.duration ? Number(fmt.duration).toFixed(2) + ' 秒' : '-'],
-            ['总码率', fmt.bit_rate ? (Number(fmt.bit_rate) / 1000).toFixed(0) + ' kbps' : '-'],
-            ['封装格式', fmt.format_long_name || '-']
+            [T('文件'), (fmt.filename || '').split(/[\\/]/).pop()],
+            [T('大小'), fmtBytes(Number(fmt.size) || 0)],
+            [T('时长'), fmt.duration ? Number(fmt.duration).toFixed(2) + ' 秒' : '-'],
+            [T('总码率'), fmt.bit_rate ? (Number(fmt.bit_rate) / 1000).toFixed(0) + ' kbps' : '-'],
+            [T('封装格式'), fmt.format_long_name || '-']
           ]));
           result.appendChild(card);
           const streams = (m.streams || []).map((st, i) => ({
@@ -77,10 +81,10 @@ register({
           sc.appendChild(renderTable({
             columns: [
               { key: 'i', title: '#', width: '40px' },
-              { key: 'type', title: '类型', width: '70px', render: r => h('span', { class: 'tag ' + (r.type === '视频' ? 'tag-blue' : 'tag-green') }, r.type) },
-              { key: 'codec', title: '编码' },
-              { key: 'spec', title: '规格' },
-              { key: 'bitrate', title: '码率', width: '100px' }
+              { key: 'type', title: T('类型'), width: '70px', render: r => h('span', { class: 'tag ' + (r.type === T('视频') ? 'tag-blue' : 'tag-green') }, r.type) },
+              { key: 'codec', title: T('编码') },
+              { key: 'spec', title: T('规格') },
+              { key: 'bitrate', title: T('码率'), width: '100px' }
             ],
             rows: streams
           }));
@@ -90,15 +94,15 @@ register({
           loading = false;
           result.innerHTML = '';
           if (/ffprobe/.test(e.message)) {
-            result.appendChild(window.ui.placeholder('film', '需要 FFmpeg 引擎', '音视频信息查看依赖 ffprobe。点击下方按钮前往安装（只需一次）。'));
-            result.appendChild(div('form-row', btn('前往 FFmpeg 环境安装', 'btn-primary', () => window.App.openTool('ffmpeg-setup'), 'settings')));
+            result.appendChild(window.ui.placeholder('film', T('需要 FFmpeg 引擎'), T('音视频信息查看依赖 ffprobe。点击下方按钮前往安装（只需一次）。')));
+            result.appendChild(div('form-row', btn(T('前往 FFmpeg 环境安装'), 'btn-primary', () => window.App.openTool('ffmpeg-setup'), 'settings')));
           } else result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`;
         }
       }
       const picker = filePicker({
-        text: '拖入音视频文件查看信息',
+        text: T('拖入音视频文件查看信息'),
         single: true,
-        emptyText: '还没有选择文件',
+        emptyText: T('还没有选择文件'),
         onChange: (items) => { if (items.length) probe(items[0].path); }
       });
       page.appendChild(div('card', picker.el, result));

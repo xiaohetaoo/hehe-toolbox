@@ -79,7 +79,8 @@
       "test-backup-incremental.js",
       "test-page-hotkeys.js",
       "test-page-hotkeys-wiring.js",
-      "test-round34-fixes.js"
+      "test-round34-fixes.js",
+      "test-i18n-coverage-media.js"
     ]
   },
   "ui-shell": {

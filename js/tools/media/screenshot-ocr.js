@@ -2,6 +2,9 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
+/* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
+ * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
+const T = (zh) => TT('screenshotocr', zh);
   const { escapeHtml, div, btn, toast, copyText, filePicker, progressEl } = window.ui;
   const { invoke } = window.api;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
@@ -9,18 +12,19 @@
   const MOD = 'media';
 
 register({
+    i18n: true,
     id: 'screenshot-ocr', name: '截图 OCR 文字识别', nameEn: 'Screenshot OCR', module: MOD, icon: 'eye',
     desc: '粘贴截图或选择图片，本地识别中英文文字（首次需下载语言包）', descEn: 'Paste a screenshot or pick an image and read the text locally',
     keywords: ['ocr', '识别', '截图', '文字'],
     render(page) {
       const langSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'chi_sim+eng' }, '中文（简体）+ 英文'),
-        h('option', { value: 'chi_sim' }, '仅中文（简体）'),
-        h('option', { value: 'eng' }, '仅英文'));
+        h('option', { value: 'chi_sim+eng' }, T('中文（简体）+ 英文')),
+        h('option', { value: 'chi_sim' }, T('仅中文（简体）')),
+        h('option', { value: 'eng' }, T('仅英文')));
       const preview = h('div', { style: { minHeight: '100px', display: 'flex', justifyContent: 'center' } });
       const status = h('div', { class: 'field-hint' }, '');
       const prog = progressEl(); prog.hide();
-      const result = h('textarea', { class: 'pane-ta', placeholder: '识别结果将显示在这里，可直接编辑…', style: { minHeight: '180px' } });
+      const result = h('textarea', { class: 'pane-ta', placeholder: T('识别结果将显示在这里，可直接编辑…'), style: { minHeight: '180px' } });
       let currentImg = null;
       /* 两条来源要分清，否则会无限递归：
        *   ① 用户拖入/选择文件 -> picker.onChange -> handleFile 加载图片
@@ -40,13 +44,13 @@ register({
         window.__ocrPendingPath = null;
         setTimeout(() => handleFile(p).catch(() => {}), 200);
       }
-      /* 【OCR 必须带超时 —— 否则失败时界面永久停在"初始化…"】
+      /* 【OCR 必须带超时 —— 否则失败时界面永久停在T('初始化…')】
        * tesseract.js 的 recognize 返回的 promise 在某些失败路径上**永不 settle**：
        *   · wasm 编译被 CSP 拒绝（抛出发生在 blob worker 内部，不一定回传）
        *   · 语言包下载被网络/安全软件拦在半路
        * 实测：CSP 不允许 wasm 时，recognize 20 秒内既不 resolve 也不 reject，
        * 进度条不动、状态行停在「初始化 OCR 引擎…」，用户只能干等 ——
-       * 他看到的是"很慢"，不是"坏了"，所以不会想到去报告。
+       * 他看到的是T('很慢')，不是T('坏了')，所以不会想到去报告。
        * 超时逻辑与归因文案在 lib/ocr-guard.js（两个 OCR 工具共用一份）。 */
       const OCR_TIMEOUT_MS = OcrGuard.DEFAULT_TIMEOUT_MS;
       let ocrBusy = false;
@@ -67,17 +71,17 @@ register({
         terminateWorker(w);
       }
       async function recognize() {
-        if (!currentImg) return toast('请先提供图片', 'warn');
-        if (!window.Tesseract) return toast('OCR 引擎未加载，请重启应用', 'error');
+        if (!currentImg) return toast(T('请先提供图片'), 'warn');
+        if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
         /* 【防重入】识别一次要起 worker + 可能下载语言包（几十秒到几分钟）。
          * 引擎没加载完之前按钮一直可点，连点两下会各自起一个 worker，
          * 两份进度写进同一条状态行，而 Tesseract 的 worker 还都占着内存。 */
-        if (ocrBusy) return toast('上一次识别还没结束', 'warn', 2000);
+        if (ocrBusy) return toast(T('上一次识别还没结束'), 'warn', 2000);
         ocrBusy = true;
         const myOcr = ++ocrRunSeq;
         const img = currentImg;
         result.value = ''; prog.show();
-        status.textContent = '初始化 OCR 引擎（首次识别需下载语言包，请耐心等待）…';
+        status.textContent = T('初始化 OCR 引擎（首次识别需下载语言包，请耐心等待）…');
         let w = null;
         try {
           /* 【不用 Tesseract.recognize 便捷封装】它在内部 createWorker 并在
@@ -89,7 +93,7 @@ register({
             logger: (m) => {
               if (myOcr !== ocrRunSeq) return;
               if (m.progress != null) {
-                status.textContent = (m.status || '处理中') + ' ' + (m.progress * 100).toFixed(0) + '%';
+                status.textContent = (m.status || T('处理中')) + ' ' + (m.progress * 100).toFixed(0) + '%';
                 prog.set(m.progress * 100);
               }
             }
@@ -109,16 +113,16 @@ register({
           result.value = (r.data.text || '').trim();
           status.textContent = `✓ 识别完成（置信度 ${(r.data.confidence || 0).toFixed(0)}%）`;
           prog.hide();
-          toast('识别完成', 'success');
+          toast(T('识别完成'), 'success');
         } catch (e) {
           if (myOcr !== ocrRunSeq) return;
           prog.hide();
           /* 按错误类型给可操作的说明，而不是把原始报错甩给用户：
-           * 最常见的是引擎起不来（wasm/语言包），那时"再试一次"没用，
+           * 最常见的是引擎起不来（wasm/语言包），那时T('再试一次')没用，
            * 得告诉他是哪一环断的。 */
           const reason = OcrGuard.failReason(e);
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(reason)}</span>`;
-          toast('识别失败：' + reason, 'error');
+          toast(T('识别失败：') + reason, 'error');
         } finally {
           /* 旧轮 finally 不能把复用页面里新一轮的 busy 清掉。 */
           if (ocrWorker === w) ocrWorker = null;
@@ -183,7 +187,7 @@ register({
         dropLastUrl();
         lastObjUrl = URL.createObjectURL(blob);
         preview.appendChild(h('img', { src: lastObjUrl, style: { maxWidth: '100%', maxHeight: '240px', borderRadius: '8px' } }));
-        showInList(label || '剪贴板图片', true);
+        showInList(label || T('剪贴板图片'), true);
       }
       async function handleFile(pathArg, blob) {
         if (pageGone) return;
@@ -207,7 +211,7 @@ register({
         await fromBlob(new Blob([bin], { type }), pathArg);
       }
       const picker = filePicker({
-        text: '拖入或选择图片（PNG/JPG）',
+        text: T('拖入或选择图片（PNG/JPG）'),
         single: true,
         filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp'] }],
         onBlob: (file) => fromBlob(file),
@@ -225,26 +229,26 @@ register({
       page.addEventListener('paste', async (e) => {
         const items = [...((e.clipboardData || {}).items || [])];
         const imgItem = items.find(i => i.type.startsWith('image/'));
-        if (imgItem) { await fromBlob(imgItem.getAsFile(), '剪贴板图片'); toast('已读取剪贴板截图', 'success', 1200); }
+        if (imgItem) { await fromBlob(imgItem.getAsFile(), T('剪贴板图片')); toast(T('已读取剪贴板截图'), 'success', 1200); }
       });
-      const pasteBtn = btn('粘贴截图（Win+Shift+S 后点这里）', 'btn-secondary', async () => {
+      const pasteBtn = btn(T('粘贴截图（Win+Shift+S 后点这里）'), 'btn-secondary', async () => {
         const myLoad = ++loadSeq;
         try {
           const imgData = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
           /* 读剪贴板期间切页：旧图不能写进复用页面。 */
           if (myLoad !== loadSeq) return;
-          if (!imgData) return toast('剪贴板中没有图片', 'warn');
+          if (!imgData) return toast(T('剪贴板中没有图片'), 'warn');
           const bin = Uint8Array.from(atob(imgData.split(',')[1]), c => c.charCodeAt(0));
-          await fromBlob(new Blob([bin], { type: 'image/png' }), '剪贴板图片');
+          await fromBlob(new Blob([bin], { type: 'image/png' }), T('剪贴板图片'));
         } catch (e) { if (myLoad === loadSeq) toast(e.message, 'error'); }
       }, 'clipboard');
-      page.appendChild(div('card', div('card-title', '图片'),
-        div('form-row', pasteBtn, ' ', h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '语言'), langSel),
+      page.appendChild(div('card', div('card-title', T('图片')),
+        div('form-row', pasteBtn, ' ', h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('语言')), langSel),
         picker.el, preview));
-      page.appendChild(div('card', div('card-title', '识别'),
-        div('form-row', btn('开始识别', 'btn-primary', recognize, 'search'), prog.el, status),
+      page.appendChild(div('card', div('card-title', T('识别')),
+        div('form-row', btn(T('开始识别'), 'btn-primary', recognize, 'search'), prog.el, status),
         result,
-        div('form-row', btn('复制结果', 'btn-sm btn-secondary', () => result.value && copyText(result.value)))));
+        div('form-row', btn(T('复制结果'), 'btn-sm btn-secondary', () => result.value && copyText(result.value)))));
     }
   })
 })();

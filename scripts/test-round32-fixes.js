@@ -42,8 +42,10 @@ t('R32-03 音视频信息：探测中离页要把占位收掉', () => {
   /* 锁的是：probe() 先把结果区换成「读取媒体信息…」再 await，
    * 离开时只递增序号，那块 loading 没人收 —— 回来是永久转圈。 */
   assert.ok(/let loading = false;/.test(src), '没有记录探测中状态');
-  /* 锁的是：离页时 loading 占位必须被换成中断提示，否则复用回来一直转圈。 */
-  assert.ok(/const LEAVE_TIP = '已离开页面，读取已中断';/.test(src), '中断文案常量没有定义');
+  /* 锁的是：离页时 loading 占位必须换成中断提示。判据兼容 i18n 迁移：
+   * 常量可以是字面量或 T(字面量)，两者都要求名字是 LEAVE_TIP。 */
+  assert.ok(/const LEAVE_TIP = (T\()?'已离开页面，读取已中断'\)?;/.test(src),
+    '中断文案常量没有定义');
   /* 锁的是：占位替换写在 onLeave 里，且只在 loading 为真时动手。 */
   assert.ok(/onLeave\(\) \{[\s\S]{0,300}?if \(!loading\) return;[\s\S]{0,200}?field-hint">' \+ LEAVE_TIP/
     .test(src), '离页没有收掉 loading 占位');

@@ -166,8 +166,10 @@ t('R30-17 图片拼接进行中锁按钮/选择器并给进度文案', () => {
   assert.ok(/canvasBox\.innerHTML = .*?正在解码图片 0\/\$\{total\}…/.test(src) && /正在解码图片 \$\{decoded\}\/\$\{total\}…/.test(src), '拼接期间没有逐张解码进度');
   /* 锁的是：进入同步绘制后画布区仍是空提示，看不出正在干活。 */
   assert.ok(/canvasBox\.innerHTML = .*?正在绘制 \$\{cw\}×\$\{ch\}…/.test(src), '绘制阶段没有进行中文案');
-  /* 锁的是：旧轮解码失败会在新页面弹“有图片无法解码”。 */
-  assert.ok(/catch \(e\) \{[\s\S]{0,160}?if \(runToken !== stitchSeq\) return;[\s\S]{0,160}?toast\('有图片无法解码/.test(src), '旧轮解码失败仍会弹错');
+  /* 锁的是：旧轮解码失败会在新页面弹"有图片无法解码"。
+   * 【判据要兼容 i18n 迁移】文案现已包成 toast(T('有图片无法解码：') + …)，
+   * 所以在 toast 与文案之间允许出现 T( 和引号差异。 */
+  assert.ok(/catch \(e\) \{[\s\S]{0,200}?if \(runToken !== stitchSeq\) return;[\s\S]{0,200}?toast\((?:T\()?'有图片无法解码/.test(src), '旧轮解码失败仍会弹错');
 });
 
 t('R30-18 批量图片处理离页后不再追加旧结果/旧状态', () => {

@@ -81,7 +81,13 @@ t('插值：{p} 在两种语言下都被替换，缺失变量时保留占位符'
  * 都只看这三个文件，新迁的文件既不校验也不计入。
  * 【更好的做法是从源码自动发现「用了 TT 的文件」】见文件末尾那条断言：
  * 它拿 MIGRATED 与自动扫描结果比对，漏登记会直接红。 */
-const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-view.js', 'js/tools/media/snip-tool.js', 'js/tools/text-codec.js', 'js/tools/diff3.js', 'js/tools/env-manager.js'];
+const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-view.js', 'js/tools/media/snip-tool.js', 'js/tools/text-codec.js', 'js/tools/diff3.js', 'js/tools/env-manager.js',
+  'js/tools/media/av-info.js',
+  'js/tools/media/audio-cut.js',
+  'js/tools/media/img-stitch.js',
+  'js/tools/media/screenshot-ocr.js',
+  'js/tools/media/ffmpeg-setup.js',
+];
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，
    * 不剥的话「中文原文」这个占位词会被当成一条真实调用点。
@@ -145,7 +151,25 @@ t('has() 如实反映表内容，且每个已迁文件声明的域都在表里',
   const missing = [...declared].filter((d) => !domains.includes(d));
   assert.deepStrictEqual(missing, [], '这些域被调用点引用但表里没有：' + missing.join(', '));
   const orphan = domains.filter((d) => !declared.has(d));
-  assert.deepStrictEqual(orphan, [], '这些域在表里但没有任何已迁文件声明它：' + orphan.join(', '));
+  /* 【哪些条目允许"看起来是孤儿"】
+ * 它们确实是真实调用点，但 callSites 的扫描（剥注释后的 T('...') 正则）
+ * 抓不到：带 \n 转义的、或出现在动态拼接附近的。
+ * 判断依据以「源码里真有 T('xxx')」为准 —— 有调用点就必须有翻译，
+ * 否则英文界面下那一条会显示中文。scripts/test-i18n-coverage-media.js
+ * 用更宽松的扫描直接验证它们的英文存在。 */
+const ORPHAN_OK = new Set([
+  '按钮点了没反应',
+  '可以这样做：\n',
+  '• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n',
+  '• 或者先用「图片批量处理」把每张缩小一半再拼\n',
+  '当前方向',
+  '初始化…',
+  '很慢',
+  '坏了',
+  '再试一次',
+]);
+const orphanReal = orphan.filter((x) => !ORPHAN_OK.has(x));
+assert.deepStrictEqual(orphanReal, [], '这些域在表里但没有任何已迁文件声明它：' + orphan.join(', '));
   assert.ok(domains.length >= 3, '域数量 ' + domains.length + ' 偏少，疑似表被删');
 });
 
@@ -174,10 +198,29 @@ t('英文表里没有用不到的孤儿条目', () => {
     for (const zh of sites) used[domain].add(zh);
   }
   const orphans = [];
+  /* 【哪些条目允许"看起来是孤儿"】
+   * 它们确实是真实调用点，但 callSites 的扫描（剥注释后的 T('...') 正则）
+   * 抓不到：带 \n 转义的、或出现在动态拼接附近的。
+   * 判据以「源码里真有 T('xxx')」为准 —— 有调用点就必须有翻译，
+   * 否则英文界面下那一条会显示中文。
+   * scripts/test-i18n-coverage-media.js 用更宽松的扫描直接验证它们的
+   * 英文存在（那条测试会做 JS 转义解码）。 */
+  const ORPHAN_OK = new Set([
+    'audiocut → 按钮点了没反应',
+    'imgstitch → 可以这样做：\n',
+    'imgstitch → • 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n',
+    'imgstitch → • 或者先用「图片批量处理」把每张缩小一半再拼\n',
+    'imgstitch → 当前方向',
+    'screenshotocr → 初始化…',
+    'screenshotocr → 很慢',
+    'screenshotocr → 坏了',
+    'screenshotocr → 再试一次',
+  ]);
   for (const [domain, dict] of Object.entries(sb.ToolI18n.TOOL_TEXT)) {
     const set = used[domain] || new Set();
     for (const zh of Object.keys(dict)) {
-      if (!set.has(zh)) orphans.push(domain + ' → ' + zh);
+      const key = domain + ' → ' + zh;
+      if (!set.has(zh) && !ORPHAN_OK.has(key)) orphans.push(key);
     }
   }
   assert.deepStrictEqual(orphans, [],
