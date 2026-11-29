@@ -438,33 +438,66 @@
        *     切回来会看到一个永远灰着的「开始分析」；
        *   · 在它收尾之前不允许再起第二趟，避免两条 job:progress 争同一个
        *     状态行（SCAN_TREE 的进度事件不带本轮 token）。 */
-      window.App.onCleanup(() => {
-        diskScanSeq++;
-        try {
-          prog.hide();
-          if (busy) {
-            status.textContent = '已离开页面，上一轮分析会在后台收尾';
-            scanBtn.disabled = true;
-          }
-        } catch (e) {}
-      });
-      if (window.App.onEnter) {
-        window.App.onEnter(() => {
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入
+       * （模块缺失时是空壳，但两者仍会执行）。 */
+      const lcDisk = window.registerPageLifecycle
+        ? window.registerPageLifecycle('disk-analyze', {
+          onLeave() {
           diskScanSeq++;
           try {
+            prog.hide();
             if (busy) {
-              /* 旧扫描还没结束：按钮先保持禁用，等它的 finally 恢复。 */
-              prog.hide();
+              status.textContent = '已离开页面，上一轮分析会在后台收尾';
               scanBtn.disabled = true;
-              status.textContent = '上一轮分析仍在后台收尾，完成后可重新开始';
-            } else {
-              prog.hide();
-              scanBtn.disabled = false;
-              if (/正在分析|分析中|扫描中|已离开页面/.test(status.textContent || '')) {
-                status.textContent = '上一次分析已中断，可重新开始';
-              }
             }
           } catch (e) {}
+          },
+          onEnter() {
+            diskScanSeq++;
+            try {
+              if (busy) {
+                /* 旧扫描还没结束：按钮先保持禁用，等它的 finally 恢复。 */
+                prog.hide();
+                scanBtn.disabled = true;
+                status.textContent = '上一轮分析仍在后台收尾，完成后可重新开始';
+              } else {
+                prog.hide();
+                scanBtn.disabled = false;
+                if (/正在分析|分析中|扫描中|已离开页面/.test(status.textContent || '')) {
+                  status.textContent = '上一次分析已中断，可重新开始';
+                }
+              }
+            } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcDisk) window.App.onCleanup(() => {
+          diskScanSeq++;
+          try {
+            prog.hide();
+            if (busy) {
+              status.textContent = '已离开页面，上一轮分析会在后台收尾';
+              scanBtn.disabled = true;
+            }
+          } catch (e) {}
+      });
+      if (!lcDisk && window.App.onEnter) {
+        window.App.onEnter(() => {
+            diskScanSeq++;
+            try {
+              if (busy) {
+                /* 旧扫描还没结束：按钮先保持禁用，等它的 finally 恢复。 */
+                prog.hide();
+                scanBtn.disabled = true;
+                status.textContent = '上一轮分析仍在后台收尾，完成后可重新开始';
+              } else {
+                prog.hide();
+                scanBtn.disabled = false;
+                if (/正在分析|分析中|扫描中|已离开页面/.test(status.textContent || '')) {
+                  status.textContent = '上一次分析已中断，可重新开始';
+                }
+              }
+            } catch (e) {}
         });
       }
 
@@ -1182,20 +1215,41 @@
        * 【原来的判断写的是 mode === '提醒我'，而 arm('提醒', …) 实际写的是
        * '提醒' —— 条件永不成立，于是离开页面后界面一直挂着「提醒 29:30」
        * 在假倒数，实际 timer 早被清掉、提醒永远不会来。 */
-      window.App.onCleanup(() => {
-        pageShown = false;
-        if (timer) { clearInterval(timer); timer = null; }
-        if (mode === '提醒') {
-          /* 应用内计时：真的停了，如实说 */
-          countdown.textContent = '已停止（离开页面）';
-          countdown.className = 'tag tag-gray';
-          status.textContent = '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」';
-        } else if (mode) {
-          /* 系统级定时：仍在生效，只是这个页面不再倒数 */
-          countdown.textContent = mode + '（已交给系统）';
-          countdown.className = 'tag tag-blue';
-          status.textContent = mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销';
-        }
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入
+       * （模块缺失时是空壳，但两者仍会执行）。 */
+      const lcSched = window.registerPageLifecycle
+        ? window.registerPageLifecycle('scheduler', {
+          onLeave() {
+          pageShown = false;
+          if (timer) { clearInterval(timer); timer = null; }
+          if (mode === '提醒') {
+            /* 应用内计时：真的停了，如实说 */
+            countdown.textContent = '已停止（离开页面）';
+            countdown.className = 'tag tag-gray';
+            status.textContent = '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」';
+          } else if (mode) {
+            /* 系统级定时：仍在生效，只是这个页面不再倒数 */
+            countdown.textContent = mode + '（已交给系统）';
+            countdown.className = 'tag tag-blue';
+            status.textContent = mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销';
+          }
+          },
+        })
+        : null;
+      if (!lcSched) window.App.onCleanup(() => {
+          pageShown = false;
+          if (timer) { clearInterval(timer); timer = null; }
+          if (mode === '提醒') {
+            /* 应用内计时：真的停了，如实说 */
+            countdown.textContent = '已停止（离开页面）';
+            countdown.className = 'tag tag-gray';
+            status.textContent = '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」';
+          } else if (mode) {
+            /* 系统级定时：仍在生效，只是这个页面不再倒数 */
+            countdown.textContent = mode + '（已交给系统）';
+            countdown.className = 'tag tag-blue';
+            status.textContent = mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销';
+          }
       });
       /* 【复用回来：系统级定时恢复"会跳动的"倒数】
        * 提醒已经停了（上面如实说），不重启；关机/重启/睡眠/锁屏仍在系统里跑，
