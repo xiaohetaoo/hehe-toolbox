@@ -65,8 +65,8 @@ writeNoisePng(IMG, 320, 240);
 fs.writeFileSync(TXT, 'hello', 'utf8');
 
 const CASES = [
-  { id: 'pdf-office-convert', files: 'txt', btn: '开始转换' },
-  { id: 'img-compress', files: 'img', btn: '开始压缩' },
+  { id: 'pdf-office-convert', files: 'txt', btn: ['开始转换', 'Start converting'] },
+  { id: 'img-compress', files: 'img', btn: ['开始压缩', 'Start compressing'] },
   { id: 'target-size', files: 'img', btn: '开始压缩' },
   { id: 'pdf-tools', files: 'txt', btn: '合并为一个 PDF' },
   { id: 'img2pdf', files: 'img', btn: '转换为 PDF' },
@@ -77,7 +77,7 @@ const CASES = [
   { id: 'img-batch', files: 'img', btn: '开始处理', dbl: true },
   { id: 'img-watermark', files: 'img', btn: '添加水印', dbl: true },
   { id: 'file-crypt', files: 'txt', btn: '开始加密', dbl: true },
-  { id: 'audio-cut', files: 'txt', btn: '开始剪辑', dbl: true },
+  { id: 'audio-cut', files: 'txt', btn: ['开始剪辑', 'Start cutting'], dbl: true },
   { id: 'pdf-office-convert', files: 'txt', btn: '开始转换', dbl: true }
 ];
 
@@ -140,7 +140,13 @@ const PROBE = `
       await waitFor(() => picker.count > 0, 1500);
       rec.added = picker.count;
       if (c.btn) {
-        const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').includes(c.btn));
+        /* 【按钮文案已 i18n 化】英文环境下是英文，所以 c.btn 可能是数组。
+         * 任一匹配即可 —— 测试不该因为界面语言不同而失败。 */
+        const wants = Array.isArray(c.btn) ? c.btn : [c.btn];
+        const b = [...document.querySelectorAll('button')].find((x) => {
+          const t = x.textContent || '';
+          return wants.some((w) => t.includes(w));
+        });
         if (!b) { rec.err = 'button not found: ' + c.btn; }
         else {
           rec.clicked = true;
