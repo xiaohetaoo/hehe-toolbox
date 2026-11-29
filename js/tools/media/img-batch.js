@@ -146,7 +146,30 @@ register({
           }
         }
       }
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcimg_batch = window.PageLifecycle
+        ? window.PageLifecycle.create('img-batch', {
+          onLeave() {
+          cancelFlag = true;
+          batchRunSeq++;
+          try {
+            stopBtn.disabled = true; prog.hide();
+            /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
+            if (running) status.textContent = '已离开页面，批量处理已停止';
+            /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
+            running = false;
+            picker.setLocked(false);
+          } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcimg_batch) {
+        window.App.onCleanup(() => lcimg_batch.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         cancelFlag = true;
         batchRunSeq++;
         try {
@@ -157,7 +180,8 @@ register({
           running = false;
           picker.setLocked(false);
         } catch (e) {}
-      });
+      })
+      };
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           /* 复用回来：清掉离页临时文案，保留真正的完成/失败结果。 */

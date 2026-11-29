@@ -124,13 +124,32 @@
        * 而这里粘贴是高频操作，攒着不放没意义。
        * 同时递增 loadSeq：在飞的 CLIP.READ_IMAGE / 图片 load 事件不能在
        * 页面复用回来后再把旧图写进去。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcqr = window.PageLifecycle
+        ? window.PageLifecycle.create('qr', {
+          onLeave() {
+          loadSeq++;
+          /* objectURL 一旦 revoke，留在预览区的那张 <img> 复用回来就是裂图；
+           * 只在确实释放过 blob URL 时清预览，data URL 图仍可保留。 */
+          if (lastObjUrl) { preview.innerHTML = ''; result.value = ''; }
+          dropLastUrl();
+      
+          },
+        })
+        : null;
+      if (lcqr) {
+        window.App.onCleanup(() => lcqr.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         loadSeq++;
         /* objectURL 一旦 revoke，留在预览区的那张 <img> 复用回来就是裂图；
          * 只在确实释放过 blob URL 时清预览，data URL 图仍可保留。 */
         if (lastObjUrl) { preview.innerHTML = ''; result.value = ''; }
         dropLastUrl();
-      });
+      })
+      };
       const pasteBtn = btn(T('从剪贴板识别'), 'btn-secondary', async () => {
         const my = ++loadSeq;
         try {

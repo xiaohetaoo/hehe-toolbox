@@ -353,10 +353,26 @@
        * 与按钮本来就会被复位 —— 这里再置一次反而危险：runChain 还在后台写文件，
        * running 被提前放开，用户切回页面再点「开始执行」就会叠上第二趟，
        * 两趟同时改同一批文件。只清掉给用户看的进度行。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcchain = window.PageLifecycle
+        ? window.PageLifecycle.create('chain', {
+          onLeave() {
+          chainRunSeq++;
+          try { progressLine.textContent = ''; } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcchain) {
+        window.App.onCleanup(() => lcchain.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         chainRunSeq++;
         try { progressLine.textContent = ''; } catch (e) {}
-      });
+      })
+      };
 
       const picker = window.ui.filePicker({
         text: '拖入文件，或点击选择（这一步的输入）',

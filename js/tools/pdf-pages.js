@@ -86,14 +86,34 @@
        * 旧结果会覆盖新文件：界面显示 B，doc/pageOrder 却是 A，
        * 后续「删除这些页 / 另存为」会作用在错的文件上。 */
       let loadSeq = 0;
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcpdf_pages = window.PageLifecycle
+        ? window.PageLifecycle.create('pdf-pages', {
+          onLeave() {
+          pagesRunSeq++; loadSeq++;
+          /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
+           * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
+          try {
+            if (status.textContent && /生成中|读取中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcpdf_pages) {
+        window.App.onCleanup(() => lcpdf_pages.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         pagesRunSeq++; loadSeq++;
         /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
          * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
         try {
           if (status.textContent && /生成中|读取中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
         } catch (e) {}
-      });
+      })
+      };
 
       const fileHint = div('field-hint', '未选择文件');
       const pageList = div('pdfp-list');

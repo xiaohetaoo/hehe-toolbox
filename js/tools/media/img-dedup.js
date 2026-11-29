@@ -136,7 +136,27 @@ register({
           if (myRun === runSeq) { prog.hide(); running = false; stopBtn.disabled = true; }
         }
       }
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcimg_dedup = window.PageLifecycle
+        ? window.PageLifecycle.create('img-dedup', {
+          onLeave() {
+          runSeq++;
+          cancelFlag = true;
+          try {
+            stopBtn.disabled = true; prog.hide();
+            if (running) status.textContent = '已离开页面，扫描已停止';
+            running = false;
+          } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcimg_dedup) {
+        window.App.onCleanup(() => lcimg_dedup.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         runSeq++;
         cancelFlag = true;
         try {
@@ -144,7 +164,8 @@ register({
           if (running) status.textContent = '已离开页面，扫描已停止';
           running = false;
         } catch (e) {}
-      });
+      })
+      };
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {

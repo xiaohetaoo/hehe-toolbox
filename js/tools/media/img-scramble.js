@@ -98,7 +98,28 @@
       /* 【per-run 序号】批量混淆是逐张 canvas 处理 + 写盘（可能几分钟），
        * 切页后不应继续写文件，也不应 toast 到新页面。 */
       let scrambleRunSeq = 0;
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcimg_scramble = window.PageLifecycle
+        ? window.PageLifecycle.create('img-scramble', {
+          onLeave() {
+          scrambleRunSeq++;
+          /* 旧轮可能在 loadImg/processOne 里卡住；马上把按钮/进度/选择器复位，
+           * 否则复用回来先看到一个锁死的页面。旧轮 finally 会因序号过期不再碰。 */
+          try {
+            stopBtn.disabled = true;
+            prog.hide();
+            picker.setLocked(false);
+          } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcimg_scramble) {
+        window.App.onCleanup(() => lcimg_scramble.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         scrambleRunSeq++;
         /* 旧轮可能在 loadImg/processOne 里卡住；马上把按钮/进度/选择器复位，
          * 否则复用回来先看到一个锁死的页面。旧轮 finally 会因序号过期不再碰。 */
@@ -107,7 +128,8 @@
           prog.hide();
           picker.setLocked(false);
         } catch (e) {}
-      });
+      })
+      };
       const picker = filePicker({
         text: '拖入或选择要处理的图片（可多选）',
         filters: [IMG_FILTER],

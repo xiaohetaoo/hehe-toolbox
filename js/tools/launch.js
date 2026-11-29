@@ -194,12 +194,30 @@
         running = on;
         for (const b of execBtns) { try { b.disabled = on; } catch (e) {} }
       }
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lclaunch = window.PageLifecycle
+        ? window.PageLifecycle.create('launch', {
+          onLeave() {
+          cmdRunSeq++;
+          dropSubs();
+          if (current) { invoke(Channels.CHANNELS.JOB.KILL, current).catch(() => {}); current = null; }
+          setExecBusy(false);
+      
+          },
+        })
+        : null;
+      if (lclaunch) {
+        window.App.onCleanup(() => lclaunch.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         cmdRunSeq++;
         dropSubs();
         if (current) { invoke(Channels.CHANNELS.JOB.KILL, current).catch(() => {}); current = null; }
         setExecBusy(false);
-      });
+      })
+      };
       async function load() {
         const rawCmds = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
         /* 坏项（null / 缺 cmd）既渲染不了也不能执行，先挡掉；

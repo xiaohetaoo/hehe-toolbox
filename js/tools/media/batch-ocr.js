@@ -134,7 +134,29 @@ register({
       /* 【离开页面 = 停止】原来没有任何 cleanup：切页后整批图片继续逐张识别
        * （每张都可能起一个 tesseract worker），而页面上没有任何停止入口。
        * 单张超时不会终止 worker（库没有中止接口），所以只能保证"不再开始下一张"。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lcbatch_ocr = window.PageLifecycle
+        ? window.PageLifecycle.create('batch-ocr', {
+          onLeave() {
+          cancelFlag = true;
+          ocrSeq++;
+          try {
+            prog.hide(); ocrStopBtn.disabled = true;
+            /* 正在跑：底层 OCR 可能还要等到单张超时才结束，标记 pending
+             * 阻止复用回来立刻再起一批，避免两个 worker 叠加。 */
+            if (running) { status.textContent = '已离开页面，识别已停止'; ocrPending = true; }
+            running = false;
+          } catch (e) {}
+      
+          },
+        })
+        : null;
+      if (lcbatch_ocr) {
+        window.App.onCleanup(() => lcbatch_ocr.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         cancelFlag = true;
         ocrSeq++;
         try {
@@ -144,7 +166,8 @@ register({
           if (running) { status.textContent = '已离开页面，识别已停止'; ocrPending = true; }
           running = false;
         } catch (e) {}
-      });
+      })
+      };
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {

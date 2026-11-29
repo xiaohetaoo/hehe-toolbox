@@ -158,11 +158,28 @@
        * 计时器留着会变成「看不见还在跑」的幽灵任务。
        * 折中做法：切页时停表，但**明确告知**用户已经停了，
        * 而不是静默归零让人以为功能坏了。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
+       * 模块没加载时退回下面的原始注册，行为与迁移前完全一致。 */
+      const lclife = window.PageLifecycle
+        ? window.PageLifecycle.create('life', {
+          onLeave() {
+          if (!running) return;
+          stop();
+          toast('计时已暂停（离开页面会导致计时停止）', 'warn', 2600);
+      
+          },
+        })
+        : null;
+      if (lclife) {
+        window.App.onCleanup(() => lclife.leave());
+      } else {
+        /* 退回原实现 */
+        window.App.onCleanup(() => {
         if (!running) return;
         stop();
         toast('计时已暂停（离开页面会导致计时停止）', 'warn', 2600);
-      });
+      })
+      };
       function setMode(m) {
         stop();
         mode = m;
