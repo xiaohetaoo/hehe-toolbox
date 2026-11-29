@@ -536,6 +536,19 @@ const CHECKS_BY_VERSION = {
     ['js/tools/office.js', 'Q7 office 两处都已接入',
       (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 2],
   ],
+  /* v0.10.1：页面生命周期迁移完成（35 个页面，覆盖 100%） */
+  '0.10.1': [
+    ['js/tools/file-tools.js', 'R1 file-tools 已接入（快扫 + 内容搜索）',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 2],
+    ['js/tools/pdf-plus.js', 'R2 pdf-plus 三处都已接入',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 3],
+    ['js/tools/dev.js', 'R3 dev 三处都已接入',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 3],
+    ['js/tools/net-tools.js', 'R4 net-tools 四处都已接入',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 4],
+    ['js/tools/sys-tools.js', 'R5 sys-tools 五处都已接入（含磁盘分析与定时任务）',
+      (s2) => (s2.match(/registerPageLifecycle/g) || []).length >= 5],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
