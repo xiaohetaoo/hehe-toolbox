@@ -1,6 +1,6 @@
 # hehe-toolbox（核核工具箱）项目约定
 
-> 工作区：`D:\zcode\hehe` · 版本：`0.9.9` · 更新：2026-11-29
+> 工作区：`D:\zcode\hehe` · 版本：`0.10.0` · 更新：2026-11-30
 > 本文件记录**项目重要事项与协作约定**（协作规则第 3 条）。
 > 完整交接文档在 `D:\dsh\hehe-tool.md`（架构、逐域说明、踩坑大全、发版流程）。
 
@@ -46,7 +46,7 @@
 
 ## 三、发版流程（与协作约定 1 配合）
 
-1. 本地全绿：`npm test`（**239 脚本 / 2744 断言基线**；dist 与 package 同版本时会多跑 test-packaged-assets 的 27 条）+ `npm run lint` + `npm run typecheck`；
+1. 本地全绿：`npm test`（**240 脚本 / 2757 断言基线**；dist 与 package 同版本时会多跑 test-packaged-assets 的 27 条）+ `npm run lint` + `npm run typecheck`；
 2. 升版本：`node scripts/version.js --next --write` + 同步 `package-lock.json`；
 3. 写 `docs/release-notes/vX.Y.Z.md`（≥400 字）；
 4. commit → **先问用户** → push → 等 CI 绿；
@@ -92,28 +92,29 @@
 | `dist/` | 产物固定位置（勿删；当前为 0.9.7 的 Portable exe + zip） |
 | `D:\dsh\hehe-tool.md` | 完整交接文档（外部，用户指定维护） |
 
-## 六、当前状态（2026-11-29 核对）
+## 六、当前状态（2026-11-30 核对）
 
-- 版本 `0.9.9`，tag `v0.9.9` → `a3bf9c1`；HEAD 与 origin/main 同步。
-- Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.9.9
-  （zip 153.82 MB + exe 99.12 MB，正文 3957 字）
-- **v0.9.9 内容（9 项）**：
-  ① 错误码→人话（`lib/err-human.js`，17 类规则，中英双语，认不出不编造）
-  ② 定时备份（`fs:copy-tree` + 独立工具页 + 定时调度，失败不留半套）
-  ③ 任务指示器（顶栏「N 个任务」，按重跑成本分 kill/bg/long 三档）
-  ④ 参数方案（`lib/presets.js` + video-press UI，同名覆盖）
-  ⑤ 快捷键自定义（`lib/hotkey.js` + 设置页录制，三类非法组合当场拒绝）
-  ⑥ 进程详情增强（端口/连接 + 父进程，`lib/net-parse.js`）
-  ⑦ 页面生命周期抽象（`lib/page-lifecycle.js`，迁移 2 个试点页）
-- 质量门禁：`npm test` **239 脚本 / 2744 PASS / 0 失败 / 7 环境跳过**，
-  lint 0、typecheck 0；断言基线 **2744**（239 文件）。本版新增 **105 条测试**。
-- `dist/` 已是 0.9.9 两个产物，产物校验 **9/9 通过**（P1~P9）。
-- **发布流程已优化**（v0.9.8 起）：CI 的断言数守卫改读日志不再重跑
-  （608s → 374s）；Release 自动判断是否复用 CI 结果（要求「CI 成功 run 的
-  head_sha == tag SHA」，不确定时一律跑全量）。v0.9.9 实测 Release
-  从 10 分钟降到 **6 分 13 秒**，跳过生效。
+- 版本 `0.10.0`，tag `v0.10.0` → `041b540`；HEAD 与 origin/main 同步。
+- Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.10.0
+  （zip 153.82 MB + exe 99.12 MB，正文 2686 字）
+- **v0.10.0 内容**：页面生命周期迁移到 **30 个页面**。
+  新增 `js/page-lifecycle-boot.js`（一行接入，返回的控制器**始终可用**：
+  模块缺失时是空壳但 onLeave/onEnter 仍执行 —— 否则回退等于关掉清理）。
+  13 条新增测试覆盖两种环境的等价性；同步修正 2 个测试的判据
+  （它们原本锁的是旧源码结构而非语义）。
+  附带修复 ACL 诊断 e2e 的跳过判据（CI 上 owner 能读到但 ACL 仍不可信，
+  改为只看 hasFull）。
+- 质量门禁：`npm test` **240 脚本 / 2757 PASS / 0 失败 / 7 环境跳过**，
+  lint 0、typecheck 0；断言基线 **2757**（240 文件）。
+- `dist/` 已是 0.10.0 两个产物，产物校验 **7/7 通过**（Q1~Q7）。
+- **发布流程**：CI 断言数守卫读日志不重跑（608s → 374s）；
+  Release 自动判断是否复用 CI 结果（要求 head_sha 匹配，不确定时跑全量）。
+  v0.10.0 实测 Release 用 **5 分 14 秒**，跳过生效。
 - 待办：
-  · 页面生命周期仅迁移 2 个试点，其余 19 个页面模式差异大，按需迁移
-  · 任务队列未启用「后台续跑」默认行为（分级判据已就绪，需逐页调整+真机验证）
-  · 备份只做全量，不做增量对比
-  · 快捷键只接入 2 个全局键，页面内快捷键未纳入
+  · **剩余 10 个页面未迁移**（dev/file-tools/net-tools/pdf-plus/sys-tools 等），
+    它们有多处 cleanup 或嵌套结构，需逐个读懂；目前都是正确的，
+    迁移收益（代码统一）小于风险。
+  · 迁移只做了「离页清理」这一半；「任务续跑」的默认行为仍未启用
+    （分级判据已就绪，需逐页调整 + 真机验证）。
+  · 备份只做全量，不做增量对比。
+  · 快捷键只接入 2 个全局键，页面内快捷键未纳入。
