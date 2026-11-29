@@ -33,7 +33,8 @@
             /* 尽力请求停止：主进程若登记了 cancel 就真能停，没有也只是空操作，
              * 但至少不会再把事件推给已经销毁的页面。 */
             if (runClaimedId) {
-              try { invoke(Channels.CHANNELS.JOB.KILL, runClaimedId).catch(() => {}); } catch (e) {}
+              /* 分级：bg/long 档（大目录搬运）离页续跑，用户可在任务指示器里看进度并取消。 */
+              try { if (window.shouldKillJob(runClaimedId)) invoke(Channels.CHANNELS.JOB.KILL, runClaimedId).catch(() => {}); } catch (e) {}
               runClaimedId = null;
             }
           },

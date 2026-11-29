@@ -28,6 +28,7 @@
   let timer = null;
   let lastItems = [];
   let panelEl = null;      // 展开的面板
+  let panelDocHandler = null; // 点面板外面关掉用的 document 监听（必须能解绑）
   let polling = false;
 
   function fmtElapsed(sec) {
@@ -81,6 +82,15 @@
   }
 
   function closePanel() {
+    /* 【监听必须跟着面板一起收】原来只有「点面板外面」那条路径会
+     * removeEventListener。面板因为任务跑完被 render() 关掉时，监听仍留在
+     * document 上，且回调看到 panelEl 已经是 null 就直接返回 —— 于是它永远
+     * 解不掉。之后每打开一次面板就多一个，mousedown 时一串空回调。
+     * 收在这里，任何关闭路径都能解绑。 */
+    if (panelDocHandler) {
+      document.removeEventListener('mousedown', panelDocHandler, true);
+      panelDocHandler = null;
+    }
     if (panelEl) { panelEl.remove(); panelEl = null; }
   }
 
@@ -97,7 +107,20 @@
             ' · 已运行 ' + fmtElapsed(it.elapsedSec))),
         btn('取消', 'btn-sm btn-danger-plain', async () => {
           try {
-            await invoke(Channels.CHANNELS.JOB.KILL, it.id);
+            /* 【取消不一定成功，必须看返回值】
+             * JOB.LIST 报的是**全部窗口**的任务（独立工具窗口启动的也在里面），
+             * 而 JOB.KILL 走 cancelIfOwnedBy：不是本窗口起的任务会被拒
+             * （{ ok:false, reason:'not-owner' }）。原来这里只 await 不看结果，
+             * 用户在主窗口点取消 → 什么都没发生 → 2 秒后列表里任务还在，
+             * 看上去像按钮坏了。 */
+            const res = await invoke(Channels.CHANNELS.JOB.KILL, it.id);
+            if (res && res.ok === false) {
+              window.ui.toast(
+                res.reason === 'not-owner'
+                  ? '这个任务是在独立工具窗口里启动的，请到那个窗口取消'
+                  : '取消失败，请稍后再试',
+                'warn', 4500);
+            }
             await refresh();
           } catch (e) {
             window.ui.toast('取消失败：' + window.api.errText(e), 'error', 5000);
@@ -114,14 +137,13 @@
     panelEl = div('jt-panel');
     panelEl.appendChild(div('jt-panel-title', '后台任务'));
     panelEl.appendChild(div('jt-list'));
-    /* 点面板外面关掉 */
-    const onDoc = (ev) => {
-      if (panelEl && !panelEl.contains(ev.target) && !wrapEl.contains(ev.target)) {
-        closePanel();
-        document.removeEventListener('mousedown', onDoc, true);
-      }
+    /* 点面板外面关掉。回调只负责判定，解绑统一由 closePanel 做。 */
+    panelDocHandler = (ev) => {
+      if (panelEl && !panelEl.contains(ev.target) && !wrapEl.contains(ev.target)) closePanel();
     };
-    setTimeout(() => document.addEventListener('mousedown', onDoc, true), 0);
+    setTimeout(() => {
+      if (panelDocHandler) document.addEventListener('mousedown', panelDocHandler, true);
+    }, 0);
     fillPanel(sum.items || []);
     if (wrapEl.parentElement) wrapEl.parentElement.appendChild(panelEl);
   }

@@ -1479,6 +1479,15 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
    * 【抽成独立函数而不是只写在 handler 里】
    * 定时备份（main.js 的 schedFire）也要用它。如果定时那条另写一份复制逻辑，
    * 「手动备份成功、定时备份失败」会变成最难查的一类 bug。 */
+  /**
+   * 整树复制（备份用）。
+   *
+   * @param {string} srcDir
+   * @param {string} destDir
+   * @param {{cancel?:Function, onProgress?:Function, incremental?:boolean}} [hooks]
+   *   incremental=true 时：若 destDir 已存在，则跳过「大小与 mtime 都没变」的文件。
+   * @returns {Promise<object>}
+   */
   async function copyTree(srcDir, destDir, hooks) {
     const hk = hooks || {};
     const src = normalizeRootForScan(srcDir);
@@ -1491,9 +1500,49 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
       throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
     }
 
+    /* ============ 增量模式 ============
+     * 【为什么增量要单独一套目录语义】
+     * 全量是「复制到 tmp，成功后整体改名为 destRoot」—— 干净、失败不留半套。
+     * 但增量必须**在已有备份上叠加**：destRoot 里已经有上次的文件，
+     * 我们要往里补新的。若还走 tmp，就得先把 destRoot 整份拷进 tmp（比全量还慢），
+     * 或者只把变化的部分写进 tmp 再合并 —— 后者一旦合并失败，
+     * destRoot 会变成新旧混杂的状态，比"什么都没有"更难排查。
+     *
+     * 所以增量**直接在 destRoot 上写**，但保证：
+     *   · 每个文件都是「先写 .hehe-part 临时名，成功后改名」—— 单个文件不会半截；
+     *   · 不删除 destRoot 里多出来的文件（那是历史备份的一部分，删了就回不到过去）；
+     *   · 任一文件失败 → 整体报错，但已写入的文件保留（它们都是完整文件）。
+     * 这个取舍写在函数注释里，避免以后有人误以为它和全量一样"失败无残留"。
+     */
+    const incremental = hk.incremental === true;
+    let destExists = false;
+    if (incremental) {
+      try { destExists = (await fsp.stat(destRoot)).isDirectory(); } catch (e) { destExists = false; }
+    }
+
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
+    /* 增量的写入根就是 destRoot；全量先写 tmp */
+    const writeRoot = (incremental && destExists) ? destRoot : tmpDir;
     let copied = 0, bytes = 0, skippedLinks = 0, lastEmit = 0, failed = null;
+    /* 增量专有计数：跳过了多少"没变"的文件、更新了多少"变了"的文件 */
+    let skippedUnchanged = 0, updated = 0;
+
+    /** 判断目标文件是否可以跳过（大小与 mtime 都一致） */
+    async function isUnchanged(srcPath, destPath, srcStat) {
+      try {
+        const d = await fsp.stat(destPath);
+        /* 【只比大小与 mtime，不比内容哈希】哈希要完整读两个文件，
+         * 时间开销和直接复制差不多，失去了增量的意义。
+         * 大小+mtime 是 rsync 默认的判据，实际够用；
+         * 极少数"内容变了但大小和 mtime 都没变"的情况会漏 —— 这种
+         * 只能靠 --checksum 级别的比对，对备份工具来说不值得。 */
+        return d.size === srcStat.size
+          && Math.floor(d.mtimeMs / 1000) === Math.floor(srcStat.mtimeMs / 1000);
+      } catch (e) {
+        return false;   // 目标不存在或读不到 → 需要复制
+      }
+    }
 
     async function walk(from, to) {
       await fsp.mkdir(to, { recursive: true });
@@ -1509,39 +1558,70 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
         if (ent.isSymbolicLink()) { skippedLinks++; continue; }
         if (ent.isDirectory()) { await walk(f, t); continue; }
         if (!ent.isFile()) { skippedLinks++; continue; }
+
+        const srcStat = await fsp.stat(f).catch(() => null);
+        if (!srcStat) { skippedLinks++; continue; }
+
+        /* 增量：没变就跳过 */
+        if (incremental && await isUnchanged(f, t, srcStat)) {
+          skippedUnchanged++;
+          copied++;
+          continue;
+        }
+
         try {
-          await fsp.copyFile(f, t);
+          if (incremental) {
+            /* 先写临时名再改名：单个文件不会留半截 */
+            const part = t + '.hehe-part';
+            await fsp.copyFile(f, part);
+            await fsp.rename(part, t);
+            updated++;
+          } else {
+            await fsp.copyFile(f, t);
+          }
           const st = await fsp.stat(t).catch(() => null);
           if (st) { bytes += st.size; copied++; }
         } catch (err) {
           /* 【单个文件失败就整体失败】备份的意义是"完整"，少一个文件就不该
-           * 报告成功。不吞错，让外层回滚临时目录。 */
+           * 报告成功。 */
           throw new Error('复制失败：' + f + '（' + (err.code || err.message) + '）');
         }
         const now = Date.now();
         if (now - lastEmit > 300) {
           lastEmit = now;
           if (typeof hk.onProgress === 'function') {
-            try { hk.onProgress({ copied, bytes }); } catch (err2) {}
+            try { hk.onProgress({ copied, bytes, skippedUnchanged, updated }); } catch (err2) {}
           }
         }
       }
     }
 
     try {
-      await walk(src, tmpDir);
-      /* 全部成功才把它变成正式名字 */
-      await fsp.rm(destRoot, { recursive: true, force: true }).catch(() => {});
-      await fsp.rename(tmpDir, destRoot);
+      await walk(src, writeRoot);
+      if (writeRoot === tmpDir) {
+        /* 全量：全部成功才把它变成正式名字 */
+        await fsp.rm(destRoot, { recursive: true, force: true }).catch(() => {});
+        await fsp.rename(tmpDir, destRoot);
+      }
+      /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {
       failed = (err && err.message) || String(err);
-      await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      /* 全量失败要删掉 tmp；增量失败**不能删 destRoot** ——
+       * 那里面是上一次的完整备份，加上这次已成功的部分文件。 */
+      if (writeRoot === tmpDir) {
+        await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      }
     }
     if (failed) throw new Error(failed);
-    return { ok: true, src, dest: destRoot, copied, bytes, skippedLinks };
+    return {
+      ok: true, src, dest: destRoot, copied, bytes, skippedLinks,
+      incremental, skippedUnchanged, updated,
+    };
   }
 
-  handle(CH.FS.COPY_TREE, async (e, srcDir, destDir) => {
+  /* 【第三个参数 incremental】true 时在已有备份上叠加，只复制变化的文件。
+   * 默认 false（全量）—— 全量"失败不留半套"的语义更可信，所以不是默认值。 */
+  handle(CH.FS.COPY_TREE, async (e, srcDir, destDir, incremental) => {
     const id = 'bak' + ctx.nextJobSeq();
     const cancelRef = { canceled: false };
     jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
@@ -1554,6 +1634,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
       onProgress: (p) => {
         try { send('job:progress', { id, kind: 'backup', files: p.copied, size: p.bytes }); } catch (err) {}
       },
+      incremental: incremental === true,
     };
     try {
       const r = await copyTree(srcDir, destDir, hooks);

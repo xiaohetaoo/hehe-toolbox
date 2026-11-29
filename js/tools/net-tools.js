@@ -94,7 +94,9 @@
           pingRunSeq++;
           if (unsubStream) try { unsubStream(); } catch (e) {}
           if (unsubExit) try { unsubExit(); } catch (e) {}
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 【界面必须复位】原来只杀 job 不动界面：复用回来后
            * 「开始 Ping」是灰的、「停止 Ping」是亮的，而实际上什么都没在跑
            * —— 点停止没有对象，点开始又点不动，页面等于废了。 */
@@ -109,7 +111,9 @@
           pingRunSeq++;
           if (unsubStream) try { unsubStream(); } catch (e) {}
           if (unsubExit) try { unsubExit(); } catch (e) {}
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 【界面必须复位】原来只杀 job 不动界面：复用回来后
            * 「开始 Ping」是灰的、「停止 Ping」是亮的，而实际上什么都没在跑
            * —— 点停止没有对象，点开始又点不动，页面等于废了。 */
@@ -274,7 +278,9 @@
           traceRunSeq++;
           if (unsubStream) try { unsubStream(); } catch (e) {}
           if (unsubExit) try { unsubExit(); } catch (e) {}
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 【必须复位按钮】原来只杀 job：复用回来后「开始追踪」永久灰掉、
            * 而 tracert 又没有停止按钮 —— 用户只能切页（当时只能整页重建）救。
            * 现在复位两者，且真正提供了停止按钮。 */
@@ -289,7 +295,9 @@
           traceRunSeq++;
           if (unsubStream) try { unsubStream(); } catch (e) {}
           if (unsubExit) try { unsubExit(); } catch (e) {}
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 【必须复位按钮】原来只杀 job：复用回来后「开始追踪」永久灰掉、
            * 而 tracert 又没有停止按钮 —— 用户只能切页（当时只能整页重建）救。
            * 现在复位两者，且真正提供了停止按钮。 */
@@ -778,7 +786,9 @@
        *   ④ jobId 置空 —— 否则 later 的 finally 会以为还有活任务。 */
       function doCancel() {
         downloadRunSeq++;
-        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+        /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
         dropSub();
         try {
           startBtn.disabled = false; stopBtn.disabled = true;
@@ -816,7 +826,9 @@
           onLeave() {
           downloadRunSeq++;
           dropSub();
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 界面复位：复用回来后不该停在"下载中"的灰按钮状态 */
           try { startBtn.disabled = false; stopBtn.disabled = true; } catch (e) {}
           },
@@ -825,7 +837,9 @@
       if (!lc_downloader) window.App.onCleanup(() => {
           downloadRunSeq++;
           dropSub();
-          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
+          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+          jobId = null;
           /* 界面复位：复用回来后不该停在"下载中"的灰按钮状态 */
           try { startBtn.disabled = false; stopBtn.disabled = true; } catch (e) {}
       });

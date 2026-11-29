@@ -185,6 +185,10 @@ t('17 全项目：凡是从 %TEMP% 提交到用户输出目录的地方，都不
       /* 定时备份：tmpDir = destRoot + '.hehe-bak-<时间戳>'，建在**目标目录的同级**，
        * 与最终目标同卷，所以这一步改名不会跨卷。变量名带 dir 只是因为它是个目录。 */
       'fsp.rename(tmpDir, destRoot)',     // 定时备份：同级临时目录改名
+    /* 增量备份：part = t + '.hehe-part'，t 就在**目标备份目录里**，
+     * 两者同目录同卷，改名不会跨卷。这是"单文件先写临时名再改名"，
+     * 保证一个文件不会留半截。 */
+    'fsp.rename(part, t)',              // 增量备份：同目录 part → 正式名
     'fsp.rename(srcAbs, bakPath)',      // 搬家：源改名为同级 .bak
     'fsp.rename(bakPath, srcPath)',     // 搬家回滚
     'fsp.rename(src, dst)',             // moveFile 内部（EXDEV 已兜底）

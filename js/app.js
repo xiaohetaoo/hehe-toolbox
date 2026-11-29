@@ -654,6 +654,13 @@
     });
     const onDocClick = (e) => { if (!searchDrop.contains(e.target) && e.target !== searchInput) searchDrop.classList.remove('show'); };
     const onDocKey = (e) => {
+      /* 【页面内快捷键优先】工具页注册的本页键由这里先处理。
+       * 顺序：页面内 → 全局命令面板。这样某页把 Ctrl+K 绑成"清空列表"
+       * 时该页内以本页为准（用户在那一页的上下文里期待的就是本页动作）；
+       * 没绑的页面仍然落到全局的 Ctrl+K。
+       * 【为什么不在页面里各自 addEventListener】那样切页要手动退订，
+       * 忘了就累积；而且多页监听同一个键的先后顺序不确定。集中一处最稳。 */
+      if (window.PageHotkeys && window.PageHotkeys.handleKey(e)) return;
       /* 【快捷键可自定义】原先是硬编码 Ctrl+K。现在从设置里读，缺省仍是
        * Ctrl+K —— 老用户升级后行为不变。匹配交给 lib/hotkey.js：
        * 修饰键顺序、大小写、key/code 的差异都在那一层处理。 */

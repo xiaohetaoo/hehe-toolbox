@@ -42,7 +42,8 @@
       "lib/presets.js",
       "lib/page-lifecycle.js",
       "lib/job-queue.js",
-      "js/page-lifecycle-boot.js"
+      "js/page-lifecycle-boot.js",
+      "js/page-hotkeys.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -72,7 +73,13 @@
       "test-job-queue*",
       "test-page-lifecycle-boot.js",
       "test-lib-wiring.js",
-      "test-round33-fixes.js"
+      "test-round33-fixes.js",
+      "test-job-continue.js",
+      "test-job-continue-wiring.js",
+      "test-backup-incremental.js",
+      "test-page-hotkeys.js",
+      "test-page-hotkeys-wiring.js",
+      "test-round34-fixes.js"
     ]
   },
   "ui-shell": {

@@ -47,6 +47,9 @@
   <!-- lib/hotkey.js：快捷键的规范化/匹配/冲突校验（UMD，挂 window.Hotkey）。
        js/app.js 的全局快捷键从这里读配置并匹配，不再硬编码 Ctrl+K。 -->
   <script src="lib/hotkey.js"></script>
+  <!-- 页面内快捷键：工具页注册「本页生效」的键（依赖 lib/hotkey.js 的匹配/校验）。
+       与全局快捷键（设置页那两个）共存，全局先判。 -->
+  <script src="js/page-hotkeys.js"></script>
   <!-- lib/presets.js：参数方案的增删改与套用（UMD，挂 window.Presets）。
        工具页的"存为方案/套用"都走它 —— 纯数据结构，可跨重启、可测试。 -->
   <script src="lib/presets.js"></script>

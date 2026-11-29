@@ -35,6 +35,8 @@
       /* ---------- 状态 ---------- */
       let src = '';
       let dest = '';
+      /* 增量开关：勾上就在已有备份上叠加，只复制变化的文件 */
+      let incremental = false;
       let runSeq = 0;        // per-run 序号（本项目的统一约定）
       let curJobId = null;
       let unsub = null;
@@ -90,13 +92,18 @@
         }, { claimId: myJob });
 
         try {
-          const r = await invoke(Channels.CHANNELS.FS.COPY_TREE, src, dest);
+          /* 第三个参数是增量开关；未勾选时走全量（失败不留半套） */
+        const r = await invoke(Channels.CHANNELS.FS.COPY_TREE, src, dest, incremental);
           if (runToken !== runSeq || disposed) return;   // 页面已离开：不写界面
           prog.set(100);
           const skipped = r && r.skippedLinks ? T('，跳过 ' + r.skippedLinks + ' 个链接',
             ', skipped ' + r.skippedLinks + ' links') : '';
+          /* 增量执行时如实说「跳过多少个没变的」，否则用户会疑惑为什么这么快 */
+          const incNote = (incremental && r.skippedUnchanged)
+            ? T('，其中 ' + r.skippedUnchanged + ' 个未变已跳过', ', ' + r.skippedUnchanged + ' unchanged skipped')
+            : '';
           status.textContent = T(
-            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped,
+            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + incNote,
             'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped);
           status.style.color = 'var(--success, #1a7f37)';
           toast(T('备份完成', 'Backup finished'), 'success');
@@ -122,7 +129,9 @@
       /* ---------- 停止 ---------- */
       function stopBackup() {
         runSeq++;                 // 立刻作废本轮
-        if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+        /* 分级：备份属 bg 档，离页后继续跑完（可在任务指示器里取消）。 */
+            if (curJobId && window.shouldKillJob(curJobId)) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); }
+            curJobId = null;
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         runBtn.disabled = false;
         stopBtn.disabled = true;
@@ -222,6 +231,15 @@
 
       page.appendChild(div('card',
         div('card-title', T('备份', 'Back up')),
+        /* 增量开关：勾上后在已有备份上叠加，只复制大小与 mtime 都变了的文件。
+         * 默认关 —— 全量"失败不留半套"的语义更可信，不是默认值更合适。 */
+        div('form-row',
+          (function () {
+            const cb = h('input', { type: 'checkbox', id: 'bak-inc' });
+            cb.addEventListener('change', () => { incremental = !!cb.checked; });
+            return h('label', { class: 'field-hint', style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+              cb, T('增量（只复制变化的文件，保留已有备份）', 'Incremental (copy only changed files, keep existing backups)'));
+          })()),
         div('form-row', runBtn, ' ', stopBtn, status),
         prog.el,
       ));
@@ -230,6 +248,24 @@
         div('card-title', T('最近备份', 'Recent backups')),
         histBox,
       ));
+
+      /* 【页面内快捷键】备份是"配好点开始"的流程，键盘启动更顺。 */
+      if (window.PageHotkeys) {
+        window.PageHotkeys.register('scheduled-backup', [
+          {
+            id: 'start',
+            combo: 'Ctrl+Enter',
+            label: T('立即备份', 'Back up now'),
+            run: () => { if (!runBtn.disabled) runBtn.click(); },
+          },
+          {
+            id: 'stop',
+            combo: 'Ctrl+Shift+Enter',
+            label: T('停止', 'Stop'),
+            run: () => { if (!stopBtn.disabled) stopBtn.click(); },
+          },
+        ]);
+      }
 
       loadHistory();
     },

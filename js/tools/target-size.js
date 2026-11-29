@@ -115,6 +115,9 @@
       const startBtn = btn('开始压缩', 'btn-primary', run, 'send');
       const cancelBtn = btn('停止', 'btn-danger-plain', () => {
         canceled = true;
+        /* 分级：目标体积反复试压属 bg 档，离页后继续跑完。 */
+            /* 【用户点停止 → 无条件杀】分级只用于「离页」（被动离开）；
+        * 点停止是明确意图，留后台跑会让用户以为停了、其实还在写盘。 */
         if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
       }, 'square');
       cancelBtn.disabled = true;
@@ -142,7 +145,10 @@
         ? window.registerPageLifecycle('target-size', {
           onLeave() {
             canceled = true;
-            if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+            /* 【分级：tgt 属 long 档】反复试压很费时（8 次逼近），
+             * 用户切页去看别的工具时不该白跑。留下的任务出现在顶栏
+             * 任务指示器里，可随时取消。 */
+            if (window.shouldKillJob(runJobId)) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
             if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
             /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
             try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
@@ -153,7 +159,7 @@
       if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           canceled = true;
-          if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+          if (window.shouldKillJob(runJobId)) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
           if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
           try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
