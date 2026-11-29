@@ -13,20 +13,42 @@ register({
     render(page) {
       const result = div('');
       let probeSeq = 0;
+      /* 【探测中的占位要能收】probe() 会先把结果区换成「读取媒体信息…」再 await。
+       * 用户在 await 期间切走时，probeSeq 递增让旧结果不写回 —— 但结果区
+       * 里那块 loading 没人收，保活复用回来看到的是永久转圈的「读取媒体信息…」，
+       * 既没有错误也没有结果，只能换个文件才恢复。 */
+      let loading = false;
+      const LEAVE_TIP = '已离开页面，读取已中断';
       /* 离开页面作废在飞的 PROBE：页面保活复用时旧结果不能再画回来。
        * 走统一的页面生命周期（模块缺失时是空壳，但 onLeave 仍会执行）。 */
       const lc = window.registerPageLifecycle
-        ? window.registerPageLifecycle('av-info', { onLeave() { probeSeq++; } })
+        ? window.registerPageLifecycle('av-info', {
+          onLeave() {
+            probeSeq++;
+            if (!loading) return;
+            loading = false;
+            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {}
+          },
+          onEnter() {
+            /* 回到页面：把「读取已中断」收成空态，让用户知道可以直接重新选文件；
+             * 真正的结果/错误不动（那是有价值的信息）。 */
+            try {
+              if ((result.textContent || '').trim() === LEAVE_TIP) result.innerHTML = '';
+            } catch (e) {}
+          },
+        })
         : null;
-      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; });
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; if (loading) { loading = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {} } });
       function evalFps(fr) { try { const [a, b] = fr.split('/').map(Number); return b ? a / b : 0; } catch (e) { return 0; } }
       async function probe(p) {
         const my = ++probeSeq;
+        loading = true;
         result.innerHTML = '';
         result.appendChild(window.ui.loadingBlock('读取媒体信息…'));
         try {
           const m = await invoke(Channels.CHANNELS.FFMPEG.PROBE, p);
           if (my !== probeSeq) return;   // 换文件后旧的探测结果不许回写（R24-35）
+          loading = false;
           result.innerHTML = '';
           const fmt = m.format || {};
           const card = div('card');
@@ -65,6 +87,7 @@ register({
           result.appendChild(sc);
         } catch (e) {
           if (my !== probeSeq) return;
+          loading = false;
           result.innerHTML = '';
           if (/ffprobe/.test(e.message)) {
             result.appendChild(window.ui.placeholder('film', '需要 FFmpeg 引擎', '音视频信息查看依赖 ffprobe。点击下方按钮前往安装（只需一次）。'));

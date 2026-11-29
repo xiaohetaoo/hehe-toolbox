@@ -125,3 +125,5 @@ scripts/test-backup-copy.js | A=5 | B=0 | exact:其中 1 处读 ipc/fs-ops.js �
 scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
 scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。
 scripts/test-page-lifecycle-boot.js | A=2 | B=0 | exact:这两处读的是 lib/page-lifecycle.js 与 js/page-lifecycle-boot.js 的原文，用来在 vm 沙箱里**真正执行**它们，验证「模块存在/缺失两种环境下行为一致」。readSrc 会剥注释，剥完的文本不保证仍可执行；而剥注释恰恰会破坏 vm 里的语法。这两个模块的行为正确性由本文件 12 条 + test-page-lifecycle.js 20 条覆盖。
+scripts/test-lib-wiring.js | A=5 | B=0 | exact:读的是 index.html 与 js/ 下脚本的原文 —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉，实测 8KB→3.4KB），而本测试要扫的是"哪些脚本被加载、顺序如何"这种**结构事实**，不是 JS 源码文本断言。这 4 条守卫锁的是「lib 模块写好了但没接线」这一类缺陷（v0.10.1 真实漏掉过 lib/job-queue.js）。
+scripts/test-round33-fixes.js | A=1 | B=0 | exact:遍历 js/ 目录读源码原文，用于按**块位置**判断某个 registerPageLifecycle 调用里有没有 onEnter。必须用原文：readSrc 会剥注释，而剥完的文本无法用括号配平定位「这一块」的边界（注释里的括号会破坏配平）。

@@ -17,12 +17,31 @@ register({
     render(page) {
       const result = div('');
       let analyzeSeq = 0;
-      /* 离开页面作废在飞的 EXIF 分析：旧结果不写回复用页面。 */
+      /* 【分析中的状态要能收】analyze() 先把结果区清空再 await 读盘。
+       * 用户在 await 期间切走时，analyzeSeq 递增让旧结果不写回 —— 但结果区
+       * 停在空白，而 picker 仍显示已选照片，回来像是「选了但没反应」。 */
+      let analyzing = false;
+      const LEAVE_TIP = T('已离开页面，读取已中断');
       /* 离开页面作废在飞的 EXIF 读取（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lc = window.registerPageLifecycle
-        ? window.registerPageLifecycle('exif-view', { onLeave() { analyzeSeq++; } })
+        ? window.registerPageLifecycle('exif-view', {
+          onLeave() {
+            analyzeSeq++;
+            if (!analyzing) return;
+            analyzing = false;
+            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {}
+          },
+          onEnter() {
+            try {
+              if ((result.textContent || '').trim() === LEAVE_TIP) result.innerHTML = '';
+            } catch (e) {}
+          },
+        })
         : null;
-      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { analyzeSeq++; });
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => {
+        analyzeSeq++;
+        if (analyzing) { analyzing = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {} }
+      });
       const picker = filePicker({
         text: T('拖入 JPEG 照片查看 EXIF'),
         single: true,
@@ -35,10 +54,12 @@ register({
       });
       async function analyze(path) {
         const my = ++analyzeSeq;
+        analyzing = true;
         result.innerHTML = '';
         try {
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
           if (my !== analyzeSeq) return;   // 连选两张时旧结果不许覆盖新结果（R24-35）
+          analyzing = false;
           const buf = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
           const exif = window.ExifLib.parseExif(buf);
           if (!exif || !Object.keys(exif).length) { result.appendChild(div('empty-tip', T('未找到 EXIF 信息（可能已被清除或不是照片）'))); return; }
@@ -55,7 +76,7 @@ register({
             } catch (e) { toast(T('保存失败：{e}', { e: e.message }), 'error'); }
           }, 'refresh');
           result.appendChild(div('form-row', cleanBtn));
-        } catch (e) { if (my === analyzeSeq) result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; }
+        } catch (e) { if (my === analyzeSeq) { analyzing = false; result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; } }
       }
       /* EXIF 解析已抽到 lib/exif.js（纯函数、可单测，也被
        * 「按拍摄时间批量重命名」复用）。这里只保留 stripExif ——

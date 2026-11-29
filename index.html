@@ -53,6 +53,10 @@
   <!-- lib/page-lifecycle.js：页面进/出的"作废 + 杀任务 + 条件执行 finally"。
        把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
        必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
+  <!-- lib/job-queue.js：任务分级（kill/bg/long）与指示器摘要（UMD，挂 window.JobQueue）。
+       js/job-indicator.js 依赖它把「这个任务离页后会继续吗」说清楚；
+       主进程的 JOB.LIST handler 也 require 同一份实现，两边判据不会分叉。 -->
+  <script src="lib/job-queue.js"></script>
   <script src="lib/page-lifecycle.js"></script>
   <!-- 一行接入辅助：registerPageLifecycle(name, {onLeave,onEnter})。
        返回的控制器**始终可用**（模块缺失时是空壳，且 onLeave/onEnter 仍会执行），

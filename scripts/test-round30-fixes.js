@@ -117,10 +117,14 @@ t('R30-13 截图 OCR 换图或离页后作废旧识别', () => {
 t('R30-12 音视频信息与 EXIF 离页后作废旧探测', () => {
   const av = readSrc('js/tools/media/av-info.js');
   const exif = readSrc('js/tools/media/exif-view.js');
-  /* 锁的是：两页都有 probeSeq/analyzeSeq 防连选，却没有 cleanup 递增；
-   * 切页后旧 PROBE/EXIF 结果会写进已经复用的页面。 */
-  assert.ok(/onCleanup\(\(\) => \{ probeSeq\+\+; \}\)/.test(av), 'av-info 离页没有作废探测');
-  assert.ok(/onCleanup\(\(\) => \{ analyzeSeq\+\+; \}\)/.test(exif), 'exif-view 离页没有作废分析');
+  /* 锁的是：两页都有 probeSeq/analyzeSeq 防连选，却没有离页递增；
+   * 切页后旧 PROBE/EXIF 结果会写进已经复用的页面。
+   * v0.10.1 起离页改走 registerPageLifecycle 的 onLeave（旧的裸 App.onCleanup
+   * 只在模块缺失时保留），所以两种形态都算过——锁的是「离页递增序号」这件事。 */
+  const avOff = /onLeave\(\) \{\s*probeSeq\+\+;/.test(av) || /onCleanup\(\(\) => \{ probeSeq\+\+; \}\)/.test(av);
+  const exifOff = /onLeave\(\) \{\s*analyzeSeq\+\+;/.test(exif) || /onCleanup\(\(\) => \{ analyzeSeq\+\+; \}\)/.test(exif);
+  assert.ok(avOff, 'av-info 离页没有作废探测');
+  assert.ok(exifOff, 'exif-view 离页没有作废分析');
 });
 
 t('R30-14 图片拼接离页后解除占用并作废旧解码', () => {

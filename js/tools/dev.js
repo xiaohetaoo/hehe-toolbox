@@ -621,18 +621,28 @@
         try { await invoke(Channels.CHANNELS.SERVER.STOP); } catch (e) {}
         paintStopped();
       }
-      const logUnsub = window.api.on('server:log', (d) => {
-        logEl.appendChild(h('div', null, `[${new Date(d.time).toLocaleTimeString('zh-CN', { hour12: false })}] ${d.text}`));
-        logEl.scrollTop = logEl.scrollHeight;
-        while (logEl.children.length > 200) logEl.firstChild.remove();
-      });
+      /* 【日志订阅要能停、也要能接回】
+       * 只在 onLeave 里退订的话，保活复用回来时页面不重新 render，
+       * 没有任何地方会重订阅 —— 服务还在主进程里跑，日志窗口却永远停在
+       * 离开那一刻，用户会以为服务卡死了。 */
+      let logUnsub = null;
+      const startLog = () => {
+        if (logUnsub) return;
+        logUnsub = window.api.on('server:log', (d) => {
+          logEl.appendChild(h('div', null, `[${new Date(d.time).toLocaleTimeString('zh-CN', { hour12: false })}] ${d.text}`));
+          logEl.scrollTop = logEl.scrollHeight;
+          while (logEl.children.length > 200) logEl.firstChild.remove();
+        });
+      };
+      const stopLog = () => {
+        if (logUnsub) { try { logUnsub(); } catch (e) {} logUnsub = null; }
+      };
+      startLog();
       /* 【页面生命周期】交给统一接入。 */
       const lcServer = window.registerPageLifecycle
-        ? window.registerPageLifecycle('dev-server', {
-          onLeave() { try { logUnsub(); } catch (e) {} },
-        })
+        ? window.registerPageLifecycle('dev-server', { onLeave: stopLog, onEnter: startLog })
         : null;
-      if (!lcServer) window.App.onCleanup(() => { try { logUnsub(); } catch (e) {} });
+      if (!lcServer) window.App.onCleanup(stopLog);
       /* 【进页面先问主进程：服务还在不在？】
        * 服务活在主进程里，切页不会停服；而这个页面每次 render() 都是
        * 全新的局部状态。不查一次就会出现：

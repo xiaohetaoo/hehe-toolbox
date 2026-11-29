@@ -496,13 +496,25 @@
       // 每次击键都把全部笔记 fs:read-text 一遍：笔记一多，输入直接卡死。
       // 防抖到停止输入 250ms 后再读。
       searchIn.addEventListener('input', window.ui.debounce(() => refreshList(), 250));
-      const saveTimer = setInterval(() => { if (curName && ta.value) save().catch(() => {}); }, 30000);
-      /* 【页面生命周期】自动保存的定时器要随离开页面停掉。
-       * 走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      /* 【自动保存定时器要能停、也要能重启】
+       * 只在 onLeave 里 clearInterval 是不够的：保活复用回来时页面不重新
+       * render，这个定时器再没有任何地方会重建 —— 用户看到「自动保存 30 秒」
+       * 的说明，实际此后一直不会自动保存，改完笔记切页就丢。
+       * 所以 onEnter 必须把同一个定时器接回来（变量是 let，闭包读当前值）。 */
+      let saveTimer = null;
+      const startSaveTimer = () => {
+        if (saveTimer) return;
+        saveTimer = setInterval(() => { if (curName && ta.value) save().catch(() => {}); }, 30000);
+      };
+      const stopSaveTimer = () => {
+        if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
+      };
+      startSaveTimer();
+      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lcNotes = window.registerPageLifecycle
-        ? window.registerPageLifecycle('local-notes', { onLeave() { clearInterval(saveTimer); } })
+        ? window.registerPageLifecycle('local-notes', { onLeave: stopSaveTimer, onEnter: startSaveTimer })
         : null;
-      if (!lcNotes) window.App.onCleanup(() => clearInterval(saveTimer));
+      if (!lcNotes) window.App.onCleanup(stopSaveTimer);
       panes.appendChild(ta); panes.appendChild(preview);
       /* 【补声明】下面第 409 行与 refreshList 里都在用 status，但本作用域从未
        * 声明过它 —— 会去读 window.status（字符串），赋值静默失效；
@@ -572,8 +584,19 @@
       invoke(Channels.CHANNELS.TTS.VOICES).then((r) => {
         for (const v of r.voices) voiceSel.appendChild(h('option', { value: v }, v));
       }).catch(() => { status.textContent = '语音引擎检测失败'; });
-      window.App.onCleanup(() => { doStop(true); });
-      if (window.App.onEnter) window.App.onEnter(() => {
+      /* 【页面生命周期】朗读这一块原来还是裸 App.onCleanup，
+       * 是全项目迁移到统一接入后唯一漏下的一处。doStop(true) 与 onEnter
+       * 的动作不变，只换注册方式（模块缺失时是空壳，但两者仍会执行）。 */
+      const lcSpeak = window.registerPageLifecycle
+        ? window.registerPageLifecycle('text-speak', {
+          onLeave() { doStop(true); },
+          onEnter() {
+            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcSpeak) window.App.onCleanup(() => { doStop(true); });
+      if (!lcSpeak && window.App.onEnter) window.App.onEnter(() => {
         try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
       });
       async function speak() {

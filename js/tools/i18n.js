@@ -81,6 +81,7 @@
       '清除 EXIF 并保存副本': 'Strip EXIF and save a copy',
       '已保存无 EXIF 副本：{p}': 'Saved EXIF-free copy: {p}',
       '保存失败：{e}': 'Save failed: {e}',
+      '已离开页面，读取已中断': 'Left the page — the read was cancelled',
     },
     /* 截图标注：v0.4.2 迁正文。 */
     snip: {

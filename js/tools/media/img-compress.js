@@ -83,8 +83,19 @@ register({
        * pageCleanup 仍保留 —— 界面复位是本页特有的，page 不该知道 UI 细节。
        * 模块没加载时直接挂 pageCleanup，行为与迁移前完全一致。 */
             /* 变量名用 lc 而非 page：render(page) 的参数已经叫 page。 */
+      /* 【onEnter 必须写进 opts】这里原来是 if (lc) / else 两分支互斥：
+       * lc 分支只调 lc.enter()，而 create() 没传 onEnter —— 于是「复用回来
+       * 清掉'已离开页面'文案」只在模块未加载的 else 分支里存在。
+       * 正常路径（模块已加载）离开再回来，状态行会一直停在
+       * 「已离开页面，压缩已停止」，用户以为还得再点一次才开始。 */
       const lc = window.PageLifecycle
-        ? window.PageLifecycle.create('img-compress', { onLeave: pageCleanup })
+        ? window.PageLifecycle.create('img-compress', {
+          onLeave: pageCleanup,
+          onEnter() {
+            try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
+            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          },
+        })
         : null;
       if (lc) {
         window.App.onCleanup(() => lc.leave());

@@ -70,7 +70,9 @@
       "test-presets*",
       "test-page-lifecycle.js",
       "test-job-queue*",
-      "test-page-lifecycle-boot.js"
+      "test-page-lifecycle-boot.js",
+      "test-lib-wiring.js",
+      "test-round33-fixes.js"
     ]
   },
   "ui-shell": {

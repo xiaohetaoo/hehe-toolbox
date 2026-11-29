@@ -113,3 +113,24 @@
     逐页点过「切页 → 回来」的完整交互。**
   · 备份只做全量，不做增量对比。
   · 快捷键只接入 2 个全局键，页面内快捷键未纳入。
+
+### 第 32 轮补查（2026-11-29，未提交）
+
+对上面那句“已无任何页面使用裸 `App.onCleanup`”做了独立复核：**当时并不成立**，
+`js/tools/text-tools.js` 的朗读仍是裸注册。本轮按迁移后的形态重修了 5 处：
+
+- `lib/page-lifecycle.js` 的 `killJobs()` 会把同页面其他轮登记的任务也摘掉，
+  真正离页时不再 kill —— 改为只摘本轮；
+- `img-compress` 的 onEnter 被写在 `if (lc) / else` 互斥分支里，`create()`
+  又没传 onEnter，复用回来清不掉“已离开页面”；
+- `av-info` 探测中离页只递增序号、不收 loading 占位，回来是永久转圈；
+- `exif-view` 分析中离页只清空结果，回来一片空白且 picker 仍显示已选照片；
+- `text-tools` 朗读迁入 `registerPageLifecycle('text-speak', …)`，保留无模块回退。
+
+配套：新增 `scripts/test-round32-fixes.js`（5 条，R32-02 经“回滚→FAIL→还原”
+验证有效）；`test-round30-fixes.js` 的 R30-12 改为判“离页递增序号”的语义、
+不再绑死旧的 `App.onCleanup` 形态；`js/tools/i18n.js` 补 `exif` 的中断文案英文词条。
+
+门禁（未提交状态）：lint 0、typecheck 0、**241 脚本 / 2762 PASS / 0 失败 / 7 环境跳过**，
+基线重拍为 2762；冒烟 `pages=112 cssRules=506 PASS`，AUX 三页 CSP 正常。
+
