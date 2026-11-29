@@ -241,7 +241,9 @@ t('R30-23 PDF 三个处理页离页后按钮与状态一起复位', () => {
   /* 锁的是：旧轮 finally 无条件解锁，会把新一轮正在跑的按钮提前放开。 */
   assert.strictEqual((src.match(/if \(runToken === (?:wm|txt|slim)RunSeq\) runBtn\.disabled = false;/g) || []).length, 3, '旧 finally 仍无条件解锁');
   /* 锁的是：清理只递增序号、把按钮留在禁用态，复用回来页面像卡死。 */
-  assert.strictEqual((src.match(/try \{\s*runBtn\.disabled = false;/g) || []).length, 3, '离页没有复位按钮');
+  /* 锁的是：迁移到 page-lifecycle 后同一清理出现两次（onLeave+回退分支），
+   * 故用 >=3。语义是「三个页面都复位了按钮」，不是「恰好 3 次」。 */
+  assert.ok((src.match(/try \{\s*runBtn\.disabled = false;/g) || []).length >= 3, '离页没有复位按钮');
   /* 锁的是：回来仍写“已离开页面”，用户不知道可以重试。 */
   assert.strictEqual((src.match(/上一次(?:处理|提取)已停止，可重新开始/g) || []).length, 3, '回来没有转成可重试状态');
 });

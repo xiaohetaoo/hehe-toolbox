@@ -70,14 +70,28 @@
       /* 【per-run 序号】读文件 / embedFont / 保存框都是 await，期间用户可能切页。
        * 之后写盘与 toast 不该落到新页面上（pdf-lib 处理本身没有可取消的 job）。 */
       let wmRunSeq = 0;
-      window.App.onCleanup(() => {
-        wmRunSeq++;
-        /* 处理中离页：旧轮 finally 因序号过期不再回写，必须在这里把按钮/状态复位，
-         * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
-        try {
-          runBtn.disabled = false;
-          if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
-        } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_pdf_watermark = window.registerPageLifecycle
+        ? window.registerPageLifecycle('pdf-watermark', {
+          onLeave() {
+          wmRunSeq++;
+          /* 处理中离页：旧轮 finally 因序号过期不再回写，必须在这里把按钮/状态复位，
+           * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_pdf_watermark) window.App.onCleanup(() => {
+          wmRunSeq++;
+          /* 处理中离页：旧轮 finally 因序号过期不再回写，必须在这里把按钮/状态复位，
+           * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
@@ -332,12 +346,24 @@
       const OCR_TOOL = 'screenshot-ocr';
       /* 【per-run 序号】逐页取文字有 await，切页后不该继续跑完、更不该弹模态框 */
       let txtRunSeq = 0;
-      window.App.onCleanup(() => {
-        txtRunSeq++;
-        try {
-          runBtn.disabled = false;
-          if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
-        } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_pdf_extract_text = window.registerPageLifecycle
+        ? window.registerPageLifecycle('pdf-extract-text', {
+          onLeave() {
+          txtRunSeq++;
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
+          } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_pdf_extract_text) window.App.onCleanup(() => {
+          txtRunSeq++;
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
+          } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
@@ -486,12 +512,24 @@
       const result = div('');
       /* 【per-run 序号】load/save/保存框都是 await，切页后不该再写盘与 toast */
       let slimRunSeq = 0;
-      window.App.onCleanup(() => {
-        slimRunSeq++;
-        try {
-          runBtn.disabled = false;
-          if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
-        } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_pdf_slim = window.registerPageLifecycle
+        ? window.registerPageLifecycle('pdf-slim', {
+          onLeave() {
+          slimRunSeq++;
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_pdf_slim) window.App.onCleanup(() => {
+          slimRunSeq++;
+          try {
+            runBtn.disabled = false;
+            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {

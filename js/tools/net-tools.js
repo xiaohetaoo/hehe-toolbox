@@ -87,18 +87,36 @@
        *   · 它刚建出来的 job 必须立刻 KILL，否则 ping -t 会在后台一直跑
        *     （永不自行退出），而没有任何界面能取消它。 */
       let pingRunSeq = 0;
-      window.App.onCleanup(() => {
-        pingRunSeq++;
-        if (unsubStream) try { unsubStream(); } catch (e) {}
-        if (unsubExit) try { unsubExit(); } catch (e) {}
-        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
-        /* 【界面必须复位】原来只杀 job 不动界面：复用回来后
-         * 「开始 Ping」是灰的、「停止 Ping」是亮的，而实际上什么都没在跑
-         * —— 点停止没有对象，点开始又点不动，页面等于废了。 */
-        try {
-          running = false;
-          startBtn.disabled = false; stopBtn.disabled = true;
-        } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_ping_test = window.registerPageLifecycle
+        ? window.registerPageLifecycle('ping-test', {
+          onLeave() {
+          pingRunSeq++;
+          if (unsubStream) try { unsubStream(); } catch (e) {}
+          if (unsubExit) try { unsubExit(); } catch (e) {}
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 【界面必须复位】原来只杀 job 不动界面：复用回来后
+           * 「开始 Ping」是灰的、「停止 Ping」是亮的，而实际上什么都没在跑
+           * —— 点停止没有对象，点开始又点不动，页面等于废了。 */
+          try {
+            running = false;
+            startBtn.disabled = false; stopBtn.disabled = true;
+          } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_ping_test) window.App.onCleanup(() => {
+          pingRunSeq++;
+          if (unsubStream) try { unsubStream(); } catch (e) {}
+          if (unsubExit) try { unsubExit(); } catch (e) {}
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 【界面必须复位】原来只杀 job 不动界面：复用回来后
+           * 「开始 Ping」是灰的、「停止 Ping」是亮的，而实际上什么都没在跑
+           * —— 点停止没有对象，点开始又点不动，页面等于废了。 */
+          try {
+            running = false;
+            startBtn.disabled = false; stopBtn.disabled = true;
+          } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
@@ -249,18 +267,36 @@
       /* 【per-run token】同 Ping：EXEC.STREAM 的 await 期间用户可能离开页面，
        * 旧请求返回时必须把自己的 job 杀掉。 */
       let traceRunSeq = 0;
-      window.App.onCleanup(() => {
-        traceRunSeq++;
-        if (unsubStream) try { unsubStream(); } catch (e) {}
-        if (unsubExit) try { unsubExit(); } catch (e) {}
-        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
-        /* 【必须复位按钮】原来只杀 job：复用回来后「开始追踪」永久灰掉、
-         * 而 tracert 又没有停止按钮 —— 用户只能切页（当时只能整页重建）救。
-         * 现在复位两者，且真正提供了停止按钮。 */
-        try {
-          startBtn.disabled = false;
-          stopBtn.disabled = true;
-        } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_tracert = window.registerPageLifecycle
+        ? window.registerPageLifecycle('tracert', {
+          onLeave() {
+          traceRunSeq++;
+          if (unsubStream) try { unsubStream(); } catch (e) {}
+          if (unsubExit) try { unsubExit(); } catch (e) {}
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 【必须复位按钮】原来只杀 job：复用回来后「开始追踪」永久灰掉、
+           * 而 tracert 又没有停止按钮 —— 用户只能切页（当时只能整页重建）救。
+           * 现在复位两者，且真正提供了停止按钮。 */
+          try {
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+          } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_tracert) window.App.onCleanup(() => {
+          traceRunSeq++;
+          if (unsubStream) try { unsubStream(); } catch (e) {}
+          if (unsubExit) try { unsubExit(); } catch (e) {}
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 【必须复位按钮】原来只杀 job：复用回来后「开始追踪」永久灰掉、
+           * 而 tracert 又没有停止按钮 —— 用户只能切页（当时只能整页重建）救。
+           * 现在复位两者，且真正提供了停止按钮。 */
+          try {
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+          } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
@@ -550,19 +586,35 @@
        * 可一旦复位，上一轮还没返回的 invoke 又会把旧结果写进新页面。
        * 所以用序号区分“这一轮还算不算数”，disposed 只负责挡隐藏页。 */
       let speedRunSeq = 0;
-      if (window.App && App.onCleanup) {
+      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
+      const lc_speedtest = window.registerPageLifecycle
+        ? window.registerPageLifecycle('speedtest', {
+          onLeave() {
+            disposed = true;
+            speedRunSeq++;
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            if (speedJobId) { invoke(Channels.CHANNELS.JOB.KILL, speedJobId).catch(() => {}); speedJobId = null; }
+            /* 复用回来时按钮必须是可点的；这里先把"测试中"的假状态清掉。 */
+            try { status.textContent = ''; } catch (e) {}
+          },
+          /* 保活页切回来：复位隐藏标记和按钮，允许重新测速。
+           * 旧 invoke 由 speedRunSeq 判废，不会把上一轮结果写回这一页。 */
+          onEnter() {
+            disposed = false;
+            downBtn.disabled = upBtn.disabled = false;
+          },
+        })
+        : null;
+      if (!lc_speedtest && window.App && App.onCleanup) {
         App.onCleanup(() => {
           disposed = true;
           speedRunSeq++;
           if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
           if (speedJobId) { invoke(Channels.CHANNELS.JOB.KILL, speedJobId).catch(() => {}); speedJobId = null; }
-          /* 复用回来时按钮必须是可点的；这里先把“测试中”的假状态清掉。 */
           try { status.textContent = ''; } catch (e) {}
         });
       }
-      /* 保活页切回来：复位隐藏标记和按钮，允许重新测速。
-       * 旧 invoke 由 speedRunSeq 判废，不会把上一轮结果写回这一页。 */
-      if (window.App && App.onEnter) {
+      if (!lc_speedtest && window.App && App.onEnter) {
         App.onEnter(() => {
           disposed = false;
           downBtn.disabled = upBtn.disabled = false;
@@ -758,12 +810,24 @@
        * 序号必然不等，于是无条件 kill 它自己拿到的 id；新请求领的是新序号，
        * 不会被误杀。 */
       let downloadRunSeq = 0;
-      window.App.onCleanup(() => {
-        downloadRunSeq++;
-        dropSub();
-        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
-        /* 界面复位：复用回来后不该停在"下载中"的灰按钮状态 */
-        try { startBtn.disabled = false; stopBtn.disabled = true; } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lc_downloader = window.registerPageLifecycle
+        ? window.registerPageLifecycle('downloader', {
+          onLeave() {
+          downloadRunSeq++;
+          dropSub();
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 界面复位：复用回来后不该停在"下载中"的灰按钮状态 */
+          try { startBtn.disabled = false; stopBtn.disabled = true; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lc_downloader) window.App.onCleanup(() => {
+          downloadRunSeq++;
+          dropSub();
+          if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+          /* 界面复位：复用回来后不该停在"下载中"的灰按钮状态 */
+          try { startBtn.disabled = false; stopBtn.disabled = true; } catch (e) {}
       });
       async function start() {
         /* 重入保护：上一次的订阅必须先退掉，否则同一页面会同时有两个

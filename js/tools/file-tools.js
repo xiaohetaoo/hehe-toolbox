@@ -1133,15 +1133,27 @@
       /* 【离开页面：递增序号让飞行中的请求作废，并复位界面】
        * 只置一个布尔的话，复用回来后无法区分新旧请求（旧方案 pageDead
        * 复位导致旧 invoke 返回的 job 被杀不到，成为后台孤儿扫描）。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】全局快扫的清理与回页复位交给统一接入。 */
+      const lcQuick = window.registerPageLifecycle
+        ? window.registerPageLifecycle('global-search', {
+          onLeave() {
+            quickRunSeq++;
+            stopQuick();
+            engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
+            statsLine.textContent = '';
+          },
+          /* 复用回来：界面状态由 onLeave 已复位，这里只确保序号继续前进
+           * （不与上一轮复用同一个值，否则刚复用时旧请求会被误认成本趟）。 */
+          onEnter() { quickRunSeq++; },
+        })
+        : null;
+      if (!lcQuick) window.App.onCleanup(() => {
         quickRunSeq++;
         stopQuick();
         engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
         statsLine.textContent = '';
       });
-      /* 复用回来：界面状态由 cleanup 已复位，这里只确保序号继续前进
-       * （不与上一轮复用同一个值，否则刚复用时旧请求会被误认成本趟）。 */
-      if (window.App.onEnter) window.App.onEnter(() => { quickRunSeq++; });
+      if (!lcQuick && window.App.onEnter) window.App.onEnter(() => { quickRunSeq++; });
       refreshEnv();
       page.appendChild(div('card', div('card-title', '搜索引擎'), envLine, volRow, hint));
       page.appendChild(div('card', div('card-title', '搜索'),
@@ -1209,12 +1221,26 @@
        * 异步返回时序号不符就杀掉刚建出来的任务（旧方案 pageDead 复位后
        * 无法区分新旧请求，会漏杀或误杀）。 */
       let searchRunSeq = 0;
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】内容搜索的离页清理交给统一接入。 */
+      const lcSearch = window.registerPageLifecycle
+        ? window.registerPageLifecycle('content-search', {
+          onLeave() {
+            searchRunSeq++;
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
+            /* 【界面必须复位】否则复用回来时按钮还停在「搜索中」的灰态、
+             * 状态行还写着「搜索中…」，而任务早已被杀。 */
+            try {
+              startBtn.disabled = false; stopBtn.disabled = true;
+              status.textContent = '已离开页面，搜索已停止';
+            } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcSearch) window.App.onCleanup(() => {
         searchRunSeq++;
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
-        /* 【界面必须复位】否则复用回来时按钮还停在「搜索中」的灰态、
-         * 状态行还写着「搜索中…」，而任务早已被杀。 */
         try {
           startBtn.disabled = false; stopBtn.disabled = true;
           status.textContent = '已离开页面，搜索已停止';

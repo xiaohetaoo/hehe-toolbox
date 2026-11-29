@@ -171,8 +171,16 @@
       page.appendChild(div('card', div('card-title', 'CPU 使用率'), h('div', { style: { marginBottom: '8px' } }, cpuNow, h('span', { class: 'stat-unit' }, '%')), cpuCanvas));
       page.appendChild(div('card', div('card-title', '内存使用率'), h('div', { style: { marginBottom: '8px' } }, memNow, h('span', { class: 'stat-unit' }, '%')), memCanvas));
       page.appendChild(div('card', div('card-title', '磁盘用量'), diskBox));
-      window.App.onCleanup(() => {
-        if (unsubStats) { try { unsubStats(); } catch (e) {} unsubStats = null; }
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lcMonitor = window.registerPageLifecycle
+        ? window.registerPageLifecycle('monitor', {
+          onLeave() {
+          if (unsubStats) { try { unsubStats(); } catch (e) {} unsubStats = null; }
+          },
+        })
+        : null;
+      if (!lcMonitor) window.App.onCleanup(() => {
+          if (unsubStats) { try { unsubStats(); } catch (e) {} unsubStats = null; }
       });
       /* 【复用回来要重新订阅并刷新磁盘】否则曲线冻在离开那一刻，
        * 磁盘用量也不再更新 —— 用户以为监控卡死了。 */
@@ -268,9 +276,18 @@
       /* 【清理必须把开关也打回 off】否则保活复用后界面显示「自动刷新(4s) 开」
        * 而 timer 早已被清掉 —— 用户以为在自动刷新，实际数据不再更新。
        * set(false) 同时同步 class 与 aria-checked（switchEl 两份状态）。 */
-      window.App.onCleanup(() => {
-        if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-        try { autoSw.set(false); } catch (e) {}
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lcAutostart = window.registerPageLifecycle
+        ? window.registerPageLifecycle('autostart', {
+          onLeave() {
+          if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+          try { autoSw.set(false); } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcAutostart) window.App.onCleanup(() => {
+          if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+          try { autoSw.set(false); } catch (e) {}
       });
       /* 【复用回来时按真实状态重刷视觉】见 security.js 同一处说明：
        * 不自动恢复刷新（用户切走时它是关的），只保证显示与实际一致。 */
@@ -1497,7 +1514,13 @@
         unsubOnce = window.api.on('sched:once-fired', () => { loadOnce(); });
       }
       bindOnce();
-      window.App.onCleanup(() => { try { if (unsubOnce) unsubOnce(); } catch (e) {} unsubOnce = null; });
+      /* 【页面生命周期】交给统一接入。 */
+      const lcOnce = window.registerPageLifecycle
+        ? window.registerPageLifecycle('sched-once', {
+          onLeave() { try { if (unsubOnce) unsubOnce(); } catch (e) {} unsubOnce = null; },
+        })
+        : null;
+      if (!lcOnce) window.App.onCleanup(() => { try { if (unsubOnce) unsubOnce(); } catch (e) {} unsubOnce = null; });
       /* 【复用回来必须同时 loadOnce()】
        * 只 bindOnce() 会漏掉「离开期间已经触发的事件」：事件在那一瞬间推过来时
        * 本页已退订，列表仍是旧数据；返回后不重新拉一次，用户看到的是

@@ -186,7 +186,18 @@
        * 一直到离开页面才释放。
        * 现在：页面级只登记一个稳定闭包，pick() 只更新槽位里的清理函数。 */
       let pickCleanup = null;
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lcPicker = window.registerPageLifecycle
+        ? window.registerPageLifecycle('color-picker', {
+          onLeave() {
+            if (!pickCleanup) return;
+            const fn = pickCleanup;
+            pickCleanup = null;
+            try { fn(); } catch (e) { /* 切页清理失败不影响主功能 */ }
+          },
+        })
+        : null;
+      if (!lcPicker) window.App.onCleanup(() => {
         if (!pickCleanup) return;
         const fn = pickCleanup;
         pickCleanup = null;
@@ -395,7 +406,16 @@
       /* 离开页面时定时器会被清掉，但开关的视觉状态还在「开」。
        * 保活复用回来时用户看到开关亮着、坐标却永远不动 —— 会以为功能坏了。
        * 这里把开关一起复位（sw.set 不触发 onChange，不会反向再开定时器）。 */
-      window.App.onCleanup(() => {
+      /* 【页面生命周期】交给统一接入。 */
+      const lcTimer = window.registerPageLifecycle
+        ? window.registerPageLifecycle('dev-timer', {
+          onLeave() {
+            if (timer) { clearInterval(timer); timer = null; }
+            try { sw.set(false); } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcTimer) window.App.onCleanup(() => {
         if (timer) { clearInterval(timer); timer = null; }
         try { sw.set(false); } catch (e) {}
       });
@@ -606,7 +626,13 @@
         logEl.scrollTop = logEl.scrollHeight;
         while (logEl.children.length > 200) logEl.firstChild.remove();
       });
-      window.App.onCleanup(() => { try { logUnsub(); } catch (e) {} });
+      /* 【页面生命周期】交给统一接入。 */
+      const lcServer = window.registerPageLifecycle
+        ? window.registerPageLifecycle('dev-server', {
+          onLeave() { try { logUnsub(); } catch (e) {} },
+        })
+        : null;
+      if (!lcServer) window.App.onCleanup(() => { try { logUnsub(); } catch (e) {} });
       /* 【进页面先问主进程：服务还在不在？】
        * 服务活在主进程里，切页不会停服；而这个页面每次 render() 都是
        * 全新的局部状态。不查一次就会出现：
