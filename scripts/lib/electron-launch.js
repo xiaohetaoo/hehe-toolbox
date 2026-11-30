@@ -51,6 +51,33 @@ const ELECTRON_EXE = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electr
  */
 const REQUIRED_FLAGS = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
 
+/* ============ 界面语言：模拟 CI 的英文环境 ============
+ * 【为什么需要这个】CI runner 是英文 Windows，`navigator.language` 是
+ * `en-US`，于是界面按英文渲染。而开发机是中文，本地跑测试看到的是中文。
+ *
+ * 这导致过三次连续失败：i18n 迁移把按钮文案变成 T('开始剪辑') 之后，
+ * test-click-sweep 按中文找按钮 —— 本地中文环境找得到、CI 英文环境
+ * 找不到，而我在本地全绿就推了。
+ *
+ * 现在支持 `HEHE_TEST_LANG=en` 强制语言，推送前跑一遍英文环境就能拦住
+ * 这一类问题。见 scripts/test-ci-env.js。
+ *
+ * 【为什么用 --lang 而不是改 navigator】Chromium 的 --lang 是官方开关，
+ * 影响 navigator.language / Intl / 日期格式，和真实 CI 环境一致；
+ * 直接改 navigator 只能骗过读它的代码，骗不过 Intl。
+ * @returns {string[]} 需要追加的启动参数
+ */
+function langFlags() {
+  const want = String(process.env.HEHE_TEST_LANG || '').trim().toLowerCase();
+  if (!want) return [];
+  /* 只接受明确的语言代码，避免把任意字符串塞进命令行 */
+  if (!/^[a-z]{2}(-[a-z]{2})?$/.test(want)) {
+    console.warn('[electron-launch] 忽略非法的 HEHE_TEST_LANG：' + want);
+    return [];
+  }
+  return ['--lang=' + want];
+}
+
 /* ============ 第二个必须处理的坑：%TEMP% 写不进去 ============
  * 2026-11-22 实测：Electron 起来之后，渲染进程往 `os.tmpdir()` 写文件报
  *   `EPERM: operation not permitted`
@@ -87,7 +114,7 @@ function prepareScratch(o) {
   env.TEMP = dir;
   env.TMP = dir;
   env.USERPROFILE = env.USERPROFILE;   // 不覆盖用户目录（有些探针要读 realpath）
-  const flags = ['--user-data-dir=' + path.join(dir, 'udd'), ...REQUIRED_FLAGS, ...(opts.extraFlags || [])];
+  const flags = ['--user-data-dir=' + path.join(dir, 'udd'), ...REQUIRED_FLAGS, ...langFlags(), ...(opts.extraFlags || [])];
   return { dir, env, flags };
 }
 
@@ -163,6 +190,6 @@ function runElectron(scriptPath, opts) {
 }
 
 module.exports = {
-  ELECTRON_EXE, REQUIRED_FLAGS, hasElectron, probe, makeScratchDir,
+  ELECTRON_EXE, REQUIRED_FLAGS, hasElectron, probe, makeScratchDir, langFlags,
   runElectronSync, runElectron, cleanEnv, prepareScratch,
 };

@@ -36,6 +36,14 @@
  * 后面什么都做不了。
  */
 const fs = require('fs');
+
+/* 【界面语言可指定】CI 是英文 Windows，开发机是中文。给 Electron 传 --lang
+ * 让测试能在两种语言下跑（见 scripts/test-ci-env.js）。
+ * 与 scripts/lib/electron-launch.js 的 langFlags() 同一实现。 */
+const __langFlags = () => {
+  const want = String(process.env.HEHE_TEST_LANG || '').trim().toLowerCase();
+  return /^[a-z]{2}(-[a-z]{2})?$/.test(want) ? ['--lang=' + want] : [];
+};
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
@@ -44,7 +52,7 @@ const { execFileSync } = require('child_process');
  * 0x80000003 崩掉，stdout/stderr 全空，测试只能报「没拿到渲染层结果」。
  * --disable-gpu/--disable-dev-shm-usage 同理（远程会话的 GPU 进程、受限的 /dev/shm）。
  * 这些参数只影响测试探针，不影响产品打包后的启动参数。 */
-const CHROMIUM_FLAGS = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'];
+const CHROMIUM_FLAGS = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', ...__langFlags()];
 
 /* 【把子进程的 TEMP/TMP 与 --user-data-dir 切到工作区内】
  * 本机 Chromium 子进程写 %TEMP% 会被安全软件拦（EPERM），而探针都要把结果
