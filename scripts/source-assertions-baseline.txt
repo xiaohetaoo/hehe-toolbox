@@ -135,3 +135,5 @@ scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本�
 scripts/test-auto-update-wiring.js | A=2 | B=0 | exact:两处读的是 main.js 与 .github/workflows/release.yml 的原文 —— 本测试要验的是「发版流程有没有把安装包和 latest.yml 传上去」这种**流程配置事实**，不是 JS 源码断言；release.yml 是 YAML，readSrc 不适用（它剥 // 注释会把 YAML 里的 URL 吃掉）。这 10 条守卫锁的是「自动更新永远查不到新版且不报错」这类缺陷。
 scripts/test-ci-env.js | A=1 | B=0 | exact:读的是每个 test-*.js 的源码原文，用来判断它是否依赖界面文案（正则扫 executeJavaScript / textContent / 中文按钮名）。必须用原文而不是 readSrc：readSrc 会剥注释，而这些危险信号恰好常出现在注释示例里 —— 剥掉注释反而会漏判。这是本脚本的扫描输入，不是源码断言。
 scripts/test-auto-update.js | A=1 | B=0 | exact:读的是 lib/auto-update.js 原文，用来校验 shouldAutoUpdate 里 isStore 判断的**先后顺序**（必须在 enabled 之前）。必须用原文：readSrc 会剥注释，而这里要连注释里的说明一起看 —— 注释恰好解释了为什么必须排在最前。
+scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
+scripts/prepare-store-screenshots.js | A=1 | B=0 | exact:读的是图片文件字节（fs.statSync/existsSync 之外的那处是读 PNG），不是项目源码。SA-3 的意图是"别用源码字符串断言替代行为测试"，与此无关。

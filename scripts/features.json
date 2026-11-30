@@ -45,7 +45,8 @@
       "js/page-lifecycle-boot.js",
       "js/page-hotkeys.js",
       "cli/hehe-cli.js",
-      "lib/auto-update.js"
+      "lib/auto-update.js",
+      "scripts/prepare-store-screenshots.js"
     ],
     "tests": [
       "test-channels-sync.js",

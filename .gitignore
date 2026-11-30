@@ -63,3 +63,7 @@ reports/
 
 # 项目文档（约定第 3 条：记录项目事项，不上传到网上）
 hehe-toolbox.md
+
+# 商店截图产物（13 张 ~6MB）：由 scripts/prepare-store-screenshots.js 生成
+# 放本地用于上传商店，不进仓库
+store-assets/screenshots/
