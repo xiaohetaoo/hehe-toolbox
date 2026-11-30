@@ -137,3 +137,4 @@ scripts/test-ci-env.js | A=1 | B=0 | exact:读的是每个 test-*.js 的源码�
 scripts/test-auto-update.js | A=1 | B=0 | exact:读的是 lib/auto-update.js 原文，用来校验 shouldAutoUpdate 里 isStore 判断的**先后顺序**（必须在 enabled 之前）。必须用原文：readSrc 会剥注释，而这里要连注释里的说明一起看 —— 注释恰好解释了为什么必须排在最前。
 scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
 scripts/prepare-store-screenshots.js | A=1 | B=0 | exact:读的是图片文件字节（fs.statSync/existsSync 之外的那处是读 PNG），不是项目源码。SA-3 的意图是"别用源码字符串断言替代行为测试"，与此无关。
+scripts/test-store-config.js | A=3 | B=0 | exact:三处读的都不是「项目源码文本」——① package.json（JSON 配置，用 JSON.parse 读）；② scripts/prepare-store-screenshots.js 的 MAP 数组（统计截图数量，需要原文做正则提取，readSrc 剥注释后反而可能改变数组形态）；③ docs/store-submission.md（商店文案，检查广告法禁用词）。全是读数据/配置，不是源码断言。

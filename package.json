@@ -149,7 +149,9 @@
       "publisherDisplayName": "小核桃",
       "capabilities": [
         "runFullTrust"
-      ]
+      ],
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.22621.0"
     }
   },
   "bin": {

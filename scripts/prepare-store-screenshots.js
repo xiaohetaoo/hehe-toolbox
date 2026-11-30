@@ -20,7 +20,12 @@ const OUT = 'D:/zcode/hehe/store-assets/screenshots';
 /* 任务栏高度（1600 高的屏幕，任务栏约 108 物理像素） */
 const TASKBAR_H = 108;
 
-/* 页面顺序：首页第一张（用户第一眼该看到主界面），其余按模块逻辑排 */
+/* 页面顺序：首页第一张（用户第一眼该看到主界面），其余按模块逻辑排。
+ *
+ * 【只取 10 张】实测商店截图上限是 10（界面提示"最多 30"但加到第 10 张
+ * 「+」位就消失了，保存重进也不恢复）。所以砍掉工具数最少的三个模块
+ * （安全与密码 3 个 / 快捷启动 2 个 / 生活辅助 4 个）—— 它们在首页的
+ * 「按分类浏览」里仍有卡片和简介，用户能看到存在。 */
 const MAP = [
   ['image_403.png', '01-home.png'],
   ['image_392.png', '02-favorites.png'],
@@ -32,9 +37,8 @@ const MAP = [
   ['image_398.png', '08-module-dev.png'],
   ['image_397.png', '09-module-media.png'],
   ['image_396.png', '10-module-office.png'],
-  ['image_395.png', '11-module-security.png'],
-  ['image_394.png', '12-module-launch.png'],
-  ['image_393.png', '13-module-life.png'],
+  /* 11-13（安全与密码 / 快捷启动 / 生活辅助）不上传：商店上限 10 张。
+   * 这三个模块的工具数最少，且首页分类卡片里仍有入口。 */
 ];
 
 function main() {
