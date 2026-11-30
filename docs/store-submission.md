@@ -1,0 +1,268 @@
+# 微软商店提交材料
+
+> 版本 `0.10.2` · 生成于 2026-11-30
+> 本文件用于 Partner Center 逐项复制粘贴。所有内容按**实际代码**核实过，不是套模板。
+
+---
+
+## 一、定价和可用性
+
+| 字段 | 填什么 |
+|---|---|
+| **市场** | 所有市场（默认） |
+| **观众** | 公共受众 |
+| **可发现性** | 使此产品在 Microsoft Store 中可用且可发现 |
+| **计划** | 发布：尽快；停止获取：从不 |
+| **基价** | **免费** |
+| **免费试用** | 不需要 |
+| **销售定价** | 不需要 |
+
+---
+
+## 二、属性
+
+| 字段 | 填什么 |
+|---|---|
+| **类别** | 实用工具（Utilities & tools） |
+| **子类别** | 系统与硬件（可留空） |
+| **隐私策略 URL** | `https://github.com/xiaohetaoo/hehe-toolbox/blob/main/PRIVACY.md` |
+| **网站** | `https://github.com/xiaohetaoo/hehe-toolbox` |
+| **支持联系方式** | `https://github.com/xiaohetaoo/hehe-toolbox/issues` |
+| **系统要求** | Windows 10 版本 1809 或更高 · x64 |
+
+> **隐私策略 URL 必填**：本应用会读取用户选择的文件，属于"处理个人信息"，微软要求必须提供。
+
+---
+
+## 三、年龄分级
+
+微软的问卷按地区分组（IARC 体系）。逐题答案：
+
+| 问题 | 答案 | 理由 |
+|---|---|---|
+| 是否包含暴力内容？ | **否** | 纯工具软件 |
+| 是否包含血腥/恐怖内容？ | **否** | |
+| 是否包含性内容或裸露？ | **否** | |
+| 是否包含粗俗语言？ | **否** | |
+| 是否包含受管制的物质（烟酒毒品）？ | **否** | |
+| **是否包含赌博内容？** | **否** | |
+| **用户是否可以相互交流？** | **否** | 无账号、无聊天、无分享 |
+| **是否共享用户位置？** | **否** | 仅"网络信息查询"会读本机 IP，**不上传给开发者** |
+| **是否允许用户购买数字商品？** | **否** | 完全免费，无内购 |
+| **是否收集或传输个人信息？** | **否** | 见下方说明 |
+| 是否包含广告？ | **否** | 无广告 SDK |
+
+### 关于"收集或传输个人信息"这一题
+
+这是唯一需要仔细回答的。基于代码核实：
+
+- **不收集**：没有账号、没有遥测、没有分析 SDK、没有崩溃上报
+- **第三方请求不携带个人数据**：
+  - `api.github.com` — 只读版本号，不发送任何用户数据
+  - `speed.cloudflare.com` — 测速，只收发测试数据包
+  - `api.ipify.org` — 查询**用户自己的**公网 IP 并显示给用户，**不发送给开发者**
+  - `registry.npmmirror.com` / `gyan.dev` — 下载 FFmpeg，只发 HTTP 请求
+
+**结论：选"否"**。理由写在认证说明里（见第六节）。
+
+---
+
+## 四、程序包
+
+上传：`dist/核核工具箱 0.10.2.appx`
+
+> 如果重新构建，命令是：
+> ```
+> npx electron-builder --win appx
+> ```
+> 产物在 `dist/` 下，文件名形如 `核核工具箱 0.10.2.appx`。
+
+**设备系列可用性**：Windows 10 桌面 / Windows 11 桌面（x64）
+
+---
+
+## 五、应用商店一览
+
+### 中文（简体）
+
+**说明**（≤10000 字符）：
+
+```
+核核工具箱把 112 个常用小工具收进一个窗口，全部本地运行，不联网也能用。
+
+【为什么做这个】
+电脑上做点小事，常常要装一堆独立软件：压个图、转个 PDF、查个端口、算个哈希、
+生成个二维码……每个都几十上百 MB，装完还常驻托盘。核核工具箱把它们合并成一个，
+需要什么点什么，不占后台。
+
+【十个功能模块】
+· 系统与硬件 — 进程管理、服务启停、磁盘空间分析、定时关机、启动项管理
+· 文件处理 — 批量改名、文件占用解锁、压缩解压、哈希校验、重复文件查找、加密分割
+· 文本与编码 — Base64/URL/Unicode 互转、正则测试、进制转换、乱码修复、繁简转换
+· 网络运维 — 网络信息、Ping、路由追踪、端口扫描、局域网设备、hosts 编辑、测速
+· 开发调试 — JSON 格式化、HTTP 客户端、取色器、二维码、时间戳、本地静态服务
+· 多媒体处理 — 图片压缩、批量缩放、加水印、长截图拼接、视频压制/裁剪/抽帧、音频剪辑
+· 办公文档 — PDF 合并拆分、加水印页码、提取文字、瘦身、Word/Excel 与 PDF 互转
+· 安全与密码 — 密码生成、强度检测、剪贴板历史
+· 快捷启动 — 自定义程序/文件夹/网址一键打开、命令收藏
+· 生活辅助 — 番茄钟、日历农历、便签待办、屏幕标尺、文本朗读
+
+【几个特点】
+· 全部本地处理：图片、视频、PDF、密码都不离开你的电脑
+· 不需要联网：只有检查更新、测速、下载 FFmpeg 这几个功能需要网络
+· 不弹广告、不要登录、不收费用
+· 支持深色模式与中英双语界面
+· 危险操作（结束进程、编辑 hosts、修改权限）默认关闭，需在设置里手动开启
+
+【隐私】
+不收集任何数据，无账号、无遥测、无广告。详见隐私政策链接。
+```
+
+**应用功能**（≤20 条，每条一行）：
+
+```
+112 个工具集于一处，全部本地运行
+进程管理与服务启停
+磁盘空间分析，逐层下钻找大文件
+批量改文件名与扩展名
+文件被占用时查出是谁，一键解锁
+PDF 合并、拆分、加水印、提取文字
+图片批量压缩、缩放、加水印
+视频压制、裁剪、抽帧（基于 FFmpeg）
+正则表达式实时测试
+JSON 格式化与压缩
+二维码生成与识别
+密码生成与强度检测
+局域网扫描与端口检测
+Ping / 路由追踪 / 网速测试
+hosts 文件编辑与 DNS 刷新
+深色模式与中英文双语
+```
+
+**关键字**（≤7 个）：
+
+```
+工具箱 效率工具 系统工具 文件处理 图片压缩 PDF工具 开发工具
+```
+
+**版权和商标信息**：
+
+```
+Copyright © 2026 小核桃
+```
+
+### English
+
+**Description**:
+
+```
+HeHe Toolbox packs 112 everyday utilities into a single window. Everything runs
+locally — no account, no ads, no telemetry.
+
+【Why】
+Simple tasks on Windows usually mean installing a pile of separate apps: compress
+an image, convert a PDF, check a port, hash a file, generate a QR code. Each is
+tens of megabytes and often sits in your tray. HeHe Toolbox folds them together.
+
+【Ten modules】
+· System & Hardware — process manager, services, disk space analyzer, scheduled
+  shutdown, startup items
+· Files — bulk rename, file-lock finder, archive/unarchive, hashing, duplicate
+  finder, encryption and splitting
+· Text & Encoding — Base64/URL/Unicode conversion, regex tester, base conversion,
+  mojibake repair, simplified/traditional Chinese
+· Network — network info, ping, traceroute, port scan, LAN devices, hosts editor,
+  speed test
+· Dev Tools — JSON formatter, HTTP client, color picker, QR codes, timestamps,
+  local static server
+· Media — image compression, batch resize, watermark, long screenshot stitching,
+  video compress/trim/frame-extract, audio trimming
+· Office & Docs — PDF merge/split, watermark and page numbers, text extraction,
+  slimming, Word/Excel ↔ PDF
+· Security — password generator, strength checker, clipboard history
+· Launchers — pin programs/folders/URLs, save command snippets
+· Everyday — pomodoro, calendar with lunar dates, notes, screen ruler, TTS
+
+【Highlights】
+· Everything local: images, videos, PDFs and passwords never leave your PC
+· Works offline: only update check, speed test and FFmpeg download need a network
+· No ads, no sign-in, no fees
+· Dark mode and bilingual (Chinese/English) UI
+· Potentially destructive actions (kill process, edit hosts, change permissions)
+  are disabled by default and must be enabled in Settings
+
+【Privacy】
+We collect nothing. No account, no telemetry, no ads. See the privacy policy link.
+```
+
+**System requirements**: Windows 10 version 1809 or later, x64
+
+---
+
+## 六、提交选项
+
+**认证说明**（给微软审核员看的，很重要——能显著减少打回）：
+
+```
+测试说明：
+
+1. 本应用不需要登录，也没有测试账号。启动即可正常使用全部功能。
+
+2. 应用声明了 runFullTrust 能力，因为它是 Electron 桌面应用，
+   需要以普通 Win32 程序的方式运行。它不请求管理员权限即可启动。
+
+3. 部分功能需要管理员权限才能完整工作（编辑 hosts、停止系统服务、
+   修复文件 ACL 权限）。这些功能位于「高危功能」开关之后，默认关闭。
+   未开启时，相关工具会显示「未启用」并给出说明，不会崩溃。
+
+4. 关于隐私问卷中「是否收集或传输个人信息」回答「否」的依据：
+   - 应用无账号系统、无遥测、无分析 SDK、无崩溃上报，代码中不存在
+     telemetry/analytics/sentry/bugsnag 等依赖。
+   - 应用包含的网络请求仅限五个明确的第三方端点：
+     · api.github.com        检查更新（只读取版本号）
+     · speed.cloudflare.com  网速测试（只收发测试数据）
+     · api.ipify.org         查询用户自己的公网 IP 并显示给用户，
+                             发送给开发者的是「无」
+     · registry.npmmirror.com / www.gyan.dev  下载 FFmpeg 引擎
+   - 开发者不运营任何服务器，因此不存在「把数据传给开发者」的路径。
+
+5. 关于「用户能否相互交流」回答「否」：
+   应用无账号、无聊天、无分享、无评论功能。
+
+6. 应用内不包含自更新机制。商店版本通过 Microsoft Store 更新。
+   应用内的「检查更新」功能在商店版中会被禁用。
+
+7. 应用为免费应用，无内购、无广告 SDK。
+
+8. 如果审核中遇到任何问题，可通过以下方式联系：
+   https://github.com/xiaohetaoo/hehe-toolbox/issues
+```
+
+---
+
+## 七、素材清单（已就绪）
+
+| 素材 | 文件 | 规格 | 状态 |
+|---|---|---|---|
+| 商店徽标 | `store-assets/store-logo-300.png` | 300×300 PNG | ✅ 已生成 |
+| 截图 01 | `store-assets/screenshots/01-home.png` | 1920×1200 | ✅ |
+| 截图 02 | `02-favorites.png` | 1920×1200 | ✅ |
+| 截图 03 | `03-settings.png` | 1920×1200 | ✅ |
+| 截图 04–13 | `04~13-module-*.png` | 1920×1200 | ✅ 共 13 张 |
+| 应用包 | `dist/核核工具箱 0.10.2.appx` | appx x64 | ✅ 已构建 |
+| 隐私政策 | `PRIVACY.md`（GitHub） | — | ✅ 已推送，URL 可访问 |
+
+---
+
+## 八、提交前最后检查
+
+- [ ] 打开 Partner Center → 核核工具箱 → 开始提交
+- [ ] 定价和可用性：免费、所有市场
+- [ ] 属性：类别选「实用工具」、填隐私策略 URL
+- [ ] 年龄分级：按第三节逐题作答
+- [ ] 程序包：上传 `dist/核核工具箱 0.10.2.appx`
+- [ ] 应用商店一览：复制第五节的中文说明 + 功能 + 关键字，上传 13 张截图 + 徽标
+- [ ] 提交选项：粘贴第六节的认证说明
+- [ ] 点「提交认证」
+
+审核通常 1–7 天。打回可改后重新提交，不额外收费。

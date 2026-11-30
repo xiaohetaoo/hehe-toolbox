@@ -67,3 +67,6 @@ hehe-toolbox.md
 # 商店截图产物（13 张 ~6MB）：由 scripts/prepare-store-screenshots.js 生成
 # 放本地用于上传商店，不进仓库
 store-assets/screenshots/
+
+# 商店徽标 300x300：小文件（11KB）且是提交必需素材，入库方便复用
+!store-assets/store-logo-300.png
