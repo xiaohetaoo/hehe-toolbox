@@ -647,7 +647,7 @@
         items.forEach((el, i) => el.setAttribute('aria-selected', i === hlIndex ? 'true' : 'false'));
         if (items[hlIndex]) searchInput.setAttribute('aria-activedescendant', items[hlIndex].id);
         items[hlIndex].scrollIntoView({ block: 'nearest' });
-      } else if (e.key === 'Enter') {
+      } else if (isEnterCommit(e)) {
         const target = items[hlIndex] || items[0];
         if (target) target.click();
       } else if (e.key === 'Escape') hideSearch();
@@ -1654,6 +1654,15 @@
       (cameFrom.type === v.type && cameFrom.toolId === v.toolId);
     if (isSamePageRerender && pageKey) keepAlive.delete(pageKey);
 
+    /* 【换页必须清空页面内快捷键】
+     * PageHotkeys 只有一张全局表，注册动作发生在各页自己的 render/onEnter 里。
+     * 不清的话，离开 A 页之后 A 页注册的键**依然生效**：在任意别的页面上按
+     * Ctrl+Enter，会去点 A 页那个（已经不在视图里的）开始按钮 ——
+     * 用户看到的是"什么也没发生"，而后台真的跑起来了。
+     * 清空点放在这里：它是所有渲染路径的必经之处，紧接着页面会自己重新注册
+     * （重建走 render，复用走 onEnter，两条路都补过注册）。 */
+    if (window.PageHotkeys) window.PageHotkeys.clear();
+
     /* ===== 复用路径：这个工具页之前保活着，原样贴回去 =====
      *
      * 【为什么直接 append 旧节点就够了】
@@ -1900,6 +1909,13 @@
      * 复用原来的 markPointerMoved 作为回调，只是多清一下自己的句柄。 */
     let pointerMovedListener = null;
     const markPointerMoved = () => { pointerMoved = true; pointerMovedListener = null; };
+    /* 【记住列表是按哪个查询条件算出来的】
+     * 输入事件走 90ms 防抖，而回车是立即的。手快的人「打完就回车」时，
+     * current 还是**上一次**查询的结果 —— 于是打开的是旧搜索的第一项
+     * （典型复现：清空重打后回车，打开的仍是上一轮那个工具）。
+     * 回车前比对 lastQuery，不一致才重算；一致时**不重算**，
+     * 否则会把用户用 ↓ 选中的那一项重置回第一项。 */
+    let lastQuery = null;
     function armPointerMoved() {
       if (pointerMovedListener) {
         window.removeEventListener('mousemove', pointerMovedListener);
@@ -1911,6 +1927,7 @@
 
     function renderResults() {
       const q = inp.value;
+      lastQuery = q;
       results.innerHTML = '';
       hlIndex = -1;
       /* 列表重建：之前的 mouseenter 记录已经失效。
@@ -1981,8 +1998,10 @@
         if (!current.length) return;
         const step = e.key === 'ArrowDown' ? 1 : -1;
         setHl((hlIndex + step + current.length) % current.length);
-      } else if (e.key === 'Enter') {
+      } else if (isEnterCommit(e)) {
         e.preventDefault();
+        /* 见 lastQuery 的注释：把防抖里还没落地的输入先算进去，避免打开旧结果。 */
+        if (inp.value !== lastQuery) renderResults();
         const t = current[hlIndex >= 0 ? hlIndex : 0];
         if (t) openTool(t.id);
       } else if (e.key === 'Escape') {
@@ -2261,24 +2280,43 @@
     if (!picked.length) return;
 
     const storeKey = 'toolParams.' + toolId;
-    // 先回填（异步），回填期间不监听，免得把回填当作用户输入再存一次
+    /* 【保存的是"改动"，不是"整页快照"】
+     * STORE.SET 对这个键是**整体替换**。原实现 flush() 把页内每个控件的当前值
+     * 都收上去，于是「用户只改了质量」也会把帧率/宽度等默认值一并写进 store ——
+     * 从此这个工具升级后的新默认值对这个用户永远不生效（旧默认值把它盖住），
+     * 而且每一项都白占一份配置。
+     * 现在：记住读上来的基线，只覆盖**用户真的动过**的键（dirty），其余原样保留。
+     * 基线还没读回来时 flush 直接跳过 —— 那时的写入会把历史键全清掉。 */
+    let savedState = {};
+    let ready = false;
+    /* 【回填期间要静音】回填会 dispatch 一次 input（让工具联动），
+     * 而监听器此时已经挂上了 —— 不静音的话"用户没动过"的键也会进 dirty，
+     * 又退回"整页快照"。 */
+    let filling = false;
+    const dirty = new Set();
     invoke(Channels.CHANNELS.STORE.GET, storeKey, {}).then((saved) => {
-      if (!saved || typeof saved !== 'object') return;
+      savedState = (saved && typeof saved === 'object') ? saved : {};
+      ready = true;
+      filling = true;
       for (const { el, key } of picked) {
-        if (!(key in saved)) continue;
+        if (!(key in savedState)) continue;
         // 页面可能已被切走
         if (!el.isConnected) continue;
-        el.value = saved[key];
+        el.value = savedState[key];
         // 有些工具靠 input 事件联动（例如滑块旁的数值标签），回填后补发一次
         try { el.dispatchEvent(new Event('input', { bubbles: false })); } catch (e) {}
       }
+      filling = false;
     }).catch(() => {});
 
     // 再监听变化
     let saveTimer = null;
     const flush = () => {
-      const data = {};
+      if (!ready) return;
+      if (!dirty.size) return;
+      const data = Object.assign({}, savedState);
       for (const { el, key } of picked) {
+        if (!dirty.has(key)) continue;
         if (!el.isConnected) continue;
         /* 超长值不落盘（见 PARAM_MAX_LEN）。传空串而不是跳过这个键：
          * 用户把一段超大内容删干净之后，store 里那份旧的大值也该跟着消失，
@@ -2286,16 +2324,22 @@
         const v = String(el.value == null ? '' : el.value);
         data[key] = v.length > PARAM_MAX_LEN ? '' : v;
       }
+      savedState = data;
+      dirty.clear();
       invoke(Channels.CHANNELS.STORE.SET, storeKey, data).catch(() => {});
     };
-    const onChange = () => {
+    /* onChange 要带上是哪个键：dirty 决定"记哪些"，见上面 flush 的说明。 */
+    const onChange = (key) => () => {
+      if (filling) return;
+      dirty.add(key);
       // 防抖：滑块拖动时 input 事件很密集，每帧写一次 store 会卡
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, 600);
     };
-    for (const { el } of picked) {
-      el.addEventListener('change', onChange);
-      el.addEventListener('input', onChange);
+    for (const { el, key } of picked) {
+      const fn = onChange(key);
+      el.addEventListener('change', fn);
+      el.addEventListener('input', fn);
     }
     // 页面切走时把未落盘的改动刷一次
     window.App.onCleanup(() => {
@@ -2497,7 +2541,13 @@
     let curLang = 'zh';
     try { curLang = (await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null)) || (window.i18n ? window.i18n.detect() : 'zh'); }
     catch (e) { curLang = 'zh'; }
-    langSel.value = window.i18n && window.i18n.normalize(curLang) ? curLang : 'zh';
+    langSel.value = (function () {
+      /* 存的值可能是 'EN' / 'zh-CN' 这类变体（手改配置文件或旧版本留下的），
+       * 直接赋给 select 会匹配不到 option、显示成空白（看起来像"没设置语言"）。
+       * 统一过一遍 normalize 再落到两个合法值之一。 */
+      const norm = window.i18n && window.i18n.normalize ? window.i18n.normalize(curLang) : 'zh';
+      return norm === 'en' ? 'en' : 'zh';
+    })();
     langSel.addEventListener('change', async () => {
       const v = langSel.value;
       try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.lang', v); } catch (e) {}
@@ -2744,7 +2794,9 @@
     },
     {
       title: 'settings.prefGroup.update',
-      keys: ['updateTtlHours', 'updateCheckOnStart'],
+      /* autoUpdate 只在 NSIS 安装版上生效（便携版没有安装目录可替换）。
+       * 便携版用户勾了却不起作用是最差体验，所以文案里写明了适用范围。 */
+      keys: ['updateTtlHours', 'updateCheckOnStart', 'autoUpdate'],
     },
     {
       title: 'settings.prefGroup.advanced',
@@ -3145,6 +3197,64 @@
     const updActions = div('', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', padding: '8px 4px 0' } });
     const checkBtn = btn(T('about.checkUpdate'), 'btn-sm btn-secondary', checkUpdate);
 
+    /* ===== 自动更新（NSIS 安装版）=====
+     * 这一块只在安装版有意义：便携版没有安装目录可替换，主进程
+     * 的 shouldAutoUpdate 会直接判定为 portable 并跳过。
+     * 【为什么不显示在便携版】让用户看到"自动更新"却没有效果是最差的体验，
+     * 所以这里先查状态，state 为 idle 且不是安装版就整块隐藏。 */
+    const autoUpdLine = h('div', {
+      class: 'field-hint',
+      style: { padding: '8px 4px 0', display: 'none' },
+    });
+    const installNowBtn = btn(T('update.installNow'), 'btn-sm btn-primary', async () => {
+      /* 【这里必须用户主动点】下载是静默的，安装不是。
+       * 主进程还会再查一次"有没有任务在跑"，有就拒绝 —— 避免把用户的活扔掉。 */
+      installNowBtn.disabled = true;
+      try {
+        await invoke(Channels.CHANNELS.UPDATE.INSTALL_NOW);
+        autoUpdLine.textContent = T('update.installing');
+      } catch (e) {
+        installNowBtn.disabled = false;
+        autoUpdLine.textContent = window.api.errText(e);
+        autoUpdLine.style.color = 'var(--danger, #c00)';
+      }
+    }, 'download');
+    installNowBtn.style.display = 'none';
+
+    /* 刷新自动更新状态：主进程是唯一真相来源，渲染层不自己算 */
+    async function refreshAutoUpdate() {
+      try {
+        const st = await invoke(Channels.CHANNELS.UPDATE.AUTO_STATE);
+        /* idle 且没有下载好的包 → 整块不显示，不占版面 */
+        if (!st || (st.state === 'idle' && !st.readyToInstall)) {
+          autoUpdLine.style.display = 'none';
+          installNowBtn.style.display = 'none';
+          return;
+        }
+        autoUpdLine.style.display = '';
+        autoUpdLine.textContent = st.text || '';
+        autoUpdLine.style.color = st.state === 'error' ? 'var(--danger, #c00)' : '';
+        /* 只有"下载完成"才给安装按钮 —— 其他状态给按钮点了也没用 */
+        installNowBtn.style.display = st.readyToInstall ? '' : 'none';
+      } catch (e) {
+        /* 查状态失败不打扰用户：这块本来就是可选的 */
+        autoUpdLine.style.display = 'none';
+        installNowBtn.style.display = 'none';
+      }
+    }
+
+    /* 订阅主进程推来的状态（下载进度等）。
+     * 【必须登记退订】这是全局通道，不订阅会自动累积。 */
+    let autoUpdUnsub = null;
+    try {
+      autoUpdUnsub = window.api.on(Channels.CHANNELS.UPDATE.STATE_PUSH, () => { refreshAutoUpdate(); });
+    } catch (e) { autoUpdUnsub = null; }
+    window.App.onCleanup(() => {
+      if (autoUpdUnsub) { try { autoUpdUnsub(); } catch (e) {} autoUpdUnsub = null; }
+    });
+    refreshAutoUpdate();
+
+
     // 顶部品牌行：图标 + 名称 + 版本号，右侧放「检查更新」
     const head = div('about-head');
     head.appendChild(h('img', { src: 'assets/icon.png', alt: '' }));
@@ -3164,6 +3274,11 @@
     ]));
     body.appendChild(updLine);
     body.appendChild(updActions);
+    /* 【自动更新那块挂在这里】手动检查/下载的 UI 在上面（updLine + updActions），
+     * 自动更新是独立的一条状态 + 一个「立即重启安装」按钮，两者不冲突：
+     * 手动那块负责便携版，自动这块只对安装版显示。 */
+    body.appendChild(autoUpdLine);
+    body.appendChild(installNowBtn);
 
     // 清理「已经应用过」的旧安装包（刚下载、还没装的新包会被主进程按版本号豁免）
     // 同时回收 exe 旁的历史 .bak：每次升级会留两套备份（.bak + .bak.<时间戳>），

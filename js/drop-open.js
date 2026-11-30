@@ -212,7 +212,31 @@
     } catch (e) {
       const ui = window.ui;
       if (ui) ui.toast('打开工具失败：' + (e && e.message || e), 'error');
+      return;
     }
+    /* 【没被取走就必须说出来】
+     * 交接链是「入队 → 打开工具页 → 页里的 filePicker 在 setTimeout(0) 里自取」。
+     * 但路由表里登记着一批**纯粘贴型**工具（text-stats / json-format / diff3 /
+     * html-entity / local-notes …），它们根本没有 filePicker，于是文件在
+     * __pendingDrop 里躺 30 秒后静默蒸发：用户看到工具页打开了、列表是空的，
+     * 完全不知道文件去哪了（真机现象：pendingLeft=true、列表 0 行）。
+     *
+     * 这里加一个短兜底：1.5 秒后队列还在（at 指纹没变）就说明没人取，
+     * 明确告诉用户改用手动选择/粘贴。
+     *   · 已被取走 → __pendingDrop 为 null → 不提示；
+     *   · 期间又拖了一批 → at 变了 → 由新的那次自己负责，不重复提示。
+     * 1.5 秒是按 filePicker 的 setTimeout(0) + 一次切页渲染留的余量。 */
+    const stamp = window.__pendingDrop.at;
+    setTimeout(() => {
+      const p = window.__pendingDrop;
+      if (!p || p.at !== stamp) return;
+      window.__pendingDrop = null;
+      const ui = window.ui;
+      if (ui) {
+        ui.toast('这个工具不支持拖入文件，打开后请手动选择或粘贴（'
+          + (p.exts.join('、') || '路径') + '）', 'warn', 5000);
+      }
+    }, 1500);
   }
 
   /* 歧义选择面板：列出所有候选工具，第一个预选中、回车直达。 */

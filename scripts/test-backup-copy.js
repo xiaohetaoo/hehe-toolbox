@@ -166,8 +166,44 @@ function mkTree(root, spec) {
     assert.deepStrictEqual(leftovers, [], '留下了临时目录');
   });
 
-  console.log('\n=== 边界 ===');
-  await ta('B8 空目录能正常备份', async () => {
+  console.log('\n=== 全量替换：旧备份必须能回退 ===');
+  await ta('B10 全量覆盖已有备份：整体替换，不留 .hehe-old-* 残留', async () => {
+    const src = path.join(BASE, 'src10');
+    const dst = path.join(BASE, 'dst10');
+    mkTree(src, { 'new.txt': 'NEW' });
+    mkTree(dst, { 'old-only.txt': 'OLD', 'sub/deep.txt': 'OLD2' });
+    await copyTree(src, dst);
+    assert.deepStrictEqual(listAll(dst), ['new.txt'], '旧文件没有被整体替换：' + listAll(dst));
+    assert.strictEqual(fs.readFileSync(path.join(dst, 'new.txt'), 'utf8'), 'NEW');
+    const olds = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-old-'));
+    assert.deepStrictEqual(olds, [], '留下了让位目录：' + olds.join(','));
+  });
+
+  await ta('B11 新目录上位失败 → 旧备份原样改回（不能两份都没）', async () => {
+    const src = path.join(BASE, 'src11');
+    const dst = path.join(BASE, 'dst11');
+    mkTree(src, { 'a.txt': 'NEW' });
+    mkTree(dst, { 'keep.txt': 'OLD' });
+    /* 第 1 次 rename = 旧目录让位，第 2 次 = 新目录上位 → 让它失败 */
+    const realRename = fsp.rename;
+    let rc = 0;
+    const brokenFsp = Object.assign({}, fsp, {
+      rename: async (...args) => {
+        rc++;
+        if (rc === 2) throw Object.assign(new Error('模拟改名失败'), { code: 'EPERM' });
+        return realRename.apply(fsp, args);
+      },
+    });
+    const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan',
+      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan);
+    await assert.rejects(() => brokenCopy(src, dst), /模拟改名失败|EPERM/, '失败没有传播出去');
+    assert.ok(fs.existsSync(dst), '旧备份不见了（最坏情况：两份都没有）');
+    assert.strictEqual(fs.readFileSync(path.join(dst, 'keep.txt'), 'utf8'), 'OLD', '旧备份内容被破坏');
+    const leftovers = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-bak-') || f.includes('.hehe-old-'));
+    assert.deepStrictEqual(leftovers, [], '留下了临时/让位目录：' + leftovers.join(','));
+  });
+
+  console.log('\n=== 边界 ===');  await ta('B8 空目录能正常备份', async () => {
     const src = path.join(BASE, 'src8');
     const dst = path.join(BASE, 'dst8');
     fs.mkdirSync(src, { recursive: true });

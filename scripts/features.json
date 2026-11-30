@@ -44,7 +44,8 @@
       "lib/job-queue.js",
       "js/page-lifecycle-boot.js",
       "js/page-hotkeys.js",
-      "cli/hehe-cli.js"
+      "cli/hehe-cli.js",
+      "lib/auto-update.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -82,7 +83,11 @@
       "test-page-hotkeys-wiring.js",
       "test-round34-fixes.js",
       "test-i18n-coverage-media.js",
-      "test-cli.js"
+      "test-cli.js",
+      "test-job-tier-coverage.js",
+      "test-round35-fixes.js",
+      "test-auto-update.js",
+      "test-auto-update-wiring.js"
     ]
   },
   "ui-shell": {
@@ -184,6 +189,7 @@
       "test-target-*",
       "test-img-*",
       "test-video-*",
+      "test-strip-exif.js",
       "test-batch-cancel.js"
     ]
   },

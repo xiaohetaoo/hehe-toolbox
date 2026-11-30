@@ -57,6 +57,20 @@
     return true;
   }
 
+  /* 【加密 PDF 一律明确拒绝（同 office.js / pdf-pages.js 的口径）】
+   * 本文件几处 load 都带 `ignoreEncryption: true` —— 那只是让 pdf-lib
+   * 不抛错，并不解密。对加密文档继续处理，结果是：
+   *   · 水印/页码：能写，但底层内容流读不出来，成品可能整页空白却已「盖了章」；
+   *   · 瘦身：save 出来的是一份结构被重写、内容却解不开的 PDF，体积还「变小了」，
+   *     看起来压得很成功。
+   * 用户拿到这种文件才发现打不开，而工具全程没有报错。
+   * doc.isEncrypted 由 pdf-lib 在 load 时按 trailer 的 Encrypt 判定。 */
+  function assertNotEncrypted(doc) {
+    if (doc && doc.isEncrypted) {
+      throw new Error('该 PDF 已加密，请先用原软件取消密码保护后再处理');
+    }
+  }
+
   /* ==================== ① 水印 + 页码 ==================== */
   register({
     id: 'pdf-watermark', name: 'PDF 水印与页码', nameEn: 'PDF Watermark & Page Numbers',
@@ -165,6 +179,7 @@
 
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, srcPath);
           const doc = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          assertNotEncrypted(doc);
           const pages = doc.getPages();
           const total = pages.length;
 
@@ -469,7 +484,13 @@
         } catch (e) {
           if (runToken !== txtRunSeq) return;   // 过期的失败不弹错
           status.textContent = '';
-          toast('提取失败：' + (e && e.message || e), 'error', 6000);
+          /* 【加密 PDF 要给中文提示】pdf.js 对带密码的文档抛 PasswordException，
+           * 原始 message 是 "No password given" —— 用户看不懂，也不知道该做的是
+           * 先去取消密码保护（本工具没有密码输入框，也不打算做）。 */
+          const isPwd = !!(e && (e.name === 'PasswordException' || /password/i.test(e.message || '')));
+          toast('提取失败：' + (isPwd
+            ? '该 PDF 已加密，请先用原软件取消密码保护后再提取'
+            : (e && e.message || e)), 'error', 6000);
         } finally {
           if (runToken === txtRunSeq) runBtn.disabled = false;
         }
@@ -563,6 +584,8 @@
           const beforeBytes = Math.floor(r.b64.length * 0.75);
 
           const doc = await PDFDocument.load(r.b64, { ignoreEncryption: true, updateMetadata: false });
+          /* 加密文档瘦身会产出一份「变小了但打不开」的文件 —— 见 assertNotEncrypted。 */
+          assertNotEncrypted(doc);
           if (runToken !== slimRunSeq) return;   // 页面已离开
           /* 【三件事各自的作用】
            *  1) 清元数据：Word 导出的 PDF 常带 Producer/Creator/Keywords，

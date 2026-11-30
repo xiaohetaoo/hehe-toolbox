@@ -123,7 +123,9 @@ register({
               /* 相似图片分组里，每张缩略图点一下能在资源管理器里定位。
                * 键盘用户原本完全用不了这个功能（div 进不了 tab 序列）。 */
               if (window.ui.makeButtonLike) window.ui.makeButtonLike(cell, it.name);
-              cell.addEventListener('click', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path));
+              cell.addEventListener('click', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path)
+                /* 相似分组里的文件可能已被删/移动：失败要提示，别让点击像没生效 */
+                .catch((e) => toast('无法在资源管理器中定位：' + ((e && e.message) || e), 'error')));
               grid.appendChild(cell);
             }
             card.appendChild(grid);

@@ -79,7 +79,17 @@ register({
         const dur = Math.max(0, +toIn.value || 0);
         const fi = Math.max(0, +fadeInIn.value || 0), fo = Math.max(0, +fadeOutIn.value || 0), gain = +gainIn.value || 0;
         let fmt = fmtSel.value;
-        if (fmt === 'keep') { const e = src.split('.').pop().toLowerCase(); fmt = ['mp3', 'm4a', 'wav', 'flac'].includes(e) ? e : 'mp3'; }
+        /* 【「保持原格式」要真的尽量保持】
+         * 白名单里原来只有 mp3/m4a/wav/flac，.aac 源会一律落到 mp3 ——
+         * 那是两次有损编码（AAC → MP3），而界面上写的是「保持原格式」。
+         * AAC 的正确去向是 m4a（同一套 AAC 编码，只是换个封装），
+         * 主进程 AUDIO_CUT 对 m4a 就是 `-c:a aac`。
+         * ogg 没有对应的编码器（需要 libvorbis），只能转 mp3 ——
+         * 此时输出名会变成 _cut.mp3，文件名不说谎，只是格式变了。 */
+        if (fmt === 'keep') {
+          const e = src.split('.').pop().toLowerCase();
+          fmt = ['mp3', 'm4a', 'wav', 'flac'].includes(e) ? e : (e === 'aac' ? 'm4a' : 'mp3');
+        }
         // 固定 _cut 名会让「反复调参数试听剪辑」每次都覆盖上一次的成果
         // （ffmpeg 带 -y 直接改写）。用 fs:unique-path 生成不重名的目标。
         goBtn.disabled = true; status.textContent = T('处理中…');

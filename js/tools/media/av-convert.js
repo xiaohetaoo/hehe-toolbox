@@ -179,6 +179,11 @@ register({
               gifWidth: Math.min(4096, Math.max(16, parseInt(gifWIn.value) || 480))
             }
           });
+          /* 【过期的那趟不许写界面】用户在转换中取消/切页时 convRunSeq 已经递增，
+           * 这一趟返回的结果属于上一代页面：行可能已被复用页面的新列表替换，
+           * 写回去只是无效操作；但 status 与 toast 是页面级元素，会直接弹到
+           * 用户正在看的新页面上（"完成：成功 3/3" —— 而他根本没在跑）。 */
+          if (runToken !== convRunSeq) return;
           r.results.forEach((res, i) => {
             const row = picker.list.rowAt(i);
             if (row && !res.ok) {
@@ -191,6 +196,9 @@ register({
           status.textContent = `完成：成功 ${okN} / 失败 ${r.results.length - okN}，输出目录 ${outDir}`;
           toast(`转换完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
           } catch (e) {
+          /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
+           * 更不该把红字与 toast 印到用户已经切到的页面上。 */
+          if (runToken !== convRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
           toast(e.message, 'error');
           }

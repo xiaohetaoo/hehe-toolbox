@@ -51,6 +51,8 @@ t('CA2 不该误判的情形（误判比漏判更烦）', () => {
     ['ORDER-2024-0001', '订单号'],
     ['version 1.2.3', '版本号串'],
     ['100%', '百分比'],
+    ['rgb(300,0,0)', '越界 rgb（CSS 会整条忽略，色块会是透明的）'],
+    ['rgba(0,0,0,1.5)', 'alpha 越界'],
   ];
   for (const [text, why] of nega) {
     const r = C.analyze({ text });

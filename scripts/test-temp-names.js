@@ -113,6 +113,21 @@ t('10c 同一毫秒内两次调用不撞名', () => {
   assert.notStrictEqual(c, d, '真随机源下同一毫秒两次调用也不该撞名：' + c + ' vs ' + d);
 });
 
+/* 【锁的是】这两个函数原先只用 Date.now()，是模块契约「所有生成函数
+ * 同一毫秒内不撞名」的两个漏网例外（10c 只覆盖了 snipTmp）。
+ * 撞名会把第二个任务的产物写进第一个任务的半成品目录。 */
+t('10c2 录制分段目录与 FFmpeg 安装包也不撞名', () => {
+  const r1 = T.recSegDir({ now: NOW, hex: 'aaaaaa' });
+  const r2 = T.recSegDir({ now: NOW, hex: 'bbbbbb' });
+  assert.notStrictEqual(r1, r2, '同一毫秒两次录制应得到不同目录');
+  const f1 = T.ffmpegZip({ now: NOW, hex: 'aaaaaa' });
+  const f2 = T.ffmpegZip({ now: NOW, hex: 'bbbbbb' });
+  assert.notStrictEqual(f1, f2, '同一毫秒两次下载应得到不同文件名');
+  /* 名字还得仍被清理白名单命中（加了随机后缀不能破坏前缀约定） */
+  assert.ok(T.isOwnTempName(path.basename(r1)), 'recSegDir 不再命中白名单: ' + r1);
+  assert.ok(T.isOwnTempName(path.basename(f1)), 'ffmpegZip 不再命中白名单: ' + f1);
+});
+
 t('10d 不该被误判成我们的临时产物', () => {
   /* 反向：别人的文件不能被白名单命中（否则"清理临时文件"会误删别人的东西）。
    * 这一条比"能命中"更要紧 —— 误删是数据事故。 */
@@ -193,6 +208,11 @@ t('17 全项目：凡是从 %TEMP% 提交到用户输出目录的地方，都不
     'fsp.rename(bakPath, srcPath)',     // 搬家回滚
     'fsp.rename(src, dst)',             // moveFile 内部（EXDEV 已兜底）
     'fsp.rename(dst, back)',            // 7z 解压失败回滚：把条目搬回 staging（同卷）
+    /* 全量备份「三步换位」（R35-13）：先把旧备份改名为同级 .hehe-old-<stamp> 让位，
+     * 再把 tmpDir 上位，最后删旧的；失败时把 old 改回原名。
+     * 三处都在**目标备份目录的同级**，与最终目标同卷，不会跨卷。 */
+    'fsp.rename(destRoot, oldDir)',     // 全量备份：旧目录让位为同级 .hehe-old-*
+    'fsp.rename(oldDir, destRoot)',     // 全量备份：上位失败时旧目录改回原名
   ];
   const hits = [...mainSrc.matchAll(/fsp\.rename\(([^)]*)\)/g)].map((m) => 'fsp.rename(' + m[1] + ')');
   /* 锁的是：fsp.rename 的调用清单出现新成员 —— 新调用若跨卷（源在 %TEMP%、

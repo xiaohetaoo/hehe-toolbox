@@ -278,7 +278,11 @@
        * set(false) 同时同步 class 与 aria-checked（switchEl 两份状态）。 */
       /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lcAutostart = window.registerPageLifecycle
-        ? window.registerPageLifecycle('autostart', {
+        /* 【名字必须是本页的 id】这里原来写的是 'autostart' —— 从下面那个
+         * 「开机自启管理」页复制过来时忘了改。name 目前只用于诊断，不影响
+         * 运行；但诊断日志里两个不同的页面用同一个名字，排查时会把
+         * 「进程管理页泄漏了定时器」看成「开机自启页」。 */
+        ? window.registerPageLifecycle('process-manager', {
           onLeave() {
           if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
           try { autoSw.set(false); } catch (e) {}
@@ -628,7 +632,9 @@
             h('span', { class: 'mono', style: { width: '88px', textAlign: 'right', fontSize: '12px' } }, fmtBytes(it.size)),
             h('span', { class: 'field-hint', style: { width: '66px', textAlign: 'right' } }, fmtNum(it.files) + ' 个'),
             it.isDir ? btn('进入', 'btn-sm btn-text', () => openDir(it.path), 'chev-right')
-              : btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path), 'eye'));
+              /* 定位失败（项目刚被删/改名）要提示：否则点击毫无反应 */
+              : btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path)
+                .catch((e) => toast('无法定位：' + ((e && e.message) || e), 'error')), 'eye'));
           card.appendChild(row);
         }
         if (r.truncated) card.appendChild(div('field-hint', '子项太多，只显示体积最大的前 ' + rows.length + ' 项'));
@@ -642,7 +648,8 @@
             c.appendChild(div('form-row',
               h('div', { class: 'progress', style: { flex: '1', height: '10px' } }, h('div', { class: 'progress-fill', style: { width: (f.size / maxF * 100) + '%' } })),
               h('span', { class: 'mono', style: { width: '70px', fontSize: '12px', textAlign: 'right' } }, fmtBytes(f.size)),
-              btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f.path), 'eye')));
+              btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f.path)
+                .catch((e) => toast('无法定位：' + ((e && e.message) || e), 'error')), 'eye')));
             c.appendChild(div('mono', { style: { fontSize: '11px', color: 'var(--text-3)', marginTop: '-6px', marginBottom: '6px', wordBreak: 'break-all' } }, f.path));
           }
           result.appendChild(c);
@@ -831,6 +838,9 @@
       const box = div('');
       let dirs = [];
       let scanningDirs = false;
+      /* 删除进行中标志（见 delBtn 的说明）：与 scanningDirs 分开，
+       * 因为删除后会立刻重扫，两个状态在那一刻是叠加的。 */
+      let deleting = false;
       const scanBtn = btn('扫描空目录', 'btn-primary', async () => {
         const dir = dirIn.value.trim();
         if (!dir) return toast('请选择目录', 'warn');
@@ -863,8 +873,16 @@
         box.appendChild(scroll);
       }
       const delBtn = btn('删除全部空目录', 'btn-danger', async () => {
+        /* 【两个闸门】
+         * ① 扫描进行中不能删：`dirs` 还是上一趟的列表，而目标目录可能已换；
+         * ② 删除进行中不能再删：连点会在第一个确认框还没关时再弹一个，
+         *    两趟 DELETE_EMPTY 并发，第二趟的目标大多已不存在，
+         *    用户看到一堆"失败"却不知道是自己点了两次。
+         * 删除完成后会自动重扫（scanBtn.click），这段窗口同样要挡住。 */
+        if (scanningDirs || deleting) return toast('上一次操作还没结束，请稍候', 'warn');
         if (!dirs.length) return toast('请先扫描', 'warn');
         if (!(await confirmBox({ title: '删除空目录', message: `将删除 ${dirs.length} 个空目录，确定继续？`, danger: true, okText: '删除' }))) return;
+        deleting = true;
         try {
           /* 【必须传路径字符串，不能传扫描结果对象】
            * r.dirs 的元素是 { path, depth } 对象。早期这里直接 invoke(..., dirs)
@@ -891,6 +909,7 @@
           }
           scanBtn.click();
         } catch (e) { toast(e.message, 'error'); }
+        finally { deleting = false; }
       });
       page.appendChild(div('card', div('card-title', '目标目录'),
         div('form-row', dirIn, pickBtn),
@@ -1371,19 +1390,23 @@
            * 而主进程的 runCmd 在"进程非零退出但打印过输出"时是 resolve 的，
            * 于是界面启动倒计时、承诺关机会发生，实际什么都没排上。
            * 现在：非零必须当作失败，不 arm、不改状态行，并如实报错。 */
-          /* 【await 期间离开页面：计划已排上，但不能再动界面】
-           * 确认框与 EXEC.RUN 都是 await；用户可能在此期间切走（cleanup 已跑）。
-           * 计划是真的排上了，所以 mode/targetTs 必须记下来（回来时 onEnter
-           * 据此恢复倒计时、用户也才能点取消）；但此时不 arm —— arm 起的
-           * interval 没有任何人负责清，会一直空转到下次进出页面。 */
-          if (!pageShown) { mode = confirmMsg; targetTs = Date.now() + mins * 60 * 1000; return; }
+          /* 【await 期间离开页面：先判退出码，再判页面】
+           * 原实现的顺序是先判 pageShown，于是「等待期间切走 + shutdown 排期失败」
+           * 这一组合会把 mode/targetTs 记上：用户回到页面看到倒计时在走、
+           * 状态写着"可点取消"，而系统里根本没有这条计划 —— 到点什么都不会发生；
+           * 点「取消」还会去 shutdown /a 一个不存在的计划（返回 1116）。
+           * 失败就是失败，与页面在不在无关：离开页面时只静默丢弃，不写状态。 */
           const code = runRes && typeof runRes.code === 'number' ? runRes.code : 0;
           if (code !== 0) {
             const detail = (runRes && (runRes.stderr || runRes.stdout)) || '';
+            if (!pageShown) return;   // 已离开：不弹错，也不记倒计时
             status.textContent = '✗ 排期失败';
             return toast(`无法安排定时${confirmMsg}（shutdown 退出码 ${code}）` + (detail ? '：' + String(detail).split(/\r?\n/)[0] : '')
               + '。常见原因：已有一个关机/重启计划在排队（先点「取消」），或当前权限不足。', 'error', 8000);
           }
+          /* 计划确实排上了、但人已经切走：记下状态供回来恢复倒计时，
+           * 此刻不 arm（arm 起的 interval 会没人收）。 */
+          if (!pageShown) { mode = confirmMsg; targetTs = Date.now() + mins * 60 * 1000; return; }
           arm(confirmMsg, mins * 60, () => {});
           status.textContent = `系统将在 ${mins} 分钟后${confirmMsg}（shutdown 计划，可点击取消）`;
         } else {

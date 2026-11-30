@@ -361,6 +361,9 @@
       CHECK: 'update:check',
       CLEANUP: 'update:cleanup',
       MARK_PENDING: 'update:mark-pending',
+    AUTO_STATE: 'update:auto-state',
+    INSTALL_NOW: 'update:install-now',
+    STATE_PUSH: 'update:auto-state-push',
     },
 
     /* ---- WLAN 配置与密码 ---- */

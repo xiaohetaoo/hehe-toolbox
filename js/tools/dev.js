@@ -471,8 +471,13 @@
        * 现在长度单独一个 lenIn，默认 16。 */
       const lenIn = h('input', { type: 'number', class: 'input input-sm', value: '16', min: '1', max: '65536', style: { width: '90px' }, 'data-role': 'str-len' });
       function gen(kind) {
-        const n = Math.min(1000, Math.max(1, parseInt(countIn.value) || 10));
+        let n = Math.min(1000, Math.max(1, parseInt(countIn.value) || 10));
         const lines = [];
+        /* 【条数 × 长度 才是真正的规模】
+         * 两个上限各自合法时叠起来仍然能爆：1000 条 × 65536 字符 = 6500 万字符
+         * （约 130MB 的字符串），拼进 textarea 会让整个页面卡死几十秒甚至 OOM。
+         * 这里加一个总量上限，按长度反推最多能生成几条，并如实告知被截断。 */
+        const STR_TOTAL_CAP = 2 * 1000 * 1000;
         for (let i = 0; i < n; i++) {
           if (kind === 'uuid') lines.push(uuid());
           else if (kind === 'num') {
@@ -489,6 +494,12 @@
             // 这里钳到 65536，并分块填充避免一次申请过大。
             const wantLen = parseInt(lenIn.value, 10) || 16;
             const len = Math.max(1, Math.min(65536, wantLen));
+            /* 首次进入字符串分支时按总量上限收紧条数（见 STR_TOTAL_CAP 的说明） */
+            const maxByCap = Math.max(1, Math.floor(STR_TOTAL_CAP / len));
+            if (i === 0 && n > maxByCap) {
+              toast(`长度 ${len} 时最多生成 ${maxByCap} 条（总量 200 万字符），已按上限截断`, 'warn', 3000);
+              n = maxByCap;
+            }
             const cs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
             const arr = new Uint32Array(len);
             const CHUNK = 16384;
@@ -546,9 +557,17 @@
       const send = window.ui.guard(async () => {
         const url = urlIn.value.trim();
         if (!url) return toast('请输入 URL', 'warn');
-        respStatus.textContent = '请求中…';
         let headers = {};
-        try { if (headersTa.value.trim()) headers = JSON.parse(headersTa.value); } catch (e) { return toast('Header JSON 无效', 'error'); }
+        /* 【状态行要在校验之后才写"请求中…"】
+         * 原来先写「请求中…」再解析 Header，解析失败时直接 return ——
+         * 状态行就永久停在「请求中…」，用户以为请求发出去了、卡在等响应。 */
+        try {
+          if (headersTa.value.trim()) headers = JSON.parse(headersTa.value);
+        } catch (e) {
+          respStatus.textContent = '';
+          return toast('Header JSON 无效', 'error');
+        }
+        respStatus.textContent = '请求中…';
         const method = methodSel.value;
         try {
           const r = await invoke(Channels.CHANNELS.NET.HTTP, { method, url, headers, body: bodyTa.value, timeoutMs: 30000 });
@@ -618,8 +637,18 @@
         } catch (e) { running = false; startBtn.disabled = false; toast(e.message, 'error'); }
       }
       async function stop() {
-        try { await invoke(Channels.CHANNELS.SERVER.STOP); } catch (e) {}
-        paintStopped();
+        /* 【停服失败不能当成停成功】
+         * 原来 `catch (e) {}` 之后无条件 paintStopped()：主进程停服失败
+         * （端口被别的进程接管、server.close 报错）时，界面写「已停止」、
+         * 启动按钮点亮、停止按钮禁用 —— 而服务还在跑。用户下次点启动会拿到
+         * 「已有服务在运行」，页面从此进入没人能停的死局。
+         * 现在失败就保留"运行中"，如实弹错，让用户还能再点一次停止。 */
+        try {
+          await invoke(Channels.CHANNELS.SERVER.STOP);
+          paintStopped();
+        } catch (e) {
+          toast('停止服务失败：' + ((e && e.message) || String(e)), 'error');
+        }
       }
       /* 【日志订阅要能停、也要能接回】
        * 只在 onLeave 里退订的话，保活复用回来时页面不重新 render，
@@ -675,17 +704,11 @@
           background: 'var(--input-bg)', userSelect: 'text', lineHeight: '1.7', overflow: 'auto', maxHeight: '70vh'
         }
       });
-      const styleEl = h('style', null, `
-        .md-view h1,.md-view h2,.md-view h3{border-bottom:1px solid var(--border);padding-bottom:6px;margin:16px 0 10px}
-        .md-view code{background:var(--primary-light);color:var(--primary);padding:1px 5px;border-radius:3px;font-size:13px}
-        .md-view pre{background:var(--code-bg);color:#7EE787;padding:12px;border-radius:6px;overflow:auto}
-        .md-view pre code{background:none;color:inherit}
-        .md-view blockquote{border-left:3px solid var(--primary);padding-left:12px;color:var(--text-2);margin:8px 0}
-        .md-view table{border-collapse:collapse} .md-view th,.md-view td{border:1px solid var(--border);padding:6px 10px}
-        .md-view th{background:var(--table-head)} .md-view img{max-width:100%}
-        .md-view a{color:var(--primary)} .md-view hr{border:none;border-top:1px solid var(--border)}
-      `);
-      function renderMd() {
+      /* 【.md-view 的排版样式已移到 css/app.css】
+       * 原来这里用一段 <style> 注入，只有把这一页渲染出来才生效 ——
+       * 而 office.js 的 Markdown 预览与 text-tools.js 的笔记预览用的是同一个
+       * 类名：用户没打开过本页时，那两处的标题/代码块/表格全是浏览器默认样式。
+       * 收进全局样式表后三处一致，这里不再注入。 */      function renderMd() {
         if (!window.marked) { view.innerHTML = '<span class="field-err">marked 库未加载</span>'; return; }
         if (!window.DOMPurify) { view.textContent = ta.value; return; }  // 降级：无 sanitizer 时不渲染 HTML
         try { view.innerHTML = DOMPurify.sanitize(window.marked.parse(ta.value || '')); }
@@ -725,7 +748,7 @@
         btn('打开文件', 'btn-sm btn-secondary', openFile), ' ',
         btn('导出 HTML', 'btn-sm btn-secondary', exportHtml)),
         ta));
-      page.appendChild(div('card', div('card-title', '预览'), styleEl, view));
+      page.appendChild(div('card', div('card-title', '预览'), view));
       ta.value = '# 核核工具箱\n\n**Markdown 实时预览**\n\n- 支持 `代码`\n- 支持表格\n\n| 工具 | 状态 |\n|---|---|\n| 预览 | ✅ |\n\n> 即开即用，无广告\n';
       renderMd();
     }

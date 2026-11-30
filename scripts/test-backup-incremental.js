@@ -50,11 +50,37 @@ const ta = async (name, fn) => {
 
 /** 建一个临时工作区（workspace 本地，避免 %TEMP% 被安全软件拦） */
 function mkws(tag) {
+  /* 【先清掉上一次异常中断留下的工作区】
+   * 这个套件在项目根建 .tmp-bak-<tag>-<随机>。正常路径在 finally 里 rmws，
+   * 但进程被强杀（跑到一半 Ctrl+C / 上层 runner 超时）、或 rmSync 撞上
+   * Windows 文件占用失败时，目录会留在仓库根 —— 上一轮就在根目录里
+   * 积了两个 .tmp-bak-inc-*，看起来像源码目录被污染。
+   * 只删 10 分钟前的：并发跑同一个套件时不会互删对方正在用的目录。 */
+  const prefix = '.tmp-bak-' + tag + '-';
+  const STALE_MS = 10 * 60 * 1000;
+  try {
+    for (const n of fs.readdirSync(ROOT)) {
+      if (!n.startsWith(prefix)) continue;
+      const p = path.join(ROOT, n);
+      try {
+        if (Date.now() - fs.statSync(p).mtimeMs > STALE_MS) {
+          fs.rmSync(p, { recursive: true, force: true });
+        }
+      } catch (e) { /* 单个目录清不掉不影响本次 */ }
+    }
+  } catch (e) { /* 读不了根目录就跳过清理 */ }
   const d = path.join(ROOT, '.tmp-bak-' + tag + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
-function rmws(d) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) {} }
+function rmws(d) {
+  /* 【删不掉要重试一次】Windows 上刚被 ffmpeg / 索引服务摸过的文件
+   * 常有短暂占用，rmSync 会整棵树失败并把目录留在仓库根。
+   * 一次重试 + 忽略错误即可；真正的残留交给 mkws 的过期清理兜底。 */
+  try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) {
+    try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (e2) {}
+  }
+}
 function write(p, content) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, content);
@@ -89,7 +115,17 @@ function setMtime(p, secEpoch) {
       assert.strictEqual(r1.skippedUnchanged, 0, '首次不该有跳过');
     });
 
-    /* ---- 第二次：什么都没变 ---- */
+    /* ---- 1b. 复制必须把源文件的 mtime 带过去 ----
+     * 增量"跳过没变的文件"全押在 mtime 上。fs.copyFile 在 Windows 上会连
+     * 时间戳一起复制、在 Linux/macOS 上不会 —— 靠平台行为等于把增量的正确性
+     * 交给运气。这条断言在两种平台上的期望值相同，能抓住"忘了 utimes"。 */
+    await ta('I1b 复制后目标的 mtime 与源一致（增量的判据前提）', async () => {
+      const srcM = Math.floor(fs.statSync(path.join(src, 'a.txt')).mtimeMs / 1000);
+      const dstM = Math.floor(fs.statSync(path.join(dest, 'a.txt')).mtimeMs / 1000);
+      assert.strictEqual(dstM, srcM, '目标 mtime 没跟随源（Linux 上会让增量退化为全量）');
+      assert.strictEqual(dstM, 1700000000);
+    });
+
     const r2 = await copyTree(src, dest, { incremental: true });
     await ta('I2 源未变时全部跳过（这就是增量的价值）', async () => {
       assert.strictEqual(r2.skippedUnchanged, 3, '应跳过 3 个，实际 ' + r2.skippedUnchanged);

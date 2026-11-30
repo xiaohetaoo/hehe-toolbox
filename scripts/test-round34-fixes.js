@@ -26,9 +26,12 @@ t('R34-02 跨窗口任务的取消失败必须说出来', () => {
   assert.ok(/const res = await invoke\(Channels\.CHANNELS\.JOB\.KILL, it\.id\);/.test(src),
     '取消时没有接住 JOB.KILL 的返回值');
   /* 锁的是：失败分支必须区分 not-owner 并给出「去那个窗口取消」的指引，
-   * 只弹一句「取消失败」用户仍然不知道该去哪。 */
-  assert.ok(/res\.ok === false[\s\S]{0,300}?res\.reason === 'not-owner'[\s\S]{0,120}?独立工具窗口/.test(src),
-    '没有按 not-owner 给出可执行的提示');
+   * 只弹一句「取消失败」用户仍然不知道该去哪。
+   * （R35 起文案改走 i18n：'jobs.notOwner' 的中文原文就是这句指引，
+   *  所以断言从"源码里出现中文"改成"取了这条词条"。） */
+  /* 锁的是：not-owner 分支必须给出可执行的指引（原来只弹「取消失败」）。 */
+  assert.ok(/res\.ok === false[\s\S]{0,300}?res\.reason === 'not-owner'[\s\S]{0,120}?T\('jobs\.notOwner'\)/
+    .test(src), '没有按 not-owner 给出可执行的提示');
 });
 
 require('./lib/harness').done();

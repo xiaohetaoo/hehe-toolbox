@@ -32,11 +32,11 @@
     return btoa(bin);
   }
 
-  function fmtBytes(n) {
-    if (n < 1024) return n + ' B';
-    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-    return (n / 1048576).toFixed(2) + ' MB';
-  }
+  /* 【不要在这里自己写 fmtBytes】同一个 PDF 的体积原来分两套显示：
+   * 本页固定两位小数、上限只到 MB（3 GB 的文件会显示成 "3072.00 MB"），
+   * 而文件列表用的是 ui.fmtBytes（100 以上不带小数、有 GB/TB）。
+   * 用户在同一屏里看到两种写法，会怀疑哪个数是真的。统一走 ui。 */
+  const fmtBytes = (n) => (window.ui && window.ui.fmtBytes ? window.ui.fmtBytes(n) : String(n) + ' B');
 
   /* 页码范围解析：支持 "1,3,5-8,12" 这种写法。
    * 【为什么不用 split(',') 就完事】用户写 "1-3" 是常态，
@@ -169,6 +169,18 @@
           const b64 = r.b64;
           const loaded = await PDFLib.PDFDocument.load(b64, { ignoreEncryption: true });
           if (myLoad !== loadSeq) return;
+          /* 【加密 PDF 必须在这里就拦下】ignoreEncryption 只是让 pdf-lib 不抛错，
+           * 它并不解密。加密文档能正常"读出页数"、也能重排，但 copyPages/save
+           * 产出的是空白页 —— 用户在最后点「另存为」时才拿到一份假成功的空 PDF。
+           * 与 office.js 的 rejectEncrypted 同一口径：宁可在选择文件时就说清楚。
+           * doc.isEncrypted 由 pdf-lib 在 load 时按 trailer 的 Encrypt 判定。 */
+          if (loaded.isEncrypted) {
+            doc = null; srcB64 = null; pageOrder = []; rotations = {};
+            pageList.innerHTML = '';
+            status.textContent = '';
+            toast('该 PDF 已加密，请先用原软件取消密码保护后再处理', 'warn', 4000);
+            return;
+          }
           /* 两个 await 都过了才一次性提交，避免中途失败留下半更新的现场。 */
           srcB64 = b64;
           doc = loaded;
@@ -248,6 +260,10 @@
         if (!srcB64) throw new Error('请先选择 PDF');
         if (!pageOrder.length) throw new Error('至少要保留一页');
         const src = await PDFLib.PDFDocument.load(srcB64, { ignoreEncryption: true });
+        /* 二次拦截：srcB64 是外部可改的状态（只读页面的测试钩子、将来的批量入口），
+         * 不能只赌 loadDoc 那一道闸。加密文档在这里也必须拒绝，
+         * 否则这里会安静地产出一份空白 PDF。 */
+        if (src.isEncrypted) throw new Error('该 PDF 已加密，请先取消密码保护后再处理');
         const out = await PDFLib.PDFDocument.create();
         /* copyPages 按给定顺序返回副本，所以重排就是"按新顺序 copy" */
         const copied = await out.copyPages(src, pageOrder.map((n) => n - 1));
@@ -345,8 +361,8 @@
       page.appendChild(div('card', div('card-title', '注意'),
         div('field-hint', '· 旋转只改显示角度，不重编码页面内容，速度快且无损；'
           + '少数老旧阅读器可能忽略该标记。'),
-        div('field-hint', '· 加密 PDF 会被忽略加密状态后另存，若原文件受密码保护，'
-          + '另存结果可能无法正常打开。'),
+        div('field-hint', '· 受密码保护的 PDF 会被直接拒绝（载入、写盘前各校验一次），'
+          + '请先用阅读器的「取消密码保护」另存一份无密码副本再来处理。'),
         div('field-hint', '· 所有处理都在本机完成，文件不上传。')));
     },
   });

@@ -314,11 +314,24 @@ register({
       }
       async function stop() {
         if (!recording) return;
+        /* 【离页后不许再碰界面，更不许把摄像头重新打开】
+         * REC.STOP 要真的封装（分段拼接、可能还要转 GIF，几秒到几十秒）。
+         * 用户点完「停止并保存」立刻切页时：cleanup 已经 stopPreview() 放开
+         * 摄像头、并把 recRunToken 递增过一次；而这条 await 返回后仍会
+         *   ① 往已经不在屏幕上的 DOM 写状态行，
+         *   ② setControlsLocked(false)，
+         *   ③ **startPreview()** —— 把刚被释放的摄像头重新打开。
+         * ③ 是真实的资源泄漏：页面已离开，没人能再停这个 stream，
+         *   摄像头指示灯常亮；下次进页面又会开一路，旧的那路永远拿不回来。
+         * 领一个 token，await 回来发现已离页就只做本地收尾。 */
+        const myToken = recordingRunToken;
+        let left = false;
         pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
         status.textContent = '正在封装' + (gifChk.checked ? '（并生成 GIF）' : '') + '…';
         try {
           const r = await invoke(Channels.CHANNELS.REC.STOP, gifChk.checked);
           recording = false; startBtn.disabled = false;
+          if (myToken !== recordingRunToken) { left = true; return; }
           status.textContent = `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '');
           toast('录制完成：' + fmtBytes(r.size || 0), 'success');
           // 降级（分段合并失败、只保住第一段）必须明确告知用户，
@@ -327,11 +340,19 @@ register({
             status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(r.degraded) + '</span>';
             toast('录制不完整：' + r.degraded, 'error', 8000);
           }
-        } catch (e) { recording = false; startBtn.disabled = false; status.textContent = '✗ ' + e.message; }
-        /* 录制结束（无论成功失败）解除设置锁，再决定是否把摄像头交还预览 */
-        setControlsLocked(false);
-        // 录制结束把摄像头交还给预览
-        if (camSel.value) startPreview(camSel.value);
+        } catch (e) {
+          recording = false; startBtn.disabled = false;
+          if (myToken !== recordingRunToken) { left = true; return; }
+          status.textContent = '✗ ' + e.message;
+        } finally {
+          /* 离页时 cleanup 已经把按钮/锁/预览全部复位过了，这里再动一遍
+           * 只会把「已离开页面」的提示覆盖掉、并重新占用摄像头。 */
+          if (!left) {
+            /* 录制结束（无论成功失败）解除设置锁，再决定是否把摄像头交还预览 */
+            setControlsLocked(false);
+            if (camSel.value) startPreview(camSel.value);
+          }
+        }
       }
       /* 【离开页面必须停录，并把 UI 复位成「可以重新开始」】
        * 原来只发 REC.STOP 就完事，三件事全没做：

@@ -1601,6 +1601,43 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .chain-report-err { color: var(--danger, #f53f3f); word-break: break-all; }
 .chain-report-row.bad .chain-report-name { color: var(--danger, #f53f3f); }
 
+/* ============ Markdown 预览（.md-view）============
+ *
+ * 【为什么必须放在全局样式里】
+ * 这套规则原先只写在 js/tools/dev.js 的「Markdown 预览」页里（一段 <style>
+ * append 进该页的卡片）。但 .md-view 还被另外两处使用：
+ *   · js/tools/office.js  —— Word→Markdown / Markdown 预览卡片
+ *   · js/tools/text-tools.js —— 笔记实时预览（主要功能）
+ * 也就是说，用户如果**没有先打开过**「Markdown 预览」这个工具页，
+ * 另外两处的标题、代码块、引用块、表格全是浏览器默认样式（标题无下边框、
+ * 代码块没有底色、表格没边框），同一份 Markdown 在两个页面看起来完全不同。
+ * 现在收进全局样式表；dev.js 里那段 <style> 已删除。
+ *
+ * 颜色全部走变量（--border/--primary/--primary-light/--code-bg/--table-head/
+ * --text-2），浅色/深色主题与配色切换都自动跟随。 */
+.md-view h1, .md-view h2, .md-view h3 {
+  border-bottom: 1px solid var(--border); padding-bottom: 6px; margin: 16px 0 10px;
+}
+.md-view code {
+  background: var(--primary-light); color: var(--primary);
+  padding: 1px 5px; border-radius: 3px; font-size: 13px;
+}
+.md-view pre {
+  background: var(--code-bg); color: #7EE787;
+  padding: 12px; border-radius: 6px; overflow: auto;
+}
+.md-view pre code { background: none; color: inherit; }
+.md-view blockquote {
+  border-left: 3px solid var(--primary); padding-left: 12px;
+  color: var(--text-2); margin: 8px 0;
+}
+.md-view table { border-collapse: collapse; }
+.md-view th, .md-view td { border: 1px solid var(--border); padding: 6px 10px; }
+.md-view th { background: var(--table-head); }
+.md-view img { max-width: 100%; }
+.md-view a { color: var(--primary); }
+.md-view hr { border: none; border-top: 1px solid var(--border); }
+
 /* ============ 取色器历史色板 ============ */
 /* 12 个色块排两行；每块是纯色方块，点一下回填。
    用 grid 而不是 flex-wrap：固定 6 列才能让两行对齐、
@@ -1718,6 +1755,20 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 @media (max-width: 680px) {
   .content { padding: 14px 16px 18px; }
 }
+
+/* 【PDF 页面管理：列表行】
+ * pdf-pages.js 的 renderList() 用 .pdfp-list / .pdfp-row / .pdfp-idx /
+ * .pdfp-origin / .pdfp-ops 五个类搭列表，但这套类名从来没有样式规则
+ * —— 序号、"原第 N 页"、四个操作按钮全按块级元素自然堆叠：
+ * 一份 30 页的 PDF 会展开成 120 多行无分隔的文字块，序号与按钮挤在一起，
+ * 既看不出"这是一页"，也点不准那些 32px 的小按钮。
+ * 这里补成一行一条：序号定宽右对齐、来源文字占满剩余并省略、按钮组靠右。 */
+.pdfp-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 46vh; overflow-y: auto; }
+.pdfp-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; }
+.pdfp-row:hover { background: var(--bg-2); }
+.pdfp-idx { flex: none; min-width: 26px; text-align: right; font: 12px Consolas, monospace; color: var(--text-3); }
+.pdfp-origin { flex: 1; min-width: 0; font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdfp-ops { flex: none; display: flex; align-items: center; gap: 2px; }
 
 /* 系统开启「减少动态效果」时，入场淡入/缩放、hover 位移与 toast 滑入都不再播放（R24-44）。
  * 无限旋转的加载圈保留：它是状态指示，停掉会让用户以为卡死。 */

@@ -239,7 +239,27 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
    * 老渲染层只读 done/total/found，多一个字段不影响它（向前兼容）。 */
   /** @type {Record<string,string>} 反查到的设备名，按 IP 索引 */
   const names = {};
-  const toResolve = arpRows.slice(0, 30);
+  /* 【反查要优先挑「本轮真的扫到的那一段」】
+   * 原来直接取 arp -a 的前 30 行。ARP 表是**全机**的：接过投影、连过手机热点、
+   * 虚拟机桥接……都会留下条目，而且是最近使用的排在前面。于是 30 个名额
+   * 经常全花在别的网段上，本网段刚扫出来的设备一个都查不到主机名 ——
+   * 用户看到的是「列表里有设备，但名字全是 IP」，像是反查没生效。
+   * 顺序：本轮 ping 通的（确定在线）→ 本网段其余 → 其它网段兜底。 */
+  const prefix = String(selfIp).split('.').slice(0, 3).join('.') + '.';
+  const localArp = arpRows.filter((r) => String(r.ip || '').startsWith(prefix));
+  const pool = localArp.length ? localArp : arpRows;
+  const poolByIp = new Map(pool.map((r) => [String(r.ip || ''), r]));
+  const ordered = [];
+  const orderedSeen = new Set();
+  for (const ip of pinged) {
+    const row = poolByIp.get(ip);
+    if (row && !orderedSeen.has(ip)) { ordered.push(row); orderedSeen.add(ip); }
+  }
+  for (const row of pool) {
+    const ip = String(row.ip || '');
+    if (!orderedSeen.has(ip)) { ordered.push(row); orderedSeen.add(ip); }
+  }
+  const toResolve = ordered.slice(0, 30);
   for (let k = 0; k < toResolve.length; k++) {
     if (cancelRef.canceled) break;
     const row = toResolve[k];
@@ -365,7 +385,16 @@ handle(CH.NET.HTTP, async (e, opts) => {
   try {
     const r = await fetch(url, { method: verb, headers, body: verb === 'GET' || verb === 'HEAD' ? undefined : body, signal: ctrl.signal });
     const buf = await readHttpCapped(r, HTTP_MAX_BYTES);
-    const text = buf.length > 1024 * 512 ? buf.toString('utf8', 0, 1024 * 512) + '\n…[已截断，共 ' + buf.length + ' 字节]' : buf.toString('utf8');
+    /* 截断点落在多字节字符中间时，toString 会在末尾留一个 U+FFFD ——
+     * 用户看到「正文最后有个乱码方块」，会以为工具把内容弄坏了。
+     * 只对**被截断的那一段**去掉尾部替换字符（完整响应不动，里面本来就是 FFFD 的要保留）。 */
+    const CAP = 1024 * 512;
+    let text;
+    if (buf.length > CAP) {
+      text = buf.toString('utf8', 0, CAP).replace(/\uFFFD+$/, '') + '\n…[已截断，共 ' + buf.length + ' 字节]';
+    } else {
+      text = buf.toString('utf8');
+    }
     return { status: r.status, statusText: r.statusText, /* Headers 在旧版 lib.dom 类型里没有 entries()；用 forEach 累加，
    * 运行时行为完全一致，且不受类型定义版本影响。 */
       headers: (function () { const h = {}; r.headers.forEach((val, key) => { h[key] = val; }); return h; })(), body: text, bytes: buf.length, ms: Date.now() - start };
@@ -398,6 +427,12 @@ handle(CH.NET.SPEEDTEST, async (e, opts = {}) => {
     if (direction === 'down') {
       const r = await fetch(url || 'https://speed.cloudflare.com/__down?bytes=104857600', { signal: ctrl.signal });
       if (!r.ok) throw new Error('测速服务器响应 ' + r.status);
+      /* 【204/304 这类响应没有 body】直接 getReader() 会抛
+       * TypeError: Cannot read properties of null —— 用户填了一个只回空响应的
+       * 地址时，报错里只有一句英文 TypeError，看不出是地址的问题。 */
+      if (!r.body || typeof r.body.getReader !== 'function') {
+        throw new Error('测速地址没有返回数据流（HTTP ' + r.status + '），请换一个下载地址');
+      }
       const reader = r.body.getReader();
       let bytes = 0, samples = [];
       let lastT = Date.now(), lastB = 0;

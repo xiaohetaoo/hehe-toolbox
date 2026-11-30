@@ -145,10 +145,16 @@
         ? window.registerPageLifecycle('target-size', {
           onLeave() {
             canceled = true;
-            /* 【分级：tgt 属 long 档】反复试压很费时（8 次逼近），
-             * 用户切页去看别的工具时不该白跑。留下的任务出现在顶栏
-             * 任务指示器里，可随时取消。 */
-            if (window.shouldKillJob(runJobId)) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+            /* 【这里不能套用"分级续跑"，必须无条件杀】
+             * 本页的试压是**渲染层驱动的循环**：一次试压 = 一个 IPC 任务，
+             * 循环在两次 await 之间检查 canceled。离页时 canceled 立刻为真，
+             * 循环随即退出 —— 若这时按 tgt 的 long 档把任务"留着"，就留下一个
+             * 没人跟进的孤儿：主进程继续往临时文件里写，渲染层不再收进度，
+             * 完成后也没有任何代码去处理结果；页面上还写着"处理已停止"。
+             * 这比"杀掉"糟得多（用户以为停了，磁盘上却有进程在写）。
+             * 分级表里 tgt 仍是 long（任务本体确实费时，指示器该显示它），
+             * 那条判据是给"能脱离页面驱动"的实现留的，不是给这里用的。 */
+            if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
             if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
             /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
             try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
@@ -159,7 +165,8 @@
       if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           canceled = true;
-          if (window.shouldKillJob(runJobId)) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+          /* 同上：循环驱动型任务，离页必须杀，留着就是孤儿。 */
+          if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
           if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
           try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
@@ -375,8 +382,12 @@
                 if (j.stage === 'probe') { setRow(idx, { tagText: '分析中', tagClass: 'tag-orange' }); return; }
                 if (j.pct != null) setRow(idx, { pct: j.pct });
                 if (j.done) {
-                  if (j.ok) { okCount++; setRow(idx, { tagText: '✓ 完成', tagClass: 'tag-green', pct: 100 }); }
-                  else { failCount++; setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red' }); }
+                  /* 【这里只改视觉，不计数】
+                   * 主进程对每个文件既发 done 事件、又在 resolve 时把它放进 results，
+                   * 两处都 ++ 就是双计：压 1 个文件、界面报「成功 2」，
+                   * toast 还说"全部完成，共 2 个"。计数只认下面 results 那一段
+                   * （它是权威结果，且事件丢失时不会漏记）。 */
+                  setRow(idx, { tagText: j.ok ? '✓ 完成' : '✗ 失败', tagClass: j.ok ? 'tag-green' : 'tag-red', pct: 100 });
                 }
               } catch (e) {}
             });
@@ -388,10 +399,13 @@
                 targetBytes, mode, ratio
               });
               runJobId = r.id;
+              /* 【计数唯一来源】这里的 results 是主进程的权威结论：
+               * 每个文件的 ok / outSize / rounds / err 都在里面。 */
               for (const item of r.results || []) {
                 const idx = files.indexOf(item.input);
                 if (idx < 0) continue;
                 if (item.ok) {
+                  okCount++;
                   const already = item.alreadyFits;
                   setRow(idx, {
                     tagText: already ? '已达标' : '✓ 完成',
@@ -399,6 +413,7 @@
                     rowText: `${fmtBytes(item.srcSize)} → ${fmtBytes(item.outSize)}（${item.rounds} 轮）`
                   });
                 } else {
+                  failCount++;
                   setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: item.err || '' });
                   if (item.err) failures.push(`${item.input}: ${item.err}`);
                 }

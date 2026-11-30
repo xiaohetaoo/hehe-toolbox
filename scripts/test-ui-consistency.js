@@ -22,7 +22,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, ROOT, readSrc } = require('./lib/harness');
 
 const iconSrc = fs.readFileSync(path.join(ROOT, 'js', 'icons.js'), 'utf8');
 const iconNames = new Set([
@@ -136,6 +136,27 @@ t('UC5 工具文件显式解构 escapeHtml（错误路径用法不再依赖隐�
     if (!d || !/escapeHtml/.test(d[1])) missing.push(rel);
   }
   assert.deepStrictEqual(missing, [], '这些文件的解构丢了 escapeHtml：' + missing.join(', '));
+});
+
+t('UC6 .md-view 的排版样式在全局样式表里（不能被某个工具页私有）', () => {
+  /* 锁的是：.md-view 被 js/tools/dev.js、js/tools/office.js、
+   * js/tools/text-tools.js 三处共用，而它的排版规则原先只写在 dev.js
+   * 那个页面的 <style> 里 —— 只有把「Markdown 预览」页渲染出来才生效。
+   * 用户没打开过它时，office 的 Markdown 预览与笔记实时预览的标题、
+   * 代码块、引用块、表格全是浏览器默认样式（标题无下划线、代码块无底色），
+   * 同一份 Markdown 在两个页面长得完全不一样。
+   * 为什么不能用行为断言：要真起渲染层 + 按顺序切页 + 比对 computedStyle，
+   * 属于 E2E，CI 里会 SKIP 等于没有守卫。 */
+  const css = readSrc('css/app.css', { raw: true });
+  /* 锁的是：每条 .md-view 子选择器都必须存在（见上方说明的"三处共用"回归）。 */
+  for (const sel of ['.md-view h1', '.md-view code', '.md-view pre', '.md-view blockquote',
+    '.md-view th', '.md-view td', '.md-view table', '.md-view img', '.md-view a', '.md-view hr']) {
+    assert.ok(css.includes(sel), 'css/app.css 缺少规则：' + sel);
+  }
+  /* 锁的是：dev.js 不能再自带一份 <style> —— 那会形成"两处定义、
+   * 改了其中一处另一处不跟"的双份状态（本轮就是从这里发现问题的）。 */
+  const dev = readSrc('js/tools/dev.js');
+  assert.ok(!/\.md-view h1/.test(dev), 'dev.js 仍在注入 .md-view 的私有样式');
 });
 
 done();

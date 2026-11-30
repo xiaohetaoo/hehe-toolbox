@@ -29,7 +29,7 @@
     desc: '扫描目录里的目录联接与符号链接，找出失效的、指向系统目录的、成环的', descEn: 'Check junctions and symbolic links for broken targets and fix them',
     keywords: ['链接', '联接', 'junction', 'symlink', '软链接', '失效', '僵尸', 'link'],
     render(page) {
-      const state = { root: '', result: null };
+      const state = { root: '', result: null, lastRemove: null };
 
       page.appendChild(div('card',
         div('card-title', '选择要体检的目录'),
@@ -82,6 +82,30 @@
         const r = state.result;
         if (!r) return;
 
+        /* ---- 上次清理没删掉的（一次性展示，刷新后自然消失） ---- */
+        const lr = state.lastRemove;
+        state.lastRemove = null;
+        /* 必须带上「这份失败清单属于哪个目录」。否则用户在 A 目录清理失败后
+         * 把路径改成 B 再点体检，render() 会照旧把 A 的那几条贴到 B 的结果上，
+         * 卡片里还写着「扫描结果里它们还在」—— 用户会去 B 里找根本不存在的路径。 */
+        if (lr && lr.failed && lr.failed.length && lr.root === state.root) {
+          const fcard = div('card', { style: { borderLeft: '3px solid var(--warning)' } });
+          fcard.appendChild(div('card-title', '上次清理有 ' + lr.failed.length + ' 个没删掉'));
+          fcard.appendChild(div('field-hint', { style: { marginBottom: '8px' } },
+            '扫描结果里它们还在。常见原因是链接正被某个程序打开、或权限不足 —— ' +
+            '关掉相关程序（或用管理员身份重开工具箱）后再点一次「清理」。'));
+          fcard.appendChild(renderTable({
+            columns: [
+              { key: 'path', title: '链接位置', render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' }, title: row.path }, row.path) },
+              { key: 'error', title: '原因', width: '240px', render: (row) => h('span', { class: 'field-err', style: { fontSize: '11px' } }, row.error || '未知') },
+            ],
+            rows: lr.failed,
+            rowKey: (row) => row.path,
+            empty: '无',
+          }));
+          resultBox.appendChild(fcard);
+        }
+
         /* ---- 概览 ---- */
         const overview = div('card');
         overview.appendChild(div('card-title',
@@ -129,7 +153,13 @@
             if (!ok) return;
             try {
               const res = await invoke(Channels.CHANNELS.ACL_LINKS.LINK_REMOVE, deads.map((x) => x.path));
-              toast(res.advice || '已清理', 'success');
+              /* 【部分失败不能报成功】主进程现在逐项删除、逐项记失败：
+               * 一条被占用就中断整批的时代结束了，但「清掉 8 个、失败 2 个」
+               * 若还用绿色 toast 说"已清理"，用户会以为全清干净了 ——
+               * 下次体检这几个还在，就会怀疑工具没起作用。 */
+              const anyFail = !!(res && res.failed && res.failed.length);
+              toast(res.advice || '已清理', anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
+              state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
               doScan();
             } catch (e) { toast(e.message, 'error'); }
           }));

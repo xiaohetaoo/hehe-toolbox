@@ -60,3 +60,6 @@ reports/
 # test-app-smoke 按需生成的 Electron 启动脚本（运行时产物，不进仓库）
 .r14-app-runner.js
 
+
+# 项目文档（约定第 3 条：记录项目事项，不上传到网上）
+hehe-toolbox.md

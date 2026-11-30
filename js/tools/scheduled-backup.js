@@ -39,6 +39,10 @@
       let incremental = false;
       let runSeq = 0;        // per-run 序号（本项目的统一约定）
       let curJobId = null;
+      /* 离页时按分级保留下来的任务 id：回页时用它提示"还在后台跑"。
+       * 与 curJobId 分开，是因为 curJobId 表示"本页当前负责的任务"，
+       * 留下之后本页就不再负责它了（取消交给任务指示器）。 */
+      let keptJobId = null;
       let unsub = null;
       let disposed = false;
 
@@ -129,9 +133,14 @@
       /* ---------- 停止 ---------- */
       function stopBackup() {
         runSeq++;                 // 立刻作废本轮
-        /* 分级：备份属 bg 档，离页后继续跑完（可在任务指示器里取消）。 */
-            if (curJobId && window.shouldKillJob(curJobId)) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); }
-            curJobId = null;
+        /* 【用户主动点「停止」必须真的杀，不能套用 shouldKillJob】
+         * shouldKillJob 回答的是"**离开页面**时该不该杀"，备份属 bg 档，
+         * 答案是"不杀"。这条判据被误用到这里时，用户点停止：
+         * 任务照跑（文件继续复制），界面却写着"已停止：已复制的文件已清理"——
+         * 用户以为停了、关掉电脑，第二天发现备份只写了一半。
+         * 判据的适用场景只有"离页"，用户明确的停止意图是无条件的。 */
+        if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); }
+        curJobId = null;
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         runBtn.disabled = false;
         stopBtn.disabled = true;
@@ -184,31 +193,66 @@
           onLeave() {
             disposed = true;
             runSeq++;
-            if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+            /* 【离页按分级，不是无条件杀】bak 是 bg 档：主进程那趟复制
+             * 脱离渲染层也能跑完，留着比杀掉合理（用户等了十分钟的备份
+             * 不该因为去看一眼别的工具就白跑）。留下的任务会进任务指示器，
+             * 能看进度、能取消。
+             * keptJobId 用于回页时告诉用户"它还在跑" —— 否则页面回到空闲态，
+             * 用户会以为备份已结束。 */
+            if (curJobId) {
+              const keep = !(window.shouldKillJob && window.shouldKillJob(curJobId));
+              if (keep) keptJobId = curJobId;
+              else invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {});
+              curJobId = null;
+            }
             if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
             prog.hide();
             if (runBtn) runBtn.disabled = false;
             if (stopBtn) stopBtn.disabled = true;
-            if (status) status.textContent = T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+            if (status) {
+              status.textContent = keptJobId
+                ? T('已离开页面；备份在后台继续（右上角任务列表可查看/取消）',
+                  'Left the page; the backup keeps running (see the task list)')
+                : T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+            }
           },
           onEnter() {
             disposed = false;
             runBtn.disabled = false;
             stopBtn.disabled = true;
             status.textContent = '';
+            /* 回页先如实说明上次那趟还在后台 —— 覆盖成空会让用户以为已结束 */
+            if (keptJobId) {
+              keptJobId = null;
+              status.textContent = T('有备份任务仍在后台运行（右上角任务列表可查看/取消）',
+                'A backup is still running in the background (see the task list)');
+            }
             loadHistory();
+            /* 页面内快捷键是全局单表，切页会被清空；keepalive 复用不重跑
+             * render，所以回来时必须重注册，否则 Ctrl+Enter 静默失效。 */
+            try { registerHotkeys(); } catch (e) {}
           },
         })
         : null;
       if (!lc) window.App.onCleanup(() => {
         disposed = true;
         runSeq++;
-        if (curJobId) { invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {}); curJobId = null; }
+        if (curJobId) {
+          const keep = !(window.shouldKillJob && window.shouldKillJob(curJobId));
+          if (keep) keptJobId = curJobId;
+          else invoke(Channels.CHANNELS.JOB.KILL, curJobId).catch(() => {});
+          curJobId = null;
+        }
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         prog.hide();
         if (runBtn) runBtn.disabled = false;
         if (stopBtn) stopBtn.disabled = true;
-        if (status) status.textContent = T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+        if (status) {
+          status.textContent = keptJobId
+            ? T('已离开页面；备份在后台继续（右上角任务列表可查看/取消）',
+              'Left the page; the backup keeps running (see the task list)')
+            : T('已离开页面，本轮备份已停止', 'Left the page; this backup was stopped');
+        }
       });
       if (!lc && window.App.onEnter) {
         window.App.onEnter(() => {
@@ -216,8 +260,34 @@
           runBtn.disabled = false;
           stopBtn.disabled = true;
           status.textContent = '';
+          if (keptJobId) {
+            keptJobId = null;
+            status.textContent = T('有备份任务仍在后台运行（右上角任务列表可查看/取消）',
+              'A backup is still running in the background (see the task list)');
+          }
           loadHistory();
+          try { registerHotkeys(); } catch (e) {}
         });
+      }
+
+      /* 【页面内快捷键】备份是"配好点开始"的流程，键盘启动更顺。
+       * 写成函数是因为 render 与「复用回来」两条路径都要调。 */
+      function registerHotkeys() {
+        if (!window.PageHotkeys) return;
+        window.PageHotkeys.register('scheduled-backup', [
+          {
+            id: 'start',
+            combo: 'Ctrl+Enter',
+            label: T('立即备份', 'Back up now'),
+            run: () => { if (!runBtn.disabled) runBtn.click(); },
+          },
+          {
+            id: 'stop',
+            combo: 'Ctrl+Shift+Enter',
+            label: T('停止', 'Stop'),
+            run: () => { if (!stopBtn.disabled) stopBtn.click(); },
+          },
+        ]);
       }
 
       page.appendChild(div('card',
@@ -249,23 +319,10 @@
         histBox,
       ));
 
-      /* 【页面内快捷键】备份是"配好点开始"的流程，键盘启动更顺。 */
-      if (window.PageHotkeys) {
-        window.PageHotkeys.register('scheduled-backup', [
-          {
-            id: 'start',
-            combo: 'Ctrl+Enter',
-            label: T('立即备份', 'Back up now'),
-            run: () => { if (!runBtn.disabled) runBtn.click(); },
-          },
-          {
-            id: 'stop',
-            combo: 'Ctrl+Shift+Enter',
-            label: T('停止', 'Stop'),
-            run: () => { if (!stopBtn.disabled) stopBtn.click(); },
-          },
-        ]);
-      }
+      /* 【页面内快捷键的注册点在 registerHotkeys() 里，见上文】
+       * 原先这段内联在这里，只在 render 时跑一次 —— 切页回来（keepalive）
+       * 就再也注册不上了。 */
+      registerHotkeys();
 
       loadHistory();
     },

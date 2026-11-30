@@ -276,4 +276,20 @@ t('36 archive-guard：文件缺大小/坏大小不能退化成 0 绕过上限', 
   assert.strictEqual(AGr.inspectEntries([{ name: 'empty.txt', size: 0 }]).ok, true);
 });
 
+/* ==================== 37. archive-guard：同名条目（补丁覆盖） ==================== */
+
+t('37 archive-guard：同名文件条目出现两次必须拒绝', () => {
+  const AGr = require(path.join(ROOT, 'lib', 'archive-guard'));
+  /* 锁的是：zip 允许两个条目同名，解压器取第一个还是最后一个由实现决定 ——
+   * 「先放一个正常的、再放一个同名替换内容」是补丁覆盖的典型形态，
+   * 预检必须拒绝，而不是替用户猜哪一份是对的。 */
+  assert.throws(
+    () => AGr.inspectEntries([{ name: 'a.txt', size: 1 }, { name: 'a.txt', size: 9 }]),
+    /DUPLICATE_ENTRY|重复/, '同名文件条目没有被拒绝');
+  /* 目录条目重复是幂等的，不能因此拒掉正常包（a/ 出现两次没有区别）。 */
+  assert.strictEqual(
+    AGr.inspectEntries([{ name: 'a/', isDir: true }, { name: 'a/', isDir: true }, { name: 'a/b.txt', size: 1 }]).ok,
+    true, '重复的目录条目被误拒');
+});
+
 done();

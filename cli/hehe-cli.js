@@ -109,10 +109,29 @@ function cmdHash(args) {
   const p = args[0];
   if (!p) { console.error('缺少文件路径'); process.exit(1); }
   if (!fs.existsSync(p)) { console.error('找不到文件：' + p); process.exit(1); }
-  const buf = fs.readFileSync(p);
-  for (const algo of ['md5', 'sha1', 'sha256']) {
-    console.log(algo.toUpperCase().padEnd(7) + crypto.createHash(algo).update(buf).digest('hex'));
-  }
+  /* 【目录要单独判，不能交给 readFileSync】传目录时 readFileSync 抛 EISDIR，
+   * 用户看到的是一段 Node 堆栈而不是「这是个文件夹」。 */
+  let st;
+  try { st = fs.statSync(p); } catch (e) { console.error('无法读取：' + p + '（' + e.code + '）'); process.exit(1); }
+  if (st.isDirectory()) { console.error('这是一个文件夹，hash 只能算单个文件：' + p); process.exit(1); }
+
+  /* 【必须流式，不能 readFileSync】原来一次性把整个文件读进内存，
+   * CLI 的典型用法是校验安装包/镜像（几百 MB 到几 GB），
+   * 读进内存会直接 OOM 或把机器拖到卡死。三个算法共享同一次流读取，
+   * 也不重复读三遍盘。 */
+  const algos = ['md5', 'sha1', 'sha256'];
+  const hashes = algos.map((a) => crypto.createHash(a));
+  const stream = fs.createReadStream(p);
+  stream.on('data', (chunk) => { for (const h of hashes) h.update(chunk); });
+  stream.on('error', (e) => {
+    console.error('读取出错：' + p + '（' + (e && e.code ? e.code : e) + '）');
+    process.exitCode = 1;
+  });
+  stream.on('end', () => {
+    algos.forEach((a, i) => {
+      console.log(a.toUpperCase().padEnd(7) + hashes[i].digest('hex'));
+    });
+  });
 }
 
 /** Base64 */
@@ -124,16 +143,31 @@ function cmdBase64(args) {
     process.exit(1);
   }
   if (mode === 'enc') {
+    /* 【空文本要明确说，不要输出一个空行】脚本里 `$(hehe-cli base64 enc "$X")`
+     * 拿到空串时，用户分不清是「编码成功且结果为空」还是「命令没跑」。 */
+    if (!text) { console.error('缺少要编码的文本'); process.exit(1); }
     console.log(Buffer.from(text, 'utf8').toString('base64'));
   } else {
     /* 【解码失败要说清是哪里不合法】不是所有输入都是合法 base64，
-     * 静默输出乱码比报错更难排查。 */
+     * 静默输出乱码比报错更难排查。
+     *
+     * 【无 padding 与 URL-safe 都是合法输入】原来的判据是
+     * `length % 4 !== 0` 就报错，于是 `aGVsbG8`（"hello" 去掉末尾 `=`）
+     * 被判成"不是合法 Base64"—— 而 Node 的 Buffer 本来就解得出来，
+     * 现实里 JWT 段、URL 参数里的 base64 也普遍不带 padding。
+     * 现在只校验字符集，并允许 `-`/`_`（URL-safe），解码前统一转回标准表。
+     * 唯一真不合法的长度是 core.length % 4 === 1（永远补不齐）。 */
     const cleaned = text.replace(/\s+/g, '');
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) {
-      console.error('不是合法的 Base64（含非法字符或长度不是 4 的倍数）');
+    if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(cleaned)) {
+      console.error('不是合法的 Base64（含非法字符）');
       process.exit(1);
     }
-    console.log(Buffer.from(cleaned, 'base64').toString('utf8'));
+    const std = cleaned.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    if (std.length % 4 === 1) {
+      console.error('不是合法的 Base64（长度少了一位，补不齐）');
+      process.exit(1);
+    }
+    console.log(Buffer.from(std, 'base64').toString('utf8'));
   }
 }
 
@@ -146,23 +180,12 @@ function cmdCsv(args) {
   if (!fs.existsSync(p)) { console.error('找不到文件：' + p); process.exit(1); }
   /* 解析 CSV 的行：这里只做最简的逗号+引号处理，
    * 真正的表格语义交给 lib/csv-table.js（它和 GUI 里用的是同一份）。 */
-  const raw = fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-  const rows = raw.split('\n').filter((l) => l.length).map((line) => {
-    const out = [];
-    let cur = '', inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQ) {
-        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-        else if (ch === '"') inQ = false;
-        else cur += ch;
-      } else if (ch === '"') inQ = true;
-      else if (ch === ',') { out.push(cur); cur = ''; }
-      else cur += ch;
-    }
-    out.push(cur);
-    return out;
-  });
+  const raw = fs.readFileSync(p, 'utf8');
+  /* 【解析用 lib 里那一份，不要自己逐行 split】逐行切在「字段里含换行」
+   * 的 CSV 上会切错行（`1,"第一行\n第二行"` 被当成两行），而界面里的
+   * 「CSV / JSON 互转」用的是字符级状态机 —— 同一份文件两边结果不同。
+   * 现在两边共用 CsvTable.parseRows。 */
+  const rows = C.parseRows(raw, ',');
   if (!rows.length) { console.log('[]'); return; }
   const objs = C.rowsToObjects(rows);
   console.log(JSON.stringify(objs, null, 2));

@@ -149,10 +149,41 @@ jobs:
           echo "CI run：${{ github.server_url }}/${{ github.repository }}/actions"
           echo "如需强制全量，设置仓库变量 FORCE_RELEASE_TESTS=1。"
 
+      # 【两个安装形态一起出】
+      #   portable : 免安装，双击即用（老用户习惯了）
+      #   nsis     : 正式安装版，能进开始菜单、能在"应用和功能"里卸载，
+      #              也是**自动更新唯一能用的形态**（便携版没有安装目录可替换）
+      # NSIS 需要 app-update.yml 在 resources 里，electron-builder 会自己生成。
       - name: Build portable exe + zip
         run: npm run dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build NSIS installer
+        shell: bash
+        run: |
+          # check-installer-name 先跑：文件名必须全 ASCII。
+          # 中文名在部分系统 / 下载工具上会变乱码或被改名，导致自动更新找不到包。
+          node scripts/check-installer-name.js
+          npx electron-builder --win nsis
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify installer exists
+        shell: bash
+        run: |
+          set -e
+          ls -la dist/*.exe || true
+          if ! ls dist/hehe-toolbox-Setup-*.exe >/dev/null 2>&1; then
+            echo "::error::NSIS 安装包没有生成（dist/hehe-toolbox-Setup-*.exe 不存在）"
+            exit 1
+          fi
+          # latest.yml 是 electron-updater 的元数据，缺了自动更新就永远查不到新版
+          if ! ls dist/latest.yml >/dev/null 2>&1; then
+            echo "::error::latest.yml 没有生成，自动更新会失效"
+            exit 1
+          fi
+          echo "安装包与 latest.yml 都已生成"
 
       # 【产物必须校验内容，不只是存在与大小】
       # verify-dist-round3/4 是两份「把源码断言跑在 asar 里」的校验脚本 ——
@@ -211,9 +242,17 @@ jobs:
           draft: false
           name: 核核工具箱 ${{ github.ref_name }}
           generate_release_notes: true
+          # 【四个资产】
+          #   Portable exe  : 免安装版
+          #   win-x64 zip   : 绿色版压缩包
+          #   Setup exe     : 正式安装版
+          #   latest.yml    : electron-updater 的元数据，**自动更新靠它**
+          #                   （不放上去的话，安装版永远查不到新版）
           files: |
             dist/hehe-toolbox-Portable-*.exe
             dist/hehe-toolbox-*-win-x64.zip
+            dist/hehe-toolbox-Setup-*.exe
+            dist/latest.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -74,6 +74,17 @@ t('非法百分号编码不抛异常', () => {
   assert.ok(typeof got === 'string' && got.length > 0, '得到: ' + got);
   assert.ok(!got.includes('/'), '仍含斜杠: ' + got);
 });
+/* 【锁的是】U+202E（RTL override）能让 `photo<202E>txt.exe` 在资源管理器里
+ * 显示成 `photoexe.txt`，用户以为打开的是图片 —— 文件名推导必须清掉
+ * 双向控制符，这不是排版细节而是安全边界。 */
+t('URL 末段里的双向控制符被替换', () => {
+  const got = safeNameFromUrl('https://x.com/photo%E2%80%AEtxt.exe');
+  assert.ok(!/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/.test(got), '仍含不可见字符: ' + JSON.stringify(got));
+  assert.ok(got.endsWith('.exe'), '扩展名应保留: ' + got);
+});
+t('DEL（0x7F）也被当成非法字符', () => {
+  assert.strictEqual(safeNameFromUrl('https://x.com/a%7Fb.txt'), 'a_b.txt');
+});
 
 /* ---------- v0.9.2 修复：点开头的隐藏文件名 ----------
  * 原实现无条件 `.replace(/^\.+/, '')` 把 .bashrc 剥成 bashrc；
@@ -136,6 +147,13 @@ t('笔记名不含任何 Windows 非法字符', () => {
 t('自定义扩展名生效', () => {
   assert.strictEqual(safeNoteNameRaw('笔记', '.txt'), '笔记.txt');
   assert.strictEqual(safeNoteNameRaw('笔记', ''), '笔记');
+});
+/* 【锁的是】笔记标题走的是另一条净化路径（fromTitle），双向控制符
+ * 同样要清 —— 否则按标题生成的 .md 文件名也会出现"显示与磁盘不符"。 */
+t('笔记名同样清掉双向控制符', () => {
+  const got = safeNoteName('报告\u202Etxt');
+  assert.ok(!/[\u202A-\u202E\u2066-\u2069]/.test(got), '仍含控制符: ' + JSON.stringify(got));
+  assert.ok(got.endsWith('.md'));
 });
 
 done();

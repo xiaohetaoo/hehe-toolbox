@@ -1489,6 +1489,14 @@ handle(dirMoveCh.ACL_LINKS.LINK_REMOVE, async (e, paths, opts = {}) => {
 
   const removed = [];
   const skipped = [];
+  /* 【单项失败必须留在结果里，不能中断整批】
+   * removeLinkOnly 可能抛错（EPERM：链接被某个程序打开着 / 权限不足 /
+   * 杀软临时拦截）。原实现让异常直接冒出去 —— 于是前面已经删掉的链接
+   * 一个都没回报，界面只显示「删除失败」，用户既不知道删了几个，
+   * 也不知道是哪一个没删成；再点一次时那些已删的链接读不到目标，
+   * 会被判成非僵尸而"跳过"，界面看起来像什么都没发生过。
+   * 现在逐项记失败、继续处理其余项，并在 advice 里如实说明。 */
+  const failed = [];
 
   /* 【不再对每个链接起一次 PowerShell，但复核一步都不能省】
    * 早期这里是循环里 `await links.linkInfo(p, ps)`：每项启动一个新的
@@ -1511,15 +1519,28 @@ handle(dirMoveCh.ACL_LINKS.LINK_REMOVE, async (e, paths, opts = {}) => {
       continue;
     }
     if (opts.dryRun) { removed.push({ path: p, dryRun: true, target: cls.target }); continue; }
-    const r = await links.removeLinkOnly(p);
-    removed.push({ path: p, target: r.target, method: r.method });
+    try {
+      const r = await links.removeLinkOnly(p);
+      removed.push({ path: p, target: r.target, method: r.method });
+    } catch (err) {
+      failed.push({ path: p, target: cls.target, error: shortErr(err) });
+    }
   }
+  /* 【建议文案要分三种情况】全成功 / 部分失败 / 全失败。
+   * 只报「已清理 N 个」会把失败项藏起来（用户以为清干净了，下次体检还在）；
+   * 只报「失败」又会掩盖已经生效的那部分。 */
+  const failNote = failed.length
+    ? '；' + failed.length + ' 个失败（多为被程序占用或权限不足，可关闭相关程序后重试）'
+    : '';
   return {
-    removed, skipped,
+    removed, skipped, failed,
     advice: removed.length
       ? '已清理 ' + removed.length + ' 个僵尸链接（只删链接本身，未触碰任何目标数据）' +
+        failNote +
         (skipped.length ? '；跳过 ' + skipped.length + ' 个非僵尸链接' : '')
-      : '没有可清理的僵尸链接' + (skipped.length ? '（' + skipped.length + ' 个链接不属于僵尸类）' : ''),
+      : (failed.length
+        ? '没能清理任何链接' + failNote
+        : '没有可清理的僵尸链接' + (skipped.length ? '（' + skipped.length + ' 个链接不属于僵尸类）' : '')),
   };
 })
 

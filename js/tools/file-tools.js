@@ -488,7 +488,10 @@
       syncApplyState = (n) => {
         const busy = n > 0;
         applyBtn.disabled = busy;
-        applyBtn.classList.toggle('btn-disabled', busy);
+        /* 原来还顺手 toggle 一个 'btn-disabled' 类，但样式表里从来没有这个类
+         * ——真正的禁用视觉由 `.btn:disabled`（opacity .5 + not-allowed）负责，
+         * disabled 属性一置就已生效。删掉这个空转的类，避免后来者以为
+         * "加了类才会变灰"而把它当成依赖。 */
         applyBtn.title = busy ? '存在名称冲突，请先调整命名规则' : '';
       };
       syncApplyState(conflictIdx.size);
@@ -839,7 +842,9 @@
             checks.push(cb);
             card.appendChild(div('form-row', cb,
               h('span', { class: 'mono', style: { flex: '1', fontSize: '12px', userSelect: 'text', wordBreak: 'break-all' } }, f),
-              btn('打开位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f))));
+              btn('打开位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f)
+        /* 文件可能已被重命名/删除：失败要说话，否则点了「打开位置」毫无反应 */
+        .catch((e) => toast('无法打开所在位置：' + ((e && e.message) || e), 'error')))));
           });
           card.appendChild(div('form-row', btn('删除勾选文件', 'btn-sm btn-danger', async () => {
             const selected = g.files.filter((_, i) => checks[i].checked);
@@ -974,8 +979,16 @@
         envLine.appendChild(h('span', { class: 'tag ' + (env.es ? 'tag-green' : 'tag-gray') }, env.es ? 'es.exe ✓（优先使用）' : 'es.exe 未检测到'));
         const idxCount = Object.keys(builtInfo).length;
         envLine.appendChild(h('span', { class: 'tag ' + (idxCount ? 'tag-blue' : 'tag-gray') }, idxCount ? `已建索引 ${idxCount} 个分区` : '未建索引'));
+        /* 【重建下拉时要保住用户已经选的分区】
+         * refreshEnv 会在「建索引完成」「清空索引」之后被调用，而它原来把
+         * 下拉重置成第一项 —— 用户特意选了 D:、建完索引，扫描范围又跳回 C:，
+         * 下一次「快速扫描」就扫错了盘（而且看不出来，因为下拉本身没变高亮）。 */
+        const prevRoot = rootSel.value;
         rootSel.innerHTML = '';
-        (env.volumes || []).forEach((v, i) => rootSel.appendChild(h('option', { value: v.drive + '\\', selected: i === 0 }, v.drive)));
+        (env.volumes || []).forEach((v, i) => rootSel.appendChild(h('option', {
+          value: v.drive + '\\',
+          selected: prevRoot ? (v.drive + '\\') === prevRoot : i === 0,
+        }, v.drive)));
         renderVols();
       }
       function renderVols() {
@@ -1058,7 +1071,8 @@
         { title: '完整路径', render: (td, r) => td.appendChild(h('span', { class: 'field-hint', style: { wordBreak: 'break-all', fontSize: '11px' } }, r.path)) },
         { title: '操作', w: '180px', render: (td, r) => {
           td.appendChild(btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, r.path).catch(e2 => toast(e2.message, 'error'))));
-          td.appendChild(btn('位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, r.path)));
+          td.appendChild(btn('位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, r.path)
+            .catch((e) => toast('无法打开所在位置：' + ((e && e.message) || e), 'error'))));
           td.appendChild(btn('复制路径', 'btn-sm btn-text', () => copyText(r.path)));
         } }
       ];
@@ -1351,7 +1365,7 @@
       const realStartBtn = btn('搜索', 'btn-primary', start, 'search');
       if (startBtn.parentNode) startBtn.parentNode.replaceChild(realStartBtn, startBtn);
       startBtn = realStartBtn;
-      inBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
+      inBox.addEventListener('keydown', (e) => { if (isEnterCommit(e)) start(); });
       page.appendChild(div('card', div('card-title', '搜索范围'),
         div('form-row', pickBtn, rootLabel),
         div('form-row', inBox,

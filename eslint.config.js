@@ -179,6 +179,10 @@ module.exports = [
         placeholder: 'readonly', modal: 'readonly', confirmBox: 'readonly',
         alertBox: 'readonly', promptBox: 'readonly', nextId: 'readonly',
         guard: 'readonly',
+        /* 【isEnterCommit】ui.js 收口的「这次回车是不是真提交」判定
+         * （输入法选词那一次 Enter 不算）。所有工具页的输入框都用它，
+         * 与 h/div 一样是隐式全局。 */
+        isEnterCommit: 'readonly',
         /* 三大全局对象：window.ui（助手集合）、window.api（IPC）、window.App（生命周期） */
         ui: 'readonly', api: 'readonly', App: 'readonly', hehe: 'readonly',
         Registry: 'readonly', JobPrefix: 'readonly', I18N: 'readonly',

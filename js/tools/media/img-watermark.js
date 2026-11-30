@@ -68,7 +68,14 @@ register({
             ctx.drawImage(img, 0, 0);
             const fontSize = Math.max(12, Math.min(parseInt(sizeIn.value) || 28, canvas.width / 4));
             ctx.font = `${fontSize}px "Microsoft YaHei", sans-serif`;
-            ctx.globalAlpha = (parseInt(opacityIn.value) || 50) / 100;
+            /* 【透明度必须夹在 0.05–1 之间】
+             * globalAlpha 超出 0..1 时 ctx 直接抛 IndexSizeError —— 在循环里
+             * 表现为「这一张失败」，用户只看到"失败 N 张"却不知道为什么。
+             * 输入框 min=5 挡不住手打：-20 会算出 -0.2、500 会算出 5。
+             * 0 也要抬到 0.05：全透明的水印等于没加水印，成品却算成功。 */
+            const alphaRaw = parseInt(opacityIn.value);
+            const alpha = Math.min(1, Math.max(0.05, (Number.isFinite(alphaRaw) ? alphaRaw : 50) / 100));
+            ctx.globalAlpha = alpha;
             ctx.fillStyle = '#FFFFFF';
             ctx.strokeStyle = 'rgba(0,0,0,0.5)';
             ctx.lineWidth = Math.max(1, fontSize / 14);

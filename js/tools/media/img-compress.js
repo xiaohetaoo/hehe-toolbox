@@ -94,6 +94,11 @@ register({
           onEnter() {
             try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
             try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+            /* 【复用回来必须重注册快捷键】页面内快捷键是全局单表，切页时
+             * 会被清空（见 app.js 的 renderContent）；而 keepalive 复用走的是
+             * 恢复 DOM，不重跑 render，于是「回来以后 Ctrl+Enter 没反应」。
+             * register 本身幂等（后写覆盖先写），重复调用无副作用。 */
+            try { registerHotkeys(); } catch (e) {}
           },
         })
         : null;
@@ -106,12 +111,36 @@ register({
           window.App.onEnter(() => {
             try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
             try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+            try { registerHotkeys(); } catch (e) {}
           });
         }
       }
       const startBtn = btn('开始压缩', 'btn-primary', run, 'send');
       const stopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
       stopBtn.disabled = true;
+
+      /* 【页面内快捷键】批量压缩是"设好参数→点开始→等"的流程，
+       * 用键盘启动比去够鼠标快得多。只注册本页生效的键。
+       * 放成函数是因为它要被调两次：render 时一次、复用回来时一次。 */
+      function registerHotkeys() {
+        if (!window.PageHotkeys) return;
+        window.PageHotkeys.register('img-compress', [
+          {
+            id: 'start',
+            combo: 'Ctrl+Enter',
+            label: '开始压缩',
+            run: () => { if (!startBtn.disabled) startBtn.click(); },
+          },
+          {
+            id: 'stop',
+            /* 用 Ctrl+Shift+Enter 而不是 Ctrl+Escape（后者是系统保留键，
+             * 到不了应用）或 Ctrl+.（标点不在识别表里，注册会被拒）。 */
+            combo: 'Ctrl+Shift+Enter',
+            label: '停止压缩',
+            run: () => { if (!stopBtn.disabled) stopBtn.click(); },
+          },
+        ]);
+      }
 
       function hasAlpha(img) {
         const c = document.createElement('canvas');
@@ -408,27 +437,7 @@ register({
         div('form-row', h('span', { class: 'form-label' }, '输出格式'), fmtSel),
         div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', stopBtn, prog.el, status)));
-      /* 【页面内快捷键】批量压缩是"设好参数→点开始→等"的流程，
-       * 用键盘启动比去够鼠标快得多。
-       * 只注册本页生效的键，切走自动失效（由 PageHotkeys 在 app.js 里集中调度）。 */
-      if (window.PageHotkeys) {
-        window.PageHotkeys.register('img-compress', [
-          {
-            id: 'start',
-            combo: 'Ctrl+Enter',
-            label: '开始压缩',
-            run: () => { if (!startBtn.disabled) startBtn.click(); },
-          },
-          {
-            id: 'stop',
-            /* 用 Ctrl+Shift+Enter 而不是 Ctrl+Escape（后者是系统保留键，
-             * 到不了应用）或 Ctrl+.（标点不在识别表里，注册会被拒）。 */
-            combo: 'Ctrl+Shift+Enter',
-            label: '停止压缩',
-            run: () => { if (!stopBtn.disabled) stopBtn.click(); },
-          },
-        ]);
-      }
+      registerHotkeys();
       // 测试钩子：**只在开发态挂载**（打包版默认不挂，避免留下可注入的调试后门）。
       // 打包态跑 E2E 时用环境变量 HEHE_TEST_HOOKS=1 临时开启。
       if (window.api.isDev) (window.__heheTest = window.__heheTest || {}).imgCompress = {

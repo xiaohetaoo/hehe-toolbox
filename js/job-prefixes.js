@@ -22,6 +22,8 @@
     empty: '空目录清理',
     dedupe: '重复文件查找',
     job: '哈希计算',
+    /* 通用流式进程（exec:stream）。与 lib/job-id.js 逐字一致。 */
+    exec: '进程流式输出',
     scanp: '端口扫描',
     speed: '网速测试',
     dl: '文件下载（FFmpeg 安装包）',

@@ -64,7 +64,11 @@
       /* 没认出来：保留原文（含 advice，如果主进程给了的话） */
     }
     const msg = e.message || String(e);
-    return e.advice ? (msg + '\n建议：' + e.advice) : msg;
+    /* 【这条兜底也要跟语言走】上面匹配到的分支已经做了中英分叉，
+     * 这里漏了：英文界面下认不出的错误会变成
+     * "EPERM ...\n建议：..."—— 前半句英文、后半句中文。 */
+    const en2 = !!(window.i18n && window.i18n.lang === 'en');
+    return e.advice ? (msg + (en2 ? '\nTip: ' : '\n建议：') + e.advice) : msg;
   }
 
   // 浏览器模式下的假 sys:stats 心跳。原来把定时器 id 丢掉、还把布尔值塞进

@@ -762,4 +762,15 @@ t('29 mojibake：正常文本必须原样返回（不能「修」成乱码）', 
 
 /* ==================== 30. disk-health：wear=0 是有效读数 ==================== */
 
+/* 补充私用区不能整段漏检：acceptable 原来只写了代理高位的两个端点
+ * （\uDB80 与 \uDBFF），平面 15/16 中间的大段私用字符照样能进候选表。
+ * 这里逐点打，避免又退回"只挡端点"。 */
+t('30b acceptable 拒绝补充私用区（平面 15/16 全域），但不误伤 emoji 与 CJK 扩展', () => {
+  const MBx = require(path.join(ROOT, 'lib', 'mojibake'));
+  const pua = ['\uE646', '\uDB80\uDC00', '\uDB8F\uDFFF', '\uDBBF\uDFFD', '\uDBC0\uDC00', '\uDBFF\uDFFD'];
+  for (const s of pua) assert.strictEqual(MBx.acceptable(s, s), false, '补充私用区漏检：' + JSON.stringify(s));
+  assert.strictEqual(MBx.acceptable('\uD83D\uDE00', '\uD83D\uDE00'), true, 'emoji 被误判为私用区');
+  assert.strictEqual(MBx.acceptable('\uD840\uDC00', '\uD840\uDC00'), true, 'CJK 扩展 B 被误判为私用区');
+});
+
 done();

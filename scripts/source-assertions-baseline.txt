@@ -91,7 +91,7 @@ scripts/test-pomodoro-target.js | A=1 | B=0 | exact:迁移自 round15 的 12a。
 scripts/test-powergate.js | A=2 | B=3 | legacy-source-assertion
 scripts/test-pwd-bias.js | A=1 | B=0 | legacy-source-assertion
 scripts/test-random-inputs.js | A=1 | B=0 | exact:迁移自 round15 的 11a/11b。两个 input 是否是不同元素、rangeA 是否只出现一次，属于 DOM 结构断言，要验行为得起渲染层。
-scripts/test-reentry-guard.js | A=7 | B=23 | legacy-read
+scripts/test-reentry-guard.js | A=7 | B=22 | legacy-read
 scripts/test-regressions.js | A=1 | B=56 | legacy-source-assertion
 scripts/test-report-fixes.js | A=1 | B=35 | legacy-read
 scripts/test-runcmd.js | A=0 | B=1 | legacy-source-assertion
@@ -121,7 +121,7 @@ scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/verify-dist-round3.js | A=0 | B=1 | build-meta
 scripts/version.js | A=3 | B=0 | build-meta
 scripts/test-err-human-wiring.js | A=1 | B=0 | exact:这里读 lib/err-human.js 原文是为了用 vm.runInContext **真正执行它**（验证 window.ErrHuman 能否挂上、真实错误能否翻成人话），不是做源码文本断言。readSrc 会剥注释，剥完的文本不保证仍可执行，所以必须读原文；该模块的行为正确性由加上本文件共 17+10 条行为断言覆盖
-scripts/test-backup-copy.js | A=5 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 4 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容），与项目源码无关，只是扫描器按 readFileSync 一律计数
+scripts/test-backup-copy.js | A=7 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 6 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容：B1/B10/B11 各 1~2 处），与项目源码无关，只是扫描器按 readFileSync 一律计数
 scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
 scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。
 scripts/test-page-lifecycle-boot.js | A=2 | B=0 | exact:这两处读的是 lib/page-lifecycle.js 与 js/page-lifecycle-boot.js 的原文，用来在 vm 沙箱里**真正执行**它们，验证「模块存在/缺失两种环境下行为一致」。readSrc 会剥注释，剥完的文本不保证仍可执行；而剥注释恰恰会破坏 vm 里的语法。这两个模块的行为正确性由本文件 12 条 + test-page-lifecycle.js 20 条覆盖。
@@ -132,3 +132,4 @@ scripts/test-page-hotkeys.js | A=2 | B=0 | exact:这 2 处是 vm.runInContext �
 scripts/test-page-hotkeys-wiring.js | A=2 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉）。这里校验的是「模块加载顺序」这个结构事实：page-hotkeys 必须在 lib/hotkey 之后、js/app.js 之前。
 scripts/test-i18n-coverage-media.js | A=4 | B=0 | exact:一处在 vm 沙箱里执行 js/tools/i18n.js（必须用原文：剥注释会破坏语法），其余三处读工具源码用于「表与调用点两边集合是否相等」的比对 —— 需要剥注释后的文本做正则扫描，readSrc 不做这件事。这 7 条守卫锁的是「英文界面漏成中文」这一类缺陷。
 scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本断言」—— 一处读 package.json 用 node crypto 独立算一遍哈希，与 CLI 输出比对（测试数据）；一处读 cli/hehe-cli.js 检查它有没有 require electron（依赖检查）。都不涉及剥注释后的语义比对，所以不用 readSrc。
+scripts/test-auto-update-wiring.js | A=2 | B=0 | exact:两处读的是 main.js 与 .github/workflows/release.yml 的原文 —— 本测试要验的是「发版流程有没有把安装包和 latest.yml 传上去」这种**流程配置事实**，不是 JS 源码断言；release.yml 是 YAML，readSrc 不适用（它剥 // 注释会把 YAML 里的 URL 吃掉）。这 10 条守卫锁的是「自动更新永远查不到新版且不报错」这类缺陷。

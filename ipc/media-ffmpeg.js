@@ -838,6 +838,11 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
         }
       }
       args.push('-progress', 'pipe:1', out);
+      /* 【probe 也要能被打断】每轮只在开头判一次 state.cancel，而 ffprobe
+       * 最多要 15 秒。取消恰好落在这段里时，返回后不再复查，这一整个文件
+       * 仍会被完整编码（几十秒 CPU），直到末尾才 rm 掉产物 ——
+       * 用户点了「取消」看着进度条继续跑，会以为按钮没生效。 */
+      if (state.cancel) break;
       /* 【把实际用的编码器报给界面】
        * 用户开了硬件加速却没看到速度变化时，这一行是唯一能自证的地方：
        * 是他没开开关、还是本机没有可用硬件、还是这批文件走的是 copy/gif。 */
@@ -955,6 +960,8 @@ handle(CH.FFMPEG.PRESS, async (e, { items, outDir, opts }) => {
         return a;
       };
       const args = buildArgs(pressEnc.args);
+      /* 同 CONVERT：probe 期间被取消时不要再开一轮编码（见那边的说明）。 */
+      if (state.cancel) break;
       send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), stage: 'start', encoder: pressEnc.encoder, hw: pressEnc.hw }) });
       let lastPct = 0;
       const r = await runEncodeWithFallback({
@@ -1028,7 +1035,13 @@ handle(CH.FFMPEG.FRAMES, async (e, { input, outDir, mode, ss, every, count, widt
     out = path.join(outDir, `${base}_frame.jpg`);
     args.push(out);
   } else {
-    const fps = Math.max(0.05, 1 / Math.max(1, everyRaw));
+    /* 【间隔小于 1 秒要真的生效】
+     * 旧写法是 `1 / Math.max(1, everyRaw)`：Math.max(1, ·) 把 every 夹到 ≥1，
+     * 于是「每 0.5 秒一帧」被静默当成「每 1 秒一帧」—— 帧数少一半，界面不报错。
+     * 渲染层的输入框 min=1 挡住了这条，但 IPC 是对外契约（CLI / 将来的批量调用
+     * 都可能直接传 0.5）。这里按真实间隔算，只用 50fps 兜住极端值，
+     * 免得 0.001 秒在短片上炸出几千张。 */
+    const fps = Math.min(50, Math.max(0.001, 1 / everyRaw));
     args.push('-i', input, '-vf', `fps=${fps}${widthNum ? `,scale=${widthNum}:-2` : ''}`, '-frames:v', String(countNum), '-q:v', '3');
     out = path.join(outDir, `${base}_%03d.jpg`);
     args.push(out);
@@ -1041,14 +1054,38 @@ handle(CH.FFMPEG.FRAMES, async (e, { input, outDir, mode, ss, every, count, widt
    * 这里用「截帧前后的文件集合差」统计，并把被覆盖的旧文件数如实报出来。 */
   let before = new Set();
   try { before = new Set(await fsp.readdir(outDir)); } catch (e) { before = new Set(); }
+  /* 留 2 秒余量：文件系统 mtime 与 Date.now() 之间可能有细微偏差，
+   * 判「是不是这次写的」时宁可把刚写的算进来。 */
+  const startedAt = Date.now() - 2000;
   const r = await runCmd(ffmpeg, args, { timeout: 300000, allowNonZero: true });
   if (r.code !== 0) throw new Error('截帧失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
   let n = 0, overwritten = 0;
   try {
     const after = await fsp.readdir(outDir);
     const mine = after.filter((f) => f.startsWith(base + '_') && f.endsWith('.jpg'));
-    n = mine.filter((f) => !before.has(f)).length;
-    overwritten = mine.length - n;
+    /* 【「新增」和「上次留下的」必须分开，而且旧的要清掉】
+     * 只看集合差是不够的：上次 20 张、这次 5 张，ffmpeg -y 只覆盖前 5 张，
+     * 剩下 15 张仍是上次的图 —— 集合差得到 count=0，界面报「新增 0、覆盖 20」，
+     * 但目录里真实属于本次的只有 5 张，用户按张数核对永远对不上。
+     * ffmpeg 覆盖同名文件时一定会刷新 mtime，所以用 mtime 判本次产物；
+     * 前缀相同、mtime 比开跑前还老的，说明这次没写到它 —— 直接删掉，
+     * 不让上一轮的帧留在产物目录里冒充本次结果。
+     * 删除范围严格限定在「本工具自己的命名规则 + 同一 base + .jpg」，
+     * 且只在截帧成功之后执行（失败时旧帧原样保留）。 */
+    for (const f of mine) {
+      const p = path.join(outDir, f);
+      const isNew = !before.has(f);
+      let fresh = isNew;
+      if (!isNew) {
+        try { fresh = (await fsp.stat(p)).mtimeMs >= startedAt; } catch (err) { fresh = false; }
+      }
+      if (fresh) {
+        n++;
+      } else {
+        try { await fsp.rm(p, { force: true }); } catch (err) {}
+      }
+      if (before.has(f)) overwritten++;
+    }
   } catch (e) { /* 目录读不到就报 0，不编数字 */ }
   return {
     outDir, count: n, overwritten,
@@ -1316,7 +1353,15 @@ handle(CH.FFMPEG.AUDIO_CUT, async (e, { input, out, ss, dur, fadeIn, fadeOut, ga
   if (filters.length) args.push('-af', filters.join(','));
   args.push(out);
   const r = await runCmd(ffmpeg, args, { timeout: 300000, allowNonZero: true });
-  if (r.code !== 0 || !(await pathExists(out))) throw new Error('剪辑失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
+  if (r.code !== 0 || !(await pathExists(out))) {
+    /* 【失败要清半成品，和 TRIM / CONVERT 保持同一套】
+     * 剪辑中途失败（源损坏、滤镜参数被拒、磁盘满）时，ffmpeg 已经按 -y
+     * 建好输出文件并写了半截。留着它，用户会以为「剪好了，只是短了一点」，
+     * 而那个文件在中间某处就断了 —— 在播放器里听不出来，转交给别人才发现。
+     * TRIM 早就这么做了，AUDIO_CUT 一直是漏的。 */
+    try { await fsp.rm(out, { force: true }); } catch (err) {}
+    throw new Error('剪辑失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
+  }
   return { out, size: (await fsp.stat(out)).size };
 });
 /* ================= IPC: 屏幕录制（ffmpeg gdigrab，区域/声音/暂停分段/GIF） ================= */
@@ -1595,7 +1640,7 @@ async function recStartSeg() {
 async function recStopSeg() {
   const proc = recProc;
   recProc = null;
-  if (!proc) return;
+  if (!proc) return false;
   /* 【先登记「这是我们要它停的」】必须在写 q / taskkill 之前：
    * 否则正常暂停也会被 exit 监听记成 recDeath，成品永远被标成不完整。 */
   recExpectedStop.add(proc);
@@ -1603,17 +1648,45 @@ async function recStopSeg() {
    * 第四轮审查：这里原来直接 return，退出码被丢弃。现在退出码已由
    * recStartSeg 的 exit 监听记进 recDeath，STOP 会据此如实告知用户
    * 「进程中途退出，文件可能不完整」，而不是按体积报成功。 */
-  if (proc.exitCode !== null) return;
-  await new Promise((resolve) => {
+  if (proc.exitCode !== null) return false;
+  /* 【强杀必须单独记一笔，否则"文件打不开"仍会报成功】
+   * 正常路径是往 stdin 写 q，ffmpeg 收到后收尾、把 moov 索引写进 mp4 再退出。
+   * 而 gdigrab 在某些驱动/分辨率切换状态下**不响应 q**，5 秒后这里会
+   * taskkill /f —— 进程被瞬间杀掉，moov 永远没写出来：文件体积非 0，
+   * stat 看不出问题，多数播放器打不开。
+   * 这时进程退出是"我们让它停的"（已在 recExpectedStop 里），
+   * 所以 exit 监听不会记 recDeath，STOP 于是按体积报「录制完成」。
+   * 现在把 forced 返回给调用方，由它记进 recDeath（带强制标记），
+   * STOP 据此降级并保留分段目录 —— 用户还能拿单段去救。 */
+  const forced = await new Promise((resolve) => {
+    let killed = false;
+    let done = false;
+    /* 【两个定时器都要清】只在 exit 里 clear 第一个，
+     * 第二个（宽限兜底）会在 9 秒后仍然触发 —— 主进程虽然常驻，
+     * 但一个不该存在的 timer 会让"停止后立刻退出程序"多等几秒。 */
+    const finish = (v) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(hardTimer); resolve(v); };
     const timer = setTimeout(() => {
       if (proc.exitCode === null) {
+        killed = true;
         try { spawnDetached('taskkill', ['/pid', String(proc.pid), '/t', '/f']); } catch (err) {}
       }
     }, 5000);
-    proc.once('exit', () => { clearTimeout(timer); resolve(); });
+    /* 【宽限兜底】taskkill 之后进程仍不退（僵尸/权限不足）时不能永远挂住：
+     * 5 秒 + 4 秒宽限后按"已强制"收尾。 */
+    const hardTimer = setTimeout(() => finish(true), 9000);
+    proc.once('exit', () => finish(killed));
     try { proc.stdin.write('q'); } catch (e) {}
   });
   await new Promise(r => setTimeout(r, 300));
+  if (forced) {
+    /* 只记第一例（与 exit 监听的语义一致：recDeath 是"本次录制出过事"的证据）。
+     * seg 取最后一段：暂停时强杀的是刚停的那段，STOP 时是最后一段。 */
+    if (!recDeath) {
+      recDeath = { code: null, signal: 'taskkill', seg: recSegs[recSegs.length - 1] || null, forced: true };
+    }
+    console.warn('[rec] ffmpeg 未响应停止请求，已强制结束：' + (recSegs[recSegs.length - 1] || ''));
+  }
+  return forced;
 }
 handle(CH.REC.PAUSE, (e) => withRecordingOperation(e, async () => {
   if (!recOpts || !recSegDir) throw new Error('没有进行中的录制会话');
@@ -1647,8 +1720,15 @@ handle(CH.REC.STOP, (e, makeGif) => withRecordingOperation(e, async () => {
    * 这里先把话说明白：分段目录也会因此保留，用户还能拿单段去救。
    * 拼接成功也不能清掉这条 —— 拼进去的本来就是残缺分段。 */
   if (recDeath) {
-    const code = recDeath.code == null ? '未知' : String(recDeath.code);
-    degraded = '录制进程中途退出（退出码 ' + code + '），已保存的文件可能不完整，建议先试播确认；分段保留在 ' + recSegDir;
+    if (recDeath.forced) {
+      /* 强杀：ffmpeg 没机会写 moov，最后一段多半打不开。
+       * 与"进程自己崩了"要分开说 —— 前者是我们停不下来只能动手，
+       * 后者是驱动/桌面切换把它踢掉了，用户可采取的行动不同。 */
+      degraded = '录制进程未响应停止请求、已被强制结束，最后一段可能无法播放，建议先试播确认；分段保留在 ' + recSegDir;
+    } else {
+      const code = recDeath.code == null ? '未知' : String(recDeath.code);
+      degraded = '录制进程中途退出（退出码 ' + code + '），已保存的文件可能不完整，建议先试播确认；分段保留在 ' + recSegDir;
+    }
   }
   // 用 try/finally 保证临时分段目录一定被清理（原先清理写在末尾，中途抛错就泄漏）
   try {

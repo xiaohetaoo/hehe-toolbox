@@ -37,6 +37,19 @@
        * 并发第二次直接挡掉、任何 return/throw 都会复位。 */
       const pdfGuardState = { busy: false };
       const guard = (fn) => window.ui.guard(fn, { state: pdfGuardState });
+      /* 【加密 PDF 必须明确拒绝，不能静默"处理成功"】
+       * 四处操作都用 `PDFDocument.load(b64, { ignoreEncryption: true })` ——
+       * 这个选项只是让 pdf-lib **不抛错**，它并不会解密文档：Encrypt 字典还在，
+       * 内容流按未加密解析，于是 copyPages/save 出来的是一份页面空白或乱码的 PDF，
+       * 而界面照常弹「合并完成」。用户拿去打印或上交才发现是空的。
+       * doc.isEncrypted 由 pdf-lib 在 load 时按 trailer 里的 Encrypt 判定
+       * （node_modules/pdf-lib/cjs/api/PDFDocument.js:48），可靠。
+       * 这里在拿到 doc 之后立刻拦下，给出可操作的说法。 */
+      function rejectEncrypted(doc) {
+        if (doc && doc.isEncrypted) {
+          throw new Error('该 PDF 已加密，请先用原软件取消密码保护后再处理');
+        }
+      }
       const mergeBtn = btn('合并为一个 PDF', 'btn-primary', guard(async () => {
         if (picker.count < 2) return toast('合并至少需要 2 个 PDF', 'warn');
         try {
@@ -45,6 +58,12 @@
           for (const f of picker.paths) {
             const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, f);
             const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+            /* 加密的那一份要中止整次合并，并点名是哪个文件 ——
+             * 否则用户只看到「合并失败」，不知道要先去解哪一份。 */
+            try { rejectEncrypted(src); } catch (err) {
+              err.message = (f.split(/[\\/]/).pop() || f) + '：' + err.message;
+              throw err;
+            }
             const pages = await out.copyPages(src, src.getPageIndices());
             pages.forEach(pg => out.addPage(pg));
           }
@@ -63,6 +82,7 @@
           const { PDFDocument } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          rejectEncrypted(src);
           const total = src.getPageCount();
           const parsed = parseRanges(pageIn.value, total);
           if (parsed.bad.length) return toast('页码无法识别：' + parsed.bad.join('、') + `（文档共 ${total} 页）`, 'warn');
@@ -85,6 +105,7 @@
           const { PDFDocument } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          rejectEncrypted(src);
           const n = src.getPageCount();
           const per = Math.max(1, parseInt(splitEvery.value) || 1);
           // 输出目录带时间戳：固定目录名会让第二次拆分（哪怕换了一个 PDF）
@@ -112,6 +133,7 @@
           const { PDFDocument, degrees } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const doc = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          rejectEncrypted(doc);
           const angle = parseInt(rotSel.value);
           doc.getPages().forEach(pg => pg.setRotation(degrees((pg.getRotation().angle + angle) % 360)));
           const bytes = await doc.save();

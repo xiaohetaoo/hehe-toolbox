@@ -91,8 +91,10 @@ t('CM7 Esc / ↑↓ / Enter 三键都有处理', () => {
   assert.ok(/['"]Escape['"]/.test(s), '需处理 Esc');
   /* 锁的是：↑↓ 必须都有（只做 ↓ 的话没法回退到上一项）。 */
   assert.ok(/ArrowDown/.test(s) && /ArrowUp/.test(s), '需处理 ↑↓');
-  /* 锁的是：回车要能执行（否则键盘选完还得去点一下）。 */
-  assert.ok(/['"]Enter['"]/.test(s), '需处理 Enter');
+  /* 锁的是：回车要能执行（否则键盘选完还得去点一下）。
+   * 第八轮起统一走 ui.js 的 isEnterCommit（输入法选词那一次 Enter 不算提交），
+   * 所以这里认的是那个判据，而不是裸的 'Enter' 字面。 */
+  assert.ok(/isEnterCommit\(e\)/.test(s), '需处理 Enter');
 });
 
 t('CM8 面板是单例，不重复创建', () => {

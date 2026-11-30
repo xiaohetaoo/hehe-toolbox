@@ -46,7 +46,6 @@ t('KC4 bootstrapPageLifecycle 自动注入分级判据', () => {
 const PAGES = [
   ['js/tools/dir-move.js', 'dir-move'],
   ['js/tools/scheduled-backup.js', 'scheduled-backup'],
-  ['js/tools/target-size.js', 'target-size'],
   ['js/tools/net-tools.js', 'net-tools'],
 ];
 
@@ -59,8 +58,25 @@ for (const [rel, name] of PAGES) {
   });
 }
 
-t('KC6 net-tools 的多处 kill 都加了判断', () => {
-  /* 锁的是：只改了第一处，其余（Ping/追踪/下载/测速）仍然无条件杀。 */
+/* 【target-size 是"反向"的一页，单独立一条】
+ * 它是**渲染层驱动循环**：任务只是"主进程负责写文件"，进度与收尾全靠
+ * onLeave 之后仍在运行的渲染循环。把任务按 long 档留着，而循环已经退出，
+ * 结果是主进程继续写盘、没人跟进、没人 kill，页面还写着"处理已停止"。
+ * 所以它的离页必须**无条件 kill**，与上面三页的"按分级决定"正好相反。
+ * 这条替换了原来把它塞进 PAGES 的写法 —— 那种写法会把"留任务"当成正确，
+ * 正是本轮修掉的缺陷。 */
+t('KC5b target-size 离页必须无条件 kill（循环驱动型，留着就是孤儿）', () => {
+  const src = readSrc('js/tools/target-size.js');
+  /* 锁的是：把分级判据套到循环驱动型页面上 —— 任务留下、循环已退，成为孤儿。 */
+  assert.ok(!/shouldKillJob\(/.test(src), 'target-size 的离页又用上了分级判据');
+  const i = src.indexOf('onLeave() {');
+  assert.ok(i > 0, '找不到 onLeave');
+  const seg = src.slice(i, i + 600);
+  /* 锁的是：onLeave 里没有真的 kill（只是置标志/复位界面）。 */
+  assert.ok(/JOB\.KILL/.test(seg), 'onLeave 里没有 kill');
+});
+
+t('KC6 net-tools 的多处 kill 都加了判断', () => {  /* 锁的是：只改了第一处，其余（Ping/追踪/下载/测速）仍然无条件杀。 */
   const src = readSrc('js/tools/net-tools.js');
   const n = (src.match(/shouldKillJob\(/g) || []).length;
   assert.ok(n >= 4, 'net-tools 只有 ' + n + ' 处用了判据，应 >= 4');
@@ -87,6 +103,23 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
     ['js/tools/media/video-press.js', "const cancelBtn = btn('取消'"],
     ['js/tools/media/video-trim.js', "const cancelBtn = btn('取消'"],
   ];
+  /* 【本轮抓到的一处漏网】下载器的取消按钮写法是 `stopBtn = btn('取消', ...) → doCancel`，
+   * 上面那批按 `cancelBtn = btn(...)` 找的检查扫不到它，于是它一直带着
+   * `shouldKillJob`（bg 档 → 点取消不停，界面还写"已取消"）。
+   * 这里直接按函数名查，不再依赖按钮变量名。 */
+  const CANCEL_FNS = [
+    ['js/tools/net-tools.js', 'function doCancel()'],
+  ];
+  for (const [rel, marker] of CANCEL_FNS) {
+    const s3 = readSrc(rel);
+    const k = s3.indexOf(marker);
+    assert.ok(k > 0, rel + ' 找不到 ' + marker);
+    const seg3 = s3.slice(k, k + 700);
+    /* 锁的是：用户主动取消的路径里又出现分级判据 —— 点了停不下来（本轮修过）。 */
+    assert.ok(!/shouldKillJob/.test(seg3), rel + ' 的取消函数被加了分级 —— 用户点取消却停不下来');
+    /* 锁的是：取消函数里必须真的有 kill（只置标志/复位界面等于没停）。 */
+    assert.ok(/JOB\.KILL/.test(seg3), rel + ' 的取消函数里没有 kill');
+  }
   for (const [rel, marker] of OTHERS) {
     const s2 = readSrc(rel);
     const j = s2.indexOf(marker);

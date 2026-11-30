@@ -31,6 +31,21 @@
    * 返回 { files: [新路径], note?: '给用户看的一句话' }
    * 抛错 = 这一步失败（由调用方决定是跳过还是中止）。
    */
+  /* 【文件级停止信号】
+   * 用户的"取消"只有一个来源：离开页面（本页没有单独的停止按钮）。
+   * runChain 原来只在**步骤之间**检查 shouldStop —— 单步里逐文件跑的那几个
+   * 操作（压缩、解压、哈希、重命名）完全不受影响：拖 50 张图进来、点开始、
+   * 立刻切走，后台还会把 50 张全部压完（每张一次读盘 + 编码 + 写盘）。
+   * 单个 IPC 操作确实没法中断，但**文件与文件之间**可以。
+   * 用这个专用异常把"用户要求停止"和"这一步真失败了"分开：
+   * 前者不是错误，不该给任何文件记 failed。 */
+  class ChainStopped extends Error {
+    constructor() { super('已停止'); this.isChainStop = true; }
+  }
+  function checkStop(ctx) {
+    if (ctx && ctx.shouldStop && ctx.shouldStop()) throw new ChainStopped();
+  }
+
   const OPERATIONS = [
     {
       id: 'compress-image',
@@ -43,6 +58,7 @@
         const out = [];
         for (let i = 0; i < ctx.files.length; i++) {
           const p = ctx.files[i];
+          checkStop(ctx);   // 文件之间可停：切页后不再继续压剩下的图
           ctx.onProgress(i, ctx.files.length, '压缩 ' + baseName(p));
           /* 【图片压缩必须在渲染层做，没有 IPC 通道】
            * 全项目只有 ffmpeg:convert，而它是音视频专用（extMap 里全是
@@ -101,6 +117,7 @@
         const out = [];
         for (let i = 0; i < ctx.files.length; i++) {
           const p = ctx.files[i];
+          checkStop(ctx);   // 文件之间可停：切页后不再继续解剩下的包
           ctx.onProgress(i, ctx.files.length, '解压 ' + baseName(p));
           /* 签名 zip:extract(zipPath, outDir) —— 同样两个位置参数 */
           const outDir = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, p.replace(/\.[^.\\/]+$/, ''));
@@ -121,6 +138,9 @@
         let done = 0;
         for (const p of ctx.files) {
           let line = '';
+          /* 必须放在 try **外**：ChainStopped 是用来穿透整步的，
+           * 落进下面那个"单个文件读不了不影响整批"的 catch 就被吞掉了。 */
+          checkStop(ctx);   // 文件之间可停
           try {
             const r = await invoke(Channels.CHANNELS.FS.HASH_FILE_MULTI, p, ['sha256']);
             /* 【返回形状是 { hex: { sha256: … }, size }】旧实现读 r.sha256 / r[0].sha256
@@ -153,6 +173,7 @@
         let n = Number(ctx.params.start) || 1;
         const out = [];
         for (const p of ctx.files) {
+          checkStop(ctx);   // 文件之间可停：切页后不再继续改剩下的名字
           const ext = (p.match(/\.[^.\\/]+$/) || [''])[0];
           const dir = window.PathText.dirname(p);
           const target = dir + '/' + prefix + '-' + String(n).padStart(3, '0') + ext;
@@ -287,11 +308,19 @@
         res = await op.run({
           files: inputs,
           params: chain.params && chain.params[op.id] ? chain.params[op.id] : {},
+          /* 逐文件操作在文件之间检查它（见 ChainStopped 的说明）。 */
+          shouldStop,
           onProgress: (d, t2, label) => onProgress && onProgress({
             step: si + 1, totalSteps: steps.length, label: label || op.name, subDone: d, subTotal: t2,
           }),
         });
       } catch (e) {
+        /* 【用户要求停止 ≠ 这一步失败】ChainStopped 由逐文件循环抛出，
+         * 表示"剩下的文件不再处理"。不能给存活文件记 failed ——
+         * 那会在报告里变成「压缩图片：已停止」，像是文件坏了。 */
+        if (e && e.isChainStop) {
+          return { state, outputs: cur, canceled: true, stoppedAt: op.name };
+        }
         /* 整步失败：给所有存活文件记上同一条原因 */
         alive.forEach((s) => { s.failed = op.name + '：' + (e.message || String(e)); });
         /* 若这是第一步，说明参数或环境就不对，直接抛出更清楚 */

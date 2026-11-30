@@ -28,6 +28,28 @@
     return el;
   }
   const div = (cls, ...ch) => h('div', { class: cls }, ...ch);
+  /* 【IME 组合态下按下的 Enter 不是「确认」】
+   *
+   * 输入框普遍是「回车即提交」（重命名、新建、搜索、命令面板、笔记）。
+   * 中文 / 日文用户打拼音时，**选词那一次回车**会先给一个 keydown，
+   * 浏览器在组合期间的 KeyboardEvent 带 isComposing=true（部分输入法
+   * 只给 keyCode 229、key 也是 "Process"）。若只看 e.key === 'Enter'，
+   * 就会出现「拼音还没选完就提交了」：重命名变成半截拼音、
+   * 命令面板直接执行了当前高亮项。
+   *
+   * 判据两条一起看，任一命中就不当提交：
+   *   · isComposing —— 标准的组合态标记
+   *   · keyCode === 229 —— 老输入法 / 合成事件只给这个
+   * 两条都不命中才是真回车。已有的 snip-2 里做过同样处理，这里收口成
+   * 一个函数，供其余输入框复用，避免各页各写一份又漏掉一半。
+   *
+   * @param {KeyboardEvent} e
+   * @returns {boolean}
+   */
+  function isEnterCommit(e) {
+    if (!e || e.key !== 'Enter') return false;
+    return !e.isComposing && e.keyCode !== 229;
+  }
   /* 【把「长得像按钮的 div」变成真的可用键盘操作】
    *
    * 界面里大量可点击元素是 div（导航项、工具卡、首页分类、最近使用胶囊），
@@ -314,7 +336,7 @@
         body: (b) => { if (label) b.appendChild(h('div', { style: { marginBottom: '8px' } }, label)); b.appendChild(input); },
         foot: [h('button', { class: 'btn btn-secondary', onclick: () => md.close() }, TT('dialog.cancel', '取消')), ok]
       });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+      input.addEventListener('keydown', (e) => { if (isEnterCommit(e)) ok.click(); });
     });
   }
 
@@ -935,7 +957,9 @@
        * （这里保留注释，是为了让后来者知道问题出在「行会被重建」这个前提上。） */
       items.forEach((it, i) => body.appendChild(makeRow(it, i)));
       emptyEl.style.display = items.length ? 'none' : '';
-      el.classList.toggle('has-items', !!items.length);
+      /* 原来还有一个 el.classList.toggle('has-items')，但样式表里没有这条规则、
+       * 也没有任何 JS 读它（空态完全由上面 emptyEl 的 display 控制）。
+       * 空转的钩子会让人以为"有内容时还有别的样式在生效"，已删。 */
       renderHead();
       // 行都建好后再统一补体积，避免每行一次 IPC
       flushSizes();
@@ -975,6 +999,12 @@
      * 接受字符串路径，也接受 { path, name?, size?, virtual? } 对象 ——
      * 剪贴板/贴图这类没有磁盘路径的输入也要能在列表里占一行。 */
     function add(paths) {
+      /* 【任务进行中不许改列表 —— 与 removeAt/clearAll 同一口径】
+       * 这两处早就有 locked 闸门，add 却漏了：转换正在跑的时候把新文件拖进来
+       * （或点「选择文件」）会直接替换/追加 items，而任务侧拿的还是开跑那一刻
+       * 的路径快照 —— 界面显示 5 个文件、实际只转了 2 个，用户无法理解。
+       * 锁定期内只提示、不改数据。 */
+      if (locked) { toast('任务进行中，无法修改文件列表', 'warn'); return { added: 0, dup: 0 }; }
       const raw = Array.isArray(paths) ? paths : [paths];
       const list = raw.map((x) => (typeof x === 'string' ? { path: x } : x))
         .filter((x) => x && typeof x.path === 'string' && x.path);
@@ -1480,6 +1510,6 @@
 
   window.h = h; // 全局 DOM 构建函数，供所有工具直接使用
   // 全局兜底：工具文件即使遗漏解构也能直接使用这些助手
-  Object.assign(window, { h, div, icon, iconLg, btn, toast, copyText, fmtBytes, fmtNum, fmtTime, fmtDate, pad2, debounce, escapeHtml, renderTable, switchEl, dropzone, fileList, filePicker, lineChart, progressEl, loadingBlock, fieldRow, convertLayout, kvGrid, placeholder, modal, confirmBox, alertBox, promptBox, nextId, guard });
-  window.ui = { h, div, icon, iconLg, makeButtonLike, focusable, expandDroppedPaths, expandNotice, fmtBytes, fmtNum, fmtTime, fmtDate, pad2, debounce, escapeHtml, toast, modal, confirmBox, alertBox, promptBox, copyText, renderTable, switchEl, dropzone, fileList, filePicker, lineChart, progressEl, loadingBlock, fieldRow, btn, convertLayout, kvGrid, placeholder, nextId, resetShellForRebuild, guard };
+  Object.assign(window, { h, div, isEnterCommit, icon, iconLg, btn, toast, copyText, fmtBytes, fmtNum, fmtTime, fmtDate, pad2, debounce, escapeHtml, renderTable, switchEl, dropzone, fileList, filePicker, lineChart, progressEl, loadingBlock, fieldRow, convertLayout, kvGrid, placeholder, modal, confirmBox, alertBox, promptBox, nextId, guard });
+  window.ui = { h, div, isEnterCommit, icon, iconLg, makeButtonLike, focusable, expandDroppedPaths, expandNotice, fmtBytes, fmtNum, fmtTime, fmtDate, pad2, debounce, escapeHtml, toast, modal, confirmBox, alertBox, promptBox, copyText, renderTable, switchEl, dropzone, fileList, filePicker, lineChart, progressEl, loadingBlock, fieldRow, btn, convertLayout, kvGrid, placeholder, nextId, resetShellForRebuild, guard };
 })();

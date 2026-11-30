@@ -52,6 +52,11 @@ const netParse = require('./lib/net-parse');
 /* 任务分级（秒级/分钟级/小时级）：决定「离页是否继续跑」与是否出现在任务指示器。
  * 与渲染层共用同一份实现，避免两边判据分叉。 */
 const jobQueue = require('./lib/job-queue');
+/* 【自动更新的判据层】为什么单独一个模块：electron-updater 依赖 Electron
+ * 的 app/dialog，在纯 node 里 require 就挂，而本项目所有测试都跑在纯 node。
+ * 所以把「什么时候该更新 / 该不该提示」抽到 lib/auto-update.js（可测），
+ * 这里只留「真正下载和安装」的薄壳。 */
+const autoUpdate = require('./lib/auto-update');
 const onceSchedule = require('./lib/once-schedule'); // 一次性定时的时间戳解析/该不该执行（纯逻辑）
 /* 文件名用的**本地**时间戳。原来几处直接用 toISOString()，那是 UTC ——
  * UTC+8 用户看到的 hosts 备份名会差 8 小时，在「恢复 hosts」列表里挑错备份。
@@ -1018,9 +1023,21 @@ function hardenWindow(w) {
   return w;
 }
 
+/* 崩溃循环保护（见 createWindow 里 render-process-gone 的说明）。
+ * 时间戳只在内存里：应用重启即清零，这是对的 —— 每次启动都该有一次自愈机会。 */
+const CRASH_LOOP_WINDOW_MS = 2 * 60 * 1000;
+const CRASH_LOOP_MAX = 3;
+let autoReloadTimes = [];
+let crashLoopReported = false;
+
 function createWindow() {
   bootMark('create-window-start');
   mainShown = false; // 窗口可能被销毁后重建（从托盘重新打开），需要重新走一次显示流程
+  /* 新窗口 = 新的一次自愈机会。崩溃循环保护把窗口销毁后，
+   * 用户从托盘「显示主界面」会走到这里 —— 不重置的话第一次再崩就直接放弃重载，
+   * 用户看到的是又一次白屏却没有任何自动恢复。 */
+  autoReloadTimes = [];
+  crashLoopReported = false;
   /* preload 在渲染进程里拿不到 app（typeof app === 'undefined'，
    * 直接读 app.isPackaged 会抛 TypeError 并被兜底成 isDev=true，
    * 于是打包版也当自己是开发态、测试钩子常驻）。
@@ -1055,7 +1072,14 @@ function createWindow() {
    *
    * 崩溃后 Electron 会留下一个"死掉"的 webContents。不去 reload 的话，
    * 用户看到的就是一张永久白屏的窗口 —— 那正是最让人困惑的状态。
-   * 所以这里记录后主动 reload 一次（只是恢复界面，不重放导致崩溃的操作）。 */
+   * 所以这里记录后主动 reload 一次（只是恢复界面，不重放导致崩溃的操作）。
+   *
+   * 【必须防崩溃循环】reload 会重新执行整个渲染层。若崩溃是「一加载就崩」
+   * （打包后的 asar 损坏、某个注入的脚本必抛、wasm 初始化失败），
+   * 1200ms 后重载 → 再崩 → 再重载……窗口无限闪烁、CPU 打满，
+   * 而每轮都往崩溃日志里追加一条，用户唯一的线索是日志被刷屏。
+   * 2 分钟内自动重载超过 3 次就不再重载：窗口保持崩溃后的状态，
+   * 用户可以从「设置 → 崩溃日志」看到原因并重启应用，而不是看着它闪。 */
   win.webContents.on('render-process-gone', (e, details) => {
     const reason = details && details.reason;
     const exitCode = details && details.exitCode;
@@ -1067,6 +1091,25 @@ function createWindow() {
     if (isQuitting) return;
     // 'killed' 常常是用户在任务管理器里主动结束子进程，也不该自动复活
     if (reason === 'killed' || reason === 'clean-exit') return;
+    const now = Date.now();
+    autoReloadTimes = autoReloadTimes.filter((t) => now - t < CRASH_LOOP_WINDOW_MS);
+    autoReloadTimes.push(now);
+    if (autoReloadTimes.length > CRASH_LOOP_MAX) {
+      /* 只记一次「触发保护」，不要每轮都写：日志本身也被刷屏就没法看了。 */
+      if (!crashLoopReported) {
+        crashLoopReported = true;
+        recordCrash('renderer-crash-loop', {
+          detail: '持续崩溃，已停止自动重载：' + autoReloadTimes.length + ' 次 / '
+            + Math.round(CRASH_LOOP_WINDOW_MS / 60000) + ' 分钟'
+        });
+      }
+      /* 【把死窗口关掉，别留一片白给用户】
+       * 不销毁的话，托盘「显示主界面」只会把这张白屏窗口再 show() 出来，
+       * 用户以为软件坏了。destroy 后 win=null（closed 里会取消它名下的任务），
+       * 下一次托盘点击走 createWindow —— 新窗口、计数清零，重新给一次机会。 */
+      try { if (win && !win.isDestroyed()) win.destroy(); } catch (err) {}
+      return;
+    }
     try {
       setTimeout(() => {
         try {
@@ -1667,7 +1710,11 @@ handle(CH.EXEC.STREAM, (e, { command, args, cwd }) => {
   // 流式通道同样要过电源门禁（理由见 exec:run 上方注释：必须整条判）
   const flatArgs = Array.isArray(args) ? args.map((a) => String(a == null ? '' : a)) : [];
   assertPowerAllowed([String(command == null ? '' : command), ...flatArgs].join(' '));
-  const id = 'job' + (++jobSeq);
+  /* 【不要复用 'job' 前缀】'job' 在 lib/job-id.js 里指的是「哈希计算」。
+   * 这里原来是 `'job' + (++jobSeq)`，于是 `ping -t` 这类持续进程在任务指示器里
+   * 显示成"哈希计算"，分级也走哈希那条（bg，离页继续跑）——
+   * 而持续 ping 恰恰应该跟着页面走。用独立的 'exec' 前缀区分开。 */
+  const id = 'exec' + (++jobSeq);
   const proc = spawn(command, args || [], { windowsHide: true, cwd });
   jobs.set(id, {
     /* proc.pid 在 spawn 失败（ENOENT）时是 undefined，`String(undefined)` 会让
@@ -4506,6 +4553,148 @@ async function updateCheckImpl(opts) {
 }
 
 handle(CH.UPDATE.CHECK, async (e, opts = {}) => updateCheckImpl(opts));
+
+/* ================= 自动更新（NSIS 安装版）=================
+ * 走 electron-updater 自己的下载链路，不复用手动下载那套 —— 那套是
+ * 「查 GitHub API → 下载 zip 里的 exe → 校验 → spawn 替换脚本」，
+ * 面向便携版；安装版的 electron-updater 有自己的差分下载与安装器调用，
+ * 混用会两边都不对。
+ *
+ * 【关键边界】autoUpdateMaybeDownload 只**下载**，不安装。
+ * 安装必须经 UPDATE.INSTALL_NOW（用户点确认）。这条由
+ * lib/auto-update.js 的 canInstall 守着，有 28 条测试。 */
+let autoUpdaterRef = null;
+let autoUpdateState = 'idle';
+let autoUpdateInfo = {};
+
+/** 惰性取 electron-updater；不可用时返回 null（便携版/开发模式/未装） */
+function getAutoUpdater() {
+  if (autoUpdaterRef !== null) return autoUpdaterRef || null;
+  try {
+    /* 【只在真正需要时才 require】开发模式下如果顶层就 require，
+     * 每次启动都会加载这堆东西，而 99% 的情况用不到。 */
+    const mod = require('electron-updater');
+    autoUpdaterRef = mod.autoUpdater || null;
+  } catch (e) {
+    autoUpdaterRef = false;
+    console.log('[update] electron-updater 不可用：' + (e && e.message));
+  }
+  return autoUpdaterRef || null;
+}
+
+/** 把状态变化推给渲染层（界面据此显示进度） */
+function pushAutoUpdateState(next, info) {
+  if (!autoUpdate.canTransition(autoUpdateState, next)) {
+    /* 非法转移直接忽略：状态机乱序比"少显示一帧"更糟 —— 用户会看到
+     * 进度条从 100% 跳回 30%，以为下载重来了。 */
+    return;
+  }
+  autoUpdateState = next;
+  autoUpdateInfo = Object.assign({}, info || {});
+  try { send(CH.UPDATE.STATE_PUSH, { state: next, info: autoUpdateInfo }); } catch (e) {}
+}
+
+/** 判断当前环境能不能走自动更新 */
+function autoUpdateEnv() {
+  const resources = process.resourcesPath || '';
+  return {
+    enabled: prefsGet('autoUpdate') === true,
+    isPackaged: app.isPackaged === true,
+    /* 便携版由 electron-builder 注入的环境变量判定 */
+    isPortable: process.env.HEHE_PORTABLE === '1' || !!process.env.PORTABLE_EXECUTABLE_FILE,
+    hasUpdateYml: !!(resources && fs.existsSync(path.join(resources, 'app-update.yml'))),
+  };
+}
+
+/**
+ * 查到有新版后尝试后台下载。
+ * 【失败一律静默】用户没主动点"检查更新"，后台失败了不该弹窗打扰。
+ */
+async function autoUpdateMaybeDownload(info) {
+  const env = autoUpdateEnv();
+  const verdict = autoUpdate.shouldAutoUpdate(env);
+  if (!verdict.ok) {
+    console.log('[update] 跳过自动更新：' + verdict.reason);
+    return;
+  }
+  const au = getAutoUpdater();
+  if (!au) return;
+  try {
+    /* 【事件只绑一次】重复绑会让同一个进度推多次，界面闪。
+     * au 是模块级单例，所以用标记防重入。 */
+    if (!au.__heheBound) {
+      au.__heheBound = true;
+      au.on('download-progress', (p) => {
+        pushAutoUpdateState('downloading', { version: autoUpdateInfo.version, percent: p && p.percent });
+      });
+      au.on('update-downloaded', (d) => {
+        /* 【下完不自动装】只把状态推到「等你点安装」。
+         * 这里绝不能调 quitAndInstall() —— 那会在用户不知情时重启。 */
+        pushAutoUpdateState('downloaded', {
+          version: (d && d.version) || autoUpdateInfo.version,
+        });
+      });
+      au.on('error', (err) => {
+        pushAutoUpdateState('error', { error: err && err.message });
+        console.log('[update] 自动更新出错（静默）：' + (err && err.message));
+      });
+    }
+    /* autoDownload=false：我们手动控制什么时候真正下（避免 checkForUpdates
+     * 自己就下了，那样上面的状态机推不到 downloading）。 */
+    au.autoDownload = false;
+    au.autoInstallOnAppQuit = false;
+    pushAutoUpdateState('available', { version: info && info.latest });
+    const res = await au.checkForUpdates();
+    if (!res || !res.updateInfo) { pushAutoUpdateState('idle', {}); return; }
+    /* 【再判一次版本】checkForUpdates 拿到的不一定和 GitHub API 那次一致
+     * （中间可能有新版发布），以 electron-updater 的结果为准。 */
+    if (autoUpdate.cmpVersion(res.updateInfo.version, app.getVersion()) <= 0) {
+      pushAutoUpdateState('idle', {});
+      return;
+    }
+    pushAutoUpdateState('downloading', { version: res.updateInfo.version });
+    await au.downloadUpdate();
+  } catch (e) {
+    pushAutoUpdateState('error', { error: e && e.message });
+    console.log('[update] 自动下载失败（静默）：' + (e && e.message));
+  }
+}
+
+/** 查询当前自动更新状态（渲染层订阅/刷新时用） */
+handle(CH.UPDATE.AUTO_STATE, () => ({
+  state: autoUpdateState,
+  info: autoUpdateInfo,
+  text: autoUpdate.statusText(autoUpdateState, autoUpdateInfo),
+  /* 能不能现在装 —— 由纯逻辑判，渲染层不必自己算 */
+  readyToInstall: autoUpdateState === 'downloaded',
+}));
+
+/**
+ * 用户点了「立即重启安装」。
+ * 【为什么单独一个通道】下载可以静默，安装必须有明确意图。
+ * 这个通道被调用本身就等于 userConfirmed = true。
+ */
+handle(CH.UPDATE.INSTALL_NOW, async () => {
+  if (autoUpdateState !== 'downloaded') {
+    throw new Error('还没有下载好的更新包');
+  }
+  /* 【有任务在跑时拒绝】用户可能正在压制 20 分钟的视频，
+   * 重启等于把活扔掉。让他等任务结束再装。 */
+  const busy = typeof jobs.size === 'number' && jobs.size > 0;
+  const verdict = autoUpdate.canInstall({ downloaded: true, userConfirmed: true, busy });
+  if (!verdict.ok) {
+    throw new Error(verdict.reason === 'busy'
+      ? '有任务正在运行，请等它结束后再安装更新'
+      : '更新尚未准备好（' + verdict.reason + '）');
+  }
+  const au = getAutoUpdater();
+  if (!au) throw new Error('自动更新组件不可用');
+  /* isSilent=false：让安装器显示界面，用户能看到发生了什么。
+   * isForceRunAfter=true：装完自动启动新版本。 */
+  au.quitAndInstall(false, true);
+  return { ok: true };
+});
+
 // 便携版引导替换：下载好的新版 exe 覆盖当前 exe，随后自动重启
 // 便携版无静默自升级能力（electron-builder portable 每次启动都解压到临时目录），
 // 只能在进程退出后用外部脚本完成替换，因此走 PowerShell 脚本 + app.exit()。
@@ -5536,6 +5725,10 @@ if (!gotLock) {
         try {
           updateCheckImpl({ force: false }).then((r) => {
             if (r && r.hasUpdate) send('update:available', r);
+            /* 【自动下载】查到有新版且用户开了 autoUpdate 时，后台静默下载。
+             * 只下载、不安装 —— 安装永远要用户点一次确认（见
+             * lib/auto-update.js 的 canInstall）。 */
+            if (r && r.hasUpdate) autoUpdateMaybeDownload(r);
           }).catch((e) => { console.log('[update] 启动自动检查失败（静默）', e && e.message); });
         } catch (e) { /* 不阻塞启动 */ }
       }, 8000);

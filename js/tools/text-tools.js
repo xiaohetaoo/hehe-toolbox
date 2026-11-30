@@ -39,7 +39,14 @@
           btn('按分隔符拆分', 'btn-secondary btn-sm', async () => {
             const sep = await window.ui.promptBox({ title: '按分隔符拆分', label: '输入分隔符（支持 \\t）：', value: ',' });
             if (sep == null) return;
-            apply(lines => lines.flatMap(l => l.split(sep.replace(/\\t/g, '\t'))));
+            const realSep = sep.replace(/\\t/g, '\t');
+            /* 【空分隔符必须拒绝，不能当"按字符拆"】
+             * `''.split('')` 会把每一行拆成单个字符：用户把分隔符删干净、
+             * 想要"不拆分"，得到的结果却是每个字符一行 —— 行数暴涨、
+             * 文本被彻底打碎，而且没有报错，看起来像工具把内容弄乱了。
+             * 真要拆每个字符，那是另一件事，这里不给它留后门。 */
+            if (!realSep) return toast('分隔符不能为空；如果不想拆分，请不要点这个按钮', 'warn', 4000);
+            apply(lines => lines.flatMap(l => l.split(realSep)));
           })));
       page.appendChild(actCard);
       page.appendChild(div('card', div('card-title', '结果', h('span', { class: 'pane-count', id: 'tb-count' })), out,
@@ -186,27 +193,12 @@
       /* 表头改名提示用。默认隐藏 —— 只在真的发生改名时出现，
        * 不要在正常转换时留一条空行把版面撑开。 */
       const hint = div('field-hint', { style: { display: 'none', color: 'var(--warning)' } }, '');
-      function parseCSV(text, sep) {
-        const rows = [];
-        let row = [], field = '', inQ = false;
-        for (let i = 0; i < text.length; i++) {
-          const c = text[i];
-          if (inQ) {
-            if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
-            else field += c;
-          } else if (c === '"') inQ = true;
-          else if (c === sep) { row.push(field); field = ''; }
-          else if (c === '\n' || c === '\r') {
-            if (c === '\r' && text[i + 1] === '\n') i++;
-            row.push(field); field = '';
-            if (row.length > 1 || row[0] !== '') rows.push(row);
-            row = [];
-          } else field += c;
-        }
-        row.push(field);
-        if (row.length > 1 || row[0] !== '') rows.push(row);
-        return rows;
-      }
+      /* 【解析器收口到 lib/csv-table.js】这里原来有一份字符级状态机，
+       * 而 CLI（cli/hehe-cli.js 的 csv 命令）另有一份逐行 split 的实现，
+       * 后者在「字段里带换行」时会切错行 —— 同一份 CSV 在界面和命令行
+       * 得到不同的行数。现在两边共用 parseRows 一份实现。
+       * 保留这个名字只是为了让下面 fire() 的调用点不动。 */
+      const parseCSV = (text, sep) => window.CsvTable.parseRows(text, sep);
       function toCSV(arr, sep) {
         /* 【转义判据不能用字符串拼正则 —— 制表符会被拼成字面量 "\t"】
          * 原实现把分隔符拼进 new RegExp(...)：走 Tab 分支时插进正则的是
@@ -269,7 +261,13 @@
                 + 'JSON 数组转 CSV 要求每一项都是对象，例如 [{"name":"a","age":1}]');
             }
             const header = [...new Set(data.flatMap(o => Object.keys(o)))];
-            const rows = [header, ...data.map(o => header.map(k => o[k]))];
+            /* 【嵌套值要序列化，不能 String()】
+             * 原来直接把值交给 toCSV 的 String(v)：值为对象/数组时单元格
+             * 变成字面量 "[object Object]" / "1,2" —— 数据静默失真，
+             * 而 JSON→CSV 的常见输入恰恰是带嵌套的接口返回。
+             * 这里用 JSON 文本落格，读回去仍是合法 JSON。 */
+            const cell = (v) => (v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : v));
+            const rows = [header, ...data.map(o => header.map(k => cell(o[k])))];
             out.value = toCSV(rows, sepSel.value);
           }
         } catch (e) { out.value = '⚠ ' + e.message; }
@@ -419,7 +417,13 @@
         const s = String(raw || '').trim().replace(/[\x00-\x1f\\/:*?"<>|]/g, '_') || '未命名';
         return s.slice(0, 120) + '.md';
       }
-      async function save() {
+      async function save(opts) {
+        /* 【自动保存不许弹模态确认框】
+         * 定时器每 30 秒调一次 save()，而 save() 在"标题改成了另一篇已有笔记的
+         * 名字"时会弹「是否覆盖」。用户可能正在别的窗口做事，突然被一个
+         * 自己没触发的"覆盖确认"打断；不点它，内容就一直不落盘，而框还挡着界面。
+         * 自动保存遇到这种情况一律跳过并说明原因，把决定权留给手动「保存」。 */
+        const auto = !!(opts && opts.auto);
         const name = safeNoteName(titleIn.value);
         const tags = tagsIn.value.split(/[,，]/).map(x => x.trim()).filter(Boolean).join(',');
         const body = (tags ? `<!--hehe:tags:${tags}-->\n` : '') + ta.value;
@@ -438,6 +442,10 @@
           let exists = false;
           try { exists = await invoke(Channels.CHANNELS.FS.EXISTS, notesDir + '/' + name); } catch (e) {}
           if (exists) {
+            if (auto) {
+              status.textContent = '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖';
+              return;
+            }
             const ok = await window.ui.confirmBox({
               title: '笔记已存在',
               message: `已有一篇名为「${name.replace(/\.md$/i, '')}」的笔记。\n\n继续保存会覆盖它的内容（不可恢复）。是否覆盖？`,
@@ -467,7 +475,12 @@
         if (!ta.value.trim()) return toast('当前没有笔记内容', 'warn');
         try {
           const html = window.DOMPurify && window.marked ? DOMPurify.sanitize(window.marked.parse(ta.value)) : '<pre>' + escapeHtml(ta.value) + '</pre>';
-          const r = await invoke(Channels.CHANNELS.NOTES.PDF, { title: titleIn.value.trim() || curName || '笔记', html });
+          const r = await invoke(Channels.CHANNELS.NOTES.PDF, {
+            /* PDF 标题用去掉 .md 的显示名：原来把 curName 原样塞进去，
+             * 导出文件的标题栏写着「周报.md」，像是个文件名而不是标题。 */
+            title: titleIn.value.trim() || (curName ? String(curName).replace(/\.md$/i, '') : '笔记'),
+            html,
+          });
           if (r) toast('已导出：' + r.out, 'success');
         } catch (e) { toast(e.message, 'error'); }
       }
@@ -504,7 +517,7 @@
       let saveTimer = null;
       const startSaveTimer = () => {
         if (saveTimer) return;
-        saveTimer = setInterval(() => { if (curName && ta.value) save().catch(() => {}); }, 30000);
+        saveTimer = setInterval(() => { if (curName && ta.value) save({ auto: true }).catch(() => {}); }, 30000);
       };
       const stopSaveTimer = () => {
         if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }

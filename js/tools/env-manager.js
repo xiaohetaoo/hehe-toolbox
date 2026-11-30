@@ -273,6 +273,13 @@
         /* 确认框在飞时另一张卡可能已经开工；返回后必须再判一次（R24-31）。 */
         if (busy) return toast(T('已有操作进行中'), 'warn');
         progressLine.textContent = T('准备下载…');
+        /* 【每次开工都要重绑一次订阅】
+         * JobPrefix.subscribe 认领到一个 id 之后只接受那一个 id（设计如此：
+         * 防止同前缀的别的窗口任务串进来）。但订阅是在 render/onEnter 时绑的，
+         * 一页生命周期里装第二个环境时不会重绑 —— 于是第二次的进度事件
+         * 全被当成"别人的任务"丢弃：进度条不动、取消按钮拿着上一轮的 id。
+         * 重绑把认领状态归零，让新任务重新按前缀被认领。 */
+        bindEnvProgress();
         const runToken = ++installRunSeq;
         setBusy(true);
         cancelBtn.disabled = false;

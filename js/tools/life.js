@@ -356,10 +356,23 @@
       let writeChain = Promise.resolve();
       function mutate(fn) {
         writeChain = writeChain.then(async () => {
-          const items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', []));
-          await fn(items);
-          await invoke(Channels.CHANNELS.STORE.SET, 'notes', items);
-          await load();
+          try {
+            const items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', []));
+            await fn(items);
+            await invoke(Channels.CHANNELS.STORE.SET, 'notes', items);
+            await load();
+          } catch (e) {
+            /* 【写盘失败不能装作成功】
+             * STORE.SET 失败（磁盘满、hehe-data.json 被占用、配额上限）
+             * 时原来什么都不说：复选框照样打勾、条目标为删除，界面全对，
+             * 可重启之后全部回滚 —— 用户会以为「便签有 bug，老是丢东西」。
+             * 这里必须说一次原因，并把异常继续往上传，让 add() 保留输入框。 */
+            try {
+              const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
+              toast('便签保存失败：' + msg, 'error', 5000);
+            } catch (e2) {}
+            throw e;
+          }
         }, () => {});
         return writeChain;
       }
@@ -370,10 +383,12 @@
         for (const it of [...items].sort((a, b) => (a.done - b.done) || (b.time - a.time))) {
           const cb = h('input', { type: 'checkbox', class: 'checkbox', checked: it.done });
           cb.addEventListener('change', () => {
+            /* 失败已由 mutate 内部 toast；这里吞掉 rejection 只为避免
+             * 未处理的 promise 在控制台里堆栈刷屏。 */
             mutate((cur) => {
               const t = cur.find(x => x.id === it.id);
               if (t) t.done = cb.checked;
-            });
+            }).catch(() => {});
           });
           const row = div('form-row', cb,
             h('span', { style: { flex: '1', textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--text-3)' : 'var(--text-1)', userSelect: 'text' } }, it.text),
@@ -382,7 +397,7 @@
               mutate((cur) => {
                 const idx = cur.findIndex(x => x.id === it.id);
                 if (idx >= 0) cur.splice(idx, 1); // 重复点击时条目已删，避免 splice(-1) 误删末条
-              });
+              }).catch(() => {});
             }));
           list.appendChild(row);
         }
@@ -390,12 +405,18 @@
       async function add() {
         const text = input.value.trim();
         if (!text) return;
-        await mutate((items) => {
-          items.push({ id: 'n' + Date.now(), text, done: false, time: Date.now() });
-        });
-        input.value = '';
+        /* 写盘失败时保留输入框里的文字 —— 清空会让人以为"已经加上了"，
+         * 而那条内容其实从没落盘。 */
+        let ok = false;
+        try {
+          await mutate((items) => {
+            items.push({ id: 'n' + Date.now(), text, done: false, time: Date.now() });
+          });
+          ok = true;
+        } catch (e) {}
+        if (ok) input.value = '';
       }
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+      input.addEventListener('keydown', (e) => { if (isEnterCommit(e)) add(); });
       page.appendChild(div('card', div('card-title', '我的便签'),
         div('form-row', input, btn('添加', 'btn-primary', add))));
       page.appendChild(div('card', div('card-title', '清单'), list));

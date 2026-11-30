@@ -277,6 +277,21 @@
         });
       }
       let history = [];
+      /* 历史图片缩略图的 dataURL 缓存（按落盘路径）。见 render() 里的说明：
+       * render 触发极密，没有缓存时每次都要把全部历史图片重读一遍。
+       * 设上限是因为 dataURL 本身不小（一张 1080p 截图 base64 约 1~3 MB），
+       * 历史上限可调到 1000 条，全缓存会吃掉 GB 级内存。
+       * 超限时丢最早插入的键（Map 保持插入序），下次 render 再读一次即可，行为不变。 */
+      const thumbCache = new Map();
+      const THUMB_CACHE_MAX = 40;
+      function cacheThumb(file, dataUrl) {
+        if (!file) return;
+        if (thumbCache.size >= THUMB_CACHE_MAX && !thumbCache.has(file)) {
+          const oldest = thumbCache.keys().next();
+          if (!oldest.done) thumbCache.delete(oldest.value);
+        }
+        thumbCache.set(file, dataUrl);
+      }
       /* 【两条裁剪路径必须共用同一个上限】
        * 原来文本路径写 `history.slice(0, 200)`、图片路径调 `trimHistory(history, 100)`
        * —— 截一张图就可能把整条历史（含文本）从 200 砍到 100，用户没做任何"清理"操作
@@ -295,6 +310,9 @@
       async function dropImages(entries) {
         const files = (entries || []).filter(x => x && x.type === 'image' && x.file).map(x => x.file);
         if (!files.length) return;
+        /* 缓存必须同步失效：文件即将被删，留着 dataURL 会让「删除后又出现在
+         * 列表里」的旧条目仍能「复制图片」成功，与磁盘上的实际情况不符。 */
+        for (const f of files) thumbCache.delete(f);
         try { await invoke(Channels.CHANNELS.CLIP.REMOVE_IMAGES, files); } catch (e) {}
       }
       /* 按统一上限裁剪：**任何**被淘汰的条目（文本或图片）都先走 dropImages，
@@ -330,6 +348,9 @@
         return n * 1024;
       }
       let limitWarned = false;
+      /* 与 limitWarned 分开：文本超限与图片落盘失败是两件事，
+       * 共用一个标志会让先发生的那条把另一条的提示吞掉。 */
+      let imgSaveWarned = false;
       /* 【上限必须按字节判，不能按字符串长度】
        * 设置项与函数名都写着「KB（字节）」，而 String.length 是 UTF-16
        * 码元数。中文场景下 1 个 length 单位 = 3 字节（UTF-8，且 JSON.stringify
@@ -378,13 +399,30 @@
             const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
             if (img && img !== lastClip) {
               lastClip = img;
-              // 图片落盘为文件，避免 dataURL 撑爆 store JSON
-              let entry = { type: 'image', content: img, time: Date.now() };
-              try { const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img); entry = { type: 'image', file: r.path, time: Date.now() }; } catch (e) {}
-              history.unshift(entry);
-              history = await trimHistory(history);
-              await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-              render();
+              /* 图片落盘为文件，避免 dataURL 撑爆 store JSON。
+               * 【落盘失败时绝不能退回 dataURL】原实现对失败直接忽略：
+               * entry 里留着 content=<dataURL>（一张 1080p 截图 1~3MB），
+               * 先是 unshift 进历史、再整份 JSON.stringify 写进 hehe-data.json ——
+               * 而这条上限存在的全部意义就是"别让 store 的整文件写盘卡住"。
+               * 更糟的是 load() 的清洗只接受带 file 的图片条目，
+               * 下次启动这条会被丢掉：用户以为记下来了，实际白占一次写盘。
+               * 正确做法：不记，并说明一次原因（与超长文本同一口径）。 */
+              let entry = null;
+              try {
+                const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img);
+                entry = { type: 'image', file: r.path, time: Date.now() };
+              } catch (e) {
+                if (!imgSaveWarned) {
+                  imgSaveWarned = true;
+                  try { toast('剪贴板图片保存失败，本条未记录', 'warn', 4000); } catch (e2) {}
+                }
+              }
+              if (entry) {
+                history.unshift(entry);
+                history = await trimHistory(history);
+                await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+                render();
+              }
             }
           }
         } catch (e) { /* browser */ }
@@ -431,7 +469,8 @@
             try {
               if (item.type === 'text') await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content);
               else {
-                let du = contentRef;
+                /* 先看缩略图缓存：render 时已经读过一次的数据不用再读 */
+                let du = contentRef || (item.file ? thumbCache.get(item.file) : null);
                 if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = 'data:image/png;base64,' + r.b64; }
                 /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
                  * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
@@ -457,7 +496,7 @@
             pre.addEventListener('dblclick', async () => { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); toast('已复制', 'success', 1000); });
             card.appendChild(pre);
           } else {
-            const imgEl = h('img', { src: contentRef || '', style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
+            const imgEl = h('img', { src: contentRef || '', alt: '剪贴板历史图片', style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
             /* 点图片 = 把这张图重新写回剪贴板，这是图片条目**唯一**的操作入口。
              * 不接键盘的话，纯键盘用户能看见历史图片却一张都复用不了。 */
             imgEl.addEventListener('click', async () => {
@@ -470,7 +509,22 @@
             if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, '复制这张历史图片');
             if (window.ui.focusable) window.ui.focusable(imgEl);
             card.appendChild(imgEl);
-            if (!contentRef && item.file) invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file).then((r) => { imgEl.src = 'data:image/png;base64,' + r.b64; }).catch(() => { card.appendChild(div('field-hint', '（图片文件已清理）')); });
+            /* 【缩略图必须缓存，否则每 1.2 秒轮询都把全部历史图片重读一遍】
+             * 入库的图片条目只有 file 路径、没有 content（dataURL 会把 store 撑爆），
+             * 所以下面这行 async 读盘是唯一来源。而 render() 的触发点极密集：
+             * 每次捕获新剪贴板（最密 1.2 秒一次）、每次置顶/删除、每次改筛选条件。
+             * 历史里 30 张图时，一次 render 就是 30 次 READ_FILE_B64 ——
+             * 主进程要整文件读盘 + base64，渲染层要拼 dataURL 字符串，
+             * 期间界面明显卡顿，而绝大多数图根本没变。
+             * 用页面级 Map 按文件路径缓存；不进 store（否则 hehe-data.json 被塞爆）。
+             * 缓存条目在文件被清理时只是读不到，下次 render 的 catch 会提示。 */
+            const cachedThumb = item.file ? thumbCache.get(item.file) : null;
+            if (cachedThumb) imgEl.src = cachedThumb;
+            if (!contentRef && item.file && !cachedThumb) {
+              invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file)
+                .then((r) => { const du = 'data:image/png;base64,' + r.b64; cacheThumb(item.file, du); imgEl.src = du; })
+                .catch(() => { card.appendChild(div('field-hint', '（图片文件已清理）')); });
+            }
           }
           list.appendChild(card);
         }

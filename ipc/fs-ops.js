@@ -1544,6 +1544,24 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
       }
     }
 
+    /** 复制后把目标的时间戳设回源文件的。
+     *
+     * ============ 锁的是哪个回归 ============
+     * 增量靠「dest 的 mtime 与源一致」判断"这个文件没变"。而 fs.copyFile
+     * 在 **Windows 上**走 CopyFileW，会连时间戳一起复制；在 **Linux / macOS**
+     * 上只写内容，目标 mtime 是"现在"。
+     * 于是同一个函数在两边的行为完全不同：
+     *   · Windows → 第二次运行能跳过没变的文件（测试 I2 绿）；
+     *   · Linux   → 每次都判定"变了"，把整棵树重拷一遍 —— 增量退化成全量，
+     *     而且是静默的（进度条照走，只是慢得没道理）。
+     * 显式 utimes 让平台差异消失。失败时忽略：个别文件系统（FAT32、
+     * 部分网络盘）不支持设置时间戳，那种环境下退回"每次都重拷"也比报错好。 */
+    async function keepTimes(destPath, srcStat) {
+      try {
+        await fsp.utimes(destPath, srcStat.atime, srcStat.mtime);
+      } catch (e) { /* 不支持时间戳的文件系统：跳过，不影响复制本身 */ }
+    }
+
     async function walk(from, to) {
       await fsp.mkdir(to, { recursive: true });
       let entries;
@@ -1574,10 +1592,12 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
             /* 先写临时名再改名：单个文件不会留半截 */
             const part = t + '.hehe-part';
             await fsp.copyFile(f, part);
+            await keepTimes(part, srcStat);
             await fsp.rename(part, t);
             updated++;
           } else {
             await fsp.copyFile(f, t);
+            await keepTimes(t, srcStat);
           }
           const st = await fsp.stat(t).catch(() => null);
           if (st) { bytes += st.size; copied++; }
@@ -1599,9 +1619,35 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     try {
       await walk(src, writeRoot);
       if (writeRoot === tmpDir) {
-        /* 全量：全部成功才把它变成正式名字 */
-        await fsp.rm(destRoot, { recursive: true, force: true }).catch(() => {});
-        await fsp.rename(tmpDir, destRoot);
+        /* ============ 全量：三步换位，不能"先删后改名" ============
+         * 原实现是 `rm(destRoot) → rename(tmpDir, destRoot)`。看着干净，
+         * 实际有两个毁数据的窗口：
+         *   ① rm 失败被 `.catch(() => {})` 吞掉（目录里有被占用的文件时，
+         *      Windows 会留下一半已删的目录），随后 rename 因为目标非空而失败；
+         *   ② 失败分支（下面 catch）会把**刚复制好的 tmpDir 删掉**。
+         * 合起来：用户的旧备份被删残、新备份也被删 —— 一次清理不掉的占用
+         * 就能让"备份"变成"两份都没了"。
+         * 现在改成"旧目录改名让位 → 新目录上位 → 删旧目录"，
+         * 中间任一步失败都把旧目录改回来，最坏情况与操作前完全一致。 */
+        const oldDir = destRoot + '.hehe-old-' + stamp;
+        const hadDest = await fsp.stat(destRoot).then(() => true).catch(() => false);
+        if (hadDest) {
+          try {
+            await fsp.rename(destRoot, oldDir);
+          } catch (err) {
+            throw new Error('无法替换旧备份（目录可能正被占用）：'
+              + (err.code || err.message) + '。旧备份未被改动。');
+          }
+        }
+        try {
+          await fsp.rename(tmpDir, destRoot);
+        } catch (err) {
+          /* 新目录没上位：把旧目录改回原名，保证"看到的还是原来那份" */
+          if (hadDest) await fsp.rename(oldDir, destRoot).catch(() => {});
+          throw err;
+        }
+        /* 旧备份已让位成功，这里删不掉只是占空间，不影响数据正确性 */
+        if (hadDest) await fsp.rm(oldDir, { recursive: true, force: true }).catch(() => {});
       }
       /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {

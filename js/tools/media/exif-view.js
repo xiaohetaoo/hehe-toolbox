@@ -83,22 +83,43 @@ register({
        * 那是「删除 EXIF 段」的写操作，与"读"是两件事，且只有本工具用。 */
       function stripExif(b) {
         // remove APP1 segment
-        const dv = new DataView(b.buffer);
+        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
         let offset = 2;
         while (offset < b.length) {
           if (b[offset] !== 0xFF) { offset++; continue; }
-          const marker = b[offset + 1];
-          const size = dv.getUint16(offset + 2);
+          /* 【跳过 marker 前的填充 0xFF】JPEG 规范允许在 marker 前放任意多个
+           * 0xFF 填充字节。旧实现把遇到的第一个 0xFF 当作 marker 起点、
+           * 直接读 offset+1 当 marker 字节，一旦遇上填充就会：marker 被读成
+           * 0xFF、长度字段读成垃圾值，于是
+           *   · offset 乱跳 → 整段扫不到 APP1，「清除 EXIF」静默保存了一张
+           *     仍带 GPS 信息的副本（这是隐私功能，失败必须成立）；
+           *   · 或越过文件末尾 → getUint16 抛 RangeError，界面只报"失败"。
+           * 相机直出文件通常没有填充，但拼接/二次处理过的文件可能有。 */
+          let m = offset + 1;
+          while (m < b.length && b[m] === 0xFF) m++;
+          if (m >= b.length) break;
+          const marker = b[m];
+          /* 无长度字段的 marker：SOI(0xD8)、TEM(0x01)、RST0~7(0xD0~0xD7)。
+           * 对它们读长度字段毫无意义，只能跳过这一个字节。 */
+          if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { offset = m + 1; continue; }
+          if (m + 2 >= b.length) break;
+          const size = dv.getUint16(m + 1);
+          /* 段长字段含自身 2 字节，合法值必然 >= 2。小于 2 说明文件已损坏，
+           * 按它前进会原地打转（死循环）甚至倒退。 */
+          if (size < 2) break;
           if (marker === 0xE1) {
-            const out = new Uint8Array(b.length - (2 + size));
+            const segEnd = m + 1 + size;          // 该段结束位置（不含）
+            if (segEnd > b.length) break;         // 损坏：段越界，宁可不删
+            const cut = segEnd - offset;          // 实际删除的字节数（含前置填充）
+            const out = new Uint8Array(b.length - cut);
             out.set(b.subarray(0, offset), 0);
-            out.set(b.subarray(offset + 2 + size), offset);
+            out.set(b.subarray(segEnd), offset);
             let bin = '';
             for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
             return btoa(bin);
           }
           if (marker === 0xDA) break;
-          offset += 2 + size;
+          offset = m + 1 + size;
         }
         // 【分块转换】不能写 String.fromCharCode(...b) —— 展开运算符会把整个
         // Uint8Array 作为实参压入调用栈，实测 1,000,000 字节即抛

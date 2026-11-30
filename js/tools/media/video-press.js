@@ -216,6 +216,10 @@ register({
               audio: audioSel.value, stripMeta: stripChk.checked
             }
           });
+          /* 【过期的那趟不许写界面】取消/切页后 pressRunSeq 已经递增，
+           * 这一趟的结果与"完成：成功 N/M"只在上一代页面里有意义；
+           * 写到复用页面的新列表上是串台，toast 更会直接弹给正在看新页的人。 */
+          if (runToken !== pressRunSeq) return;
           let okN = 0, saveB = 0, hwN = 0, fallbackN = 0;
           r.results.forEach((res, i) => {
             const row = picker.list.rowAt(i);
@@ -244,6 +248,8 @@ register({
           status.textContent = `完成：成功 ${okN} / ${r.results.length}${r.canceled ? '（已取消）' : ''}${hwInfo}，共节省 ${fmtBytes(saveB)}，输出目录 ${outDir}`;
           toast(`压制完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
         } catch (e) {
+          /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
+          if (runToken !== pressRunSeq) return;
           status.textContent = '✗ ' + e.message;
           toast(e.message, 'error');
         }

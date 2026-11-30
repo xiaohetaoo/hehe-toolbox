@@ -282,7 +282,7 @@
           historyEl.appendChild(row);
         }
       }
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') fire(); });
+      input.addEventListener('keydown', (e) => { if (isEnterCommit(e)) fire(); });
       input.addEventListener('change', fire);
       /* 【布局按"输入—键盘—结果—历史"四段垂直排】
        * 原来把 13 个函数按钮塞进**一个** .form-row，靠 flex-wrap 挤成一条；

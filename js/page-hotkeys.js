@@ -42,6 +42,16 @@
     const conflicts = [];
 
     /* 先校验再写入：边写边验会让"后写的覆盖先写的"，用户不知道谁赢了 */
+    /* 【判重必须用规范化串，不能只 toLowerCase】
+     * 同一组键有无数种写法：`Ctrl+Shift+K` / `Shift+Ctrl+K` / `ctrl + shift + k`。
+     * 原来只比小写原文，前两种写法不算重复 —— 但 lib/hotkey 的 matches
+     * 会把它们认成同一个按键事件，于是排在后面的那条**永远按不到**：
+     * 用户配了键、界面上也显示着，按下去却是另一条动作。
+     * 这正是注释里说要避免的"静默失效"，只是漏了写法顺序这一维。 */
+    const canon = (c) => {
+      const n = HK && typeof HK.normalizeString === 'function' ? HK.normalizeString(c) : '';
+      return n || c.toLowerCase();
+    };
     const seen = new Map();
     for (const item of Array.isArray(items) ? items : []) {
       if (!item || typeof item !== 'object') continue;
@@ -51,12 +61,12 @@
       /* 用 lib/hotkey 的校验：拒绝无修饰键单键、系统保留键。
        * 【validate 接收的是"整张表"而不是单个组合】所以这里先攒起来，
        * 最后一次性校验；否则每个组合单独调会漏掉跨条目的重复检测。 */
-      const norm = combo;   // 暂存原文，稍后统一 normalize
-      if (seen.has(norm.toLowerCase())) {
-        conflicts.push(item.id + ' 与 ' + seen.get(norm.toLowerCase()) + ' 都用了 ' + combo);
+      const key = canon(combo);
+      if (seen.has(key)) {
+        conflicts.push(item.id + ' 与 ' + seen.get(key) + ' 都用了 ' + combo);
         continue;
       }
-      seen.set(norm.toLowerCase(), item.id);
+      seen.set(key, item.id);
       map.set(item.id, {
         id: item.id,
         combo,
@@ -118,8 +128,27 @@
     const hasCmdMod = e.ctrlKey || e.altKey || e.metaKey;
     if (inField && !hasCmdMod) return false;
 
+    /* 【输入框里的原生编辑键要放行，即使带了 Ctrl】
+     * 上面的规则是「带 Ctrl/Alt/Meta 就算命令意图」，但对 Ctrl+A / C / V / X
+     * 恰好相反：在输入框里 Ctrl+A 是「全选这段文字」，不是「全选文件列表」。
+     * 过去媒体页若把 Ctrl+A 绑成全选，用户在文件名框里按 Ctrl+A 会看不到
+     * 任何文字被选中，只觉得「输入框坏了」。这几个键在文本框内有确定的
+     * 原生语义，页面动作不该抢。 */
+    /* 【只放行编辑类，不放行命令类】
+     * A/C/V/X/Z/Y 在文本框里有确定的原生语义（全选/复制/粘贴/剪切/撤销/重做），
+     * 抢掉它们用户会觉得"输入框坏了"。
+     * Ctrl+S / Ctrl+F / Ctrl+P 不同：它们不是编辑行为，而是明确的命令意图 ——
+     * 应用里常见的绑定就是"保存当前结果""搜索"。把它们也放行，等于让
+     * 页面注册的保存键在输入框里静默失灵（既有测试 P6 锁的就是这条）。
+     * 【集合里是 normalizeString 的形态（'Ctrl+A'，不带 Key 前缀）】 */
+    const NATIVE_EDIT = new Set([
+      'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y',
+      'Meta+A', 'Meta+C', 'Meta+V', 'Meta+X', 'Meta+Z',
+    ]);
+
     const HK = root.Hotkey;
     for (const item of current.values()) {
+      if (inField && NATIVE_EDIT.has(item.norm)) continue;
       const hit = HK && typeof HK.matches === 'function'
         ? HK.matches(e, item.combo)
         : false;

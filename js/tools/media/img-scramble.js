@@ -247,6 +247,15 @@
         picker.setLocked(true);
         let ok = 0;
         const errs = [];
+        /* 【置换表按「尺寸 + 密钥」缓存】
+         * 置换表只取决于像素数 n 与密钥种子，同一批图里尺寸相同的图
+         * （手机截图、同一相机连拍）表完全相同。原实现每张图都
+         * buildPermutation 一次：4000×3000 是 1200 万项 Uint32Array ≈ 48MB，
+         * 500 张就是 500 次 48MB 分配 —— GC 压力直接体现为批处理越来越慢、
+         * 中途掉帧，任务管理器里内存锯齿状飙升。
+         * 只缓存最近一张的表：再多存没意义（尺寸通常只有一两种，而表本身很占内存）。 */
+        let permCache = { n: 0, seed: -1, perm: null };
+        const seed = seedOf(key);
         try {
           for (let i = 0; i < files.length; i++) {
             if (runToken !== scrambleRunSeq) return;   // 页面已离开，停止写盘
@@ -255,8 +264,9 @@
               const img = await loadImg(files[i]);
               const n = img.naturalWidth * img.naturalHeight;
               if (n > MAX_PIXELS) throw new Error('图片过大');
-              // 每张图都重建置换表：同一密钥 + 同一尺寸 → 表相同，可还原
-              const perm = buildPermutation(n, seedOf(key));
+              // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
+              let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
+              if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
               const dataUrl = await processOne(files[i], img, perm, inverse, outDir[0]);
               /* processOne 内部会写盘/编码，期间切页时不能把旧预览写回复用页面。 */
               if (runToken !== scrambleRunSeq) return;

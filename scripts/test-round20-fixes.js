@@ -46,7 +46,7 @@ t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
 
 t('S2 笔记：保存成功才重设快照', () => {
   const src = readSrc('js/tools/text-tools.js');
-  const save = seg(src, 'async function save()', 'async function exportPdf');
+  const save = seg(src, 'async function save(opts)', 'async function exportPdf');
   /* 锁的是：快照原来不存在，保存后仍会被判"脏"，切换时弹出多余确认；
    * 反过来只在真正写盘成功后才重设，失败/取消不能把脏状态洗掉。 */
   has(save, /await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, notesDir \+ '\/' \+ name, body\);/,

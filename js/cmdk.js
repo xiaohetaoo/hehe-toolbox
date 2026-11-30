@@ -172,7 +172,7 @@
       if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (e.key === 'Enter') {
+    if (isEnterCommit(e)) {
       e.preventDefault();
       const target = items[hlIndex] || items[0];
       if (target) run(target);

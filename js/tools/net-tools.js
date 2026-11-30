@@ -786,9 +786,14 @@
        *   ④ jobId 置空 —— 否则 later 的 finally 会以为还有活任务。 */
       function doCancel() {
         downloadRunSeq++;
-        /* 分级：下载属 bg 档，离页后继续；Ping/追踪属 kill 档，照旧杀掉。 */
-          if (jobId && window.shouldKillJob(jobId)) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
-          jobId = null;
+        /* 【用户点「取消」是无条件 kill，不能套离页判据】
+         * 这里原来写的是 `if (jobId && shouldKillJob(jobId))`。下载是 bg 档，
+         * shouldKillJob 恒返回 false —— 于是点取消后：任务继续在后台下载、
+         * 界面立刻写成「已取消」并把 jobId 置空（从此谁也停不掉它）。
+         * shouldKillJob 回答的是「**离页**时该不该杀」，与"用户已经明确要求停"
+         * 是两件事：离页可以留，点取消必须停。 */
+        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); }
+        jobId = null;
         dropSub();
         try {
           startBtn.disabled = false; stopBtn.disabled = true;

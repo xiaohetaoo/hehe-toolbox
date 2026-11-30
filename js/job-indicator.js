@@ -32,7 +32,27 @@
   let polling = false;
 
   function fmtElapsed(sec) {
-    return window.JobQueue ? window.JobQueue.fmtElapsed(sec) : sec + 's';
+    /* 时长文案也要跟语言走：英文界面里"3 分钟"是整句里唯一的中文 */
+    const lang = window.i18n && window.i18n.lang;
+    return window.JobQueue ? window.JobQueue.fmtElapsed(sec, lang) : sec + 's';
+  }
+
+  /* 外壳文案走 js/i18n.js（与 app.js 的 T 同一套）。缺失时回退中文。 */
+  const T = (k, vars) => (window.i18n ? window.i18n.t(k, vars) : k);
+  /* tier 描述在 lib/job-queue.js 里带了中英两份，按当前语言取 */
+  const TIER_KEY = { kill: 'jobs.tierKill', bg: 'jobs.tierBg', long: 'jobs.tierLong' };
+  function tierDesc(tier) {
+    const key = TIER_KEY[tier];
+    return key ? T(key) : '';
+  }
+  /* 摘要从结构化数据现拼，不用 JobQueue.summarize 里那份中文 prompt ——
+   * 那份是给 node 侧/日志用的，直接显示会把中文带到英文界面。 */
+  function summaryOf(items) {
+    if (!items.length) return '';
+    if (items.length === 1) {
+      return items[0].label ? T('jobs.summaryOne', { name: items[0].label }) : T('jobs.summaryOneNoName');
+    }
+    return T('jobs.summaryN', { n: items.length });
   }
 
   /** 拉一次任务列表并重绘。失败时静默保持上次状态（网络/主进程抖动不该闪）。 */
@@ -73,7 +93,7 @@
       return;
     }
     wrapEl.style.display = '';
-    wrapEl.title = sum.summary;
+    wrapEl.title = summaryOf(sum.items || []);
     wrapEl.dataset.count = String(sum.count);
     const labelEl = wrapEl.querySelector('.jt-label');
     if (labelEl) labelEl.textContent = String(sum.count);
@@ -103,9 +123,8 @@
       const row = div('jt-row',
         div('jt-row-main',
           div('jt-row-name', it.label || it.id),
-          div('jt-row-meta', (window.JobQueue ? window.JobQueue.TIERS[it.tier].descZh : '') +
-            ' · 已运行 ' + fmtElapsed(it.elapsedSec))),
-        btn('取消', 'btn-sm btn-danger-plain', async () => {
+          div('jt-row-meta', tierDesc(it.tier) + ' · ' + T('jobs.running', { t: fmtElapsed(it.elapsedSec) }))),
+        btn(T('jobs.cancel'), 'btn-sm btn-danger-plain', async () => {
           try {
             /* 【取消不一定成功，必须看返回值】
              * JOB.LIST 报的是**全部窗口**的任务（独立工具窗口启动的也在里面），
@@ -117,13 +136,13 @@
             if (res && res.ok === false) {
               window.ui.toast(
                 res.reason === 'not-owner'
-                  ? '这个任务是在独立工具窗口里启动的，请到那个窗口取消'
-                  : '取消失败，请稍后再试',
+                  ? T('jobs.notOwner')
+                  : T('jobs.cancelFailed'),
                 'warn', 4500);
             }
             await refresh();
           } catch (e) {
-            window.ui.toast('取消失败：' + window.api.errText(e), 'error', 5000);
+            window.ui.toast(T('jobs.cancelError', { e: window.api.errText(e) }), 'error', 5000);
           }
         }, 'square'));
       list.appendChild(row);
@@ -135,7 +154,7 @@
     const Q = window.JobQueue;
     const sum = Q ? Q.summarize(lastItems) : { items: lastItems };
     panelEl = div('jt-panel');
-    panelEl.appendChild(div('jt-panel-title', '后台任务'));
+    panelEl.appendChild(div('jt-panel-title', T('jobs.title')));
     panelEl.appendChild(div('jt-list'));
     /* 点面板外面关掉。回调只负责判定，解绑统一由 closePanel 做。 */
     panelDocHandler = (ev) => {

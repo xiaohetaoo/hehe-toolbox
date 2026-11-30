@@ -332,6 +332,11 @@
           const r = await invoke(Channels.CHANNELS.FFMPEG.TRIM, {
             input: src, out, start, duration: du, mode
           });
+          /* 【过期的那趟不许写界面】用户点取消/切页时 pageCleanup 已递增
+           * trimRunSeq，TRIM 会以「已取消」reject。旧实现直接进 catch，
+           * 把「失败：已取消」和红 toast 印在用户已经切到的页面上 ——
+           * 而在那一页他并没有发起过任何裁剪。 */
+          if (runToken !== trimRunSeq) return;
           prog.set(100);
           /* 【必须显示"实际时长"而不是"请求时长"】
            * 快速模式会把起点吸附到关键帧，成品与实际要求可能差一两秒。
@@ -354,6 +359,8 @@
           }
           toast('裁剪完成', 'success');
         } catch (e) {
+          /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
+          if (runToken !== trimRunSeq) return;
           status.textContent = '失败：' + e.message;
           status.style.color = 'var(--danger)';
           toast(e.message, 'error');

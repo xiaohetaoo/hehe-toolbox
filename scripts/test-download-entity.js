@@ -66,4 +66,28 @@ t('取消后关闭句柄；临时删除失败会重试且不残留',()=>serve((r
     assert.deepStrictEqual(await fs.promises.readdir(root),[]);assert.ok(failures>=3);
   }finally{fs.promises.rm=original;}
 }));
+t('目标文件已存在时覆盖下载（Windows 的 rename 不覆盖）',()=>serve((req,res)=>{
+  res.writeHead(200,{'Content-Length':5});res.end('NEW!!');
+},async({root,url})=>{
+  const out=path.join(root,'out');
+  /* 预置一个"用户以前的同名文件"：保存对话框确认覆盖后的真实状态 */
+  fs.writeFileSync(out,'OLD-CONTENT');
+  await get(url,out);
+  assert.strictEqual(await fs.promises.readFile(out,'utf8'),'NEW!!');
+  /* 让位用的 .hehe-dlbak-* 必须清掉 */
+  assert.deepStrictEqual((await fs.promises.readdir(root)).filter(n=>n!=='out'),[]);
+}));
+
+t('盘上遗留的孤儿分片不会让下载永远 EEXIST',()=>serve((req,res)=>{
+  res.writeHead(200,{'Content-Length':4});res.end('DATA');
+},async({root,url})=>{
+  const out=path.join(root,'out');
+  /* 上次进程被强杀留下的 .part：owned=false 时用 'wx' 打开会 EEXIST，
+   * 重试 6 次都失败 —— 用户看到「下载失败（已重试 6 次）：EEXIST」。 */
+  const tmp=require('../lib/temp-names').downloadPart(out);
+  fs.writeFileSync(tmp,'GARBAGE');
+  await get(url,out);
+  assert.strictEqual(await fs.promises.readFile(out,'utf8'),'DATA');
+}));
+
 done();
