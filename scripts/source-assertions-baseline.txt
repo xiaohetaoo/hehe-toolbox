@@ -134,3 +134,4 @@ scripts/test-i18n-coverage-media.js | A=4 | B=0 | exact:一处在 vm 沙箱里�
 scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本断言」—— 一处读 package.json 用 node crypto 独立算一遍哈希，与 CLI 输出比对（测试数据）；一处读 cli/hehe-cli.js 检查它有没有 require electron（依赖检查）。都不涉及剥注释后的语义比对，所以不用 readSrc。
 scripts/test-auto-update-wiring.js | A=2 | B=0 | exact:两处读的是 main.js 与 .github/workflows/release.yml 的原文 —— 本测试要验的是「发版流程有没有把安装包和 latest.yml 传上去」这种**流程配置事实**，不是 JS 源码断言；release.yml 是 YAML，readSrc 不适用（它剥 // 注释会把 YAML 里的 URL 吃掉）。这 10 条守卫锁的是「自动更新永远查不到新版且不报错」这类缺陷。
 scripts/test-ci-env.js | A=1 | B=0 | exact:读的是每个 test-*.js 的源码原文，用来判断它是否依赖界面文案（正则扫 executeJavaScript / textContent / 中文按钮名）。必须用原文而不是 readSrc：readSrc 会剥注释，而这些危险信号恰好常出现在注释示例里 —— 剥掉注释反而会漏判。这是本脚本的扫描输入，不是源码断言。
+scripts/test-auto-update.js | A=1 | B=0 | exact:读的是 lib/auto-update.js 原文，用来校验 shouldAutoUpdate 里 isStore 判断的**先后顺序**（必须在 enabled 之前）。必须用原文：readSrc 会剥注释，而这里要连注释里的说明一起看 —— 注释恰好解释了为什么必须排在最前。

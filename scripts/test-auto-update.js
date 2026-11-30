@@ -197,5 +197,56 @@ t('AU28 空/畸形版本不抛', () => {
   assert.strictEqual(A.cmpVersion('', ''), 0);
 });
 
+
+/* ---- 6. 商店版（微软硬性规定） ---- */
+t('AU29 商店版一律不自动更新', () => {
+  /* 锁的是：商店版也去自更新 —— 会被微软拒绝上架，已上架的会被下架。
+   * 这是合规红线，不是功能偏好。 */
+  const r = A.shouldAutoUpdate(Object.assign({}, ENV_OK, { isStore: true }));
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.reason, 'store');
+});
+
+t('AU30 商店版判断排在所有条件最前面（不会被开关放过）', () => {
+  /* 锁的是：把 isStore 判断挪到 enabled 之后 —— 用户一开开关就自更新了，
+   * 而微软不管用户开没开开关，一律不允许。 */
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'auto-update.js'), 'utf8');
+  /* 按行取 shouldAutoUpdate 的函数体（到首个行首的 '}' 为止）。
+   * 【为什么不用 indexOf('/**')】函数体内没有块注释，那样切会切到文件末尾，
+   * 得到空字符串，判据就永远失败。
+   * 锁的是：这是**提取函数体**的定位步骤，不是断言 —— 下面 assert 才断言
+   * isStore 是否排在 enabled / isPackaged 之前。 */
+  const all = src.split(/\r?\n/);
+  const fnStart = all.findIndex((l) => l.includes('function shouldAutoUpdate'));
+  const fnEnd = all.findIndex((l, k) => k > fnStart && l.trim() === '}');
+  const body = all.slice(fnStart, fnEnd + 1).join('\n');
+  const iStore = body.indexOf('isStore');
+  /* 锁的是：store 判断被挪到 enabled 之后 —— 用户一开开关就会
+   * 自更新，而微软不允许商店应用自更新（与用户设置无关）。
+   * 只能源码断言：要验的是几个判断在源码里的**先后顺序**。 */
+  const iEnabled = body.indexOf('e.enabled');
+  const iPackaged = body.indexOf('isPackaged');
+  assert.ok(iStore > 0, '找不到 isStore 判断');
+  assert.ok(iStore < iEnabled, 'isStore 判断排在 enabled 之后 —— 用户开开关就能自更新');
+  assert.ok(iStore < iPackaged, 'isStore 判断不是第一个条件');
+});
+
+t('AU31 即使所有条件都满足，商店版仍然拒绝', () => {
+  /* 锁的是：商店版因为"其他条件都齐了"被放过。 */
+  const allGood = {
+    enabled: true, isPackaged: true, isPortable: false,
+    isStore: true, hasUpdateYml: true, online: true,
+  };
+  assert.strictEqual(A.shouldAutoUpdate(allGood).ok, false);
+});
+
+t('AU32 非商店版不受影响（isStore 缺省/为 false 都正常）', () => {
+  /* 锁的是：判据写反 —— 把正常安装版也禁掉了。 */
+  const noStore = Object.assign({}, ENV_OK);
+  delete noStore.isStore;
+  assert.strictEqual(A.shouldAutoUpdate(noStore).ok, true, 'isStore 缺省时应正常');
+  assert.strictEqual(A.shouldAutoUpdate(Object.assign({}, ENV_OK, { isStore: false })).ok, true);
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

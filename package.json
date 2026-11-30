@@ -111,6 +111,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "appx",
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -135,7 +141,16 @@
     "electronLanguages": [
       "zh-CN",
       "en-US"
-    ]
+    ],
+    "appx": {
+      "applicationId": "HeheToolbox",
+      "identityName": "0E3B96CF.609877AA4824A",
+      "publisher": "CN=0E67E93B-4CC4-43FA-B144-173855F4BBFC",
+      "publisherDisplayName": "小核桃",
+      "capabilities": [
+        "runFullTrust"
+      ]
+    }
   },
   "bin": {
     "hehe-cli": "cli/hehe-cli.js"

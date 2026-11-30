@@ -4602,6 +4602,10 @@ function autoUpdateEnv() {
     isPackaged: app.isPackaged === true,
     /* 便携版由 electron-builder 注入的环境变量判定 */
     isPortable: process.env.HEHE_PORTABLE === '1' || !!process.env.PORTABLE_EXECUTABLE_FILE,
+    /* 【商店版】微软商店硬性规定应用内不能自更新，更新只能走商店。
+     * Electron 在 MSIX/AppX 打包时会设 process.windowsStore。
+     * 这个判断在 lib/auto-update.js 里排在最前面，不会被别的条件放过。 */
+    isStore: process.windowsStore === true,
     hasUpdateYml: !!(resources && fs.existsSync(path.join(resources, 'app-update.yml'))),
   };
 }
