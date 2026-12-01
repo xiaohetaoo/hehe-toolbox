@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readTree, readMain } = require('./lib/harness');
+const { t, done, readTree, readMain, readSrc } = require('./lib/harness');
 const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
 /* 任务 9 把 media.js 拆成了 js/tools/media/*.js —— 媒体相关的源码断言
  * 一律改读整棵树：断言的语义是「媒体工具里有这个实现」，与文件数无关。 */
@@ -19,7 +19,16 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
  * 下面几条断言的语义是「主进程里有没有这个实现、是不是这个形态」，
  * 与它住在哪个文件无关 —— 只读 main.js 会让它们永久假红，
  * 而假红到最后就是整段被忽略。需要「只有 main.js」的地方仍用 read('main.js')。 */
-const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js');
+const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js')
+  /* 【已拆出去的域也拼进来】update 的清理/回滚脚本、scheduler 的参数归一化、
+   * sys-info 的还原点/自启，都在 ipc/ 下。断言语义是「主进程里有这个实现」，
+   * 与它住在哪个文件无关 —— 只读 main.js 会让它们永久假红。 */
+  + String.fromCharCode(10) + read('ipc/update.js')
+  + String.fromCharCode(10) + read('ipc/scheduler.js')
+  + String.fromCharCode(10) + read('ipc/sys-info.js')
+  + String.fromCharCode(10) + read('ipc/exec-process.js')
+  + String.fromCharCode(10) + read('ipc/office-convert.js')
+  + String.fromCharCode(10) + read('ipc/file-search.js');
 
 /* ---------- P0：snip.html 标注渲染 ----------
  * accentPrimary 曾落在 </script> 之后，被 HTML 解析器当正文：
@@ -63,21 +72,21 @@ t('P0 snip.html: render 覆盖选区/手柄/标注三条绘制', () => {
  * 旧实现写的是 \InnoServerSetup（不存在的键名），且状态检测只看父键是否存在。
  * 正确做法：建 InprocServer32 且默认值为空。 */
 t('P1 注册表用的是 InprocServer32', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   assert.ok(s.includes("'\\\\InprocServer32'"), '没有使用 InprocServer32 子键');
   // 注释里保留历史说明是允许的，只禁止“仍在代码里使用”
   const code = s.split(/\r?\n/).filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
   assert.ok(!/InnoServerSetup/.test(code), '代码里仍在写无效的 InnoServerSetup 键');
 });
 t('P1 写入时显式把默认值置空 (/ve /d "")', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const m = s.match(/reg',\s*\['add',\s*WIN11_CTX_HANDLER[^\]]*\]/);
   assert.ok(m, '没找到写注册表的调用');
   assert.ok(m[0].includes("'/ve'"), '缺少 /ve（写默认值）');
   assert.ok(m[0].includes("'/d', ''"), '缺少 /d ""（置空默认值）');
 });
 t('P1 状态检测读默认值而非只看父键存在', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   assert.ok(s.includes('ctxClassicState'), '没有独立的真实状态检测函数');
   const fn = s.match(/async function ctxClassicState\(\)[\s\S]*?\n\}/)[0];
   assert.ok(fn.includes("'/ve'"), '状态检测没有查默认值');
@@ -86,7 +95,7 @@ t('P1 状态检测读默认值而非只看父键存在', () => {
 
 /* ---------- P2-1：update:cleanup 不得删掉待安装的新包 ---------- */
 t('P2 update:cleanup 按版本号豁免，不再一律删光', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const at = handlerIndex(s, 'update:cleanup');
   assert.ok(at > 0, '找不到 update:cleanup 的注册');
   const end = s.indexOf('\n});', at);
@@ -97,7 +106,7 @@ t('P2 update:cleanup 按版本号豁免，不再一律删光', () => {
     '仍是无条件删除');
 });
 t('P2 update:cleanup 有 mark-pending 登记通道', () => {
-  assert.ok(handlerIndex(read('main.js'), 'update:mark-pending') > 0, '缺少 mark-pending');
+  assert.ok(handlerIndex(readMainPlusFs(), 'update:mark-pending') > 0, '缺少 mark-pending');
   assert.ok(invokeIndex(read('js/app.js'), 'update:mark-pending') > 0, '前端没有登记待安装包');
 });
 t('P2 关于页下载进度按 job id 过滤', () => {
@@ -109,7 +118,7 @@ t('P2 关于页下载进度按 job id 过滤', () => {
 
 /* ---------- P2-3：回滚脚本进程名 ---------- */
 t('P2 回滚脚本按 exe 路径停进程，不用写死的中文名', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const start = s.indexOf('const rb = [');
   const seg = s.slice(start, s.indexOf("].join('\\r\\n');", start));
   assert.ok(seg.length > 0, '没找到回滚脚本文本');
@@ -135,14 +144,14 @@ t('P2 摄像头预览按 label 解析出真实 deviceId', () => {
 
 /* ---------- P3：调度参数校验 ---------- */
 t('P3 sched:add 对 NaN 间隔直接拒绝', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   assert.ok(s.includes('normSchedule'), '没有参数归一化');
   const fn = s.match(/function normSchedule[\s\S]*?\n\}/)[0];
   assert.ok(fn.includes('Number.isFinite'), '没有校验 NaN');
   assert.ok(fn.includes('SCHED_TYPES'), '没有校验任务类型');
 });
 t('P3 armSchedule 对 NaN 间隔兜底', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const fn = s.match(/function armSchedule[\s\S]*?\n\}/)[0];
   assert.ok(fn.includes('Number.isFinite'), 'armSchedule 仍可能拿 NaN 去 setInterval');
   assert.ok(!/Math\.max\(60000, \(s\.everyMin \|\| 30\) \* 60000\)/.test(fn), '仍是旧的 NaN 不安全写法');
@@ -160,7 +169,7 @@ t('P3 rec:stop 降级时如实返回 degraded', () => {
    * 于是报错信息变成一句与业务无关的 JS 异常，看日志的人根本不知道
    * 是「handler 搬家了」还是「degraded 逻辑没了」。
    * 现在改为先判空再断言，并把「找不到」写成明确的失败原因。 */
-  const s = readMain();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const at = handlerIndex(s, 'rec:stop');
   assert.ok(at > 0, '找不到 rec:stop 的注册（它可能又被搬到别的文件了）');
   const end = s.indexOf('\n});', at);
@@ -171,7 +180,7 @@ t('P3 rec:stop 降级时如实返回 degraded', () => {
 
 /* ---------- P3：clean 任务 mtime 保护 ---------- */
 t('P3 定时清理保留 24 小时内的临时产物', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const seg = s.slice(s.indexOf('if (s.type === \'clean\')'), s.indexOf('} else {\n      send(\'sched:fire\''));
   assert.ok(seg.includes('KEEP_MS'), '没有保留窗口');
   assert.ok(seg.includes('mtimeMs'), '没有比对 mtime');
@@ -200,7 +209,7 @@ t('P3 笔记搜索做了防抖', () => {
 
 /* ---------- P3：store 损坏时的清扫 ---------- */
 t('P3 store 解析失败时跳过孤儿图片清扫', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   assert.ok(s.includes('storeLoadFailed'), '没有加载失败标记');
   const fn = s.match(/async function sweepClipImages\(\)[\s\S]*?\n\}/)[0];
   assert.ok(fn.includes('storeLoadFailed'), '清扫没有检查加载状态');

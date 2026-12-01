@@ -135,6 +135,11 @@
       session.placeholder.style.height = session.originRect.height + 'px';
       gridEl.insertBefore(session.placeholder, el);
       el.classList.add('tool-card-dragging');
+      /* 【拖拽期间禁止选中文字】
+       * 按下并移动时浏览器会顺手选中路径上经过的文字，松手后留一片高亮。
+       * css/app.css 里早就写了 `body.card-dragging-active { user-select: none; }`，
+       * 但从来没有代码加过这个类 —— 规则一直悬空，等于没写。 */
+      document.body.classList.add('card-dragging-active');
       el.style.width = session.originRect.width + 'px';
       el.style.height = session.originRect.height + 'px';
       /* 放到 body 下，脱离 grid 布局才能自由跟随指针 */
@@ -197,6 +202,8 @@
       document.removeEventListener('pointermove', onPointerMove, true);
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);
+      /* 与 beginDrag 成对：漏掉这一句会让全站从此不能选中任何文字 */
+      document.body.classList.remove('card-dragging-active');
 
       if (!s.started) { dragging = null; return; }
 
@@ -264,6 +271,13 @@
         }
         dragging = null;
         session = null;
+        /* 【拖拽态必须在这里也摘掉】body.card-dragging-active 上挂着
+         * user-select: none 与 cursor: grabbing（R39/R40）。若正好在拖拽中途
+         * 切页 / 卸载本模块，pointerup 不会再到达 document，这个类就一直留在
+         * body 上 —— 表现是全站从此选不中任何文字、光标永远是抓取手，
+         * 而且用户完全看不出原因。js/app.js 的 onCleanup 里有同样一句，
+         * 但那是"页面级清理"，模块级销毁必须自己兜住。 */
+        try { document.body.classList.remove('card-dragging-active'); } catch (e) {}
       },
     };
   }

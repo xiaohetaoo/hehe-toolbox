@@ -1,11 +1,11 @@
 'use strict';
-const { t, done, readMain } = require('./lib/harness');
+const { t, done, readMain, readSrc } = require('./lib/harness');
 /* segFromHandler 统一到 scripts/lib/seg-from-handler.js —— 见那里的文件头说明。 */
 const { segFromHandler, handlerIndex } = require('./lib/seg-from-handler');
 /* 【迁移说明】用例来自 test-round8-fixes.js，原先用 fs.readFileSync(main.js)。
  * 任务 6 之后 ffmpeg:/target:/rec: 等域搬到了 ipc/，所以读「主进程全部源码」——
  * 断言的语义一直是"主进程里有这个实现"，与它在哪个文件无关。 */
-const mainSrc = readMain({ raw: true });
+const mainSrc = (readMain({ raw: true }) + '\n' + (async () => { const o = []; for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"]) { try { o.push(readSrc(p)); } catch (e) {} } return o.join('\n'); })());
 /* 行为验证：update:cleanup 的判定逻辑（不能靠“代码里有 cmpVer”就算数）。
  * 复刻 main.js 里的取舍规则，在临时目录造出各种版本号的包，看谁被删、谁被留。
  */
@@ -13,6 +13,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
 
 function cmpVer(a, b) {
   const pa = String(a || '').split('.').map(Number), pb = String(b || '').split('.').map(Number);
@@ -107,6 +108,23 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'updclean-'));
 
 
 
+
+/* 【怎么拿到 pruneExeBackups】
+ * 它在 ipc/update.js 的 register(ctx) 内部定义，但只用 path/fsp，
+ * 不碰任何注入能力。所以传一个"合法但空"的 ctx 就能拿到它。
+ * 用 Proxy 兜住未注入的 handler，避免 register 里其它语句把它打断。 */
+function pickPrune() {
+  const stub = new Proxy({}, {
+    get(t, k) {
+      if (k === 'then') return undefined;
+      return typeof k === 'string' ? (() => {}) : undefined;
+    },
+  });
+  const register = require('../ipc/update');
+  const api = register(stub);
+  return api.pruneExeBackups;
+}
+
 t('cmpVer 语义正确', () => {
   assert.strictEqual(cmpVer('0.0.14', '0.0.13'), 1);
   assert.strictEqual(cmpVer('0.0.13', '0.0.13'), 0);
@@ -153,15 +171,10 @@ t('时间戳备份按时间排序、只留最新的', () => {
                   '20260404-040404', '20260505-050505'];
   for (const s of stamps) fs.writeFileSync(path.join(dir, exe + '.bak.' + s), 'x');
 
-  // 复用主进程里的实现：抽出来在本地求值
-  const impl = (() => {
-    const s = mainSrc.indexOf('async function pruneExeBackups');
-    const e = mainSrc.indexOf('\n}', s);
-    return mainSrc.slice(s, e + 2);
-  })();
-  // 用 Function 包一层，注入 fsp/path
-  const fsp = require('fs/promises');
-  const fn = new Function('fsp', 'path', impl + '\nreturn pruneExeBackups;')(fsp, path);
+  /* 【不再从源码抽函数体】pruneExeBackups 已随「检查更新」域搬到 ipc/update.js，
+   * 并在那里导出。从源码抽的函数一旦实现搬家就假红（这次就是）。
+   * 用真实现需要先构造一个 register 上下文 —— 它只用 path/fsp，所以传空对象即可。 */
+  const fn = pickPrune();
   return fn(path.join(dir, exe), 3).then((r) => {
     const left = fs.readdirSync(dir).filter((n) => n.includes('.bak.'));
     assert.strictEqual(left.length, 3, '应剩 3 份时间戳备份，实际 ' + left.length);
@@ -228,8 +241,11 @@ t('22b 主进程两处脚本都必须走 withBom（不许回退成裸 utf8 写�
   assert.ok(/psScript\.withBom\(ps\)/.test(mainSrc), 'apply-update.ps1 没有加 BOM');
   /* 锁的是：rollback.ps1 也必须加 BOM —— 它是升级失败时唯一的自救路径。 */
   assert.ok(/psScript\.withBom\(rb\)/.test(mainSrc), 'rollback.ps1 没有加 BOM');
-  /* 锁的是：主进程必须真的 require lib/ps-script，否则上面的 BOM 是摆设。 */
-  assert.ok(/require\('\.\/lib\/ps-script'\)/.test(mainSrc), '主进程没有引用 lib/ps-script');
+  /* 锁的是：主进程必须真的 require lib/ps-script，否则上面的 BOM 是摆设。
+   * 【路径要跟到新位置】更新域已搬到 ipc/update.js，那里的 require 是 '../lib/ps-script'。
+   * 两种写法都认：main.js 用 './lib/...'，ipc/*.js 用 '../lib/...'。 */
+  assert.ok(/require\('\.\/lib\/ps-script'\)|require\('\.\.\/lib\/ps-script'\)/.test(mainSrc),
+    '主进程没有引用 lib/ps-script');
 });
 
 t('23 更新脚本起不来时必须报错，不能静默退出假装升级', () => {

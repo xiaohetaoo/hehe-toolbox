@@ -481,6 +481,179 @@ img-dedup                                                         (目录选择�
 - **`lib/drop-route.js` 的候选排序**：先按覆盖文件数降序、再按"是否是该扩展名的第一候选"降序，与注释一致；`ambiguous` 只在 >1 时成立。
 - **`js/tools/media/shared.js` 的 `IMG_EXT`**：jpg/jpeg/png/webp/bmp/gif 六个，与 `img-compress`/`img-watermark`/`img-stitch`/`img-scramble`/`img-batch` 的 picker 完全一致（本轮 64 条的核对基准就是它）。
 
+## 第十轮深查（"启动代码审查，反复核验，按收益降序修复 + 视觉同步"）
+
+这一轮把口径换成**「资源与状态的生命周期」**，一次跑五条对账：
+
+1. `setInterval` 是否都有对应 `clearInterval` 与页面生命周期挂钩；
+2. `document/window` 级事件监听是否成对摘除；
+3. **CSS 里的类选择器是否还有 JS/HTML 在用**（R36 只查了反向：JS 有、CSS 没有）；
+4. `disabled = true` 之后是否看得出复位路径；
+5. 对象状态（`state.xxx`）读写的键是否都在初始化字面量里。
+
+前四条几乎全清，第五条也是零（`state.running` 的两处命中其实只出现在注释里 —— 写的是「原来是 `if (state.running) return`」，早已被 `ui.guard()` 取代）。第三条捞到本轮第一个真问题。
+
+### 67. `body.card-dragging-active` 从来没被加上过（`js/card-drag.js`）
+
+`css/app.css` 里有一条：
+
+```css
+body.card-dragging-active { user-select: none; }
+```
+
+全仓没有任何代码 `classList.add('card-dragging-active')`。也就是说：**拖着工具卡片走的时候，鼠标扫过的地方会把页面文字一路选中**，松手后留一片蓝色高亮，看起来像界面出了问题。这条规则本来就是为这个场景写的，只是接线漏了。
+
+修法是三处成对：
+
+- `beginDrag()` 时 `document.body.classList.add(...)`；
+- `onPointerUp()`（含 `pointercancel`）时 `remove`；
+- `js/app.js` 里"拖拽中切页"的清理钩子也 `remove` —— 否则一次拖拽中途切页，全站从此选不中任何文字（`user-select: none` 挂死在 body 上）。
+
+第三点是这类"给 body 挂状态"最典型的翻车方式，必须一起处理。
+
+顺手补了同一条接线的视觉部分：`body.card-dragging-active` 原来只有 `user-select: none`，光标还是箭头。拖到一半手离开卡片（掠过别的卡片或空白）时 `:active` 已经不在原卡片上，光标会变回箭头 —— 看起来像"拖拽断了"。现在这个状态类同时带 `cursor: grabbing`，并给子元素加 `* { cursor: grabbing !important }`（按钮与链接自带 `cursor: pointer`，不加会被它们改回去）。
+
+### 68. 新拆出的 `ipc/file-search.js` 把 lint 与 typecheck 同时打红（本轮修到全绿）
+
+这不是本轮引入的代码：仓库里另一条工作线正在把 `main.js` 的「全局文件搜索」域搬成独立模块，20:19–20:20 落下了 `ipc/file-search.js`、`scripts/split-check.js`、`scripts/split-run.js` 三个未跟踪文件，`main.js` 也改成了 `require('./ipc/file-search')(ctx)`。搬完之后门禁是这样的：
+
+```
+npm run lint     → 4 errors
+  main.js  2345  'fileSearchIpc' is assigned a value but never used
+  scripts/split-run.js 16  'topLevelDefs' / 'localDefs' / 'usedExternals' 未使用
+npm run typecheck → 3 errors
+  ipc/file-search.js(18,18)   TS1005: '}' expected
+  ipc/file-search.js(239,98)  TS2339: Property 'size' does not exist...
+  ipc/file-search.js(239,118) TS2339: Property 'mtime' does not exist...
+```
+
+三条都修了，且都不是"改判据来变绿"：
+
+- **TS1005 是 JSDoc 写错**：`@param {handle: any, send: any, …} ctx` 只写了一层花括号。外层是 JSDoc 的类型定界、内层才是 TS 的对象类型字面量，缺内层就解析失败。改成 `{{…}}` 后，这个文件才真正开始被类型检查 —— 后面那两条 TS2339 正是它暴露出来的。
+- **TS2339 是「先建对象、后补字段」**：`rows.push({ path, name, dir: false })` 之后在 `Promise.all` 里补 `row.size` / `row.mtime`，tsc 把 row 推成封闭类型。改成 push 时就带上 `size: 0, mtime: 0`（0 同时是"还没 stat 到"的显式标记）。
+- **两处 `no-unused-vars` 是拆分残留**：`const fileSearchIpc = require(...)(...)` 的返回值模块根本不用（内部自己调 `handle`），改成不带赋值；`split-run.js` 的解构只留真正用到的 `locateDomain`。
+
+顺带确认了一件更要紧的事：`main.js` 里旧的搜索域代码**确实已经删干净**，不会再和模块里的 `handle` 重复注册（重复注册会让 Electron 在启动时直接抛 "Attempted to register a second handler"）。另外用 `node -e "require('./ipc/file-search')"` 做过一次加载烟测，模块顶层无副作用、导出是函数。
+
+这两处（67/68）都是**用户可感知或门禁可见**的问题，按收益排在前两位。
+
+### 69. 加固：给「渲染层通道引用」补一条守卫（`scripts/test-channels-sync.js` 6h）
+
+`jsconfig.json` 的 `include` 只有 `lib/`、`ipc/`、`scripts/lib/`，`js/` 整个被排除 —— 渲染层 550 处 `Channels.CHANNELS.XXX.YYY` 拼错一个字母不会有任何静态检查，运行时只会得到主进程那句「No handler registered」。原有 6a/6b/6c 对账的是**两份通道表本身**，管不到调用点；6g 只管"不许用字面量"。
+
+新增 6h：剥注释后扫 `js/`、`js/auxwin/`、`js/tools/`、`js/tools/media/` 四个目录，把每个 `Channels.CHANNELS.X.Y` 与 `lib/channels.js` 的 201 个键对账，并断言扫描到的引用数 > 400（防止目录改名后这条静默变成空断言）。
+
+这条现在就是绿的（实测 550 处、0 处拼错），价值在于**未来**：它是渲染层这块唯一能拦住拼错的检查。
+
+### 70. 本轮确认无需改动的（看过、判断过、不动）
+
+- **7 处 `setInterval`**：`api.js` 的假 stats 有心跳停止判定、`life.js` 番茄钟 / `dev.js` 坐标轮询 / `text-tools.js` 自动保存都在 `PageLifecycle.onLeave` 或 `App.onCleanup` 里成对清理，`sys-tools.js` 三处都自己到点 `clearInterval`。
+- **`document`/`window` 级监听**：`app.js`（滚轮/点击/按键/拖拽）、`card-drag.js`、`drop-open.js`、`cmdk.js`、`clip-actions.js`、`job-indicator.js` 都是应用级单例；`dev.js` 的取色器（`pickCleanup` 槽位）与 `cmdk` 的关闭摘除都成对。
+- **`disabled = true` 的 11 处可疑点**：逐条看过，`dir-move`（校验通过才启用，失败/改路径故意禁到重新校验）、`env-manager`（取消后紧跟 `setBusy(false)`）、`launch`（`setExecBusy` 统一恢复）、`batch-ocr`/`img-batch`/`img-dedup`（任务结束时的正常态）、`screen-rec`（摄像头选项在开拍期间禁用）都成立。
+- **`.icon-xl`（28px）**：CSS 有定义、JS 从未使用，属死样式。删除它的收益为零、风险却是"某个正在开发的页面准备用它"，不为此改动，只记录。
+- **`toast-success/error/warn`** 三个类名在"CSS 有、JS 无"的差集里是假阳性：`toast toast-${type}` 是拼接出来的。
+- **`lib/sensitive.js` 的判据**：18 位身份证要求两侧非数字（20 位数字串不会被切一段命中），16 位银行卡是 `^…$` 整段匹配，强密码要求 12–64 位四类字符齐全且单行，base64 规则再过一遍"必须有 +/= 或有大小写混合"。与文件开头「宁可漏判、不可错判」的取舍一致。
+- **窄窗布局**：`css/app.css` 里没有 `min-width ≥ 400px` 的规则，JS 里也没有 `repeat(N, 1fr)` 的固定列 —— 560px 工具窗不会撑破。`!important` 只有 7 处（第十轮为拖拽光标加了 1 处），除那一处外全是隐藏滚动条与 `prefers-reduced-motion`，用法正确。
+
+## 第十一轮深查（"再深入点"）
+
+这一轮换的是**「静态形态 vs 运行环境」**的对账，四条线一起扫：
+
+1. **模块级正则带 `g` 却被 `.test()/.exec()` 复用**（`lastIndex` 在调用之间不清零，同一个正则第二次匹配会从上次位置开始 —— 典型表现是"隔一次才对一次"）；
+2. **`.sort()` 不带比较器**（数字数组会被按字典序排成 `1, 10, 2`）；
+3. **`:root` 里写死的颜色变量，深色主题有没有覆盖**（没覆盖就是浅色值用在深色底上）；
+4. **CSS 里有没有固定 `width ≥ 400px`**（560px 工具窗的横向溢出源）。
+
+前两条几乎全清，第三、四条各捞到一个真问题；另外把 `lib/expr-eval.js`（手写递归下降求值器，从未深审）通读了一遍。
+
+### 71. 深色主题下，代码块与终端看不出边界（`css/app.css`）
+
+`--code-bg: #1D2129` 只在 `:root` 定义了一次，`html[data-theme='dark']` 那一块**从来没覆盖它**。而各套配色的深色卡片底是 `#2B2B2D`（极地白）/ `#1E2430`（雾霭蓝）这一带 —— 与 `#1D2129` 只差一两个色阶。
+
+结果：深色主题下 Markdown 预览的代码块、以及终端输出块，与页面背景几乎同色，**看不出哪里是代码、哪里是正文**。这不是审美问题：代码块里还有 `#7EE787` 的亮绿字，在深色的深色上看着像"整段文本变了颜色"，边界完全没有。
+
+两处一起改：
+
+- 深色主题补 `--code-bg: color-mix(in srgb, var(--d-page-bg) 55%, #000000)` —— 按页面底再压深一档，任何一套配色下都比卡片明显更深；
+- `.md-view pre` 与 `.term` 各加一条 `inset` 内描边（颜色 `color-mix(--text-3 24%, transparent)`）—— 光靠底色深浅在低亮度屏上仍然不够，1px 描边是最后一道保险。描边走变量而不是写死白色，浅色主题下才不会变成一圈刺眼的白框。
+
+顺带说明为什么 `.term` 的底没有跟着改成变量：它的注释写得很清楚——终端语义是"控制台仿真"，深底彩字是通用约定，跟随主题反而在浅色主题下变成白底绿字没法读。所以只补描边，不动底色。
+
+### 72. 计算器输错一个括号，会弹出英文 `RangeError`（`lib/expr-eval.js`）
+
+`normalizePercent()` 把 `50%` 改写成 `(50/100)` 时，若左边是 `)` 就向前扫配对括号。输入 `5)%`（手滑多打一个右括号）时前面根本没有 `(`，扫描指针一路退到 **-1**，接着：
+
+```js
+const operand = out.slice(start);   // start = -1 → slice(-1) 取到的是最后一个元素，语义错位
+out.length = start;                 // 长度 -1 → RangeError: Invalid array length
+```
+
+`evaluate()` 里 `normalizePercent(tokenize(src))` 在 `try` **外面**，所以这个 `RangeError` 直接冒到界面：用户看到的是 `Invalid array length`，而不是"括号不匹配"。实测确认过：`5)%` 抛 `RangeError`，而 `(5%`、`((2+3)%` 都正常给中文提示 —— 说明只有"多一个右括号"这条路径漏了。
+
+修法是改写前判一次越界，越界就放弃这一处改写、把 token 原样推回去，让 parser 去报它该报的中文错。修后 `5)%` → 「表达式尾部有多余内容」，同时把既有语义全部回归了一遍：`50%=0.5`、`(2+3)%=0.05`、`sqrt(4)%=0.02`、`pi%`、`10 % -3 = 1`、`50%+10%=0.6`、`50%*2=1`、`1_000=1000`、`2^3^2=512`、`-2^2=-4`、`5%3=2` 全部不变。
+
+回归测试 `test-expr-eval.js` 补第 31 条（三种括号不配对的输入都必须报中文错、且不能是 `RangeError`，并顺带锁住 `(2+3)%` 没被这条兜底误伤）。
+
+### 73. 拖到一半切页，全站从此选不中文字（`js/card-drag.js`，上一轮自己引入的）
+
+第 67 条给 `body` 加了 `card-dragging-active`（禁选中 + 抓取光标）。当时补了三个摘除点：`onPointerUp`、`onPointerUp` 的 `pointercancel` 分支、`js/app.js` 的 `onCleanup`。
+
+漏了第四个：**模块自己的 `destroy()`**。它摘了六个监听、删了拖拽中的幽灵节点、把 `dragging`/`session` 置空，但没摘 body 上的类。拖拽途中切页时 `pointerup` 不会再到达 `document`，这个类就永久留在 body 上 —— 用户看到的是「全站选不中任何文字、光标一直是大手」，而且看不出任何原因。这类"给 body 挂状态"的缺陷，清理点必须覆盖**每一个**退出路径，不是"主要路径 + 一两个兜底"。
+
+顺带说明为什么这条的收益排在 72 之前：它是我上一轮引入的，且影响面是整站（不是单个工具页）；72 只在用户真的输错括号时触发。
+
+### 74. 本轮确认无需改动的（看过、判断过、不动）
+
+- **模块级 `g` 正则**：脚本初筛 13 处，逐条核实**全是假阳性** —— `lib/power-gate.js` 的 `reDash` 是函数内局部变量，每次调用新建，`lastIndex` 不会跨调用残留；其余 12 处都在 `scripts/` 的一次性校验脚本里。产品代码零命中。
+- **`.sort()` 无比较器**：`js/tools/json-regex.js`、`js/tools/text-tools.js`、`lib/drop-route.js` 三处都是**字符串数组**（键名、标签名、扩展名），字典序正是想要的；全仓没有对数字数组裸 `.sort()`。
+- **`:root` 颜色变量的深色覆盖**：25 项覆盖齐全，差集里只剩 `--l-*` / `--d-*` 两组（由 9 套配色层按主题给值，本来就该在 `:root` 里是浅色默认值）。
+- **固定宽度**：`css/app.css` 里 `width ≥ 400px` 一条都没有，全是 `max-width`（`max-width` 在窄容器里不会溢出），560px 工具窗安全。
+- **`lib/startup-inventory.js`**（77 行，第一次读）：`\Microsoft\` 前缀过滤只认路径不认名字（第三方把任务命名成 "Microsoft xxx" 不会误伤）、`asArray` 兼容 ConvertTo-Json 的单条/多条两种形状、三处 `.sort()` 都带 `localeCompare`。没有改动点。
+- **`lib/env-path.js`**（134 行）：盘符根 `C:\` 与盘符相对 `C:` 的区分、`stripTrailingSep` 的 `\\?\C:` 长路径前缀、全删空时不许返回 `";"`（否则空 PATH 项会被 Windows 解释成当前目录）—— 这几条都已经处理过，`prependEntries` 的"先 strip 再按语义去重"顺序也是对的。
+- **`ipc/file-search.js` 的 USN 索引段**（新拆出来的模块，第一次读）：C# 内嵌代码里的转义（`"\\\\.\\"` → `\\.\`、`"E\\t"` → `E<TAB>`）逐条对过；JS 侧按 `\t` 切分、`TextDecoder` 带 `stream: true` 跨 64KB 块不截断多字节中文、`exit` 时 flush 残留、`errMsg === 5` 翻成"需要管理员权限"。没有改动点。
+
+## 第十二轮深查（"再查"）
+
+这一轮换的是**「用户输入 → 同步执行的规模」**这条线：哪里会把用户随手粘贴的内容直接喂给一个不可中断的同步操作，哪里就会卡死界面。顺着它还查到三处"某一处处理了、相邻的另一处没处理"的老问题。
+
+### 75. 正则测试页：粘贴一份日志就能把界面冻死（`js/tools/json-regex.js`）
+
+`fire()` 同步跑在渲染线程上，`[...text.matchAll(re)]` 对文本长度和匹配数量都**没有任何上限**：
+
+- 一份 1MB 的日志配一个再普通不过的 `\w+`，就能得到几十万个匹配；
+- 每个匹配还要 `m.slice(1)` 建分组数组，再拼成几十万行写进 `textarea`。
+
+结果：点进去粘一份日志，界面整段冻住 —— 窗口拖不动、连关闭按钮都不响应。用户完全不知道发生了什么。
+
+已加两道闸：文本超过 20 万字符只测前 20 万（`matchAll` 的迭代器是惰性的，截断后不会白算后面），匹配超过 5000 处只列前 5000。两种情况都在状态栏用中文说清楚「文本过长，只测了前 200,000 字符」「匹配超过 5000 处，只列前 5000 处」，而不是悄悄少算。替换栏与测试栏现在共用同一份（可能已截断的）文本，不会出现两栏对不上。
+
+**还有一半没修**：像 `(a+)+$` 这种回溯爆炸的表达式，对三十个字符就能同步跑几十秒，而同步正则一旦开始就无法中断 —— 长度上限对它无效。正解是把匹配扔进 Worker 并设超时 `terminate`，CSP 其实已经放开了 `worker-src 'self' blob:`，但那要新增 worker 文件、消息协议和「孤儿脚本」类的测试豁免，是一整块改造。已记进「发现但未修」。
+
+### 76. 批量重命名：正则写错时，一个字都不改也不说话（`js/tools/file-tools.js`）
+
+`newName()` 里的正则替换是 `try { ... } catch (e) { /* invalid regex */ }` —— 预览阶段这么写是对的（不能因为一个坏正则让整页报错），但它同时把**执行阶段**的失败也吞了：
+
+用户勾了「正则」、在替换规则里输入 `[`（少一个 `]`）、点「执行重命名」→ 文件一个都没改名、界面没有任何提示。用户只会得出"这个功能坏了"的结论，然后去翻别的原因。
+
+已在执行入口（`applyBtn` 的 guard 内、`ensureExifTimes` 之前）补一次预校验，非法就 `toast('替换规则里的正则无效：…', 'error')` 并中止。判据特意与 `newName` 里的完全一致（`useRegex.checked && findIn.value`），否则会出现"校验说没问题、执行却静默不改"的错位。
+
+### 77. 批量图片：一张图被同时算成「成功」和「失败」（`js/tools/media/img-batch.js`）
+
+写盘成功后先 `ok++`，然后两次 `STAT`（原图尺寸、输出尺寸）也在同一个 `try` 里。只要其中任何一次抛错（原图恰好在这一瞬间被删 / 被移动 / 被占用），就会落到下面的 `catch` 里 `fail++` —— 同一张图 +1 成功、+1 失败：
+
+- 底部「成功 N / 失败 M」之和会大于总数；
+- 点「停止」时算的「剩余 X 张未处理」= `paths.length - ok - fail`，会算成负数。
+
+写盘成功就是成功，尺寸只是显示用的附加信息。已把两次 `STAT` 挪进自己的 `try`，读不到就不显示尺寸。因为 R30-18 那条断言锁着「写盘后必须**先**复查轮次、**紧接**追加结果行」，所以最终形态是：`WRITE` → `break` 复查 → 立刻 `appendChild` 结果行 → 再单独 `STAT` 并用 `preview.lastElementChild` 把尺寸补到那一行。第一版我图省事把 `STAT` 留在中间，结果把这条断言的距离窗口撑爆（结果 26 条里挂了 1 条），改回"先追加、后补尺寸"才既满足锁语义又不丢信息。这和第 49 条（`target-size` 的音视频成功数被算两遍）是同一类缺陷 —— 所以修完这一处，顺手在全渲染层扫了 `ok++` / `ok += 1` 之后三行内还有 `await` 的所有位置，**现在是零**。
+
+### 78. 本轮确认无需改动的（看过、判断过、不动）
+
+- **`.replace(正则, 用户输入)` 里的 `$1`/`$&`**：全仓只有两处，一处第二参是 `path.sep`（安全），一处是正则测试页的「替换为」—— 那里 `$1` 正是要支持的功能，占位提示已经写明「支持 $1 $2 分组引用」。不是缺陷。
+- **搜索高亮的正则转义**（`js/app.js` 的 `highlightHit`）：先 `escapeHtml` 再 `escapeRe`，`*+?^${}()|[]\` 全转义，用户搜 `1.5` 不会被当成通配符。正确。
+- **`outline: none` 的 6 处**：`titlebar 搜索框`、`首页搜索框`、`.input`、`.pane-ta` 都有配对的 `:focus` 描边（border-color + 2px 光晕）；命令面板的 `.cmdk-input` 没有焦点环，但它是模态面板里唯一的输入控件、打开即聚焦，属可接受。
+- **`transition: all` 3 处**：数量很少，且都在卡片/hover 这类小范围元素上，改成具体属性没有可感知收益。
+- **`lib/startup-inventory.js`、`lib/env-path.js`、`ipc/file-search.js`** 三个未深审文件在第十一轮已通读完，本轮复查无新增。
+
 ## 筛查方法与边界
 
 - **只读不跑**：没有启动 Electron，没有跑 `HEHE_SMOKE`。所有验证都是纯 Node：把纯函数取出来跑（CSV、mojibake、download、archive-guard、EXIF），或起本地 HTTP server 做端到端（下载实体）。
@@ -490,7 +663,7 @@ img-dedup                                                         (目录选择�
 
 ## 测试
 
-第三轮把 `test-round35-fixes.js` 从 23 条扩到 33 条，第四轮扩到 37 条，第五轮扩到 42 条（R36-11…R36-19：pdf-plus 加密拦截、pdf.js 密码提示、空目录防重入、定时关机判序、工具链文件级停止、音视频双计、搬家失败卡片、空分隔符、便签写盘失败），第六轮扩到 44 条（R36-20 PDF 列表类名两边对账、R36-21 加密说明与真实行为一致），第七轮扩到 46 条（R36-22 僵尸链接批量清理的失败收敛与 warn 级别、R36-23 `dialog.close` 中英两表齐备）。第八轮扩到 49 条：R37-01（`isEnterCommit` 的两条判据与两个导出面）、R37-02（6 个输入框调用点逐个对账，且命令面板无残留旧判断）、R37-03（失败清单必须绑定目录、渲染时必须比对目录）。第九轮扩到 51 条：R38-01（路由表不能把文件送给不认它的工具：exif-view 不进 png、img2pdf 不许出现在 webp/bmp/gif/tif/tiff/ico/svg、四种无解扩展名不登记、bmp 要带 img-dedup）、R38-02（不收拖入的工具必须给明确提示，且兜底按指纹去重）。
+第三轮把 `test-round35-fixes.js` 从 23 条扩到 33 条，第四轮扩到 37 条，第五轮扩到 42 条（R36-11…R36-19：pdf-plus 加密拦截、pdf.js 密码提示、空目录防重入、定时关机判序、工具链文件级停止、音视频双计、搬家失败卡片、空分隔符、便签写盘失败），第六轮扩到 44 条（R36-20 PDF 列表类名两边对账、R36-21 加密说明与真实行为一致），第七轮扩到 46 条（R36-22 僵尸链接批量清理的失败收敛与 warn 级别、R36-23 `dialog.close` 中英两表齐备）。第八轮扩到 49 条：R37-01（`isEnterCommit` 的两条判据与两个导出面）、R37-02（6 个输入框调用点逐个对账，且命令面板无残留旧判断）、R37-03（失败清单必须绑定目录、渲染时必须比对目录）。第九轮扩到 51 条：R38-01（路由表不能把文件送给不认它的工具：exif-view 不进 png、img2pdf 不许出现在 webp/bmp/gif/tif/tiff/ico/svg、四种无解扩展名不登记、bmp 要带 img-dedup）、R38-02（不收拖入的工具必须给明确提示，且兜底按指纹去重）。第十轮没有往 `test-round35-fixes.js` 里加（67/68 两处要么是纯接线、要么只能靠门禁本身守），改动落在 `test-channels-sync.js`：新增 6h（渲染层 550 处通道引用必须全在表内、且引用数 > 400 防止目录改名后变成空断言），该脚本由 7 条增至 8 条。第十一轮新增的是 `test-expr-eval.js` 第 31 条：括号不配对的三种输入（`5)%`、`5))%`、`(5)%))%`）都必须报中文错且不能是 `RangeError`，并顺带锁住 `(2+3)%` 没被这条兜底误伤（该文件 20 → 21 条）。
 
 第六轮另外补了两处纯函数的行为断言：`test-safename.js` +3（`U+202E` 双向控制符、`\x7f`、笔记名同一路径）、`test-temp-names.js` +1（`10c2` 录制分段目录与 FFmpeg 安装包同毫秒不撞名，并回验白名单仍命中）。
 
@@ -504,11 +677,18 @@ img-dedup                                                         (目录选择�
 
 ## 门禁
 
-- `npm run lint`：0
-- `npm run typecheck`：0
-- 完整 `node scripts/run-tests.js`（第九轮深查后的最终代码）：**254 个脚本 / 2926 条 PASS / 0 失败**（第八轮前为 2921，第八轮 +3 到 2924，第九轮 +2 到 2926）；7 个环境脚本跳过（`test-dir-move-e2e`、`test-dir-move-impl`、`test-env-userenv-read`、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`）
-- `test-source-assertions.js`：6/6 PASS
-- 断言基线 `scripts/assertions-baseline.json` 已 `--write` 重拍（2926）
+- **`npm run lint`：0（第十轮开始时是 4，见第 68 条）**
+- **`npm run typecheck`：0（第十轮开始时是 3，见第 68 条）**
+- 完整 `node scripts/check-assertion-count.js --write`（第十二轮深查后的最终代码）：**260 个脚本 / 2986 条 PASS / 0 失败**（第九轮末为 254 / 2926；此后另一条工作线加了 6 个脚本，第十轮把 `test-round26-fixes.js` 的 R26-02 修好、新增 6h，第十一轮新增 `test-expr-eval.js` 第 31 条；第十二轮只改实现、不增删断言，条数不变）；8 个环境脚本跳过（`test-dir-move-e2e`、`test-dir-move-impl`、`test-env-userenv-read`、`test-packaged-assets`、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`）
+- `test-source-assertions.js`：6/6 PASS（第十轮把 `scripts/split-check.js` A=2、`scripts/split-run.js` A=1 以 `exact:` 理由登记进基线 —— 它们是拆分工具，按行号读原文是本职）
+- 断言基线 `scripts/assertions-baseline.json` 已 `--write` 重拍（2986）
+
+### 第十轮另外修好的两处「红」是怎么来的
+
+`check-assertion-count.js --write` 第一次跑出来是 **1 个失败 + SA 红**，都不是本轮改动引起：
+
+- **`test-round26-fixes.js` R26-02「找不到 handler：SEARCH.QUERY」**：这条断言原本读 `readSrc('main.js')` 来找四条搜索入口的 `limit` 归一化。搜索域搬到 `ipc/file-search.js` 后，`SEARCH.QUERY`/`QUICK`/`ES` 不在 main.js 里了 —— 断言失效不是功能坏了，是搜索位置没跟着走。按本文件既有的 `SYS_INFO_SRC` 模式补一个 `FILE_SEARCH_SRC` 拼进去，断言内容一个字没改。
+- **SA-3 报 3 处裸 `readFileSync`**：`split-check.js` 2 处、`split-run.js` 1 处。这两个是"按行号切 main.js"的拆分工具，`readSrc` 剥注释会让行号整体错位、切出来的区间就不是原来那段代码，所以不能改。登记进 `scripts/source-assertions-baseline.txt` 并写清理由（不要用生成器的默认类别 —— 它会归到"存量源码断言"，语义不对）。
 
 ## 关于提交状态的说明
 
@@ -518,7 +698,7 @@ img-dedup                                                         (目录选择�
 
 ## 范围
 
-本轮改动：`lib/csv-table.js`、`lib/mojibake.js`、`lib/archive-guard.js`、`lib/download.js`、`lib/safe-name.js`、`lib/temp-names.js`、`ipc/fs-ops.js`、`ipc/net-lan.js`、`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`main.js`、`js/api.js`、`js/i18n.js`、`js/app.js`、`js/ui.js`、`js/tools/{dev,file-tools,net-tools,sys-tools,text-tools,security,office,pdf-pages,pdf-plus,chain,target-size,dir-move,life,link-doctor}.js`、`js/tools/media/{exif-view,img-scramble,img-dedup,img-watermark,av-convert,video-trim,video-press,audio-cut,screen-rec}.js`、`lib/clip-analyze.js`、`css/app.css`，以及上列测试与基线文件。第八轮追加：`js/cmdk.js`、`js/tools/convert.js`、`eslint.config.js`、`scripts/test-cmdk.js`、`scripts/test-tool-render-tdz.js`（后两个是既有断言随实现同步）。第九轮追加：`lib/drop-route.js`、`js/drop-open.js`。
+本轮改动：`lib/csv-table.js`、`lib/mojibake.js`、`lib/archive-guard.js`、`lib/download.js`、`lib/safe-name.js`、`lib/temp-names.js`、`ipc/fs-ops.js`、`ipc/net-lan.js`、`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`main.js`、`js/api.js`、`js/i18n.js`、`js/app.js`、`js/ui.js`、`js/tools/{dev,file-tools,net-tools,sys-tools,text-tools,security,office,pdf-pages,pdf-plus,chain,target-size,dir-move,life,link-doctor}.js`、`js/tools/media/{exif-view,img-scramble,img-dedup,img-watermark,av-convert,video-trim,video-press,audio-cut,screen-rec}.js`、`lib/clip-analyze.js`、`css/app.css`，以及上列测试与基线文件。第八轮追加：`js/cmdk.js`、`js/tools/convert.js`、`eslint.config.js`、`scripts/test-cmdk.js`、`scripts/test-tool-render-tdz.js`（后两个是既有断言随实现同步）。第九轮追加：`lib/drop-route.js`、`js/drop-open.js`。第十轮追加：`js/card-drag.js`（67）、`js/app.js` 的清理钩子（67）、`css/app.css`（67 的光标部分）、`scripts/test-channels-sync.js`（69）、`scripts/test-round26-fixes.js`（R26-02 随拆分同步）、`scripts/source-assertions-baseline.txt`（登记两个拆分工具），以及为把门禁修绿而动的 `main.js`、`ipc/file-search.js`、`scripts/split-run.js`（68，这三个是仓库里另一条"拆 main.js 搜索域"工作线刚落下的文件，本轮只改语法/类型/残留变量，不动它的拆分设计）。第十一轮追加：`css/app.css`（71 的 `--code-bg` 深色覆盖与两处内描边）、`lib/expr-eval.js`（72）、`js/card-drag.js` 的 `destroy()`（73）、`scripts/test-expr-eval.js`（第 31 条回归）。第十二轮追加：`js/tools/json-regex.js`（75 的规模上限）、`js/tools/file-tools.js`（76 的执行前正则校验，本文件第六轮起就在改动清单里）、`js/tools/media/img-batch.js`（77 的计数双算）。
 
 ## 发现但未修（需要产品决策，不是"没看到"）
 
@@ -529,3 +709,4 @@ img-dedup                                                         (目录选择�
 5. **剪贴板历史图片仍以完整 base64 读回**：本轮只做了缓存（避免重复读盘），真正的缩略图生成需要主进程侧 resize，收益不如缓存直接。
 6. **13 个"纯粘贴型"工具不支持拖放**（第九轮第 65 条）：`text-stats`/`text-batch`/`case-convert`/`csv-json`/`local-notes`/`json-format`/`regex-test`/`html-entity`/`unicode-convert`/`diff-tool`/`markdown-preview`/`diff3`/`img-dedup`。本轮只做了"失败可见"（明确提示改手动粘贴），真正支持拖入要逐页接 `READ_FILE_TEXT`/`READ_FILE_B64`、并处理编码与超大文件，属功能开发。整个"文本 / 数据"分类的路由现在实质上只能起"告诉你该用哪个工具"的作用。
 7. **`.ts` 同时是 MPEG-TS 与 TypeScript**：路由到音视频（ffmpeg 确实能读 MPEG-TS）。因为候选是两个、会弹面板、可以取消，按"歧义交给用户"的原则保留；真要区分只能靠嗅探文件头，成本与收益不匹配。
+8. **正则测试页的回溯爆炸（ReDoS）**（第十二轮第 75 条的另一半）：长度与匹配数上限挡住了"粘大文件"这一类卡死，但 `(a+)+$` 这种表达式对三十个字符就能同步跑几十秒，而**同步正则一旦开始就无法中断** —— 没有任何长度闸门能拦住它。正解是把匹配放进 Worker 并设超时 `terminate`：CSP 已放开 `worker-src 'self' blob:`，技术上可行，但要新增 worker 文件、消息协议、失败回退，还要处理"未被 index.html 加载的脚本"在既有测试里算不算孤儿。属架构改造，需要单独一轮。同类风险也存在于 `js/tools/file-tools.js` 的批量替换（同样是用户正则 + 用户文本，同样同步），两处应一起改。

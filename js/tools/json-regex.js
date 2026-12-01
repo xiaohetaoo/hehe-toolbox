@@ -142,6 +142,17 @@
         'HTML 标签': '<[^>]+>',
         '空白行': '^\\s*$\\n?'
       };
+      /* 【必须有规模上限】这个页面的输入完全由用户控制，而 fire() 是同步跑在
+       * 渲染线程上的：一份 1MB 的日志配一个再普通不过的正则（\w+、\S+）就能
+       * 得到几十万个匹配，每个还要 slice(1) 建分组数组、再拼成几十万行写进
+       * textarea —— 界面会整段冻住，连窗口都拖不动，而用户只是粘了份日志。
+       *
+       * 另一类卡死是回溯爆炸（(a+)+$ 对三十个字符就能跑几十秒）。同步正则
+       * 一旦开始就无法中断，只能在 Worker 里跑 + 超时 terminate —— CSP 其实
+       * 已经放开了 worker-src blob:，但那是一整块改造，记在 docs 的
+       * 「发现但未修」里。这里先把「规模」这条最容易撞上的路掐掉。 */
+      const MAX_TEXT = 200000;
+      const MAX_MATCHES = 5000;
       function fire() {
         status.textContent = '';
         status.style.color = '';
@@ -149,11 +160,21 @@
         if (!patternIn.value) return;
         try {
           const re = new RegExp(patternIn.value, flagsIn.value.includes('g') ? flagsIn.value : flagsIn.value + 'g');
-          const text = testTa.value;
-          const matches = [...text.matchAll(re)];
-          if (!matches.length) { status.textContent = '无匹配'; status.style.color = 'var(--text-3)'; }
+          const fullText = testTa.value;
+          const text = fullText.length > MAX_TEXT ? fullText.slice(0, MAX_TEXT) : fullText;
+          /* 逐条取到上限就停：matchAll 的迭代器是惰性的，break 之后不会再往下算。 */
+          const matches = [];
+          for (const m of text.matchAll(re)) {
+            if (matches.length >= MAX_MATCHES) break;
+            matches.push(m);
+          }
+          const notes = [];
+          if (fullText.length > MAX_TEXT) notes.push(`文本过长，只测了前 ${MAX_TEXT.toLocaleString()} 字符`);
+          if (matches.length >= MAX_MATCHES) notes.push(`匹配超过 ${MAX_MATCHES} 处，只列前 ${MAX_MATCHES} 处`);
+          const note = notes.length ? '（' + notes.join('；') + '）' : '';
+          if (!matches.length) { status.textContent = '无匹配' + note; status.style.color = 'var(--text-3)'; }
           else {
-            status.textContent = `✓ 匹配 ${matches.length} 处`;
+            status.textContent = `✓ 匹配 ${matches.length} 处` + note;
             status.style.color = 'var(--success)';
             matchOut.value = matches.map((m, i) => {
               const groups = m.slice(1).map((g, gi) => g != null ? `  组${gi + 1}: ${g}` : '').filter(Boolean).join('\n');
@@ -166,6 +187,7 @@
             // 替换场景默认补上 g（重复加也无害）。
             const rf = flagsIn.value.includes('g') ? flagsIn.value : flagsIn.value + 'g';
             const re2 = new RegExp(patternIn.value, rf);
+            /* 替换与测试用同一份（可能已截断的）文本，否则两栏对不上。 */
             replOut.value = text.replace(re2, replaceIn.value);
           }
         } catch (e) { status.textContent = '✗ ' + e.message; status.style.color = 'var(--danger)'; }

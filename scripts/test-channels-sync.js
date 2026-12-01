@@ -120,6 +120,36 @@ t('6d 表里的通道名格式合法（域:动作，且不含空格/大写）', 
   assert.deepStrictEqual(bad, [], '通道名格式异常（应为 域:动作，全小写）：\n  ' + bad.join('\n  '));
 });
 
+t('6h 渲染层引用的 Channels.CHANNELS.X.Y 都在表里（js/ 不过 tsc，这里是唯一守卫）', () => {
+  /* 【为什么必须有这条】jsconfig.json 的 include 只列了 lib/、ipc/、scripts/lib/，
+   * 渲染层 js/ 整个被排除 —— 那里 500 多处 `Channels.CHANNELS.XXX.YYY`、
+   * 拼错一个字母（比如 READ_FILE_B64 写成 READ_FILE_BASE64）不会有任何静态检查，
+   * 运行时变成 invoke(undefined)，报的却是主进程那句「No handler registered」，
+   * 排查方向会被完全带偏。6a/6b/6c 只对账「表本身」，管不到调用点。 */
+  const lib = libChannels().flatten();
+  const keys = new Set(Object.keys(lib));
+  const dirs = ['js', 'js/auxwin', 'js/tools', 'js/tools/media'];
+  const refs = [];
+  for (const d of dirs) {
+    let names = [];
+    try { names = fs.readdirSync(path.join(ROOT, d)).filter((n) => n.endsWith('.js')); } catch (e) { continue; }
+    for (const n of names) {
+      const rel = (d + '/' + n).replace(/^\.\//, '');
+      /* readSrc 默认剥注释：注释里写着 `Channels.CHANNELS.X.Y` 这种占位说明，
+       * 不剥会被当成真实引用。 */
+      const src = readSrc(rel);
+      for (const m of src.matchAll(/Channels\.CHANNELS\.([A-Z0-9_]+)\.([A-Z0-9_]+)/g)) {
+        refs.push({ rel, key: m[1] + '.' + m[2] });
+      }
+    }
+  }
+  /* 锁的是：调用点引用了表里不存在的键 —— 运行时 invoke(undefined)，界面只报通道未注册。 */
+  const bad = [...new Set(refs.filter((r) => !keys.has(r.key)).map((r) => r.rel + ' → ' + r.key))];
+  assert.deepStrictEqual(bad, [], '渲染层引用了表里不存在的通道键：\n  ' + bad.join('\n  '));
+  /* 锁的是：扫描面本身 —— 目录改名或文件移走后引用数会掉到 0，那时上面那条会永久为绿。 */
+  assert.ok(refs.length > 400, '渲染层通道引用只扫到 ' + refs.length + ' 处，检查扫描目录是否还对');
+});
+
 t('6e index.html 在 ui.js 之前引入了 channels.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(html.includes('js/channels.js'), 'index.html 未引入 js/channels.js');

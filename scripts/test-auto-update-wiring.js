@@ -12,7 +12,7 @@ const { readSrc } = require('./lib/harness');
 const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');
-const main = readSrc('main.js');
+const main = readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/update.js');
 const prefs = readSrc('lib/prefs-spec.js');
 
 let pass = 0, fail = 0;

@@ -20,6 +20,7 @@
  * 整张安全网对系统目录完全失效（能直接删 D:\Windows\System32 里的文件）。
  */
 const pg = require('../lib/path-guard');
+const { readSrc } = require('./lib/harness');
 const B = String.fromCharCode(92);
 const p = (s) => s.split('/').join(B);
 
@@ -38,7 +39,7 @@ t('关键目录来自 SystemRoot / ProgramFiles 等环境变量', () => {
 });
 
 t('CRITICAL_DIRS 不再包含写死的 C 盘字符串（改为动态）', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'path-guard.js'), 'utf8');
+  const src = readSrc('lib/path-guard.js');
   /* 旧实现的特征：一个数组里连续 9 行 C:\\ 开头的字符串 */
   const hardcodedBlock = /const CRITICAL_DIRS\s*=\s*\[\s*\n\s*'C:\\\\Windows'/;
   /* 锁的是：「CRITICAL_DIRS 不再包含写死的 C 盘字符串（改为动态）」这一组回归。

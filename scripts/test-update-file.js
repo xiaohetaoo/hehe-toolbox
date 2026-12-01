@@ -1,10 +1,38 @@
 'use strict';
 const { t, done, assert, readSrc } = require('./lib/harness');
-const { scanBrace } = require('../lib/src-scan');
 const { verifyUpdateFile } = require('../lib/update-file');
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { rmDir } = require('./lib/test-fs');
 const { segFromHandler } = require('./lib/seg-from-handler');
+
+/* 【mock electron】ipc/update.js 自己 require('electron') 取 app.getPath。
+ * 这个测试跑在纯 Node 里，没有 electron 模块。用 Module._load 拦一层，
+ * 只在本次进程内生效 —— 不污染其他测试，也不改被测代码。
+ * 【userData 与 exe 都要可改】
+ *   · userData → 拼 <userData>/update 目录并校验新文件在那里
+ *   · exe      → 要被替换的那个文件，必须是 .exe 名字（模块会检查） */
+const __electronMock = { userData: os.tmpdir(), exe: path.join(os.tmpdir(), 'app.exe') };
+{
+  const Module = require('module');
+  const origLoad = Module._load;
+  Module._load = function (request) {
+    if (request === 'electron') {
+      return {
+        app: {
+          getPath: (k) => {
+            if (k === 'userData') return __electronMock.userData;
+            if (k === 'exe') return __electronMock.exe;
+            return os.tmpdir();
+          },
+          isPackaged: false, exit: () => {}, quit: () => {},
+        },
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+}
+
+
 function executable() {
   const bytes=Buffer.alloc(128); bytes.write('MZ'); bytes.writeUInt32LE(64,0x3c); bytes.write('PE\0\0',64); return bytes;
 }
@@ -34,15 +62,33 @@ t('页面不能改写更新元数据或通过原型路径注入元数据',()=>{
   assert.deepStrictEqual(writes,[['settings.fontSize',16]]);
 });
 t('真实更新预检绑定主进程元数据；校验失败不生成脚本',()=>fixture(async root=>{
-  const source=readSrc('main.js',{raw:true}); const start=source.indexOf('async function updateApplyImpl('), open=source.indexOf(') {',start)+2;
-  const code=source.slice(start,scanBrace(source,open));
-  const update=path.join(root,'update'); fs.mkdirSync(update);
-  const file=path.join(update,'release.exe'); fs.writeFileSync(file,'');
-  let metadata={assetName:'release.exe',assetSize:128,assetSha256:null};
-  const fn=new Function('fs','fsp','path','crypto','app','psSingleQuote','updateFile','updateCacheGet','pathGuard','psScript','spawnDetached', code+';return updateApplyImpl;')(
-    fs,fs.promises,path,crypto,{getPath:key=>key==='exe'?path.join(root,'current.exe'):root},s=>"'"+s.replace(/'/g,"''")+"'",
-    require('../lib/update-file'),()=>({payload:metadata}),require('../lib/path-guard'),
-    require('../lib/ps-script'),()=>null);
+  /* 【不再从源码抽函数体】updateApplyImpl 已随「检查更新」域搬到 ipc/update.js
+   * 并在那里导出。从源码抽的函数一旦实现搬家就假红（这次就是）。
+   * 【不能用 Proxy 兜底】register 内部会立刻用到 handle/send/storeGet 等，
+   * 传空对象或 Proxy 会让真实的模块加载流程抛错。这里给一套最小可用实现。 */
+  /* 【userData 与 exe 都指向 root】updateApplyImpl 用 app.getPath('userData') 拼
+   * <userData>/update 并校验新文件就在那里；app.getPath('exe') 是要被替换的目标。 */
+  __electronMock.userData = root;
+  __electronMock.exe = path.join(root, 'current.exe');
+  const update = path.join(root, 'update');
+  fs.mkdirSync(update);
+  const file = path.join(update, 'release.exe');
+  fs.writeFileSync(file, '');
+  let metadata = { assetName: 'release.exe', assetSize: 128, assetSha256: null };
+  const noop = () => {};
+  const ctx = {
+    handle: noop,
+    send: noop,
+    prefsGet: (k, d) => d,
+    psSingleQuote: (s) => "'" + String(s).replace(/'/g, "''") + "'",
+    spawnDetached: noop,
+    storeGet: (k, d) => (k === 'updateCache' ? { payload: metadata } : d),
+    storeSet: noop,
+    jobs: new Map(),
+    crashLogDir: () => root,
+    isQuittingRef: { get: () => false, set: noop },
+  };
+  const fn = require('../ipc/update')(ctx).updateApplyImpl;
   await assert.rejects(()=>fn({newExe:file,dryRun:true}),/体积/);
   assert.strictEqual(fs.existsSync(path.join(update,'apply-update.ps1')),false);
   fs.writeFileSync(file,executable());

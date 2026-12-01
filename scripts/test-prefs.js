@@ -164,7 +164,7 @@ t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
 t('PS-6 主进程侧也必须夹取（不能只靠渲染层校验）', () => {
   /* 锁的是：prefsGet 被绕过，直接用 storeGet 拿原始值 ——
    * 那样手工改一句配置文件就能把标尺下限设成 0（抓不住的窗口）。 */
-  const main = readSrc('main.js');
+  const main = readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   assert.ok(/function prefsGet\(/.test(main), '主进程缺少 prefsGet');
   /* 锁的是：主进程自己重新实现一份夹取（两边区间必然漂移）。 */
   assert.ok(/prefsSpec\.normalize\(key, raw\)/.test(main),

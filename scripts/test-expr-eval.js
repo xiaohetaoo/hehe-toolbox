@@ -9,6 +9,7 @@
  *   2) 任何「试图执行代码」的输入都必须报错，而不是被执行
  */
 const assert = require('assert');
+const { readSrc } = require('./lib/harness');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const ev = require('../lib/expr-eval');
@@ -124,7 +125,7 @@ t('括号/表达式不完整要报错而不是返回垃圾值', () => {
 
 /* ---- 4. 实现本身不含 eval ---- */
 t('实现源码里没有 eval / Function 构造', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'expr-eval.js'), 'utf8');
+  const src = readSrc('lib/expr-eval.js');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   assert.ok(!/\beval\s*\(/.test(code), '实现里仍有 eval(');
   assert.ok(!/new\s+Function/.test(code), '实现里仍有 new Function');
@@ -203,6 +204,25 @@ t('30 expr-eval：常量后的百分号也算后缀（pi% / e%）', () => {
     const got = EEx.evaluate(e);
     assert.ok(near(got, want), 'evaluate(' + JSON.stringify(e) + ') 应为 ' + want + '，实际 ' + got);
   }
+});
+
+t('31 expr-eval：括号不配对时不能抛英文 RangeError', () => {
+  const EEx = require(path.join(ROOT, 'lib', 'expr-eval'));
+  /* 锁的是：normalizePercent 改写百分号时，左侧是 `)` 但向前扫不到配对的 `(`，
+   * 扫描指针落到 -1，接着 out.slice(-1) 取到最后一个元素、out.length = -1
+   * 直接抛 RangeError: Invalid array length。
+   * 用户输入 `5)%` 这种手滑写法，看到的是英文技术错误，而不是「括号不匹配」。
+   * 修复后一律交给 parser 报中文错，且不能是 RangeError。 */
+  for (const bad of ['5)%', '5))%', '(5)%))%']) {
+    let thrown = null;
+    try { EEx.evaluate(bad); } catch (e) { thrown = e; }
+    assert.ok(thrown, 'evaluate(' + JSON.stringify(bad) + ') 应该报错，实际没报');
+    assert.ok(!(thrown instanceof RangeError),
+      'evaluate(' + JSON.stringify(bad) + ') 抛了 RangeError（英文技术错误）：' + thrown.message);
+    assert.ok(/[\u4e00-\u9fa5]/.test(thrown.message), '错误信息必须是中文，实际：' + thrown.message);
+  }
+  /* 合法的括号式百分比不能被这条兜底误伤 */
+  assert.ok(Math.abs(EEx.evaluate('(2+3)%') - 0.05) < 1e-9, '(2+3)% 应为 0.05');
 });
 
 /* ==================== 28. acl-repair：写权限 ≠ 完全控制 ==================== */

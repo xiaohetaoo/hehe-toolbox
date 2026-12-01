@@ -1,7 +1,7 @@
 'use strict';
 const { t, done, readTree, readMain, readSrc } = require('./lib/harness');
 const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
-const mainSrc = readMain({ raw: true });
+const mainSrc = readMain({ raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
 /* 第五轮审查：破坏性 bug 的回归测试。
  *
  * 本轮的核心是「杜绝破坏性 bug」——用户数据被毁掉比功能失效严重得多。
@@ -24,7 +24,16 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
  * 下面几条断言的语义是「主进程里有没有这个实现、是不是这个形态」，
  * 与它住在哪个文件无关 —— 只读 main.js 会让它们永久假红，
  * 而假红到最后就是整段被忽略。需要「只有 main.js」的地方仍用 read('main.js')。 */
-const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js');
+const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js')
+  /* 【已拆出去的域也拼进来】update 域的升级脚本（const ps = [...]）、
+   * scheduler 的补执行策略、sys-info 的还原点/自启、exec-process 的进程判据，
+   * 都在 ipc/ 下。断言语义一直是「主进程里有没有这个实现」，与住在哪个文件无关。 */
+  + String.fromCharCode(10) + read('ipc/update.js')
+  + String.fromCharCode(10) + read('ipc/scheduler.js')
+  + String.fromCharCode(10) + read('ipc/sys-info.js')
+  + String.fromCharCode(10) + read('ipc/exec-process.js')
+  + String.fromCharCode(10) + read('ipc/office-convert.js')
+  + String.fromCharCode(10) + read('ipc/file-search.js');
 /* 任务 9 把 media.js 拆成了 js/tools/media/*.js，媒体相关的源码断言
  * 一律改读整棵树 —— 断言的语义是「媒体工具里有这个实现」，
  * 与它被拆成几个文件无关。 */
@@ -364,7 +373,7 @@ t('P0 临时产物白名单覆盖所有本应用目录', () => {
 
 /* ================= P1：升级脚本三个破坏点 ================= */
 t('P1 升级脚本备份不覆盖历史版本', () => {
-  const fn = updateScriptBody(read('main.js'));
+  const fn = updateScriptBody(readMainPlusFs());
   /* 锁的是：「P1 升级脚本备份不覆盖历史版本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
@@ -375,7 +384,7 @@ t('P1 升级脚本备份不覆盖历史版本', () => {
   assert.ok(/Destination \(\$backup \+ "\." \+ \$stamp\)/.test(fn), '历史备份没保留');
 });
 t('P1 升级脚本替换后校验大小', () => {
-  const fn = updateScriptBody(read('main.js'));
+  const fn = updateScriptBody(readMainPlusFs());
   assert.ok(fn.includes('$srcLen'), '没有记录源大小');
   /* 锁的是：「P1 升级脚本替换后校验大小」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
@@ -387,7 +396,7 @@ t('P1 升级脚本替换后校验大小', () => {
   assert.ok(fn.includes('大小不符'), '没有大小校验');
 });
 t('P1 升级脚本启动失败时保留下载包', () => {
-  const fn = updateScriptBody(read('main.js'));
+  const fn = updateScriptBody(readMainPlusFs());
   /* 锁的是：「P1 升级脚本启动失败时保留下载包」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
@@ -527,7 +536,8 @@ t('P1 zip:extract 同名不覆盖', () => {
   assert.ok(fn.includes('uniqueTarget'), '解压仍会覆盖同名文件');
 });
 t('P1 uniqueTarget 自身有穿越防护', () => {
-  const s = read('main.js');
+  /* office:convert 已搬到 ipc/office-convert.js */
+  const s = read('main.js') + String.fromCharCode(10) + read('ipc/office-convert.js');
   /* 锁的是：「P1 uniqueTarget 自身有穿越防护」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
@@ -625,7 +635,8 @@ t('P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越）', () => {
 
 /* P0-2 Office 转换覆盖同基名文件 */
 t('P0 office:convert COM 分支用 uniqueTarget', () => {
-  const s = read('main.js');
+  /* office:convert 已搬到 ipc/office-convert.js */
+  const s = read('main.js') + String.fromCharCode(10) + read('ipc/office-convert.js');
   /* 锁的是：「P0 office:convert COM 分支用 uniqueTarget」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
@@ -641,7 +652,8 @@ t('P0 office:convert LibreOffice 分支先转临时目录再挪', () => {
    * 所以这里断言两件事：
    *   1) 该分支调用了 tempNames.uniqTmpDir（临时中转目录的来源）；
    *   2) 该分支用了 uniqueTarget（输出名唯一化）。 */
-  const s = read('main.js');
+  /* office:convert 已搬到 ipc/office-convert.js */
+  const s = read('main.js') + String.fromCharCode(10) + read('ipc/office-convert.js');
   const i = s.indexOf('if (soffice) {');
   assert.ok(i > 0, '找不到 LibreOffice 分支');
   /* 【窗口要给足余量】这里不是在测"代码有多紧凑"，而是在测"分支里有没有那几个动作"。
@@ -896,7 +908,7 @@ t('P2 GIF 转码失败时清理残缺文件', () => {
    *
    * 改成锚定语义：定位 makeGif 分支起点，用括号配平取出**整个分支**，
    * 在整段里找那两件事。注释多长、代码在第几行都不影响。 */
-  const s = readMain();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const at = s.indexOf('let gifOut = null;');
   assert.ok(at > 0, '找不到 GIF 转码分支（let gifOut）');
   const open = s.indexOf('{', s.indexOf('if (makeGif)', at));
@@ -917,7 +929,7 @@ t('P2 GIF 转码失败时清理残缺文件', () => {
 /* P2 audio-cut 自我覆盖防护 */
 t('P2 ffmpeg:audio-cut 拒绝输出等于输入', () => {
   /* 同上：ffmpeg:audio-cut 已搬到 ipc/media-ffmpeg.js。 */
-  const s = readMain();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const i = handlerIndex(s, 'ffmpeg:audio-cut');
   const seg = s.slice(i, i + 700);
   /* 锁的是：「P2 ffmpeg:audio-cut 拒绝输出等于输入」这一组回归。

@@ -98,6 +98,11 @@ html[data-theme='dark'] {
   --input-bg: #333336;
   --danger-light: rgba(245, 63, 63, 0.16);
   --danger-hover: rgba(245, 63, 63, 0.10);
+  /* 【代码块底在深色主题下要单独压一档】:root 里写死 #1D2129，与深色卡片底
+   * （各配色 --d-card-bg 都在 #1E2129 ~ #1E2430 一带）几乎同色 —— Markdown
+   * 预览里的代码块会与页面融为一体，看不出哪里是代码。这里按页面底再压深，
+   * 任何一套配色下都比卡片明显更深。 */
+  --code-bg: color-mix(in srgb, var(--d-page-bg) 55%, #000000);
 }
 
 /* ============ 配色主题（9 套） ============ */
@@ -1116,6 +1121,11 @@ textarea.input { resize: vertical; line-height: 1.6; }
   background: #1D2129; color: #7EE787; font-family: Consolas, "Courier New", monospace; font-size: 12px;
   border-radius: 8px; padding: 12px; overflow: auto; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
   max-height: 380px; min-height: 120px; user-select: text; cursor: text;
+  /* 【深色主题下要一条内描边】这个底是写死的 #1D2129，而深色主题的卡片底在
+   * #2B2B2D 一带 —— 两者只差一档，终端块会和卡片糊在一起，看不出边界
+   * （与 .md-view pre 是同一类问题，那里同样补了描边）。
+   * 描边走 --text-3 混透明，浅色/深色都自适应。 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 20%, transparent);
 }
 .term .t-hl { color: #6CB6FF; }
 .term .t-err { color: #FF7B72; }
@@ -1625,6 +1635,10 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .md-view pre {
   background: var(--code-bg); color: #7EE787;
   padding: 12px; border-radius: 6px; overflow: auto;
+  /* 【1px 内描边把边界说清楚】深色主题下代码块只比卡片深一档，光靠底色差别
+   * 在低亮度屏上几乎看不出来。描边颜色走 --text-3 混透明，浅色/深色自适应，
+   * 不写死白色 —— 写死会在浅色主题里变成一圈刺眼的白框。 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 24%, transparent);
 }
 .md-view pre code { background: none; color: inherit; }
 .md-view blockquote {
@@ -1820,5 +1834,10 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .tool-card { cursor: grab; }
 .tool-card:active { cursor: grabbing; }
 
-/* 【拖拽期间禁止选中文本】否则会一边拖一边把标题选蓝 */
-body.card-dragging-active { user-select: none; }
+/* 【拖拽期间禁止选中文本】否则会一边拖一边把标题选蓝。
+ * 光标也一起锁成 grabbing：拖动时手会离开原来那张卡片（掠过别的卡片或空白处），
+ * 那时 :active 已经不在卡片上了，光标会变回箭头 —— 看起来像"拖拽断了"。
+ * 这两个声明必须同时存在，所以挂在同一个 body 状态类上。 */
+body.card-dragging-active { user-select: none; cursor: grabbing; }
+/* 拖拽态下所有子元素也不许把光标改回去（按钮/链接自带 cursor: pointer）。 */
+body.card-dragging-active * { cursor: grabbing !important; }

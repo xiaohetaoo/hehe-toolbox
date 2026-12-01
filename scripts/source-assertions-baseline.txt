@@ -140,3 +140,5 @@ scripts/prepare-store-screenshots.js | A=1 | B=0 | exact:读的是图片文件�
 scripts/test-store-config.js | A=3 | B=0 | exact:三处读的都不是「项目源码文本」——① package.json（JSON 配置，用 JSON.parse 读）；② scripts/prepare-store-screenshots.js 的 MAP 数组（统计截图数量，需要原文做正则提取，readSrc 剥注释后反而可能改变数组形态）；③ docs/store-submission.md（商店文案，检查广告法禁用词）。全是读数据/配置，不是源码断言。
 scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里校验的是「脚本加载顺序」这种结构事实：sort-tools 与 card-drag 必须早于 app.js。
 scripts/split-ipc-domain.js | A=3 | B=0 | exact:拆分工具必须读**原文**而不是剥注释后的文本 —— 它的工作就是按行号切分 main.js 并原样搬到新模块，剥注释会把要搬的代码弄坏（注释里的说明正是拆分依据）。这不是"用源码字符串断言替代行为测试"，是代码生成工具。
+scripts/split-check.js | A=2 | B=0 | exact:拆分工具的校验脚本：它要判断「main.js 里这段代码是否还在、搬到哪个新模块了」，必须读原文按行号/原文比对。readSrc 会剥注释并改变行号，校验结论会失真。读源码是本职，不是用源码字符串替代行为测试。
+scripts/split-run.js | A=1 | B=0 | exact:拆分工具的执行脚本：读 main.js 原文后按 `split(/\r?\n/)` 取行、按行号切片搬到新模块。必须 raw —— readSrc 剥注释会让行号映射整体错位，切出来的区间就不是原来那段代码。

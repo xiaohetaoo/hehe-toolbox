@@ -88,7 +88,7 @@ t('SC1 hardenWindow 装了权限请求 / 权限检查两个 handler', () => {
   /* 锁的是：Electron 默认批准所有权限请求。本项目页面渲染大量用户可控文本
    * （Markdown、笔记、OCR 结果、diff），默认全开等于给内容注入准备放大器。
    * 两个 handler 口径必须一致 —— 只装 request 会出现"请求被拒但检查通过"。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：权限 handler 缺失 —— Electron 默认批准所有权限请求 */
   assert.ok(/setPermissionRequestHandler/.test(s), '没有 setPermissionRequestHandler');
   /* 锁的是：权限 handler 缺失 —— Electron 默认批准所有权限请求 */
@@ -100,7 +100,7 @@ t('SC2 权限白名单只放行本应用真的要用的几项', () => {
    * 或者顺手把 geolocation / midi 也加进去。
    * 本应用真正需要的：media（录音/摄像头/设备枚举）、notifications、
    * clipboard-read、fullscreen。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：权限白名单缺失或放行了不该放行的权限 */
   const m = s.match(/const ALLOWED = new Set\(\[([^\]]*)\]\)/);
   assert.ok(m, '找不到权限白名单 ALLOWED');
@@ -127,7 +127,7 @@ t('SC3 所有 BrowserWindow 都调了 hardenWindow', () => {
    * hardenWindow(变量)，只是隔了 15 行以上。
    * 这里按"从 new BrowserWindow 到下一个函数/语句边界"取窗口，
    * 再要求这段里出现 hardenWindow。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   const lines = s.split('\n');
   const bad = [];
   for (let i = 0; i < lines.length; i++) {
@@ -145,7 +145,7 @@ t('SC4 hardenWindow 拒绝新开窗口并拦截外链导航', () => {
   /* 锁的是：window.open() 默认会新建一个继承 webPreferences 的窗口；
    * will-navigate 不拦则页面可以跳去任意 http(s) 地址，
    * 跳走之后那个页面就脱离了本应用的控制。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
   assert.ok(/setWindowOpenHandler/.test(s), '没有 setWindowOpenHandler');
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
@@ -184,10 +184,11 @@ t('SC5 拿不到打包参数时按生产态处理（不挂测试钩子）', () =
 t('PDF1 笔记导出的 HTML 被净化（剥 script / 事件属性 / javascript:）', () => {
   /* 锁的是：把渲染层传来的 html 原样拼进 data: URL。
    * 那是让任意脚本进入离屏文档；不能假设上游一定净化过（另一个进程的承诺）。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   assert.ok(/function sanitizeNoteHtml\(/.test(s), '没有 sanitizeNoteHtml');
   /* 锁的是：笔记导出未净化 HTML —— 任意脚本进入离屏文档 */
-  const fnSrc = readSrc('main.js').match(/function sanitizeNoteHtml\(html\)\s*\{[\s\S]*?\n\}/);
+  /* 【sanitizeNoteHtml 仍在 main.js 本体】（笔记导出 PDF 域未拆分） */
+  const fnSrc = (() => { const m = /function sanitizeNoteHtml[\s\S]*?\n\}/.exec(readSrc('main.js')); return m ? [m[0]] : null; })();
   assert.ok(fnSrc, '找不到 sanitizeNoteHtml 函数体');
   const fn = new Function(fnSrc[0] + '; return sanitizeNoteHtml;')();
   /* 锁的是：笔记导出未净化 HTML —— 任意脚本进入离屏文档 */
@@ -205,7 +206,7 @@ t('PDF1 笔记导出的 HTML 被净化（剥 script / 事件属性 / javascript:
 t('PDF2 导出等图片解码而不是睡固定时长', () => {
   /* 锁的是：`await new Promise(r => setTimeout(r, 300))` 之后立刻 printToPDF。
    * 笔记里带本地图片时 300ms 内图片可能还没解码完，导出的 PDF 里图片是空白。 */
-  const s = readSrc('main.js');
+  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   const i = s.indexOf("handle(CH.NOTES.PDF");
   assert.ok(i > 0, '找不到 notes:pdf handler');
   const seg = s.slice(i, i + 2600);
@@ -324,7 +325,8 @@ t('SC7 主进程有一次性的执行逻辑与过期补执行策略', () => {
   /* 锁的是：只加了通道没有真正的计时与恢复。
    * 另外 setTimeout 有 2^31-1ms 上限（约 24.8 天），超过会被当成 1ms
    * 立刻触发 —— 那是灾难性误触发，必须有分段。 */
-  const s = readSrc('main.js');
+  /* armOnceAll 已随「周期任务」域搬到 ipc/scheduler.js */
+  const s = readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/scheduler.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：一次性定时缺启动恢复 / 缺过期策略 / 未处理 setTimeout 上限 */
   assert.ok(/function armOnceAll\(/.test(s), '没有 armOnceAll（启动恢复）');
   /* 锁的是：一次性定时缺启动恢复 / 缺过期策略 / 未处理 setTimeout 上限 */

@@ -49,7 +49,11 @@
       "scripts/prepare-store-screenshots.js",
       "scripts/make-store-logo.js",
       "lib/sort-tools.js",
-      "js/card-drag.js"
+      "js/card-drag.js",
+      "ipc/file-search.js",
+      "ipc/update.js",
+      "ipc/scheduler.js",
+      "ipc/office-convert.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -95,7 +99,8 @@
       "test-ci-env.js",
       "test-store-config.js",
       "test-sort-tools.js",
-      "test-sort-tools-wiring.js"
+      "test-sort-tools-wiring.js",
+      "test-cmpver-prerelease.js"
     ]
   },
   "ui-shell": {

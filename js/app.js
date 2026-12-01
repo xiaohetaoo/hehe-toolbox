@@ -2122,6 +2122,8 @@ function attachCardDrag(grid, moduleId) {
       try {
         document.querySelectorAll('.tool-card-dragging').forEach((el) => el.remove());
         document.querySelectorAll('.tool-card-placeholder').forEach((el) => el.remove());
+        /* 拖拽中切页：body 上的"禁止选中"也必须摘掉，否则整站从此选不中文字 */
+        document.body.classList.remove('card-dragging-active');
       } catch (e) {}
     });
   }

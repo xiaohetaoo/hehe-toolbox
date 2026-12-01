@@ -10,6 +10,7 @@
  *   · **下载可以静默，安装必须用户确认** —— 这条最关键
  */
 const assert = require('assert');
+const { readSrc } = require('./lib/harness');
 const A = require('../lib/auto-update');
 
 let pass = 0, fail = 0;
@@ -210,7 +211,9 @@ t('AU29 商店版一律不自动更新', () => {
 t('AU30 商店版判断排在所有条件最前面（不会被开关放过）', () => {
   /* 锁的是：把 isStore 判断挪到 enabled 之后 —— 用户一开开关就自更新了，
    * 而微软不管用户开没开开关，一律不允许。 */
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'auto-update.js'), 'utf8');
+  /* 【readSrc 只收一个路径】原来写的是 readSrc('lib', 'auto-update.js')，
+   * 那是"多参数"写法，实际会把 'lib' 当路径 → EISDIR（读目录）。 */
+  const src = readSrc('lib/auto-update.js');
   /* 按行取 shouldAutoUpdate 的函数体（到首个行首的 '}' 为止）。
    * 【为什么不用 indexOf('/**')】函数体内没有块注释，那样切会切到文件末尾，
    * 得到空字符串，判据就永远失败。

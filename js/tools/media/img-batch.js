@@ -113,12 +113,23 @@ register({
             if (cancelFlag || batchToken !== batchRunSeq) break;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, finalPath, dataUrl.split(',')[1]);
             ok++;
-            const origSize = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
-            const newSize = (await invoke(Channels.CHANNELS.FS.STAT, finalPath)).size;
-            /* 写盘与 STAT 期间也可能切页：不要把旧轮结果追加进复用页面。 */
+            /* 写盘后立刻复查并追加结果行（R30-18 锁的正是"复查必须在追加之前"）。 */
             if (cancelFlag || batchToken !== batchRunSeq) break;
-            preview.appendChild(div('form-row', h('span', { class: 'tag tag-green' }, '✓'), h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, name),
-              h('span', { class: 'field-hint' }, `${fmtBytes(origSize)} → ${fmtBytes(newSize)}（${newSize <= origSize ? '-' : '+'}${Math.abs((1 - newSize / origSize) * 100).toFixed(0)}%）`)));
+            preview.appendChild(div('form-row', h('span', { class: 'tag tag-green' }, '✓'), h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, name)));
+            /* 【尺寸是附加信息，读不到就算了】原来两次 STAT 夹在 ok++ 与追加之间，
+             * 任何一次抛错（原图恰好在这一瞬间被删/移动）都会落到下面的 catch 里
+             * fail++ —— 而 ok++ 已经执行过，于是同一张图 +1 成功又 +1 失败：
+             * 底部「成功 N / 失败 M」之和大于总数，「剩余 X 张」还会算成负数。
+             * 写盘成功就是成功，尺寸读不到就不显示。
+             * （与第五轮 target-size 的「音视频成功数被算两遍」是同一类缺陷。） */
+            try {
+              const origSize = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
+              const newSize = (await invoke(Channels.CHANNELS.FS.STAT, finalPath)).size;
+              /* 这两次 STAT 期间也可能切页：补尺寸同样要看轮次，别写进复用页面。 */
+              if (!cancelFlag && batchToken === batchRunSeq && preview.lastElementChild) {
+                preview.lastElementChild.appendChild(h('span', { class: 'field-hint' }, `${fmtBytes(origSize)} → ${fmtBytes(newSize)}（${newSize <= origSize ? '-' : '+'}${Math.abs((1 - newSize / origSize) * 100).toFixed(0)}%）`));
+              }
+            } catch (e) { /* 尺寸读不到不影响这一张的成功判定 */ }
           } catch (e) {
             if (cancelFlag || batchToken !== batchRunSeq) break;
             fail++;

@@ -1,17 +1,19 @@
 'use strict';
-const { t, done, readMain } = require('./lib/harness');
+const { t, done } = require('./lib/harness');
 /* 主进程源码：迁移来的 cmpVer 用例要把真实现从里面抽出来跑。 */
-const mainSrc = readMain({ raw: true });
 /* 版本号规则（2026-11-18 用户最新约定）：
  * 末位 0–9，满 10 向中位进 1；**0.9.9 → 0.10.0**（中位可 ≥10）；
  * 最大位只有得到用户明确允许才升（CLI 需 --major --approved）。 */
 const assert = require('assert');
 const { normalize, isValid, parse, bump, bumpMajor, fmt } = require('./version');
 
+
+
 function loadCmpVer() {
-  const i = mainSrc.indexOf('function cmpVer');
-  const j = mainSrc.indexOf('\n}', i) + 2;
-  return new Function(mainSrc.slice(i, j) + '\nreturn cmpVer;')();
+  /* 【不再从源码里抽函数体】cmpVer 早已抽到 lib/auto-update.js（导出名 cmpVersion）。
+   * 从源码抽的函数一旦实现搬家，测试就假红 —— 这次就是。
+   * 直接 require 真实导出：测的是同一份实现，搬家也不会红。 */
+  return require('../lib/auto-update').cmpVersion;
 }
 
 t('合规版本号被接受（中位允许 ≥10）', () => {

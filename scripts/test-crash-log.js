@@ -417,7 +417,11 @@ t('自动更新重启（app.exit 路径）也会清掉会话标记', () => {
     if (t.startsWith('*') || t.startsWith('//')) continue;
     // 锁的是：必须精确定位到「自动更新重启」那一处 app.exit，
     // 而不是任意一个 app.exit（冒烟测试里也有，那些不需要清标记）。
-    if (/isQuitting = true; app\.exit\(0\)/.test(lines[i])) { exitLine = i; break; }
+    // 【两种写法都认】isQuitting 在 main.js 里是 let，本地赋值是 `isQuitting = true`；
+    // 但它随「检查更新」域搬到 ipc/update.js 后改成了 ref 形式
+    // `isQuittingRef.set(true)` —— 那是为了跨模块共享同一份状态，语义不变。
+    if (/isQuitting = true; app\.exit\(0\)/.test(lines[i])
+      || /isQuittingRef\.set\(true\); app\.exit\(0\)/.test(lines[i])) { exitLine = i; break; }
   }
   assert.ok(exitLine > 0, '找不到自动更新重启的 app.exit 调用');
   // 往上找 25 行内的 clearMarker（补的语句就在同一段里）
