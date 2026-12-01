@@ -1780,3 +1780,45 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   }
   .spinner { animation: spin 0.8s linear infinite !important; }
 }
+
+/* ===== 卡片拖拽排序 =====
+ * 【为什么用 transform 而不是改 left/top】transform 不触发布局，
+ * 拖拽时其他卡片的重排不会引起整页 reflow，60fps 才稳。
+ * will-change 只在拖拽时加，避免常驻占显存。 */
+.tool-card-dragging {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 9999;
+  pointer-events: none;
+  /* 【必须留过渡】松手落位要滑回去，没有过渡会瞬间跳 */
+  transition: transform 200ms cubic-bezier(.2,.8,.2,1), box-shadow 160ms ease;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .22), 0 3px 8px rgba(0, 0, 0, .12);
+  will-change: transform;
+  cursor: grabbing;
+  /* 拖起来时略微提亮，和"拿在手上"的心理模型一致 */
+  opacity: .97;
+}
+
+/* 占位块：保持原卡片占据的空间，视觉上不塌陷
+ * 【为什么用虚线不要实线】实线看起来像另一张卡片，用户会以为多了一个。
+ * 虚线 + 半透明一眼就知道"这里空着，松手会落在这"。 */
+.tool-card-placeholder {
+  border: 2px dashed var(--primary);
+  border-radius: 10px;
+  background: var(--primary-light, rgba(59, 130, 246, .06));
+  opacity: .6;
+  /* 占位块出现时轻微淡入，不要突然冒出来 */
+  animation: ph-in 140ms ease;
+}
+@keyframes ph-in {
+  from { opacity: 0; transform: scale(.96); }
+  to   { opacity: .6; transform: scale(1); }
+}
+
+/* 可拖的卡片给一个抓取光标暗示 */
+.tool-card { cursor: grab; }
+.tool-card:active { cursor: grabbing; }
+
+/* 【拖拽期间禁止选中文本】否则会一边拖一边把标题选蓝 */
+body.card-dragging-active { user-select: none; }

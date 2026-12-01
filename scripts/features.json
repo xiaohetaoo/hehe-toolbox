@@ -47,7 +47,9 @@
       "cli/hehe-cli.js",
       "lib/auto-update.js",
       "scripts/prepare-store-screenshots.js",
-      "scripts/make-store-logo.js"
+      "scripts/make-store-logo.js",
+      "lib/sort-tools.js",
+      "js/card-drag.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -91,7 +93,9 @@
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",
-      "test-store-config.js"
+      "test-store-config.js",
+      "test-sort-tools.js",
+      "test-sort-tools-wiring.js"
     ]
   },
   "ui-shell": {

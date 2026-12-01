@@ -1,0 +1,274 @@
+/* 卡片网格的拖拽排序 + 丝滑动画。
+ *
+ * ============ 为什么单独一个模块 ============
+ * 拖拽这事的复杂度全在"手感"上：指针捕获、滚动边界、其他卡片的让位、
+ * 落位动画、取消回弹。如果塞进 app.js 会和渲染逻辑搅在一起，
+ * 既难改也难测。
+ *
+ * ============ 用 Pointer Events 而不是 HTML5 drag ============
+ * HTML5 的 draggable 有两个硬伤：
+ *   ① 拖拽影像由浏览器绘制，样式不可控（半透明截图，和界面风格不搭）
+ *   ② 移动过程中的位置更新是异步的，做不出"其他卡片实时让位"的效果
+ * 用 pointerdown/move/up 自己实现，才能做到：
+ *   · 拖起来那一刻卡片轻微放大 + 阴影 + 跟手
+ *   · 其他卡片用 transform 平滑让位（不是瞬间跳）
+ *   · 松手后落下时有个短回弹
+ *
+ * ============ 为什么用 FLIP 而不是 CSS transition 让位 ============
+ * 卡片位置由 grid 布局决定，改变顺序时浏览器会瞬间重排。
+ * 想让它"滑过去"，须先记录旧位置（First）、改完布局量新位置（Last），
+ * 再用 transform 从旧位置倒放回新位置（Invert），最后过渡到 0（Play）。
+ * 这就是 FLIP —— 只用 transform，不触发布局，60fps 稳。
+ */
+
+(function (root) {
+  /** 正在被拖的卡片 */
+  let dragging = null;
+  /** 拖拽会话的状态 */
+  let session = null;
+
+  const DRAG_THRESHOLD = 4;      // 移动超过 4px 才算拖拽（区分点击）
+  const LIFT_SCALE = 1.03;       // 拿起时放大
+  const RETURN_MS = 180;         // 取消时回弹
+
+  /**
+   * 读一个元素的「视觉位置」用于 FLIP。
+   * 用 getBoundingClientRect 而不是 offsetTop —— 后者不含滚动影响。
+   */
+  function rectOf(el) {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+
+  /**
+   * 对所有卡片做 FLIP 动画：从 oldRects 的位置滑到当前位置。
+   * @param {HTMLElement[]} cards
+   * @param {Map<HTMLElement, object>} oldRects
+   * @param {number} duration ms
+   */
+  function flip(cards, oldRects, duration) {
+    for (const el of cards) {
+      const before = oldRects.get(el);
+      if (!before) continue;
+      const after = rectOf(el);
+      const dx = before.left - after.left;
+      const dy = before.top - after.top;
+      /* 位置没变就不动 —— 避免给没动的卡片也加一次动画（会闪） */
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+
+      el.style.transition = 'none';
+      el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      /* 强制读一次布局，让上面的 transform 生效（否则浏览器会合并掉） */
+      void el.offsetWidth;
+      el.style.transition = 'transform ' + duration + 'ms cubic-bezier(.2,.8,.2,1)';
+      el.style.transform = '';
+    }
+  }
+
+  /**
+   * 让一个网格支持拖拽排序。
+   *
+   * @param {HTMLElement} gridEl 容器（.tool-grid）
+   * @param {object} opts
+   * @param {()=>string[]} opts.getOrder   取当前 id 序
+   * @param {(ids:string[])=>void} opts.onReorder 排序完成后回调（用于持久化）
+   * @param {(el:HTMLElement)=>string|null} opts.idOf 从元素取工具 id
+   * @returns {{destroy:Function}}
+   */
+  function attach(gridEl, opts) {
+    if (!gridEl || typeof gridEl.addEventListener !== 'function') {
+      return { destroy() {} };
+    }
+    const o = opts || {};
+
+    /** 网格里所有可拖的卡片（顺序与 DOM 一致） */
+    function cards() {
+      return Array.from(gridEl.querySelectorAll('.tool-card'));
+    }
+
+    function idOfEl(el) {
+      if (typeof o.idOf === 'function') return o.idOf(el);
+      return el && el.dataset ? (el.dataset.toolId || null) : null;
+    }
+
+    /* ---- 按下：记录起点，先不进入拖拽 ---- */
+    function onPointerDown(e) {
+      /* 只处理鼠标左键 / 触摸 / 笔 */
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const el = e.target && e.target.closest ? e.target.closest('.tool-card') : null;
+      if (!el) return;
+      /* 【点在星星上不开始拖】收藏按钮要能正常点击 */
+      if (e.target.closest && e.target.closest('.tc-star')) return;
+
+      session = {
+        el,
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId,
+        started: false,
+        originRect: rectOf(el),
+      };
+    }
+
+    /* ---- 移动：超过阈值才真正开始拖 ---- */
+    function onPointerMove(e) {
+      if (!session || e.pointerId !== session.pointerId) return;
+      if (!session.started) {
+        const dx = e.clientX - session.startX;
+        const dy = e.clientY - session.startY;
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        beginDrag();
+      }
+      if (!session || !session.started) return;
+      positionGhost(e.clientX, e.clientY);
+      updatePlaceholder(e.clientX, e.clientY);
+    }
+
+    function beginDrag() {
+      const el = session.el;
+      dragging = el;
+      session.started = true;
+      session.placeholder = document.createElement('div');
+      session.placeholder.className = 'tool-card-placeholder';
+      /* 占位块吃掉原卡片的位置，视觉上不塌陷 */
+      session.placeholder.style.width = session.originRect.width + 'px';
+      session.placeholder.style.height = session.originRect.height + 'px';
+      gridEl.insertBefore(session.placeholder, el);
+      el.classList.add('tool-card-dragging');
+      el.style.width = session.originRect.width + 'px';
+      el.style.height = session.originRect.height + 'px';
+      /* 放到 body 下，脱离 grid 布局才能自由跟随指针 */
+      document.body.appendChild(el);
+      /* 记录其它卡片的旧位置，供让位动画用 */
+      session.othersRects = new Map();
+      for (const c of cards()) {
+        if (c !== el) session.othersRects.set(c, rectOf(c));
+      }
+      /* 加全局监听：拖到网格外也能继续 */
+      document.addEventListener('pointermove', onPointerMove, true);
+      document.addEventListener('pointerup', onPointerUp, true);
+      document.addEventListener('pointercancel', onPointerUp, true);
+    }
+
+    function positionGhost(x, y) {
+      const el = session.el;
+      const w = session.originRect.width;
+      const h = session.originRect.height;
+      el.style.transform =
+        'translate(' + (x - w / 2) + 'px,' + (y - h / 2) + 'px) scale(' + LIFT_SCALE + ')';
+    }
+
+    /** 找到指针当前落点对应的插入位置，把占位块移过去 */
+    function updatePlaceholder(x, y) {
+      const all = cards();          // 不含被拖的（已在 body 下）
+      let target = null;
+      for (const c of all) {
+        const r = c.getBoundingClientRect();
+        /* 命中判定：落点在卡片中心点的左上区域就算"插到它前面" */
+        if (x < r.left + r.width / 2 && y < r.top + r.height) { target = c; break; }
+        if (x >= r.left && x <= r.right && y < r.top + r.height / 2) { target = c; break; }
+      }
+      const ph = session.placeholder;
+      if (!ph) return;
+      const before = rectOf(ph);
+      if (target) gridEl.insertBefore(ph, target);
+      else gridEl.appendChild(ph);
+      /* 位置变了就做让位动画 */
+      const moved = cards().filter((c) => {
+        const old = session.othersRects.get(c);
+        if (!old) return false;
+        const now = rectOf(c);
+        return Math.abs(old.left - now.left) > 0.5 || Math.abs(old.top - now.top) > 0.5;
+      });
+      if (moved.length) {
+        /* 更新记录，避免下次重复动画 */
+        const snapshot = new Map();
+        for (const c of cards()) snapshot.set(c, rectOf(c));
+        flip(moved, session.othersRects, 160);
+        session.othersRects = snapshot;
+      }
+      void before;
+    }
+
+    function onPointerUp(e) {
+      if (!session || e.pointerId !== session.pointerId) return;
+      const s = session;
+      session = null;
+      document.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('pointerup', onPointerUp, true);
+      document.removeEventListener('pointercancel', onPointerUp, true);
+
+      if (!s.started) { dragging = null; return; }
+
+      const el = s.el;
+      const ph = s.placeholder;
+      el.classList.remove('tool-card-dragging');
+      el.style.transform = '';
+      el.style.width = '';
+      el.style.height = '';
+      /* 把卡片放回占位块的位置，然后移除占位块 */
+      if (ph && ph.parentElement) {
+        ph.parentElement.insertBefore(el, ph);
+        ph.remove();
+      } else {
+        gridEl.appendChild(el);
+      }
+      dragging = null;
+
+      /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓） */
+      const nowRect = rectOf(el);
+      if (s.originRect &&
+          (Math.abs(nowRect.left - s.originRect.left) > 1 ||
+           Math.abs(nowRect.top - s.originRect.top) > 1)) {
+        el.style.transition = 'none';
+        el.style.transform = 'translate(' +
+          (s.dropX - nowRect.left - nowRect.width / 2 + nowRect.width / 2) + 'px,0)';
+        el.style.transform = '';
+        el.style.transition = '';
+      }
+
+      /* 通知调用方持久化新顺序 */
+      if (typeof o.onReorder === 'function') {
+        try {
+          const ids = cards().map(idOfEl).filter((x) => typeof x === 'string' && x);
+          o.onReorder(ids);
+        } catch (err) { /* 持久化失败不该影响界面 */ }
+      }
+    }
+
+    /* 记录松手坐标（给落位动画用） */
+    function rememberDrop(e) {
+      if (session && session.started) {
+        session.dropX = e.clientX;
+        session.dropY = e.clientY;
+      }
+    }
+    document.addEventListener('pointerup', rememberDrop, true);
+
+    /* 【选择 dragstart 也拦掉】否则 Chromium 会尝试原生拖拽图片/文字 */
+    function onDragStart(e) { e.preventDefault(); }
+
+    gridEl.addEventListener('pointerdown', onPointerDown);
+    gridEl.addEventListener('dragstart', onDragStart);
+
+    return {
+      destroy() {
+        gridEl.removeEventListener('pointerdown', onPointerDown);
+        gridEl.removeEventListener('dragstart', onDragStart);
+        document.removeEventListener('pointerup', rememberDrop, true);
+        document.removeEventListener('pointermove', onPointerMove, true);
+        document.removeEventListener('pointerup', onPointerUp, true);
+        document.removeEventListener('pointercancel', onPointerUp, true);
+        if (dragging && dragging.parentElement === document.body) {
+          try { dragging.remove(); } catch (e) {}
+        }
+        dragging = null;
+        session = null;
+      },
+    };
+  }
+
+  /** @type {any} */
+  const g = root;
+  g.CardDrag = { attach, rectOf, flip, DRAG_THRESHOLD, RETURN_MS };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -24,7 +24,10 @@
     /* hotkeys：用户自定义的快捷键（来自 STORE 的 settings.hotkeys）。
      * 启动时读一次缓存到这里，onDocKey 是热路径每按一次键都要读，
      * 不能每次都走 IPC。设置页改完会同步更新这个字段。 */
-    hotkeys: {}
+    hotkeys: {},
+    /* 各模块的工具卡片自定义顺序：{ 模块id: [工具id...] }。
+     * 空对象表示全部按默认序（中文按拼音首字母 / 英文按字母）。 */
+    toolOrder: {}
   };
 
   /* ============ 高危功能 ============
@@ -264,6 +267,12 @@
      * 坏 store 同样兜底成空对象，让缺省值（Ctrl+K）生效。 */
     try {
       const hk = await invoke(Channels.CHANNELS.STORE.GET, 'settings.hotkeys', {});
+    /* 【工具卡片顺序】一次读全部模块的（数量很少，不值得按模块懒加载）。
+     * 读失败就当没有自定义顺序，退回默认排序 —— 排序坏了不该让页面打不开。 */
+    try {
+      const to = await invoke(Channels.CHANNELS.STORE.GET, 'toolOrder', {});
+      state.toolOrder = (to && typeof to === 'object' && !Array.isArray(to)) ? to : {};
+    } catch (e) { state.toolOrder = {}; }
       state.hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
     } catch (e) { state.hotkeys = {}; }
   }
@@ -2068,7 +2077,58 @@
     else card.appendChild(div('empty-tip', T('fav.empty')));
     page.appendChild(card);
   }
-  function renderModulePage(page, moduleId) {
+  /**
+ * 取一个模块的工具，按「自定义序 → 默认序」排好。
+ *
+ * 【为什么自定义序要整组存】用户拖动过后，他不希望下次进来又变回字母序；
+ * 但也不能让「只拖了一个、其它还在原处」造成"我拖了 A 到第一，
+ * 怎么 B 还在前面"的困惑。所以拖动时把整组顺序快照下来。
+ */
+function orderedToolsOf(moduleId) {
+  const all = R.byModule(moduleId);
+  const S = window.SortTools;
+  if (!S) return all;
+  const opts = {
+    nameOf: (t) => (typeof TN === 'function' ? TN(t) : (t && t.name) || ''),
+    initialOf: (window.Pinyin && window.Pinyin.initialOf) || null,
+  };
+  const custom = (state.toolOrder && state.toolOrder[moduleId]) || null;
+  return S.applyCustomOrder(all, custom, opts);
+}
+
+/**
+ * 给网格挂上拖拽；拖动结束后把新顺序存进 store 与 state。
+ */
+function attachCardDrag(grid, moduleId) {
+  if (!window.CardDrag || !grid) return null;
+  const h = window.CardDrag.attach(grid, {
+    idOf: (el) => (el && el.dataset ? el.dataset.toolId || null : null),
+    onReorder: (ids) => {
+      if (!Array.isArray(ids) || !ids.length) return;
+      state.toolOrder = state.toolOrder || {};
+      state.toolOrder[moduleId] = ids;
+      const S = window.SortTools;
+      const key = S ? S.storeKeyOf(moduleId) : ('toolOrder.' + moduleId);
+      try {
+        invoke(Channels.CHANNELS.STORE.SET, key, ids).catch(() => {});
+      } catch (e) { /* 持久化失败不该影响界面 */ }
+    },
+  });
+  if (h) {
+    /* 【清理里要清掉拖拽残留】万一用户在拖动过程中切页，
+     * 被拖的卡片已经被 append 到 body 下了，不清会永久浮在那儿。 */
+    window.App.onCleanup(() => {
+      try { h.destroy(); } catch (e) {}
+      try {
+        document.querySelectorAll('.tool-card-dragging').forEach((el) => el.remove());
+        document.querySelectorAll('.tool-card-placeholder').forEach((el) => el.remove());
+      } catch (e) {}
+    });
+  }
+  return h;
+}
+
+function renderModulePage(page, moduleId) {
     const m = R.MODULES.find(x => x.id === moduleId);
     if (!m) return;
     /* 模块页顶部显示完整 intro（不限首句）：进到这一层说明用户已经选了
@@ -2078,8 +2138,17 @@
         h('div', { class: 'th-desc' }, MD(m)),
         MI(m) && MI(m) !== MD(m) ? h('div', { class: 'th-intro' }, MI(m)) : null)));
     const card = div('card');
-    card.appendChild(div('tool-grid', ...R.byModule(moduleId).map(t => toolCard(t))));
+    /* 【卡片排序 + 拖拽】顺序规则见 lib/sort-tools.js：
+     * 有自定义顺序就按它，否则中文按拼音首字母、英文按字母。
+     * 拖拽交互在 js/card-drag.js（独立模块，只管手感不管数据）。 */
+    const grid = div('tool-grid', ...orderedToolsOf(moduleId).map(t => {
+      const c = toolCard(t);
+      if (c && c.dataset) c.dataset.toolId = t.id;
+      return c;
+    }));
+    card.appendChild(grid);
     page.appendChild(card);
+    attachCardDrag(grid, moduleId);
   }
   async function renderToolPage(page, toolId) {
     const t = R.get(toolId);

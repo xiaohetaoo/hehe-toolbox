@@ -104,6 +104,8 @@
        的拼音排序做区间判定，不背拼音数据表。
        必须排在 js/registry.js 之前：它在定义时就会读 window.Pinyin。 -->
   <script src="lib/pinyin.js"></script>
+  <!-- 工具卡片排序：中文按拼音首字母、英文按字母；用户拖拽的顺序优先。 -->
+  <script src="lib/sort-tools.js"></script>
   <!-- lib/ocr-guard.js：OCR 的超时与失败归因（UMD 同上，挂到 window.OcrGuard）。
        两个 OCR 工具共用 —— tesseract.js 的 recognize 在 wasm 被拦/语言包下载
        卡住时**永不 settle**，界面会永久停在「初始化 OCR 引擎…」。
@@ -220,6 +222,8 @@
   <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
        长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
   <script src="js/job-indicator.js"></script>
+  <!-- 卡片拖拽排序：Pointer Events + FLIP 动画（不依赖 HTML5 drag）。 -->
+  <script src="js/card-drag.js"></script>
   <script src="js/app.js"></script>
 
   <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的
