@@ -2,6 +2,7 @@ const { handlerIndex } = require('./lib/seg-from-handler');
 'use strict';
 const path = require('path');
 const assert = require('assert');
+const { readSrc } = require('./lib/harness');
 /* 电源门禁回归：v0.1.9 修「等价写法绕过」。
  *
  * 旧实现是行首锚定单层正则，以下写法全部穿透（实测）：
@@ -23,6 +24,8 @@ const fsx = require('fs');
 function read(rel) { return fsx.readFileSync(require('path').join(__dirname, '..', rel), 'utf8'); }
 const stripComments = require('../lib/src-scan').stripComments;
 const gate = require('../lib/power-gate');
+
+
 const B = String.fromCharCode(92);
 
 let pass = 0, fail = 0;
@@ -210,15 +213,23 @@ t('main.js 引用了 lib/power-gate 且无本地正则副本', () => {
   /* 锁的是：「main.js 引用了 lib/power-gate 且无本地正则副本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(src.includes("require('./lib/power-gate')"), '未引用共享实现');
+  /* 【判据跟到新位置】实现已随 exec/process 域搬到 ipc/exec-process.js。
+   * 这一条要锁的是「确实 require 了 lib/power-gate 这个共享实现，
+   * 而不是在本文件里抄一份正则副本」—— 搬到哪里都一样成立。 */
+  const execSrc = readSrc('ipc/exec-process.js');
+  assert.ok(
+    src.includes("require('./lib/power-gate')") || execSrc.includes("require('../lib/power-gate')"),
+    '未引用共享实现（main.js 与 ipc/exec-process.js 里都没有）');
   /* 锁的是：「main.js 引用了 lib/power-gate 且无本地正则副本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/const POWER_CMD_RE\s*=/.test(src), 'main.js 仍有本地 POWER_CMD_RE');
+  assert.ok(!/const POWER_CMD_RE\s*=/.test(src) && !/const POWER_CMD_RE\s*=/.test(execSrc),
+    'main.js 仍有本地 POWER_CMD_RE');
   /* 锁的是：「main.js 引用了 lib/power-gate 且无本地正则副本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/powerGate\.checkPowerGate/.test(src), 'assertPowerAllowed 未委托');
+  assert.ok(/powerGate\.checkPowerGate/.test(src) || /powerGate\.checkPowerGate/.test(execSrc),
+    'assertPowerAllowed 未委托');
 });
 
 t('文件名/参数里带危险词的日常命令不被误拦', () => {

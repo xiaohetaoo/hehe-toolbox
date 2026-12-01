@@ -26,7 +26,10 @@ const safety = require('../lib/unlock-safety');
 t('UL1 系统关键进程一律拒绝（与 PROC.KILL 同一份名单）', () => {
   /* 锁的是：解锁自己写一份名单，加了一个新关键进程却只改了一边 ——
    * 那样解锁能杀掉 PROC.KILL 明令禁止的进程。 */
-  const mainSrc = readSrc('main.js');
+  /* 【PROTECTED_PROC_NAMES 已随 exec/process 域搬到 ipc/exec-process.js】 */
+  const mainSrc = readSrc('main.js') + '\n' + (() => {
+    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+  })();
   const i = mainSrc.indexOf('const PROTECTED_PROC_NAMES = new Set([');
   assert.ok(i > 0, '找不到 PROC.KILL 用的名单');
   /* 【窗口必须停在 Set 的右括号】第一版取了 700 字符，把后面函数体里的
@@ -164,7 +167,10 @@ t('UL6 UNLOCK 走统一的 killProc（安全判据只有一份）', () => {
   /* 锁的是：没有注入 killProc 就用别的方式结束进程。 */
   assert.ok(/killProc/.test(src), '没有用注入的 killProc');
   /* main.js 必须真的把它注进去 */
-  const mainSrc = readSrc('main.js');
+  /* 【killProcessChecked 已随 exec/process 域搬到 ipc/exec-process.js】 */
+  const mainSrc = readSrc('main.js') + '\n' + (() => {
+    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+  })();
   /* 锁的是：忘了注入 —— 运行到解锁时抛"能力未注入"。 */
   assert.ok(/killProc:\s*killProcessChecked/.test(mainSrc), 'main.js 没有注入 killProc');
   /* 锁的是：PROC.KILL 与解锁各写一份实现。 */

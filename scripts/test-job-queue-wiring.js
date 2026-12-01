@@ -7,6 +7,18 @@ const path = require('path');
 const { readSrc } = require('./lib/harness');
 const assert = require('assert');
 
+/* 【为什么要把 exec-process 的源码一起读】exec / process 域（运行命令 /
+ * 结束进程 / 进程详情 / 电源门禁）已经从 main.js 搬到 ipc/exec-process.js。
+ * 这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
+ * 不是功能坏了，是搜索位置要跟着走。
+ * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + EXEC_SRC) 格式一致；
+ * 裸读保留注释会让切片错位（踩过一次）。 */
+const EXEC_SRC = (() => {
+  try { return readSrc('ipc/exec-process.js'); }
+  catch (e) { return ''; }
+})();
+
+
 let pass = 0, fail = 0;
 const t = (name, fn) => {
   try { fn(); console.log('PASS  ' + name); pass++; }
@@ -16,7 +28,7 @@ const t = (name, fn) => {
 const ROOT = path.resolve(__dirname, '..');
 /* 【index.html 不能用 readSrc】readSrc 剥 // 注释会把 HTML 内容吃掉。 */
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const main = readSrc('main.js');
+const main = (readSrc('main.js') + '\n' + EXEC_SRC);
 const ind = readSrc('js/job-indicator.js');
 const app = readSrc('js/app.js');
 

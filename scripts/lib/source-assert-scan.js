@@ -160,6 +160,17 @@ function scanFile(relPath) {
   }
 
   /* ---- B：源码匹配断言 ---- */
+  /* 【只认「断言上下文」里的匹配】SA-4 的意图是「用源码文本断言替代行为断言」，
+   * 那指的是 assert.* / chk(...) / t(...) 里的匹配。
+   * 但生产脚本里也有大量正常的逻辑判断也用 .includes/.test：
+   *     if (lines[i].includes('===== IPC:')) { ... }
+   *     if (/^[A-Za-z_$][\w$]*$/.test(k)) defs.set(...)
+   * 这些不是断言，硬要求它们写「锁的是」只会逼人写废话注释。
+   * 这个误判在 scripts/split-ipc-domain.js 上真实发生过（4 条假阳性）。
+   *
+   * 判据：同一行（或其所在的跨行语句起点）里出现 assert / chk / expect /
+   * 或以 t( 开头的测试用例体，才算源码匹配断言。 */
+  const ASSERT_CTX_RE = /\b(?:assert(?:\.\w+)?|chk|expect)\s*\(|(?:^|\s)t\s*\(\s*['"`]/;
   const matchRe = /\.(?:test|includes|match)\s*\(/;
   codeLines.forEach((ln, i) => {
     if (!matchRe.test(ln)) return;
@@ -172,6 +183,10 @@ function scanFile(relPath) {
      * 从起点再往上数 3 行——注释写在语句上方，不是写在 `.test(` 上方。 */
     let start = i;
     while (start > 0 && i - start < 6 && /[,(\[{]\s*$/.test(codeLines[start - 1])) start--;
+    /* 【关键】语句起点不算断言上下文就跳过 —— 这是把「逻辑判断」与
+     * 「源码断言」分开的那道闸。 */
+    const ctxText = codeLines.slice(Math.max(0, start - 1), i + 1).join('\n');
+    if (!ASSERT_CTX_RE.test(ctxText)) return;
     const above = [rawLines[start], rawLines[start - 1] || '', rawLines[start - 2] || '', rawLines[start - 3] || ''].join('\n');
     asserts.push({ line: i + 1, ok: above.includes('锁的是'), text: (rawLines[i] || '').trim() });
   });

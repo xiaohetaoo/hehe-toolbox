@@ -18,6 +18,18 @@
 const assert = require('assert');
 const { t, done, readSrc } = require('./lib/harness');
 
+/* 【为什么要把 exec-process 的源码一起读】exec / process 域（运行命令 /
+ * 结束进程 / 进程详情 / 电源门禁）已经从 main.js 搬到 ipc/exec-process.js。
+ * 这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
+ * 不是功能坏了，是搜索位置要跟着走。
+ * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + EXEC_SRC) 格式一致；
+ * 裸读保留注释会让切片错位（踩过一次）。 */
+const EXEC_SRC = (() => {
+  try { return readSrc('ipc/exec-process.js'); }
+  catch (e) { return ''; }
+})();
+
+
 /* ---------------- 通用工具 ---------------- */
 
 /** 从源码里取一个函数的完整体（按花括号配平）。 */
@@ -173,7 +185,10 @@ t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透�
   assert.ok(/shutdown \/\$\{m === 'shutdown' \? 's' : 'r'\}[^\n]*allowNonZero:\s*true/.test(sys), '排期调用没带 allowNonZero');
   /* 锁的是：取消调用（/a）丢掉 allowNonZero → 1116（无计划）会被当 reject 记成失败。 */
   assert.ok(/shutdown \/a'[^\n]*allowNonZero:\s*true/.test(sys), '取消调用没带 allowNonZero');
-  const main = readSrc('main.js', { raw: true });
+  /* 【EXEC.RUN 的 handler 已随 exec/process 域搬到 ipc/exec-process.js】
+   * 这里用 raw 读法（保留注释），所以搬走的那份也要用 raw 读，
+   * 否则两边格式不一致、indexOf 定位不到。 */
+  const main = (readSrc('main.js', { raw: true }) + '\n' + EXEC_SRC);
   const i = main.indexOf('handle(CH.EXEC.RUN');
   assert.ok(i > 0, '找不到 EXEC.RUN handler');
   const seg = main.slice(i, i + 2600);

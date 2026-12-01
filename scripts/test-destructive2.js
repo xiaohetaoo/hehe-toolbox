@@ -8,6 +8,7 @@ const mainSrc = readMain({ raw: true });
  * 重点覆盖：门禁绕过、系统进程保护、密码脱敏、字段缺失守卫。
  */
 const assert = require('assert');
+const { readSrc } = require('./lib/harness');
 
 
 /* 取某个通道的 handle 体。
@@ -82,7 +83,14 @@ t('P0 电源命令识别覆盖 shutdown/重启/休眠', () => {
                    'rundll32.exe powrprof.dll,SetSuspendState 0,1,0']) {
     assert.ok(gate.isPowerCommand(c), '未识别: ' + c);
   }
-  assert.ok(main.includes("require('./lib/power-gate')"), 'main.js 应引用共享实现');
+  /* 【实现已随 exec/process 域搬到 ipc/exec-process.js】
+   * 判据不变（必须 require 共享实现而不是抄本地正则），只是文件变了。
+   * 用 readSrc 而不是裸 readFileSync —— 与 main.js 那份保持同样处理。 */
+  const execSrc = (() => {
+    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+  })();
+  assert.ok(main.includes("require('./lib/power-gate')") || execSrc.includes("require('../lib/power-gate')"),
+    'main.js 应引用共享实现');
 });
 
 /* ---------- P0-2：proc:kill 系统进程保护 ---------- */
