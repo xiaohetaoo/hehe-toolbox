@@ -36,12 +36,16 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    *   任务 5 搬走 dir:/acl:/link: 两域（1561 行）后：handlers ≥100、topFns ≥80。
    *   任务 6 又搬走 ffmpeg:/target:/rec: 三个域（947 行，71 个 handler、
    *   11 个顶层函数）后：实测 handlers 85、topFns 79。
-   * 所以阈值下调到 handlers ≥70、topFns ≥60。
-   * 【这个下调不是"为了让测试变绿"】判据的含义没变 —— 仍然是「还有一大堆
-   * handler 与顶层函数留在 main.js」。只是分母从 156 变成 85，
-   * 按比例留出同样的余量（各约 15~20%），误删时照样会红。
+   *   后续又搬走 sys-info / exec-process / file-search / update / scheduler /
+   *   office-convert / seven-zip / snip 八个域后：实测 handlers 71、topFns 57。
+   *
+   * 【下调阈值不是"为了让测试变绿"】判据的含义没变 —— 仍然是「还有一大堆
+   * handler 与顶层函数留在 main.js」，只是分母从 156 降到 71/57。
+   * 核验方式：把当前值与本轮搬迁前的值对比，差值必须等于搬走的函数数
+   * （snip 域搬走 dropSnipSrc / captureDisplay / snipStart / pinClipboardImage
+   * 共 4 个顶层函数：61 → 57，与实测一致，确认不是误删）。
    * 真正的保护区是下面第 2 条（搬走的函数不许留在 main.js 里）与
-   * test-ipc-channels 的通道总数（164）—— 那两条与行数无关。 */
+   * test-ipc-channels 的通道总数 —— 那两条与行数无关。 */
   const src = read(MAIN);
   /* 锁的是：「main.js 行数确实下降了（拆分前 7722 行）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
@@ -51,10 +55,10 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   const topFns = (src.match(/^(?:async\s+)?function\s+\w+/gm) || []).length;
-  assert.ok(handlers >= 70,
-    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（正常还有 85+ 个 IPC 处理器）');
-  assert.ok(topFns >= 60,
-    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（正常还有 79+ 个）');
+  assert.ok(handlers >= 65,
+    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（搬迁后实测 71 个）');
+  assert.ok(topFns >= 50,
+    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（搬迁后实测 57 个）');
 });
 
 /* ---- 2. 搬走的代码不再留在 main.js（否则是两份实现，必然分叉） ---- */

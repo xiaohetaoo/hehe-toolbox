@@ -90,19 +90,22 @@ function chk(name, ok, detail) {
     (mLoop ? '' : '；找不到以 PHYS_MINOR 递增的 phys 循环'));
 
   const main = readSrc('main.js');
+  /* 【截图域已搬到 ipc/snip.js】S3/S4/S5 验的是那个窗口的创建方式，
+   * 所以读搬走后的实现，而不是在 main.js 里找。 */
+  const snip = readSrc('ipc/snip.js');
   /* 锁的是：截屏窗口建好后 setFullScreen(true) → 窗口尺寸被改坏（实测
    * 1369×818 → 1367×855，屏幕 1366×854）、isFullScreen 仍为 false，
    * 截图与屏幕错位被用户描述成"屏幕变形"。 */
   chk('S3 截屏窗口不再调 setFullScreen',
-    main.includes('snipWin = new BrowserWindow') && !/snipWin\.setFullScreen\(true\)/.test(main),
+    /snipWinRef\.set\(new BrowserWindow/.test(snip) && !/snipWin\.setFullScreen\(true\)/.test(main),
     '仍在调用 snipWin.setFullScreen(true)');
   /* 锁的是：没写 useContentSize → width 被当成"含边框"的外框尺寸。 */
   chk('S4 截屏窗口用 useContentSize（width 才被当作内容区）',
-    /snipWin = new BrowserWindow\(\{[\s\S]{0,900}?useContentSize:\s*true/.test(main),
+    /snipWinRef\.set\(new BrowserWindow\([\s\S]{0,900}?useContentSize:\s*true/.test(snip),
     '没找到 useContentSize');
   /* 锁的是：用 setBounds 管"外框"而非"内容区" —— 用户看的是内容区。 */
   chk('S5 截屏窗口用 setContentBounds 校正（回退 setBounds）',
-    /setContentBounds\(bounds\)/.test(main), '没有 setContentBounds 校正');
+    /setContentBounds\(bounds\)/.test(snip), '没有 setContentBounds 校正');
 
   const conv = readSrc('js/tools/convert.js');
   /* 锁的是：13 个函数按钮塞进一个 form-row 靠 flex-wrap 挤成一条 26px 细带，

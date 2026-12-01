@@ -46,12 +46,19 @@ t('21b 截图：窗口关闭 / 取消 / 保存后都要清掉临时 PNG', () => 
    * 正确的边界是「声明处 → 下一个顶层定义」，用「走到下一个 'function ' 之前」
    * 来定位：这两个定义在该区间内是连续的，中间不会插入别的顶层函数。
    * 若将来中间插入了新函数，这条会因取到的片段变短而红 —— 那是应该被看见的。 */
-  const start = mainSrc.indexOf('let snipSrcFile = null');
-  assert.ok(start > 0, '找不到 snipSrcFile 声明');
-  const nextFn = mainSrc.indexOf('\nfunction ', start + 10);
-  const seg = mainSrc.slice(start, nextFn > start ? nextFn : start + 3000);
+  /* 【定位方式跟着代码结构变了】snipSrcFile 已提到 main.js 顶层（跨模块共享），
+   * 离 snip 域的实现很远；实现本身搬到了 ipc/snip.js。
+   * 判据不变：清理临时文件的逻辑必须存在，且在窗口关闭/取消/保存后都调用。
+   * readMain() 会自动拼接 ipc/*.js，所以直接查整份即可。 */
+  const seg = mainSrc;
+  /* 域实现已搬到 ipc/snip.js —— 直接读它，比在 main.js 里切段更准 */
+  const snipSrc = require('./lib/harness').readSrc('ipc/snip.js');
   assert.ok(/dropSnipSrc/.test(seg), '缺少统一的临时文件清理函数');
-  assert.ok(/snipWin\.on\('closed', \(\) => \{ snipWin = null; dropSnipSrc\(\); \}\)/.test(seg),
+  /* 【正则跟着 ref 改造走】snipWin 现在由 main.js 持有，域内通过
+   * snipWinRef.set(null) 写回 —— 语义与原来的 `snipWin = null` 完全一致
+   * （都是"关掉后把引用清空，避免留下已销毁窗口的句柄"）。
+   * 两种写法都认，因为这是实现细节，不该因搬家而改变断言的含义。 */
+  assert.ok(/snipWin(?:Ref\.set\(null\)| = null)[\s\S]{0,40}dropSnipSrc\(\)/.test(snipSrc),
     '窗口关闭时必须清理（Esc 取消 / 直接关窗都走这条路）');
   assert.ok(/finally \{[\s\S]{0,400}fs\.rmSync\(file, \{ force: true \}\)/.test(seg),
     '"另存为"分支必须自己收尾，否则每保存一次就多留一张');
