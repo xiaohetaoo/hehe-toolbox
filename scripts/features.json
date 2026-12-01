@@ -57,7 +57,8 @@
       "scripts/patrol-runtime.js",
       "scripts/check-handlers.js",
       "scripts/check-regressions.js",
-      "scripts/check-runtime-func.js"
+      "scripts/check-runtime-func.js",
+      "lib/settings-spec.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -105,7 +106,8 @@
       "test-sort-tools.js",
       "test-sort-tools-wiring.js",
       "test-cmpver-prerelease.js",
-      "test-runtime-patrol-guard.js"
+      "test-runtime-patrol-guard.js",
+      "test-settings-spec.js"
     ]
   },
   "ui-shell": {

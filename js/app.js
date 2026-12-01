@@ -2567,16 +2567,15 @@ function renderModulePage(page, moduleId) {
     const wrap = div('settings-wrap');
     const nav = div('settings-nav');
     const body = div('settings-body');
-    const sections = [
-      { id: 'general', name: T('settings.general'), icon: 'settings' },
-      /* 图标用 settings（三横线 + 圆点，视觉上就是"滑杆"），
-       * 项目没有单独的 sliders 图标，也不许用 emoji 当图标。 */
-      { id: 'defaults', name: T('settings.defaults'), icon: 'settings' },
-      { id: 'appearance', name: T('settings.appearance'), icon: 'sun' },
-      { id: 'danger', name: T('settings.danger'), icon: 'alert' },
-      { id: 'data', name: T('settings.data'), icon: 'shield' },
-      { id: 'about', name: T('settings.about'), icon: 'info' }
-    ];
+    /* 【分区表在 lib/settings-spec.js】它是纯数据（id / i18n key / 图标名），
+     * 零闭包依赖，所以能安全地从 app.js 抽出去。
+     * 剩下的绘制逻辑（43 个依赖、7 个可变闭包状态）留在原地 ——
+     * 硬拆会把"可独立修改"的收益抵消掉，反而更难维护。
+     * 规格模块缺失时退回最小集合，页面不至于开天窗。 */
+    const specifications = window.SettingsSpec;
+    const sections = specifications
+      ? specifications.sections(T)
+      : [{ id: 'general', name: T('settings.general'), icon: 'settings' }];
     let current = sections.some(s => s.id === settingsSection) ? settingsSection : 'general';
     function drawBody() {
       const token = ++drawToken;
@@ -2850,30 +2849,12 @@ function renderModulePage(page, moduleId) {
    * 变成"统一的规格表"要避免的事。
    *
    * 分组只影响**显示顺序与标题**，不产生第二份数据源。 */
-  const PREF_GROUPS = [
-    {
-      title: 'settings.prefGroup.clip',
-      keys: ['clipHistoryLimit', 'clipTextLimitKB'],
-    },
-    {
-      title: 'settings.prefGroup.home',
-      keys: ['recentLimit'],
-    },
-    {
-      title: 'settings.prefGroup.toolDefaults',
-      keys: ['imgCompressQuality', 'recFps'],
-    },
-    {
-      title: 'settings.prefGroup.update',
-      /* autoUpdate 只在 NSIS 安装版上生效（便携版没有安装目录可替换）。
-       * 便携版用户勾了却不起作用是最差体验，所以文案里写明了适用范围。 */
-      keys: ['updateTtlHours', 'updateCheckOnStart', 'autoUpdate'],
-    },
-    {
-      title: 'settings.prefGroup.advanced',
-      keys: ['dragMaxDepth', 'dragMaxFiles', 'rulerMinLen', 'crashLogKeep'],
-    },
-  ];
+  /* 【偏好分组表在 lib/settings-spec.js】纯数据，零闭包依赖。
+   * 与 SECTIONS 同一个道理：能安全抽出的只有"有哪些键、怎么分组"，
+   * 真正绘制开关/下拉的部分依赖太多闭包状态，留在这里。 */
+  const PREF_GROUPS = (window.SettingsSpec && window.SettingsSpec.prefGroups)
+    ? window.SettingsSpec.prefGroups()
+    : [];
 
   function drawDefaults(body, token) {
     if (!window.PrefsSpec) {

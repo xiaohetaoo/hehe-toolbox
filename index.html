@@ -106,6 +106,9 @@
   <script src="lib/pinyin.js"></script>
   <!-- 工具卡片排序：中文按拼音首字母、英文按字母；用户拖拽的顺序优先。 -->
   <script src="lib/sort-tools.js"></script>
+  <!-- 设置页的分区表 / 偏好分组（纯数据，零闭包依赖）。
+       从 js/app.js 抽出来的唯一可安全剥离部分 —— 绘制逻辑仍留在 app.js。 -->
+  <script src="lib/settings-spec.js"></script>
   <!-- lib/ocr-guard.js：OCR 的超时与失败归因（UMD 同上，挂到 window.OcrGuard）。
        两个 OCR 工具共用 —— tesseract.js 的 recognize 在 wasm 被拦/语言包下载
        卡住时**永不 settle**，界面会永久停在「初始化 OCR 引擎…」。

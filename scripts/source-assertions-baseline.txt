@@ -147,3 +147,4 @@ scripts/check-handlers.js | A=2 | B=0 | exact:读的是自己生成的 handlers.
 scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.txt / fcount.txt，不是项目源码。同 patrol-runtime。
 scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
 scripts/test-runtime-patrol-guard.js | A=2 | B=0 | exact:读的是巡检脚本的源码文本（patrol-runtime.js / check-regressions.js 等），不是 main.js 那种「被测项目源码」。SA-3 禁止的是「用源码字符串断言替代行为测试」，而这个测试锁的正是「巡检脚本里有没有防假绿的闸」—— 那只能读脚本源码。
+scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
