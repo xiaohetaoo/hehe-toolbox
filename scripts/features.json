@@ -58,7 +58,8 @@
       "scripts/check-handlers.js",
       "scripts/check-regressions.js",
       "scripts/check-runtime-func.js",
-      "lib/settings-spec.js"
+      "lib/settings-spec.js",
+      "scripts/gen-docs-index.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -107,7 +108,8 @@
       "test-sort-tools-wiring.js",
       "test-cmpver-prerelease.js",
       "test-runtime-patrol-guard.js",
-      "test-settings-spec.js"
+      "test-settings-spec.js",
+      "test-fast-mode.js"
     ]
   },
   "ui-shell": {

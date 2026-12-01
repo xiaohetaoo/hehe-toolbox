@@ -1,0 +1,137 @@
+# docs 索引
+
+> 本目录共 **107 个文件**。
+> 按**问题**组织，不按文件名 —— 读者是带着问题来的。
+
+## 我想知道…
+
+| 问题 | 去哪看 |
+|---|---|
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（46 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（15 个文件） |
+| 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
+| 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
+| 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
+| 还有多少 eslint-disable、为什么留着？ | [`eslint-disable-audit.md`](eslint-disable-audit.md) |
+| 怎么提交到微软商店？ | [`store-submission.md`](store-submission.md) 等 |
+
+## 发行说明（release-notes/）
+
+每个版本一个文件，记录该版做了什么、修了什么。
+
+| 版本 | 文件 |
+|---|---|
+| 0.10.2 | [`v0.10.2.md`](release-notes/v0.10.2.md) |
+| 0.10.1 | [`v0.10.1.md`](release-notes/v0.10.1.md) |
+| 0.10.0 | [`v0.10.0.md`](release-notes/v0.10.0.md) |
+| 0.9.9 | [`v0.9.9.md`](release-notes/v0.9.9.md) |
+| 0.9.8 | [`v0.9.8.md`](release-notes/v0.9.8.md) |
+| 0.9.7 | [`v0.9.7.md`](release-notes/v0.9.7.md) |
+| 0.9.6 | [`v0.9.6.md`](release-notes/v0.9.6.md) |
+| 0.9.5 | [`v0.9.5.md`](release-notes/v0.9.5.md) |
+| 0.9.4 | [`v0.9.4.md`](release-notes/v0.9.4.md) |
+| 0.9.3 | [`v0.9.3.md`](release-notes/v0.9.3.md) |
+| 0.9.2 | [`v0.9.2.md`](release-notes/v0.9.2.md) |
+| 0.9.1 | [`v0.9.1.md`](release-notes/v0.9.1.md) |
+| 0.9.0 | [`v0.9.0.md`](release-notes/v0.9.0.md) |
+| 0.8.9 | [`v0.8.9.md`](release-notes/v0.8.9.md) |
+| 0.8.8 | [`v0.8.8.md`](release-notes/v0.8.8.md) |
+
+（更早的 31 个文件见目录）
+
+## 设计决策（decisions/）
+
+记录「为什么这样做而不是那样做」。改动这些决定前先读一遍。
+
+| 文件 | 一句话 |
+|---|---|
+| [`assertion-count-guard.md`](decisions/assertion-count-guard.md) | 日期：2026-11-03 |
+| [`cases-must-precede-done.md`](decisions/cases-must-precede-done.md) | 日期：2026-11-03 |
+| [`global-textdecoder-patch-needs-child-process.md`](decisions/global-textdecoder-patch-needs-child-process.md) | 有一条测试要验证「运行时没有 GBK 解码器时要退回小样本」。 |
+| [`icacls-date-serialization.md`](decisions/icacls-date-serialization.md) | Get-Acl 返回的 Owner / 访问规则里没有日期，但 Get-Acl 的某些字段 |
+| [`junction-needs-no-symlink-privilege.md`](decisions/junction-needs-no-symlink-privilege.md) | 在非管理员账户下： |
+| [`mojibake-skip-reencode-when-fffd.md`](decisions/mojibake-skip-reencode-when-fffd.md) | 日期：2026-11-03 |
+| [`powershell-newline-is-statement-separator.md`](decisions/powershell-newline-is-statement-separator.md) | 把一段命令拼成单个字符串传给 powershell -Command 时，字符串里的换行 |
+| [`restart-manager-has-no-file-to-process-mapping.md`](decisions/restart-manager-has-no-file-to-process-mapping.md) | RmGetList 返回的是一组进程，不是「路径 → 进程」的映射。 |
+| [`restart-manager-rejects-directories.md`](decisions/restart-manager-rejects-directories.md) | 给 RmRegisterResources 传目录（而不是文件）时，返回 ERROR_ACCESS_DENIED(5)， |
+| [`source-assertions-not-bulk-rewritten.md`](decisions/source-assertions-not-bulk-rewritten.md) | 交接文档里有一条遗留：项目 716 条源码匹配断言中，有 420 条没写「锁的是」 |
+| [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
+| [`strip-comments-must-recognize-regex.md`](decisions/strip-comments-must-recognize-regex.md) | 朴素地扫描「// 到行尾」与「/ 到 /」会把正则字面量内部的字符 |
+| [`ui-tests-not-merged-into-one-electron.md`](decisions/ui-tests-not-merged-into-one-electron.md) | npm run test:ui 跑 21 个脚本，每个脚本自己： |
+| [`windows-rename-overwrites.md`](decisions/windows-rename-overwrites.md) | POSIX 的 rename(2) 在目标存在时覆盖目标；Windows 的 |
+| [`zero-tests-registered-must-fail.md`](decisions/zero-tests-registered-must-fail.md) | 有脚本的前置探针失败时走 done(); return;（例如 test-tool-i18n-e2e |
+
+## 历次深查（review-round*.md）
+
+每一轮针对一个主题做深度审查，记录发现的问题与修法。
+**这些文件是"为什么代码长这样"的证据链** —— 改动相关逻辑前值得一读。
+
+| 轮次 | 文件 | 主题 |
+|---|---|---|
+| 35 | [`review-round35.md`](\review-round35.md) | 用户的要求是「至少 5 小时的深度代码审查，查完没到时间就再查一轮，bug 与可优化项按收益降序修复，同时检查 UI 界面一致性与页面布局」 |
+| 33 | [`review-round33.md`](\review-round33.md) | 第 32 轮修的是「迁移把逻辑落进了死分支」。本轮换了个角度问同一个问题：v0.10.x 把 35 个页面的 App.onCleanup 换 |
+| 32 | [`review-round32.md`](\review-round32.md) | 上一轮记录停在 v0.9.8。本轮开始复核时项目已经走到 b055382 / v0.10.1，工作区干净：v0.10.0 与 v0.10.1 |
+| 31 | [`review-round31.md`](\review-round31.md) | 第 30 轮已修完上一轮报告的 7 类问题。本轮继续静态补查同一片区域：页面保活后旧轮写回、批量工具收尾状态、同前缀任务抢 id。仍不派子代 |
+| 30 | [`review-round30.md`](\review-round30.md) | 0.9.8 已提交，工作区干净。本轮从 23:06 起继续做至少 5 小时静态审查，只查代码、不手工跑实机、不派子代理。重点转向多媒体工具： |
+| 29 | [`review-round29.md`](\review-round29.md) | 第 28 轮收口后，用户要求继续深查并工作到 06:00。本轮仍只做静态审查与自动化验证，不手工启动应用，不派子代理。 |
+| 28 | [`review-round28.md`](\review-round28.md) | 本轮从 2026-11-27 23:12 起，目标至少 5 小时；只做静态代码审查与自动化门禁，不手工启动应用做实机验收，不派子代理。所有改 |
+| 27 | [`review-round27.md`](\review-round27.md) | 日期：2026-11-27 凌晨（未提交、未 push） |
+| 26 | [`review-round26.md`](\review-round26.md) | 时间：2026-11-27 凌晨（用户要求连续审查到 06:00） |
+| 25 | [`review-round25.md`](\review-round25.md) | 日期：2026-11-26 |
+| 24 | [`review-round24.md`](\review-round24.md) | 审计对象：D:\zcode\hehe，审查时版本 0.9.6，HEAD 18bb3c7（含 R22/R23 未提交改动）；修复落地时版本 0 |
+| 23 | [`review-round23.md`](\review-round23.md) | 版本 0.9.6，起点为包含 R22 未提交改动的工作区。本轮继续扫路径/PATH 语义、归档预检、磁盘健康数据质量、快捷启动旧数据，共修复 |
+| 22 | [`review-round22.md`](\review-round22.md) | 版本：0.9.6，审查起点 HEAD 18bb3c7。本轮在 0.9.6 已收口的 R18~R21 基础上继续扫纯逻辑、边界条件与视觉布局， |
+| 21 | [`review-round21.md`](\review-round21.md) | 范围：js/tools/ 与 js/tools/media/ 的输出目录推导、js/ui.js 文件列表、main.js 的 TTS 长度上 |
+| 20 | [`review-round20.md`](\review-round20.md) | 范围：main.js 的定时 / TTS / 7z / 贴图窗口路径，js/tools/text-tools.js 本地笔记，js/clip |
+| 19 | [`review-round19.md`](\review-round19.md) | | 收益 | 问题 | 位置 | 处理 | |
+| 18 | [`review-round18.md`](\review-round18.md) | | 收益 | 问题 | 位置 | 处理 | |
+| 17 | [`review-round17.md`](\review-round17.md) | | # | 级别 | 位置 | 问题 | 修复 | |
+| 12 | [`review-round12.md`](\review-round12.md) | 位置：js/tools/dev.js http-client |
+| 11 | [`review-round11.md`](\review-round11.md) | 位置：js/tools/net-tools.js safeNameFromUrl |
+| 10 | [`review-round10.md`](\review-round10.md) | 位置：js/tools/file-tools.js（批量重命名两阶段执行）+ lib/temp-names.js |
+| 9 | [`review-round9.md`](\review-round9.md) | | 组件 | 核验点 | 结论 | |
+| 8 | [`review-round8.md`](\review-round8.md) | 位置：css/app.css:886 |
+| 7 | [`review-round7.md`](\review-round7.md) | 位置：main.js handle(CH.SYS.RESTORE_DELETE) |
+| 6 | [`review-round6.md`](\review-round6.md) | 位置：lib/power-gate.js textHasDanger()（修复前） |
+| 5 | [`review-round5.md`](\review-round5.md) | 位置：ipc/env-manager.js:117-118 readUserEnv() |
+| 2 | [`review-round2-fixes.md`](\review-round2-fixes.md) | 本记录对应第二轮审查的 F01–F10。第一轮目录搬家、解压路径、认证加密与临时文件保护的改动继续保留。 |
+
+## 主题文档
+
+| 文件 | 一句话 |
+|---|---|
+| [`encryption-format.md`](encryption-format.md) | 新文件使用 HEHEENC2，采用 AES-256-GCM。密码通过 scrypt 派生 32 字节密钥，参数为 N=16384、r=8、p |
+| [`eslint-disable-audit.md`](eslint-disable-audit.md) | 生成方式：逐条临时删除 → 跑该文件的 eslint → 记录报错 → 恢复。 |
+| [`store-submission-fixes.md`](store-submission-fixes.md) | 实际现象：界面提示"最多上载 30 个文件"，但加到第 10 张后「+」添加位消失，保存重进也不恢复。 |
+| [`store-submission-prompt-2.md`](store-submission-prompt-2.md) | | 章节 | 状态 | |
+| [`store-submission-prompt.md`](store-submission-prompt.md) | 你现在的任务：在浏览器里帮我完成「核核工具箱」在 Microsoft Partner Center |
+| [`store-submission.md`](store-submission.md) | | 字段 | 填什么 | |
+| [`todo-test-architecture.md`](todo-test-architecture.md) | 2026-11 做了一轮"测试太慢"的优化，比较了三个方案： |
+
+## 第三方许可证（copyright/）
+
+本应用打包了以下第三方组件，各自的许可证原文在此。
+商店提交与开源合规都要求保留这些文件。
+
+- [`README.md`](copyright/README.md)
+- [`screenshots`](copyright/screenshots)
+- [`文档鉴别材料-软件说明书.docx`](copyright/%E6%96%87%E6%A1%A3%E9%89%B4%E5%88%AB%E6%9D%90%E6%96%99-%E8%BD%AF%E4%BB%B6%E8%AF%B4%E6%98%8E%E4%B9%A6.docx)
+- [`文档鉴别材料-软件说明书.pdf`](copyright/%E6%96%87%E6%A1%A3%E9%89%B4%E5%88%AB%E6%9D%90%E6%96%99-%E8%BD%AF%E4%BB%B6%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf)
+- [`源程序.docx`](copyright/%E6%BA%90%E7%A8%8B%E5%BA%8F.docx)
+- [`源程序.pdf`](copyright/%E6%BA%90%E7%A8%8B%E5%BA%8F.pdf)
+- [`源程序.txt`](copyright/%E6%BA%90%E7%A8%8B%E5%BA%8F.txt)
+- [`独创性说明.md`](copyright/%E7%8B%AC%E5%88%9B%E6%80%A7%E8%AF%B4%E6%98%8E.md)
+- [`申请表填写指南.md`](copyright/%E7%94%B3%E8%AF%B7%E8%A1%A8%E5%A1%AB%E5%86%99%E6%8C%87%E5%8D%97.md)
+- [`第三方组件清单.md`](copyright/%E7%AC%AC%E4%B8%89%E6%96%B9%E7%BB%84%E4%BB%B6%E6%B8%85%E5%8D%95.md)
+- [`签章页.pdf`](copyright/%E7%AD%BE%E7%AB%A0%E9%A1%B5.pdf)
+- [`软件说明书.md`](copyright/%E8%BD%AF%E4%BB%B6%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
+
+## 怎么维护这个索引
+
+本文件由 `scripts/gen-docs-index.js` 生成。**不要手改** —— 新增文件后重跑：
+
+```bash
+node scripts/gen-docs-index.js
+```
+
+每个子目录还有自己的 `说明.md`，讲该目录的规矩（哪些能放、怎么命名）。

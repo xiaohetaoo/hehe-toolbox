@@ -1470,10 +1470,9 @@ handle(CH.APP.SET_HOTKEY, (e, acc) => applyHotkey(acc));
  * 文件内容搜索 / 7z 等域都会写它，「取消当前任务」通道读它。
  * 各域通过注入的 setLatestCancelable 写同一份。
  *
- * eslint-disable-next-line no-unused-vars -- 本文件里是「只写不读」：
- * 它在各 ipc 模块里被赋值（通过 setLatestCancelable 回调写回同一个变量），
- * 静态分析看不到"被闭包写入"，所以 ESLint 认为它从未被使用。
- * 删除它会让所有 setLatestCancelable 回调写到一个不存在的变量上。
+ * 【为什么这行需要压制】本文件里它是「只写不读」：各 ipc 模块通过
+ * setLatestCancelable 回调写入同一份。静态分析看不到"被闭包写入"，
+ * 所以 ESLint 认为它从未被使用。删掉它会让所有回调写到不存在的变量上。
  */
 // eslint-disable-next-line no-unused-vars
 let latestCancelable = null;

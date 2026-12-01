@@ -25,7 +25,8 @@
     "dist:verify": "node scripts/verify-fixes-in-package.js",
     "cli": "node cli/hehe-cli.js",
     "test:cli": "node scripts/test-cli.js",
-    "test:ci-env": "node scripts/test-ci-env.js"
+    "test:ci-env": "node scripts/test-ci-env.js",
+    "test:fast": "node scripts/run-tests.js --fast"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",

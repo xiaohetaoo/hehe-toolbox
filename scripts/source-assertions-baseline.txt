@@ -19,7 +19,7 @@ scripts/fix-release-title.js | A=1 | B=0 | build-meta
 scripts/gen-lint-baseline.js | A=1 | B=3 | build-meta
 scripts/gen-source-assertions-baseline.js | A=1 | B=0 | meta-self
 scripts/pack-zip.js | A=1 | B=0 | build-meta
-scripts/run-tests.js | A=1 | B=0 | exact:这是测试运行器本身，必须读测试脚本的原始文本才能判断它是否依赖 Electron（分组依据）。它不做任何"断言实现形态"的事，因此不存在需要剥注释的问题；上面的 electronNeeded 三条匹配已写「锁的是」
+scripts/run-tests.js | A=2 | B=0 | exact:这是测试运行器本身，必须读测试脚本的原始文本才能判断它是否依赖 Electron（分组依据）。它不做任何"断言实现形态"的事，因此不存在需要剥注释的问题；上面的 electronNeeded 三条匹配已写「锁的是」
 scripts/test-acl-diagnose-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-acl-gate-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-acl-repair.js | A=4 | B=34 | legacy-read
@@ -148,3 +148,5 @@ scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.
 scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
 scripts/test-runtime-patrol-guard.js | A=2 | B=0 | exact:读的是巡检脚本的源码文本（patrol-runtime.js / check-regressions.js 等），不是 main.js 那种「被测项目源码」。SA-3 禁止的是「用源码字符串断言替代行为测试」，而这个测试锁的正是「巡检脚本里有没有防假绿的闸」—— 那只能读脚本源码。
 scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
+scripts/gen-docs-index.js | A=3 | B=0 | exact:读的是 docs/ 下的 **Markdown 文档**（取每个文件第一行正文做摘要），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，而这是文档索引生成器，与源码断言无关。
+scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 —— ① package.json（JSON 配置，用 JSON.parse）；② scripts/run-tests.js 里 SLOW 白名单那段文本（验证筛选表非空）。这是测试调度器的元信息，不是被测试的实现。

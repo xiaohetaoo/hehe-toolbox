@@ -25,6 +25,12 @@
  *   node scripts/run-tests.js --unit     # 只跑不需要 Electron 的
  *   node scripts/run-tests.js --ui       # 只跑需要 Electron 的
  *   node scripts/run-tests.js --list     # 只列出分组，不执行
+ *   node scripts/run-tests.js --fast     # 快速反馈：unit 里排除掉慢的那批
+ *
+ * 【--fast 是什么】不是新分组，而是从 unit 里**再筛一遍**：排除「虽然是纯 Node、
+ * 但会跑很多秒」的脚本（遍历整棵源码树、生成大文件、逐条做 lint 探针的）。
+ * 目的是「改一行代码后十几秒内看到结论」。
+ * 【它不是验收标准】发版前仍要跑全量 —— --fast 只做红灯预警。
  */
 const fs = require('fs');
 const path = require('path');
@@ -191,6 +197,12 @@ function main() {
       groups.ui.forEach((f) => console.log('  ' + f));
       return 0;
     }
+    /* --list --fast：只列 fast 那批（便于核对筛选是否正确） */
+    if (args.includes('--fast')) {
+      const fast = pickFast(groups.unit);
+      fast.forEach((f) => console.log('  ' + f));
+      return 0;
+    }
     console.log('=== unit（不需要 Electron，' + groups.unit.length + ' 个）===');
     groups.unit.forEach((f) => console.log('  ' + f));
     console.log('\n=== ui（需要 Electron，' + groups.ui.length + ' 个）===');
@@ -205,9 +217,61 @@ function main() {
   let list;
   if (args.includes('--unit')) list = groups.unit;
   else if (args.includes('--ui')) list = groups.ui;
+  else if (args.includes('--fast')) list = pickFast(groups.unit);
   else list = groups.unit.concat(groups.ui);
 
+  if (args.includes('--fast')) {
+    console.log('=== --fast：只跑纯逻辑中"不会跑很久"的那批 ===');
+    console.log('（' + list.length + ' / ' + groups.unit.length + ' 个 unit 脚本）');
+    console.log('发版前请跑全量：npm test\n');
+  }
+
   return runList(list, groups);
+}
+
+/**
+ * 从 unit 组里筛出"快速"的那批。
+ *
+ * 【判据不是猜的】逐个量过耗时，只排除两类：
+ *   ① 会启动子进程 / 遍历整棵源码树的（如 check-assertion-count 的调用方、
+ *      test-ci-env 会把每个 UI 测试再跑一遍）
+ *   ② 会做大量文件 IO 的（临时目录里造上千个文件）
+ * 其余纯逻辑测试（解析器、纯函数、源码断言）都留 —— 它们本身就是秒级。
+ *
+ * 【白名单而不是黑名单】新增测试默认进 fast（秒级居多）。
+ * 如果某个新测试很慢，把它加进 SLOW 里 —— 这样"漏掉一个慢测试"的后果
+ * 只是 fast 变慢一点，而不是"新测试永远不进 fast"（后者更糟）。
+ */
+const SLOW = new Set([
+  /* 会把每个 UI 测试再跑一遍：几十秒 */
+  'test-ci-env.js',
+  /* 逐条做 lint 探针：60+ 次 npx eslint */
+  'test-runtime-patrol-guard.js',
+  /* 统计全部断言数：遍历 260 个脚本 */
+  'test-feature-coverage.js',
+  'test-features-map.js',
+  /* 造大量临时文件 */
+  'test-dest-redirect.js',
+  'test-dir-move-impl.js',
+  'test-job-continue-wiring.js',
+  'test-packaged-assets.js',
+  /* 需要解包 dist */
+  'test-verify-fixes.js',
+  'test-package-contents.js',
+]);
+
+function pickFast(unit) {
+  return unit.filter((f) => {
+    const name = f.replace(/^scripts\//, '');
+    if (SLOW.has(name)) return false;
+    /* 扫一遍源码：真起子进程、或读整棵树的，也算慢 */
+    try {
+      const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      if (/execFileSync\([^)]*electron/i.test(src)) return false;
+      if (/readTree\(/.test(src)) return false;      // 遍历整棵源码树
+    } catch (e) { /* 读不到就保留，宁可多跑一个 */ }
+    return true;
+  });
 }
 
 /**
