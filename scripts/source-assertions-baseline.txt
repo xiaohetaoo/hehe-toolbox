@@ -150,3 +150,4 @@ scripts/test-runtime-patrol-guard.js | A=2 | B=0 | exact:读的是巡检脚本�
 scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
 scripts/gen-docs-index.js | A=3 | B=0 | exact:读的是 docs/ 下的 **Markdown 文档**（取每个文件第一行正文做摘要），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，而这是文档索引生成器，与源码断言无关。
 scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 —— ① package.json（JSON 配置，用 JSON.parse）；② scripts/run-tests.js 里 SLOW 白名单那段文本（验证筛选表非空）。这是测试调度器的元信息，不是被测试的实现。
+scripts/test-version-sync.js | A=5 | B=0 | exact:五处读的全是**配置与文档文件** —— package.json / package-lock.json（用 JSON.parse 校验版本一致）、docs/release-notes/v*.md、index.html。没有一处读项目源码做"实现形态"断言，与 SA-3 的意图（别用源码字符串断言替代行为测试）无关。

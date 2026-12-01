@@ -109,7 +109,8 @@
       "test-cmpver-prerelease.js",
       "test-runtime-patrol-guard.js",
       "test-settings-spec.js",
-      "test-fast-mode.js"
+      "test-fast-mode.js",
+      "test-version-sync.js"
     ]
   },
   "ui-shell": {
