@@ -53,7 +53,11 @@
       "ipc/file-search.js",
       "ipc/update.js",
       "ipc/scheduler.js",
-      "ipc/office-convert.js"
+      "ipc/office-convert.js",
+      "scripts/patrol-runtime.js",
+      "scripts/check-handlers.js",
+      "scripts/check-regressions.js",
+      "scripts/check-runtime-func.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -100,7 +104,8 @@
       "test-store-config.js",
       "test-sort-tools.js",
       "test-sort-tools-wiring.js",
-      "test-cmpver-prerelease.js"
+      "test-cmpver-prerelease.js",
+      "test-runtime-patrol-guard.js"
     ]
   },
   "ui-shell": {

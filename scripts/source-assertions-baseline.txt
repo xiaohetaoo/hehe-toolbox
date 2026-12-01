@@ -142,3 +142,8 @@ scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —�
 scripts/split-ipc-domain.js | A=3 | B=0 | exact:拆分工具必须读**原文**而不是剥注释后的文本 —— 它的工作就是按行号切分 main.js 并原样搬到新模块，剥注释会把要搬的代码弄坏（注释里的说明正是拆分依据）。这不是"用源码字符串断言替代行为测试"，是代码生成工具。
 scripts/split-check.js | A=2 | B=0 | exact:拆分工具的校验脚本：它要判断「main.js 里这段代码是否还在、搬到哪个新模块了」，必须读原文按行号/原文比对。readSrc 会剥注释并改变行号，校验结论会失真。读源码是本职，不是用源码字符串替代行为测试。
 scripts/split-run.js | A=1 | B=0 | exact:拆分工具的执行脚本：读 main.js 原文后按 `split(/\r?\n/)` 取行、按行号切片搬到新模块。必须 raw —— readSrc 剥注释会让行号映射整体错位，切出来的区间就不是原来那段代码。
+scripts/patrol-runtime.js | A=2 | B=0 | exact:读的是脚本自己刚生成的巡检报告（.tmp-patrol/report.txt、errors.json），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与它无关 —— 这个脚本本身就是行为测试。
+scripts/check-handlers.js | A=2 | B=0 | exact:读的是自己生成的 handlers.txt / hcount.txt，不是项目源码。同 patrol-runtime。
+scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.txt / fcount.txt，不是项目源码。同 patrol-runtime。
+scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
+scripts/test-runtime-patrol-guard.js | A=2 | B=0 | exact:读的是巡检脚本的源码文本（patrol-runtime.js / check-regressions.js 等），不是 main.js 那种「被测项目源码」。SA-3 禁止的是「用源码字符串断言替代行为测试」，而这个测试锁的正是「巡检脚本里有没有防假绿的闸」—— 那只能读脚本源码。
