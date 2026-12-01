@@ -10,6 +10,21 @@ const { t, done, readSrc } = require('./lib/harness');
 const assert = require('assert');
 const rp = require('../lib/restore-point');
 
+/* 【为什么要把 sys-info 的源码一起读】system 域（还原点/自启/hosts）已经从
+ * main.js 搬到 ipc/sys-info.js。这些断言原本在 main.js 里找源码片段，
+ * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
+ * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。
+ *
+ * 【必须也用 readSrc 而不是裸 readFileSync】readSrc 会剥掉注释，
+ * 而裸读保留注释。两份源码格式不一致时，indexOf 定位到的位置与
+ * slice 的长度都对不上 —— 表现就是"明明代码是对的，断言却失败"。
+ * 这个坑踩过一次。 */
+const SYS_INFO_SRC = (() => {
+  try { return readSrc('ipc/sys-info.js'); }
+  catch (e) { return ''; }
+})();
+
+
 t('RP1 DMTF 时间解析：合法值按本地时间，非法值返回 null', () => {
   const ms = rp.parseDmtfTime('20261114120000.000000-000');
   const d = new Date(ms);
@@ -74,7 +89,7 @@ t('RP4 百分比缺失时按 used/max 计算（不编造）', () => {
 });
 
 t('RP5 删除通道必须挂上新高危能力（门禁接线）', () => {
-  const main = readSrc('main.js');
+  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
   /* 锁的是：能力登记了却没映射通道 —— 开关拨了不生效，未开启也能删还原点。
    * 这是 acl-repair 那条历史事故的同款（见 CAP_GATED_CHANNELS 里的注释）。 */
   assert.ok(/'restore-point-delete'/.test(main), 'DANGEROUS_CAP_IDS / CAP_TEXT 里没有新能力');
@@ -108,7 +123,7 @@ t('RP6 界面：删除必须二次确认且说明会清掉其它卷影副本', (
 });
 
 t('RP7 创建还原点的描述必须先净化（换行会变成 PS 语句分隔符）', () => {
-  const main = readSrc('main.js');
+  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
   const at = main.indexOf("handle(CH.SYS.RESTORE_CREATE");
   assert.ok(at >= 0, '找不到 restore-create');
   const seg = main.slice(at, at + 900);
@@ -119,10 +134,15 @@ t('RP7 创建还原点的描述必须先净化（换行会变成 PS 语句分隔
 });
 
 t('RP8 删除模式必须白名单，不能 fail-open 到「删全部」', () => {
-  const main = readSrc('main.js');
+  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
   const at = main.indexOf("handle(CH.SYS.RESTORE_DELETE");
   assert.ok(at >= 0, '找不到 restore-delete');
-  const seg = main.slice(at, at + 1100);
+  /* 【切到下一个 handle 为止，不用魔法数字】原先写 slice(at, at + 1100)。
+   * readSrc 会剥注释，而这个 handler 的判据代码前面有 10 行说明注释 ——
+   * 切片长度只要小于"剥掉注释后的实际位置"，就切不到判据。
+   * 改成找下一个 handle 的边界，与代码位置、注释长短都无关。 */
+  const nextAt = main.indexOf('handle(CH.', at + 10);
+  const seg = main.slice(at, nextAt > at ? nextAt : at + 2000);
   /* 锁的是：mode==='oldest' ? '/oldest' : '/all' —— 任何拼错的值/undefined
    * 都会删光该卷全部卷影副本（不可恢复）。破坏性分支必须 fail-closed。 */
   assert.ok(!/mode === 'oldest' \? '\/oldest' : '\/all'/.test(seg),

@@ -10,6 +10,19 @@ const { t, done, readSrc } = require('./lib/harness');
 const assert = require('assert');
 const inv = require('../lib/startup-inventory');
 
+/* 【为什么要把 sys-info 的源码一起读】system 域（还原点/自启/hosts）已经从
+ * main.js 搬到 ipc/sys-info.js。这些断言原本在 main.js 里找源码片段，
+ * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
+ * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。 */
+const SYS_INFO_SRC = (() => {
+  /* 【必须用 readSrc】它会剥注释，与 readSrc('main.js') 格式一致。
+   * 裸 readFileSync 保留注释，两份源码格式不一致时切片会错位 ——
+   * 表现是"代码明明是对的，断言却失败"。 */
+  try { return readSrc('ipc/sys-info.js'); }
+  catch (e) { return ''; }
+})();
+
+
 t('SI1 计划任务：过滤 \Microsoft\ 系统任务并补齐字段', () => {
   const rows = [
     { TaskName: 'WindowsUpdate', TaskPath: '\\Microsoft\\Windows\\UpdateOrchestrator\\', State: 'Ready' },
@@ -61,7 +74,7 @@ t('SI4 启动文件夹：只列真实可执行的快捷方式，排除 desktop.i
 });
 
 t('SI5 主进程必须复用这份实现（不是各写一套）', () => {
-  const main = readSrc('main.js');
+  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
   /* 锁的是：INVENTORY 自己复刻一份过滤/排序 —— 两份规则必然漂移。 */
   assert.ok(/startupInventory\.normalizeTasks\(/.test(main), 'autostart:inventory 没有用 normalizeTasks');
   assert.ok(/startupInventory\.normalizeServices\(/.test(main), 'autostart:inventory 没有用 normalizeServices');

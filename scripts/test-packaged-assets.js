@@ -50,7 +50,34 @@ function locate() {
   const zips = fs.readdirSync(distDir).filter((n) => /^hehe-toolbox-.*-win-x64\.zip$/.test(n));
   if (!zips.length) return null;
   const exact = zips.find((n) => n.indexOf('-' + pkgVer + '-') !== -1);
-  if (exact) return { kind: 'zip', zip: path.join(distDir, exact) };
+  if (exact) {
+    /* 【同版本也要看时间】版本号没变但源码改了（比如这轮加了个新 js 文件），
+     * dist 里的 zip 就是旧的。只比版本号会导致误报「文件缺失」——
+     * 实测：加了 js/card-drag.js 之后这项红过一次，而其实代码是对的。
+     * 判据：zip 的 mtime 早于「src/ 或根目录里最新的 .js/.html/.css」就视为过期。 */
+    const zipPath = path.join(distDir, exact);
+    const zipMs = fs.statSync(zipPath).mtimeMs;
+    let newestSrc = 0;
+    const roots = ['js', 'lib', 'ipc', 'css'];
+    const walk = (dir) => {
+      if (!fs.existsSync(dir)) return;
+      for (const name of fs.readdirSync(dir)) {
+        const p = path.join(dir, name);
+        const st = fs.statSync(p);
+        if (st.isDirectory()) { walk(p); continue; }
+        if (/\.(js|css|html)$/.test(name) && st.mtimeMs > newestSrc) newestSrc = st.mtimeMs;
+      }
+    };
+    roots.forEach((r) => walk(path.join(ROOT, r)));
+    for (const f of ['index.html', 'main.js', 'preload.js']) {
+      const p = path.join(ROOT, f);
+      if (fs.existsSync(p)) newestSrc = Math.max(newestSrc, fs.statSync(p).mtimeMs);
+    }
+    if (newestSrc > zipMs) {
+      return { kind: 'stale', have: exact, want: pkgVer, why: '源码比产物新（版本号未变但内容改了）' };
+    }
+    return { kind: 'zip', zip: zipPath };
+  }
   /* 没有同版本产物：明确 SKIP，并指出最接近的是哪一版 */
   return { kind: 'stale', have: zips[0], want: pkgVer };
 }
@@ -67,7 +94,7 @@ if (target.kind === 'stale') {
   /* 产物版本与源码不符：这是"还没重新打包"，不是代码缺陷。
    * 明说哪一版过期，比抛一堆"文件缺失"更有用。 */
   console.log('SKIP dist 里只有 ' + target.have + '，而 package.json 是 '
-    + target.want + ' —— 产物已过期，先重新构建再跑这项');
+    + target.want + ' —— ' + (target.why || '产物已过期') + '，先重新构建再跑这项');
   process.exit(0);
 }
 
