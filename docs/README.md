@@ -1,13 +1,13 @@
 # docs 索引
 
-> 本目录共 **107 个文件**。
+> 本目录共 **108 个文件**。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 
 ## 我想知道…
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（46 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（47 个文件） |
 | 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（15 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
@@ -21,6 +21,7 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.10.3 | [`v0.10.3.md`](release-notes/v0.10.3.md) |
 | 0.10.2 | [`v0.10.2.md`](release-notes/v0.10.2.md) |
 | 0.10.1 | [`v0.10.1.md`](release-notes/v0.10.1.md) |
 | 0.10.0 | [`v0.10.0.md`](release-notes/v0.10.0.md) |
@@ -35,9 +36,8 @@
 | 0.9.1 | [`v0.9.1.md`](release-notes/v0.9.1.md) |
 | 0.9.0 | [`v0.9.0.md`](release-notes/v0.9.0.md) |
 | 0.8.9 | [`v0.8.9.md`](release-notes/v0.8.9.md) |
-| 0.8.8 | [`v0.8.8.md`](release-notes/v0.8.8.md) |
 
-（更早的 31 个文件见目录）
+（更早的 32 个文件见目录）
 
 ## 设计决策（decisions/）
 

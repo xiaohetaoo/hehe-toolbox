@@ -565,6 +565,37 @@ const CHECKS_BY_VERSION = {
     ['cli/hehe-cli.js', 'S6 CLI 命令行入口',
       (s2) => /mojibake/.test(s2) && /expr/.test(s2) && /main/.test(s2)],
   ],
+
+  /* v0.10.3：main.js 拆分（6 个域搬到 ipc/）+ 设置页规格抽出 + 卡片拖拽 */
+  '0.10.3': [
+    ['ipc/sys-info.js', 'A1 系统信息域已在包里',
+      (s2) => /CH\.SYS\.DISK_HEALTH/.test(s2) && /CH\.HOSTS\.WRITE/.test(s2)],
+    ['ipc/exec-process.js', 'A2 进程域已在包里',
+      (s2) => /CH\.EXEC\.RUN/.test(s2) && /killProcessChecked/.test(s2)],
+    ['ipc/file-search.js', 'A3 全局搜索域已在包里',
+      (s2) => /CH\.SEARCH\.QUERY/.test(s2)],
+    ['ipc/update.js', 'A4 更新域已在包里',
+      (s2) => /CH\.UPDATE\.AUTO_STATE/.test(s2) && /shouldAutoUpdate/.test(s2)],
+    ['ipc/scheduler.js', 'A5 调度域已在包里',
+      (s2) => /CH\.SCHED\.LIST/.test(s2) && /armAllSchedules/.test(s2)],
+    ['ipc/office-convert.js', 'A6 文档转换域已在包里',
+      (s2) => /CH\.OFFICE\.CONVERT/.test(s2)],
+    /* A7 是最容易被漏的一步：模块在包里、但 main.js 没 require 它 ——
+     * 那些通道就永远不会注册，用户点按钮报 No handler registered。 */
+    ['main.js', 'A7 main.js 仍注册这六个域',
+      (s2) => /require\('\.\/ipc\/sys-info'\)/.test(s2)
+        && /require\('\.\/ipc\/exec-process'\)/.test(s2)
+        && /require\('\.\/ipc\/file-search'\)/.test(s2)
+        && /require\('\.\/ipc\/update'\)/.test(s2)
+        && /require\('\.\/ipc\/scheduler'\)/.test(s2)
+        && /require\('\.\/ipc\/office-convert'\)/.test(s2)],
+    ['lib/settings-spec.js', 'A8 设置页规格在包里',
+      (s2) => /SettingsSpec/.test(s2) && /prefGroups/.test(s2)],
+    ['lib/sort-tools.js', 'A9 卡片排序在包里',
+      (s2) => /applyCustomOrder/.test(s2) && /sortDefault/.test(s2)],
+    ['js/card-drag.js', 'A10 拖拽模块在包里',
+      (s2) => /CardDrag/.test(s2) && /function flip/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
