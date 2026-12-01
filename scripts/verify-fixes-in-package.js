@@ -593,6 +593,8 @@ const CHECKS_BY_VERSION = {
       (s2) => /SettingsSpec/.test(s2) && /prefGroups/.test(s2)],
     ['lib/sort-tools.js', 'A9 卡片排序在包里',
       (s2) => /applyCustomOrder/.test(s2) && /sortDefault/.test(s2)],
+    ['ipc/seven-zip.js', 'A11 7z 域已在包里',
+      (s2) => /CH\.SEVEN\.COMPRESS/.test(s2) && /sevenPwdArg/.test(s2)],
     ['js/card-drag.js', 'A10 拖拽模块在包里',
       (s2) => /CardDrag/.test(s2) && /function flip/.test(s2)],
   ],

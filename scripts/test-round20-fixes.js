@@ -13,7 +13,7 @@ const { t, done, readSrc } = require('./lib/harness');
 /* 【为什么要把已拆模块的源码一起读】main.js 里 20+ 个 IPC 域正在陆续搬到
  * ipc/*.js。这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + SPLIT_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致；
  * 裸读保留注释会让 indexOf 定位与 slice 长度对不上（踩过两次）。 */
 const SPLIT_SRC = (() => {
   const parts = [];
@@ -29,7 +29,7 @@ const SPLIT_SRC = (() => {
  * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
  * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。 */
 const SYS_INFO_SRC = (() => {
-  /* 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + SPLIT_SRC) 格式一致。
+  /* 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致。
    * 裸 readFileSync 保留注释，两份源码格式不一致时切片会错位 ——
    * 表现是"代码明明是对的，断言却失败"。 */
   try { return readSrc('ipc/sys-info.js'); }
@@ -96,7 +96,7 @@ t('S3 笔记：删除失败必须报错且不冒充成功', () => {
  * ================================================================== */
 
 t('S4 一次性定时：armOnceAll / armOnce 都用 onceSchedule 解析', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const all = seg(src, 'function armOnceAll()', 'handle(CH.SCHED.ONCE_LIST');
   /* 锁的是：`"abc"` 既不是假值、Number 后也不 <= now，于是被当未来任务
    * 交给 setTimeout(NaN)=1ms，启动即锁屏/睡眠。行为用例见 test-once-schedule.js。 */
@@ -118,7 +118,7 @@ t('S4 一次性定时：armOnceAll / armOnce 都用 onceSchedule 解析', () => 
  * ================================================================== */
 
 t('S5 TTS：WAV 不再直接写目标文件', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const wav = seg(src, 'handle(CH.TTS.WAV', 'CH.SVC.LIST');
   /* 锁的是：SetOutputToWaveFile 直接创建/截断目标，合成失败会把用户原有 WAV
    * 截成半截；旧实现也没过覆盖闸门。这里锁"临时名 + writeFileAtomic"。 */
@@ -128,7 +128,7 @@ t('S5 TTS：WAV 不再直接写目标文件', () => {
 });
 
 t('S6 TTS：rate / volume 非数字不能拼出 [int]NaN', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const speak = seg(src, 'handle(CH.TTS.SPEAK', 'handle(CH.TTS.WAV');
   /* 锁的是：旧写法 Math.min(10, "abc") = NaN → `[int]NaN`，PowerShell 报错，
    * 用户只看到看不懂的异常；数值必须在拼脚本前夹取。 */
@@ -158,7 +158,7 @@ t('S6b TTS 导出：UI 传 volume 且遵守 5000 字上限', () => {
  * ================================================================== */
 
 t('S7 7z：非数字分卷大小不能拼进 -v 参数', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const blk = seg(src, 'handle(CH.SEVEN.COMPRESS', 'handle(CH.SEVEN.EXTRACT');
   /* 锁的是：`if (volumeMB) -v + Math.max(1, "abc")` 拼出 -vNaNm，7z 直接失败，
    * 界面只剩看不懂的参数错误。非法值应在拼参数前拒绝。 */
@@ -172,7 +172,7 @@ t('S7 7z：非数字分卷大小不能拼进 -v 参数', () => {
  * ================================================================== */
 
 t('S8 贴图：closed 时只删白名单内的临时源图', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const pin = seg(src, 'async function createPinWindow', 'handle(CH.WIN.PIN_MOVE');
   /* 锁的是：贴图源图是 snipTmp 生成的 PNG，窗口关闭后没人引用；旧实现只
    * 从 Map 删除窗口，文件要等启动清扫，反复贴图会在 %TEMP% 堆一堆。
@@ -199,7 +199,7 @@ t('S9 剪贴板路径：pathDir/pathName 处理尾部与盘符根', () => {
  * ================================================================== */
 
 t('S10 周期任务：armAllSchedules / ADD / REMOVE 对非数组 store 有兜底', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const all = seg(src, 'function armAllSchedules()', 'handle(CH.SCHED.LIST');
   /* 锁的是：settings.schedules 被手改成 null/对象时，旧写法 `for (const s of list)`
    * 在启动阶段 TypeError，托盘/窗口初始化全部不执行（双击无反应）。
@@ -213,7 +213,7 @@ t('S10 周期任务：armAllSchedules / ADD / REMOVE 对非数组 store 有兜�
 });
 
 t('S11 自启备份：store 损坏成非数组时 disable/enable 不抛', () => {
-  const src = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const src = ((readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
   const del = seg(src, 'handle(CH.AUTOSTART.DELETE', 'handle(CH.AUTOSTART.ENABLE');
   /* 锁的是：autostartBackup 被手改成 null/对象时，旧写法在 disable 的 .find
    * 或 enable 的 .filter 上抛 TypeError。disable 抛了还没删注册表尚可；

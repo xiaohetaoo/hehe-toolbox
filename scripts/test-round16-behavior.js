@@ -22,7 +22,7 @@ const { t, done, readSrc } = require('./lib/harness');
  * 结束进程 / 进程详情 / 电源门禁）已经从 main.js 搬到 ipc/exec-process.js。
  * 这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + EXEC_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC) 格式一致；
  * 裸读保留注释会让切片错位（踩过一次）。 */
 const EXEC_SRC = (() => {
   try { return readSrc('ipc/exec-process.js'); }
@@ -188,7 +188,7 @@ t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透�
   /* 【EXEC.RUN 的 handler 已随 exec/process 域搬到 ipc/exec-process.js】
    * 这里用 raw 读法（保留注释），所以搬走的那份也要用 raw 读，
    * 否则两边格式不一致、indexOf 定位不到。 */
-  const main = (readSrc('main.js', { raw: true }) + '\n' + EXEC_SRC);
+  const main = (readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC);
   const i = main.indexOf('handle(CH.EXEC.RUN');
   assert.ok(i > 0, '找不到 EXEC.RUN handler');
   const seg = main.slice(i, i + 2600);
@@ -203,7 +203,7 @@ t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透�
    这些调用点必须声明 allowNonZero，把"判成败"的权力交回给已经写好的分支。
    【为什么是源码断言】要触发非零退出必须真实运行 7z / ffmpeg / icacls，属于实机测试，本轮不跑。 */
 t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => {
-  const main = readSrc('main.js', { raw: true });
+  const main = readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
   /* 锁的是：runSeven（解压/读目录的两条路径都按 code 分支）。 */
   assert.ok(/return await runCmd\(bin, realArgs, \{ timeout, allowNonZero: true \}\)/.test(main), 'runSeven 丢了 allowNonZero');
   /* 锁的是：压缩与列目录各自按 code 拼"压缩失败：/读取压缩包失败："。 */
