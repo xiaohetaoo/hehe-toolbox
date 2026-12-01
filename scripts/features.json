@@ -59,7 +59,8 @@
       "scripts/check-regressions.js",
       "scripts/check-runtime-func.js",
       "lib/settings-spec.js",
-      "scripts/gen-docs-index.js"
+      "scripts/gen-docs-index.js",
+      "scripts/assess-split-cost.js"
     ],
     "tests": [
       "test-channels-sync.js",
