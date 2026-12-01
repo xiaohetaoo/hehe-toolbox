@@ -582,13 +582,17 @@ const CHECKS_BY_VERSION = {
       (s2) => /CH\.OFFICE\.CONVERT/.test(s2)],
     /* A7 是最容易被漏的一步：模块在包里、但 main.js 没 require 它 ——
      * 那些通道就永远不会注册，用户点按钮报 No handler registered。 */
-    ['main.js', 'A7 main.js 仍注册这六个域',
+    ['main.js', 'A7 main.js 仍注册这些域',
       (s2) => /require\('\.\/ipc\/sys-info'\)/.test(s2)
         && /require\('\.\/ipc\/exec-process'\)/.test(s2)
         && /require\('\.\/ipc\/file-search'\)/.test(s2)
         && /require\('\.\/ipc\/update'\)/.test(s2)
         && /require\('\.\/ipc\/scheduler'\)/.test(s2)
-        && /require\('\.\/ipc\/office-convert'\)/.test(s2)],
+        && /require\('\.\/ipc\/office-convert'\)/.test(s2)
+        && /require\('\.\/ipc\/seven-zip'\)/.test(s2)
+        && /require\('\.\/ipc\/snip'\)/.test(s2)],
+    ['ipc/snip.js', 'A12 截图域已在包里',
+      (s2) => /CH\.SNIP\.START/.test(s2) && /dropSnipSrc/.test(s2)],
     ['lib/settings-spec.js', 'A8 设置页规格在包里',
       (s2) => /SettingsSpec/.test(s2) && /prefGroups/.test(s2)],
     ['lib/sort-tools.js', 'A9 卡片排序在包里',
