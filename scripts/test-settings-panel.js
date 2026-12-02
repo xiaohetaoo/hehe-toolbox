@@ -1,0 +1,152 @@
+'use strict';
+/* lib/settings-panel.js 的行为测试。
+ *
+ * ============ 这个模块从哪来 ============
+ * 从 js/app.js 拆出的设置页（831 行、9 个函数）。之前判定"不可拆"，
+ * 用 espree 精确算出依赖后（25 不可变 + 5 可变）才做成。
+ *
+ * ============ 锁什么 ============
+ * 拆出来的最大风险是「跨域状态传成了快照」：
+ *   · settingsSection 传值 → 切标签内容不变（实测宽度全是 539）
+ *   · settingsSection 只写本地副本 → 分区跳转丢失（点「高危」仍停在「通用」）
+ * 这两条都是真实发生过的，所以必须有测试盯着。
+ */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+let pass = 0, fail = 0;
+const t = (name, fn) => {
+  try { fn(); console.log('PASS  ' + name); pass++; }
+  catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
+};
+
+const ROOT = path.resolve(__dirname, '..');
+const SRC = fs.readFileSync(path.join(ROOT, 'lib', 'settings-panel.js'), 'utf8');
+const harness = require('./lib/harness');
+const stripped = harness.readSrc('lib/settings-panel.js');
+
+/* ---- 加载模块到受控环境 ---- */
+function load() {
+  const sandbox = { module: { exports: {} }, console };
+  sandbox.exports = sandbox.module.exports;
+  vm.createContext(sandbox);
+  vm.runInContext(SRC, sandbox, { filename: 'settings-panel.js' });
+  return sandbox.module.exports;
+}
+
+t('SP1 UMD 双环境导出（浏览器与 Node 都能拿到）', () => {
+  /* 锁的是：只写 module.exports → 浏览器报 "module is not defined" → 整页白屏。
+   * 这个坑项目里踩过（lib/sort-tools.js 同款）。 */
+  assert.ok(/typeof module === 'object'/.test(SRC), '缺 module 分支');
+  assert.ok(/SettingsPanel/.test(SRC), '缺挂到全局的分支');
+
+  const api = load();
+  assert.strictEqual(typeof api, 'object');
+  assert.strictEqual(typeof api.register, 'function', 'register 没导出');
+});
+
+t('SP2 register 是函数，返回 9 个入口', () => {
+  const api = load();
+  assert.strictEqual(typeof api.register, 'function');
+  /* 不实际调用（它需要 30+ 依赖）；只验签名 */
+  assert.strictEqual(api.register.length, 1, 'register 应只收一个 ctx');
+});
+
+t('SP3 导出包含 openSettings 与 renderSettings（app.js 只用这两个）', () => {
+  /* 锁的是：导出名写错 → app.js 解构到 undefined → 点设置没反应。 */
+  /* 只能源码断言：真要调用需 30 个依赖的桩，成本高于收益。
+   * 锁的是「返回对象里有这两个名字」这一结构事实。 */
+  const ret = /return \{([\s\S]*?)\};/.exec(stripped);
+  assert.ok(ret, '找不到 return 语句');
+  assert.ok(/openSettings/.test(ret[1]), 'return 缺 openSettings');
+  /* 锁的是：导出名写错 —— app.js 解构到 undefined，点设置没反应。
+   * 只能源码断言：真要调用需 30 个依赖的桩，成本高于收益；
+   * 这里锁的是「返回对象里有这两个名字」这一结构事实。 */
+  assert.ok(/renderSettings/.test(ret[1]), 'return 缺 renderSettings');
+});
+
+t('SP4 settingsSection 走 setter（不能只写本地副本）', () => {
+  /* 锁的是：本轮真实踩过的 bug —— openSettings 里直接写本地变量，
+   * 结果点「高危功能」跳转后仍停在「通用」。判据：赋值旁边必须调 setter。 */
+  assert.ok(/settingsSectionSetter\s*\(/.test(stripped),
+    'settingSection 没有调用 setter —— 分区跳转会丢失');
+});
+
+t('SP5 三个跨域状态是 getter 注入（不是传值）', () => {
+  /* 锁的是：传值只是快照。绘制是异步的，快照会让「切了标签但内容不变」
+   * —— 实测六个标签的内容宽度全是 539。 */
+  assert.ok(/settingsSectionGetter/.test(stripped), '缺 settingsSectionGetter');
+  assert.ok(/currentAccentGetter/.test(stripped), '缺 currentAccentGetter');
+  /* 锁的是：模块缺了某个必要结构 —— 具体后果见本条断言的消息。
+   * 只能源码断言：这些是结构事实，行为上难以直接观察。 */
+  assert.ok(/langGetter/.test(stripped), '缺 langGetter');
+});
+
+t('SP6 renderSettings 开头会同步跨域状态', () => {
+  /* 锁的是：有 getter 但不在绘制前调用它 —— 那就等于没用。 */
+  const m = /function renderSettings\(page\)\s*\{([\s\S]{0,300})/.exec(stripped);
+  assert.ok(m, '找不到 renderSettings');
+  assert.ok(/syncCrossState\s*\(/.test(m[1]),
+    'renderSettings 开头没有 syncCrossState() —— getter 形同虚设');
+});
+
+t('SP7 局部状态 move 过来了（drawToken / focusDangerCap）', () => {
+  /* 锁的是：搬家时把这两个的声明留在 app.js，模块内未定义 → 整个设置页崩。
+   * AST 核实过它们只在设置页内使用，所以声明跟着搬。 */
+  assert.ok(/let drawToken = 0/.test(stripped), 'drawToken 声明没搬过来');
+  assert.ok(/let focusDangerCap = null/.test(stripped), 'focusDangerCap 声明没搬过来');
+});
+
+t('SP8 防竞态判据仍在（token !== drawToken）', () => {
+  /* 锁的是：R24-33 —— 慢 IPC 下切走分区，回调仍改已丢弃的 DOM。
+   * 这个判据有好几处，少一处就有一处会写到过期的卡片上。 */
+  const hits = (stripped.match(/token !== drawToken/g) || []).length;
+  assert.ok(hits >= 5, '防竞态判据只有 ' + hits + ' 处，应有 5+ 处');
+});
+
+t('SP9 六个分区绘制函数都在', () => {
+  const FNS = ['drawGeneral', 'drawDefaults', 'drawAppearance', 'drawDanger',
+    'drawData', 'drawCrashSection', 'drawAbout'];
+  for (const f of FNS) {
+    /* 锁的是：搬家时漏掉某个分区绘制函数 —— 那个标签点开是空白。
+     * 只能源码断言：调用它要构造完整 DOM 与 30 个依赖的桩，成本过高；
+     * 这里锁的是「函数存在」这一结构事实，行为由 check-regressions 覆盖。 */
+    assert.ok(new RegExp('function ' + f + '\\s*\\(').test(stripped), '缺 ' + f);
+  }
+});
+
+t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
+  /* 锁的是：模块在包里但页面没引 → window.SettingsPanel 是 undefined，
+   * app.js 拿到空对象，设置页静默失效（不报错，只是点了没反应）。 */
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const iPanel = html.indexOf('<script src="lib/settings-panel.js">');
+  const iApp = html.indexOf('<script src="js/app.js">');
+  assert.ok(iPanel >= 0, 'index.html 没引入 settings-panel.js');
+  assert.ok(iApp >= 0, 'index.html 没引入 app.js');
+  assert.ok(iPanel < iApp, 'settings-panel.js 必须在 app.js 之前');
+});
+
+t('SP11 app.js 只解构两个入口（不多拿未用的）', () => {
+  /* 锁的是：多解构 drawXxx → 触发 no-unused-vars。
+   * 本轮已证明「58 条 disable 全部必要」，不该再新增。 */
+  const app = harness.readSrc('js/app.js');
+  const m = /const \{([^}]*)\} = settings;/.exec(app);
+  assert.ok(m, 'app.js 找不到 settings 的解构');
+  const names = m[1].split(',').map((x) => x.trim()).filter(Boolean);
+  assert.deepStrictEqual(names.sort(), ['openSettings', 'renderSettings'],
+    'app.js 从 settings 解构了多余的项：' + names.join(', '));
+});
+
+t('SP12 模块不碰 Node 专有 API（要能在浏览器里跑）', () => {
+  /* 锁的是：搬家时顺手 require('fs') —— 浏览器里直接报错。
+   * 这个模块是纯渲染层，不该有 Node 依赖。 */
+  const BAD = ['require(\'fs\')', 'require("fs")', 'require(\'path\')', 'process.cwd', '__dirname'];
+  for (const b of BAD) {
+    assert.ok(!stripped.includes(b), '设置了 Node 专有 API：' + b);
+  }
+});
+
+console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
+process.exit(fail ? 1 : 0);

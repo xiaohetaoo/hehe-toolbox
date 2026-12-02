@@ -1,5 +1,13 @@
 'use strict';
 const { t, done, readTree, readMain, readSrc } = require('./lib/harness');
+
+/* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
+ * 断言含义不变，只是搜索范围跟着代码走。 */
+const readAppAndSettings = () => {
+  let panel = '';
+  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+};
 const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
 const mainSrc = readMain({ raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
 /* 第五轮审查：破坏性 bug 的回归测试。
@@ -1061,7 +1069,7 @@ t('7b clean-junk 会缓存扫描结果', () => {
 /* ==================== 8. fs:rename 的闸门与门禁 ==================== */
 
 t('2a app.js：dlId 与 unsub 都在 try 之外声明', () => {
-  const raw = read('js/app.js');
+  const raw = readAppAndSettings();
   const code = stripComments(raw);
   const fnStart = code.indexOf('async function checkUpdate(');
   assert.ok(fnStart > 0, '找不到 checkUpdate');

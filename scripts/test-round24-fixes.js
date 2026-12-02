@@ -147,9 +147,18 @@ t('R24-32 部分成功不再报绿色成功', () => {
   assert.ok(/okN === r\.results\.length \? 'success' : \(okN \? 'warn' : 'error'\)/.test(av));
 });
 const appSrc = js('js/app.js');
+
+/* 【设置页已搬到 lib/settings-panel.js】读它的源码。
+ * 这个 helper 让断言不用关心搬家细节。 */
+const settingsSrc = (() => {
+  try { return readSrc('lib/settings-panel.js'); } catch (e) { return ''; }
+})();
 t('R24-33 外观分区接入 drawToken', () => {
   /* 锁的是：R24-33 慢 IPC 下切走分区，回调仍改已丢弃的卡片与 currentMode。 */
-  assert.ok(/function drawAppearance\(body, token\)/.test(appSrc) && /token !== drawToken/.test(appSrc));
+  /* 两个判据都查 settingsSrc：drawAppearance 与 drawToken 都随设置页搬到了
+   * lib/settings-panel.js。判据含义不变 —— 仍然是「外观分区接入防竞态令牌」。 */
+  assert.ok(/function drawAppearance\(body, token\)/.test(settingsSrc)
+    && /token !== drawToken/.test(settingsSrc));
 });
 const life = js('js/tools/life.js');
 t('R24-34 notes 写入串行化', () => {

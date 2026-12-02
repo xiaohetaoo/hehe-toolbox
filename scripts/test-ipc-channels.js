@@ -94,6 +94,22 @@ function referenced() {
     }
   };
   push(path.join(ROOT, 'js'), true);
+  /* 【lib/ 只扫渲染层模块，且排除常量表】
+   * 设置页绘制逻辑已从 js/app.js 搬到 lib/settings-panel.js，那里面真的在
+   * invoke 一批通道（app:crash-* / app:set-autostart 等）。不扫会误判成
+   * 「注册了但无人调用」→ 建议删除 → 假红引发真删除。
+   *
+   * 但 lib/ 下有两类文件不能扫：
+   *   · channels.js —— 它就是「语义名 → 通道字面量」的常量表，扫进来等于
+   *     表里有哪个通道就算有人调用，断言变成自我满足。
+   *   · 纯逻辑模块（target-size / ffmpeg 参数等）—— 它们的 'pipe:1'
+   *     这类字符串长得像通道但不是。
+   * 所以只挑真正跑在渲染层、会 invoke 的模块。 */
+  const RENDER_LAYER_LIBS = ['settings-panel.js'];
+  for (const name of RENDER_LAYER_LIBS) {
+    const p = path.join(ROOT, 'lib', name);
+    if (fs.existsSync(p)) files.push(p);
+  }
   for (const f of ['index.html', 'pin.html', 'ruler.html', 'snip.html', 'preload.js']) {
     const p = path.join(ROOT, f);
     if (fs.existsSync(p)) files.push(p);
@@ -190,6 +206,11 @@ function referencedByConst() {
     }
   };
   push(path.join(ROOT, 'js'));
+  /* 【lib/ 的渲染层模块也要扫】设置页已搬到 lib/settings-panel.js，那里用
+   * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道。
+   * 不补这一行，那批通道会被判成「常量表里有、渲染层没人用」→ 建议删除。 */
+  const panelPath = path.join(ROOT, 'lib', 'settings-panel.js');
+  if (fs.existsSync(panelPath)) files.push(panelPath);
   const useRe = /Channels\.CHANNELS\.([A-Z][A-Z0-9_]*)\.([A-Z][A-Z0-9_]*)/g;
   for (const f of files) {
     if (f === path.join(ROOT, 'js', 'channels.js')) continue;

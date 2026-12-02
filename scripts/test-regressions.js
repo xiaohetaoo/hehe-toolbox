@@ -106,11 +106,19 @@ t('P2 update:cleanup 按版本号豁免，不再一律删光', () => {
     '仍是无条件删除');
 });
 t('P2 update:cleanup 有 mark-pending 登记通道', () => {
+  /* 【前端这一半已搬到设置页】「关于」页的下载/安装逻辑在 lib/settings-panel.js。
+   * 判据不变：主进程有登记通道，前端有对应的调用。 */
+  let panel = '';
+  try { panel = read('lib/settings-panel.js'); } catch (e) { /* ignore */ }
   assert.ok(handlerIndex(readMainPlusFs(), 'update:mark-pending') > 0, '缺少 mark-pending');
-  assert.ok(invokeIndex(read('js/app.js'), 'update:mark-pending') > 0, '前端没有登记待安装包');
+  assert.ok(invokeIndex(read('js/app.js') + String.fromCharCode(10) + panel,
+    'update:mark-pending') > 0, '前端没有登记待安装包');
 });
 t('P2 关于页下载进度按 job id 过滤', () => {
-  const s = read('js/app.js');
+  /* 【关于页已搬到设置页】'关于' 分区在 lib/settings-panel.js 里。 */
+  let panel = '';
+  try { panel = read('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  const s = read('js/app.js') + String.fromCharCode(10) + panel;
   const seg = s.slice(s.indexOf("const out = info.userData + '/update/'"), s.indexOf('finally {', s.indexOf("const out = info.userData + '/update/'")));
   assert.ok(/d\.id\s*!==\s*dlId/.test(seg), '进度回调没有比对 dl.id');
   assert.ok(seg.includes('pendingEvents'), '没有缓冲 dl.id 到达前的事件');

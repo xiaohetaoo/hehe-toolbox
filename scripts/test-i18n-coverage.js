@@ -1,7 +1,16 @@
 'use strict';
-const { t, done, readMain } = require('./lib/harness');
+const { t, done, readMain, readSrc } = require('./lib/harness');
 const { handlerIndex } = require('./lib/seg-from-handler');
 const mainSrc = readMain({ raw: true });
+
+/* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
+ * 设置区的绘制函数（renderSettings / drawGeneral …）现在在设置页模块里，
+ * 但它们是同一个界面、同一套 i18n 约束 —— 所以合并起来检查。 */
+const readAppAndSettings = () => {
+  let panel = '';
+  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+};
 /* 英文界面的设置页不能有中文残留（P1-2 的回归测试）。
  *
  * 做法：不启动 Electron，直接分析 js/app.js 的源文本——
@@ -19,7 +28,15 @@ const path = require('path');
 function read(rel) { return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'); }
 
 const ROOT = path.join(__dirname, '..');
-const APP = path.join(ROOT, 'js', 'app.js');
+/* 【设置区绘制函数分居两个文件】
+ *   设置页的 9 个绘制函数 → lib/settings-panel.js
+ *   dangerLockedCard / dangerNoticeCard（高危提示卡）→ 仍留在 js/app.js
+ * 所以两个文件都要扫。只扫一个的后果是 functionBody() 找不到函数，
+ * 断言变成"什么都没检查却通过"（假绿）—— 比红更危险。 */
+const APP_FILES = [
+  path.join(ROOT, 'lib', 'settings-panel.js'),
+  path.join(ROOT, 'js', 'app.js'),
+];
 const I18N = path.join(__dirname, '..', 'js', 'i18n.js');
 
 const CJK = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/;
@@ -65,6 +82,22 @@ function scan(src, from) {  let i = from;
 }
 
 /* 取出函数源码段（含函数体）；用词法扫描配平，不会被字符串干扰 */
+/* 【跨文件取函数体】设置区函数分居 settings-panel.js 与 app.js，
+ * 所以逐个文件试，哪个有这个函数就取哪个。
+ *
+ * 【为什么要 try/catch】functionBody() 找不到函数时是 throw，不是返回空串。
+ * 不接住的话，第一个文件里没有那个函数就直接抛出去，永远轮不到第二个文件
+ * —— 实测表现就是「找不到函数 dangerLockedCard」，而它明明在 app.js 里。 */
+function bodyAcross(name) {
+  for (const r of raws) {
+    try {
+      const b = functionBody(r.text, name);
+      if (b) return b;
+    } catch (e) { /* 这个文件没有，试下一个 */ }
+  }
+  throw new Error('找不到函数 ' + name + '（已试 settings-panel.js 与 js/app.js）');
+}
+
 function functionBody(src, name) {
   // 支持 `function name(` 与 `async function name(`
   let start = src.indexOf('function ' + name + '(');
@@ -113,7 +146,7 @@ function isLogArgument(body, index) {
   return !!m;
 }
 
-const raw = fs.readFileSync(APP, 'utf8');
+const raws = APP_FILES.map((p) => ({ path: p, text: fs.readFileSync(p, 'utf8') }));
 
 /* ---- 1. 设置区（含高危提示卡）不得有中文界面文案 ---- */
 const SETTINGS_FNS = [
@@ -132,7 +165,7 @@ t('设置区各绘制函数里没有硬编码中文文案', () => {
      * stringLiterals() 内部会剥注释，它返回的 index 是**剥注释后文本**的偏移。
      * 若把原始 body 传给 isLogArgument，偏移就对不上，console.* 判断会判错。
      * （原来两边都用原始 body，所以注释里的引号能被当成字面量 —— 那正是要修的 bug。） */
-    const body = stripComments(functionBody(raw, fn));
+    const body = stripComments(bodyAcross(fn));
     for (const lit of stringLiterals(body)) {
       if (!CJK.test(lit.text)) continue;
       if (ALLOWED_LITERALS.has(lit.text)) continue;
@@ -163,7 +196,7 @@ t('设置区引用的 i18n 键全部存在', () => {
 
   const used = new Set();
   for (const fn of SETTINGS_FNS) {
-    const body = functionBody(raw, fn);
+    const body = bodyAcross(fn);
     for (const m of body.matchAll(/T\('([a-zA-Z0-9_.]+)'/g)) used.add(m[1]);
   }
   // 形如 T('settings.langSwitched.' + x) 是前缀拼接，单独校验它的展开值
@@ -198,7 +231,7 @@ t('九套配色主题的 name/desc 都有中英键', () => {
   /* 锁的是：「九套配色主题的 name/desc 都有中英键」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-    if (new RegExp("name: '" + name + "'").test(fs.readFileSync(APP, 'utf8'))) {
+    if (new RegExp("name: '" + name + "'").test(raws.map((r) => r.text).join(String.fromCharCode(10)))) {
       offenders.push(name);
     }
   }
@@ -434,7 +467,7 @@ t('用户可见文案里不再有 Markdown 星号', () => {
 });
 
 t('danger.text 的 {name} 真的被传进去了', () => {
-  const app = read('js/app.js');
+  const app = readAppAndSettings();
   assert.ok(/T\('danger\.text', \{ name: T\('danger\.category'\) \}\)/.test(app),
     'danger.text 仍未插值（界面上会显示「{name}」）');
   /* i18n.js 是浏览器脚本（引用 window），这里按源码检查两套字典都有键 */

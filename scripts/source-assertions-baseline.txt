@@ -153,3 +153,4 @@ scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 
 scripts/test-version-sync.js | A=5 | B=0 | exact:五处读的全是**配置与文档文件** —— package.json / package-lock.json（用 JSON.parse 校验版本一致）、docs/release-notes/v*.md、index.html。没有一处读项目源码做"实现形态"断言，与 SA-3 的意图（别用源码字符串断言替代行为测试）无关。
 scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂给 espree 解析成 AST（算每个域的行数/依赖/可变状态）。必须读原文 —— 剥掉注释会丢失「===== IPC: xxx =====」这些域标记，而域边界正是从注释里提取的。这不是「用源码字符串断言替代行为测试」，是静态分析工具。
 scripts/test-tab-order.js | A=2 | B=0 | exact:两处读的都是**配置/待执行源码** —— ① index.html（HTML，不能用 readSrc，会剥 // 注释吃掉内容）；② lib/tab-order.js 的原文（TO11 验证 UMD 包装能否在浏览器执行，剥注释会改变被测结构）。
+scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待检查的模块原文** —— ① lib/settings-panel.js 的原文（SP1 要在 vm 里跑它验证 UMD，剥注释会改变被测结构）；② index.html（不能用 readSrc，会剥 // 注释吃掉内容）。

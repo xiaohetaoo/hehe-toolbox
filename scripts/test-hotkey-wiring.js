@@ -5,13 +5,21 @@
 const { readSrc } = require('./lib/harness');
 const assert = require('assert');
 
+/* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
+ * 断言含义不变，只是搜索范围跟着代码走 —— 快捷键设置界面现在在设置页里。 */
+const readAppAndSettings = () => {
+  let panel = '';
+  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+};
+
 let pass = 0, fail = 0;
 const t = (name, fn) => {
   try { fn(); console.log('PASS  ' + name); pass++; }
   catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
 };
 
-const app = readSrc('js/app.js');
+const app = readAppAndSettings();
 const html = readSrc('index.html');
 
 t('H1 lib/hotkey.js 已加载且早于 app.js', () => {

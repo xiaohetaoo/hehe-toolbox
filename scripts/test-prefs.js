@@ -15,6 +15,15 @@
 const assert = require('assert');
 const { t, done, readSrc } = require('./lib/harness');
 
+/* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
+ * 断言含义不变，只是搜索范围跟着代码走 —— 设置页的绘制逻辑与
+ * app.js 的外壳代码在语义上是同一个"渲染层"。 */
+const readAppAndSettings = () => {
+  let panel = '';
+  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
+  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+};
+
 const spec = require('../lib/prefs-spec');
 
 /* ==================== 规格表本身 ==================== */
@@ -124,7 +133,7 @@ t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
    * 与最近使用无关的用法，裸的 `/slice\(0, 12\)/` 会误报（本轮就误报了一次）。
    * 【两个消费点都要锁】pushRecent（截断存储）与首页渲染（按上限显示）。
    * 只锁其中一处的话，另一处退回写死值仍然绿 —— 变异测试当场抓到过。 */
-  const app = readSrc('js/app.js');
+  const app = readAppAndSettings();
   const iPush = app.indexOf('function pushRecent(');
   assert.ok(iPush > 0, '找不到 pushRecent');
   const pushSeg = app.slice(iPush, iPush + 700);
@@ -200,12 +209,15 @@ t('PS-7 改配置后，消费点取到的值必须立刻变（不需要重启）
  * 这条防止有人把区间又抄一份到设置页里。 */
 t('PS-8 设置页必须由规格表生成控件，不能手写区间', () => {
   /* 锁的是：drawDefaults 里出现手写的 min/max（第二份区间，必然漂移）。 */
-  const app = readSrc('js/app.js');
+  const app = readAppAndSettings();
   assert.ok(/function drawDefaults\(/.test(app), '缺少 drawDefaults');
   const i = app.indexOf('function drawDefaults(');
   const seg = app.slice(i, i + 3600);
-  /* 锁的是：设置页不读规格表（改成手写控件后，加新项要改两处）。 */
-  assert.ok(/window\.PrefsSpec\.SPECS/.test(seg), 'drawDefaults 没有读规格表');
+  /* 锁的是：设置页不读规格表（改成手写控件后，加新项要改两处）。
+   * 【兼容 win. 别名】设置页搬到 lib/ 之后，为了 typecheck 能过，
+   * window 被换成了带 any 类型的 `win` 别名 —— 判据同时认两种写法，
+   * 含义不变：必须是"从规格表取"，不能手写。 */
+  assert.ok(/win\.PrefsSpec\.SPECS|window\.PrefsSpec\.SPECS/.test(seg), 'drawDefaults 没有读规格表');
   /* 锁的是：有人把区间又抄一份到设置页里（第二份区间，必然漂移）。 */
   assert.ok(!/\bmin:\s*50\b/.test(seg) && !/\bmax:\s*1000\b/.test(seg),
     'drawDefaults 里出现了手写的区间边界 —— 区间只能来自规格表');

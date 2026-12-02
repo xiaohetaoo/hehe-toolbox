@@ -18,7 +18,16 @@
 const assert = require('assert');
 const { t, done, readSrc } = require('./lib/harness');
 
-const SRC = readSrc('js/app.js');
+/* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
+ * 断言含义不变，只是搜索范围跟着代码走 —— 设置页绘制逻辑与 app.js 的
+ * 外壳代码在语义上是同一个"渲染层"。 */
+const readAppAndSettings = () => {
+  let panel = '';
+  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
+  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+};
+
+const SRC = readAppAndSettings();
 
 /* 锁的是回归「切页把整页清空，用户内容全丢」。 */
 t('KA-1 工具页必须走保活复用路径（不是每次都重建）', () => {

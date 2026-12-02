@@ -61,7 +61,8 @@
       "lib/settings-spec.js",
       "scripts/gen-docs-index.js",
       "scripts/assess-split-cost.js",
-      "lib/tab-order.js"
+      "lib/tab-order.js",
+      "lib/settings-panel.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -113,7 +114,8 @@
       "test-settings-spec.js",
       "test-fast-mode.js",
       "test-version-sync.js",
-      "test-tab-order.js"
+      "test-tab-order.js",
+      "test-settings-panel.js"
     ]
   },
   "ui-shell": {

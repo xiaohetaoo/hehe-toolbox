@@ -115,21 +115,19 @@ t('SS9 浏览器环境下挂到 window.SettingsSpec（UMD）', () => {
   assert.strictEqual(typeof sandbox.SettingsSpec.prefGroups, 'function');
 });
 
-t('SS10 app.js 真的用了这份规格（不是抽出去没用）', () => {
-  /* 锁的是：抽了模块但 app.js 还在用自己那份字面量 —— 两份数据源必然分叉。 */
-  const app = require('./lib/harness').readSrc('js/app.js');
-  assert.ok(/window\.SettingsSpec/.test(app), 'app.js 没有引用 SettingsSpec');
-  /* 锁的是：抽出去之后 app.js 还在用自己那份字面量 ——
+t('SS10 设置页真的用了这份规格（不是抽出去没用）', () => {
+  const panel = require('./lib/harness').readSrc('lib/settings-panel.js');
+  /* 锁的是：抽了模块但还在用自己那份字面量 —— 两份数据源必然分叉。
+   * 消费者跟着搬到了 lib/settings-panel.js，判据改读后者，含义不变。 */
+  assert.ok(/win\.SettingsSpec|window\.SettingsSpec/.test(panel),
+    'settings-panel.js 没有引用 SettingsSpec');
+  /* 锁的是：抽出去之后还在用自己那份字面量 ——
    * 两份数据源必然分叉（改了规格模块、界面不变，反之亦然）。
    * 只能源码断言：这是"有没有接线"的结构事实，行为上看不出区别。 */
-  assert.ok(/SettingsSpec\.sections|specifications\.sections/.test(app), '没用 sections()');
-  /* 锁的是：抽出去之后 app.js 还在用自己那份字面量 ——
-   * 两份数据源必然分叉（改了规格模块、界面不变，反之亦然）。
-   * 只能源码断言：这是"有没有接线"的结构事实，行为上看不出区别。 */
-  assert.ok(/SettingsSpec\.prefGroups|window\.SettingsSpec\.prefGroups/.test(app), '没用 prefGroups()');
-  /* 锁的是：旧的 sections 字面量残留在 app.js 里 —— 那是第二份数据源，
-   * 改了 lib/settings-spec.js 而界面不变（或反之）。只能源码断言。 */
-  assert.ok(!/const sections = \[\s*\n\s*\{ id: 'general'/.test(app), 'sections 字面量还在');
+  assert.ok(/SettingsSpec\.sections|SettingsSpec\.prefGroups/.test(panel),
+    '没用 sections() 或 prefGroups()');
+  /* 锁的是：旧的 sections 字面量残留在设置页里 —— 那是第二份数据源。只能源码断言。 */
+  assert.ok(!/const sections = \[\s*\n\s*\{ id: 'general'/.test(panel), 'sections 字面量还在');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
