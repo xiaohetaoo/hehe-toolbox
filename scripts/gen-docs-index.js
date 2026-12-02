@@ -89,8 +89,10 @@ const p = (s) => L.push(s);
 
 p('# docs 索引');
 p('');
-p('> 本目录共 **' + (rootFiles.length + Object.values(subdirs).reduce((a, b) => a + b.length, 0)) + ' 个文件**。');
+p('> 本目录共 **' + (rootFiles.length + Object.values(subdirs).reduce((a, b) => a + b.length, 0) + 1) + ' 个文件**（含本索引）。');
 p('> 按**问题**组织，不按文件名 —— 读者是带着问题来的。');
+p('>');
+p('> 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。');
 p('');
 p('## 我想知道…');
 p('');
@@ -163,7 +165,10 @@ if (cat.review.length) {
   p('| 轮次 | 文件 | 主题 |');
   p('|---|---|---|');
   for (const r of revs) {
-    p('| ' + r.n + ' | [`' + r.f + '`](\\' + r.f + ') | ' + (r.first || '—') + ' |');
+    /* 【这里原来多写了一个反斜杠】生成的是 (\review-round35.md) ——
+     * Markdown 会把反斜杠当成转义字符，链接直接失效（27 个全坏）。
+     * 正确的相对路径就是文件名本身。 */
+    p('| ' + r.n + ' | [`' + r.f + '`](' + encodeURI(r.f) + ') | ' + (r.first || '—') + ' |');
   }
   p('');
 }
