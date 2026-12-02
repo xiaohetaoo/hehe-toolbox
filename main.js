@@ -67,7 +67,10 @@ const jobQueue = require('./lib/job-queue');
 /* 崩溃日志：打包后的 exe 没有控制台，异常只写 console 等于没记。
  * 这个模块负责脱敏、截断、轮转，主进程这边只提供目录与时机。 */
 const crashLog = require('./lib/crash-log');
-const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源（见文件头说明）
+const CH = require('./lib/channels').CHANNELS;
+/* 【慢查询缓存】autostart/sys-restore/winmgr/tts 这几个通道单次就要秒级，
+ * 而它们都是只读查询、结果变化慢 —— 统一用这个模块加 TTL 缓存与并发合并。 */
+const { makeCached, warmUp } = require('./lib/query-cache');   // IPC 通道名唯一来源（见文件头说明）
 /* 用户可调偏好的规格表（默认值/区间/类型）。**渲染层与主进程共用同一份** ——
  * 主进程侧只有少数几项要用（标尺最小长度、崩溃日志份数、更新缓存时长），
  * 但区间校验必须与设置页一致，否则"设置页夹到 20，主进程照收 999"。
@@ -76,6 +79,8 @@ const prefsSpec = require('./lib/prefs-spec');
 const { OwnerJobMap } = require('./lib/job-owner');   // 任务归属（谁发起的、关窗时清账）
 const { pickSendTarget } = require('./lib/ipc-route'); // 推送发给谁（三档判据，纯函数）
 const toolNames = require('./lib/tool-names');      // 工具 id → 中英文名（独立窗口标题用）
+const RegexWorker = require('./lib/regex-worker');  // 正则放进 worker_threads 跑（可超时 terminate）
+const searchLines = require('./lib/search-lines');   // 匹配偏移 → 行号/行文本（纯函数）
 /* 【任务 5 之后这里少了 5 个 require】rm-lockers / links / dir-move /
  * acl-repair / channels 现在只被 ipc/dir-acl-links.js 使用 —— 那两个域连同
  * handle(dirMoveCh.X.Y, ...) 一起搬过去了，模块自己 require 它们。
@@ -1122,7 +1127,13 @@ function createWindow() {
   });
   win.once('ready-to-show', () => { bootMark('ready-to-show'); showWindowAfterSplash(); });
   win.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
-  win.webContents.once('did-finish-load', () => { bootMark('renderer-loaded'); });
+  win.webContents.once('did-finish-load', () => {
+    bootMark('renderer-loaded');
+    /* 【首屏加载完就排预热】此时用户刚看到界面、还没开始点东西，
+     * 是最适合在后台填缓存的时机。warmUp 内部再延迟 3 秒并串行执行，
+     * 不会抢首屏资源（实测首屏本身只需 415ms）。 */
+    warmUpNow();
+  });
   win.on('maximize', () => send('win:maximized', true));
   win.on('unmaximize', () => send('win:maximized', false));
   win.on('close', (e) => {
@@ -2214,7 +2225,7 @@ handle(CH.SYS.BATTERY_DETAIL, async () => {
  * 【不要写成 `const x = require(...)(...)`】模块内部自己调 handle 注册，
  * 没有返回值可用；赋值只会留下一个永远为 undefined 的变量（no-unused-vars 会红），
  * 还容易让后来人以为这个返回值有什么用途。 */
-require('./ipc/file-search')({
+const fileSearchIpc = require('./ipc/file-search')({
   handle, send, runCmd, ps, spawnDetached, jobs,
   /* 【jobSeq 是 let，必须用 ref】传值只是快照，模块内自增后
    * main.js 这份不会变 —— 表现是「同一秒内两个任务拿到相同编号」。 */
@@ -2243,13 +2254,27 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
   latestCancelable = kill;
   (async () => {
     const t0 = Date.now();
-    let re;
-    try { re = useRegex ? new RegExp(q, ci ? 'i' : '') : new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : ''); }
-    catch (err) { send('job:stream', { id, data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
+    /* 【正则模式必须离开主进程执行】
+     * 原来这里是 `re.test(line)`，跑在主进程上：用户输入 `(a+)+` 这类表达式、
+     * 配 30 个字符就能让 V8 回溯几十秒，而**同步正则一旦开始就无法中断** ——
+     * 主进程卡死等于所有窗口一起冻结，"停止"按钮都点不动，只能强杀进程。
+     * 20MB 的长度闸门对此完全无效（30 个字符就够）。
+     * 现在正则匹配交给 lib/regex-worker（worker_threads + 超时 terminate，
+     * 与「正则测试」页同一份实现）；纯文本模式是转义后的字面量匹配，
+     * 不可能回溯，留在主进程逐行 indexOf 级处理。
+     * 预校验放在起任务之前：语法错误当场回报，不留一个空转的 worker。 */
+    let re = null;
+    if (useRegex) {
+      try { new RegExp(q, ci ? 'i' : ''); }
+      catch (err) { send('job:stream', { id, data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
+    } else {
+      re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
+    }
+    const REGEX_TIMEOUT_MS = 3000;
     const extSet = new Set(String(exts || '').split(/[,\s]+/).map(x => x.toLowerCase().replace(/^\./, '')).filter(Boolean));
     const limitRaw = Number(limit);
     const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
-    let matched = 0, scanned = 0, lastSend = 0, batch = [];
+    let matched = 0, scanned = 0, lastSend = 0, slowFiles = 0, batch = [];
     const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
     try {
       await walkDir(root, { _cancelRef: cancelRef }, async (item) => {
@@ -2257,19 +2282,34 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         scanned++;
         if (extSet.size && !extSet.has(path.extname(item.path).slice(1).toLowerCase())) return;
         try {
-          const st = await fsp.stat(item.path);
-          if (st.size > 20 * 1024 * 1024) return;
+          /* item.size 是 walkDir 已经 stat 过的结果，不必再 stat 一次 */
+          if (item.size > 20 * 1024 * 1024) return;
           const buf = await fsp.readFile(item.path);
           if (buf.includes(0)) return; // 跳过二进制
           let text = buf.toString('utf8');
           if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
-          const lines = text.split(/\r?\n/);
-          for (let ln = 0; ln < lines.length; ln++) {
-            if (re.test(lines[ln])) {
+          if (useRegex) {
+            /* 正则跑在 worker 里：超时即判灾难性回溯并放弃该文件，主进程不受影响 */
+            const r = await RegexWorker.run(q, ci ? 'i' : '', text, { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
+            if (r.timeout) { slowFiles++; return; }
+            if (!r.ok) return;
+            /* 偏移 → 行号/行文本 交给纯函数（行号差一行、同行重复这类问题
+             * 没有异常可抓，只能靠单测钉住，见 scripts/test-search-lines.js） */
+            for (const h of searchLines.hitsByLine(text, r.matches, 300)) {
               matched++;
-              batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
+              batch.push({ path: item.path, line: h.line, text: h.text });
               if (batch.length >= 30) sendBatch();
               if (matched >= cap) break;
+            }
+          } else {
+            const lines = text.split(/\r?\n/);
+            for (let ln = 0; ln < lines.length; ln++) {
+              if (re.test(lines[ln])) {
+                matched++;
+                batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
+                if (batch.length >= 30) sendBatch();
+                if (matched >= cap) break;
+              }
             }
           }
           const now = Date.now();
@@ -2278,7 +2318,13 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         if (matched >= cap) cancelRef.canceled = true;
       });
       sendBatch();
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0 }) });
+      /* 【一行都没命中、却有文件被判定超时】说明正则很可能就是灾难性回溯。
+       * 这时若只报「完成：命中 0 行」，用户会以为是搜不到，而真相是表达式
+       * 根本跑不完 —— 必须说出来，否则他永远不知道该改正则。 */
+      const slowHint = (slowFiles > 0 && matched === 0)
+        ? ('正则在这批文件里都超时了（' + slowFiles + ' 个），很可能是灾难性回溯，请简化表达式')
+        : null;
+      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, error: slowHint }) });
     } catch (err) {
       /* 【任务必须自己收尾】walkDir 在根目录不存在/无权读取时会抛，
        * 原实现没有 catch/finally：job 永远留在 jobs 里，界面收不到 done，
@@ -2405,7 +2451,10 @@ function hwndNum(v) {
   if (!Number.isSafeInteger(n) || n <= 0) throw new Error('窗口句柄不合法：' + String(v));
   return n;
 }
-handle(CH.WINMGR.LIST, async () => {
+/* 【慢查询加缓存】实测单次 winmgr:list 在本机要数秒，
+ * 而它只是只读查询、结果变化慢。缓存 15 秒，
+ * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+const cWinmgrList = makeCached(async () => {
   const out = await winmgrRun('[HeheWin.Util]::List()');
   const rows = [];
   for (const line of out.split(/\r?\n/)) {
@@ -2413,7 +2462,8 @@ handle(CH.WINMGR.LIST, async () => {
     if (p.length >= 5 && /^\d+$/.test(p[0])) rows.push({ hwnd: p[0], pid: +p[1], topmost: p[2] === '1', proc: p[3], title: p.slice(4).join('\t') });
   }
   return rows;
-});
+}, { ttlMs: 30000, name: 'winmgr:list' });
+handle(CH.WINMGR.LIST, (e, p) => cWinmgrList.get(!!(p && p.force)));
 handle(CH.WINMGR.TOPMOST, (e, hwnd, on) => winmgrRun(`[HeheWin.Util]::Topmost(${hwndNum(hwnd)}, ${on ? '$true' : '$false'})`));
 handle(CH.WINMGR.BOTTOM, (e, hwnd) => winmgrRun(`[HeheWin.Util]::Bottom(${hwndNum(hwnd)})`));
 handle(CH.WINMGR.OPACITY, (e, hwnd, alpha) => winmgrRun(`[HeheWin.Util]::Opacity(${hwndNum(hwnd)}, ${Math.max(20, Math.min(255, alpha | 0))})`));
@@ -2772,12 +2822,16 @@ handle(CH.WIFI.KEY, async (e, name) => {
 });
 
 /* ================= IPC: 文本朗读（System.Speech 本地 TTS） ================= */
-handle(CH.TTS.VOICES, async () => {
+/* 【慢查询加缓存】实测单次 tts:voices 在本机要数秒，
+ * 而它只是只读查询、结果变化慢。缓存 300 秒，
+ * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+const cTtsVoices = makeCached(async () => {
   const r = await ps(`Add-Type -AssemblyName System.Speech; $p=New-Object System.Speech.Synthesis.SpeechSynthesizer; @($p.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }) | ConvertTo-Json -Compress`, 25000);
   let arr; try { arr = JSON.parse(r.stdout || '[]'); } catch (e) { arr = []; }
   if (!Array.isArray(arr)) arr = [arr];
   return { voices: arr.filter(Boolean) };
-});
+}, { ttlMs: 300000, name: 'tts:voices' });
+handle(CH.TTS.VOICES, (e, p) => cTtsVoices.get(!!(p && p.force)));
 function ttsEsc(s) { return String(s == null ? '' : s).replace(/'/g, "''"); }
 /** 把界面传来的数值夹到合法范围；非数字回落到默认值。
  * 旧写法直接 `[int]${Math.max(..., volume)}`，volume 是 "abc" 时会生成
@@ -3261,7 +3315,7 @@ const isRunningAsAdmin = aclLinks.isRunningAsAdmin;
  * 域实现已搬到 ipc/sys-info.js：磁盘健康 / 硬件总览 / 电源 /
  * 系统还原点 / 启动项 / hosts 编辑。
  */
-require('./ipc/sys-info')({
+const sysInfoIpc = require('./ipc/sys-info')({
   handle, runCmd, ps,
   psSoft, psSingleQuote, fmtErr, spawnDetached, pathExists, isRunningAsAdmin,
   storeGet, storeSet,
@@ -3356,6 +3410,26 @@ async function sweepClipImages() {
 /* ================= lifecycle ================= */
 // 测试隔离：HEHE_TEST_DATA 指定独立的 userData 目录（不影响正式数据与单实例锁）
 if (process.env.HEHE_TEST_DATA) app.setPath('userData', process.env.HEHE_TEST_DATA);
+/* 【启动后台预热】这几个通道单次实测要 2~4.5 秒（PowerShell / 目录遍历），
+ * 而用户点进工具页才触发 —— 第一次进去必然是空白等待。
+ * 所以在窗口显示后、界面空闲时先把缓存填好，用户点进去就是秒开。
+ * 用 warmUp 串行 + 3 秒延迟，避免抢首屏资源、也避免同时起多个 PowerShell。 */
+function warmUpNow() {
+  const tasks = [];
+  if (sysInfoIpc && sysInfoIpc.warm) tasks.push({ name: 'sys-info', warm: sysInfoIpc.warm });
+  if (fileSearchIpc && fileSearchIpc.warm) tasks.push({ name: 'file-search', warm: fileSearchIpc.warm });
+  if (cWinmgrList) tasks.push({ name: 'winmgr', warm: () => cWinmgrList.get().catch(() => {}) });
+  if (cTtsVoices) tasks.push({ name: 'tts', warm: () => cTtsVoices.get().catch(() => {}) });
+  if (!tasks.length) return;
+  warmUp(tasks, { startDelayMs: 3000, gapMs: 400, onDone: (r) => {
+    console.log('[warmup] 完成 ' + r.done.length + '/' + tasks.length
+      + (r.failed.length ? '，失败：' + r.failed.map((x) => x.name).join(',') : ''));
+  } });
+}
+/* 【在这里定义而不是在 ready 里】warmUpNow 被 createWindow 的
+ * did-finish-load 回调调用，那是在 whenReady 之前就注册好的 ——
+ * 所以它必须是顶层函数（function 声明会提升），不能放在 else 块里。 */
+
 const gotLock = app.requestSingleInstanceLock();
 /* 拿不到锁 = 已经有一个实例在跑（用户重复点了图标 / 双击了多次）。
  *
@@ -3374,6 +3448,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
+
   /* 第二个实例被拉起时，主实例收到这个事件：把窗口提到前面 + 说明原因。
    * 注意 whenReady() 之前也可能收到（启动瞬间又被双击一次），此时还没有 win，
    * showMainWindow → createWindow，而 createWindow 依赖 app ready。

@@ -13,6 +13,7 @@ const path = require('path');
 const fsp = require('fs/promises');
 const { spawn } = require('child_process');
 const CH = require('../lib/channels').CHANNELS;
+const { makeCached } = require('../lib/query-cache');
 
 /**
  * 【JSDoc 的对象类型要写成双花括号】
@@ -64,7 +65,10 @@ module.exports = function register(ctx) {
     } catch (e) {}
     return p;
   }
-  handle(CH.SEARCH.ENV, async () => {
+  /* 【慢查询加缓存】实测单次 search:env 在本机要数秒，
+   * 而它只是只读查询、结果变化慢。缓存 60 秒，
+   * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+  const cSearchEnv = makeCached(async () => {
     const admin = await (async () => { try { return (await runCmd('net', ['session'], { timeout: 6000 })).code === 0; } catch (e) { return false; } })();
     const es = await findEsExeAsync();
     const volumes = [];
@@ -75,7 +79,8 @@ module.exports = function register(ctx) {
       for (const d of arr) volumes.push({ drive: d.DeviceID, label: d.VolumeName || '', size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
     } catch (err) {}
     return { admin, es, volumes };
-  });
+  }, { ttlMs: 60000, name: 'search:env' });
+  handle(CH.SEARCH.ENV, (e, p) => cSearchEnv.get(!!(p && p.force)));
   handle(CH.SEARCH.INDEX_STATUS, () => {
     const out = {};
     for (const [drive, idx] of searchIndexes) out[drive] = { count: idx.count, builtAt: idx.builtAt };
@@ -291,5 +296,12 @@ module.exports = function register(ctx) {
     return { id };
   });
 
-  return {};
+  /* 【预热入口】search:env 要查卷（PowerShell）+ net session + 找 es.exe，
+   * 实测 2.2 秒。启动后后台跑一遍，用户打开全局搜索时不用等。
+   *
+   * 【为什么不是 return {}】原来这里返回空对象，因为模块内部自己调 handle
+   * 注册、没有返回值可用。现在多了 warm 这个入口，返回值才有意义。 */
+  return {
+    warm: async () => { await cSearchEnv.get().catch(() => {}); },
+  };
 };

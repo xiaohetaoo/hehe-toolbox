@@ -32,6 +32,7 @@ const restorePoint = require('../lib/restore-point');
 const timeStamp = require('../lib/time-stamp');
 const startupInventory = require('../lib/startup-inventory');
 const CH = require('../lib/channels').CHANNELS;   // IPC 通道名唯一来源
+const { makeCached } = require('../lib/query-cache');
 
 /**
  * @param {{handle: Function, send: Function, runCmd: Function, ps: Function,
@@ -279,7 +280,10 @@ function lastErrLines(r, n) {
   const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   return lines.slice(-(n || 2)).join(' ');
 }
-handle(CH.SYS.RESTORE_LIST, async () => {
+/* 【慢查询加缓存】实测单次 sys:restore-list 在本机要数秒，
+ * 而它只是只读查询、结果变化慢。缓存 60 秒，
+ * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+const cRestoreList = makeCached(async () => {
   /* 【查询失败不是错误，是「没有」】系统保护未启用、或本机没有还原点时，
    * Get-ComputerRestorePoint 会非零退出且没有 stdout。用 psSoft 折叠成
    * note，界面照实说，不把整条命令弹出来。 */
@@ -293,8 +297,12 @@ handle(CH.SYS.RESTORE_LIST, async () => {
     rstrui: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rstrui.exe'),
     note: r.failed ? '读取失败：系统保护可能未启用，或当前账户无权限（可用「打开系统还原」查看）' : '',
   };
-});
-handle(CH.SYS.RESTORE_STORAGE, async () => {
+}, { ttlMs: 60000, name: 'sys:restore-list' });
+handle(CH.SYS.RESTORE_LIST, (e, p) => cRestoreList.get(!!(p && p.force)));
+/* 【慢查询加缓存】实测单次 sys:restore-storage 在本机要数秒，
+ * 而它只是只读查询、结果变化慢。缓存 120 秒，
+ * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+const cRestoreStorage = makeCached(async () => {
   /* vssadmin 需要管理员；非管理员会输出「没有找到…」或拒绝访问。
    * 解析不出就返回 storage:null + 一句话原因，界面如实显示，不画假进度条。 */
   const r = await psSoft('vssadmin list shadowstorage', 30000);
@@ -303,7 +311,8 @@ handle(CH.SYS.RESTORE_STORAGE, async () => {
     storage,
     note: storage ? '' : (r.failed ? '需要管理员权限' : (lastErrLines(r, 2) || 'vssadmin 没有输出可解析的存储信息')),
   };
-});
+}, { ttlMs: 120000, name: 'sys:restore-storage' });
+handle(CH.SYS.RESTORE_STORAGE, (e, p) => cRestoreStorage.get(!!(p && p.force)));
 handle(CH.SYS.RESTORE_CREATE, async (e, description) => {
   /* 描述会拼进 PowerShell 脚本，必须先净化：换行/回车会变成语句分隔符
    * （本项目在 PowerShell 换行语义上踩过坑），长度也要截断。 */
@@ -369,7 +378,10 @@ handle(CH.AUTOSTART.LIST, () => collectRunItems());
  *     （删错计划任务能毁掉系统更新、备份、驱动安装）；
  *   · 所以界面只给「打开对应系统界面」，让用户在自己的工具里动手。
  * 归一化规则在 lib/startup-inventory.js（有单测），这里只负责取数。 */
-handle(CH.AUTOSTART.INVENTORY, async () => {
+/* 【慢查询加缓存】实测单次 autostart:inventory 在本机要数秒，
+ * 而它只是只读查询、结果变化慢。缓存 120 秒，
+ * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+const cAutostartInventory = makeCached(async () => {
   const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
   const programData = process.env.ProgramData || process.env.ALLUSERSPROFILE || 'C:\\ProgramData';
   const sysRoot = process.env.SystemRoot || 'C:\\Windows';
@@ -416,7 +428,8 @@ handle(CH.AUTOSTART.INVENTORY, async () => {
       services: path.join(sysRoot, 'System32', 'services.msc'),
     },
   };
-});
+}, { ttlMs: 120000, name: 'autostart:inventory' });
+handle(CH.AUTOSTART.INVENTORY, (e, p) => cAutostartInventory.get(!!(p && p.force)));
 handle(CH.AUTOSTART.DELETE, async (e, item, permanent) => {
   if (permanent) {
     await runCmd('reg', ['delete', item.key, '/v', item.name, '/f'], { timeout: 10000 });
@@ -596,4 +609,17 @@ handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
   return true;
 }));
 
+
+  /* 【预热入口】启动后在后台跑一遍这三个查询，把缓存填好。
+   * 这样用户点进系统工具页时是秒开，而不是等 4.5 秒。
+   * 串行 + 间隔的原因见 lib/query-cache.js 的 warmUp 注释。 */
+  return {
+    warm: async () => {
+      await cRestoreList.get().catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+      await cRestoreStorage.get().catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+      await cAutostartInventory.get().catch(() => {});
+    },
+  };
 };
