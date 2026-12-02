@@ -64,7 +64,8 @@
       "lib/tab-order.js",
       "lib/settings-panel.js",
       "scripts/gen-lint-audit.js",
-      "lib/regex-worker.js"
+      "lib/regex-worker.js",
+      "scripts/check-release-ready.js"
     ],
     "tests": [
       "test-channels-sync.js",

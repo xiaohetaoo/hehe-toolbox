@@ -26,7 +26,8 @@
     "cli": "node cli/hehe-cli.js",
     "test:cli": "node scripts/test-cli.js",
     "test:ci-env": "node scripts/test-ci-env.js",
-    "test:fast": "node scripts/run-tests.js --fast"
+    "test:fast": "node scripts/run-tests.js --fast",
+    "release:check": "node scripts/check-release-ready.js"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",

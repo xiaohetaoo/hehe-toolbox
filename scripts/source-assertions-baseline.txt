@@ -155,3 +155,4 @@ scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂
 scripts/test-tab-order.js | A=2 | B=0 | exact:两处读的都是**配置/待执行源码** —— ① index.html（HTML，不能用 readSrc，会剥 // 注释吃掉内容）；② lib/tab-order.js 的原文（TO11 验证 UMD 包装能否在浏览器执行，剥注释会改变被测结构）。
 scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待检查的模块原文** —— ① lib/settings-panel.js 的原文（SP1 要在 vm 里跑它验证 UMD，剥注释会改变被测结构）；② index.html（不能用 readSrc，会剥 // 注释吃掉内容）。
 scripts/gen-lint-audit.js | A=3 | B=0 | exact:它审计的对象**就是注释**（eslint-disable 指令写在注释里）。用 readSrc 会剥掉注释，那等于把要审计的东西删掉了。这与 SA-3 的意图（别用源码字符串断言替代行为测试）无关 —— 它是文档生成器。
+scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON 配置，用 JSON.parse 取 version），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与读配置无关。
