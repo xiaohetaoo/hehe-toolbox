@@ -613,6 +613,12 @@ const CHECKS_BY_VERSION = {
     /* 【A14 为什么单独一条】index.html 里 if 漏了 tab-order.js 的 <script>，
      * app.js 就取不到 window.TabOrder，标签拖拽静默退回"永远放末尾"——
      * 界面不报错，只有真拖一次才发现。这个文件进了包不等于被引用。 */
+    ['lib/regex-worker.js', 'A17 正则 Worker 在包里',
+      (s2) => /DEFAULT_TIMEOUT_MS/.test(s2) && /worker_threads/.test(s2)],
+    /* 【A18】模块在包里、但工具页没接线 —— 匹配仍走同步，ReDoS 仍会卡死界面。
+     * 这条与 A17 分开，理由同 A14/A16：文件存在 ≠ 被使用。 */
+    ['js/tools/json-regex.js', 'A18 正则工具页接了 RegexWorker',
+      (s2) => /window\.RegexWorker/.test(s2) && /timeoutMs/.test(s2)],
     ['index.html', 'A14 index.html 引入了 tab-order.js',
       (s2) => /<script src="lib\/tab-order\.js">/.test(s2)],
   ],
