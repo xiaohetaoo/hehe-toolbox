@@ -603,6 +603,13 @@ const CHECKS_BY_VERSION = {
       (s2) => /CardDrag/.test(s2) && /function flip/.test(s2)],
     ['lib/tab-order.js', 'A13 标签落点计算在包里',
       (s2) => /computeDropTarget/.test(s2) && /applyDrop/.test(s2)],
+    ['lib/settings-panel.js', 'A15 设置页模块在包里',
+      (s2) => /function renderSettings/.test(s2) && /function drawGeneral/.test(s2)],
+    /* 【A16 为什么单独一条】settings-panel.js 在包里、但 index.html 漏了
+     * <script> —— app.js 拿到空对象，设置页静默失效（点了没反应，不报错）。
+     * "文件在包里"与"被页面引用"是两个独立的失败点。 */
+    ['index.html', 'A16 index.html 引入了 settings-panel.js',
+      (s2) => /<script src="lib\/settings-panel\.js">/.test(s2)],
     /* 【A14 为什么单独一条】index.html 里 if 漏了 tab-order.js 的 <script>，
      * app.js 就取不到 window.TabOrder，标签拖拽静默退回"永远放末尾"——
      * 界面不报错，只有真拖一次才发现。这个文件进了包不等于被引用。 */
