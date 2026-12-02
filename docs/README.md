@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **109 个文件**（含本索引）。
+> 本目录共 **110 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（47 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（15 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（16 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -49,6 +49,7 @@
 |---|---|
 | [`assertion-count-guard.md`](decisions/assertion-count-guard.md) | 日期：2026-11-03 |
 | [`cases-must-precede-done.md`](decisions/cases-must-precede-done.md) | 日期：2026-11-03 |
+| [`commit-history-notes.md`](decisions/commit-history-notes.md) | 这份文件记录本次 27 个 commit 的真实内容，纠正两处会误导人的 commit 标题。 |
 | [`global-textdecoder-patch-needs-child-process.md`](decisions/global-textdecoder-patch-needs-child-process.md) | 有一条测试要验证「运行时没有 GBK 解码器时要退回小样本」。 |
 | [`icacls-date-serialization.md`](decisions/icacls-date-serialization.md) | Get-Acl 返回的 Owner / 访问规则里没有日期，但 Get-Acl 的某些字段 |
 | [`junction-needs-no-symlink-privilege.md`](decisions/junction-needs-no-symlink-privilege.md) | 在非管理员账户下： |
