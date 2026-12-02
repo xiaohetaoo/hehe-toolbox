@@ -56,6 +56,39 @@ for (const f of FILES) {
   for (let i = 0; i < lines.length; i++) {
     let m = REAL.exec(lines[i]);
     if (!m) m = LINE.exec(lines[i]);
+
+    /* 【跨行注释】真实项目里有写法让理由跨两行：
+     *   eslint-disable-next-line 规则名 -- 理由第一行
+     *   续行（补充说明）
+     * 这种形态下 REAL 正则（要求整行闭合）匹配不上，会漏报。
+     * 实测漏了 js/tools/net-tools.js 那一条（审计 57 vs 实际 58）。
+     * 所以补一条：以 eslint-disable-next-line 开头但本行未闭合的，
+     * 往下找闭合行，拼接后再匹配。 */
+    let whyOverride = null;
+    if (!m && /^\s*\/\*\s*eslint-disable-next-line\s+/.test(lines[i])) {
+      let joined = lines[i];
+      let k = i;
+      while (k < lines.length - 1 && !/\*\/\s*$/.test(joined) && k - i < 5) {
+        k++;
+        joined += '\n' + lines[k];
+      }
+      /* 在拼接后的文本上重试 */
+      const flat = joined.replace(/\s*\n\s*\*?\s*/g, ' ');
+      m = REAL.exec(flat);
+      if (m) {
+        whyOverride = (m[2] || '').trim();
+        /* 代码行是闭合行的下一行 */
+        items.push({
+          file: f, line: i + 1, rule: m[1],
+          why: whyOverride,
+          code: (lines[k + 1] || '').trim().slice(0, 110),
+          multiline: true,
+        });
+        i = k;   /* 跳过已被吃掉的行 */
+        continue;
+      }
+    }
+
     if (!m) continue;
     if (!isRealRule(m[1])) continue;
     items.push({

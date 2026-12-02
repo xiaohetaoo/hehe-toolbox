@@ -1,6 +1,6 @@
 # eslint-disable 审计
 
-> 生成于 2026-12-02 · 共 **57 处真·指令**
+> 生成于 2026-12-02 · 共 **58 处真·指令**
 > 由 `scripts/gen-lint-audit.js` 生成。**不要手改** —— 改完 lint 相关代码后重跑：
 >
 > ```bash
@@ -15,14 +15,14 @@
 | 分类 | 数量 |
 |---|---|
 | 删掉后 lint 仍通过（纯冗余） | **0** |
-| 删掉后立刻报错（真必要） | **57** |
-| 有具体理由的 | **57** |
+| 删掉后立刻报错（真必要） | **58** |
+| 有具体理由的 | **58** |
 
 **这三行数字是本项目这一项的完整结论：**
 
 1. 删的部分：实测 **0 条可删**。之前试过三种清理方式，
    全部把代码改坏、全部回滚（见下节）。
-2. 理由的部分：**57/57 条**已改写成具体理由，
+2. 理由的部分：**58/58 条**已改写成具体理由，
    不再是「历史遗留」这类等于没写的话。
 3. 重构记录：见文末「如果要真清理」一节。
 
@@ -40,7 +40,7 @@
 
 | 规则 | 数量 | 含义 |
 |---|---|---|
-| `no-unused-vars` | 40 | 声明了但未引用 |
+| `no-unused-vars` | 41 | 声明了但未引用 |
 | `no-shadow` | 15 | 内层变量与外层同名 |
 | `no-async-promise-executor` | 2 | Promise 构造器用了 async（反模式，但有时是必要的） |
 
@@ -48,7 +48,7 @@
 
 | 文件 | 数量 |
 |---|---|
-| `js/tools/net-tools.js` | 4 |
+| `js/tools/net-tools.js` | 5 |
 | `js/app.js` | 3 |
 | `js/tools/media/shared.js` | 3 |
 | `js/tools/office.js` | 3 |
@@ -85,7 +85,12 @@
 
 ## 明细（每条都写了「删掉会报什么」）
 
-### `js/tools/net-tools.js`（4 处）
+### `js/tools/net-tools.js`（5 处）
+
+- **L134** `no-unused-vars`
+  - 代码：`let latencies = [], sent = 0, recv = 0, running = false;`
+  - 理由：running 在 Ping 页只写不读：start() 不以它做守卫 （重复点「开始」的语义是"杀旧起新"），保留它只为与其它页的状态复位写法一致。
+  - 删掉会报：`134:8  error  Parsing error: Unexpected token *`
 
 - **L405** `no-shadow`
   - 代码：`{ key: 'local', title: '本地地址', render: r => div('mono', null, r.local) },`
