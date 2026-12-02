@@ -101,7 +101,7 @@
 | 文件 | 一句话 |
 |---|---|
 | [`encryption-format.md`](encryption-format.md) | 新文件使用 HEHEENC2，采用 AES-256-GCM。密码通过 scrypt 派生 32 字节密钥，参数为 N=16384、r=8、p |
-| [`eslint-disable-audit.md`](eslint-disable-audit.md) | 生成方式：逐条临时删除 → 跑该文件的 eslint → 记录报错 → 恢复。 |
+| [`eslint-disable-audit.md`](eslint-disable-audit.md) | 「真·指令」= 注释起头 + eslint-disable-next-line + 真实规则名。 |
 | [`store-submission-fixes.md`](store-submission-fixes.md) | 实际现象：界面提示"最多上载 30 个文件"，但加到第 10 张后「+」添加位消失，保存重进也不恢复。 |
 | [`store-submission-prompt-2.md`](store-submission-prompt-2.md) | | 章节 | 状态 | |
 | [`store-submission-prompt.md`](store-submission-prompt.md) | 你现在的任务：在浏览器里帮我完成「核核工具箱」在 Microsoft Partner Center |

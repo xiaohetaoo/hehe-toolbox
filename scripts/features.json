@@ -62,7 +62,8 @@
       "scripts/gen-docs-index.js",
       "scripts/assess-split-cost.js",
       "lib/tab-order.js",
-      "lib/settings-panel.js"
+      "lib/settings-panel.js",
+      "scripts/gen-lint-audit.js"
     ],
     "tests": [
       "test-channels-sync.js",
