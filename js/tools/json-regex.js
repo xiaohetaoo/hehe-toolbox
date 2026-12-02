@@ -158,39 +158,83 @@
         status.style.color = '';
         matchOut.value = ''; replOut.value = '';
         if (!patternIn.value) return;
-        try {
-          const re = new RegExp(patternIn.value, flagsIn.value.includes('g') ? flagsIn.value : flagsIn.value + 'g');
-          const fullText = testTa.value;
-          const text = fullText.length > MAX_TEXT ? fullText.slice(0, MAX_TEXT) : fullText;
-          /* 逐条取到上限就停：matchAll 的迭代器是惰性的，break 之后不会再往下算。 */
-          const matches = [];
-          for (const m of text.matchAll(re)) {
-            if (matches.length >= MAX_MATCHES) break;
-            matches.push(m);
-          }
+      
+        /* 【两类卡死，两道防线】**
+         * ① 文本太大：MAX_TEXT 挡住（20 万字符够用，再多也没人看得过来）
+         * ② 回溯爆炸：(a+)+$ 对 31 个字符实测要跑 73.8 秒，而同步正则**无法中断**。
+         *    所以匹配放到 Worker 里跑，超时 3 秒就 terminate。
+         *    静态体检（RegexWorker.audit）在输入时就给预警，不用等超时。
+         *
+         * 这两条是独立的：长度上限对 30 个字符的输入毫无作用。 */
+        const fullText = testTa.value;
+        const text = fullText.length > MAX_TEXT ? fullText.slice(0, MAX_TEXT) : fullText;
+        const flags = flagsIn.value.includes('g') ? flagsIn.value : flagsIn.value + 'g';
+      
+        /* 静态体检：形态上就可疑的先记下来，结果里一并提示 */
+        const warns = (window.RegexWorker && window.RegexWorker.audit)
+          ? window.RegexWorker.audit(patternIn.value) : [];
+      
+        const finishWith = (result) => {
           const notes = [];
-          if (fullText.length > MAX_TEXT) notes.push(`文本过长，只测了前 ${MAX_TEXT.toLocaleString()} 字符`);
-          if (matches.length >= MAX_MATCHES) notes.push(`匹配超过 ${MAX_MATCHES} 处，只列前 ${MAX_MATCHES} 处`);
+          if (fullText.length > MAX_TEXT) {
+            notes.push(`文本过长，只测了前 ${MAX_TEXT.toLocaleString()} 个字符`);
+          }
+          if (result.truncated) notes.push(`匹配超过 ${MAX_MATCHES} 处，只列前 ${MAX_MATCHES} 处`);
           const note = notes.length ? '（' + notes.join('；') + '）' : '';
-          if (!matches.length) { status.textContent = '无匹配' + note; status.style.color = 'var(--text-3)'; }
-          else {
-            status.textContent = `✓ 匹配 ${matches.length} 处` + note;
-            status.style.color = 'var(--success)';
-            matchOut.value = matches.map((m, i) => {
-              const groups = m.slice(1).map((g, gi) => g != null ? `  组${gi + 1}: ${g}` : '').filter(Boolean).join('\n');
-              return `[${i}] "${m[0]}" @${m.index}${groups ? '\n' + groups : ''}`;
-            }).join('\n');
+      
+          /* 【超时是"中止"不是"失败"】必须说清界面为什么停住了、以及该改什么，
+           * 否则用户会以为工具坏了。 */
+          if (result.timeout) {
+            status.textContent = '已中止：这个正则会灾难性回溯';
+            status.style.color = 'var(--warning)';
+            matchOut.value = result.err + '\n\n'
+              + '建议：去掉嵌套量词（(a+)+ → (a+)），'
+              + '或给「或」的分支消除公共前缀（(a|ab)+ → a(b?)+）。';
+            return;
           }
-          if (replaceIn.value !== '') {
-            // flags 里没有 g 时，String.replace 只替换第一处，
-            // 而上面的计数显示「匹配 N 处」—— 结果与计数对不上。
-            // 替换场景默认补上 g（重复加也无害）。
-            const rf = flagsIn.value.includes('g') ? flagsIn.value : flagsIn.value + 'g';
-            const re2 = new RegExp(patternIn.value, rf);
-            /* 替换与测试用同一份（可能已截断的）文本，否则两栏对不上。 */
-            replOut.value = text.replace(re2, replaceIn.value);
+          if (!result.ok) {
+            status.textContent = '正则无效：' + (result.err || '正则无效');
+            status.style.color = 'var(--danger)';
+            return;
           }
-        } catch (e) { status.textContent = '✗ ' + e.message; status.style.color = 'var(--danger)'; }
+      
+          const matches = result.matches || [];
+          if (!matches.length) {
+            status.textContent = '无匹配' + note
+              + (warns.length ? '　注意：这个形态有回溯风险' : '');
+            status.style.color = warns.length ? 'var(--warning)' : '';
+            return;
+          }
+          status.textContent = `匹配 ${matches.length} 处` + note
+            + (warns.length ? '　注意：这个形态有回溯风险' : '');
+          status.style.color = warns.length ? 'var(--warning)' : 'var(--success)';
+          matchOut.value = matches.map((m, i) => {
+            const groups = (m.groups || [])
+              .map((g, gi) => (g != null ? `  组${gi + 1}: ${g}` : '')).join('');
+            return `[${i}] "${m.s}" @${m.i}${groups ? '\n' + groups : ''}`;
+          }).join('\n');
+        };
+      
+        if (!window.RegexWorker) {
+          /* 模块没加载：退回同步执行 —— 没有超时保护，但没有它更糟（功能全废）。 */
+          try {
+            const re = new RegExp(patternIn.value, flags);
+            const ms = [];
+            for (const m of text.matchAll(re)) {
+              if (ms.length >= MAX_MATCHES) break;
+              ms.push({ i: m.index, s: m[0], groups: m.slice(1) });
+            }
+            finishWith({ ok: true, matches: ms, truncated: ms.length >= MAX_MATCHES, timeout: false });
+          } catch (e) {
+            finishWith({ ok: false, matches: [], err: String(e.message || e) });
+          }
+          return;
+        }
+      
+        status.textContent = '匹配中…';
+        window.RegexWorker.run(patternIn.value, flags, text, {
+          max: MAX_MATCHES, timeoutMs: 3000,
+        }).then(finishWith);
       }
       const tplRow = div('form-row', h('span', { class: 'form-label' }, '模板'),
         ...Object.entries(TEMPLATES).map(([n, p]) => btn(n, 'btn-sm btn-secondary', () => { patternIn.value = p; fire(); })));

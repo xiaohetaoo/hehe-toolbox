@@ -63,7 +63,8 @@
       "scripts/assess-split-cost.js",
       "lib/tab-order.js",
       "lib/settings-panel.js",
-      "scripts/gen-lint-audit.js"
+      "scripts/gen-lint-audit.js",
+      "lib/regex-worker.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -116,7 +117,8 @@
       "test-fast-mode.js",
       "test-version-sync.js",
       "test-tab-order.js",
-      "test-settings-panel.js"
+      "test-settings-panel.js",
+      "test-regex-worker.js"
     ]
   },
   "ui-shell": {

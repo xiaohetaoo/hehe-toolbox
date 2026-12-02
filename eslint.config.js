@@ -199,6 +199,10 @@ module.exports = [
   /* ---- lib/：Node 与浏览器共用 ---- */
   {
     files: ['lib/**/*.js'],
+    /* 【为什么这几个要单独声明】lib/regex-worker.js 是唯一一个
+     * 同时用「浏览器 API」与「Node API」的 lib 模块：
+     * 浏览器走 Web Worker，Node 走 worker_threads。
+     * 两套 API 都要声明，否则 lint 一片红。 */
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
@@ -209,6 +213,7 @@ module.exports = [
         setTimeout: 'readonly', clearTimeout: 'readonly',
         setInterval: 'readonly', clearInterval: 'readonly',
         window: 'readonly', document: 'readonly',
+        Worker: 'readonly', Blob: 'readonly', URL: 'readonly',
         TextEncoder: 'readonly', TextDecoder: 'readonly', fetch: 'readonly',
         AbortController: 'readonly', AbortSignal: 'readonly', URLSearchParams: 'readonly',
       },
