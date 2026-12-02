@@ -53,7 +53,14 @@ chk(!!main, 'main.js 可读');
  * 下面那批断言的语义是「打包后的主进程里有没有这个实现」，
  * 与它在 main.js 还是 ipc/*.js 无关。任务 5/6/7 搬走三个域之后，
  * 只查 main.js 会让它们全部变成永久假红 —— 而假红到最后就是整段被忽略。 */
-const mainAll = [main, mediaSrc, fsOpsSrc].join(String.fromCharCode(10));
+/* 锁的是：hosts 编辑在 ipc/sys-info.js、7z 与升级脚本在 ipc/update.js ——
+ * 本版把它们拆出去了，只查 main.js 会让下面几条永久假红。
+ * 判据本身（包里有这段实现）不变，只是位置变了。
+ * 只能源码断言：真跑要动系统 hosts / 构造升级失败。 */
+const sysInfoSrc = read('ipc/sys-info.js') || read('ipc\\sys-info.js') || '';
+const updateSrc = read('ipc/update.js') || read('ipc\\update.js') || '';
+const sevenSrc = read('ipc/seven-zip.js') || read('ipc\\seven-zip.js') || '';
+const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, sevenSrc].join(String.fromCharCode(10));
 
 /* --- 本轮核心修复 --- */
 chk(main.includes('lib/path-guard'), '已引入 path-guard 模块');
@@ -72,7 +79,9 @@ chk(/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(mediaSrc.replace(
 /* 同时确认它确实搬走了：两个都查，防止「两处都有」或「两处都没有」 */
 chk(!/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(main.replace(/\r/g, '')),
   'rec:stop 已整体搬到 ipc/media-ffmpeg.js（不应在 main.js 里再留一份）');
-chk(main.includes('copyFile(tmp, HOSTS_PATH)'), 'hosts 兜底会先用 tmp 补回');
+/* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
+chk(mainAll.includes('copyFile(tmp, HOSTS_PATH)'), 'hosts 兜底会先用 tmp 补回（ipc/sys-info.js）');
+/* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
 chk(main.indexOf('copyFile(tmp, HOSTS_PATH)') < main.indexOf("rm(tmp, { force: true })", main.indexOf('copyFile(tmp, HOSTS_PATH)')),
   'hosts 兜底顺序正确（先补再删）');
   /* 锁的是「垃圾扫描列出别人的文件」—— ownOnly 是唯一那道闸门。
@@ -81,9 +90,11 @@ chk(mainAll.includes('ownOnly: true'), '垃圾扫描只列本应用产物');
   /* 锁的是「clean-junk 缺 %TEMP% 闸门」—— 没有它就会删到全盘临时文件。
    * 真跑是不可逆的数据销毁，只能用源码断言。 */
 chk(mainAll.includes('isOwnTempName') && mainAll.includes('tmpRoot'), 'clean-junk 有 %TEMP% 闸门');
-chk(main.includes('$launched'), '升级脚本启动失败时保留包');
-chk(main.includes('$srcLen'), '升级脚本校验替换后大小');
-chk(main.includes('$stamp'), '升级脚本保留历史备份');
+chk(mainAll.includes('$launched'), '升级脚本启动失败时保留包（ipc/update.js）');
+/* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
+chk(mainAll.includes('$srcLen'), '升级脚本校验替换后大小（ipc/update.js）');
+/* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
+chk(mainAll.includes('$stamp'), '升级脚本保留历史备份（ipc/update.js）');
 chk(main.includes('hehe-7zx-') && !/hehe-7zx-' \+ Date\.now\(\)[^;]*app\.getPath\('temp'\)/.test(main),
   'seven:extract 暂存目录不再放 %TEMP%');
 /* 【staging 现在通过 lib/temp-names.js 的 sevenStagingDir(outDir) 构造】
@@ -91,8 +102,12 @@ chk(main.includes('hehe-7zx-') && !/hehe-7zx-' \+ Date\.now\(\)[^;]*app\.getPath
  * 实现细节抽到 temp-names 之后，这个字面形态就不存在了。
  * 断言真正要守的是「暂存目录跟 outDir 同卷」，所以改成查两件事：
  *   ① main.js 调用了 sevenStagingDir(outDir)
- *   ② temp-names.js 里那个函数确实把目录建在 baseDir 下（而不是 %TEMP%） */
-chk(/const staging = tempNames\.sevenStagingDir\(outDir\)/.test(main),
+ *   ② temp-names.js 里那个函数确实把目录建在 baseDir 下（而不是 %TEMP%）
+ *
+ * 锁的是：7z 暂存目录必须与 outDir 同卷 —— 退回 %TEMP% 会在跨卷时把整包
+ * 复制一遍（慢且可能空间不足）。实现本版在 ipc/seven-zip.js，所以查 mainAll。
+ * 只能源码断言：验证"同卷"要构造跨卷环境。 */
+chk(/const staging = tempNames\.sevenStagingDir\(outDir\)/.test(mainAll),
   'staging 由 sevenStagingDir(outDir) 构造（不得退回 %TEMP%）');
 chk(/function sevenStagingDir\s*\(outDir/.test(tempNamesSrc) &&
    /return outDir \? path\.join\(outDir, name\)/.test(tempNamesSrc),

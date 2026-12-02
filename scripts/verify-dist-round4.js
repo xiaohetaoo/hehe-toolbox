@@ -95,7 +95,20 @@ function collectHandles(src) {
   for (const m of src.matchAll(/^[ \t]*handle\((?:dirMoveCh|CH)\.[A-Z0-9_]+\.\s*[A-Z0-9_]+\s*,/gm)) out.push(m[0].trim());
   return out;
 }
-const handles = collectHandles(main).concat(collectHandles(mediaSrc)).concat(collectHandles(fsOpsSrc));
+/* 锁的是：打包后主进程注册的通道要有足量（>=150）—— 少了说明某些域没进包。
+ * 本版把 8 个域拆进 ipc/，它们的通道不再出现在 main.js 里；
+ * 只统计 main+media+fs 会让总数从 150+ 掉到 72，那不是"通道少了"而是"统计位置变了"。
+ * 所以范围跟着代码结构扩大，而不是把阈值改小 —— 后者会让这条检查逐渐失去意义。
+ * 只能源码断言：真数通道要启动 Electron。 */
+const IPC_MODULES = [
+  'sys-info.js', 'exec-process.js', 'file-search.js', 'update.js',
+  'scheduler.js', 'office-convert.js', 'seven-zip.js', 'snip.js',
+  'fs-ops.js', 'media-ffmpeg.js', 'net-lan.js', 'env-manager.js',
+  'dir-acl-links.js', 'acl-repair.js',
+];
+const ipcAll = IPC_MODULES.map((n) => read('ipc/' + n) || '').join('\n');
+const handles = collectHandles(main).concat(collectHandles(mediaSrc))
+  .concat(collectHandles(fsOpsSrc)).concat(collectHandles(ipcAll));
 chk(handles.length >= 150, 'IPC 通道数正常（main ' + collectHandles(main).length
   + ' + media ' + collectHandles(mediaSrc).length
   + ' + fs ' + collectHandles(fsOpsSrc).length + '）');
