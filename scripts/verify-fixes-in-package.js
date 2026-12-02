@@ -601,6 +601,13 @@ const CHECKS_BY_VERSION = {
       (s2) => /CH\.SEVEN\.COMPRESS/.test(s2) && /sevenPwdArg/.test(s2)],
     ['js/card-drag.js', 'A10 拖拽模块在包里',
       (s2) => /CardDrag/.test(s2) && /function flip/.test(s2)],
+    ['lib/tab-order.js', 'A13 标签落点计算在包里',
+      (s2) => /computeDropTarget/.test(s2) && /applyDrop/.test(s2)],
+    /* 【A14 为什么单独一条】index.html 里 if 漏了 tab-order.js 的 <script>，
+     * app.js 就取不到 window.TabOrder，标签拖拽静默退回"永远放末尾"——
+     * 界面不报错，只有真拖一次才发现。这个文件进了包不等于被引用。 */
+    ['index.html', 'A14 index.html 引入了 tab-order.js',
+      (s2) => /<script src="lib\/tab-order\.js">/.test(s2)],
   ],
 };
 
