@@ -60,7 +60,8 @@
       "scripts/check-runtime-func.js",
       "lib/settings-spec.js",
       "scripts/gen-docs-index.js",
-      "scripts/assess-split-cost.js"
+      "scripts/assess-split-cost.js",
+      "lib/tab-order.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -111,7 +112,8 @@
       "test-runtime-patrol-guard.js",
       "test-settings-spec.js",
       "test-fast-mode.js",
-      "test-version-sync.js"
+      "test-version-sync.js",
+      "test-tab-order.js"
     ]
   },
   "ui-shell": {

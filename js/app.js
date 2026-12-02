@@ -1022,26 +1022,32 @@
    *   beforeEl 落点右侧的那个标签元素（null = 挪到最右）
    *   x        指示条应该画在哪（页面坐标）
    */
+  /* 【计算逻辑已抽到 lib/tab-order.js】这里只负责从 DOM 取几何信息，
+   * 然后把"算落点"这件事交给纯函数 —— 那样可以单独写测试，
+   * 改手感（中线 vs 左边缘）不必读这个 3400 行的文件。 */
   function computeDropTarget(bar, movingId, clientX) {
     const tabs = [...bar.querySelectorAll('.tab')].filter((el) => el.dataset.toolId !== movingId);
-    let index = tabs.length;
-    let beforeEl = null;
-    for (let i = 0; i < tabs.length; i++) {
-      const r = tabs[i].getBoundingClientRect();
-      /* 用"指针过了这个标签的中线"作为判据，而不是"过了它的左边缘"：
-       * 用左边缘的话，指针停在某个标签的左半边时要等到完全越过它才算落点后移，
-       * 观感上总慢半拍；中线是浏览器与文件管理器都用的手感。 */
-      if (clientX < r.left + r.width / 2) { index = i; beforeEl = tabs[i]; break; }
-    }
-    let x;
-    if (beforeEl) {
-      x = beforeEl.getBoundingClientRect().left - 2;
-    } else if (tabs.length) {
-      x = tabs[tabs.length - 1].getBoundingClientRect().right + 1;
-    } else {
-      x = bar.getBoundingClientRect().left + 16;
-    }
-    return { index, beforeEl, x };
+    const rects = tabs.map((el) => {
+      const r = el.getBoundingClientRect();
+      /* 【width 要兜底】真实 DOM 的 getBoundingClientRect 一定带 width，
+       * 但测试里的桩只给 left/right（它只关心这两个）。用 right-left 兜底，
+       * 免得算出 NaN 导致中线判据永远为假、落点恒在末尾。 */
+      const width = (typeof r.width === 'number') ? r.width : (r.right - r.left);
+      return {
+        id: (el.dataset && el.dataset.toolId) || '',
+        left: r.left, right: r.right, width,
+      };
+    });
+    const barLeft = bar.getBoundingClientRect().left;
+    /* 【取法要容错】正常运行时挂在 window.TabOrder；测试用 new Function
+     * 把这段源码装进受控作用域时没有 window —— 判一下 typeof，
+     * 缺了就退回「放末尾」的安全行为（不会崩，只是退化成旧逻辑）。 */
+    const TO = (typeof window !== 'undefined' && window.TabOrder)
+      || (typeof globalThis !== 'undefined' && globalThis.TabOrder) || null;
+    const out = TO
+      ? TO.computeDropTarget(rects, clientX, barLeft)
+      : { index: rects.length, x: barLeft + 16 };
+    return { index: out.index, beforeEl: tabs[out.index] || null, x: out.x };
   }
 
   /* 把落点指示条画在视口坐标 x 处，高度与标签栏一致。

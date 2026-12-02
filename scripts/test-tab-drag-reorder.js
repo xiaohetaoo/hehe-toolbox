@@ -66,7 +66,11 @@ function makeSandbox() {
   const opened = [];        // 开窗请求
   const markers = { shown: 0, hidden: 0, lastX: null };
 
+  /* 真模块：落点计算已抽到 lib/tab-order.js，测试用同一份实现 */
+  const TabOrder = require('../lib/tab-order');
+
   const sb = {
+    TabOrder,
     document,
     div: () => ({
       appendChild() {}, innerHTML: '', isConnected: true,
@@ -178,7 +182,7 @@ function compileAll() {
     'invoke', 'Channels', 'R', 'TN', 'hideDragGhost', 'ensureDragGhost',
     'captureContentThumb', 'TAB_DRAG_THRESHOLD', 'TAB_REORDER_THRESHOLD',
     'ensureDropMarker', 'hideDropMarker', 'showDropMarker',
-    'reorderTabs', 'state', 'renderTabs',
+    'reorderTabs', 'state', 'renderTabs', 'TabOrder',
     'let dragGhostEl = null;\nlet dropMarkerEl = null;\n'
     + computeSrc + '\n' + attachSrc + '\n'
     + 'return { attachTabDragDelegation, computeDropTarget };');
@@ -194,7 +198,7 @@ function setup(sb, barOverride) {
     sb.invoke, sb.Channels, sb.R, sb.TN, sb.hideDragGhost, sb.ensureDragGhost,
     sb.captureContentThumb, sb.TAB_DRAG_THRESHOLD, sb.TAB_REORDER_THRESHOLD,
     sb.ensureDropMarker, sb.hideDropMarker, sb.showDropMarker,
-    sb.reorderTabs, sb.state, sb.renderTabs);
+    sb.reorderTabs, sb.state, sb.renderTabs, sb.TabOrder);
   const attach = fns.attachTabDragDelegation(bar);
   assert.strictEqual(typeof attach, 'function', 'attach 没有返回退订函数');
 
