@@ -369,7 +369,7 @@
           mask.addEventListener('mousemove', onMove);
           mask.addEventListener('click', onClick);
           document.addEventListener('keydown', onKey);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('card-title', '取色'),
         btn('开始取色', 'btn-primary btn-lg', pick, 'target'),
@@ -634,7 +634,7 @@
         try {
           const r = await invoke(Channels.CHANNELS.SERVER.START, dirIn.value.trim(), parseInt(portIn.value) || 8128);
           paintRunning(r);
-        } catch (e) { running = false; startBtn.disabled = false; toast(e.message, 'error'); }
+        } catch (e) { running = false; startBtn.disabled = false; toast(window.api.errText(e), 'error'); }
       }
       async function stop() {
         /* 【停服失败不能当成停成功】
@@ -647,7 +647,7 @@
           await invoke(Channels.CHANNELS.SERVER.STOP);
           paintStopped();
         } catch (e) {
-          toast('停止服务失败：' + ((e && e.message) || String(e)), 'error');
+          toast('停止服务失败：' + window.api.errText(e), 'error');
         }
       }
       /* 【日志订阅要能停、也要能接回】
@@ -728,7 +728,7 @@
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, html);
           toast('已导出：' + p, 'success');
         } catch (e) {
-          toast('导出失败：' + (e && e.message || e), 'error');
+          toast('导出失败：' + window.api.errText(e), 'error');
         }
       }
       async function openFile() {
@@ -740,7 +740,7 @@
           ta.value = r.content;
           renderMd();
         } catch (e) {
-          toast('打开失败：' + (e && e.message || e), 'error');
+          toast('打开失败：' + window.api.errText(e), 'error');
         }
       }
       ta.addEventListener('input', window.ui.debounce(renderMd, 200));

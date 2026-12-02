@@ -397,7 +397,7 @@
           savedSnapshot = snapshot();
           renderMd();
           refreshList();
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       /* 笔记文件名净化。自制的一条 replace 挡不住 Windows 的坑：
          - CON / NUL / AUX / COM1 / LPT1 等保留设备名：写出去看着成功，
@@ -458,7 +458,7 @@
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, notesDir + '/' + name, body);
         } catch (e) {
-          toast('保存失败：' + e.message, 'error');
+          toast('保存失败：' + window.api.errText(e), 'error');
           return;
         }
         // 大小写不敏感比较：Windows 上 "A.md" 与 "a.md" 是同一个文件，
@@ -482,7 +482,7 @@
             html,
           });
           if (r) toast('已导出：' + r.out, 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       async function createNew() {
         if (!(await confirmDiscard())) return;
@@ -498,7 +498,7 @@
         try {
           await invoke(Channels.CHANNELS.FS.DELETE, notesDir + '/' + curName);
         } catch (e) {
-          toast('删除失败：' + (e && e.message ? e.message : String(e)), 'error');
+          toast('删除失败：' + window.api.errText(e), 'error');
           return;
         }
         curName = null; titleIn.value = ''; tagsIn.value = ''; ta.value = '';
@@ -546,7 +546,7 @@
           notesDir = info.userData + '/notes';
           await invoke(Channels.CHANNELS.FS.MKDIR, notesDir).catch(() => {});
           await refreshList();
-        } catch (e) { status.textContent = '初始化失败：' + e.message; }
+        } catch (e) { status.textContent = '初始化失败：' + window.api.errText(e); }
       })();
     }
   });
@@ -559,9 +559,12 @@
     render(page) {
       const ta = h('textarea', { class: 'pane-ta', placeholder: '输入要朗读的文本…', style: { minHeight: '140px' } });
       const voiceSel = h('select', { class: 'select input-sm' }, h('option', { value: '' }, '默认音色'));
-      const rateIn = h('input', { type: 'range', min: '-5', max: '5', value: '0', style: { width: '120px' }, title: '语速' });
+      /* 【两个滑杆的 title 要走 TT】它们旁边只有一个数字标签，没有文字说明；
+       * title 是用户唯一能知道"这根滑杆调的是什么"的地方，写死中文等于
+       * 英文界面下两根无标签滑杆。 */
+      const rateIn = h('input', { type: 'range', min: '-5', max: '5', value: '0', style: { width: '120px' }, title: TT('tts.rate', '语速') });
       const rateLabel = h('span', { class: 'field-hint' }, '0');
-      const volIn = h('input', { type: 'range', min: '0', max: '100', value: '100', style: { width: '120px' }, title: '音量' });
+      const volIn = h('input', { type: 'range', min: '0', max: '100', value: '100', style: { width: '120px' }, title: TT('tts.volume', '音量') });
       const volLabel = h('span', { class: 'field-hint' }, '100');
       const status = h('span', { class: 'field-hint' }, '');
       const speakBtn = btn('朗读', 'btn-primary', speak, 'music');
@@ -676,7 +679,7 @@
             status.textContent = '导出中…';
             /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
             try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); status.textContent = '✓ 已导出：' + p; toast('导出完成', 'success'); }
-            catch (e) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
+            catch (e) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
           }, 'save'), status),
         div('field-hint', '使用 Windows 内置语音（设置 → 时间和语言 → 语音 可安装更多音色，如中文 Huihui）')));
     }

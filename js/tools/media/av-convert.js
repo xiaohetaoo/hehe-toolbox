@@ -200,7 +200,7 @@ register({
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */
           if (runToken !== convRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
           }
         } finally {
           /* 【过期的那趟不许改界面】（取消/切页后界面属于下一趟） */

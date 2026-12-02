@@ -297,7 +297,7 @@
         } catch (e) {
           if (runToken !== wmRunSeq) return;   // 过期的失败不弹错
           status.textContent = '';
-          toast('生成失败：' + (e && e.message || e), 'error', 6000);
+          toast('生成失败：' + window.api.errText(e), 'error', 6000);
         } finally {
           if (runToken === wmRunSeq) runBtn.disabled = false;
         }
@@ -490,7 +490,7 @@
           const isPwd = !!(e && (e.name === 'PasswordException' || /password/i.test(e.message || '')));
           toast('提取失败：' + (isPwd
             ? '该 PDF 已加密，请先用原软件取消密码保护后再提取'
-            : (e && e.message || e)), 'error', 6000);
+            : window.api.errText(e)), 'error', 6000);
         } finally {
           if (runToken === txtRunSeq) runBtn.disabled = false;
         }
@@ -512,7 +512,7 @@
               if (!p) return;
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
               toast('已保存：' + p, 'success');
-            } catch (e) { toast('保存失败：' + e.message, 'error'); }
+            } catch (e) { toast('保存失败：' + window.api.errText(e), 'error'); }
           }, 'save'),
           btn('去用 OCR', 'btn-sm btn-primary', () => { window.App.openTool(OCR_TOOL); }, 'type')),
         out));
@@ -627,7 +627,7 @@
         } catch (e) {
           if (runToken !== slimRunSeq) return;   // 过期的失败不弹错
           status.textContent = '';
-          toast('瘦身失败：' + (e && e.message || e), 'error', 6000);
+          toast('瘦身失败：' + window.api.errText(e), 'error', 6000);
         } finally {
           if (runToken === slimRunSeq) runBtn.disabled = false;
         }

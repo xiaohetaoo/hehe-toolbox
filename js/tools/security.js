@@ -479,7 +479,7 @@
                 await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du);
               }
               toast('已复制', 'success', 1000);
-            } catch (e) { toast(e.message, 'error'); }
+            } catch (e) { toast(window.api.errText(e), 'error'); }
           }));
           btns.appendChild(btn('删除', 'btn-sm btn-text', async () => {
             const idx = history.indexOf(item);

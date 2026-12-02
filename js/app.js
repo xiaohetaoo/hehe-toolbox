@@ -1794,7 +1794,7 @@
       // 兜底：任一页面渲染异常都不能让内容区白屏，至少给出可读错误和返回入口
       console.error('页面渲染失败', v, e);
       page.innerHTML = '';
-      page.appendChild(div('tool-header', div('th-icon', iconLg('alert')), div('', h('h2', null, T('tool.loadFail')), h('div', { class: 'th-desc' }, String(e && e.message || e)))));
+      page.appendChild(div('tool-header', div('th-icon', iconLg('alert')), div('', h('h2', null, T('tool.loadFail')), h('div', { class: 'th-desc' }, window.api.errText(e)))));
       const back = btn(T('tool.backHome'), 'btn-secondary', () => showView({ type: 'home' }));
       page.appendChild(div('card', div('', back)));
     }
@@ -2489,7 +2489,7 @@ function renderModulePage(page, moduleId) {
             render();
           } catch (e) {
             sw.set(!v);
-            toast(e.message, 'error');
+            toast(window.api.errText(e), 'error');
           }
         });
         row.appendChild(div('set-control', sw));

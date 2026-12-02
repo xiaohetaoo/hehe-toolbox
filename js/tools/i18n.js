@@ -119,6 +119,25 @@
       '无分隔': 'No separator',
       '逗号分隔': 'Comma separated',
       '\\x 前缀': '\\x prefix',
+    /* ---- 第十七轮补：编辑态的按钮、错误归因、结果区前缀此前是裸中文 ---- */
+    '编码': 'Encode',
+    '解码': 'Decode',
+    '转义': 'Escape',
+    '格式': 'Format',
+    '注意：': 'Note: ',
+    '解码失败：': 'Decode failed: ',
+    '格式错误：': 'Format error: ',
+    '（原始报错：{m}）': ' (original error: {m})',
+    '这段内容不是 Base64（里面有中文或表情）。Base64 只包含 A-Z a-z 0-9 + / = 这些字符 —— 请确认你粘的是编码后的结果。':
+      'This is not Base64 — it contains Chinese text or emoji. Base64 only uses A-Z a-z 0-9 + / = — make sure you pasted the encoded result.',
+    '这段内容里有不属于 Base64 的字符（只允许 A-Z a-z 0-9 + / =）。可能混入了中文标点、引号或说明文字。':
+      'This contains characters that are not valid Base64 (only A-Z a-z 0-9 + / = are allowed). Chinese punctuation, quotes or notes may have slipped in.',
+    '无法解码为文本。请确认内容完整的 Base64（可能把原文当成了编码结果）。':
+      'Could not decode to text. Make sure the Base64 is complete (you may have pasted the original text instead of its encoding).',
+    '这串字节不是合法的 UTF-8。如果原文是中文，多半是 GBK 编码（抓包、旧系统、记事本「ANSI」另存都是 GBK），本工具只做 UTF-8。':
+      'These bytes are not valid UTF-8. If the original text was Chinese it is probably GBK (packet captures, legacy systems and Notepad "ANSI" saves are all GBK); this tool only handles UTF-8.',
+    '无效的十六进制输入：只能是 0-9 / a-f，且每字节两位（长度必须是偶数）':
+      'Invalid hex input: only 0-9 / a-f are allowed, two characters per byte (the length must be even)',
     },
     /* 三栏对比：v0.4.2 迁正文。插值占位与 js/i18n.js 一致用 {名}。 */
     diff3: {
@@ -300,6 +319,11 @@
       '前往 FFmpeg 环境安装': 'Go to FFmpeg setup',
       '拖入音视频文件查看信息': 'Drop a media file to inspect it',
       '还没有选择文件': 'No file selected yet',
+      /* 第十七轮补：单位与流信息卡标题此前是裸中文 / 模板字符串 */
+      ' 秒': ' s',
+      '音频': 'Audio',
+      ' 声道': ' channels',
+      '流信息（{n} 条）': 'Streams ({n})',
     },
 
     audiocut: {
@@ -342,12 +366,41 @@
       '有图片无法解码：': 'Some images could not be decoded: ',
       '已保存：': 'Saved: ',
       '<div class="field-hint">正在解码图片…</div>': '<div class="field-hint">Decoding images…</div>',
+      /* 带进度的两条（数字无法整句做 key，调用方拆成「前缀 + 变量 + …」） */
+      '正在解码图片 ': 'Decoding image ',
+      '正在绘制 ': 'Drawing ',
       '可以这样做：\n': 'You can try: \\n',
       '• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n': '• Stitch in batches: combine every 5–10 images, then stitch the results\\n',
       '• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）': '• When stitching vertically, check whether one image is unusually tall (it sets the total height)',
       '• 或者先用「图片批量处理」把每张缩小一半再拼\n': '• Or use "Batch Image Processing" to halve each image first\\n',
 
       '拼接': 'Stitch',
+    },
+
+    imgwatermark: {
+      '拖入或选择要加水印的图片（可多选）': 'Drop or choose images to watermark (multi-select supported)',
+      '已忽略 {n} 个非图片文件': 'Ignored {n} non-image file(s)',
+      '右下': 'Bottom right',
+      '左下': 'Bottom left',
+      '右上': 'Top right',
+      '左上': 'Top left',
+      '正中': 'Center',
+      '添加水印': 'Add watermark',
+      '停止': 'Stop',
+      '请先选择图片': 'Choose images first',
+      '请输入水印文字': 'Enter the watermark text',
+      '创建输出目录失败：': 'Could not create the output folder: ',
+      '，失败 {n} 张': ', {n} failed',
+      '已停止：已处理 {ok} 张{v}，剩余 {left} 张未处理；已输出的文件在 {dir}': 'Stopped: {ok} processed{v}, {left} left unprocessed; output files are in {dir}',
+      '完成，成功 {ok} 张{v}，输出：{dir}': 'Done: {ok} succeeded{v}, output: {dir}',
+      '失败明细：': 'Failure details: ',
+      '选择图片': 'Choose images',
+      '水印设置': 'Watermark settings',
+      '文字': 'Text',
+      '位置': 'Position',
+      ' 字号': ' Size',
+      ' 透明度%': ' Opacity %',
+      '首图预览': 'First image preview',
     },
 
     screenshotocr: {

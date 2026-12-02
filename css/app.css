@@ -284,6 +284,16 @@ body {
   border-radius: 8px; cursor: pointer; color: var(--text-2); font-size: 13px;
   position: relative; white-space: nowrap; transition: background 0.15s, color 0.15s;
 }
+/* 【英文模块名要能省略，而不是被硬切】
+ * 侧栏固定 224px，减掉图标与两段 padding 后文字区约 138px。
+ * 中文模块名（4–6 字）放得下，英文（Environment Manager、Scheduled Backup）
+ * 会超出 —— 而 .nav-scroll 是 overflow-x: hidden，超出的部分直接被切掉，
+ * 末尾半个字母看着像渲染坏。改为省略号：标题仍挂在 .nav-item 的 title 上，
+ * 悬停可看全。flex: 1 + min-width: 0 是让 span 真正能收缩的必要条件。 */
+.nav-item > span {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 /* ============ 键盘焦点环 ============
    界面里可点击元素大多是 div（导航项、工具卡、首页分类、标签页…），
    它们通过 js/ui.js 的 makeButtonLike() 补上了 role=button + tabindex，
@@ -940,7 +950,20 @@ body {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 16px; border-radius: 6px; font-size: 14px; border: 1px solid transparent;
   cursor: pointer; transition: all 0.15s; background: transparent; color: var(--text-1); font-family: inherit;
+  /* 【nowrap 必须挂在 .btn 上，不能只挂在 .btn-label 上】原来只有
+   * `.btn .btn-label { white-space: nowrap }`，那只保护了走 ui.btn() 创建的按钮。
+   * 全仓还有 15 处直接 `h('button', { class: 'btn …' }, 文案)` 手写的按钮，
+   * 文案是裸文本节点，没有 .btn-label 包着 —— 英文界面下 "Remove all dead links"
+   * 这类长文案在窄工具窗里会折成两行，按钮高度锁死 32px，字被裁掉一半。
+   * 挂在 .btn 上对两种写法都生效。 */
+  white-space: nowrap;
 }
+/* 【white-space 是继承属性，子元素必须收回来】
+ * 上一版只写 `.btn { white-space: nowrap }`，注释里还错写成"块级子元素不受影响" ——
+ * 实际上子元素照样继承：按钮里若塞了 .field-hint 这类长说明文字，会横向溢出到按钮外。
+ * 裸文本节点没有自己的元素，只能靠 .btn 上的 nowrap 保护；子元素统一恢复 normal，
+ * 再由下面的 .btn-label 规则单独把"标签层"锁成不换行（选择器特异性更高，不会被覆盖）。 */
+.btn > * { white-space: normal; }
 /* 文本单独一层 span（见 ui.js 的 btn）：换文案时只改这一层，不动左边的 svg 图标。
    nowrap 是必需的 —— 长文案按钮在窄容器里会把中文折成两行，撑高按钮、挤歪整行。 */
 .btn .btn-label { white-space: nowrap; }

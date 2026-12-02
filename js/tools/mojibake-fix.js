@@ -42,8 +42,13 @@
           '没有任何办法还原。')));
 
       /* ---------------- 输入 ---------------- */
+      /* 【类名要挂对】原来写的是 'textarea mono' —— `.textarea` 在样式表里根本
+       * 不存在（能命中的只有 `textarea.input`），于是这个框走浏览器默认样式：
+       * 浅底、灰边框、系统字体。全站其它输入框都是 var(--input-bg)，
+       * 深色主题下这里会是一块突兀的白板。改成 .input（边框/底色/聚焦环齐全），
+       * .mono 继续管等宽；高度仍由下面的内联 style 控制。 */
       const ta = h('textarea', {
-        class: 'textarea mono',
+        class: 'input mono',
         placeholder: '把乱码文本粘贴到这里…（也可以直接选一个文件，按真实字节分析，更准）',
         style: { width: '100%', height: '120px', resize: 'vertical' },
       });
@@ -78,7 +83,7 @@
         } catch (e) {
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '分析失败'),
-            div('field-err', '✗ ' + e.message)));
+            div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
       const analyzeBtn = btn('分析编码', 'btn-primary', analyze, 'search');
@@ -142,7 +147,7 @@
             try {
               const info = await invoke(Channels.CHANNELS.TEXT.CAN_REENCODE, best.text, encSel.value);
               toast(info.note, info.lossy ? 'warn' : 'info', 3000);
-            } catch (e) { toast(e.message, 'error'); }
+            } catch (e) { toast(window.api.errText(e), 'error'); }
           }));
         }
         acts.appendChild(btn('用这个结果重新分析', 'btn-sm btn-secondary', () => {

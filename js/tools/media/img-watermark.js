@@ -6,8 +6,14 @@
   const { invoke } = window.api;
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
+  /* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
+   * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。
+   * 这一页和 img-stitch 是同一批从 media.js 拆出来的，stitch 早就全量接了 T，
+   * watermark 一直没接（英文界面下整页中文）。 */
+  const T = (zh) => TT('imgwatermark', zh);
 
 register({
+    i18n: true,
     id: 'img-watermark', name: '图片水印', nameEn: 'Image Watermark', module: MOD, icon: 'wand',
     desc: '批量添加文字水印，支持位置、透明度、字号设置', descEn: 'Add text watermarks in bulk with position, opacity and size control',
     keywords: ['水印', '图片'],
@@ -18,26 +24,26 @@ register({
        * 序号让旧轮在检查点退出，且 finally 只复位自己那一代。 */
       let wmRunSeq = 0;
       const picker = filePicker({
-        text: '拖入或选择要加水印的图片（可多选）',
+        text: T('拖入或选择要加水印的图片（可多选）'),
         filters: [IMG_FILTER],
         filter: isImgPath,
-        onReject: (n) => toast(`已忽略 ${n} 个非图片文件`, 'warn')
+        onReject: (n) => toast(TT('imgwatermark', '已忽略 {n} 个非图片文件', { n }), 'warn')
       });
       const textIn = h('input', { class: 'input input-sm', value: '@核核工具箱', style: { flex: '1' } });
       const posSel = h('select', { class: 'select input-sm' },
-        ...[['br', '右下'], ['bl', '左下'], ['tr', '右上'], ['tl', '左上'], ['center', '正中']].map(([v, n]) => h('option', { value: v }, n)));
+        ...[['br', T('右下')], ['bl', T('左下')], ['tr', T('右上')], ['tl', T('左上')], ['center', T('正中')]].map(([v, n]) => h('option', { value: v }, n)));
       const sizeIn = h('input', { type: 'number', class: 'input input-sm', value: '28', style: { width: '80px' } });
       const opacityIn = h('input', { type: 'number', class: 'input input-sm', value: '50', min: '5', max: '100', style: { width: '80px' } });
       const preview = div('');
       const prog = progressEl(); prog.hide();
       let cancelFlag = false;
-      const wmRunBtn = btn('添加水印', 'btn-primary', run, 'droplet');
-      const wmStopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; wmStopBtn.disabled = true; }, 'square');
+      const wmRunBtn = btn(T('添加水印'), 'btn-primary', run, 'droplet');
+      const wmStopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelFlag = true; wmStopBtn.disabled = true; }, 'square');
       wmStopBtn.disabled = true;
       async function run() {
         if (running) return; // 防重入：双击「开始」会并发跑两遍
-        if (!picker.count) return toast('请先选择图片', 'warn');
-        if (!textIn.value.trim()) return toast('请输入水印文字', 'warn');
+        if (!picker.count) return toast(T('请先选择图片'), 'warn');
+        if (!textIn.value.trim()) return toast(T('请输入水印文字'), 'warn');
         cancelFlag = false;
         running = true;
         const wmToken = ++wmRunSeq;
@@ -51,7 +57,7 @@ register({
         const paths = picker.paths.slice();
         const firstDir = window.PathText.dirname(paths[0]);
         const outDir = firstDir + '/hehe-watermark';
-        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { running = false; prog.hide(); picker.setLocked(false); return toast('创建输出目录失败：' + e.message, 'error'); }
+        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { running = false; prog.hide(); picker.setLocked(false); return toast(T('创建输出目录失败：') + e.message, 'error'); }
         let ok = 0;
         let fail = 0;
         const errs = [];
@@ -145,7 +151,7 @@ register({
                * 整轮处理中断（test-img-watermark 直接抓到 reject: p is not defined）。
                * 用循环外的 paths[i] 取同一个值，它在整个 for 体内都可见。 */
               const nm = String(paths[i]).split(/[\\/]/).pop() || String(paths[i]);
-              errs.push(nm + '：' + ((e && e.message) || String(e)));
+              errs.push(nm + '：' + window.api.errText(e));
             }
           }
         }
@@ -153,14 +159,18 @@ register({
          * 停在第 3 张也报完成。停了就说停了，并点名还剩几个没处理。 */
         /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
         if (wmToken !== wmRunSeq) return;
+        /* 失败段单独取词，再塞进整句（占位符，中文输出不变） */
+        const failPart = fail ? TT('imgwatermark', '，失败 {n} 张', { n: fail }) : '';
         if (cancelFlag) {
           const leftN = paths.length - ok - fail;
-          toast(`已停止：已处理 ${ok} 张${fail ? '，失败 ' + fail + ' 张' : ''}，剩余 ${leftN} 张未处理；已输出的文件在 ${outDir}`, 'warn');
+          toast(TT('imgwatermark', '已停止：已处理 {ok} 张{v}，剩余 {left} 张未处理；已输出的文件在 {dir}',
+            { ok, v: failPart, left: leftN, dir: outDir }), 'warn');
         } else {
-          toast(`完成，成功 ${ok} 张${fail ? '，失败 ' + fail + ' 张' : ''}，输出：${outDir}`,
+          toast(TT('imgwatermark', '完成，成功 {ok} 张{v}，输出：{dir}',
+            { ok, v: failPart, dir: outDir }),
             fail ? 'warn' : 'success');
         }
-        if (fail) toast('失败明细：' + errs.join('；') + (fail > errs.length ? ' …' : ''), 'error', 6000);
+        if (fail) toast(T('失败明细：') + errs.join('；') + (fail > errs.length ? ' …' : ''), 'error', 6000);
         } finally {
           // 异常也必须解锁，否则一次失败就让本页永久不可用
           if (wmToken === wmRunSeq) {
@@ -213,12 +223,12 @@ register({
           } catch (e) {}
         });
       }
-      page.appendChild(div('card', div('card-title', '选择图片'), picker.el));
-      page.appendChild(div('card', div('card-title', '水印设置'),
-        div('form-row', h('span', { class: 'form-label' }, '文字'), textIn),
-        div('form-row', h('span', { class: 'form-label' }, '位置'), posSel, ' 字号', sizeIn, ' 透明度%', opacityIn),
+      page.appendChild(div('card', div('card-title', T('选择图片')), picker.el));
+      page.appendChild(div('card', div('card-title', T('水印设置')),
+        div('form-row', h('span', { class: 'form-label' }, T('文字')), textIn),
+        div('form-row', h('span', { class: 'form-label' }, T('位置')), posSel, T(' 字号'), sizeIn, T(' 透明度%'), opacityIn),
         div('form-row', wmRunBtn, wmStopBtn, prog.el)));
-      page.appendChild(div('card', div('card-title', '首图预览'), preview));
+      page.appendChild(div('card', div('card-title', T('首图预览')), preview));
     }
   })
 })();

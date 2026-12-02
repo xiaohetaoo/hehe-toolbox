@@ -50,7 +50,7 @@
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0]) { dirInput.value = r[0]; doScan(); }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
 
       const resultBox = div('');
@@ -73,7 +73,7 @@
         } catch (e) {
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '扫描失败'),
-            div('field-err', '✗ ' + e.message)));
+            div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
 
@@ -161,7 +161,7 @@
               toast(res.advice || '已清理', anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
               state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
               doScan();
-            } catch (e) { toast(e.message, 'error'); }
+            } catch (e) { toast(window.api.errText(e), 'error'); }
           }));
           overview.appendChild(bar);
         }

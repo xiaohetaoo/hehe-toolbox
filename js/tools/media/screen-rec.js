@@ -119,7 +119,7 @@ register({
           camPreview.style.display = 'block';
           camPreviewHint.textContent = '预览中（录制时叠加到画面角落）';
         } catch (e) {
-          camPreviewHint.textContent = '预览不可用：' + e.message + '（不影响录制）';
+          camPreviewHint.textContent = '预览不可用：' + window.api.errText(e) + '（不影响录制）';
         }
       }
       const regionLabel = h('span', { class: 'field-hint' }, '全屏');
@@ -252,7 +252,7 @@ register({
           if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; status.textContent = '已选择录制区域'; }
           else if (rect) toast('区域太小，请重新选择', 'warn');
           else status.textContent = '未选择区域（保持全屏）';
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       /* 【开始录制必须防重入】start 要跨 FFMPEG.STATUS / DIALOG.SAVE / stopPreview /
        * REC.START 四个 await，期间「开始录制」一直可点：保存框关掉后、REC.START
@@ -300,7 +300,7 @@ register({
         } catch (e) {
           /* 过期的请求不弹错（用户已经不在这一页了） */
           if (runToken !== recordingRunToken) return;
-          toast(e.message, 'error'); if (camSel.value) startPreview(camSel.value);
+          toast(window.api.errText(e), 'error'); if (camSel.value) startPreview(camSel.value);
         }
       }
       /* 参数是布尔而不是通道名：原来把两个通道名当普通字符串传进来、
@@ -310,7 +310,7 @@ register({
         try {
           if (doPause) { await invoke(Channels.CHANNELS.REC.PAUSE); paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; status.textContent = '已暂停（分段保存，停止时自动拼接）'; }
           else { await invoke(Channels.CHANNELS.REC.RESUME); paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; status.textContent = '继续录制中…'; }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       async function stop() {
         if (!recording) return;
@@ -343,7 +343,7 @@ register({
         } catch (e) {
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          status.textContent = '✗ ' + e.message;
+          status.textContent = '✗ ' + window.api.errText(e);
         } finally {
           /* 离页时 cleanup 已经把按钮/锁/预览全部复位过了，这里再动一遍
            * 只会把「已离开页面」的提示覆盖掉、并重新占用摄像头。 */
@@ -403,7 +403,7 @@ register({
         invoke(Channels.CHANNELS.REC.STOP, false).catch((e) => {
           /* 【不能静默】停不下来意味着后台还在录 —— 这是必须让用户知道的事
            * （规则第 5 条：解决不了要报告）。用 toast 明示。 */
-          try { toast('停止录制失败：' + ((e && e.message) || e), 'error', 8000); } catch (e2) {}
+          try { toast('停止录制失败：' + window.api.errText(e), 'error', 8000); } catch (e2) {}
         });
       });
       /* 【复用回来时按真实状态重刷，并把摄像头预览恢复起来】

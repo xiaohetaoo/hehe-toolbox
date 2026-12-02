@@ -21,7 +21,7 @@ register({
           status.textContent = T('请在屏幕上拖动框选区域…（Esc 取消）');
           const r = await invoke(Channels.CHANNELS.SNIP.START, 'annotate');
           if (r && r.ok) status.textContent = T('截图窗口已打开');
-        } catch (e) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('card-title', T('截图标注')),
         btn(T('开始截图'), 'btn-primary btn-lg', start, 'scissors'),
@@ -31,7 +31,7 @@ register({
       page.appendChild(div('card', div('card-title', T('快捷贴图')),
         div('form-row', btn(T('贴剪贴板图片'), 'btn-secondary', async () => {
           try { await invoke(Channels.CHANNELS.SNIP.PIN_CLIPBOARD); toast(T('已贴图'), 'success'); }
-          catch (e) { toast(e.message, 'error'); }
+          catch (e) { toast(window.api.errText(e), 'error'); }
         }, 'pin'), h('span', { class: 'field-hint' }, T('把剪贴板里的图片变成置顶小窗（Snipaste 式）')))));
     }
   })

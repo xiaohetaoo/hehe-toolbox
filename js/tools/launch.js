@@ -95,7 +95,7 @@
           if (it.type === 'url') await invoke(Channels.CHANNELS.SHELL.OPEN_URL, it.target);
           else await invoke(Channels.CHANNELS.FS.OPEN_PATH, it.target);
           toast('已打开：' + it.name, 'success', 1200);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       /* 【选择弹窗必须传 onClose —— 否则关掉窗口后 add() 永久挂起】
        * modal 只在「按钮解决」时 resolve；点右上角 × 或点遮罩走的是
@@ -148,7 +148,7 @@
         } catch (e) {
           /* 外层兜底：invoke 失败曾经完全没有提示（add 里没有 try/catch），
            * 用户点「添加」后只有「什么都没发生」。 */
-          toast('添加失败：' + ((e && e.message) || String(e)), 'error');
+          toast('添加失败：' + window.api.errText(e), 'error');
         }
       }
       page.appendChild(div('card', div('card-title', '我的快捷启动', btn('添加', 'btn-primary', add, 'plus'))));
@@ -283,7 +283,7 @@
         } catch (e) {
           if (runToken !== cmdRunSeq) return;
           setExecBusy(false);
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         }
       }
       async function add() {
@@ -301,7 +301,7 @@
           toast('已收藏', 'success');
           load();
         } catch (e) {
-          toast('收藏失败：' + ((e && e.message) || String(e)), 'error');
+          toast('收藏失败：' + window.api.errText(e), 'error');
         }
       }
       page.appendChild(div('card', div('card-title', '我的命令', btn('收藏命令', 'btn-primary', add, 'plus'))));

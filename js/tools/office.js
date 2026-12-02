@@ -21,10 +21,10 @@
         onReject: (n) => toast(`已忽略 ${n} 个非 PDF 文件`, 'warn'),
         rowEnd: (item, i, row) => {
           // 顺序有意义：合并按列表顺序进行，图片按此顺序成页
-          const up = h('button', { class: 'btn btn-text btn-sm', title: '上移', onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
+          const up = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveUp', '上移'), onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
           up.disabled = i === 0;
           row.appendChild(up);
-          const down = h('button', { class: 'btn btn-text btn-sm', title: '下移', onclick: (e) => { e.stopPropagation(); picker.move(i, 1); } }, '↓');
+          const down = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveDown', '下移'), onclick: (e) => { e.stopPropagation(); picker.move(i, 1); } }, '↓');
           down.disabled = i === picker.count - 1;
           row.appendChild(down);
         }
@@ -72,7 +72,7 @@
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           toast('合并完成：' + outPath, 'success');
-        } catch (e) { toast('合并失败：' + e.message, 'error'); }
+        } catch (e) { toast('合并失败：' + window.api.errText(e), 'error'); }
       }), 'link');
 
       const pageIn = h('input', { class: 'input input-sm mono', placeholder: '页码范围，如 1-3,5', style: { width: '160px' } });
@@ -95,7 +95,7 @@
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           toast(`已提取 ${parsed.pages.length} 页`, 'success');
-        } catch (e) { toast('提取失败：' + e.message, 'error'); }
+        } catch (e) { toast('提取失败：' + window.api.errText(e), 'error'); }
       }), 'file-text');
 
       const splitEvery = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', style: { width: '70px' } });
@@ -123,7 +123,7 @@
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, partPath, arrayB64(bytes));
           }
           toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
-        } catch (e) { toast('拆分失败：' + e.message, 'error'); }
+        } catch (e) { toast('拆分失败：' + window.api.errText(e), 'error'); }
       }), 'scissors');
 
       const rotSel = h('select', { class: 'select input-sm' }, h('option', { value: '90' }, '90°'), h('option', { value: '180' }, '180°'), h('option', { value: '270' }, '270°'));
@@ -141,7 +141,7 @@
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           toast('旋转完成', 'success');
-        } catch (e) { toast('旋转失败：' + e.message, 'error'); }
+        } catch (e) { toast('旋转失败：' + window.api.errText(e), 'error'); }
       }), 'refresh');
 
       function parseRanges(v, maxPage) {
@@ -198,10 +198,10 @@
         onReject: (n) => toast(`已忽略 ${n} 个非 JPG/PNG 文件`, 'warn'),
         rowEnd: (item, i, row) => {
           // 顺序有意义：合并按列表顺序进行，图片按此顺序成页
-          const up = h('button', { class: 'btn btn-text btn-sm', title: '上移', onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
+          const up = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveUp', '上移'), onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
           up.disabled = i === 0;
           row.appendChild(up);
-          const down = h('button', { class: 'btn btn-text btn-sm', title: '下移', onclick: (e) => { e.stopPropagation(); picker.move(i, 1); } }, '↓');
+          const down = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveDown', '下移'), onclick: (e) => { e.stopPropagation(); picker.move(i, 1); } }, '↓');
           down.disabled = i === picker.count - 1;
           row.appendChild(down);
         }
@@ -229,7 +229,7 @@
           for (let i = 0; i < out.length; i += chunk) bin += String.fromCharCode(...out.subarray(i, i + chunk));
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));
           toast('已生成：' + outPath, 'success');
-        } catch (e) { toast('转换失败：' + e.message, 'error'); }
+        } catch (e) { toast('转换失败：' + window.api.errText(e), 'error'); }
       }), 'file-text');
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el, div('form-row', btn2)));
     }
@@ -327,7 +327,7 @@
           toast('PDF 转图片完成', 'success');
         } catch (e) {
           if (runToken !== pdfImgRunSeq) return;
-          status.textContent = '✗ ' + e.message;
+          status.textContent = '✗ ' + window.api.errText(e);
         } finally { rendering = false; }
       }
       page.appendChild(div('card', div('card-title', '选择 PDF'), picker.el, info,
@@ -390,8 +390,8 @@
           toast(`不支持预览 .${ext} 文件；可预览 PDF / TXT / MD / Word / Excel / PPT`, 'warn');
         } catch (e) {
           if (mySeq !== previewSeq) return;
-          status.textContent = '✗ ' + e.message;
-          toast(e.message, 'error');
+          status.textContent = '✗ ' + window.api.errText(e);
+          toast(window.api.errText(e), 'error');
         }
       }
       /* 【防重入】Office 转 PDF 要拉起 LibreOffice（首次可达十几秒），
@@ -567,7 +567,7 @@
         } catch (e) {
           if (runToken !== officeRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         } finally {
           startBtn.disabled = false;
           running = false;

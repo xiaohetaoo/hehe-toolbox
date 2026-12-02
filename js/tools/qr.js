@@ -34,7 +34,7 @@
           lastB64 = r.b64;
           imgBox.innerHTML = '';
           imgBox.appendChild(h('img', { src: 'data:image/png;base64,' + r.b64, style: { maxWidth: '320px', borderRadius: '8px', border: '1px solid var(--border)' } }));
-        } catch (e) { if (t === genSeq) { imgBox.innerHTML = ''; imgBox.appendChild(div('field-err', '✗ ' + escapeHtml(e && e.message ? e.message : String(e)))); } }
+        } catch (e) { if (t === genSeq) { imgBox.innerHTML = ''; imgBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); } }
       }
       const saveBtn = btn(T('保存 PNG'), 'btn-secondary btn-sm', async () => {
         if (!lastB64) return toast(T('请先生成二维码'), 'warn');
@@ -43,7 +43,7 @@
           if (!p) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, lastB64);
           toast(T('已保存：{p}', { p }), 'success');
-        } catch (e) { toast(e.message || String(e), 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       ta.addEventListener('input', window.ui.debounce(gen, 400));
       [sizeSel, levelSel].forEach(el => el.addEventListener('change', gen));
@@ -112,7 +112,7 @@
            * 把刚画好的预览清空 —— 粘贴完就白屏。 */
           if (selfUpdating) return;
           if (!items.length) { preview.innerHTML = ''; result.value = ''; dropLastUrl(); return; }
-          if (!items[0].virtual) handleFile(items[0].path).catch((e) => toast(e.message, 'error'));
+          if (!items[0].virtual) handleFile(items[0].path).catch((e) => toast(window.api.errText(e), 'error'));
         }
       });
       /* blob 的 objectURL 生命周期：img 从 DOM 移除后 blob 就不再被引用，
@@ -165,7 +165,7 @@
           selfUpdating = true;
           try { picker.clear(); picker.list.add([{ path: T('剪贴板图片'), name: T('剪贴板图片'), virtual: true }]); }
           finally { selfUpdating = false; }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       page.appendChild(div('card', div('card-title', T('选择图片')), pasteBtn, picker.el, preview));
       page.appendChild(div('card', div('card-title', T('识别结果')),

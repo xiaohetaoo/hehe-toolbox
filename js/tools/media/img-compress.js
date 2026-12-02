@@ -240,8 +240,8 @@ register({
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
           /* 建目录失败是整批的根因，不能吞掉后让每张图各自报错（R24-32）。 */
           if (runToken === imgRunSeq) {
-            status.textContent = '✗ 输出目录不可写：' + ((e && e.message) || e);
-            toast('输出目录不可写：' + ((e && e.message) || e), 'error');
+            status.textContent = '✗ 输出目录不可写：' + window.api.errText(e);
+            toast('输出目录不可写：' + window.api.errText(e), 'error');
             prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
             stopBtn.disabled = true;
             if (pageProg === prog) pageProg = null;

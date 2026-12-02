@@ -197,7 +197,7 @@ function layoutPreviewSvg(kind, w, h, n) {
           renderList();
         } catch (e) {
           status.textContent = '';
-          toast('枚举窗口失败：' + e.message, 'error');
+          toast('枚举窗口失败：' + window.api.errText(e), 'error');
         }
       }
 
@@ -276,7 +276,7 @@ function layoutPreviewSvg(kind, w, h, n) {
             ok === chosen.length ? 'success' : 'warn');
         } catch (e) {
           status.textContent = '';
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         }
       }
 

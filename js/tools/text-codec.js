@@ -46,10 +46,15 @@
    * 所以判据收敛到各家共有的 "not valid"，再补其它引擎的措辞，
    * 而不是依赖某一家把参数回显在报错文本里。 */
   function decodeErrHint(e) {
+    /* 【这里刻意不过 errText】这个函数是纯取值 + 正则判定：
+     *   · 判据（/not valid/…）认的是**原始报错措辞**，过了人话层反而可能
+     *     先被改写成中文，判定永远不命中；
+     *   · 它被单测用 `new Function` 抽出来跑（H3b 靠真实引擎报错串验证），
+     *     引 window.api 会让纯函数失去可测性。
+     * 给用户看的中文前缀由调用方负责（'解码失败：' / '格式错误：'）。 */
     const msg = String((e && e.message) || e);
     if (/not valid|malformed|invalid|encodingerror/i.test(msg)) {
-      return '这串字节不是合法的 UTF-8。如果原文是中文，多半是 GBK 编码'
-        + '（抓包、旧系统、记事本「ANSI」另存都是 GBK），本工具只做 UTF-8。';
+      return T('这串字节不是合法的 UTF-8。如果原文是中文，多半是 GBK 编码（抓包、旧系统、记事本「ANSI」另存都是 GBK），本工具只做 UTF-8。');
     }
     return msg;
   }
@@ -117,16 +122,16 @@
           const msg = String((e && e.message) || e || '');
           let hint;
           if (/outside of the Latin1 range|not of type 'Latin1'|Latin1/i.test(msg)) {
-            hint = '这段内容不是 Base64（里面有中文或表情）。Base64 只包含 A-Z a-z 0-9 + / = 这些字符 —— 请确认你粘的是编码后的结果。';
+            hint = T('这段内容不是 Base64（里面有中文或表情）。Base64 只包含 A-Z a-z 0-9 + / = 这些字符 —— 请确认你粘的是编码后的结果。');
           } else if (/InvalidCharacterError|invalid character|Invalid character/i.test(msg)) {
-            hint = '这段内容里有不属于 Base64 的字符（只允许 A-Z a-z 0-9 + / =）。可能混入了中文标点、引号或说明文字。';
+            hint = T('这段内容里有不属于 Base64 的字符（只允许 A-Z a-z 0-9 + / =）。可能混入了中文标点、引号或说明文字。');
           } else if (/不是合法的 UTF-8|UTF-8/i.test(msg)) {
             hint = decodeErrHint(msg);
           } else {
-            hint = '无法解码为文本。请确认内容完整的 Base64（可能把原文当成了编码结果）。' +
-              (msg ? '（原始报错：' + msg + '）' : '');
+            hint = T('无法解码为文本。请确认内容完整的 Base64（可能把原文当成了编码结果）。') +
+              (msg ? T('（原始报错：{m}）', { m: msg }) : '');
           }
-          out.value = '注意：' + hint;
+          out.value = T('注意：') + hint;
         }
       };
       ta.addEventListener('input', run);
@@ -163,18 +168,18 @@
            * base64 半边对同类问题有三类中文归因（decodeErrHint），
            * URL 半边也复用它 —— 同一文件两套标准是明显的不一致。 */
           out.value = '';
-          const hint = decodeErrHint(String((e && e.message) || e));
-          out.value = '注意：' + hint;
+          const hint = decodeErrHint(e);
+          out.value = T('注意：') + hint;
         }
       }
       function mode() { return swapDecode; }
       let swapDecode = false;
-      const swapBtn = window.ui.btn('解码', 'btn-secondary btn-sm', () => {
+      const swapBtn = window.ui.btn(T('解码'), 'btn-secondary btn-sm', () => {
         swapDecode = !swapDecode;
-        swapBtn.querySelector('.btn-label').textContent = swapDecode ? '编码' : '解码';
+        swapBtn.querySelector('.btn-label').textContent = swapDecode ? T('编码') : T('解码');
         const heads = box.el.querySelectorAll('.pane-head');
-        heads[0].firstChild.textContent = swapDecode ? 'URL 编码' : '原文';
-        heads[1].firstChild.textContent = swapDecode ? '解码结果' : 'URL 编码';
+        heads[0].firstChild.textContent = swapDecode ? T('URL 编码') : T('原文');
+        heads[1].firstChild.textContent = swapDecode ? T('解码结果') : T('URL 编码');
         fire2();
       }, 'git-compare');
       page.querySelector('.form-row').prepend(swapBtn);
@@ -230,12 +235,12 @@
         onConvert: (t) => (decode ? decodeUnicode(t) : encodeUnicode(t))
       });
       page.appendChild(box.el);
-      const swapBtn = window.ui.btn('解码', 'btn-secondary btn-sm', () => {
+      const swapBtn = window.ui.btn(T('解码'), 'btn-secondary btn-sm', () => {
         decode = !decode;
-        swapBtn.querySelector('.btn-label').textContent = decode ? '编码' : '解码';
+        swapBtn.querySelector('.btn-label').textContent = decode ? T('编码') : T('解码');
         const heads = box.el.querySelectorAll('.pane-head');
-        heads[0].firstChild.textContent = decode ? 'Unicode 转义' : '原文';
-        heads[1].firstChild.textContent = decode ? '解码结果' : 'Unicode 转义';
+        heads[0].firstChild.textContent = decode ? T('Unicode 转义') : T('原文');
+        heads[1].firstChild.textContent = decode ? T('解码结果') : T('Unicode 转义');
         box.fire();
       }, 'git-compare');
       page.insertBefore(div('form-row', swapBtn), box.el);
@@ -257,10 +262,10 @@
       let decode = false;
       const swapBtn = window.ui.btn(T('还原'), 'btn-secondary btn-sm', () => {
         decode = !decode;
-        swapBtn.querySelector('.btn-label').textContent = decode ? '转义' : T('还原');
+        swapBtn.querySelector('.btn-label').textContent = decode ? T('转义') : T('还原');
         const heads = box.el.querySelectorAll('.pane-head');
-        heads[0].firstChild.textContent = decode ? 'HTML 转义' : '原文';
-        heads[1].firstChild.textContent = decode ? T('还原结果') : 'HTML 转义';
+        heads[0].firstChild.textContent = decode ? T('HTML 转义') : T('原文');
+        heads[1].firstChild.textContent = decode ? T('还原结果') : T('HTML 转义');
         fire();
       }, 'git-compare');
       page.insertBefore(div('form-row', swapBtn), box.el);
@@ -298,16 +303,16 @@
       const sel = h('select', { class: 'select input-sm' },
         h('option', { value: ' ' }, T('空格分隔')), h('option', { value: '' }, T('无分隔')), h('option', { value: ',' }, T('逗号分隔')), h('option', { value: '\\x' }, T('\\x 前缀')));
       sel.addEventListener('change', () => { sep = sel.value === '\\x' ? '' : sel.value; fire2(); });
-      page.appendChild(div('form-row', h('span', { class: 'form-label' }, '格式'), sel));
+      page.appendChild(div('form-row', h('span', { class: 'form-label' }, T('格式')), sel));
       page.appendChild(box.el);
       const ta = box.input, out = box.output;
       let decode = false;
-      const swapBtn = window.ui.btn('解码', 'btn-secondary btn-sm', () => {
+      const swapBtn = window.ui.btn(T('解码'), 'btn-secondary btn-sm', () => {
         decode = !decode;
-        swapBtn.querySelector('.btn-label').textContent = decode ? '编码' : '解码';
+        swapBtn.querySelector('.btn-label').textContent = decode ? T('编码') : T('解码');
         const heads = box.el.querySelectorAll('.pane-head');
-        heads[0].firstChild.textContent = decode ? '十六进制' : '文本';
-        heads[1].firstChild.textContent = decode ? '解码结果' : '十六进制';
+        heads[0].firstChild.textContent = decode ? T('十六进制') : T('文本');
+        heads[1].firstChild.textContent = decode ? T('解码结果') : T('十六进制');
         fire2();
       }, 'git-compare');
       page.querySelector('.form-row').appendChild(swapBtn);
@@ -316,6 +321,10 @@
           if (decode) {
             const clean = ta.value.replace(/0x/gi, '').replace(/\\x/g, '').replace(/[\s,]/g, '');
             if (!clean) { out.value = ''; return; }
+            /* 【这个中文串是内部判定标识，不是给用户看的文案】下面 catch 里靠
+             * /无效的十六进制/ 区分"格式不对"与"解码失败"，所以它不能走 T()：
+             * 英文模式下翻成英文，判定就再也匹配不上了。真正给用户看的那句
+             * 在 catch 里，已经走 T()。 */
             if (!/^[0-9a-fA-F]*$/.test(clean) || clean.length % 2) throw new Error('无效的十六进制输入');
             const bytes = new Uint8Array(clean.match(/.{2}/g).map(x => parseInt(x, 16)));
             /* 【用严格解码，并给出可操作的归因】
@@ -324,7 +333,7 @@
             try {
               out.value = bytesToUtf8Strict(bytes);
             } catch (e) {
-              out.value = '解码失败：' + decodeErrHint(e);
+              out.value = T('解码失败：') + decodeErrHint(e);
             }
           } else {
             const arr = [...utf8ToBytes(ta.value)];
@@ -335,9 +344,12 @@
         } catch (e) {
           /* 走到这里的是"十六进制串本身有问题"（奇数长度、含非 hex 字符）——
            * 解码失败已在上面就地处理并给了归因。这里只补一句格式指引。 */
+          /* 【这一行是判定用的，不能过 errText】下面靠 /无效的十六进制/ 区分
+           * "格式不对"与"解码失败"。人话层可能把原文改写成中文，判定就失准；
+           * 真正给用户看的那句在后面，已经走了 T()。 */
           const m = String((e && e.message) || e);
-          out.value = '格式错误：' + (/无效的十六进制/.test(m)
-            ? '无效的十六进制输入：只能是 0-9 / a-f，且每字节两位（长度必须是偶数）'
+          out.value = T('格式错误：') + (/无效的十六进制/.test(m)
+            ? T('无效的十六进制输入：只能是 0-9 / a-f，且每字节两位（长度必须是偶数）')
             : decodeErrHint(e));
         }
       }

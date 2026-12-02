@@ -131,7 +131,10 @@
         try { res = await window.api.invoke(Channels.CHANNELS.FS.HASH_TEXT_MULTI, ta.value, ['md5', 'sha1', 'sha256']); }
         catch (e) {
           /* 文本哈希失败时结果区已清空；再静默 return 用户会以为按钮没反应（R24-32）。 */
-          if (e && e.message) toast('计算失败：' + e.message, 'error');
+          /* 【文案要跟表里那条对上】原来这里写成 '计算失败：' + e.message（全角冒号 + 拼接），
+     * 与 TOOL_TEXT.hash 的 '计算失败: {e}' 不是同一个键，英文模式下会回退成中文。
+     * 统一走带占位符的那条，中文输出不变。 */
+    if (e && e.message) toast(T('计算失败: {e}', { e: window.api.errText(e) }), 'error');
           return;
         } // browser mode
         for (const algo of ['md5', 'sha1', 'sha256']) {

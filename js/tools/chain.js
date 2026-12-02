@@ -272,7 +272,7 @@
   }
   async function saveChains(list) {
     try { await invoke(Channels.CHANNELS.STORE.SET, STORE_KEY, list); }
-    catch (e) { toast('保存工具链失败：' + e.message, 'error'); }
+    catch (e) { toast('保存工具链失败：' + window.api.errText(e), 'error'); }
   }
 
   /* ============ 执行引擎 ============
@@ -322,7 +322,7 @@
           return { state, outputs: cur, canceled: true, stoppedAt: op.name };
         }
         /* 整步失败：给所有存活文件记上同一条原因 */
-        alive.forEach((s) => { s.failed = op.name + '：' + (e.message || String(e)); });
+        alive.forEach((s) => { s.failed = op.name + '：' + (window.api.errText(e)); });
         /* 若这是第一步，说明参数或环境就不对，直接抛出更清楚 */
         if (si === 0) throw e;
         break;
@@ -580,7 +580,7 @@
         } catch (e) {
           if (runToken !== chainRunSeq) return;
           progressLine.textContent = '';
-          toast('执行失败：' + e.message, 'error');
+          toast('执行失败：' + window.api.errText(e), 'error');
         } finally {
           running = false;
           runBtn.disabled = false;

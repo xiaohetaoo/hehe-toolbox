@@ -61,23 +61,23 @@ register({
           card.appendChild(window.ui.kvGrid([
             [T('文件'), (fmt.filename || '').split(/[\\/]/).pop()],
             [T('大小'), fmtBytes(Number(fmt.size) || 0)],
-            [T('时长'), fmt.duration ? Number(fmt.duration).toFixed(2) + ' 秒' : '-'],
+            [T('时长'), fmt.duration ? Number(fmt.duration).toFixed(2) + T(' 秒') : '-'],
             [T('总码率'), fmt.bit_rate ? (Number(fmt.bit_rate) / 1000).toFixed(0) + ' kbps' : '-'],
             [T('封装格式'), fmt.format_long_name || '-']
           ]));
           result.appendChild(card);
           const streams = (m.streams || []).map((st, i) => ({
             i: i + 1,
-            type: st.codec_type === 'video' ? '视频' : st.codec_type === 'audio' ? '音频' : st.codec_type,
+            type: st.codec_type === 'video' ? T('视频') : st.codec_type === 'audio' ? T('音频') : st.codec_type,
             codec: (st.codec_name || '-') + (st.profile ? ' (' + st.profile + ')' : ''),
             spec: st.codec_type === 'video'
               ? (st.width && st.height ? `${st.width}×${st.height}` : '-') + (st.avg_frame_rate && st.avg_frame_rate !== '0/0' ? ' @ ' + evalFps(st.avg_frame_rate).toFixed(1) + 'fps' : '')
-              : (st.sample_rate ? (st.sample_rate / 1000) + ' kHz' : '-') + (st.channels ? ' · ' + st.channels + ' 声道' : ''),
+              : (st.sample_rate ? (st.sample_rate / 1000) + ' kHz' : '-') + (st.channels ? ' · ' + st.channels + T(' 声道') : ''),
             bitrate: st.bit_rate ? (Number(st.bit_rate) / 1000).toFixed(0) + ' kbps' : '-'
           }));
           const sc = div('card');
           sc.style.border = '1px solid var(--border)';
-          sc.appendChild(div('card-title', `流信息（${streams.length} 条）`));
+          sc.appendChild(div('card-title', T('流信息（{n} 条）', { n: streams.length })));
           sc.appendChild(renderTable({
             columns: [
               { key: 'i', title: '#', width: '40px' },

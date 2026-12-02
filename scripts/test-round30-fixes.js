@@ -162,10 +162,15 @@ t('R30-17 图片拼接进行中锁按钮/选择器并给进度文案', () => {
   const src = readSrc('js/tools/media/img-stitch.js');
   /* 锁的是：连点拼接被静默吞掉、选择器还能改顺序、画布区一片空白。 */
   assert.ok(/if \(vBtn\) vBtn\.disabled = true;[\s\S]{0,60}?if \(hBtn\) hBtn\.disabled = true;[\s\S]{0,100}?picker\.setLocked\(true\);/.test(src), '拼接期间没有锁按钮/选择器');
-  /* 锁的是：解码期间只留一句静态“正在解码”，用户不知道还要等几张。 */
-  assert.ok(/canvasBox\.innerHTML = .*?正在解码图片 0\/\$\{total\}…/.test(src) && /正在解码图片 \$\{decoded\}\/\$\{total\}…/.test(src), '拼接期间没有逐张解码进度');
-  /* 锁的是：进入同步绘制后画布区仍是空提示，看不出正在干活。 */
-  assert.ok(/canvasBox\.innerHTML = .*?正在绘制 \$\{cw\}×\$\{ch\}…/.test(src), '绘制阶段没有进行中文案');
+  /* 解码期间只留一句静态“正在解码”，用户不知道还要等几张。
+   * 【判据兼容 i18n 迁移（第十六轮）】文案已改成
+   * `${T('正在解码图片 ')}0/${total}…`，前缀与数字之间多了一层 T(...)，
+   * 所以不能在「正在解码图片」与「0/」之间要求紧邻，改用短距离通配。
+   * 锁的是：起点 0/total 与推进 decoded/total 都必须在，语义不变。 */
+  assert.ok(/canvasBox\.innerHTML = .{0,90}?0\/\$\{total\}…/.test(src) && /\$\{decoded\}\/\$\{total\}…/.test(src), '拼接期间没有逐张解码进度');
+  /* 锁的是：进入同步绘制后画布区仍是空提示，看不出正在干活。
+   * 同样放宽「正在绘制」与 `${cw}` 之间的距离（中间是 T(...)）。 */
+  assert.ok(/canvasBox\.innerHTML = .{0,90}?正在绘制.{0,40}?\$\{cw\}×\$\{ch\}…/.test(src), '绘制阶段没有进行中文案');
   /* 锁的是：旧轮解码失败会在新页面弹"有图片无法解码"。
    * 【判据要兼容 i18n 迁移】文案现已包成 toast(T('有图片无法解码：') + …)，
    * 所以在 toast 与文案之间允许出现 T( 和引号差异。 */
@@ -208,8 +213,10 @@ t('R30-20 水印/混淆写盘后也按轮次收口', () => {
   /* 锁的是：水印写盘返回后直接追加预览/计数，切页时旧图会出现在复用页面；
    * 收尾还会把“完成/已停止”弹到别的任务上。 */
   assert.ok(/WRITE_FILE_B64[\s\S]{0,160}?if \(cancelFlag \|\| wmToken !== wmRunSeq\) break;[\s\S]{0,80}?ok\+\+/.test(wm), '水印写盘后没有复查轮次');
-  /* 锁的是：水印旧轮收尾仍把“完成/已停止”toast 到复用页面。 */
-  assert.ok(/if \(wmToken !== wmRunSeq\) return;[\s\S]{0,80}?if \(cancelFlag\)/.test(wm), '水印旧轮收尾仍会 toast');
+  /* 锁的是：水印旧轮收尾仍把“完成/已停止”toast 到复用页面。
+   * 【窗口放宽到 300】第十七轮接 i18n 后守卫与 if (cancelFlag) 之间多了
+   * failPart 的取词行，80 字符放不下；判据语义不变（守卫在前、收尾分支在后）。 */
+  assert.ok(/if \(wmToken !== wmRunSeq\) return;[\s\S]{0,300}?if \(cancelFlag\)/.test(wm), '水印旧轮收尾仍会 toast');
   /* 锁的是：混淆 processOne 返回后直接写预览；旧 finally 会关掉新一轮的停止按钮。 */
   assert.ok(/processOne\([\s\S]{0,140}?if \(runToken !== scrambleRunSeq\) return;[\s\S]{0,80}?ok\+\+/.test(sc), '混淆处理返回后没有复查轮次');
   /* 锁的是：离页后旧轮还卡在 loadImg 时，复用页面按钮/选择器仍是锁死的。 */

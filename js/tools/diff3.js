@@ -51,7 +51,7 @@
             if (!p || !p[0]) return;
             const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p[0]);
             ta.value = r.content;
-          } catch (e) { toast(T('读取失败：{e}', { e: e.message }), 'error'); }
+          } catch (e) { toast(T('读取失败：{e}', { e: window.api.errText(e) }), 'error'); }
         };
       }
 
@@ -311,7 +311,7 @@
               if (!p) return;
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
               toast(T('已保存：{p}', { p }), 'success');
-            } catch (e) { toast(T('保存失败：{e}', { e: e.message }), 'error'); }
+            } catch (e) { toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
           }, 'save')));
         wrap.appendChild(out);
 

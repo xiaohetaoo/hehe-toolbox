@@ -73,7 +73,7 @@ register({
             try {
               await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, out, stripExif(buf));
               toast(T('已保存无 EXIF 副本：{p}', { p: out }), 'success');
-            } catch (e) { toast(T('保存失败：{e}', { e: e.message }), 'error'); }
+            } catch (e) { toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
           }, 'refresh');
           result.appendChild(div('form-row', cleanBtn));
         } catch (e) { if (my === analyzeSeq) { analyzing = false; result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; } }

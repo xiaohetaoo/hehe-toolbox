@@ -221,7 +221,7 @@ register({
           if (!items.length) { cancelOcr(); clearImageState(); return; }
           const it = items[0];
           if (it.virtual) return; // 虚拟条目没有磁盘路径，图片也已就位
-          handleFile(it.path).catch((e) => toast(e.message, 'error'));
+          handleFile(it.path).catch((e) => toast(window.api.errText(e), 'error'));
         }
       });
       /* 把当前图片登记到列表里：磁盘文件按真实路径登记，剪贴板图片登记成虚拟条目， */
@@ -240,7 +240,7 @@ register({
           if (!imgData) return toast(T('剪贴板中没有图片'), 'warn');
           const bin = Uint8Array.from(atob(imgData.split(',')[1]), c => c.charCodeAt(0));
           await fromBlob(new Blob([bin], { type: 'image/png' }), T('剪贴板图片'));
-        } catch (e) { if (myLoad === loadSeq) toast(e.message, 'error'); }
+        } catch (e) { if (myLoad === loadSeq) toast(window.api.errText(e), 'error'); }
       }, 'clipboard');
       page.appendChild(div('card', div('card-title', T('图片')),
         div('form-row', pasteBtn, ' ', h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('语言')), langSel),

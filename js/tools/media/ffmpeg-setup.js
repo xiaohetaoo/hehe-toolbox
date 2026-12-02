@@ -136,7 +136,7 @@ register({
           if (disposed || myRun !== installRunSeq) return;
           toast(T('FFmpeg 安装完成'), 'success');
           status.textContent = T('✓ 安装完成：') + (r.ffmpeg || '');
-        } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(e.message, 'error'); } }
+        } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(window.api.errText(e), 'error'); } }
         finally {
           /* 旧轮的 finally 不能点亮当前轮的按钮、退掉当前轮的订阅。 */
           if (myRun === installRunSeq) {
@@ -151,7 +151,7 @@ register({
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PICK);
           if (r.picked && r.picked.length) { toast(T('已导入：') + r.picked.join('、'), 'success'); refresh(); }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }, 'folder');
       page.appendChild(div('card', div('card-title', T('当前状态')), statusBox));
       page.appendChild(div('card', div('card-title', T('安装 FFmpeg')),

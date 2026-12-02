@@ -83,7 +83,10 @@ const CASES = [
   { id: 'batch-rename', files: 'txt', btn: '执行重命名' },
   // ⑤ 重入防护：这些工具双击「开始」不应并发跑第二遍
   { id: 'img-batch', files: 'img', btn: '开始处理', dbl: true },
-  { id: 'img-watermark', files: 'img', btn: '添加水印', dbl: true },
+  /* 【按钮文案要双语】img-watermark 第十七轮接了 i18n，英文模式下按钮变成
+   * "Add watermark"；只写中文会在 HEHE_TEST_LANG=en 下报 "button not found" ——
+   * 那是测试没跟上，不是页面坏了。写法和下面 audio-cut 一致。 */
+  { id: 'img-watermark', files: 'img', btn: ['添加水印', 'Add watermark'], dbl: true },
   { id: 'file-crypt', files: 'txt', btn: '开始加密', dbl: true },
   { id: 'audio-cut', files: 'txt', btn: ['开始剪辑', 'Start cutting'], dbl: true },
   { id: 'pdf-office-convert', files: 'txt', btn: '开始转换', dbl: true }

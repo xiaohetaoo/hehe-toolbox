@@ -131,8 +131,8 @@
           status.textContent = '完成：发现 ' + r.devices.length + ' 台设备';
         } catch (e) {
           if (runToken !== scanRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '✗ ' + e.message;
-          toast(e.message, 'error');
+          status.textContent = '✗ ' + window.api.errText(e);
+          toast(window.api.errText(e), 'error');
         } finally {
           /* 只退自己那一份；共享的 unsub 可能已经指向新一趟的监听。 */
           if (myUnsub) { try { myUnsub(); } catch (e) {} }

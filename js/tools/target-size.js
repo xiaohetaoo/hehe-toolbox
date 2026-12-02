@@ -107,7 +107,7 @@
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0]) outDirIn.value = r[0];
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
 
       const prog = progressEl(); prog.hide();

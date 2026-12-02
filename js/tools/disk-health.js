@@ -57,7 +57,7 @@
         } catch (e) {
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '读取失败'),
-            div('field-err', '✗ ' + e.message)));
+            div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
 

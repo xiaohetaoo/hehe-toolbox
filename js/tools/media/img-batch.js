@@ -58,8 +58,8 @@ register({
         if (!outDir) {
           const firstDir = window.PathText.dirname(paths[0]);
           outDir = firstDir + '/hehe-processed';
-          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); }
-        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + e.message, 'error'); } }
+          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + window.api.errText(e), 'error'); }
+        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + window.api.errText(e), 'error'); } }
         /* 建目录期间切页：不再清空预览/写状态，也不启动这一轮。 */
         if (batchToken !== batchRunSeq) return;
         let ok = 0, fail = 0;

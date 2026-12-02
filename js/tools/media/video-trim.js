@@ -131,7 +131,7 @@
           video.style.display = '';
           renderPreview();
         } catch (e) {
-          videoInfo.textContent = '读取失败：' + e.message;
+          videoInfo.textContent = '读取失败：' + window.api.errText(e);
           video.style.display = 'none';
         }
       }
@@ -361,9 +361,9 @@
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
-          status.textContent = '失败：' + e.message;
+          status.textContent = '失败：' + window.api.errText(e);
           status.style.color = 'var(--danger)';
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         }
         } finally {
           /* 【过期的那趟不许改界面】用户点了取消或切走了，界面属于下一趟。 */

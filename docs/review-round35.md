@@ -654,6 +654,363 @@ out.length = start;                 // 长度 -1 → RangeError: Invalid array l
 - **`transition: all` 3 处**：数量很少，且都在卡片/hover 这类小范围元素上，改成具体属性没有可感知收益。
 - **`lib/startup-inventory.js`、`lib/env-path.js`、`ipc/file-search.js`** 三个未深审文件在第十一轮已通读完，本轮复查无新增。
 
+## 第十三轮深查（"再查"，中英双栏 × 视觉）
+
+这一轮把"视觉"和"英文界面"叠在一起查 —— 前几轮的视觉检查都是按中文文案的宽度来判断的，而英文普遍比中文长 1.5~2 倍，很多"中文下正好"的布局在英文下才露出来。
+
+### 79. 手写按钮没有 nowrap，英文长文案会把按钮撑成两行（`css/app.css`）
+
+`.btn { height: 32px }` 是锁死的，而 `white-space: nowrap` 只写在 `.btn .btn-label` 上 —— 也就是说只保护了走 `ui.btn()` 创建的按钮（它会把文案包一层 `.btn-label`）。
+
+全仓还有 **15 处**直接 `h('button', { class: 'btn …' }, 文案)` 手写的按钮（`ui.js` 的模态框按钮、`office.js` 的排序按钮、`sys-tools.js` 的对话框按钮等），文案是裸文本节点，没有那层 span。英文界面下 "Remove all dead links" 这类文案在 560px 工具窗里会折成两行，而按钮高度锁死 32px —— 第二行直接被裁掉。
+
+修法是把 `white-space: nowrap` 挂到 `.btn` 上，两种写法都覆盖。块级子元素（如按钮里的 `.field-hint`）不受 nowrap 影响，所以没有副作用。
+
+### 80. 纯图标控件的 `title` 写死中文，英文界面下成了"无标签箭头"（`office.js` ×4、`text-tools.js` ×2）
+
+`office.js` 的排序按钮只有 `↑` / `↓` 两个符号，`title` 是它**唯一**的文字来源，同时也是读屏名。`text-tools.js` 朗读页的两个滑杆（语速 / 音量）同理 —— 旁边只有一个数字，没有任何文字说明。
+
+这 6 处都写死了中文，而 `confirmBox` / `alertBox` / `promptBox` 的 `title` 参数是**原样使用、不走 `TT`** 的（它们的默认文案才走），所以英文界面下这 6 个控件完全没有说明。
+
+已改成 `TT('common.moveUp', '上移')` 这种形式，并在 `js/i18n.js` 的中英两表各补 4 个键（`common.moveUp` / `common.moveDown` / `tts.rate` / `tts.volume`）。
+
+**没有一并处理的部分要说清楚**：全仓还有几十处 `title:` 是**表格列标题**（`{ key, title: '文件名' }`）和 `confirmBox` 的标题、正文。那些属于"整页文案未翻译"的范围 —— 正文常是模板字符串（`删除「${name}」？`），要做到完整双语需要给整套对话框接一层翻译管线，不是这一轮能安全落地的量级。本轮只修"用户完全没有其它信息可依据"的那 6 处。
+
+### 81. 无效时间戳会显示成 `NaN-NaN-NaN NaN:NaN:NaN`（`js/ui.js` 的 `fmtDate`）
+
+`new Date(undefined)` 得到 Invalid Date，四个 getter 全返回 `NaN`，拼出来就是一长串 NaN。调用方有的做了守卫（`clip-actions.js` 先判 `st.mtime`），有的没有：还原点创建时间、剪贴板历史时间都来自 PowerShell / IPC，字段解析失败就是 `undefined`。
+
+已在 `fmtDate` 入口统一挡：`null` / 空串 / Invalid Date 一律返回 `-`，而 `ts === 0`（1970 时间点）照常显示。
+
+### 82. 本轮确认无需改动的（看过、判断过、不动）
+
+- **`fmtBytes`**：`0` → "0 B"、`null`/`NaN` → "-"、TB 上限封顶、`v >= 100` 时去掉小数 —— 边界都对。负数会显示成 "-1024 B"，但字节数本身没有负数语义，下游没有这么用的地方。
+- **`fmtNum`**：`(n || 0)` 把 `NaN` 与 `0` 都落到 0，`toLocaleString('zh-CN')` 的千分位在两种语言下都是逗号，没有可见差异。
+- **`.btn` 加了 nowrap 会不会溢出**：最长的手写按钮文案是模态框的「知道了」/「取消」这类两个字的，英文对应也短；表格行内按钮都在 90–220px 的固定列里且有 `word-break`。560px 窗下无溢出风险。
+- **`transition: all` 3 处**：都在卡片/hover 的小范围元素上，改具体属性无可感知收益（第十一轮已判断过一次，本轮复查结论不变）。
+
+## 第十四轮深查（"反复核验"，对账口径 × 复核上一轮）
+
+这一轮先换了新口径做扫描，结论是**没有找到新的实现缺陷**，但**复核出上一轮自己留下的一处注释错误和一处真实隐患**。命中率在下降，这是事实，不该包装成"又修了一堆"。
+
+### 83. `white-space: nowrap` 会继承 —— 上一轮的修法会连累按钮里的子元素（`css/app.css`）
+
+上一轮把 `white-space: nowrap` 挂到 `.btn` 上（修手写按钮的英文长文案折行），注释里写的是"块级子元素（如 field-hint）不受 nowrap 影响，所以没有副作用"。
+
+**这句话是错的。** `white-space` 是继承属性，块级子元素一样继承。按钮里只要塞了 `.field-hint` 这类长说明文字，它会继承 nowrap，横向溢出到按钮外面 —— 上一轮的修法把"文案折行"换成了"说明文字溢出"，性质不同但都是视觉缺陷。
+
+现在的形态是三段：
+
+```css
+.btn { white-space: nowrap; }            /* 保护手写按钮的裸文本节点 */
+.btn > * { white-space: normal; }        /* 子元素收回，避免继承到长说明文字 */
+.btn .btn-label { white-space: nowrap; } /* 标签层单独锁住（特异性 0,2,0 > 0,1,0） */
+```
+
+`.btn > *` 是 (0,1,0)，`.btn .btn-label` 是 (0,2,0)，后者胜出，所以 `.btn-label` 的 nowrap 不会被这条覆盖 —— 顺序无关，靠的是特异性。
+
+### 84. 「每个注册 job 的 handler 是否都发过终态」—— 21 个逐个核完，全部是假阳性
+
+新口径：临时脚本按 `handle(CH.X)` 切段，统计每段里的 `jobs.set(` 与 `done: true`。21 个注册了任务的 handler 中有 **10 个**没有 `done: true`，逐个核验后全部不是缺陷：
+
+| handler | 为什么不需要 `done: true` |
+| --- | --- |
+| `FS.SCAN_TREE` / `DIR_CHILDREN` / `SCAN_EMPTY_DIRS` / `DEDUPE` / `COPY_TREE`、`ENV.INSTALL`、`LAN.SCAN` / `NET.SCAN` | `job:stream` 出现 0 次 —— 它们只是"可取消的同步任务"，根本没有进度流 |
+| `EXEC.STREAM` | 终态走**独立通道** `job:exit`：`send('job:exit', { id, code })`，spawn 失败时 `code: -1` 并带 `error` |
+| `FFMPEG.DOWNLOAD` | 用 `stage: 'done'` 表示解压完成；逐文件的 `done: true` 在转换段发，不在下载段 |
+| `SEARCH.BUILD` / `NET.SPEEDTEST` | 进度流只报"已建索引 / 已测速"的计数，终态由 `invoke` 的 resolve 返回 |
+
+这条口径的价值在于**把"我以为漏发终态"的假设证伪**，而不是又找出一个新 bug。
+
+### 85. 本轮确认无需改动的（看过、判断过、不动）
+
+- **560px 工具窗里的宽表格**（`sys-tools.js` 200px 操作列 + `net-tools.js` 170px 等）：`.table-scroll { overflow: auto }` 有横向滚动兜底，单元格有 `word-break: break-all`，最坏情况是横向滚动而不是内容消失。可接受。
+- **`new Date('0')` 会得到 2000-01-01**（不是 Invalid Date）：理论上如果有人把时间戳当字符串 `'0'` 传进来会显示错年份，但全仓没有这种调用（时间戳来自 `fs.statSync().mtimeMs`、IPC 返回的 number、PowerShell 输出的 `[long]`），不为此加类型判定。
+- **icon-only 按钮的读屏名**：全仓没有 `btn-icon` 这类专门类名，纯图标按钮走 `btn('', cls, fn, 'iconName')`（不创建 `.btn-label`）或手写 `h('button', …, icon())`。逐个核过，能定位到的都带 `title`；`makeButtonLike` 对非 button 元素会自动用 `title` 兜底成 `aria-label`。真正缺名的是"既无 title 又无文字"的极少数，收益低于改造成本，不动。
+
+
+## 第十五轮深查（"反复核验"，错误归因口径 × 纯函数 fuzz）
+
+这一轮换了两个新口径：**主进程侧所有 `JSON.parse` 的失败归因质量**，以及**对 `lib/` 纯函数喂怪异输入看会不会抛非预期异常**。前者找到 1 处真缺陷，后者零命中。
+
+### 86. 分片合并遇到损坏清单，会漏出 JSON 的英文 `SyntaxError`（`ipc/fs-ops.js` 的 `MERGE_PARTS`）
+
+`FS.MERGE_PARTS` 是"用户手工干预概率最高"的入口之一：清单文件 `.manifest.hehe.json` 是拆分时自己写的普通文件，但用户可能用编辑器手改、存成带 BOM 的 UTF-8、或者断电把尾部截断。
+
+原来这一行是裸的：
+
+```js
+const man = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+```
+
+而它下面**每一处**校验都给的是中文原因：`清单文件无效`（tool 字段不对）、`清单文件损坏：分片数量非法（…）`（parts 不在 1–100000）、`清单文件损坏：原始大小非法（…）`（size 不是有限非负数）。
+
+唯独**最可能触发的那个** —— JSON 本身解析不了 —— 会把 V8 的原生英文错误原样抛到界面：`Unexpected token } in JSON at position 123`。用户看着一个带字节偏移的英文技术错误，既不知道是哪个文件的问题，也不知道该怎么办；而且 `ENOENT`（清单被删或被移动）与"内容损坏"会混成同一句话。
+
+已改成三段：`JSON.parse` 单独包 `try`；`ENOENT` 报「找不到清单文件：<完整路径>」；其它解析失败报「清单文件损坏（不是合法 JSON）：<原始原因>」。顺带补了一条 `man` 必须是普通对象（不是数组/`null`/字符串）的判定 —— 原来 `man.tool` 对 `null` 会抛 `TypeError`，同样是不带上下文的技术错误。
+
+### 87. `lib/` 纯函数 fuzz：0 处非预期异常（复核结论，不是修复）
+
+对 7 个模块、约 24 个导出函数喂了 24 组怪异输入（空串、纯空白、300 个汉字、`U+202E`、`\x00`、`\x7f`、`null`、`undefined`、`NaN`、`Infinity`、`{}`、`[]`、函数、`C:\`、`../../`、`CON`、5000 字符），共约 300 次调用：
+
+- `safe-name` / `csv-table` / `mojibake` / `archive-guard` / `drop-route` / `temp-names`：**全部未抛异常**，也没有返回 Promise（异步误用）。
+- `path-guard.resolveInside` 对空串一律抛 `Error: 路径为空` —— 这是参数校验的预期行为（调用方要么先判空，要么让异常冒到 IPC 层被转成中文提示），不是缺陷。
+
+结论：这几个模块的输入健壮性没有问题，这一口径可以不再重复。
+
+## 第十六轮深查（"查仔细点"，落盘完整性 × 媒体页逐行）
+
+这一轮的重点是两个此前没系统看过的面：**写文件的唯一出口是否守住了"空内容"**，以及**逐行读媒体小页找细节**。找到 1 个影响 6 个调用方的真缺陷、1 处死代码、1 处中英混排。
+
+### 88. `WRITE_FILE_B64` 会静默写出 0 字节文件（`ipc/fs-ops.js`）
+
+这条通道是渲染层唯一能写二进制的地方，一共 22 个调用点，其中绝大多数长这样：
+
+```js
+canvas.toDataURL('image/png').split(',')[1]
+```
+
+关键事实：**`toDataURL` 在画布超限时不会抛错**，而是返回 `"data:,"`。`split(',')[1]` 于是得到空串，而 `Buffer.from('', 'base64')` 是完全合法的 0 字节 Buffer：
+
+- `writeFileAtomic` 照常成功（原子替换一个 0 字节文件）；
+- IPC 返回 `true`；
+- 界面 toast「已保存：D:\…\out.png」。
+
+用户拿到一个 0 字节 PNG，打开是空白或直接报"文件损坏"，而工具已经告诉他成功了。同一形态还出现在 `img-batch`、`img-watermark`、`img-scramble`、`chain.js`、`qr.js` 的 `dataUrl.split(',')[1]` 上 —— 不是某一页写错，是这条通道没设防。另外 `Buffer.from(undefined, 'base64')` 抛的是英文 `TypeError`，同样会原样弹给用户。
+
+已在通道入口拦两道：非字符串报「写入内容无效：需要 base64 字符串，实际收到 …」；空串报「写入内容为空：转换没有产出数据（画布或源文件过大、编码失败时会这样）」。校验放在 `Buffer.from` 之前、`writeFileAtomic` 之前，正常路径一字未改。
+
+> 为什么不在每个调用点各加一次判断：22 个调用点会漏，而且新加的页面还会漏；通道是所有写入的唯一收口，放在这里才是"守得住"。这和第 86 条（清单解析归因）是同一个思路 —— 收口处兜底，而不是每个入口各写一遍。
+
+### 89. 拼接页的 `if (!picker.move(i, -1)) {}` 是空 if（`js/tools/media/img-stitch.js`）
+
+`up` 按钮的 onclick 里判断了 `move()` 的返回值，然后给了一个空块。边界本来就被 `up.disabled = i === 0` 挡住了，所以这个空块没有任何作用 —— 但它会让读代码的人以为"移动失败时应该有提示，这里漏了实现"，是纯粹的误导。已改成直接调用，并留注释说明边界由 disabled 保证。
+
+### 90. 拼接页的进度文案中英混排（`js/tools/media/img-stitch.js` + `js/tools/i18n.js`）
+
+同一段代码里：
+
+- `canvasBox.innerHTML = T('<div class="field-hint">正在解码图片…</div>')` —— 走了 T，词表里有英文；
+- `正在解码图片 0/${total}…` —— 纯中文模板串；
+- `正在解码图片 ${decoded}/${total}…` —— 纯中文模板串；
+- `正在绘制 ${cw}×${ch}…` —— 纯中文模板串。
+
+英文界面下的实际观感是：先显示 `Decoding images…`，一开始解码就跳成 `正在解码图片 1/3…`，画的时候又变成 `正在绘制 3000×8000…`。
+
+带变量的句子没法整句当 key，按本文件既有写法（`T('已保存：') + p`）拆成「前缀 + 变量 + 字面量」：`${T('正在解码图片 ')}${decoded}/${total}…`。数字、斜杠、`…` 跨语言通用，只给前缀补了两个词表项（`正在解码图片 ` → `Decoding image `、`正在绘制 ` → `Drawing `）。中文模式下 T 原样返回，观感一字未变。
+
+**未一并处理**：`img-watermark.js` 整页文案（卡片标题「选择图片」「水印设置」「文字」「位置」、三条 toast）目前仍是硬编码中文 —— 它和 img-stitch 是同一批拆出来的页，img-stitch 全走了 T、watermark 一处没走。这属于"整页未翻译"的量级（约 15 处 + 词表 15 键），本轮只修了进度这类**用户会长时间盯着看**的局部，整页翻译留待专门一轮，避免把这一轮变成纯翻译工程。
+
+### 91. 改文案打断了一条既有断言（`scripts/test-round30-fixes.js` 的 R30-17）
+
+把进度文案包进 `T()` 之后，R30-17 立刻变红：它锁的是「解码期间必须有逐张进度」，判据写的是 `正在解码图片 0/${total}…` 这种**字面紧邻**，而现在中间多了一层 `${T('正在解码图片 ')}`。
+
+这是"实现改了、断言的判据没跟上"，不是功能坏了。修法是把判据从"字面紧邻"改成"短距离通配"（`canvasBox.innerHTML` 到 `0/${total}…` 之间允许 90 字符、`正在绘制` 到 `${cw}×${ch}…` 之间允许 40 字符），**锁的语义不变**：起点 `0/total` 与推进 `decoded/total` 都还必须在。
+
+值得记一笔的原因：这台机器上 `check-assertion-count.js --write` 在**有失败时也会写基线**（它写的是"实际 PASS 数"）。如果只看"基线已更新"就以为绿了，就会把一个红着的文件带进下一轮 —— 这次是靠翻 `reports/test-output.log` 末尾的「失败 1 个」才发现的。以后每轮收口都必须看那两行，不能只看基线数字。
+
+## 第十七轮深查（"反复核验"，进度口径 × 媒体页横向对比）
+
+这一轮换了两个角度：**同一批页面的横向一致性**（同一件事各页做法是否相同），以及**进度条口径**。找到 1 个视觉缺陷，并把上一轮登记的待办第 9 项做完了。
+
+### 92. 相似图查找的进度条永远到不了 100%（`js/tools/media/img-dedup.js`）
+
+```js
+prog.set(i / imgs.length * 100);
+```
+
+`i` 从 0 开始，所以最后一张算的是 `(n-1)/n`：30 张图停在 **96%**，然后进度条直接 `hide()` 跳到"发现 N 组刻意"的结果。用户看到的是"卡在 96% 忽然消失"，很容易理解成"中途被打断了"。
+
+同目录另外三个批量页（`img-batch`、`img-watermark`、`img-compress`）用的都是 `(i + 1) / n * 100` —— 这一页是同一个循环里孤零零的一个例外，不是设计选择。已改成 `(i + 1)`，与其余三页对齐。
+
+### 93. 图片水印页整页没接双语（`js/tools/media/img-watermark.js` + `js/tools/i18n.js`）
+
+`img-stitch` 和 `img-watermark` 是同一批从 `media.js` 拆出来的，`img-stitch` 早就全量接了 `T()`，`img-watermark` 一处没接 —— 英文界面下这一页从卡片标题到三条 toast 全是中文。
+
+更麻烦的是 `js/app.js` 的判据：
+
+```js
+if (lang === 'en' && !t.i18n) page.appendChild(div('tool-i18n-note', ...));
+```
+
+它靠 `register({ i18n: true })` 决定要不要显示「此工具正文暂仅支持中文」。也就是说**只打标记不翻译**会让这条提示也消失 —— 比不翻译更糟。所以这一轮是整页一起做完的：
+
+- `register` 加 `i18n: true`，顶部加 `const T = (zh) => TT('imgwatermark', zh)`；
+- 23 处用户可见文案改走 `T()` / `TT(domain, zh, vars)`，含 5 个位置选项、2 个按钮、4 条 toast、6 个表单标签与卡片标题；
+- 三条带变量的 toast（停止 / 完成 / 失败明细）从字符串拼接改成 `{ok}`/`{v}`/`{left}`/`{dir}` 占位符 —— 拼接式英文会语序错乱（"已处理 3 张, 2 failed"）；
+- `js/tools/i18n.js` 新增 `imgwatermark` 域 23 条英文；
+- `scripts/test-tool-i18n.js` 的 `MIGRATED` 名单登记该文件 —— 这张名单是「调用点都有英文」和「表里没有孤儿」两条断言的唯一数据源，漏登记等于不被校验。
+
+中文模式下 `TT` 一条早退直接返回字面量，**中文输出与改动前逐字一致**；23 条文案的英文由 `test-tool-i18n.js` 自动核对（调用点 ↔ 词表双向），不存在漏翻或孤儿。
+
+### 94. 本轮确认无需改动的（看过、判断过、不动）
+
+- **`LAN.SCAN` / `NET.SCAN` / `NET.SPEEDTEST` 用 `job:progress` 而不是 `job:stream`**：上一轮的第 84 条说它们"没有进度流"，措辞不准确 —— 它们有流，只是通道名不同（`job:progress`，带 `token`/`phase`/`done`/`total`）。终态仍由 `invoke` 的 resolve 返回，取消走 `jobs.set` 的 `cancel`，机制完整。
+- **`video-trim` 的时间解析**：`parseClock` 会返回 `NaN`，但 4 个调用点全部有 `isFinite` 守卫，且越界有中文提示（"起点超过了视频长度"）。正确。
+- **`screen-rec` 的框选等待**：120 秒超时 + `snip:region` 事件 + `App.onCleanup` 三路收敛，`settled` 标志防重复 resolve。正确。
+- **`filePicker` 的 `picker.count` 在 `rowStart` 里读**：`count` 是 `items.length`，而 `makeRow` 在 `items.forEach` 中调用时数组已完整，所以 `down.disabled = i === count - 1` 判断的是真正的最后一行。不是时序问题。
+- **`TT` 定义冲突的怀疑**：`js/ui.js` 有自己的 `TT(key, fallback)`，但它只是模块内 `const`、没有挂 `window`；`window.TT` 由后加载的 `js/tools/i18n.js` 设置（`TT(domain, zh, vars)`）。工具页里那个 `T = (zh) => TT('imgstitch', zh)` 形态是对的，整条链路没有断。
+
+## 第十八轮深查（"查仔细点"：已声明 i18n 的页面是否真的翻完了 × 侧栏英文溢出）
+
+换的口径是**「自己声明过的承诺有没有兑现」**：`register({ i18n: true })` 是页面在向 `app.js` 承诺"正文已翻译"，`app.js` 据此不再显示"正文未翻译"提示。所以只要标了 `i18n: true`，任何一条裸中文就不再是"没做完"，而是**提示与实际不符**——比不翻译更容易误导。写了个临时审计（剥注释 → 收集 `T()`/`TT()` 包裹的原文 → 从所有含中文字面量里减掉 → 人工滤掉元数据与拼接噪声），16 个已标页面里筛出 4 个确有残留。脚本跑完即删。
+
+### 95. `text-codec` 五个子页的编辑态全是裸中文（收益最高）
+
+Base64 / URL / Unicode / HTML / Hex 五个页都标了 `i18n: true`，但**编辑态**的那一层一条都没走 `T()`：
+
+- 「编码 / 解码」「还原 / 转义」切换按钮（5 处 `ui.btn('解码', …)` 与 5 处 `textContent = decode ? '编码' : '解码'`）；
+- `h('span', { class: 'form-label' }, '格式')`；
+- 结果区前缀 `'注意：' + hint`（2 处）、`'解码失败：' + …`、`'格式错误：' + …`；
+- Base64 的三条归因（粘了原文、混入中文标点、无法解码）与 `'（原始报错：' + msg + '）'`；
+- `decodeErrHint()` 里"这串字节不是合法的 UTF-8…只做 UTF-8"那段——原来还是**两段字符串相加**，最典型的手写拼接。
+
+英文用户切到这些页，面板标题是英文、下面按钮和报错整段中文。已全部改走 `T()`（该页 `T = (zh, vars) => TT('codec', zh, vars)`），`TOOL_TEXT.codec` 新增 15 条英文；`'（原始报错：{m}）'` 改成占位符，避免左右括号一个翻一个不翻。
+
+**有一处刻意不翻**：`throw new Error('无效的十六进制输入')` —— 它随后被 `catch` 里的 `/无效的十六进制/.test(m)` 用来区分"格式不对"与"解码失败"。翻成英文，判定就永远匹配不上，用户会拿到错误的归因。已在原地写注释说明，真正给用户看的那句（`'格式错误：' + '无效的十六进制输入：只能是 0-9 / a-f…'`）才走 `T()`。
+
+### 96. `hash.js` 的错误 toast 与词表不是同一个键（半角/全角冒号）
+
+`toast('计算失败：' + e.message)` 用**全角冒号 + 拼接**，而 `TOOL_TEXT.hash` 里的键是 `'计算失败: {e}'`（**半角 + 占位符**）。查询必然落空 → 英文模式回退中文。已统一改走 `T('计算失败: {e}', { e: e.message })`。`tt()` 的 `subst` 在中文模式也做插值，所以中文输出仍是「计算失败: xxx」，只是冒号从全角变半角 —— 与表里另一处（文件哈希失败）一致，两处终于不再分叉。
+
+### 97. `scheduled-backup` 英文分支漏拼 `incNote`（信息在英文界面消失）
+
+```text
+中文：'备份完成：' + copied + ' 个文件，' + size + skipped + incNote
+英文：'Done: ' + copied + ' files, ' + size + skipped          ← 少了 incNote
+```
+
+增量备份时"其中 N 个未变已跳过"这句在英文界面**整段消失**，用户只看到 "Done: N files"，会以为工具没做增量。两边结构已对齐。
+
+### 98. `av-info` 的单位与流信息卡标题
+
+`' 秒'`、`'音频'`、`' 声道'` 三个单位裸中文；卡标题还是**模板字符串** `` `流信息（${n} 条）` ``（模板串根本进不了 `T()` 的查表路径）。已改成 `T(' 秒')` / `T('音频')` / `T(' 声道')` / `T('流信息（{n} 条）', { n })`，`TOOL_TEXT.avinfo` 补 4 条。
+
+### 99. 侧栏英文模块名被硬切（视觉）
+
+`.nav-item` 有 `white-space: nowrap`，但 `span` 没有省略号，而 `.nav-scroll` 是 `overflow-x: hidden`。侧栏固定 224px，扣掉图标（24）与两段 padding（12+12）和 gap（11），文字区约 138px —— 中文 4 字放得下，英文 `Environment Manager` 放不下，超出部分**直接被裁掉**，末尾半个字母看着像渲染坏了。
+
+给 `.nav-item > span` 补 `flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis`。`min-width: 0` 是关键：flex 子元素默认 `min-width: auto`，不加它 `overflow: hidden` 不生效。`.nav-item` 本身已有 `title`（悬停可看全），收起态靠 `.sidebar.collapsed .nav-item span { opacity: 0 }` 隐藏，都不受这条影响。
+
+### 100. 上一轮改实现打断的三处既有断言（配套修复，不是新缺陷）
+
+第十七轮把 `img-watermark.js` 的文案迁到 `T()`/`TT()` 之后，三个脚本的**写死中文字面量**对不上了。这三处都属于"断言锁的语义没变，只是取值方式变了"，所以修判据而不是回退实现：
+
+| 脚本 | 断言 | 原因 | 处理 |
+| --- | --- | --- | --- |
+| `test-batch-cancel.js` BC2 | `new RegExp("btn\\('" + btnName + "'")` | 改成 `btn(T('停止'), …)` 后 `btn('停止'` 不存在 | 判据放宽为 `btn\((?:T\\()?'停止'`，两种形态都认 |
+| `test-click-sweep.js` | `btn: '添加水印'` | 该脚本会带 `HEHE_TEST_LANG=en` 跑，英文模式下按钮变 `Add watermark` | 改成 `['添加水印', 'Add watermark']`，与同表 `audio-cut` 的写法一致 |
+| `test-round30-fixes.js` R30-20 | `.{0,80}?if \(cancelFlag\)` | 守卫与收尾分支之间插进了 `failPart` 的取词行，80 字符窗口放不下 | 窗口放宽到 300，判据语义（守卫在前、收尾在后）不变 |
+
+**教训（第二次）：** 把一个页面的文案改成 `T()`，等于同时改了三类外部契约 —— 源码断言里的字面量、真机点击扫描里的按钮文案、以及依赖字面量距离的正则窗口。这三处都要一次改完，否则全量会红。
+
+### 101. 乱码修复页的输入框挂了一个不存在的类（视觉）
+
+`.textarea` 这个类名在 `css/app.css` 里**从来没有定义过** —— 能命中的只有 `textarea.input`（元素 + 类）。`mojibake-fix.js` 写的是 `class: 'textarea mono'`，于是这个框退回浏览器默认样式：浅底、灰边框、系统字体。全站其它输入框都是 `var(--input-bg)` 底色，深色主题下这里是**一块白板**，而且没有聚焦环。
+
+改成 `class: 'input mono'`：`.input` 给边框/底色/`border-radius`/聚焦光晕，`.mono` 继续管等宽字体，高度仍由内联的 `120px` 控制（`.input` 不设固定高度，不会被覆盖）。
+
+这条是"类名对账"扫出来的：把 JS 里 `div('x')` / `class: 'x'` / `className = 'x'` / `classList.add('x')` 的类名与 CSS 里所有 `.x` 求差集。32 个命中里 31 个是假阳性（`tag tag-gray av-tag` 这类"标准类 + 语义后缀"、纯结构容器、`js/auxwin/*` 走各自 html 的内联 `<style>`），真问题只有这一个。
+
+### 102. `fmtTime` 没有非法值守卫（与 `fmtDate` 同款，当时漏了）
+
+`fmtDate` 在第十三轮补了三道防御（否则拼出 `NaN-NaN-NaN`），但同一批的 `fmtTime` 没补：
+
+```text
+fmtTime(undefined) → s = NaN → 两个 if 都不成立
+                   → "NaN 时 NaN 分"
+```
+
+调用点目前只有一处（`video-trim` 的 `fmtTime(meta.duration * 1000)`），而那里的 `duration` 已经过 `Number(...) || 0`，所以**线上触发不到**——但这是组件库里的通用函数，下一个调用点未必过这道手。已按 `fmtDate` 的同一口径补 `ms == null || !isFinite(ms) → '-'`，负数按 0 处理。
+
+### 103. 本轮确认无需改动的（看过、判断过、不改）
+
+- **16 个 `i18n: true` 页面里剩下的命中**：`scheduled-backup` 的 4 条是 `T('已复制 ' + n + ' 个文件，' …)` 这种**拼接在 `T()` 内部**的写法（英文分支给了等价串），`img-watermark` 的 `@核核工具箱` 是水印的**默认文字**（用户模板值，不该翻），`text-codec` 的两条命中的是注释。全部假阳性。
+- **112 个 `register({…})` 是否都有 `nameEn`/`descEn`**：脚本逐块括号匹配后核过，**0 个缺失**（`R.toolName`/`R.toolDesc` 的英文回退链路完整）。
+- **`setInterval` 的 9 处**：`life` 的秒表、`text-tools` 的自动保存、`dev` 的光标坐标、`sys-tools` 的自动刷新与两个倒计时，逐个核了 `onCleanup`/`clearInterval`，全部有收口（倒计时到点自清）。
+- **深色主题的 `--input-bg`**：浅色 `#FFFFFF`，`html[data-theme='dark']` 里给了 `#333336`，不是漏覆盖。
+- **`color: #fff` 的 2 处**（`.btn-danger`、标签页关闭按钮 hover）：都在 `--danger` 底色上，两种主题下都需要白字，正确。
+
+## 第十九轮深查（"错误提示到底给用户看了什么"）
+
+这一轮换的口径是**「用户面前那句话」**：不再看逻辑正不正确，而看**错误发生时屏幕上究竟出现什么**。做法是把所有「把错误对象直接塞给界面」的位置列出来，逐类判断该不该过 `api.errText`（`lib/err-human.js` 的"人话层"）。
+
+### 104. 187 处错误提示直接吐出系统英文
+
+`js/api.js` 从很早就提供了 `errText(e)`：`EPERM: operation not permitted, rename 'C:\a' -> 'C:\b'` 会被翻成「系统拒绝了这次操作。建议：可能是文件正被占用，或需要管理员权限…」。但全仓只有 **12 处**用了它，剩下 **187 处**写的是 `toast(e.message)` / `'✗ ' + e.message` / `((e && e.message) || e)` 这类直出。
+
+用户实际看到的是：
+
+```text
+✗ EPERM: operation not permitted, rename 'D:\a.txt' -> 'D:\b.txt'
+```
+
+中文界面里一整行英文，既不知道发生了什么，也不知道下一步做什么 —— 而这正好是**出错的时候**，最需要说人话。
+
+分批修（三种形态，全部语法等价）：
+
+| 形态 | 处数 |
+| --- | --- |
+| `toast(e.message, …)` / `toast('前缀：' + e.message, …)` | 110 |
+| 状态行 `'✗ ' + e.message` 及其四种兜底写法 | 42 |
+| `((e && e.message) \|\| e)`、`e.message \|\| String(e)`、`T('…{e}', { e: e.message })` 等 | 45 |
+
+改完全部走 `window.api.errText(e)`。**没有降级风险**：`errText` 对认不出的错误原样返回（它有意"宁可保留原文也不编原因"，见 `lib/err-human.js` 的注释），所以原本是中文的自定义错误、或它不认识的报错，输出与改动前逐字一致；只有认得出的系统错误变好。
+
+抽样验证（`lib/err-human.js` 单跑）：
+
+```text
+EPERM: operation not permitted, rename …  → [命中] 系统拒绝了这次操作 | 建议: 可能是文件正被占用…
+ENOENT: no such file or directory, open … → [命中] 找不到这个文件或目录 | 建议: 确认路径没有拼错…
+Error: 错误码 29                          → [命中] 这个系统限制导致查不到文件占用 | 建议: …
+Command failed: ffmpeg -i in.mp4          → [未命中] 原样返回
+随便一个中文错误                            → [未命中] 原样返回
+```
+
+**三处刻意保留原样**（写进代码注释，防止下一轮再被"统一"）：
+
+- `lib/download.js` 之外，`text-codec` 的 `decodeErrHint(e)` 里 `String((e && e.message) || e)` —— 它靠 `/not valid|malformed/` 认**原始报错措辞**，而且被单测用 `new Function` 抽出来跑（H3b 要用两家引擎的真实串验证）。过了人话层，判据可能先被改写成中文，永久不命中，同时纯函数也失去可测性。
+- `text-codec` 十六进制页的 `const m = String((e && e.message) || e)` —— 同上，`/无效的十六进制/` 是分支判定。
+- `sys-tools` 的三处「需要管理员权限」判定：`/access|拒绝/i.test(e.message)` 用原文，**只有 else 分支**改成 `errText`。
+
+### 105. 批量替换的第一个受害者：`errText` 调用自己（已修，留证）
+
+第二轮替换的规则 `e.message || String(e)` → `window.api.errText(e)` 把 `errText` **自己的兜底行**也命中了：
+
+```text
+const msg = window.api.errText(e);   // 就在 function errText(e) 里面
+```
+
+结果是 `errText` 调 `errText`，栈溢出 —— 而 `lint` 完全看不出来（调用合法）。已改回 `const msg = e.message || String(e);` 并在原地写注释说明"给 errText 提供原料的表达式必须保留原样"，另补 `R44-01` 守住。
+
+### 106. 第二轮受害者：外层函数被吞（`Stringwindow` / `escapeHtmlwindow`）
+
+同一次替换在**有外层函数包裹**的地方留下了粘连标识符：
+
+| 位置 | 坏结果 | 修法 |
+| --- | --- | --- |
+| `app.js:1797` | `Stringwindow.api.errText(e)` | 去掉多余的 `String()` |
+| `qr.js:37` | `escapeHtmlwindow.api.errText(e)` | `escapeHtml(window.api.errText(e))` —— **转义必须保留**，这行是 `innerHTML` |
+| `text-codec.js` ×2 | `Stringwindow…` / `decodeErrHint(Stringwindow…)` | `String(window.api.errText(e))` / 直接 `decodeErrHint(e)` |
+
+`lint` 这次救了场（`'Stringwindow' is not defined`），但语法正确的变体（比如 `foo(bar) + errText(e)` 顺序被换）它就抓不到。所以补了 `R44-03`：**任何源码里不得出现「标识符直接粘 `window.api`」**（`/[A-Za-z0-9_$]window\.api/`）。
+
+### 107. 状态行变长的视觉代价（评估后接受）
+
+`errText` 命中时返回「发生了什么。建议：…」，比原来一句英文长 2–3 倍。逐处核过容器：
+
+- `.field-err` 有 `overflow-wrap: anywhere` → 只换行、不横向溢出；
+- `.file-list .fl-row` 没有固定高度（`align-items: center`），行会变高但不会裁；
+- `.fl-body` 有 `max-height: 320px; overflow: auto` → 列表整体可滚。
+
+结论：**长一点的错误比看不懂的错误值**，不加 `max-height`/省略号去截断建议 —— 那等于把"怎么办"重新藏起来。
+
+### 108. 本轮排除的
+
+- **`test-download-entity.js` 在全量里偶发 2 条红（`fetch failed`，重试 6 次后放弃）**：单独连跑 3 次都是 8/8，把 `TEMP` 重定向到工作区再跑也是 8/8。失败的两条都是"同一 URL 第二次请求"的用例（换版重下 / 错误 Content-Range 丢弃），错误来自 undici 的连接层而不是断言。`run-tests.js` 是 `execFileSync` **串行**，不存在端口竞争；`server.listen(0)` 也是随机端口。判断为高负载下 keep-alive 连接被 `closeAllConnections()` RST 的偶发，与本轮改动无关（没碰 `lib/download.js`），记录待观察。
+- **`cmdk.js` 通读**：`isEnterCommit` 已判 `isComposing` 与 `keyCode 229`（中文输入法选字不会误触）；`document` 级 `keydown` 在 `close()` 里摘除；`aria-activedescendant` 随 ↑↓ 更新；遮罩 `mousedown` 判 `e.target === mask`。无问题。
+- **`screen-rec.js` 330–444（此前未深审的尾段）**：`recordingRunToken`/`previewGeneration` 双序号、`left` 标志挡住"离开页面后 finally 又占用摄像头"、`degraded` 用 `escapeHtml` 进 `innerHTML`、`onEnter` 按真实状态重刷并恢复预览。无问题。
+
 ## 筛查方法与边界
 
 - **只读不跑**：没有启动 Electron，没有跑 `HEHE_SMOKE`。所有验证都是纯 Node：把纯函数取出来跑（CSV、mojibake、download、archive-guard、EXIF），或起本地 HTTP server 做端到端（下载实体）。
@@ -663,7 +1020,7 @@ out.length = start;                 // 长度 -1 → RangeError: Invalid array l
 
 ## 测试
 
-第三轮把 `test-round35-fixes.js` 从 23 条扩到 33 条，第四轮扩到 37 条，第五轮扩到 42 条（R36-11…R36-19：pdf-plus 加密拦截、pdf.js 密码提示、空目录防重入、定时关机判序、工具链文件级停止、音视频双计、搬家失败卡片、空分隔符、便签写盘失败），第六轮扩到 44 条（R36-20 PDF 列表类名两边对账、R36-21 加密说明与真实行为一致），第七轮扩到 46 条（R36-22 僵尸链接批量清理的失败收敛与 warn 级别、R36-23 `dialog.close` 中英两表齐备）。第八轮扩到 49 条：R37-01（`isEnterCommit` 的两条判据与两个导出面）、R37-02（6 个输入框调用点逐个对账，且命令面板无残留旧判断）、R37-03（失败清单必须绑定目录、渲染时必须比对目录）。第九轮扩到 51 条：R38-01（路由表不能把文件送给不认它的工具：exif-view 不进 png、img2pdf 不许出现在 webp/bmp/gif/tif/tiff/ico/svg、四种无解扩展名不登记、bmp 要带 img-dedup）、R38-02（不收拖入的工具必须给明确提示，且兜底按指纹去重）。第十轮没有往 `test-round35-fixes.js` 里加（67/68 两处要么是纯接线、要么只能靠门禁本身守），改动落在 `test-channels-sync.js`：新增 6h（渲染层 550 处通道引用必须全在表内、且引用数 > 400 防止目录改名后变成空断言），该脚本由 7 条增至 8 条。第十一轮新增的是 `test-expr-eval.js` 第 31 条：括号不配对的三种输入（`5)%`、`5))%`、`(5)%))%`）都必须报中文错且不能是 `RangeError`，并顺带锁住 `(2+3)%` 没被这条兜底误伤（该文件 20 → 21 条）。
+第三轮把 `test-round35-fixes.js` 从 23 条扩到 33 条，第四轮扩到 37 条，第五轮扩到 42 条（R36-11…R36-19：pdf-plus 加密拦截、pdf.js 密码提示、空目录防重入、定时关机判序、工具链文件级停止、音视频双计、搬家失败卡片、空分隔符、便签写盘失败），第六轮扩到 44 条（R36-20 PDF 列表类名两边对账、R36-21 加密说明与真实行为一致），第七轮扩到 46 条（R36-22 僵尸链接批量清理的失败收敛与 warn 级别、R36-23 `dialog.close` 中英两表齐备）。第八轮扩到 49 条：R37-01（`isEnterCommit` 的两条判据与两个导出面）、R37-02（6 个输入框调用点逐个对账，且命令面板无残留旧判断）、R37-03（失败清单必须绑定目录、渲染时必须比对目录）。第九轮扩到 51 条：R38-01（路由表不能把文件送给不认它的工具：exif-view 不进 png、img2pdf 不许出现在 webp/bmp/gif/tif/tiff/ico/svg、四种无解扩展名不登记、bmp 要带 img-dedup）、R38-02（不收拖入的工具必须给明确提示，且兜底按指纹去重）。第十轮没有往 `test-round35-fixes.js` 里加（67/68 两处要么是纯接线、要么只能靠门禁本身守），改动落在 `test-channels-sync.js`：新增 6h（渲染层 550 处通道引用必须全在表内、且引用数 > 400 防止目录改名后变成空断言），该脚本由 7 条增至 8 条。第十一轮新增的是 `test-expr-eval.js` 第 31 条：括号不配对的三种输入（`5)%`、`5))%`、`(5)%))%`）都必须报中文错且不能是 `RangeError`，并顺带锁住 `(2+3)%` 没被这条兜底误伤（该文件 20 → 21 条）。第十三轮的 3 处改动**当时没有补断言**（只跑了门禁），第十四轮补齐：`test-round35-fixes.js` 从 51 条扩到 54 条，新增 R39-01（`.btn` 自身带 nowrap、子元素收回 normal、`.btn-label` 保留 nowrap —— 三段都要在，少一段就是 83 号缺陷的某种变体）、R39-02（6 个纯 title 控件的调用点 + 4 个键在中英两表都齐备，并锁 bigram「Speaking rate」而不是松散的 `Rate`）、R39-03（`fmtDate` 的三道防御：空值拦截、Invalid Date 拦截、"拦下之后真的 `return '-'`"）。这三条都是"上一轮改了但没人守"的典型 —— 属于复核产出，不是新缺陷。第十五轮加了一条 R40-01：`MERGE_PARTS` 的 `JSON.parse` 必须包 `try`、失败要报中文归因、`ENOENT` 要单独一句（`test-round35-fixes.js` 54 → 55 条）。第十六轮加了两条：R41-01（`WRITE_FILE_B64` 拒绝非字符串与空 base64，且正常路径仍走原子写）、R41-02（拼接页不留空 if、进度文案走 T、两个前缀词表都在），该脚本 55 → 57 条；同时 `test-round30-fixes.js` 的 R30-17 随文案迁移同步改了判据（判据放宽为短距离通配，锁的语义不变）。第十七轮加了两条：R42-01（相似图查找的进度必须 `(i+1)/n` 且无旧写法残留）、R42-02（图片水印页的 `i18n: true` 标记、`T` 别名、词表域、`MIGRATED` 登记、占位符四件都要齐 —— 少任何一件就是第 93 条描述的那种"只打标记不翻译"），该脚本 57 → 59 条。
 
 第六轮另外补了两处纯函数的行为断言：`test-safename.js` +3（`U+202E` 双向控制符、`\x7f`、笔记名同一路径）、`test-temp-names.js` +1（`10c2` 录制分段目录与 FFmpeg 安装包同毫秒不撞名，并回验白名单仍命中）。
 
@@ -679,9 +1036,10 @@ out.length = start;                 // 长度 -1 → RangeError: Invalid array l
 
 - **`npm run lint`：0（第十轮开始时是 4，见第 68 条）**
 - **`npm run typecheck`：0（第十轮开始时是 3，见第 68 条）**
-- 完整 `node scripts/check-assertion-count.js --write`（第十二轮深查后的最终代码）：**260 个脚本 / 2986 条 PASS / 0 失败**（第九轮末为 254 / 2926；此后另一条工作线加了 6 个脚本，第十轮把 `test-round26-fixes.js` 的 R26-02 修好、新增 6h，第十一轮新增 `test-expr-eval.js` 第 31 条；第十二轮只改实现、不增删断言，条数不变）；8 个环境脚本跳过（`test-dir-move-e2e`、`test-dir-move-impl`、`test-env-userenv-read`、`test-packaged-assets`、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`）
-- `test-source-assertions.js`：6/6 PASS（第十轮把 `scripts/split-check.js` A=2、`scripts/split-run.js` A=1 以 `exact:` 理由登记进基线 —— 它们是拆分工具，按行号读原文是本职）
-- 断言基线 `scripts/assertions-baseline.json` 已 `--write` 重拍（2986）
+- 完整 `node scripts/check-assertion-count.js --write`（第十九轮深查后的最终代码）：**267 个脚本 / 3069 条 PASS / 0 失败**（第九轮末为 254 / 2926；第十轮 260 / 2986；第十三轮开工时仓库已被另一条工作线推进到 267 个脚本、版本号 0.10.3，本轮在此基础上做 3 处实现改动、条数不变；第十四轮补 R39-01…03，3051 → 3054；第十五轮补 R40-01，3054 → 3055；第十六轮补 R41-01/02，3055 → 3057；第十七轮补 R42-01/02，3057 → 3059；第十八轮补 R43-01…07 并修好 `test-hex-ascii-encoding` 的 3 条，3066；第十九轮补 R44-01…03，3069）；8 个环境脚本跳过（`test-dir-move-e2e`、`test-dir-move-impl`、`test-env-userenv-read`、`test-packaged-assets`、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`）
+- `test-source-assertions.js`：6/6 PASS（第十四轮新增的 6 条源码匹配断言都补了「锁的是」；SA-3 无新增违规 —— 全部走 `readSrc`）
+- 断言基线 `scripts/assertions-baseline.json` 已 `--write` 重拍（第十九轮：3069）。
+- **本轮踩到的坑要记下来**：`--write` 在存在失败脚本时**照样会写基线**（它写的是"实际 PASS 数"）。第十六轮第一次重拍写进 3056 时，`test-round30-fixes.js` 其实是红的（R30-17 的判据没跟上文案迁移），第二次又因为 SA-4 红了一次。判定"绿"必须看 `reports/test-output.log` 末尾的「全部通过 / 失败 N 个」，不能只看基线数字。
 
 ### 第十轮另外修好的两处「红」是怎么来的
 
@@ -692,15 +1050,23 @@ out.length = start;                 // 长度 -1 → RangeError: Invalid array l
 
 ## 关于提交状态的说明
 
-本轮开始前 HEAD 为 `7fcdef7`（v0.10.2），工作区已有大量**本轮之前**的未提交改动（另一会话在改 `js/api.js`、`js/i18n.js`、`js/job-*.js`、`main.js`、`lib/job-*.js` 等）。本轮的改动叠加在这些之上，**没有 commit、没有 push**，也**没有触碰** `docs/copyright/`、`dist/`、`hehe-toolbox.md` 与各目录的 `说明.md`。
+这条审查线从 `7fcdef7`（v0.10.2）开始，一直是"只改工作区、不 commit、不 push"。**第十三轮开工时情况变了**：仓库已被另一条工作线推进到 `9f7a5a8`（版本 0.10.3，新增"五项维护性改造"相关提交与 7 个测试脚本，断言总数 2986 → 3051），这条审查线此前积累的改动也一并被收进了那些提交。
 
-工作区里 `hehe-toolbox.md` 处于 staged 删除状态，那是用户/另一会话的操作，不是本轮做的。
+所以现在的事实是：
+
+- 此前各轮的改动**已经进入仓库历史**（不是本文件作者提交的，是另一条线提交时一并收走的）；
+- 第十三轮的三处改动与第十四轮的修正仍是**未提交的工作区改动**，没有 commit、没有 push；
+- 全程没有触碰 `docs/copyright/`、`dist/`、`hehe-toolbox.md` 与各目录的 `说明.md`。
+
+工作区里 `hehe-toolbox.md` 曾处于 staged 删除状态，那是用户/另一会话的操作，不是这条线做的。
 
 ## 范围
 
-本轮改动：`lib/csv-table.js`、`lib/mojibake.js`、`lib/archive-guard.js`、`lib/download.js`、`lib/safe-name.js`、`lib/temp-names.js`、`ipc/fs-ops.js`、`ipc/net-lan.js`、`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`main.js`、`js/api.js`、`js/i18n.js`、`js/app.js`、`js/ui.js`、`js/tools/{dev,file-tools,net-tools,sys-tools,text-tools,security,office,pdf-pages,pdf-plus,chain,target-size,dir-move,life,link-doctor}.js`、`js/tools/media/{exif-view,img-scramble,img-dedup,img-watermark,av-convert,video-trim,video-press,audio-cut,screen-rec}.js`、`lib/clip-analyze.js`、`css/app.css`，以及上列测试与基线文件。第八轮追加：`js/cmdk.js`、`js/tools/convert.js`、`eslint.config.js`、`scripts/test-cmdk.js`、`scripts/test-tool-render-tdz.js`（后两个是既有断言随实现同步）。第九轮追加：`lib/drop-route.js`、`js/drop-open.js`。第十轮追加：`js/card-drag.js`（67）、`js/app.js` 的清理钩子（67）、`css/app.css`（67 的光标部分）、`scripts/test-channels-sync.js`（69）、`scripts/test-round26-fixes.js`（R26-02 随拆分同步）、`scripts/source-assertions-baseline.txt`（登记两个拆分工具），以及为把门禁修绿而动的 `main.js`、`ipc/file-search.js`、`scripts/split-run.js`（68，这三个是仓库里另一条"拆 main.js 搜索域"工作线刚落下的文件，本轮只改语法/类型/残留变量，不动它的拆分设计）。第十一轮追加：`css/app.css`（71 的 `--code-bg` 深色覆盖与两处内描边）、`lib/expr-eval.js`（72）、`js/card-drag.js` 的 `destroy()`（73）、`scripts/test-expr-eval.js`（第 31 条回归）。第十二轮追加：`js/tools/json-regex.js`（75 的规模上限）、`js/tools/file-tools.js`（76 的执行前正则校验，本文件第六轮起就在改动清单里）、`js/tools/media/img-batch.js`（77 的计数双算）。
+本轮改动：`lib/csv-table.js`、`lib/mojibake.js`、`lib/archive-guard.js`、`lib/download.js`、`lib/safe-name.js`、`lib/temp-names.js`、`ipc/fs-ops.js`、`ipc/net-lan.js`、`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`main.js`、`js/api.js`、`js/i18n.js`、`js/app.js`、`js/ui.js`、`js/tools/{dev,file-tools,net-tools,sys-tools,text-tools,security,office,pdf-pages,pdf-plus,chain,target-size,dir-move,life,link-doctor}.js`、`js/tools/media/{exif-view,img-scramble,img-dedup,img-watermark,av-convert,video-trim,video-press,audio-cut,screen-rec}.js`、`lib/clip-analyze.js`、`css/app.css`，以及上列测试与基线文件。第八轮追加：`js/cmdk.js`、`js/tools/convert.js`、`eslint.config.js`、`scripts/test-cmdk.js`、`scripts/test-tool-render-tdz.js`（后两个是既有断言随实现同步）。第九轮追加：`lib/drop-route.js`、`js/drop-open.js`。第十轮追加：`js/card-drag.js`（67）、`js/app.js` 的清理钩子（67）、`css/app.css`（67 的光标部分）、`scripts/test-channels-sync.js`（69）、`scripts/test-round26-fixes.js`（R26-02 随拆分同步）、`scripts/source-assertions-baseline.txt`（登记两个拆分工具），以及为把门禁修绿而动的 `main.js`、`ipc/file-search.js`、`scripts/split-run.js`（68，这三个是仓库里另一条"拆 main.js 搜索域"工作线刚落下的文件，本轮只改语法/类型/残留变量，不动它的拆分设计）。第十一轮追加：`css/app.css`（71 的 `--code-bg` 深色覆盖与两处内描边）、`lib/expr-eval.js`（72）、`js/card-drag.js` 的 `destroy()`（73）、`scripts/test-expr-eval.js`（第 31 条回归）。第十二轮追加：`js/tools/json-regex.js`（75 的规模上限）、`js/tools/file-tools.js`（76 的执行前正则校验，本文件第六轮起就在改动清单里）、`js/tools/media/img-batch.js`（77 的计数双算）。第十三轮追加：`css/app.css`（79 的 `.btn` nowrap）、`js/tools/office.js` 与 `js/tools/text-tools.js`（80 的 6 处 `title`）、`js/i18n.js`（80 的 4 个新键，中英两表）、`js/ui.js`（81 的 `fmtDate` 防御）。第十四轮追加：`css/app.css`（83 的 `.btn > *` 与注释更正）、`scripts/test-round35-fixes.js`（R39-01…03 三条复核回归）、`scripts/assertions-baseline.json`（重拍 3054）。第十五轮追加：`ipc/fs-ops.js`（86 的 `MERGE_PARTS` 清单解析归因）、`scripts/test-round35-fixes.js`（R40-01）、`scripts/assertions-baseline.json`（重拍 3055）。第十六轮追加：`ipc/fs-ops.js`（88 的 `WRITE_FILE_B64` 空内容/类型校验）、`js/tools/media/img-stitch.js`（89 的空 if、90 的三条进度文案）、`js/tools/i18n.js`（90 的两个前缀键）、`scripts/test-round35-fixes.js`（R41-01/02）、`scripts/test-round30-fixes.js`（91 的 R30-17 判据随文案迁移同步）、`scripts/assertions-baseline.json`（重拍 3057）。第十七轮追加：`js/tools/media/img-dedup.js`（92 的 `(i+1)/n`）、`js/tools/media/img-watermark.js`（93 的整页 i18n）、`js/tools/i18n.js`（93 的 `imgwatermark` 域 23 条）、`scripts/test-tool-i18n.js`（93 的 `MIGRATED` 登记）、`scripts/test-round35-fixes.js`（R42-01/02）、`scripts/assertions-baseline.json`。第十八轮追加：`js/tools/text-codec.js`（95 的编辑态文案与归因）、`js/tools/i18n.js`（95 的 `codec` 15 键、98 的 `avinfo` 4 键）、`js/tools/hash.js`（96 的键名对齐）、`js/tools/scheduled-backup.js`（97 的英文分支补 `incNote`）、`js/tools/media/av-info.js`（98）、`css/app.css`（99 的 `.nav-item > span` 省略号）、`js/tools/mojibake-fix.js`（101 的 `.input` 类）、`js/ui.js`（102 的 `fmtTime` 守卫）、`scripts/test-batch-cancel.js` / `scripts/test-click-sweep.js` / `scripts/test-round30-fixes.js` / `scripts/test-hex-ascii-encoding.js`（100 的四处断言随文案迁移同步）、`scripts/test-round35-fixes.js`（R43-01…07）、`scripts/assertions-baseline.json`（重拍 3066）。第十九轮追加（错误提示统一走人话层，涉及 43 个文件）：`js/api.js`（105 的自递归回退与注释）、`js/app.js`、`js/ui.js`、`js/clip-actions.js`、`js/cmdk.js`、`js/drop-open.js`、`js/tools/{acl-repair,chain,dev,diff3,dir-move,disk-health,env-manager,file-tools,hash,json-regex,lan-scan,launch,life,link-doctor,mojibake-fix,net-tools,office,pdf-pages,pdf-plus,qr,scheduled-backup,security,sys-tools,target-size,text-codec,text-tools,win-layout}.js`、`js/tools/media/{audio-cut,av-convert,av-info,batch-ocr,exif-view,ffmpeg-setup,img-batch,img-compress,img-dedup,img-stitch,img-watermark,screen-rec,screenshot-ocr,snip-tool,video-frames,video-press,video-trim}.js`（104 的 187 处错误出口、106 的四处粘连修复）、`scripts/test-round35-fixes.js`（R44-01…03）、`scripts/assertions-baseline.json`（重拍 3069）。
 
 ## 发现但未修（需要产品决策，不是"没看到"）
+
+> 第十四轮没有新增未修项：这一轮扫描到的疑点（jobs 终态、表格列宽、`new Date('0')`、icon 按钮读屏名）都被逐条证伪或判定为收益低于成本，理由见第 84、85 条。第十五轮只修了第 86 条（清单解析归因），也没有新增未修项 —— 空 `catch` 共 156 处但绝大多数是"销毁/隐藏/清理"这类幂等操作（空 catch 是正确写法），逐个核对收益极低。第十六轮新增一条待办（原第 9 项：`img-watermark.js` 整页未接 T），**第十七轮已完成**，该项已删除。第十八轮也没有新增未修项：i18n 一致性审计扫出的 4 个文件全部当场修完，类名对账的 32 个命中里 31 个是假阳性、1 个已修。第十九轮同样没有新增：187 处错误出口全部当场改完，只有 `test-download-entity.js` 的高负载偶发记在下面第 9 项单独观察。下面 8 项仍是此前各轮留下、需要产品决策的，第 9 项是待观察的测试稳定性问题。
 
 1. **`js/tools/office.js` 的大 PDF 处理**：合并/提取/拆分/旋转全部走 `READ_FILE_B64`（主进程 64MB 上限 + 整文件转 base64 + `arrayB64` 累积二进制字符串）。几百 MB 的 PDF 必崩或必被拒。正解是主进程流式处理 PDF，属功能开发（要引入新的依赖或自己写流式解析），本轮不强行做。
 2. **媒体三页（`av-convert`、`video-press`、`video-trim`）仍是"离页无条件 kill"**：它们没有接入 `shouldKillJob` 的续跑机制。正确接入需要"回页重新订阅进度 + 重新接管取消按钮"，是一整块功能，风险不可控。
@@ -710,3 +1076,4 @@ out.length = start;                 // 长度 -1 → RangeError: Invalid array l
 6. **13 个"纯粘贴型"工具不支持拖放**（第九轮第 65 条）：`text-stats`/`text-batch`/`case-convert`/`csv-json`/`local-notes`/`json-format`/`regex-test`/`html-entity`/`unicode-convert`/`diff-tool`/`markdown-preview`/`diff3`/`img-dedup`。本轮只做了"失败可见"（明确提示改手动粘贴），真正支持拖入要逐页接 `READ_FILE_TEXT`/`READ_FILE_B64`、并处理编码与超大文件，属功能开发。整个"文本 / 数据"分类的路由现在实质上只能起"告诉你该用哪个工具"的作用。
 7. **`.ts` 同时是 MPEG-TS 与 TypeScript**：路由到音视频（ffmpeg 确实能读 MPEG-TS）。因为候选是两个、会弹面板、可以取消，按"歧义交给用户"的原则保留；真要区分只能靠嗅探文件头，成本与收益不匹配。
 8. **正则测试页的回溯爆炸（ReDoS）**（第十二轮第 75 条的另一半）：长度与匹配数上限挡住了"粘大文件"这一类卡死，但 `(a+)+$` 这种表达式对三十个字符就能同步跑几十秒，而**同步正则一旦开始就无法中断** —— 没有任何长度闸门能拦住它。正解是把匹配放进 Worker 并设超时 `terminate`：CSP 已放开 `worker-src 'self' blob:`，技术上可行，但要新增 worker 文件、消息协议、失败回退，还要处理"未被 index.html 加载的脚本"在既有测试里算不算孤儿。属架构改造，需要单独一轮。同类风险也存在于 `js/tools/file-tools.js` 的批量替换（同样是用户正则 + 用户文本，同样同步），两处应一起改。
+9. **`scripts/test-download-entity.js` 在高负载下偶发 2 条红**（第十九轮观察）：报 `下载失败（已重试 6 次）：fetch failed`，失败的两条都是"同一 URL 第二次请求"的用例（换版重下、错误 Content-Range 丢弃）。单独连跑 3 次全绿，把 `TEMP` 改到工作区再跑也全绿；`run-tests.js` 是串行 `execFileSync`，`listen(0)` 也是随机端口，不存在端口竞争。判断是 `closeAllConnections()` 与前一条用例的 keep-alive 连接碰撞导致的连接层偶发，**不是产品缺陷**（没碰 `lib/download.js`）。处理方式：先记录观察；若后续多轮都在同一位置复现，再考虑给 `serve()` 加"等连接池冷却"或让该脚本显式 `Connection: close`。

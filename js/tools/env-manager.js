@@ -58,7 +58,7 @@
           try {
             await invoke(Channels.CHANNELS.JOB.KILL, job);
             toast(T('已请求停止'), 'info');
-          } catch (e) { toast(e.message, 'error'); }
+          } catch (e) { toast(window.api.errText(e), 'error'); }
         } else {
           /* 还没有 job id：说明主进程还没开始下载。取消语义仍然成立 ——
            * installEnv 的收尾会因为序号变化而丢弃本次结果。 */
@@ -154,7 +154,7 @@
            * 用户看到「没有检测到…」就可能直接去装，而实际只是检测命令被策略挡了。
            * 如实写出原因；旧冲突警告一并清掉（检测失败时它已不可信）。 */
           detectBox.innerHTML = '';
-          detectBox.appendChild(div('field-err', '✗ ' + T('检测本机环境失败：') + ((e && e.message) || String(e))));
+          detectBox.appendChild(div('field-err', '✗ ' + T('检测本机环境失败：') + window.api.errText(e)));
           warnBox.innerHTML = '';
           draw();
           return;
@@ -301,7 +301,7 @@
           /* 过期的失败不弹错（用户已经取消/离开了） */
           if (runToken !== installRunSeq) { progressLine.textContent = ''; return; }
           progressLine.textContent = '';
-          toast(e.message, 'error', 8000);
+          toast(window.api.errText(e), 'error', 8000);
         } finally {
           if (runToken === installRunSeq) {
             cancelBtn.disabled = true;
@@ -326,7 +326,7 @@
           await invoke(Channels.CHANNELS.ENV.REMOVE, r.id);
           toast(T('已删除'), 'success');
           await loadCatalog(true);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
         finally { setBusy(false); }
       }
 
@@ -345,7 +345,7 @@
           toast(res.appliedIds && res.appliedIds.length ? T('已加入用户环境') : T('没有可加入的环境'), 'success');
           if (res.warnings && res.warnings.length) toast(res.warnings[0], 'warn', 7000);
           await loadCatalog(true);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
         finally { setBusy(false); }
       }
 
@@ -364,20 +364,20 @@
           await invoke(Channels.CHANNELS.ENV.UNAPPLY, [r.id]);
           toast(T('已从用户环境移除'), 'success');
           await loadCatalog(true);
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
         finally { setBusy(false); }
       }
 
       function openOfficial(r) {
         const url = (r.official && r.official.url) || r.homepage;
         if (!url) return toast(T('没有官方入口'), 'warn');
-        invoke(Channels.CHANNELS.SHELL.OPEN_URL, url).catch((e) => toast(e.message, 'error'));
+        invoke(Channels.CHANNELS.SHELL.OPEN_URL, url).catch((e) => toast(window.api.errText(e), 'error'));
       }
 
       const openTermBtn = btn(T('打开带环境的终端'), 'btn-secondary', async () => {
         if (busy) return toast(T('已有操作进行中'), 'warn');
         try { await invoke(Channels.CHANNELS.ENV.OPEN_TERMINAL); }
-        catch (e) { toast(e.message, 'error'); }
+        catch (e) { toast(window.api.errText(e), 'error'); }
       }, 'terminal');
       const unapplyAllBtn = btn(T('撤销全部环境修改'), 'btn-sm btn-text', async () => {
         if (busy) return toast(T('已有操作进行中'), 'warn');
@@ -388,7 +388,7 @@
         }))) return;
         setBusy(true);
         try { await invoke(Channels.CHANNELS.ENV.UNAPPLY); toast(T('已撤销'), 'success'); await loadCatalog(true); }
-        catch (e) { toast(e.message, 'error'); }
+        catch (e) { toast(window.api.errText(e), 'error'); }
         finally { setBusy(false); }
       }, 'refresh');
       const cleanBtn = btn(T('清理安装包'), 'btn-sm btn-text', async () => {
@@ -424,7 +424,7 @@
             /* 真的没有文件：既不是成功也不是失败，用 info 不用 success 绿 */
             toast(T('没有可清理的安装包'), 'info');
           }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
         finally { setBusy(false); }
       }, 'trash');
 

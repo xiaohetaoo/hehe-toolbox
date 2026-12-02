@@ -82,7 +82,7 @@
         } catch (e) {
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '诊断失败'),
-            div('field-err', '✗ ' + e.message)));
+            div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
       function render() {
@@ -203,8 +203,8 @@
             renderRepairResult(r);
             diagBtn.click();   // 自动重查，看是否真的修好了（render() 会带上 repair 结果）
           } catch (e) {
-            toast(e.message, 'error');
-            fixCard.appendChild(div('field-err', { style: { marginTop: '6px' } }, '✗ ' + e.message));
+            toast(window.api.errText(e), 'error');
+            fixCard.appendChild(div('field-err', { style: { marginTop: '6px' } }, '✗ ' + window.api.errText(e)));
           } finally {
             runBtn.disabled = false;
           }

@@ -172,7 +172,22 @@ handle(CH.FS.READ_FILE_B64, async (e, p, maxBytes) => {
     await fh.close();
   }
 });
-handle(CH.FS.WRITE_FILE_B64, async (e, p, b64) => { await writeFileAtomic(p, Buffer.from(b64, 'base64')); return true; });
+handle(CH.FS.WRITE_FILE_B64, async (e, p, b64) => {
+  /* 【空内容必须拒绝：写成功一个 0 字节文件比报错更难查】
+   * 调用方普遍是 `canvas.toDataURL(...).split(',')[1]` 或 arrayB64(bytes)。
+   * 画布超限（单边 >32767 或面积 >2.68 亿像素）时 toDataURL **不抛错**，
+   * 而是返回 "data:," —— split 之后就是空串；而 Buffer.from('', 'base64')
+   * 是完全合法的 0 字节 Buffer，writeFileAtomic 照常成功、IPC 返回 true，
+   * 界面还会 toast「已保存」。用户拿到 0 字节的 PNG/PDF，打开是空白，
+   * 比当场看到一句「转换失败」难排查得多。
+   * 非字符串同理：Buffer.from(undefined, 'base64') 抛的是英文 TypeError。 */
+  if (typeof b64 !== 'string') {
+    throw new Error('写入内容无效：需要 base64 字符串，实际收到 ' + (b64 === null ? 'null' : typeof b64));
+  }
+  if (!b64) throw new Error('写入内容为空：转换没有产出数据（画布或源文件过大、编码失败时会这样）');
+  await writeFileAtomic(p, Buffer.from(b64, 'base64'));
+  return true;
+});
 handle(CH.FS.STAT, async (e, p) => { const st = await fsp.stat(p); return { size: st.size, mtime: st.mtimeMs, isDir: st.isDirectory() }; });
 /* 批量取体积/类型：文件列表一次拖入 500 个文件时，逐个 fs:stat 就是 500 次
  * IPC 往返，主进程排队处理，列表体积长时间停在「…」。
@@ -1091,7 +1106,20 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
     if (!m) throw new Error('请选择分片文件（.partNNN）或清单文件');
     manifestPath = m[1] + '.manifest.hehe.json';
   }
-  const man = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+  /* 【JSON.parse 必须单独包一层，给出中文归因】
+   * 清单是拆分时自己写的，但它是磁盘上的普通文件：用户可能手改、编辑器存成
+   * UTF-8 with BOM、断电把尾部截断。直接 parse 的话抛出来的是
+   * "Unexpected token } in JSON at position 123" —— 英文、带偏移量、没有上下文，
+   * 用户只能看到一个莫名其妙的技术错误；而下面每一处校验（tool/parts/size）
+   * 都给的是中文原因，唯独最外层这个最可能触发的没给。 */
+  let man;
+  try {
+    man = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+  } catch (e) {
+    if (e && e.code === 'ENOENT') throw new Error('找不到清单文件：' + manifestPath);
+    throw new Error('清单文件损坏（不是合法 JSON）：' + (e && e.message ? String(e.message) : '解析失败'));
+  }
+  if (!man || typeof man !== 'object' || Array.isArray(man)) throw new Error('清单文件无效（内容不是对象）');
   if (man.tool !== 'hehe-split') throw new Error('清单文件无效');
   const dir = path.dirname(manifestPath);
   // man.name 来自清单文件（内容可被构造），必须限制在清单所在目录内，

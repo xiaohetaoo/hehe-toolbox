@@ -250,8 +250,8 @@ register({
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
-          status.textContent = '✗ ' + e.message;
-          toast(e.message, 'error');
+          status.textContent = '✗ ' + window.api.errText(e);
+          toast(window.api.errText(e), 'error');
         }
         } finally {
           /* 【过期的那趟不许改界面】它已经不再是"当前任务"：

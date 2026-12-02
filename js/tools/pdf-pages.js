@@ -199,7 +199,7 @@
           doc = null; srcB64 = null; pageOrder = []; rotations = {};
           pageList.innerHTML = '';
           status.textContent = '';
-          toast('读取失败：' + e.message, 'error');
+          toast('读取失败：' + window.api.errText(e), 'error');
         }
       }
 
@@ -301,7 +301,7 @@
         } catch (e) {
           if (runToken !== pagesRunSeq) return;   // 过期的失败不弹错
           status.textContent = '';
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         }
       }
 

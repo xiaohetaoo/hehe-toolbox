@@ -43,7 +43,11 @@ register({
           }));
           row.appendChild(h('span', { class: 'fl-name', style: { flex: '1' }, title: item.path }, item.name));
           const up = h('button', {
-            class: 'btn btn-text btn-sm', title: T('上移'), onclick: (e) => { e.stopPropagation(); if (!picker.move(i, -1)) {} }
+            /* 【这里原来写的是 `if (!picker.move(i, -1)) {}`】空 if 块：
+             * move 的返回值被判断了却什么都不做，读代码的人会以为「移动失败
+             * 时应该提示」而实现漏了。实际边界由 up.disabled 挡住（i === 0），
+             * move 在其它情况下也只会返回成功，所以直接调用即可。 */
+            class: 'btn btn-text btn-sm', title: T('上移'), onclick: (e) => { e.stopPropagation(); picker.move(i, -1); }
           }, '↑');
           up.disabled = i === 0;
           row.appendChild(up);
@@ -113,8 +117,13 @@ register({
         /* 顺序即拼接顺序，且顺序可以被用户改 —— 每次拼接都现取列表里的顺序，
          * 不能沿用「加进来时按文件名排好」的旧快照。 */
         const srcPaths = picker.paths.slice();
+        /* 【进度文案要走 T】原来这里是纯中文模板串：同一段代码上面那句
+         * 「正在解码图片…」走了 T，下面这两条带数字的却没走 —— 英文界面下
+         * 进度从「Decoding images…」跳到「正在解码图片 1/3…」，中英混排。
+         * 带变量的句子无法整句做 key，按本文件既有写法拆成
+         * T('前缀') + 变量 + 字面量（数字与斜杠跨语言通用）。 */
         const total = srcPaths.length;
-        canvasBox.innerHTML = `<div class="field-hint">正在解码图片 0/${total}…</div>`;
+        canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}0/${total}…</div>`;
         let loaded;
         let decodeFailed = false;
         try {
@@ -123,7 +132,7 @@ register({
             const img = await loadImg(p);
             decoded++;
             if (runToken === stitchSeq && !decodeFailed) {
-              canvasBox.innerHTML = `<div class="field-hint">正在解码图片 ${decoded}/${total}…</div>`;
+              canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}${decoded}/${total}…</div>`;
             }
             return { path: p, img };
           }));
@@ -132,7 +141,7 @@ register({
           if (runToken !== stitchSeq) return;
           decodeFailed = true;
           canvasBox.innerHTML = '';
-          return toast(T('有图片无法解码：') + (e && e.message ? e.message : e), 'error');
+          return toast(T('有图片无法解码：') + window.api.errText(e), 'error');
         }
         /* 解码期间切页：不再计算/绘制，省得把旧结果塞回复用页面。 */
         if (runToken !== stitchSeq) return;
@@ -165,7 +174,7 @@ register({
         const canvas = document.createElement('canvas');
         canvas.width = cw;
         canvas.height = ch;
-        canvasBox.innerHTML = `<div class="field-hint">正在绘制 ${cw}×${ch}…</div>`;
+        canvasBox.innerHTML = `<div class="field-hint">${T('正在绘制 ')}${cw}×${ch}…</div>`;
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         let x = 0, y = 0;
@@ -186,7 +195,7 @@ register({
             if (!p) return;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, b64);
             toast(T('已保存：') + p, 'success');
-          } catch (e) { toast(e.message || String(e), 'error'); }
+          } catch (e) { toast(window.api.errText(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
         } finally {

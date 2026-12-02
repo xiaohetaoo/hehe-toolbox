@@ -65,7 +65,10 @@ t('H3 解码失败要给出「可能是 GBK」这种可操作的归因', () => {
    * 这里必须用真源码里的文案 —— 所以从源码中把 return 的那两个字符串抓出来。 */
   const fnBlock = /function decodeErrHint[\s\S]*?\n  \}/.exec(src);
   assert.ok(fnBlock, '抓不到 decodeErrHint 的函数体');
-  const returned = [...fnBlock[0].matchAll(/return\s+'([^']*)'/g)].map((m) => m[1]);
+  /* 【第十八轮：文案改成走 T() 了，抓取要兼容】
+   * 原来返回的是 return '文案'，现在是 return T('文案')。判据关心的仍是
+   * **中文原文**（中文模式下 T 原样返回它，英文表另由 test-tool-i18n 守）。 */
+  const returned = [...fnBlock[0].matchAll(/return\s+(?:T\()?'([^']*)'/g)].map((m) => m[1]);
   assert.ok(returned.length >= 1, 'decodeErrHint 里没有 return 文案');
   const utf8FailMsg = returned.find((s) => /UTF-8/.test(s));
   assert.ok(utf8FailMsg, 'decodeErrHint 没有针对"非法 UTF-8"的文案');
@@ -91,7 +94,11 @@ t('H3b 归因的判定要认浏览器措辞（真机踩过：只认 Node 措辞�
    *   判定：H3 只看"文案里有 GBK"，所以旧代码照样绿 —— 那次失败被漏掉了。 */
   const fnBlock = /function decodeErrHint[\s\S]*?\n  \}/.exec(src);
   assert.ok(fnBlock, '抓不到 decodeErrHint 的函数体');
-  const errFor = new Function('e', fnBlock[0] + '\nreturn decodeErrHint(e);');
+  /* 【第十八轮：函数体里用了 T()，沙箱要给一个桩】
+   * 这里要验的是"哪条分支命中 + 中文归因文案对不对"，所以把 T 桩成
+   * 中文模式的语义（原样返回中文原文）—— 与工具在中文界面下的行为一致。 */
+  const errFor = new Function('e',
+    'const T = (zh) => zh;\n' + fnBlock[0] + '\nreturn decodeErrHint(e);');
 
   /* 两家引擎的真实报错文案，逐字录下来（不含自造） */
   const NODE_MSG = 'The encoded data was not valid for encoding utf-8';
@@ -184,11 +191,12 @@ t('H7 Base64 解码失败必须给中文说明，不能拼浏览器英文原文'
    * 第一版只查文案字符串是否存在 —— 变异实测：把 `if (/Latin1/.test(msg))`
    * 改成 `if (false)`，文案还留在文件里，断言照样通过。
    * 现在要求「这个分支的条件 + 紧随其后的 hint 赋值」成对出现。 */
-  /* 锁的是：把「粘错方向」说成笼统的"格式错误"，用户不知道是粘错了。 */
-  assert.ok(/if \(\/outside of the Latin1 range[\s\S]{0,120}?hint = '[^']*不是 Base64（里面有中文或表情）/.test(src),
+  /* 锁的是：把「粘错方向」说成笼统的"格式错误"，用户不知道是粘错了。
+   * 【第十八轮兼容 T() 包裹】hint 赋值现在是 `hint = T('…')`，判据放行可选的 T(。 */
+  assert.ok(/if \(\/outside of the Latin1 range[\s\S]{0,140}?hint = (?:T\()?'[^']*不是 Base64（里面有中文或表情）/.test(src),
     'Latin1 分支没有「粘错方向」的归因文案（或条件被短路）');
   /* 锁的是：非法字符与编码方向混为一谈。 */
-  assert.ok(/else if \(\/InvalidCharacterError[\s\S]{0,120}?hint = '[^']*不属于 Base64 的字符/.test(src),
+  assert.ok(/else if \(\/InvalidCharacterError[\s\S]{0,140}?hint = (?:T\()?'[^']*不属于 Base64 的字符/.test(src),
     '非法字符分支没有对应归因（或条件被短路）');
   /* 锁的是：认不出的失败什么都不说 —— 那以后遇到新错误没人查得动。 */
   assert.ok(/原始报错/.test(src), '兜底没有保留原始报错线索');

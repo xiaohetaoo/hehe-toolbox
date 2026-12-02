@@ -102,13 +102,13 @@
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           /* 程序改 value 不会触发 input 事件，必须显式作废校验结论 */
           if (r && r[0]) { srcInput.value = r[0]; autoFillDst(); invalidate(); }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       const dstBrowse = btn('浏览…', 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0]) { dstInput.value = r[0]; invalidate(); }
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
 
       /* 目标位置默认给个建议：同名的目录，但用户必须换成别的盘 */
@@ -147,7 +147,7 @@
           goBtn.disabled = !r.ok;
         } catch (e) {
           precheckBox.innerHTML = '';
-          precheckBox.appendChild(div('card', div('card-title', '校验失败'), div('field-err', '✗ ' + e.message)));
+          precheckBox.appendChild(div('card', div('card-title', '校验失败'), div('field-err', '✗ ' + window.api.errText(e))));
           state.precheck = null;
           goBtn.disabled = true;
         }
@@ -412,7 +412,7 @@
             div('field-hint', { style: { marginTop: '4px', color: 'var(--text-3)' } },
               '如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。')));
         } catch (e) {
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
           /* 【失败后不能留一张「进行中」的卡片】
            * 主进程抛错（磁盘满、目标被占、权限被拒）时，失败那一段的
            * stage 事件可能还没发出，步骤卡片会永远停在「进行中」——
@@ -423,7 +423,7 @@
           renderSteps();
           stepsBox.appendChild(div('card',
             div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, '搬家未完成')),
-            div('field-err', '✗ ' + e.message)));
+            div('field-err', '✗ ' + window.api.errText(e))));
         } finally {
           try { if (runUnsub) runUnsub(); } catch (err) {}
           /* 成功时保持禁用（见上）；失败时才恢复可点，让用户能改完重试 */

@@ -153,7 +153,7 @@
       else window.App.openTool(cmd.id);
     } catch (e) {
       /* 命令失败不能让面板卡死：先关面板再报错，用户能继续操作 */
-      window.ui.toast(e.message || String(e), 'error');
+      window.ui.toast(window.api.errText(e), 'error');
     }
   }
 

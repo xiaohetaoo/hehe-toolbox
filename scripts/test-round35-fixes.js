@@ -658,4 +658,242 @@ t('R38-02 目标工具不收拖入文件时必须说出来，不能让文件静�
   assert.ok(/p\.at !== stamp/.test(s), '兜底未按指纹去重');
 });
 
+t('R39-01 按钮不换行要挂在 .btn 上，且不能顺手让子元素也继承 nowrap', () => {
+  const css = readSrc('css/app.css');
+  /* 锁的是：手写按钮（h('button',{class:'btn'},文案)）的文案是裸文本节点，
+   * 没有 .btn-label 包着，nowrap 只写在 .btn .btn-label 上时它照样折行被裁。 */
+  assert.ok(
+    /\.btn \{[^}]*white-space:\s*nowrap;/s.test(css),
+    '.btn 自身缺少 white-space: nowrap'
+  );
+  /* 锁的是：white-space 会继承，按钮里若塞长说明文字会横向溢出，
+   * 子元素必须显式收回 normal，只有 .btn-label 这一层保留 nowrap。 */
+  assert.ok(/\.btn > \* \{ white-space: normal; \}/.test(css), '子元素未收回 white-space');
+  assert.ok(/\.btn \.btn-label \{ white-space: nowrap; \}/.test(css), '.btn-label 的 nowrap 丢了');
+});
+
+t('R39-02 只有 title 一个文字来源的控件必须走 TT，且中英表都有这些键', () => {
+  const office = readSrc('js/tools/office.js');
+  const textTools = readSrc('js/tools/text-tools.js');
+  const i18n = readSrc('js/i18n.js');
+  /* 锁的是：这 6 个控件（排序 4 个、滑杆 2 个）没有可见文字，
+   * title 既是悬停提示也是读屏名，写死中文等于英文界面下完全没翻译。 */
+  assert.ok(!/title: '上移'/.test(office), 'office.js 仍有写死中文的 title');
+  assert.ok(!/title: '下移'/.test(office), 'office.js 仍有写死中文的 title');
+  /* 锁的是：排序按钮的 title 曾经写死中文，英文界面下这 4 个按钮完全没有文字来源。 */
+  assert.ok(/TT\('common\.moveUp', '上移'\)/.test(office), '排序按钮未走 TT');
+  /* 锁的是：语速滑杆只有 title 一处文字，写死中文等于英文界面没翻译。 */
+  assert.ok(/TT\('tts\.rate', '语速'\)/.test(textTools), '语速滑杆未走 TT');
+  /* 锁的是：音量滑杆同上，两处必须一起改，不然只翻了一半。 */
+  assert.ok(/TT\('tts\.volume', '音量'\)/.test(textTools), '音量滑杆未走 TT');
+  /* 锁的是：TT(key, fallback) 在缺键时静默回退中文，缺键不会报错，
+   * 所以要直接对两份词表断言，不能只验证调用点。 */
+  for (const k of ['common.moveUp', 'common.moveDown', 'tts.rate', 'tts.volume']) {
+    const hits = i18n.split("'" + k + "'").length - 1;
+    assert.ok(hits >= 2, 'i18n.js 里 ' + k + ' 没有中英两份');
+  }
+  /* 锁的是：中文键存在但英文条目缺失时 TT 仍然正常回退，UI 上完全看不出来，
+   * 只能直接对词表断言两份都在。 */
+  assert.ok(/moveUp/.test(i18n) && /Move up/.test(i18n), 'common.moveUp 缺英文条目');
+  /* 锁的是：tts.rate 的英文是 "Speaking rate" 不是 "Rate"，键在但值缺失同样静默回退。 */
+  assert.ok(/Speaking rate/.test(i18n) && /'Volume'/.test(i18n), 'tts.rate / tts.volume 缺英文条目');
+});
+
+t('R39-03 时间格式化遇到空值与非法输入不能拼出 NaN-NaN-NaN', () => {
+  const s = readSrc('js/ui.js');
+  const at = s.indexOf('function fmtDate');
+  const body = s.slice(at, at + 900);
+  /* 锁的是：undefined / '' / Invalid Date 直接进模板会变成 NaN-NaN-NaN NaN:NaN:NaN，
+   * 表格里一整列都是这种垃圾串；入口必须统一返回占位符 '-'。 */
+  assert.ok(/ts == null \|\| ts === ''/.test(body), 'fmtDate 未拦空值');
+  assert.ok(/Number\.isNaN\(d\.getTime\(\)\)/.test(body), 'fmtDate 未拦 Invalid Date');
+  /* 锁的是：拦下来之后必须真的返回 '-'，只写 if 不返回等于没修。 */
+  assert.ok(/return '-';/.test(body), 'fmtDate 缺少占位返回');
+});
+
+/* 锁的是：MERGE_PARTS 是最容易遇到「清单被手改/断电截断」的入口，
+ * 而它下面每一处校验（tool / parts / size）都给中文原因，唯独最外层
+ * 的 JSON.parse 原来会把英文 SyntaxError 原样抛给用户。 */
+t('R40-01 分片合并遇到损坏清单要报中文，不能漏出 JSON 的英文 SyntaxError', () => {
+  const s = readSrc('ipc/fs-ops.js');
+  /* 锁的是：JSON.parse 必须包在 try 里，且捕获后抛出中文归因。 */
+  assert.ok(
+    /try \{\s*man = JSON\.parse\(await fsp\.readFile\(manifestPath, 'utf8'\)\);/.test(s),
+    'MERGE_PARTS 的 JSON.parse 没有单独包 try'
+  );
+  /* 锁的是：只包 try 不给中文，用户还是看不懂；文案必须说明是清单的问题。 */
+  assert.ok(/清单文件损坏（不是合法 JSON）/.test(s), '缺少中文归因文案');
+  /* 锁的是：文件不存在和内容损坏是两种处理，混成一句会让用户去检查内容而不是路径。 */
+  assert.ok(/找不到清单文件/.test(s), '缺少 ENOENT 的独立提示');
+});
+
+/* 锁的是：这条通道的全部调用方都是 `toDataURL(...).split(',')[1]` 或
+ * arrayB64(bytes)，画布超限时 toDataURL 返回 "data:,"、split 后是空串，
+ * Buffer.from('', 'base64') 会写出 0 字节文件并返回 true，界面还报「已保存」。 */
+t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节文件', () => {
+  const s = readSrc('ipc/fs-ops.js');
+  /* 锁的是：非字符串要先于空串判断，否则 undefined 仍会落到 Buffer.from 抛英文 TypeError。 */
+  assert.ok(/if \(typeof b64 !== 'string'\)/.test(s), 'WRITE_FILE_B64 未校验类型');
+  /* 锁的是：空串是最常见的失败形态（"data:,".split(',')[1] === ''）。 */
+  assert.ok(/if \(!b64\) throw new Error\('写入内容为空/.test(s), 'WRITE_FILE_B64 未拒绝空内容');
+  /* 锁的是：校验不能把正常路径改坏，落盘仍必须走原子写。 */
+  assert.ok(/Buffer\.from\(b64, 'base64'\)/.test(s) && /writeFileAtomic/.test(s), '正常写入路径被破坏');
+});
+
+t('R41-02 拼接页的进度文案要走 T，且不留空 if 死代码', () => {
+  const s = readSrc('js/tools/media/img-stitch.js');
+  const i18n = readSrc('js/tools/i18n.js');
+  /* 锁的是：`if (!picker.move(i, -1)) {}` 是空 if —— 判断了返回值却什么都不做，
+   * 读代码的人会以为"移动失败要提示"而实现漏了。 */
+  assert.ok(!/if \(!picker\.move\(i, -1\)\) \{\}/.test(s), '空 if 死代码又回来了');
+  /* 锁的是：同一段代码里「正在解码图片…」走了 T、带数字的两条没走，
+   * 英文界面下进度会从 Decoding images… 跳回中文。 */
+  assert.ok(/T\('正在解码图片 '\)/.test(s), '解码进度未走 T');
+  assert.ok(/T\('正在绘制 '\)/.test(s), '绘制进度未走 T');
+  /* 锁的是：拆出来的前缀必须在词表里有英文，否则 T 静默回退中文。 */
+  assert.ok(/'正在解码图片 ': 'Decoding image '/.test(i18n), '词表缺「正在解码图片 」');
+  assert.ok(/'正在绘制 ': 'Drawing '/.test(i18n), '词表缺「正在绘制 」');
+});
+
+/* 相似图查找的进度条原来用 i/n，最后一张只到 (n-1)/n（30 张停在 96%），
+ * 然后进度条直接消失 —— 看起来像卡住后被打断。同目录其余三个批量页都是 (i+1)/n。
+ * 锁的是：这一页必须和另外三页保持同一口径，且不能残留旧写法。 */
+t('R42-01 相似图查找的进度要用 (i+1)/n，不能停在 96%', () => {
+  const s = readSrc('js/tools/media/img-dedup.js');
+  /* 锁的是：正向口径 —— 进度必须带 +1，否则最后一张到不了 100%。 */
+  assert.ok(/prog\.set\(\(i \+ 1\) \/ imgs\.length \* 100\)/.test(s), '进度仍用 i/n，最后一张到不了 100%');
+  /* 锁的是：顺手确认没有残留旧写法（i / imgs.length 不带 +1）。 */
+  assert.ok(!/prog\.set\(i \/ imgs\.length \* 100\)/.test(s), '仍有旧的 i/n 写法');
+});
+
+/* 锁的是：img-stitch 与 img-watermark 是同一批从 media.js 拆出来的，
+ * stitch 早全量接了 T、watermark 一直没接 —— 英文界面下整页中文，
+ * 而 app.js 靠 tool.i18n 标记决定是否显示「正文未翻译」提示，
+ * 不标记就等于把这条提示也藏了（比不翻译更糟）。 */
+t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
+  const s = readSrc('js/tools/media/img-watermark.js');
+  const i18n = readSrc('js/tools/i18n.js');
+  const test = readSrc('scripts/test-tool-i18n.js');
+  /* 锁的是：标记与取词必须同时存在，只加 i18n:true 会隐藏提示却不换文案。 */
+  assert.ok(/i18n: true/.test(s), '缺少 i18n: true 标记');
+  assert.ok(/const T = \(zh\) => TT\('imgwatermark', zh\)/.test(s), '缺少本页的 T 别名');
+  /* 锁的是：词表里必须真有这个域，否则 T 全部回退中文。 */
+  assert.ok(/imgwatermark: \{/.test(i18n), '词表缺 imgwatermark 域');
+  /* 锁的是：MIGRATED 是 test-tool-i18n 的唯一数据源，漏登记等于不被校验。 */
+  assert.ok(/'js\/tools\/media\/img-watermark\.js'/.test(test), 'MIGRATED 未登记 img-watermark');
+  /* 锁的是：带变量的三句必须走占位符，拼接式英文会语序错乱。 */
+  assert.ok(/\{ok\} 张\{v\}[\s\S]{0,40}\{left\} 张未处理/.test(i18n), '停止文案未用占位符');
+});
+
+  /* 锁的是：标了 i18n:true 就是承诺「正文已翻完」，app.js 会据此隐藏
+   * 「正文未翻译」提示 —— 编辑态还留裸中文，等于把提示藏了又没翻。 */
+  t('R43-01 text-codec 的编辑态（按钮/标签/归因）必须走 T', () => {
+    const s = readSrc('js/tools/text-codec.js');
+    /* 锁的是：切换按钮文案不能是裸中文字面量。 */
+    assert.ok(!/ui\.btn\('解码'/.test(s), '切换按钮仍写死 btn(解码)');
+    assert.ok(!/textContent = decode \? '编码' : '解码'/.test(s), '按钮标签仍在裸中文间切换');
+    /* 锁的是：结果区前缀不能拼裸中文。 */
+    assert.ok(!/out\.value = '注意：' \+ hint/.test(s), '结果区前缀仍是裸「注意：」');
+    assert.ok(!/out\.value = '解码失败：' \+/.test(s), '解码失败前缀仍是裸中文');
+    /* 锁的是：内部标识串必须留着中文，否则 catch 里的归因判定失效。 */
+    assert.ok(/throw new Error\('无效的十六进制输入'\)/.test(s), '内部判定标识被翻译了');
+  });
+
+  /* 锁的是：拼接式的英文分支容易少拼一段 —— 少的那段在英文界面直接消失。 */
+  t('R43-02 定时备份的英文分支必须与中文同构', () => {
+    const s = readSrc('js/tools/scheduled-backup.js');
+    /* 锁的是：incNote 必须同时出现在英文那条串里。 */
+    assert.ok(/'Done: '[\s\S]{0,120}?\+ incNote/.test(s), '英文分支漏了 incNote（增量说明在英文界面消失）');
+  });
+
+  /* 锁的是：模板字符串进不了 T() 查表，含中文的模板必须改成占位符写法。 */
+  t('R43-03 音视频信息页的单位与卡标题不能是裸中文', () => {
+    const s = readSrc('js/tools/media/av-info.js');
+    /* 锁的是：卡标题不能是含中文的模板串。 */
+    assert.ok(!/card-title', `流信息/.test(s), '卡标题仍是含中文的模板串');
+    assert.ok(/\+\s*T\(' 秒'\)/.test(s), '时长单位仍是裸「 秒」');
+    assert.ok(/\+\s*T\(' 声道'\)/.test(s), '声道单位仍是裸「 声道」');
+  });
+
+  /* 锁的是：hash 的 toast 用全角冒号拼接，与词表 '计算失败: {e}' 不是同一个键，
+   * 查询落空后英文模式回退中文。 */
+  t('R43-04 哈希失败提示必须和词表同键', () => {
+    const s = readSrc('js/tools/hash.js');
+    /* 锁的是：不能再用全角冒号拼接。 */
+    assert.ok(!/toast\('计算失败：' \+/.test(s), '仍在用全角冒号拼接（与词表键不一致）');
+    /* 锁的是：走带占位符的那条，且插入值已过人话层（R44 起的口径）。 */
+    assert.ok(/T\('计算失败: \{e\}', \{ e: window\.api\.errText\(e\) \}\)/.test(s), '未走带占位符的那条');
+  });
+
+  /* 锁的是：侧栏固定 224px、nav-scroll 又是 overflow-x:hidden，英文模块名
+   * 没有省略号就会被硬切，末尾半个字母像渲染坏。 */
+  t('R43-05 侧栏模块名要有省略号', () => {
+    const css = readSrc('css/app.css');
+    /* 锁的是：侧栏文字要有省略号，否则英文模块名被硬切。 */
+    assert.ok(/\.nav-item > span \{[\s\S]{0,220}?text-overflow: ellipsis/.test(css), '侧栏文字缺省略号');
+    /* 锁的是：flex 子元素不加 min-width:0，overflow:hidden 不生效。 */
+    assert.ok(/\.nav-item > span \{[\s\S]{0,140}?min-width: 0/.test(css), '缺少 min-width: 0（省略号失效）');
+  });
+
+  /* 锁的是：fmtTime(undefined/NaN) 会走到最外层分支拼出 "NaN 时 NaN 分" ——
+   * 与第十三轮 fmtDate 的 "NaN-NaN-NaN" 是同一个坑，当时只补了 fmtDate。 */
+  t('R43-06 fmtTime 遇到无效毫秒要给占位符', () => {
+    const s = readSrc('js/ui.js');
+    /* 锁的是：入口必须有 null/NaN 守卫。 */
+    assert.ok(/function fmtTime\(ms\) \{[\s\S]{0,500}?if \(ms == null \|\| !isFinite\(ms\)\) return '-';/.test(s),
+      'fmtTime 缺无效值守卫（会拼出 NaN 时 NaN 分）');
+  });
+
+  /* 锁的是：`.textarea` 在 app.css 里不存在（只有 `textarea.input`），
+   * 挂这个类等于没有样式 —— 深色主题下是一块白底框。 */
+  t('R43-07 乱码修复的输入框要挂存在的类', () => {
+    const s = readSrc('js/tools/mojibake-fix.js');
+    /* 锁的是：不能再挂不存在的 .textarea。 */
+    assert.ok(!/class: 'textarea mono'/.test(s), '仍在用不存在的 .textarea 类');
+    assert.ok(/class: 'input mono'/.test(s), '没有改挂 .input');
+  });
+
+  /* 锁的是：errText 是「系统英文 → 中文人话」的唯一入口，它自己不能走这层
+   * —— 一次批量把 e.message 收敛到 errText 时，函数内部那条兜底也被改了，
+   * 结果 errText 调用自己，栈溢出（实测过，lint 帮不上忙）。 */
+  t('R44-01 errText 内部不能回调自己', () => {
+    const s = readSrc('js/api.js');
+    const body = /function errText\(e\)[\s\S]{0,1600}?\n  \}/.exec(s);
+    assert.ok(body, '抓不到 errText 函数体');
+    /* 锁的是：函数体内不得出现 window.api.errText。 */
+    assert.ok(!/window\.api\.errText/.test(body[0]), 'errText 内部回调了自己（递归）');
+    /* 锁的是：兜底那一行必须保留原始取值方式。 */
+    assert.ok(/const msg = e\.message \|\| String\(e\);/.test(body[0]), '兜底行被改掉了');
+  });
+
+  /* 锁的是：用户可见的错误出口直接吐 e.message，看到的是
+   * "EPERM: operation not permitted, rename 'C:\a' -> 'C:\b'" 这种系统英文。 */
+  t('R44-02 错误提示要走人话层，不能直出 e.message', () => {
+    const files = [
+      'js/tools/sys-tools.js', 'js/tools/file-tools.js', 'js/tools/env-manager.js',
+      'js/tools/media/video-trim.js', 'js/tools/media/img-dedup.js', 'js/ui.js',
+    ];
+    for (const rel of files) {
+      const s = readSrc(rel);
+      /* 锁的是：状态行/吐司都不能再出现「✗ + 裸 e.message」。 */
+      assert.ok(!/'✗ '\s*\+\s*e\.message/.test(s), rel + ' 仍有 ✗ + e.message 直出');
+      assert.ok(!/toast\(e\.message,/.test(s), rel + ' 仍有 toast(e.message) 直出');
+    }
+  });
+
+  /* 锁的是：批量替换时「外层函数」被吞掉，生出 Stringwindow / escapeHtmlwindow
+   * 这类粘连标识符 —— 语义从「转义后显示」变成别的，lint 只在未定义时报错，
+   * 语法仍合法。这条盯住所有 js 源码。 */
+  t('R44-03 没有标识符与 window.api 粘连', () => {
+    const files = [
+      'js/app.js', 'js/ui.js', 'js/tools/qr.js', 'js/tools/text-codec.js',
+      'js/tools/sys-tools.js', 'js/tools/file-tools.js',
+    ];
+    for (const rel of files) {
+      const s = readSrc(rel);
+      /* 锁的是：合法写法只有 `.window.api` 或 `(window.api` 或空格，不能是 \wwindow。 */
+      assert.ok(!/[A-Za-z0-9_$]window\.api/.test(s), rel + ' 出现标识符与 window.api 粘连');
+    }
+  });
+
 done();

@@ -106,8 +106,8 @@ register({
           toast(T('剪辑完成'), 'success');
         } catch (e) {
           if (runToken !== cutRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '✗ ' + e.message;
-          toast(e.message, 'error');
+          status.textContent = '✗ ' + window.api.errText(e);
+          toast(window.api.errText(e), 'error');
         } finally { goBtn.disabled = false; running = false; }
       }
       page.appendChild(div('card', div('card-title', T('音频')), picker.el));

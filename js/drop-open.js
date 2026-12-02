@@ -211,7 +211,7 @@
       window.App.openTool(toolId);
     } catch (e) {
       const ui = window.ui;
-      if (ui) ui.toast('打开工具失败：' + (e && e.message || e), 'error');
+      if (ui) ui.toast('打开工具失败：' + window.api.errText(e), 'error');
       return;
     }
     /* 【没被取走就必须说出来】

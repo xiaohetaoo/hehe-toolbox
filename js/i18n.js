@@ -260,6 +260,13 @@
       'common.theme': '切换深浅色',
       'common.copied': '已复制',
       'common.unknown': '未知',
+      /* 【纯图标按钮的 title / 读屏名】office.js 的 ↑ / ↓ 排序按钮、朗读页的两个
+       * 滑杆都只有 title 一个文字来源，英文界面下原来恒为中文 —— 用户看到的是
+       * 一个没有任何说明的箭头。这类"没有可见文案"的控件必须能翻译。 */
+      'common.moveUp': '上移',
+      'common.moveDown': '下移',
+      'tts.rate': '语速',
+      'tts.volume': '音量',
 
       'data.dir': '数据目录',
       'data.dirDesc': '配置、收藏、剪贴板历史等全部保存在本机，不上传云端',
@@ -594,6 +601,10 @@
       'common.theme': 'Toggle light/dark',
       'common.copied': 'Copied',
       'common.unknown': 'Unknown',
+      'common.moveUp': 'Move up',
+      'common.moveDown': 'Move down',
+      'tts.rate': 'Speaking rate',
+      'tts.volume': 'Volume',
 
       'data.dir': 'Data folder',
       'data.dirDesc': 'Settings, favorites and clipboard history stay on this machine — nothing is uploaded',

@@ -71,7 +71,7 @@
         } catch (e) {
           if (t !== loadSeq) return;
           body.innerHTML = '';
-          body.appendChild(div('field-err', '✗ ' + (e && e.message ? e.message : e)));
+          body.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       function fmtTimeDur(s) {
@@ -163,7 +163,7 @@
            * 会让「磁盘用量」卡片永远是空白 —— 用户看着一个空卡片，既不知道是
            * 还在加载、还是这台机器没有磁盘、还是查询失败。如实写一句原因。 */
           diskBox.innerHTML = '';
-          diskBox.appendChild(div('field-err', '✗ 读取磁盘分区失败：' + ((e && e.message) || String(e))));
+          diskBox.appendChild(div('field-err', '✗ 读取磁盘分区失败：' + window.api.errText(e)));
         });
       }
       bindStats();
@@ -206,7 +206,7 @@
           procs = await invoke(Channels.CHANNELS.PROC.LIST);
           status.textContent = `共 ${procs.length} 个进程`;
           draw();
-        } catch (e) { status.textContent = '✗ ' + e.message; }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
       }
       function draw() {
         box.innerHTML = '';
@@ -252,12 +252,12 @@
                        * 会留下一个"幽灵遮罩"让下一次 Escape 落空。 */
                       foot: [h('button', { class: 'btn btn-primary', onclick: () => dlg.close() }, '关闭')]
                     });
-                  } catch (e) { toast(e.message, 'error'); }
+                  } catch (e) { toast(window.api.errText(e), 'error'); }
                 }));
                 td.appendChild(btn('结束', 'btn-sm btn-danger-plain', async () => {
                   if (!(await confirmBox({ title: '结束进程', message: `确定结束进程 ${r.name}（PID ${r.pid}）？未保存的数据可能丢失。`, danger: true, okText: '结束' }))) return;
                   try { await invoke(Channels.CHANNELS.PROC.KILL, r.pid); toast('已结束', 'success'); setTimeout(refresh, 500); }
-                  catch (e) { toast(e.message, 'error'); }
+                  catch (e) { toast(window.api.errText(e), 'error'); }
                 }));
               } }
           ],
@@ -338,12 +338,12 @@
                       okText: '禁用'
                     }))) return;
                     try { await invoke(Channels.CHANNELS.AUTOSTART.DELETE, r, false); toast('已禁用（可恢复）', 'success'); load(); }
-                    catch (e) { toast(e.message, 'error'); }
+                    catch (e) { toast(window.api.errText(e), 'error'); }
                   }));
                   td.appendChild(btn('永久删除', 'btn-sm btn-danger-plain', async () => {
                     if (!(await confirmBox({ title: '永久删除自启项', message: `删除「${r.name}」的自启注册表项？此操作不可恢复。`, danger: true, okText: '删除' }))) return;
                     try { await invoke(Channels.CHANNELS.AUTOSTART.DELETE, r, true); toast('已删除', 'success'); load(); }
-                    catch (e) { toast(e.message, 'error'); }
+                    catch (e) { toast(window.api.errText(e), 'error'); }
                   }));
                 } }
             ],
@@ -358,12 +358,12 @@
               dCard.appendChild(div('form-row', h('span', { style: { flex: '1' } }, d.name), h('span', { class: 'field-hint' }, d.label),
                 btn('恢复启用', 'btn-sm btn-text', async () => {
                   try { await invoke(Channels.CHANNELS.AUTOSTART.ENABLE, d); toast('已启用', 'success'); load(); }
-                  catch (e) { toast(e.message, 'error'); }
+                  catch (e) { toast(window.api.errText(e), 'error'); }
                 })));
             }
             box.appendChild(dCard);
           }
-        } catch (e) { status.textContent = '✗ ' + e.message; }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
       }
       /* ---------- 其他自启来源（只读汇总） ----------
        * 启动文件夹 / 计划任务 / 自启服务同样会开机自动运行。
@@ -389,7 +389,7 @@
         extraBox.appendChild(window.ui.loadingBlock('读取启动文件夹 / 计划任务 / 自启服务…'));
         let inv;
         try { inv = await invoke(Channels.CHANNELS.AUTOSTART.INVENTORY); }
-        catch (e) { extraBox.innerHTML = ''; extraBox.appendChild(div('empty-tip', '读取失败：' + e.message)); return; }
+        catch (e) { extraBox.innerHTML = ''; extraBox.appendChild(div('empty-tip', '读取失败：' + window.api.errText(e))); return; }
         extraBox.innerHTML = '';
         const head = div('card', div('card-title', '其他自启来源（只读）'),
           div('field-hint', '这三类同样会开机自动运行，但改动需要系统工具或管理员权限 —— 本工具只做展示，不代改。'));
@@ -535,7 +535,7 @@
           await openDir(r.root);
         } catch (e) {
           if (runToken !== diskScanSeq) return;
-          status.textContent = '✗ ' + e.message;
+          status.textContent = '✗ ' + window.api.errText(e);
         } finally {
           /* 不管这一趟是否已被页面切换作废，都要恢复「可再次开始」：
            * 主进程的扫描已经结束，busy 若留着就会把按钮永久锁死。
@@ -634,7 +634,7 @@
             it.isDir ? btn('进入', 'btn-sm btn-text', () => openDir(it.path), 'chev-right')
               /* 定位失败（项目刚被删/改名）要提示：否则点击毫无反应 */
               : btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path)
-                .catch((e) => toast('无法定位：' + ((e && e.message) || e), 'error')), 'eye'));
+                .catch((e) => toast('无法定位：' + window.api.errText(e), 'error')), 'eye'));
           card.appendChild(row);
         }
         if (r.truncated) card.appendChild(div('field-hint', '子项太多，只显示体积最大的前 ' + rows.length + ' 项'));
@@ -649,7 +649,7 @@
               h('div', { class: 'progress', style: { flex: '1', height: '10px' } }, h('div', { class: 'progress-fill', style: { width: (f.size / maxF * 100) + '%' } })),
               h('span', { class: 'mono', style: { width: '70px', fontSize: '12px', textAlign: 'right' } }, fmtBytes(f.size)),
               btn('定位', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f.path)
-                .catch((e) => toast('无法定位：' + ((e && e.message) || e), 'error')), 'eye')));
+                .catch((e) => toast('无法定位：' + window.api.errText(e), 'error')), 'eye')));
             c.appendChild(div('mono', { style: { fontSize: '11px', color: 'var(--text-3)', marginTop: '-6px', marginBottom: '6px', wordBreak: 'break-all' } }, f.path));
           }
           result.appendChild(c);
@@ -681,7 +681,7 @@
           items = await invoke(Channels.CHANNELS.FS.SCAN_JUNK);
           status.textContent = items.length ? `发现 ${items.length} 类可清理项` : '很干净，没有发现可清理项 ✓';
           draw();
-        } catch (e) { status.textContent = '✗ ' + e.message; }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
         finally { scanBtn.disabled = false; }
       });
       function draw() {
@@ -715,12 +715,12 @@
           if (nErr) toast(`已清理 ${fmtBytes(r.bytes)}，${nErr} 项未能清理：` + r.errors.slice(0, 3).join('；'), 'warn', 6000);
           else toast(`已清理 ${fmtBytes(r.bytes)}`, 'success');
           scanBtn.click();
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }, 'refresh');
       const rbBtn = btn('清空回收站', 'btn-danger-plain', async () => {
         if (!(await confirmBox({ title: '清空回收站', message: '确定清空系统回收站？此操作不可恢复。', danger: true, okText: '清空' }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RECYCLE_EMPTY); toast('回收站已清空', 'success'); }
-        catch (e) { toast(e.message, 'error'); }
+        catch (e) { toast(window.api.errText(e), 'error'); }
       });
       page.appendChild(div('card', div('card-title', '扫描与清理'),
         div('form-row', scanBtn, cleanBtn, rbBtn, status)));
@@ -763,7 +763,7 @@
           }
           draw();
         } catch (e) {
-          status.textContent = '✗ ' + e.message;
+          status.textContent = '✗ ' + window.api.errText(e);
         }
       }
 
@@ -783,25 +783,25 @@
       const createBtn = btn('创建还原点', 'btn-primary', async () => {
         if (!(await confirmBox({ title: '创建还原点', message: `将用描述「${descIn.value.trim() || '核核工具箱手动还原点'}」创建一个系统还原点。\n\n创建需要系统保护已开启，且可能耗时十几秒。`, okText: '创建' }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RESTORE_CREATE, descIn.value); toast('已创建还原点', 'success'); load(); }
-        catch (e) { toast(e.message, 'error', 8000); }
+        catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'plus');
       const enableBtn = btn('启用系统保护', 'btn-secondary', async () => {
         if (!(await confirmBox({ title: '启用系统保护', message: '将为系统盘启用系统保护。\n\n这会占用一部分磁盘空间（Windows 默认上限约为该盘的 10%）。', okText: '启用' }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RESTORE_ENABLE); toast('已启用系统保护', 'success'); load(); }
-        catch (e) { toast(e.message, 'error', 8000); }
+        catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'shield');
       const openBtn = btn('打开系统还原', 'btn-secondary', () => {
         /* 【取不到 rstrui 时要说明，而不是"点了没反应"】
          * rstrui 由主进程按系统盘探测；在精简版 Windows / 未安装「系统还原」
          * 组件时为空。按钮照旧可点，但原实现是静默 return —— 用户分不清是
          * 应用卡住了还是系统确实没有这个程序。 */
-        if (rstrui) invoke(Channels.CHANNELS.FS.OPEN_PATH, rstrui).catch((e) => toast(e.message, 'error'));
+        if (rstrui) invoke(Channels.CHANNELS.FS.OPEN_PATH, rstrui).catch((e) => toast(window.api.errText(e), 'error'));
         else toast('本机没有找到系统还原程序（rstrui.exe）。可在开始菜单搜索「创建还原点」或运行 systempropertiesprotection', 'warn', 8000);
       }, 'external');
       const delOldBtn = btn('删除最旧的还原点', 'btn-danger-plain', async () => {
         if (!(await confirmBox({ title: '删除最旧的还原点', message: '将删除系统中最早的卷影副本（还原点）。\n\n删除后无法恢复。确定继续？', danger: true, okText: '删除' }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'oldest'); toast('已删除最旧的还原点', 'success'); load(); }
-        catch (e) { toast(e.message, 'error', 8000); }
+        catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'trash');
       const delAllBtn = btn('删除全部还原点', 'btn-danger', async () => {
         if (!(await confirmBox({
@@ -810,7 +810,7 @@
           danger: true, okText: '全部删除'
         }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'all'); toast('已删除全部还原点', 'success'); load(); }
-        catch (e) { toast(e.message, 'error', 8000); }
+        catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'trash');
 
       page.appendChild(div('card', div('card-title', '系统还原点', btn('刷新', 'btn-sm btn-secondary', load, 'refresh')),
@@ -855,7 +855,7 @@
           dirs = r.dirs.filter(d => d.path !== dir);
           status.textContent = dirs.length ? `发现 ${dirs.length} 个空目录` : '没有空目录 ✓';
           draw();
-        } catch (e) { status.textContent = '✗ ' + e.message; }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
         finally { scanningDirs = false; scanBtn.disabled = false; }
       });
       function draw() {
@@ -908,7 +908,7 @@
             toast(`已删除 ${r.deleted} 个空目录`, 'success');
           }
           scanBtn.click();
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
         finally { deleting = false; }
       });
       page.appendChild(div('card', div('card-title', '目标目录'),
@@ -936,7 +936,7 @@
         const b = btn(label, danger ? 'btn-danger-plain' : 'btn-secondary', async () => {
           if (!(await confirmBox({ title: label, message: msg, danger, okText: '确认执行' }))) return;
           try { await invoke(Channels.CHANNELS.SYS.POWER, action); toast('已执行', 'success'); }
-          catch (e) { toast(e.message, 'error'); }
+          catch (e) { toast(window.api.errText(e), 'error'); }
         }, iconName);
         b.style.height = '52px';
         grid.appendChild(b);
@@ -946,10 +946,10 @@
         div('form-row',
           btn('清空回收站', 'btn-danger-plain', async () => {
             if (!(await confirmBox({ title: '清空回收站', message: '确定清空回收站？不可恢复。', danger: true, okText: '清空' }))) return;
-            try { await invoke(Channels.CHANNELS.SYS.RECYCLE_EMPTY); toast('已清空', 'success'); } catch (e) { toast(e.message, 'error'); }
+            try { await invoke(Channels.CHANNELS.SYS.RECYCLE_EMPTY); toast('已清空', 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
           }, 'trash'),
           btn('清空剪贴板', 'btn-secondary', async () => {
-            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, ''); toast('剪贴板已清空', 'success'); } catch (e) { toast(e.message, 'error'); }
+            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, ''); toast('剪贴板已清空', 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
           }, 'clipboard'))));
     }
   });
@@ -987,11 +987,11 @@
                     td.appendChild(r.disabled
                       ? btn('启用', 'btn-sm btn-text', async () => {
                           try { await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, false); toast('已启用', 'success'); load(); }
-                          catch (e) { toast(/access|拒绝/i.test(e.message) ? '需要管理员权限，请以管理员身份运行工具箱' : e.message, 'error'); }
+                          catch (e) { toast(/access|拒绝/i.test(e.message) ? '需要管理员权限，请以管理员身份运行工具箱' : window.api.errText(e), 'error'); }
                         })
                       : btn('禁用', 'btn-sm btn-text', async () => {
                           try { await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, true); toast('已禁用（可恢复）', 'success'); load(); }
-                          catch (e) { toast(/access|拒绝/i.test(e.message) ? '需要管理员权限，请以管理员身份运行工具箱' : e.message, 'error'); }
+                          catch (e) { toast(/access|拒绝/i.test(e.message) ? '需要管理员权限，请以管理员身份运行工具箱' : window.api.errText(e), 'error'); }
                         }));
                   } }
               ],
@@ -1000,7 +1000,7 @@
             box.appendChild(card);
           }
           if (total === 0) box.appendChild(div('empty-tip', '没有找到可管理的右键菜单项'));
-        } catch (e) { status.textContent = '✗ ' + e.message; }
+        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
       }
       page.appendChild(box);
       load();
@@ -1026,7 +1026,7 @@
         if (nowOn === !!on) toast(on ? '已切换为经典菜单' : '已恢复 Win11 菜单', 'success');
         else toast(on ? '切换失败：注册表未写入，请检查权限' : '恢复失败：注册表项未能清除，请检查权限', 'error');
         refresh();
-      }).catch((e) => toast(e.message, 'error'));
+      }).catch((e) => toast(window.api.errText(e), 'error'));
       page.appendChild(div('card', div('card-title', '右键菜单样式'), statusLine,
         div('form-row',
           btn('切换为经典菜单', 'btn-primary', async () => {
@@ -1048,7 +1048,7 @@
               if (r && r.on) toast('已切换并重启资源管理器', 'success');
               else toast('切换失败：注册表未写入，请检查权限', 'error');
             } catch (e) {
-              toast('切换失败：' + e.message, 'error');
+              toast('切换失败：' + window.api.errText(e), 'error');
             }
             refresh();
           }),
@@ -1084,7 +1084,7 @@
               h('span', { style: { flex: '1', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: w.title }, w.title));
             row.appendChild(btn(w.topmost ? '取消置顶' : '置顶', 'btn-sm btn-text', async () => {
               try { await invoke(Channels.CHANNELS.WINMGR.TOPMOST, w.hwnd, !w.topmost); toast('已' + (w.topmost ? '取消置顶' : '置顶'), 'success'); load(); }
-              catch (e) { toast(e.message, 'error'); }
+              catch (e) { toast(window.api.errText(e), 'error'); }
             }));
             const opSel = h('select', { class: 'select', style: { width: '76px', fontSize: '12px' } },
               h('option', { value: '' }, '透明'),
@@ -1093,18 +1093,18 @@
             opSel.addEventListener('change', async () => {
               if (!opSel.value) return;
               try { await invoke(Channels.CHANNELS.WINMGR.OPACITY, w.hwnd, +opSel.value); toast('透明度已调整', 'success', 1000); }
-              catch (e) { toast(e.message, 'error'); }
+              catch (e) { toast(window.api.errText(e), 'error'); }
             });
             row.appendChild(opSel);
             row.appendChild(btn('置底', 'btn-sm btn-text', async () => {
               try { await invoke(Channels.CHANNELS.WINMGR.BOTTOM, w.hwnd); toast('已置底', 'success', 1000); }
-              catch (e) { toast(e.message, 'error'); }
+              catch (e) { toast(window.api.errText(e), 'error'); }
             }));
             listBox.appendChild(row);
           }
         } catch (e) {
           listBox.innerHTML = '';
-          listBox.appendChild(div('field-err', '✗ ' + (e && e.message ? e.message : e)));
+          listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       page.appendChild(div('card', div('card-title', '当前窗口'),
@@ -1161,7 +1161,7 @@
           }))) return;
         }
         try { await invoke(Channels.CHANNELS.SVC.ACTION, s.Name, action); toast(`已${action === 'start' ? '启动' : '停止'}：${s.DisplayName || s.Name}`, 'success'); loadSvc(); }
-        catch (e) { toast(e.message.includes('1060') || e.message.includes('访问') || /5$|拒绝/.test(e.message) ? '需要管理员权限：请以管理员身份运行核核工具箱' : e.message, 'error'); }
+        catch (e) { toast(e.message.includes('1060') || e.message.includes('访问') || /5$|拒绝/.test(e.message) ? '需要管理员权限：请以管理员身份运行核核工具箱' : window.api.errText(e), 'error'); }
       }
       svcFilter.addEventListener('input', window.ui.debounce(renderSvc, 150));
       const powerBox = div('');
@@ -1184,7 +1184,7 @@
                 okText: '切换'
               }))) return;
               try { await invoke(Channels.CHANNELS.POWER.SET, p.guid); toast('已切换：' + p.name, 'success'); loadPower(); }
-              catch (e) { toast(e.message, 'error'); }
+              catch (e) { toast(window.api.errText(e), 'error'); }
             }));
             powerBox.appendChild(row);
           }
@@ -1433,7 +1433,7 @@
             status.textContent = `将在 ${minutesLaterText(at)}（${confirmMsg}）—— 已交给主进程，切换页面不影响`;
             loadOnce();
           } catch (e) {
-            return toast(e.message, 'error');
+            return toast(window.api.errText(e), 'error');
           }
         }
       }
@@ -1525,11 +1525,11 @@
                 /* 【每个都要单独记账，不能一 catch 全吞】
                  * 原来是一个 catch 包住整个循环：第一条失败后剩下的全不执行，
                  * 而界面照样说"已取消"—— 可能还留着第二个、第三个计划。 */
-                failures.push('撤销「' + (it.action === 'lock' ? '锁屏' : '睡眠') + '」定时失败：' + ((e && e.message) || String(e)));
+                failures.push('撤销「' + (it.action === 'lock' ? '锁屏' : '睡眠') + '」定时失败：' + window.api.errText(e));
               }
             }
           } catch (e) {
-            failures.push('读取一次性定时列表失败：' + ((e && e.message) || String(e)));
+            failures.push('读取一次性定时列表失败：' + window.api.errText(e));
           }
         }
 
@@ -1646,7 +1646,7 @@
         else if (t === 'loop') { s.everyMin = Math.max(1, +rEvery.value || 60); s.message = rMsg.value.trim() || '循环提醒'; }
         else { s.hhmm = rTime.value || '03:00'; s.message = ''; }
         try { await invoke(Channels.CHANNELS.SCHED.ADD, s); toast('已添加（重启应用后依然生效）', 'success'); rMsg.value = ''; loadRecurring(); }
-        catch (e) { toast(e.message, 'error'); }
+        catch (e) { toast(window.api.errText(e), 'error'); }
       });
       /* 「时间」和「间隔」各有「标签 + 控件」两段，必须一起隐藏。
        * 旧实现只藏了控件（rEvery.style.display），「间隔」这个小标签留在原地悬空，

@@ -177,7 +177,7 @@
           try {
             const line = document.createElement('div');
             line.className = 'field-err';
-            line.textContent = '✗ ' + (e && e.message ? e.message : String(e));
+            line.textContent = '✗ ' + window.api.errText(e);
             term.appendChild(line);
           } catch (e2) {}
           toast((e && e.message) || String(e), 'error');
@@ -334,7 +334,7 @@
           if (runToken !== traceRunSeq) return;
           startBtn.disabled = false; stopBtn.disabled = true;
           try {
-            const errLine = h('div', { class: 'field-err' }, '✗ ' + ((e && e.message) || String(e)));
+            const errLine = h('div', { class: 'field-err' }, '✗ ' + window.api.errText(e));
             term.appendChild(errLine);
           } catch (e2) {}
           toast((e && e.message) || String(e), 'error');
@@ -415,7 +415,7 @@
                 const b2 = btn('结束进程', 'btn-sm btn-danger-plain', async () => {
                   if (!(await window.ui.confirmBox({ title: '结束进程', message: `结束 PID ${r.pid}（${nameMap.get(r.pid) || '未知'}）？这可能导致数据丢失。`, danger: true, okText: '结束' }))) return;
                   try { await invoke(Channels.CHANNELS.PROC.KILL, r.pid); toast('已结束', 'success'); query(); }
-                  catch (e) { toast(e.message, 'error'); }
+                  catch (e) { toast(window.api.errText(e), 'error'); }
                 });
                 td.appendChild(b1); td.appendChild(b2);
               } }
@@ -426,7 +426,7 @@
         if (rows.length > 300) result.appendChild(div('field-hint', `共 ${rows.length} 条，仅显示前 300 条`));
         } catch (e) {
           result.innerHTML = '';
-          result.appendChild(div('field-err', '查询失败：' + (e && e.message ? e.message : e)));
+          result.appendChild(div('field-err', '查询失败：' + window.api.errText(e)));
         }
       }
       page.appendChild(div('card', div('card-title', '查询'),
@@ -542,7 +542,7 @@
           const r = await invoke(Channels.CHANNELS.HOSTS.READ);
           ta.value = r.content;
           pathEl.textContent = r.path;
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       const saveBtn = btn('保存并刷新 DNS', 'btn-primary', async () => {
         try {
@@ -551,11 +551,11 @@
           toast('Hosts 已保存', 'success');
         } catch (e) {
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>`;
-          toast('保存失败：' + e.message, 'error');
+          toast('保存失败：' + window.api.errText(e), 'error');
         }
       }, 'save');
       const bakBtn = btn('备份当前', 'btn-sm btn-secondary', async () => {
-        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); toast('已备份：' + r.name, 'success'); } catch (e) { toast(e.message, 'error'); }
+        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); toast('已备份：' + r.name, 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       const restoreBtn = btn('从备份还原…', 'btn-sm btn-secondary', async () => {
         try {
@@ -565,7 +565,7 @@
           if (!p || !p[0]) return;
           if (!(await window.ui.confirmBox({ title: '还原 Hosts', message: '将用备份覆盖当前 hosts 文件，确定？' }))) return;
           await invoke(Channels.CHANNELS.HOSTS.RESTORE, p[0]); toast('已还原', 'success'); load();
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       page.appendChild(div('card', div('card-title', 'Hosts 文件', pathEl),
         div('form-row', saveBtn, bakBtn, restoreBtn),
@@ -745,13 +745,13 @@
                 if (k.key && !row.querySelector('.wifi-copy')) {
                   row.appendChild(btn('复制', 'btn-sm btn-text wifi-copy', () => copyText(k.key)));
                 }
-              } catch (e) { keyEl.textContent = '✗ ' + (e && e.message ? e.message : e); }
+              } catch (e) { keyEl.textContent = '✗ ' + window.api.errText(e); }
             }));
             listBox.appendChild(row);
           }
         } catch (e) {
           listBox.innerHTML = '';
-          listBox.appendChild(div('field-err', '✗ ' + (e && e.message ? e.message : e)));
+          listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       page.appendChild(div('card', div('card-title', '已保存的 WiFi'),

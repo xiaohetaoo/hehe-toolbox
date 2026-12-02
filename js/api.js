@@ -63,6 +63,10 @@
       }
       /* 没认出来：保留原文（含 advice，如果主进程给了的话） */
     }
+    /* 【这一行是 errText 自己的兜底，绝不能写回 window.api.errText】
+     * 一次批量把「e.message || String(e)」收敛到 errText 时，这条也被顺带改了，
+     * 结果就是 errText 调用自己 —— 递归到栈溢出。凡是给 errText 提供原料的
+     * 表达式都要保留原样。 */
     const msg = e.message || String(e);
     /* 【这条兜底也要跟语言走】上面匹配到的分支已经做了中英分叉，
      * 这里漏了：英文界面下认不出的错误会变成

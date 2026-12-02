@@ -48,7 +48,10 @@ register({
           const hashes = [];
           for (let i = 0; i < imgs.length; i++) {
             if (cancelFlag || myRun !== runSeq) break;   // 用户点了停止，或已离开页面
-            prog.set(i / imgs.length * 100);
+            /* 【必须用 (i+1) 而不是 i】用 i 时最后一张显示 (n-1)/n，比如 30 张停在 96%，
+             * 然后进度条直接消失跳到"发现 N 组"—— 看起来像卡住后被打断。
+             * 同目录的 img-batch / img-watermark / img-compress 都是 (i+1)/n。 */
+            prog.set((i + 1) / imgs.length * 100);
             status.textContent = `计算指纹 ${i + 1}/${imgs.length}`;
             const p = runDir.replace(/[\\/]+$/, '') + '/' + imgs[i];
             try {
@@ -125,14 +128,14 @@ register({
               if (window.ui.makeButtonLike) window.ui.makeButtonLike(cell, it.name);
               cell.addEventListener('click', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, it.path)
                 /* 相似分组里的文件可能已被删/移动：失败要提示，别让点击像没生效 */
-                .catch((e) => toast('无法在资源管理器中定位：' + ((e && e.message) || e), 'error')));
+                .catch((e) => toast('无法在资源管理器中定位：' + window.api.errText(e), 'error')));
               grid.appendChild(cell);
             }
             card.appendChild(grid);
             listBox.appendChild(card);
           });
           toast(`发现 ${groups.length} 组相似图片`, wasStopped ? 'warn' : 'success');
-        } catch (e) { if (myRun === runSeq) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); prog.hide(); } }
+        } catch (e) { if (myRun === runSeq) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); prog.hide(); } }
         finally {
           /* 只复位自己这一轮：旧轮不能在复用页面里清掉新一轮的 running/按钮。 */
           if (myRun === runSeq) { prog.hide(); running = false; stopBtn.disabled = true; }

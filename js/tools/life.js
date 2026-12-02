@@ -304,7 +304,7 @@
             ['节气', l.isTerm ? l.term : '无'], ['星期', l.ncWeek]
           ]));
           info.appendChild(card);
-        } catch (e) { if (token === infoSeq) toast(e.message, 'error'); }
+        } catch (e) { if (token === infoSeq) toast(window.api.errText(e), 'error'); }
       }
       // 公历→农历 & 农历→公历 转换器
       const convCard = div('card', div('card-title', '公历 ↔ 农历 互转'));
@@ -315,7 +315,7 @@
           const [y, m, d] = sIn.value.split('-').map(Number);
           const l = await invoke(Channels.CHANNELS.LUNAR.S2L, y, m, d);
           sOut.textContent = `${l.yearCn}年 ${l.monthCn}${l.dayCn}（${l.animal}年 · ${l.gzYear}${l.gzMonth}${l.gzDay}）`;
-        } catch (e) { toast(e.message || String(e), 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       const sOut = h('span', { style: { userSelect: 'text' } }, '');
       const lY = h('input', { type: 'number', class: 'input input-sm', value: String(today.getFullYear()), style: { width: '90px' } });
@@ -435,7 +435,7 @@
       const openVBtn = btn('打开纵向标尺', 'btn-secondary btn-lg', () => openRuler('v'), 'ruler');
       async function openRuler(dir) {
         if (!isDesktop) return toast('桌面端可用', 'warn');
-        try { await invoke(Channels.CHANNELS.WIN.RULER, dir); } catch (e) { toast(e.message, 'error'); }
+        try { await invoke(Channels.CHANNELS.WIN.RULER, dir); } catch (e) { toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('form-row', openBtn, ' ', openVBtn)));
     }

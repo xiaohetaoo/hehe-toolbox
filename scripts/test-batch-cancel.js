@@ -25,8 +25,10 @@ function checkCancel(rel, loopRe, btnName) {
    * 两者都满足"循环内会因取消而中断"这一契约。 */
   assert.ok(/if \(cancelFlag\s*(?:\|\|[^)]*)?\)\s*break/.test(loopBody),
     rel + ' 循环内缺 cancelFlag break');
-  /* 锁的是：停止按钮存在且点击置位标志 */
-  assert.ok(new RegExp("btn\\('" + btnName + "'").test(s), rel + ' 缺停止按钮');
+  /* 锁的是：停止按钮存在且点击置位标志。
+   * 【判据兼容 i18n 迁移（第十七轮）】接了双语的页写成 btn(T('停止'), …)，
+   * 撕掉 T( 就对不上了。两种形态都认：btn('停止' / btn(T('停止'。 */
+  assert.ok(new RegExp("btn\\((?:T\\()?'" + btnName + "'").test(s), rel + ' 缺停止按钮');
   /* 锁的是：按钮点击必须置位标志（否则按钮是个空壳）。 */
   assert.ok(/cancelFlag = true/.test(s), rel + ' 停止按钮应置位 cancelFlag');
 }

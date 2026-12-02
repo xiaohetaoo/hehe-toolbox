@@ -135,6 +135,13 @@
 
   function pad2(n) { return String(n).padStart(2, '0'); }
   function fmtTime(ms) {
+    /* 【无效毫秒必须给占位符，别拼出 "NaN 时 NaN 分"】
+     * 与 fmtDate 同一类问题：Math.floor(NaN / 1000) 是 NaN，两个 if 都不成立，
+     * 最后拼出 "NaN 时 NaN 分" 这种半截乱码。时长来自 ffprobe 等外部输出，
+     * 取不到时有 undefined / NaN 两种形态，都收口成 '-'。
+     * 负数按 0 处理（"还剩 -1 秒"没意义，但也不该显示 '-'）。 */
+    if (ms == null || !isFinite(ms)) return '-';
+    if (ms < 0) ms = 0;
     const s = Math.floor(ms / 1000);
     const U_SEC = TT('unit.sec', '秒');
     const U_MIN = TT('unit.min', '分');
@@ -145,7 +152,15 @@
     return Math.floor(m / 60) + ' ' + U_HOUR + ' ' + (m % 60) + ' ' + U_MIN;
   }
   function fmtDate(ts, withTime = true) {
+    /* 【无效时间戳必须给占位符，不能拼出 "NaN-NaN-NaN"】
+     * new Date(undefined) 得到 Invalid Date，四个 getter 全返回 NaN，
+     * 界面上的效果是一长串 "NaN-NaN-NaN NaN:NaN:NaN" —— 比留空更难排查。
+     * 调用方有的做了守卫（clip-actions 先判 st.mtime），有的没有：还原点的
+     * 创建时间、剪贴板历史的时间都来自 PowerShell / IPC，字段解析失败就是
+     * undefined。统一在这里挡。ts === 0 是合法的 1970 时间点，要照常显示。 */
+    if (ts == null || ts === '') return '-';
     const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '-';
     const base = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     return withTime ? `${base} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` : base;
   }
@@ -706,7 +721,7 @@
         }
         const paths = await invoke(Channels.CHANNELS.DIALOG.OPEN, filters ? { properties: props, filters } : { properties: props });
         if (paths && paths.length) onFiles(paths);
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { toast(window.api.errText(e), 'error'); }
       finally { picking = false; }
     };
     dz.addEventListener('click', getFiles);
@@ -1422,7 +1437,10 @@
         out.value = r == null ? '' : String(r);
       } catch (e) {
         out.value = '';
-        errTip.textContent = '⚠ ' + e.message;
+        /* 【过一层人话】这里冒上来的是 onConvert 没自己捕获的意外异常，
+         * atob / TextDecoder 抛的都是英文原文（"Failed to execute 'atob' …"）。
+         * errText 认得出就给中文归因 + 建议，认不出原样返回 —— 不会更差。 */
+        errTip.textContent = '⚠ ' + window.api.errText(e);
         errTip.style.display = 'block';
       }
     }

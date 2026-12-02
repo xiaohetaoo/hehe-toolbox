@@ -31,7 +31,7 @@ register({
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
           toast('已导出：' + p, 'success');
-        } catch (e) { toast('导出失败：' + ((e && e.message) || e), 'error'); }
+        } catch (e) { toast('导出失败：' + window.api.errText(e), 'error'); }
       });
       /* 【防重入，并且要说清楚「上一轮还活着」】
        * 原来是一个裸 `if (running) return;` —— 用户点了没反应、也没有任何提示，
@@ -122,7 +122,7 @@ register({
             toast('批量识别完成', 'success');
           }
         } catch (e) {
-          if (myRun === ocrSeq) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
+          if (myRun === ocrSeq) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
         }
         finally {
           /* 旧批 finally 不能清掉新批的 running/按钮。 */

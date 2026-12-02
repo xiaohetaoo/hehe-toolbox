@@ -98,7 +98,7 @@ register({
           picked = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
         } catch (e) {
           running = false;
-          outLabel.textContent = '✗ 打开目录选择框失败：' + ((e && e.message) || String(e));
+          outLabel.textContent = '✗ 打开目录选择框失败：' + window.api.errText(e);
           toast('打开目录选择框失败', 'error');
           return;
         }
@@ -124,8 +124,8 @@ register({
           toast('截帧完成', 'success');
         } catch (e) {
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错
-          outLabel.textContent = '✗ ' + e.message;
-          toast(e.message, 'error');
+          outLabel.textContent = '✗ ' + window.api.errText(e);
+          toast(window.api.errText(e), 'error');
         } finally { goBtn.disabled = false; running = false; }
       }
       page.appendChild(div('card', div('card-title', '视频'), picker.el));

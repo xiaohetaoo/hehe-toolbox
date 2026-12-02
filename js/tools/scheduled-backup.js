@@ -106,9 +106,12 @@
           const incNote = (incremental && r.skippedUnchanged)
             ? T('，其中 ' + r.skippedUnchanged + ' 个未变已跳过', ', ' + r.skippedUnchanged + ' unchanged skipped')
             : '';
+          /* 【英文分支也要带上 incNote】原来只有中文串拼了 incNote，英文模式
+           * 增量备份"跳过了多少没变的"这条说明会整句消失 —— 用户看到的还是
+           * "Done: N files"，与中文界面不同。两边结构必须一致。 */
           status.textContent = T(
             '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + incNote,
-            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped);
+            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + incNote);
           status.style.color = 'var(--success, #1a7f37)';
           toast(T('备份完成', 'Backup finished'), 'success');
           await loadHistory();

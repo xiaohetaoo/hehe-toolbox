@@ -98,7 +98,7 @@
             dirMode = true;
           } finally { selfLoad = false; }
           safePreview();
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       const pickDirBtn = btn('选择目录…', 'btn-sm btn-secondary', async () => {
         const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
@@ -196,7 +196,7 @@
        * fire-and-forget 形态，未 catch 的 rejection 会变成静默失败 ——
        * 用户点了"刷新预览"什么都没发生，控制台也没有。统一走这个包装。 */
       function safePreview() {
-        return buildPreview().catch((e) => { try { toast('预览失败：' + (e && e.message || e), 'error'); } catch (x) {} });
+        return buildPreview().catch((e) => { try { toast('预览失败：' + window.api.errText(e), 'error'); } catch (x) {} });
       }
 
       /* 把预览表导出成 CSV。
@@ -247,7 +247,7 @@
           if (!out) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, out, csv);
           toast('已导出：' + out, 'success');
-        } catch (e) { toast('导出失败：' + e.message, 'error'); }
+        } catch (e) { toast('导出失败：' + window.api.errText(e), 'error'); }
       }
 
       /* ============ 冲突检测：三个来源都要查 ============
@@ -362,7 +362,7 @@
          * 否则会出现"校验说没问题、执行却静默不改"的错位。 */
         if (useRegex.checked && findIn.value) {
           try { new RegExp(findIn.value, 'g'); }
-          catch (e) { return toast('替换规则里的正则无效：' + e.message, 'error'); }
+          catch (e) { return toast('替换规则里的正则无效：' + window.api.errText(e), 'error'); }
         }
         if (useExif.checked) await ensureExifTimes();
         /* 【执行前重新算一次冲突】
@@ -572,7 +572,7 @@
             plan.push({ path: item.path, newPath: base + '.' + to, size: item.size, noExt: !hasExt });
           }
         }
-        try { await walk(dir); } catch (e) { return toast(e.message, 'error'); }
+        try { await walk(dir); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!plan.length) { previewBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
         previewBox.appendChild(renderTable({
           columns: [
@@ -653,7 +653,7 @@
           toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');
         } catch (e) {
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
-          toast(e.message, 'error');
+          toast(window.api.errText(e), 'error');
         } finally { prog.hide(); unsub(); }
       }
       /* 统一收口：防重入由 guard 自己管。
@@ -809,7 +809,7 @@
             ? `发现 <b>${groups.length}</b> 组重复文件，可释放 <b>${fmtBytes(r.totalWasted)}</b>`
             : '未发现重复文件 ✓';
           renderGroups();
-        } catch (e) { if (mySeq === dedupeSeq) status.textContent = '✗ ' + e.message; }
+        } catch (e) { if (mySeq === dedupeSeq) status.textContent = '✗ ' + window.api.errText(e); }
         finally { unsub(); if (mySeq === dedupeSeq) { dedupeBusy = false; scanBtn.disabled = false; } }
       });
       /* 按大小 / 按文件名 只是「疑似重复」，内容可能完全不同。
@@ -854,7 +854,7 @@
               h('span', { class: 'mono', style: { flex: '1', fontSize: '12px', userSelect: 'text', wordBreak: 'break-all' } }, f),
               btn('打开位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, f)
         /* 文件可能已被重命名/删除：失败要说话，否则点了「打开位置」毫无反应 */
-        .catch((e) => toast('无法打开所在位置：' + ((e && e.message) || e), 'error')))));
+        .catch((e) => toast('无法打开所在位置：' + window.api.errText(e), 'error')))));
           });
           card.appendChild(div('form-row', btn('删除勾选文件', 'btn-sm btn-danger', async () => {
             const selected = g.files.filter((_, i) => checks[i].checked);
@@ -865,7 +865,7 @@
               : '';
             if (!(await confirmBox({ title: '删除重复文件', message: `将永久删除 ${selected.length} 个文件（不进回收站），确定？${extra}`, danger: true, okText: '删除' }))) return;
             let ok = 0, failN = 0;
-            for (const f of selected) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(e.message, 'error'); } }
+            for (const f of selected) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(window.api.errText(e), 'error'); } }
             toast(failN ? `已删除 ${ok} 个，失败 ${failN} 个` : `已删除 ${ok} 个`, failN ? 'warn' : 'success');
             scanBtn.click();
           })));
@@ -876,7 +876,7 @@
         const del = g.files.filter((_, i) => i !== keepIdx);
         if (!(await confirmBox({ title: '删除重复文件', message: `保留第一个，永久删除其余 ${del.length} 个文件，确定？`, danger: true, okText: '删除' }))) return;
         let ok = 0, failN = 0;
-        for (const f of del) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(e.message, 'error'); } }
+        for (const f of del) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(window.api.errText(e), 'error'); } }
         toast(failN ? `已删除 ${ok} 个，失败 ${failN} 个` : `已删除 ${ok} 个`, failN ? 'warn' : 'success');
         scanBtn.click();
       }
@@ -929,7 +929,7 @@
           }
           const r = await invoke(Channels.CHANNELS.ZIP.COMPRESS, cPaths, out);
           toast('压缩完成：' + fmtBytes(r.size), 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }));
       /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
       const unzipDirs = new Set();
@@ -949,7 +949,7 @@
           try {
             await invoke(Channels.CHANNELS.ZIP.EXTRACT, zip, dir);
             toast('解压完成：' + dir, 'success');
-          } catch (e) { toast(e.message, 'error'); }
+          } catch (e) { toast(window.api.errText(e), 'error'); }
           finally { unzipDirs.delete(dir); }
         }
       });
@@ -1011,7 +1011,7 @@
           volRow.appendChild(btn(label, 'btn-sm ' + (info ? 'btn-secondary' : 'btn-primary'), () => buildIndex(v.drive)));
         }
         if (Object.keys(builtInfo).length) volRow.appendChild(btn('清空索引', 'btn-sm btn-text', async () => {
-          try { await invoke(Channels.CHANNELS.SEARCH.FREE); builtInfo = {}; await refreshEnv(); toast('已释放索引内存', 'success'); } catch (e) { toast(e.message, 'error'); }
+          try { await invoke(Channels.CHANNELS.SEARCH.FREE); builtInfo = {}; await refreshEnv(); toast('已释放索引内存', 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
         }));
       }
       let building = false; // 防止并发双建索引互相干扰
@@ -1023,7 +1023,7 @@
         try {
           const r = await invoke(Channels.CHANNELS.SEARCH.BUILD, drive);
           toast(`索引完成：${r.count.toLocaleString()} 项`, 'success');
-        } catch (e) { statsLine.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
+        } catch (e) { statsLine.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
         building = false;
         engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
         await refreshEnv();
@@ -1070,7 +1070,7 @@
         } catch (e) {
           if (mySeq !== seq) return;
           engTag.textContent = '出错'; engTag.className = 'tag tag-red';
-          listBox.appendChild(div('field-err', '✗ ' + e.message));
+          listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       // 持久单表：流式批次只追加行，不重复表头
@@ -1082,7 +1082,7 @@
         { title: '操作', w: '180px', render: (td, r) => {
           td.appendChild(btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, r.path).catch(e2 => toast(e2.message, 'error'))));
           td.appendChild(btn('位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, r.path)
-            .catch((e) => toast('无法打开所在位置：' + ((e && e.message) || e), 'error'))));
+            .catch((e) => toast('无法打开所在位置：' + window.api.errText(e), 'error'))));
           td.appendChild(btn('复制路径', 'btn-sm btn-text', () => copyText(r.path)));
         } }
       ];
@@ -1150,7 +1150,7 @@
           quickJob = r.id;
         }).catch((e) => {
           if (runToken !== quickRunSeq) return;   // 过期的那趟不弹错
-          toast(e.message, 'error'); engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
+          toast(window.api.errText(e), 'error'); engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
         });
       }
       inBox.addEventListener('input', schedule);
@@ -1304,7 +1304,7 @@
         if (!root) return toast('请先选择目录', 'warn');
         const q = inBox.value.trim();
         if (!q) return toast('请输入搜索内容', 'warn');
-        if (regexChk.checked) { try { new RegExp(q); } catch (e) { return toast('正则无效：' + e.message, 'error'); } }
+        if (regexChk.checked) { try { new RegExp(q); } catch (e) { return toast('正则无效：' + window.api.errText(e), 'error'); } }
         const runToken = ++searchRunSeq;
         resTbody = null; listBox.innerHTML = ''; status.textContent = '搜索中…';
         startBtn.disabled = true; stopBtn.disabled = false;
@@ -1349,7 +1349,7 @@
           try { if (unsub) { unsub(); unsub = null; } } catch (e2) {}
           startBtn.disabled = false; stopBtn.disabled = true;
           jobId = null;
-          status.textContent = '✗ ' + ((e && e.message) || String(e));
+          status.textContent = '✗ ' + window.api.errText(e);
           toast((e && e.message) || String(e), 'error');
           return;
         }
@@ -1426,7 +1426,7 @@
           } else out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.7z') ? out : out + '.7z');
           const r = await invoke(Channels.CHANNELS.SEVEN.COMPRESS, { files: cPaths, out, password: pwdIn.value || '', volumeMB: volIn.value ? +volIn.value : 0 });
           toast('压缩完成：' + fmtBytes(r.size), 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }), 'box');
       /* 解压 */
       const exPath = { p: null };
@@ -1444,7 +1444,7 @@
           const outDir = exPath.p.replace(/\.\w+$/, '') + '_extracted';
           const r = await invoke(Channels.CHANNELS.SEVEN.EXTRACT, { archive: exPath.p, outDir, password: exPwd.value || '' });
           toast('已解压到：' + r.outDir, 'success');
-        } catch (e) { toast(e.message, 'error'); }
+        } catch (e) { toast(window.api.errText(e), 'error'); }
       }), 'folder');
       page.appendChild(div('card', div('card-title', '引擎'), engineLine,
         div('field-hint', '内置 7za 支持 7z/zip/tar/gz 等并支持密码与分卷；RAR 等更多格式需系统安装 7-Zip 完整版。')));
@@ -1495,7 +1495,7 @@
         } catch (e) {
           if (mySeq !== pvSeq || pvPath.p !== archive) return;
           pvBox.innerHTML = '';
-          pvBox.appendChild(div('field-err', '✗ ' + (e && e.message ? e.message : e)));
+          pvBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       page.appendChild(div('card', div('card-title', '预览（不解压）'), pvPicker.el,
