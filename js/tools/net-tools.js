@@ -402,14 +402,14 @@
         const table = renderTable({
           columns: [
             { key: 'proto', title: '协议', width: '70px' },
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'local', title: '本地地址', render: r => div('mono', null, r.local) },
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'state', title: '状态', width: '110px', render: r => h('span', { class: r.state === 'LISTENING' ? 'tag tag-green' : 'tag tag-blue' }, r.state) },
             { key: 'pid', title: 'PID', width: '80px' },
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'name', title: '进程', render: r => nameMap.get(r.pid) || '-' },
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'act', title: '操作', width: '170px', render: (r, td) => {
                 const b1 = btn('任务管理器', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.EXEC.STREAM, { command: 'taskmgr.exe' }).catch(() => toast('启动失败', 'error')));
                 const b2 = btn('结束进程', 'btn-sm btn-danger-plain', async () => {

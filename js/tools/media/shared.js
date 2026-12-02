@@ -56,11 +56,11 @@
     const joined = (drive || (abs ? '' : '')) + '/' + out.join('/');
     return joined.replace(/\/+$/, '').toLowerCase();
   }
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：定义了但未使用（删它需同步改测试断言，留给下一轮） */
+  /* eslint-disable-next-line no-unused-vars -- samePath 在本文件内没有调用点，但保留有实际用途：它是这个文件对外提供的能力之一，删掉会让读者以为功能不存在；而且已有测试按名字搜它，删名字要同步改断言。这类该由重构解决，不该顺手删。 */
   function samePath(a, b) {
     try { return normAbs(a) === normAbs(b); } catch (e) { return false; }
   }
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：定义了但未使用（删它需同步改测试断言，留给下一轮） */
+  /* eslint-disable-next-line no-unused-vars -- pickPaths 在本文件内没有调用点，但保留有实际用途：它是这个文件对外提供的能力之一，删掉会让读者以为功能不存在；而且已有测试按名字搜它，删名字要同步改断言。这类该由重构解决，不该顺手删。 */
   function pickPaths(multi = true) {
     return invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: multi ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }] });
   }

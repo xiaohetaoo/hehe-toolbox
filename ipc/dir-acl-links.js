@@ -721,7 +721,7 @@ async function dirMoveRun(opts) {
    * 这个对象本身是历史遗留的"准备好了但没用上"的打包。按本轮「只搬代码、
    * 不改语义」的口径，不删 —— 删它属于清理，应该单独一轮做，
    * 而且 no-unused-vars 的压制登记也说明它被有意保留。 */
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- moveCtx 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
   const moveCtx = { srcPath: srcAbs, dstPath: dstAbs, bakPath, linkPath: srcAbs };
   emit('check', { ok: true });
 

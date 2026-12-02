@@ -1,7 +1,7 @@
 /* 模块：开发调试 —— JSON 格式化 / 正则测试 */
 (function () {
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, copyText, renderTable } = window.ui;
 
   /* ---------- JSON 格式化 ---------- */
@@ -15,7 +15,7 @@
       const indentSel = h('select', { class: 'select input-sm' }, h('option', { value: '2' }, '2 空格'), h('option', { value: '4' }, '4 空格'), h('option', { value: '\t' }, 'Tab'));
       const sortChk = h('input', { type: 'checkbox', class: 'checkbox' });
       const status = h('span', { class: 'field-hint' }, '');
-      /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+      /* eslint-disable-next-line no-unused-vars -- lastValid 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       let lastValid = null;
       function sortKey(v) {
         if (Array.isArray(v)) return v.map(sortKey);

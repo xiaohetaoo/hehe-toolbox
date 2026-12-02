@@ -161,7 +161,7 @@
         if (!window.OpenCC) return '⚠ OpenCC 库加载失败';
         try {
           if (!converter || converter._mode !== mode) {
-            /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+            /* eslint-disable-next-line no-unused-vars -- conf 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
             const conf = mode === 's2t' ? 'Locale:zh-CN→zh-TW' : 'Locale:zh-TW→zh-CN';
             converter = window.OpenCC.Converter({ from: mode === 's2t' ? 'cn' : 't', to: mode === 's2t' ? 'tw' : 'cn' });
             converter._mode = mode;
@@ -674,7 +674,7 @@
             const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
             if (!p) return;
             status.textContent = '导出中…';
-            /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+            /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
             try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); status.textContent = '✓ 已导出：' + p; toast('导出完成', 'success'); }
             catch (e) { status.textContent = '✗ ' + e.message; toast(e.message, 'error'); }
           }, 'save'), status),

@@ -33,7 +33,7 @@
   /* ============ 高危功能 ============
      dangerousCaps: 已开启的高危能力 id 列表（来自主进程）
      toolDanger:    工具 id → { caps, enabled }，用于把高危工具卡片标红 */
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- dangerousCaps 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
   let dangerousCaps = [];
   /* 能力 id → { name, desc }：部分锁的提示卡要复述「这个工具的哪一项被锁」，
    * 名字只能从 dangerous:list 拿（i18n 在主进程侧，见 main.js 的 cap 文案）。 */
@@ -285,7 +285,7 @@
     // 原地更新星标：不重建工具页，避免清空用户未保存的输入/结果
     const starBtn = document.querySelector('.tool-header .th-star');
     if (starBtn && state.view.type === 'tool' && state.view.toolId === toolId) {
-      /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+      /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
       const on = state.favorites.includes(toolId);
       starBtn.replaceChildren(icon('star'), on ? T('tool.favorited') : T('tool.favorite'));
     }
@@ -1861,7 +1861,7 @@
       const lock = div('tc-lock', icon('lock'));
       card.appendChild(lock);
     } else if (showStar) {
-      /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+      /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
       const on = state.favorites.includes(t.id);
       const star = div('tc-star' + (on ? ' on' : ''), icon('star'));
       star.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(t.id); });

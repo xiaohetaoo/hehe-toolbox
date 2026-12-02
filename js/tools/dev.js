@@ -2,7 +2,7 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { escapeHtml, div, btn, toast, copyText, fmtBytes, renderTable } = window.ui;
   const { invoke, isDesktop } = window.api;
   const MOD = 'dev';
@@ -503,7 +503,7 @@
             const cs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
             const arr = new Uint32Array(len);
             const CHUNK = 16384;
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 循环变量 i 与外层同名。内层作用域只有循环体，不存在"想读外层却读到内层"的路径；改名会让这段与相邻代码写法不一致，收益只是消除告警。已逐行确认无语义影响。 */
             for (let i = 0; i < len; i += CHUNK) {
               crypto.getRandomValues(arr.subarray(i, Math.min(i + CHUNK, len)));
             }

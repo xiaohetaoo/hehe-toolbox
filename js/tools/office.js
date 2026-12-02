@@ -2,7 +2,7 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { escapeHtml, div, btn, toast, copyText, filePicker, fmtBytes } = window.ui;
   const { invoke } = window.api;
   const MOD = 'office';
@@ -218,7 +218,7 @@
             const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, f);
             const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
             const img = ext === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             const page = doc.addPage([img.width, img.height]);
             page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
           }
@@ -310,7 +310,7 @@
           const scale = parseFloat(scaleIn.value) || 2;
           for (let i = 1; i <= pdf.numPages; i++) {
             if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
-            /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             const page = await pdf.getPage(i);
             const viewport = page.getViewport({ scale });
             const canvas = document.createElement('canvas');

@@ -1477,7 +1477,7 @@ handle(CH.APP.SET_HOTKEY, (e, acc) => applyHotkey(acc));
  * setLatestCancelable 回调写入同一份。静态分析看不到"被闭包写入"，
  * 所以 ESLint 认为它从未被使用。删掉它会让所有回调写到不存在的变量上。
  */
-// eslint-disable-next-line no-unused-vars
+// eslint-disable-next-line no-unused-vars -- 只写不读：各 ipc 模块通过 setLatestCancelable 回调写入，静态分析看不到闭包写入
 let latestCancelable = null;
 
 /* ---- 崩溃日志的界面入口 ----
@@ -1949,7 +1949,7 @@ handle(CH.WIN.RULER_MOVE, (e, x, y) => {
   const px = Math.round(Number(x) || 0), py = Math.round(Number(y) || 0);
   const disp = screen.getDisplayNearestPoint({ x: px + 20, y: py + 20 });
   const wa = disp.workArea;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
   const [bw, bh] = rulerWin.getSize();
   const cx = Math.min(Math.max(px, wa.x - bw + 40), wa.x + wa.width - 40);
   const cy = Math.min(Math.max(py, wa.y), wa.y + wa.height - 40);

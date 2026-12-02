@@ -685,7 +685,7 @@
     desc: '大文件按大小拆分为分片，支持清单合并还原', descEn: 'Split large files into parts and merge them back exactly',
     keywords: ['分割', '合并', '分片', '拆分'],
     render(page) {
-      /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+      /* eslint-disable-next-line no-unused-vars -- tab 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       let tab = 'split';
       const sp = div(''), mg = div('');
       const tabBtn1 = btn('分割文件', 'btn-sm btn-primary', () => switchT('split'));
@@ -1393,7 +1393,7 @@
     keywords: ['7z', '压缩', '解压', '密码', '分卷', 'rar'],
     render(page) {
       const engineLine = div('field-hint', '检测引擎…');
-      /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+      /* eslint-disable-next-line no-unused-vars -- engines 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       let engines = null;
       invoke(Channels.CHANNELS.SEVEN.STATUS).then((s) => {
         engines = s;

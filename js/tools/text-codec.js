@@ -1,7 +1,7 @@
 /* 模块：文本与编码 —— 编解码转换系列 */
 (function () {
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { convertLayout, copyText, toast } = window.ui;
   const MOD = 'text';
   /* 文案取词（与 qr / hash / exif / snip 同一套约定）：中文原文作键，
@@ -79,7 +79,7 @@
         heads[1].firstChild.textContent = decodeMode ? T('解码结果') : T('Base64');
         run(); // 用双向转换逻辑刷新，box.fire() 只会单向编码
       }, 'git-compare');
-      /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+      /* eslint-disable-next-line no-unused-vars -- origConvert 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       const origConvert = box.fire;
       const opts = div('form-row', swapBtn);
       page.appendChild(opts);

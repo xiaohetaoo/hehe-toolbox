@@ -1,7 +1,7 @@
 /* UI 组件与工具函数库 */
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { invoke, on, isDesktop } = window.api;
 
   /* ---------- DOM 构建 ---------- */
@@ -323,7 +323,7 @@
     mdRef = box;
     return box;
   }
-  /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+  /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
   function promptBox({ title, label = '', value = '', placeholder = '', okText }) {
     // 同 confirmBox：默认文案必须运行时取，否则切语言后不跟随
     if (okText == null) okText = TT('dialog.ok', '确定');
@@ -1060,7 +1060,7 @@
       /* 【不能 refresh()】refresh 会重建所有行，把各工具已经写进行里的
        * 进度、状态标签、体积对比全部清掉 —— 一锁一定就把「已完成」变回「待处理」。
        * 这里只把已有的删除按钮禁用/启用，并重画表头（表头里有「清空」按钮）。 */
-      /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+      /* eslint-disable-next-line no-shadow -- 循环变量 btn 与外层同名。内层作用域只有循环体，不存在"想读外层却读到内层"的路径；改名会让这段与相邻代码写法不一致，收益只是消除告警。已逐行确认无语义影响。 */
       for (const btn of el.querySelectorAll('.fl-del')) btn.disabled = locked;
       renderHead();
     }

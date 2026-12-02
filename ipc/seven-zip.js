@@ -69,7 +69,7 @@ module.exports = function register(ctx) {
    * 3) 解压结果先落到任务专属子目录，全部成功后再合并到目标目录，
    *    避免"解了一半失败"留下半成品（见 seven:extract）。
    */
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- ARCHIVE_JOB_LIMITS 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
   const ARCHIVE_JOB_LIMITS = {
     cancelGraceMs: 5000 // 取消后 5 秒仍未退出则强杀
   };

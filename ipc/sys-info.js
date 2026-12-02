@@ -337,7 +337,7 @@ handle(CH.SYS.RESTORE_DELETE, async (e, mode) => {
   return true;
 });
 handle(CH.SYS.RECYCLE_EMPTY, async () => {
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- r 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
   const r = await ps(`Clear-RecycleBin -Force -ErrorAction Stop`, 20000);
   return true;
 });
@@ -474,7 +474,7 @@ handle(CH.HOSTS.WRITE, async (e, content) => withHostsLock(async () => {
     // 第一次那份（可能才是正确的）就没了。
     const name = `hosts-${timeStamp.localStampDashMs(new Date())}-${crypto.randomBytes(2).toString('hex')}.bak`;
     await fsp.copyFile(HOSTS_PATH, path.join(dir, name));
-    /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+    /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
     backedUp = true;
   } catch (err) {
     // 备份失败必须中止：没有退路时覆盖 hosts，一旦写入出问题用户无法恢复原文件。

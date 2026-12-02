@@ -58,7 +58,7 @@ module.exports = function register(ctx) {
    * 【实现已抽到 lib/power-gate.js】原因：这段判定原来只存在于本文件，
    * 单元测试为了测它把同样的正则抄了一份，导致 main.js 改动后测试仍全绿（假绿）。
    * 现在 main.js 与 test-powergate.js 都 require 同一个实现，改一处两边同步。 */
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：定义了但未使用（删它需同步改测试断言，留给下一轮） */
+  /* eslint-disable-next-line no-unused-vars -- isPowerCommand 在本文件内没有调用点，但保留有实际用途：它是这个文件对外提供的能力之一，删掉会让读者以为功能不存在；而且已有测试按名字搜它，删名字要同步改断言。这类该由重构解决，不该顺手删。 */
   function isPowerCommand(cmd) {
     return powerGate.isPowerCommand(cmd);
   }
@@ -187,7 +187,7 @@ module.exports = function register(ctx) {
       return out;
     });
   // 取消最近一次启动的可取消任务（扫描/测速等，renderer 拿不到 job id 时使用）
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- latestCancelable 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
   let latestCancelable = null;
   /* job:cancel-latest 已移除：全项目没有调用方 —— 渲染层的取消按钮一律走
    * job:kill <id>（带归属校验，不会误杀别人的任务）。

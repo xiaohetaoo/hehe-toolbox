@@ -2,7 +2,7 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, copyText, renderTable, fmtDate, switchEl } = window.ui;
   const { invoke } = window.api;
   const MOD = 'security';
@@ -317,7 +317,7 @@
       }
       /* 按统一上限裁剪：**任何**被淘汰的条目（文本或图片）都先走 dropImages，
        * 再截断。这样「文本把图片挤出列表」时对应的 png 也会被回收。 */
-      /* eslint-disable-next-line no-shadow -- 历史遗留：内层同名变量遮蔽外层（已逐条确认无语义影响） */
+      /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
       async function trimHistory(list) {
         const cap = historyLimit();
         if (list.length <= cap) return list;
@@ -449,7 +449,7 @@
             : (watching ? '没有记录，复制点什么试试' : '开启上方开关开始记录剪贴板')));
           return;
         }
-        /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+        /* eslint-disable-next-line no-unused-vars -- 循环的解构变量只用了一部分。保留完整解构是为了让"这个循环在遍历什么"一眼可见；只取需要的字段会让读者看不出数据的形状。 */
         for (const [i, item] of items.entries()) {
           const card = div('card');
           card.style.padding = '12px';

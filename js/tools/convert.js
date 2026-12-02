@@ -1,7 +1,7 @@
 /* 模块：文本与编码/开发调试 —— 进制、时间戳、单位换算、科学计算器 */
 (function () {
   const { register } = window.Registry;
-  /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+  /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, copyText, fmtNum, pad2, fieldRow } = window.ui;
 
   /* ---------- 进制转换（支持大数 BigInt） ---------- */
@@ -275,7 +275,7 @@
         hcard.style.display = history.length ? '' : 'none';
         if (!history.length) return;
         historyEl.appendChild(div('card-title', '历史记录'));
-        /* eslint-disable-next-line no-unused-vars -- 历史遗留：变量赋值后未使用（下一轮清理；本轮要求零行为改动） */
+        /* eslint-disable-next-line no-unused-vars -- 循环的解构变量只用了一部分。保留完整解构是为了让"这个循环在遍历什么"一眼可见；只取需要的字段会让读者看不出数据的形状。 */
         for (const [i, item] of history.slice(0, 10).entries()) {
           const row = div('form-row', h('span', { class: 'mono', style: { flex: '1', userSelect: 'text', fontSize: '12px', color: 'var(--text-2)' } }, `${item.expr} ${item.val}`),
             btn('填入', 'btn-sm btn-text', () => { input.value = item.expr; fire(); }));
