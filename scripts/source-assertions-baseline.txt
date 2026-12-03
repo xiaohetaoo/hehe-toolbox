@@ -159,3 +159,4 @@ scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON
 scripts/gen-icons.js | A=3 | B=0 | exact:读的是渲染产物（render-result.json）与待打包的 PNG 尺寸，不是源码。SA-3 针对「用源码字符串断言替代行为测试」，与读二进制图片无关。
 scripts/pack-icons.js | A=2 | B=0 | exact:读 PNG 二进制来拼 .ico（需要原始字节），不是读源码。ICO 格式要求把 PNG 数据原样嵌入，无法用剥注释的 readSrc。
 scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
+scripts/check-store-ready.js | A=5 | B=0 | exact:读的全是打包产物 —— 解包后的 AppxManifest.xml（要按 XML 结构校验 Identity/能力/图标引用）与 PNG 前 24 字节（取 IHDR 宽高）。SA-3 针对「用源码字符串断言替代行为测试」，与读产物无关；而且这些是 XML/二进制，无法用会剥注释的 readSrc 处理。

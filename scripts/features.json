@@ -68,7 +68,8 @@
       "scripts/check-release-ready.js",
       "lib/query-cache.js",
       "scripts/build-appx.js",
-      "scripts/verify-appx-icons.js"
+      "scripts/verify-appx-icons.js",
+      "scripts/check-store-ready.js"
     ],
     "tests": [
       "test-channels-sync.js",
