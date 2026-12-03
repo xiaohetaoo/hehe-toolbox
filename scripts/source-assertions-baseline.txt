@@ -156,3 +156,6 @@ scripts/test-tab-order.js | A=2 | B=0 | exact:两处读的都是**配置/待执�
 scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待检查的模块原文** —— ① lib/settings-panel.js 的原文（SP1 要在 vm 里跑它验证 UMD，剥注释会改变被测结构）；② index.html（不能用 readSrc，会剥 // 注释吃掉内容）。
 scripts/gen-lint-audit.js | A=3 | B=0 | exact:它审计的对象**就是注释**（eslint-disable 指令写在注释里）。用 readSrc 会剥掉注释，那等于把要审计的东西删掉了。这与 SA-3 的意图（别用源码字符串断言替代行为测试）无关 —— 它是文档生成器。
 scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON 配置，用 JSON.parse 取 version），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与读配置无关。
+scripts/gen-icons.js | A=3 | B=0 | exact:读的是渲染产物（render-result.json）与待打包的 PNG 尺寸，不是源码。SA-3 针对「用源码字符串断言替代行为测试」，与读二进制图片无关。
+scripts/pack-icons.js | A=2 | B=0 | exact:读 PNG 二进制来拼 .ico（需要原始字节），不是读源码。ICO 格式要求把 PNG 数据原样嵌入，无法用剥注释的 readSrc。
+scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。

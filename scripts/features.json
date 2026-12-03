@@ -66,7 +66,9 @@
       "scripts/gen-lint-audit.js",
       "lib/regex-worker.js",
       "scripts/check-release-ready.js",
-      "lib/query-cache.js"
+      "lib/query-cache.js",
+      "scripts/build-appx.js",
+      "scripts/verify-appx-icons.js"
     ],
     "tests": [
       "test-channels-sync.js",

@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **111 个文件**（含本索引）。
+> 本目录共 **112 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（47 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（17 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（18 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -59,6 +59,7 @@
 | [`restart-manager-has-no-file-to-process-mapping.md`](decisions/restart-manager-has-no-file-to-process-mapping.md) | RmGetList 返回的是一组进程，不是「路径 → 进程」的映射。 |
 | [`restart-manager-rejects-directories.md`](decisions/restart-manager-rejects-directories.md) | 给 RmRegisterResources 传目录（而不是文件）时，返回 ERROR_ACCESS_DENIED(5)， |
 | [`source-assertions-not-bulk-rewritten.md`](decisions/source-assertions-not-bulk-rewritten.md) | 交接文档里有一条遗留：项目 716 条源码匹配断言中，有 420 条没写「锁的是」 |
+| [`store-icon-fix-handoff.md`](decisions/store-icon-fix-handoff.md) | 微软商店认证报告文件名：核核工具箱_10.1.1.11_screenshot1.jpg |
 | [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
 | [`strip-comments-must-recognize-regex.md`](decisions/strip-comments-must-recognize-regex.md) | 朴素地扫描「// 到行尾」与「/ 到 /」会把正则字面量内部的字符 |
 | [`ui-tests-not-merged-into-one-electron.md`](decisions/ui-tests-not-merged-into-one-electron.md) | npm run test:ui 跑 21 个脚本，每个脚本自己： |

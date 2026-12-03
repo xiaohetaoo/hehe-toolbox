@@ -27,7 +27,9 @@
     "test:cli": "node scripts/test-cli.js",
     "test:ci-env": "node scripts/test-ci-env.js",
     "test:fast": "node scripts/run-tests.js --fast",
-    "release:check": "node scripts/check-release-ready.js"
+    "release:check": "node scripts/check-release-ready.js",
+    "build:appx": "node scripts/build-appx.js",
+    "verify:appx": "node scripts/verify-appx-icons.js"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",
