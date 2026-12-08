@@ -3717,23 +3717,59 @@ if (process.env.HEHE_SMOKE) {
         expect('.tool-grid', 'display', 'grid', '工具网格');
         const icon = document.querySelector('.tool-card .tc-icon');
         if (icon && !pxNear(getComputedStyle(icon).width, '38px')) styleErrs.push('卡片图标尺寸异常: ' + getComputedStyle(icon).width);
-        // 卡片顺序：模块页渲染出来的顺序必须与 Registry.ORDER 一致。
-        // ORDER 是手写的，写成「相邻同类」的意图如果被改坏，界面上看不出来 ——
-        // 卡片还是那些卡片，只是顺序乱了。这里逐模块比对渲染顺序与表内顺序。
-        /* 【比较基准必须与渲染取值一致】v0.4.2 起卡片标题走 Registry.toolName()
-         * （英文界面取 nameEn），而这段冒烟原来直接拿 t.name 比 —— 只要界面语言
-         * 不是中文就会全部「顺序不一致」。冒烟跑在默认语言下，所以本地看不出来，
-         * CI 上才暴露。修法：两边都走同一个取值函数。 */
+        // 卡片顺序：模块页渲染出来的顺序必须与「渲染本该用的顺序」一致。
+        //
+        /* 【2026-12-08 修正断言基准】commit 489f844 加了「工具卡片可拖拽排序 +
+         * 默认按拼音/字母排序」—— 渲染层从此走 SortTools.applyCustomOrder()，
+         * 没有自定义序时按**拼音/字母**排，而不再是 Registry.ORDER 的手写顺序。
+         *
+         * 这段冒烟断言却还在比 Registry.ORDER，于是 9 个模块全部报
+         * 「渲染顺序与 ORDER 不一致」，CI 的 Smoke test 直接红。
+         * （本地跑不出来：本地有 state.toolOrder 的自定义序，走的是另一条分支。）
+         *
+         * 【为什么不能简单地把断言删掉】顺序仍然要验 —— 只是基准要换成
+         * 「渲染层真正的期望顺序」。这里直接调 window.SortTools 复算一遍，
+         * 断言「DOM 里的顺序 === 按同一套规则算出来的顺序」。
+         *
+         * 【仍然保留 ORDER 分组检查】ORDER 是卡片「相邻同类」意图的唯一来源
+         * （rank() 读它决定默认序的分组），缺了它排序会退化成纯字典序 ——
+         * 那是个看不出来的设计退化，所以这条断言留着。 */
         const orderMismatch = [];
         for (const m of window.Registry.MODULES) {
           window.App.showView({ type: 'module', moduleId: m.id });
           await tick();
           const rendered = [...document.querySelectorAll('.tool-card .tc-name')].map(e => e.textContent.trim());
-          const want = window.Registry.byModule(m.id).map(t => window.Registry.toolName(t));
+
+          /* 复算期望顺序：与 js/app.js 的 orderedToolsOf() 用同一套参数。
+           * · 可见性过滤器是全局函数 window.toolVisible（app.js 第 9 行解构）
+           * · 自定义序在 window.App.state.toolOrder[moduleId]
+           *
+           * 这两处都要与渲染严格一致，否则又会变成「拿错基准」的老问题。 */
+          const tv = /** @type {any} */ (window).toolVisible;
+          const visible = window.Registry.byModule(m.id).filter((t) => (typeof tv === 'function' ? tv(t) : true));
+          const S = /** @type {any} */ (window).SortTools;
+          const st = window.App.state || {};
+          const custom = (st.toolOrder && st.toolOrder[m.id]) || null;
+          let want;
+          if (S && typeof S.applyCustomOrder === 'function') {
+            want = S.applyCustomOrder(visible, custom, {
+              nameOf: (t) => window.Registry.toolName(t),
+              initialOf: (window.Pinyin && window.Pinyin.initialOf) || null,
+            }).map((t) => window.Registry.toolName(t));
+          } else {
+            /* 排序模块没加载：退回 Registry 顺序（此时渲染也应该是这个顺序） */
+            want = visible.map((t) => window.Registry.toolName(t));
+          }
+
           if (rendered.length !== want.length) {
             orderMismatch.push(m.id + ': 卡片数 ' + rendered.length + ' ≠ ' + want.length);
           } else if (rendered.join('|') !== want.join('|')) {
-            orderMismatch.push(m.id + ': 渲染顺序与 ORDER 不一致');
+            /* 只报前 3 个差异位置，避免日志刷屏 */
+            const diff = [];
+            for (let i = 0; i < rendered.length && diff.length < 3; i++) {
+              if (rendered[i] !== want[i]) diff.push('#' + i + ' 界面「' + rendered[i] + '」≠ 期望「' + want[i] + '」');
+            }
+            orderMismatch.push(m.id + ': 渲染顺序与排序规则不一致（' + diff.join('; ') + '）');
           }
           // 未登记的工具会排到末尾（靠 MAX_SAFE_INTEGER 兜底），这属于设计疏漏
           if (!window.Registry.ORDER[m.id]) orderMismatch.push(m.id + ': 没有 ORDER 分组');
