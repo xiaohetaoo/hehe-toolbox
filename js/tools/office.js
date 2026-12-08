@@ -399,6 +399,10 @@
         if (!target) return toast('请先选择文档', 'warn');
         view.innerHTML = '';
         const ext = target.split('.').pop().toLowerCase();
+        /* Office 预览要先转成 PDF。转换结果不能留在固定的 preview-tmp：
+         * 每预览一次就多一份 PDF，用户看十几个文档后目录会一直堆。
+         * 本次预览用独立子目录，渲染完在 finally 里整目录删掉。 */
+        let previewTmpDir = null;
         try {
           if (ext === 'pdf') return await renderPdf(target, mySeq);
           if (ext === 'txt' || ext === 'md' || ext === 'markdown') return await renderText(target, ext !== 'txt', mySeq);
@@ -411,9 +415,10 @@
               return;
             }
             status.textContent = '经 LibreOffice 转换中…（首次较慢）';
-            const tmpDir = (await invoke(Channels.CHANNELS.APP.GET_INFO)).userData + '/preview-tmp';
+            const tmpRoot = (await invoke(Channels.CHANNELS.APP.GET_INFO)).userData + '/preview-tmp';
             if (mySeq !== previewSeq) return;
-            const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: [target], target: 'pdf', outDir: tmpDir });
+            previewTmpDir = tmpRoot + '/run-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+            const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: [target], target: 'pdf', outDir: previewTmpDir });
             if (mySeq !== previewSeq) return;
             const res = r.results && r.results[0];
             if (!res || !res.ok) throw new Error('转换失败：' + ((res && res.err) || '未知'));
@@ -425,6 +430,12 @@
           if (mySeq !== previewSeq) return;
           status.textContent = '✗ ' + window.api.errText(e);
           toast(window.api.errText(e), 'error');
+        } finally {
+          /* 仅清本次转换的临时目录；删除失败（PDF 仍被 pdf.js 占用等）
+           * 也不影响预览结果，下一次预览会换新目录，不会覆盖。 */
+          if (previewTmpDir) {
+            try { await invoke(Channels.CHANNELS.FS.DELETE, previewTmpDir, true); } catch (e) { /* 已离开页面或文件被占用 */ }
+          }
         }
       }
       /* 【防重入】Office 转 PDF 要拉起 LibreOffice（首次可达十几秒），

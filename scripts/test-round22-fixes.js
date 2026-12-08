@@ -50,4 +50,18 @@ t('S4 文件列表：链接必须标出来，批量改名不能改链接本身',
   assert.ok(/!it\.path \|\| it\.isLink/.test(ui), '拖拽展开没有跳过链接');
 });
 
+t('S5 文档预览：Office 转换临时目录本轮用完就删', () => {
+  const s = src('js/tools/office.js');
+  /* 锁的是：预览 Office 文档必须先把 PDF 落到 preview-tmp。以前固定目录
+   * 会随着预览次数一直堆；现在每次预览独立子目录，finally 里整目录删除。 */
+  assert.ok(/previewTmpDir\s*=\s*tmpRoot/.test(s), '没有为每次预览建独立临时目录');
+  assert.ok(/finally\s*\{[\s\S]{0,500}FS\.DELETE,\s*previewTmpDir/.test(s), '没有清理预览临时目录');
+});
+
+t('S6 时间戳转换：非法输入不能保留可复制的旧结果', () => {
+  const s = src('js/tools/convert.js');
+  assert.ok(/outGrid\.innerHTML\s*=\s*'';[\s\S]{0,200}tsOut\.value\s*=\s*'';/.test(s),
+    'fireTs 在报错前没有清空结果框');
+});
+
 done();
