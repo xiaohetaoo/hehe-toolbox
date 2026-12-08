@@ -890,6 +890,8 @@
         if (!dirs.length) return;
         const scroll = div('table-scroll');
         const table = h('table', { class: 'table' });
+        /* 单列表格也给表头，和 renderTable 的表格一致；静态字面量，没有注入面。 */
+        table.insertAdjacentHTML('beforeend', '<thead><tr><th scope="col">空目录</th></tr></thead>');
         const tbody = h('tbody');
         for (const d of dirs) {
           const tr = h('tr', null, h('td', { class: 'mono', style: { fontSize: '12px' } }, d.path));
