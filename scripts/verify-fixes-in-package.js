@@ -693,10 +693,11 @@ const CHECKS_BY_VERSION = {
     ['js/ui.js', 'C3 kvGrid 标签仍是 --text-2',
       (s2) => /fontSize: '12px', color: 'var\(--text-2\)'/.test(s2)],
   ],
-  /* v0.10.6：商店包补中文语言声明 + 表格表头修复 + 启动项兜底。
+  /* v0.10.7：商店包补中文语言声明 + 表格表头修复 + 启动项兜底。
    * 语言声明在 AppxManifest 里（asar 之外），由 check-store-ready 验；
-   * 这里验打进 asar 的两处行为修复。 */
-  '0.10.6': [
+   * 这里验打进 asar 的两处行为修复。0.10.6 因 CI 缺 winCodeSign 未发布，
+   * 本版内容相同 + 构建链修复。 */
+  '0.10.7': [
     ['js/ui.js', 'C1 表头真的挂进了 thead（R198 的核心修复）',
       (s2) => /thead\.appendChild\(trh\)/.test(s2)],
     ['lib/startup-inventory.js', 'C2 服务兜底保留 startMode 并过滤非 Auto',

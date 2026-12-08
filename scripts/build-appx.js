@@ -60,15 +60,46 @@ function findIa32Source() {
     .find((d) => fs.existsSync(path.join(d, 'makepri.exe')));
 }
 
-const src = findIa32Source();
+/* 缓存里没有 winCodeSign 时，用 electron-builder 自己的下载器取一份。
+ *
+ * ============ 为什么必须自己下 ============
+ * Release 流水线在**干净的 runner** 上构建 appx。没配签名证书时
+ * electron-builder 会「跳过签名」，因此**根本不会去下载 winCodeSign**；
+ * 而 makepri/makeappx 就在这个包里。结果是本地能构建、CI 上必然报
+ * 「找不到 ia32 版构建工具」——2026-12-08 的 v0.10.6 发版第一次跑就栽在这里。
+ *
+ * getWindowsKitsBundle 是 electron-builder 内部用的同一个函数：
+ * 传 winCodeSign:null 走 legacy 包（winCodeSign-2.6.0），返回解压后的
+ * windows-10/ia32 目录。它自己带缓存与校验和，不用手写下载逻辑。 */
+async function resolveIa32Source() {
+  const found = findIa32Source();
+  if (found) return found;
+  console.log('缓存里没有 winCodeSign，正在用 electron-builder 的下载器获取…');
+  try {
+    const { getWindowsKitsBundle } = require('app-builder-lib/out/toolsets/windows');
+    /* arch 必须是 builder-util 的 Arch 枚举值（ia32 = 0），不能传字符串：
+     * 源码里写的是 Arch[arch]，传 'ia32' 会取出数字 0，path.resolve 直接抛
+     * ERR_INVALID_ARG_TYPE。 */
+    const { Arch } = require('builder-util');
+    const r = await getWindowsKitsBundle({ winCodeSign: null, arch: Arch.ia32 });
+    const dir = r && r.kit;
+    if (dir && fs.existsSync(path.join(dir, 'makepri.exe'))) return dir;
+    console.log('  下载后的目录里没有 makepri.exe：' + dir);
+  } catch (e) {
+    console.log('  下载失败：' + ((e && e.message) || e));
+  }
+  return null;
+}
 
-/* 如果 electron-builder 缓存里没有，说明还没构建过，需要先跑一次
- * （它会自动下载 winCodeSign）。这时给出明确指引而不是静默失败。 */
+(async function main() {
+const src = await resolveIa32Source();
+
+/* 如果下载也失败，给出明确指引而不是静默失败。 */
 if (!src) {
-  console.log('✗ 找不到 ia32 版构建工具');
+  console.log('✗ 找不到 ia32 版构建工具，且自动下载失败');
   console.log('  路径: %LOCALAPPDATA%\\electron-builder\\Cache\\winCodeSign\\*\\windows-10\\ia32\\');
-  console.log('  原因: electron-builder 的 winCodeSign 缓存还没下载');
-  console.log('  解决: 先跑一次 `npx electron-builder --win portable`（触发下载），再回来');
+  console.log('  原因: winCodeSign 缓存不存在，联网下载也没成功');
+  console.log('  解决: 检查网络后重跑本脚本；或手动执行一次 `npx electron-builder --win appx` 触发下载');
   process.exit(1);
 }
 
@@ -130,3 +161,7 @@ for (const f of out) {
 
 /* ---- ⑤ 快速校验包内图标（防回归） ---- */
 console.log('\n提示：运行 `node scripts/verify-appx-icons.js` 校验包内磁贴图标');
+})().catch((e) => {
+  console.log('\n✗ 构建脚本异常：' + ((e && e.stack) || e));
+  process.exit(1);
+});
