@@ -108,7 +108,10 @@
         div('form-row',
           btn('格式化', 'btn-sm btn-primary', fire),
           btn('压缩', 'btn-sm btn-secondary', () => {
-            try { out.value = JSON.stringify(JSON.parse(ta.value)); } catch (e) { toast('JSON 有误：' + window.api.errText(e), 'error'); }
+            /* 压缩失败时不能留着上一次的压缩结果：toast 只闪一下，
+             * 结果框看起来仍像“这次压缩出来的”，复制按钮会复制旧内容。 */
+            try { out.value = JSON.stringify(JSON.parse(ta.value)); }
+            catch (e) { out.value = ''; toast('JSON 有误：' + window.api.errText(e), 'error'); }
           }),
           btn('示例', 'btn-sm btn-text', () => { ta.value = '{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}'; fire(); }))));
       page.appendChild(div('card', div('card-title', '格式化结果'), out, div('form-row', btn('复制', 'btn-sm btn-secondary', () => copyText(out.value)))));
