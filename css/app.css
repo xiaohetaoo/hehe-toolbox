@@ -761,7 +761,12 @@ body {
 }
 .card-title { font-size: 14px; font-weight: 500; color: var(--text-1); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
 .card-title .icon { color: var(--primary); }
-.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+/* 【卡片等高】grid 默认只会让「同一行」等高（stretch），不同行仍然各高各的，
+   截图里左列两行描述、右列一行描述，一行行参差不齐。
+   grid-auto-rows: 1fr 让所有隐式行平分同一份高度 —— 容器高度不确定时，
+   1fr 行会取「最高那一行」的高度，于是整张网格的卡片一样高。
+   配合下面 .tc-name / .tc-desc 的行数钳制，内容多的卡片不会被撑高、也不会把整行拉长。 */
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }
 /* 相似图片查找的结果格：缩略图 + 文件名（媒体模块 img-dedup） */
 .sim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .sim-cell {
@@ -780,6 +785,8 @@ body {
   display: flex; gap: 12px; align-items: flex-start; cursor: pointer;
   box-shadow: var(--shadow-card);
   transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s, background 0.2s; position: relative;
+  /* 撑满所在格：与 .tool-grid 的 grid-auto-rows: 1fr 一起保证所有卡片等高 */
+  height: 100%; box-sizing: border-box;
 }
 .tool-card:hover { border-color: var(--primary); background: var(--hover-fill); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
 .tool-card .tc-icon {
@@ -791,6 +798,11 @@ body {
  * （「查看磁盘的系统健康状态与寿命读数」），用户靠它判断要不要点进去。
  * 实测 46 处、10 个页面。12px + 3.24:1 不达标。 */
 .tool-card .tc-desc { font-size: 12px; color: var(--text-2); margin-top: 3px; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
+/* 名称钳到 1 行、描述钳到 2 行：卡片高度因此只取决于网格，不取决于文案长短。
+   被截断的内容在「?」说明弹窗里看得到全文。 */
+.tool-card .tc-name, .tool-card .tc-desc { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.tool-card .tc-name { -webkit-line-clamp: 1; }
+.tool-card .tc-desc { -webkit-line-clamp: 2; }
 .tool-card .tc-star { position: absolute; right: 10px; top: 10px; color: var(--text-3); opacity: 0; transition: opacity 0.15s; }
 .tool-card:hover .tc-star { opacity: 1; }
 /* fill 必须落在 svg 自身：.icon 自己写了 fill:none，父级 .tc-star.on 的 fill 继承不过去，
@@ -815,6 +827,58 @@ body {
 .tool-card.danger.closed .tc-danger-tag { background: transparent; border: 1px solid var(--danger-line); color: var(--text-3); }
 .tool-card .tc-lock { position: absolute; right: 10px; top: 10px; color: var(--danger); opacity: 0.85; }
 .tool-card.danger.closed .tc-lock { color: var(--text-3); opacity: 0.8; }
+
+/* ---- 工具卡右上角的问号：查看说明 ----
+   位置在星标/锁的左侧（right:32px），三者在同一行不会互相压住。
+
+   【2026-12-08 改成悬停才显示】原来是 opacity: 0.8 常显 —— 卡片一多，
+   满屏小问号很吵，而它只是「查看说明」的辅助入口，不是主要操作。
+   改成与 .tc-star（星标）一致的交互：
+     默认不可见 → 悬停卡片淡入 → 悬停自己高亮
+
+   【为什么保留 :focus-visible】纯 opacity:0 会让键盘用户「聚焦到一个
+   看不见的东西」。聚焦时必须与悬停同等可见，否则可访问性倒退。 */
+.tool-card .tc-help {
+  position: absolute; right: 32px; top: 10px; color: var(--text-2); opacity: 0;
+  width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; cursor: pointer; transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.tool-card:hover .tc-help { opacity: 1; }
+.tool-card .tc-help:hover { opacity: 1; color: var(--primary); background: var(--hover-fill); }
+.tool-card .tc-help:focus-visible { opacity: 1; color: var(--primary); background: var(--hover-fill); }
+
+/* ---- 右键菜单（卡片：查看说明 / 隐藏卡片）----
+   z-index 高于 modal 遮罩（1500）之下、toast（2000）之下：菜单只会从卡片上
+   打开，不会与弹窗同屏；取 1600 是为了压住页面里其它绝对定位元素。 */
+.ctx-menu {
+  position: fixed; z-index: 1600; min-width: 168px; padding: 5px;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-modal);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 5px;
+  font-size: 13px; color: var(--text-1); cursor: pointer; white-space: nowrap;
+}
+.ctx-item:hover, .ctx-item:focus-visible { background: var(--hover-fill); }
+.ctx-item.danger { color: var(--danger); }
+.ctx-item .icon { color: var(--text-3); }
+.ctx-item.danger .icon { color: var(--danger); }
+.ctx-label { line-height: 1.4; }
+
+/* ---- 说明弹窗正文 ---- */
+.tool-help-body { display: flex; flex-direction: column; gap: 10px; }
+.tool-help-desc { font-size: 12px; color: var(--text-3); line-height: 1.6; }
+.tool-help-text { font-size: 14px; color: var(--text-1); line-height: 1.75; white-space: pre-wrap; }
+
+/* ---- 设置页：隐藏的卡片 ---- */
+.hidden-list { display: flex; flex-direction: column; width: 100%; gap: 8px; margin-top: 8px; }
+.hidden-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--border-light); border-radius: 8px; background: var(--page-bg);
+}
+.hidden-name { font-size: 13px; font-weight: 500; color: var(--text-1); flex: none; }
+.hidden-desc { font-size: 12px; color: var(--text-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden-row .btn { flex: none; }
 
 /* ---- 首页：搜索主导 ----
    搜索框是这块区域唯一的主视觉；分类浏览降为次级、可被搜索结果整体替换。 */
