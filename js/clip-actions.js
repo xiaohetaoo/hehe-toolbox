@@ -250,8 +250,16 @@
       body.appendChild(im);
     } else if (analysis.kind === 'text' || analysis.kind === 'json' || analysis.kind === 'mojibake') {
       const pre = ui.div('clip-act-preview mono');
-      pre.textContent = (clip && clip.text ? clip.text : '').slice(0, 600);
+      /* 【截断要留痕】600 字是预览上限，但原来是硬切：长文本（日志、报错堆栈）
+       * 正好切在一行中间，用户看不出后面还有内容，会以为剪贴板就是这些。
+       * 现在补省略号与一行说明，讲清「预览多少字 / 实际多少字」。 */
+      const clipText = clip && clip.text ? clip.text : '';
+      pre.textContent = clipText.slice(0, 600) + (clipText.length > 600 ? '…' : '');
       body.appendChild(pre);
+      if (clipText.length > 600) {
+        body.appendChild(ui.div('field-hint',
+          '预览只显示前 600 字（全文 ' + clipText.length + ' 字）；下面的动作会用完整内容'));
+      }
     } else if (analysis.kind === 'color') {
       /* 颜色值给个色块，比一行 #RRGGBB 直观 */
       const box = ui.div('clip-act-color');

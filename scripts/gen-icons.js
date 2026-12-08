@@ -52,6 +52,46 @@ const SIZES = [
   { name: 'ico-256', px: 256 },
 ];
 
+/* ============ 图标已换回「蓝色六边形」（商店审核通过的那一版） ============
+ *
+ * 【为什么要在这里留这段历史】2026-12-08 商店审核通过，用的是**老图标**
+ * （蓝色渐变圆角方块 + 空心六边形 + 中心白点）。为了让安装后的图标与
+ * 商店页面一致，最新构建也换回老图标。
+ *
+ * 【为什么不能直接用老的 assets/icon.ico.bak】
+ * 它只有 16/32/48/64/128/256 六个尺寸，**缺 MSIX 要求的 44/150/310** ——
+ * 直接恢复会让 electron-builder 回退到 SampleAppx 默认图标，
+ * 那正是 2026-12-03 认证失败（10.1.1.11）的直接原因。
+ *
+ * 所以这里按老图标的**实测几何**用 SVG 复刻，渲染全部 26 个尺寸。
+ *
+ * ============ 复刻参数（从 256x256 老位图实测） ============
+ *   画布           256x256（背景方块铺满）
+ *   圆角           17px = 短边 6.6%
+ *   底色           竖向渐变 #397AFF → #2A6EFF → #1C62FF
+ *   六边形         正六边形，外接宽度 134px（占画布 52.3%），
+ *                  描边 14px，**半径要扣掉半个描边**（stroke 向外扩展 7px），
+ *                  所以 hexR = 77.4 - 7 = 70.4
+ *   中心白点       半径 25px（占画布 9.8%）
+ *
+ * 校验方式：渲染 256px 后与老位图逐点比对 ——
+ *   中心行白色区间  老 [61,74][102,153][181,194]  新 [60,73][103,152][182,195]
+ *   垂直中线       老 [52,66][102,153][190,204]  新 [51,65][103,152][190,204]
+ *   水平误差 0px、垂直误差 2px（抗锯齿的 1px 偏差）
+ *
+ * ============ 历史：曾经试过汉字方案 ============
+ * 2026-12-03 为了过认证换成了「核」字，但「核」有 10 画，16/24px 下糊成色块。
+ * 实测 6 种方案后小尺寸改用「木」。现在既然商店接受了六边形，就用回它 ——
+ * 几何图形不受笔画数限制，16px 也能看清轮廓。
+ */
+const HEX_FILL_TOP = '#397AFF';
+const HEX_FILL_MID = '#2A6EFF';
+const HEX_FILL_BOT = '#1C62FF';
+const HEX_STROKE = 14;      /* 256 基准下的描边宽度 */
+const HEX_RADIUS = 70.4;    /* 77.4 - 7（扣掉描边向外扩展的一半） */
+const HEX_DOT_R = 25;       /* 中心白点半径 */
+const HEX_CORNER = 17;      /* 圆角半径 */
+
 
 /* ---- 渲染器 ---- */
 const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -93,19 +133,41 @@ const PAGE = ${JSON.stringify(PAGE)};
 const SIZES = ${JSON.stringify(SIZES)};
 const OUT = ${JSON.stringify(OUT)};
 
+const HEX_FILL_TOP = ${JSON.stringify(HEX_FILL_TOP)};
+const HEX_FILL_MID = ${JSON.stringify(HEX_FILL_MID)};
+const HEX_FILL_BOT = ${JSON.stringify(HEX_FILL_BOT)};
+const HEX_STROKE = ${HEX_STROKE};
+const HEX_RADIUS = ${HEX_RADIUS};
+const HEX_DOT_R = ${HEX_DOT_R};
+const HEX_CORNER = ${HEX_CORNER};
+
 function svgFor(w, h) {
-  const rx = Math.round(Math.min(w, h) * 0.2);
-  const fs2 = Math.round(Math.min(w, h) * 0.672);
+  const shortSide = Math.min(w, h);
+  /* 按 256 基准等比缩放 */
+  const sc = shortSide / 256;
+  const bx = w / 2, by = h / 2;
+  const rx = HEX_CORNER * sc;
+  const hexR = HEX_RADIUS * sc;
+  const sw = HEX_STROKE * sc;
+  const dotR = HEX_DOT_R * sc;
+
+  /* 尖角向上的正六边形：从 -90° 开始每 60° 一个顶点 */
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    pts.push((bx + hexR * Math.cos(a)).toFixed(2) + ',' + (by + hexR * Math.sin(a)).toFixed(2));
+  }
+
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h +
     '" viewBox="0 0 ' + w + ' ' + h + '">' +
-    '<defs><linearGradient id="g" x1="0" y1="0" x2="0.35" y2="1">' +
-    '<stop offset="0" stop-color="#3879FF"/><stop offset="0.55" stop-color="#1A60FF"/>' +
-    '<stop offset="1" stop-color="#0B3FD9"/></linearGradient></defs>' +
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="' + HEX_FILL_TOP + '"/>' +
+    '<stop offset="0.5" stop-color="' + HEX_FILL_MID + '"/>' +
+    '<stop offset="1" stop-color="' + HEX_FILL_BOT + '"/></linearGradient></defs>' +
     '<rect width="' + w + '" height="' + h + '" rx="' + rx + '" fill="url(#g)"/>' +
-    '<text x="' + (w / 2) + '" y="' + (h / 2) + '" text-anchor="middle" ' +
-    'dominant-baseline="central" font-family="HarmonyOS Sans SC, HarmonyOS Sans, ' +
-    'Microsoft YaHei, sans-serif" font-weight="700" font-size="' + fs2 + '" ' +
-    'fill="#FFFFFF">核</text></svg>';
+    '<polygon points="' + pts.join(' ') + '" fill="none" stroke="#FFFFFF" ' +
+    'stroke-width="' + sw + '" stroke-linejoin="round"/>' +
+    '<circle cx="' + bx + '" cy="' + by + '" r="' + dotR + '" fill="#FFFFFF"/></svg>';
 }
 
 app.on('ready', async () => {
@@ -140,6 +202,10 @@ app.on('ready', async () => {
   app.quit();
 });
 `;
+
+/* 输出目录可能不存在（第一次跑、或被清理过）—— 原本这里假设它已存在，
+ * 报 ENOENT。顺手建好。 */
+fs.mkdirSync(OUT, { recursive: true });
 
 fs.writeFileSync(path.join(OUT, '.tmp-render-runner.js'), RUNNER, 'utf8');
 

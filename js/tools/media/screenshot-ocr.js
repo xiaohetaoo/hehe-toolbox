@@ -4,7 +4,7 @@
   const { register } = window.Registry;
 /* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
  * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
-const T = (zh) => TT('screenshotocr', zh);
+const T = (zh, vars) => TT('screenshotocr', zh, vars);
   const { escapeHtml, div, btn, toast, copyText, filePicker, progressEl } = window.ui;
   const { invoke } = window.api;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
@@ -42,7 +42,13 @@ register({
       if (window.__ocrPendingPath) {
         const p = window.__ocrPendingPath;
         window.__ocrPendingPath = null;
-        setTimeout(() => handleFile(p).catch(() => {}), 200);
+        /* 这张图是主进程为「截图后 OCR」专门写的临时文件，读完就该删；
+         * 否则用户每截一次图做 OCR，%TEMP% 就多一张全屏 PNG。 */
+        setTimeout(() => {
+          handleFile(p).catch(() => {}).finally(() => {
+            invoke(Channels.CHANNELS.FS.DELETE, p).catch(() => {});
+          });
+        }, 200);
       }
       /* 【OCR 必须带超时 —— 否则失败时界面永久停在T('初始化…')】
        * tesseract.js 的 recognize 返回的 promise 在某些失败路径上**永不 settle**：
@@ -111,7 +117,7 @@ register({
           /* 离开页面/换图后旧 worker 可能才返回：此刻页面已可能被复用。 */
           if (myOcr !== ocrRunSeq) return;
           result.value = (r.data.text || '').trim();
-          status.textContent = `✓ 识别完成（置信度 ${(r.data.confidence || 0).toFixed(0)}%）`;
+          status.textContent = T('✓ 识别完成（置信度 {c}%）', { c: (r.data.confidence || 0).toFixed(0) });
           prog.hide();
           toast(T('识别完成'), 'success');
         } catch (e) {

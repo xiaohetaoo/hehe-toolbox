@@ -173,5 +173,33 @@ t('CL15 CLI 能在纯 node 下跑（不 require electron）', () => {
   assert.ok(!/electron/i.test(r.err), 'stderr 里出现了 electron 相关错误');
 });
 
+/* ---- 9. csv 的输入守卫 ---- */
+t('CL16 csv 传目录：给中文说明，而不是甩一段 EISDIR 堆栈', () => {
+  /* 锁的是：readFileSync 对目录抛 EISDIR，CLI 会把整段 Node 堆栈打给用户。
+   * 同一个文件里的 cmdHash 早就单独判过目录，csv 漏了这一条。 */
+  const r = run(['csv', ROOT]);
+  assert.notStrictEqual(r.code, 0);
+  assert.ok(/文件夹/.test(r.err), '没有说明这是一个文件夹');
+  assert.ok(!/EISDIR|at Object\.|node:internal/.test(r.err), '仍然把 Node 堆栈打印出来了');
+});
+
+t('CL17 csv 超过上限：说清多大、上限多少，而不是把进程 OOM 掉', () => {
+  /* 锁的是：CSV 解析必须整段读进内存（字段里可以带换行，不能逐行流式切），
+   * 几百 MB 会把 CLI 直接 OOM，用户什么提示都看不到。用 truncate 造稀疏
+   * 文件，不真写 65 MB。 */
+  const fs = require('fs');
+  const p = path.join(ROOT, '.tmp-cli-csv-big-' + Date.now() + '.csv');
+  fs.writeFileSync(p, 'a,b\n', 'utf8');
+  fs.truncateSync(p, 65 * 1024 * 1024);
+  try {
+    const r = run(['csv', p]);
+    assert.notStrictEqual(r.code, 0);
+    assert.ok(/文件太大/.test(r.err), '没有说明文件太大');
+    assert.ok(/64 MB/.test(r.err), '没有说明上限是多少');
+  } finally {
+    try { fs.unlinkSync(p); } catch (e) {}
+  }
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

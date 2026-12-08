@@ -389,6 +389,15 @@ t('6c freeBytes 读不到时必须显式标记「未校验」，不能静默跳�
   assert.strictEqual(tight.code, 'NO_SPACE', '空间确实不够时应当拒绝');
 });
 
+t('6e needBytes 未知时不能用 0+余量误判空间不足', () => {
+  const dm = require(path.join(ROOT, 'lib', 'dir-move'));
+  const B = String.fromCharCode(92);
+  const base = { src: 'C:' + B + 'a', dst: 'D:' + B + 'b', srcExists: true, srcIsDir: true, dstExists: false, freeBytes: 1e6, allowSameVolume: false };
+  const r = dm.validateMove(Object.assign({}, base, { needBytes: null }));
+  assert.strictEqual(r.ok, true, '体积未知不该按 0 字节 + 64MB 余量误杀：' + r.reason);
+  assert.strictEqual(r.needBytesUnknown, true, 'needBytes=null 时没有标记「未知」');
+});
+
 t('6d 界面把「未校验」如实说出来', () => {
   const code = stripComments(read('js/tools/dir-move.js'));
   assert.ok(/freeBytesUnknown/.test(code), '界面没有使用 freeBytesUnknown 标记');

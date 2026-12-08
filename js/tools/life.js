@@ -17,7 +17,9 @@
       let total = 25 * 60, remain = 25 * 60, running = false, timer = null, startTs = 0;
       let swElapsed = 0; // 秒表已累计秒数：暂停时冻结，开始时用它扣回锚点
       const display = h('div', { class: 'stat-num', style: { fontSize: '64px', textAlign: 'center', fontVariantNumeric: 'tabular-nums', position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)' } }, '25:00');
-      const statusText = h('div', { style: { textAlign: 'center', color: 'var(--text-3)', marginBottom: '10px' } }, '专注模式 · 25 分钟');
+      /* 【状态文字用 --text-2】这是「专注模式 · 25 分钟」「休息 · 5 分钟」——
+       * 用户靠它确认当前处于哪个阶段，13px 正文配 3.24:1 容易看漏。 */
+      const statusText = h('div', { style: { textAlign: 'center', color: 'var(--text-2)', marginBottom: '10px' } }, '专注模式 · 25 分钟');
       // 数字叠在圆环中央，作为一个整体呈现
       const ring = h('div', { style: { position: 'relative', display: 'flex', justifyContent: 'center', margin: '10px 0 18px' } });
       const canvas = h('canvas', { width: 220, height: 220 });
@@ -41,6 +43,16 @@
         const v = parseInt(countIn.value, 10);
         targetPomodoros = Math.max(1, Math.min(20, Number.isFinite(v) ? v : 4));
         paintDone();
+      }
+      /* 【时长必须夹取】`<input min max>` 只约束步进按钮，用户直接敲 0、
+       * -5 或 9999 都能填进去：0 被 `|| 25` 悄悄换成 25；-5 得到 total=-300，
+       * 第一个 tick 就判「到点」，用户看到的是"点开始立刻完成"；9999 分钟
+       * 则让这一轮永远结束不了、环上的进度也失去意义。休息时长同理。
+       * 夹到界面标称的范围（专注 1-120 分、休息 1-60 分），与 README 一致。 */
+      function readMinutes(el, def, max) {
+        const v = parseInt(el.value, 10);
+        const n = Number.isFinite(v) ? v : def;
+        return Math.min(max, Math.max(1, n)) * 60;
       }
       function fmt(sec) { sec = Math.max(0, Math.ceil(sec)); return `${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`; }
       function drawRing(ratio, color) {
@@ -116,15 +128,16 @@
           pomodoros++;
           paintDone();
           toast(`完成一个番茄！(${pomodoros}/${targetPomodoros})，休息一下`, 'success', 4000);
-          notify(`完成第 ${pomodoros} 个番茄，休息 ${restIn.value} 分钟`);
+          const restMin = readMinutes(restIn, 5, 60) / 60;
+          notify(`完成第 ${pomodoros} 个番茄，休息 ${restMin} 分钟`);
           phase = 'rest';
-          total = (parseInt(restIn.value) || 5) * 60;
-          statusText.textContent = `休息中 · ${restIn.value} 分钟`;
+          total = restMin * 60;
+          statusText.textContent = `休息中 · ${restMin} 分钟`;
         } else {
           toast('休息结束，开始新番茄', 'success', 3000);
           notify('休息结束，开始新的专注！');
           phase = 'work';
-          total = (parseInt(workIn.value) || 25) * 60;
+          total = readMinutes(workIn, 25, 120);
           statusText.textContent = `专注模式 · 第 ${pomodoros + 1} 个番茄`;
         }
         remain = total;
@@ -185,8 +198,8 @@
         mode = m;
         phase = 'work';
         swElapsed = 0; // 切模式/重置都要把秒表累计清零，否则「重置」后会从旧值接着走
-        if (m === 'pomodoro') { readTarget(); total = (parseInt(workIn.value) || 25) * 60; statusText.textContent = `专注模式 · 第 ${pomodoros + 1} 个番茄`; display.style.fontSize = '64px'; }
-        else if (m === 'countdown') { total = (parseInt(workIn.value) || 25) * 60; statusText.textContent = '倒计时模式'; display.style.fontSize = '64px'; }
+        if (m === 'pomodoro') { readTarget(); total = readMinutes(workIn, 25, 120); statusText.textContent = `专注模式 · 第 ${pomodoros + 1} 个番茄`; display.style.fontSize = '64px'; }
+        else if (m === 'countdown') { total = readMinutes(workIn, 25, 120); statusText.textContent = '倒计时模式'; display.style.fontSize = '64px'; }
         else { statusText.textContent = '正计时（秒表）'; display.style.fontSize = '48px'; }
         remain = total;
         resetDisplay();
@@ -200,7 +213,13 @@
         }, iconName);
       }
       const startBtn = btn('开始计时', 'btn-primary', () => {
-        if (mode === 'countdown') total = (parseInt(workIn.value) || 25) * 60;
+        if (mode === 'countdown') {
+          total = readMinutes(workIn, 25, 120);
+          /* 【改了时长要把 remain 拉回新上界】原先是 25 分钟倒计时暂停在
+           * 10:00，用户把时长改成 5 分再点开始：total=300、remain=600，
+           * 重锚后倒计时从 10:00 往下走、圆环进度超过 100%，看起来完全坏了。 */
+          if (remain > total) remain = total;
+        }
         start();
       }, 'play');
       const pauseBtn = btn('暂停', 'btn-secondary', () => { stop(); if (mode !== 'stopwatch') startTs = Date.now() - (total - remain) * 1000; }, 'timer');
@@ -227,7 +246,10 @@
     desc: '公农历互转、月历视图、节日与节气查询', descEn: 'Solar and lunar date conversion with festivals and the 24 solar terms',
     keywords: ['日历', '农历', '节气', '黄历'],
     render(page) {
-      const today = new Date();
+      /* 【today 不能只在 render 时取一次】工具箱常驻后台，用户很可能开着过夜：
+       * 固定的 `const today` 会让第二天的日历仍把昨天标成「今天」，
+       * 而「今天」按钮（唯一的纠正入口）也会跳回昨天。每次重绘取一次。 */
+      let today = new Date();
       let viewYear = today.getFullYear(), viewMonth = today.getMonth();
       const header = div('form-row');
       const grid = div('');
@@ -235,17 +257,20 @@
       let drawSeq = 0; // 连续点 ‹/› 时丢弃过期的绘制，避免两份日历交错
       async function draw() {
         const t = ++drawSeq;
+        today = new Date();   // 跨零点后重绘 / 点「今天」都以最新日期为准
         header.innerHTML = '';
         header.appendChild(btn('‹', 'btn-sm btn-secondary', () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } draw(); }));
         header.appendChild(h('span', { style: { fontWeight: 600, fontSize: '16px', minWidth: '140px', textAlign: 'center' } }, `${viewYear} 年 ${viewMonth + 1} 月`));
         header.appendChild(btn('›', 'btn-sm btn-secondary', () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } draw(); }));
-        header.appendChild(btn('今天', 'btn-sm btn-text', () => { viewYear = today.getFullYear(); viewMonth = today.getMonth(); draw(); }));
+        header.appendChild(btn('今天', 'btn-sm btn-text', () => { const now = new Date(); viewYear = now.getFullYear(); viewMonth = now.getMonth(); draw(); }));
         grid.innerHTML = '';
         const first = new Date(viewYear, viewMonth, 1);
         const days = new Date(viewYear, viewMonth + 1, 0).getDate();
         const startWeek = first.getDay();
         const table = h('table', { style: { width: '100%', borderCollapse: 'collapse', textAlign: 'center' } });
-        const thead = h('thead', null, h('tr', null, ...['日', '一', '二', '三', '四', '五', '六'].map(d => h('th', { style: { padding: '8px', color: 'var(--text-3)', fontWeight: 500 } }, d))));
+        /* 【表头用 --text-2】星期几是用户对位日期的坐标轴（找「三」在哪一列），
+         * 14px + --text-3（3.24:1）实测偏淡。值的部分已是 --text-1，层级区分足够。 */
+        const thead = h('thead', null, h('tr', null, ...['日', '一', '二', '三', '四', '五', '六'].map(d => h('th', { style: { padding: '8px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
         const tbody = h('tbody');
         let row = h('tr');
         /* 【整月一次取，不要逐日 await】
@@ -256,7 +281,13 @@
         try {
           const r = await invoke(Channels.CHANNELS.LUNAR.MONTH, viewYear, viewMonth + 1);
           if (t !== drawSeq) return;
-          monthData = r && Array.isArray(r.items) ? r.items : null;
+          /* 【-1 必须先归一成 null】solarlunar 对超出 1900–2100 的公历返回
+           * 数字 -1（实测 solar2lunar(1800,1,1) === -1）。-1 是**真值**，
+           * 所以原来 `!l ? '' : l.term / l.dayCn` 全都落到"取属性"这一支，
+           * 每个格子的农历位置显示 undefined —— 一直点 ‹ 翻到 1900 年以前，
+           * 整张日历全是 "undefined"。归一之后越界月份只是没有农历行。 */
+          const norm = (x) => (x && x !== -1 && x.yearCn ? x : null);
+          monthData = r && Array.isArray(r.items) ? r.items.map(norm) : null;
         } catch (e) { monthData = null; }
         /* 批量通道不可用（老版本主进程 / 通道异常）时退回逐日取，
          * 保证功能不因此变空白 —— 只是慢一点。 */
@@ -265,15 +296,20 @@
           let l = monthData ? monthData[d - 1] : null;
           if (!l && !monthData) {
             try {
-              l = await invoke(Channels.CHANNELS.LUNAR.S2L, viewYear, viewMonth + 1, d);
+              const got = await invoke(Channels.CHANNELS.LUNAR.S2L, viewYear, viewMonth + 1, d);
               if (t !== drawSeq) return;
+              /* 逐日兜底路径同样要挡 -1（见上面 MONTH 分支的说明） */
+              l = (got && got !== -1 && got.yearCn) ? got : null;
             } catch (e) { l = null; }
           }
           const lunarText = !l ? '' : (l.isTerm ? l.term : (l.lDay === 1 ? l.monthCn : l.dayCn));
           const isToday = d === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
           const td = h('td', { style: { padding: '8px 4px', borderRadius: '6px', cursor: 'pointer', background: isToday ? 'var(--primary)' : 'transparent', color: isToday ? '#fff' : 'var(--text-1)' } },
             h('div', { style: { fontWeight: isToday ? 600 : 400 } }, String(d)),
-            h('div', { style: { fontSize: '11px', color: isToday ? 'rgba(255,255,255,0.85)' : 'var(--text-3)' } }, lunarText));
+            /* 【农历用 --text-2】农历是这一格日期的补充信息（「廿三」对应初几），
+             * 用户会主动去看它是不是节假日。11px 已是最小字号，再配 --text-3
+             * （3.24:1）就双重削弱了。 */
+            h('div', { style: { fontSize: '11px', color: isToday ? 'rgba(255,255,255,0.85)' : 'var(--text-2)' } }, lunarText));
           /* 日历格子是这一页唯一的交互区，纯鼠标的话键盘用户
            * 连「看看这个月某天的农历」都做不到。读屏名称带上完整日期。 */
           makeButtonLike(td, viewYear + '-' + pad2(viewMonth + 1) + '-' + pad2(d) + (lunarText ? ' ' + lunarText : ''));
@@ -285,6 +321,10 @@
         table.appendChild(thead); table.appendChild(tbody);
         if (t !== drawSeq) return;
         grid.appendChild(table);
+        /* 越界月份要说明「为什么格子只有公历」，而不是让用户以为农历丢了 */
+        if (monthData && monthData.every((x) => !x)) {
+          grid.appendChild(div('field-hint', '这个月超出农历可换算范围（约 1900–2100 年），只显示公历。'));
+        }
       }
       // 详情请求同样要序号守卫：连续点 3 号、15 号时，若 3 号的 IPC 后返回，
       // 标题用的是后一次的 y/m/d，内容却是 3 号的农历 —— 用户看到自相矛盾的数据。
@@ -295,6 +335,12 @@
           const l = await invoke(Channels.CHANNELS.LUNAR.S2L, y, m, d);
           if (token !== infoSeq) return; // 已切到别的日期，丢弃过期响应
           info.innerHTML = '';
+          /* 【越界日期要如实说，不能拼 undefined】solarlunar 返回 -1 时
+           * 原来会拼出「undefined年 undefinedundefined」这种卡片。 */
+          if (!l || l === -1 || !l.yearCn) {
+            info.appendChild(div('field-hint', '这个日期超出农历可换算范围（约 1900–2100 年）。'));
+            return;
+          }
           const card = div('card');
           card.style.marginTop = '12px';
           card.appendChild(div('card-title', `${y}-${pad2(m)}-${pad2(d)} 农历信息`));
@@ -312,8 +358,17 @@
       sIn.value = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
       const sBtn = btn('公历 → 农历', 'btn-sm btn-primary', async () => {
         try {
+          /* 清空日期框后点按钮不能把 [0, undefined, undefined] 送进 IPC */
+          if (!sIn.value) return toast('请先选择公历日期', 'warn');
           const [y, m, d] = sIn.value.split('-').map(Number);
+          if (!y || !m || !d) return toast('公历日期不完整', 'warn');
           const l = await invoke(Channels.CHANNELS.LUNAR.S2L, y, m, d);
+          /* solarlunar 对越界日期返回 -1（实测 1800-01-01）—— 直接取属性
+           * 会显示「undefined年 undefinedundefined」 */
+          if (!l || l === -1 || !l.yearCn) {
+            sOut.textContent = '这个日期超出农历可换算范围（约 1900–2100 年）';
+            return;
+          }
           sOut.textContent = `${l.yearCn}年 ${l.monthCn}${l.dayCn}（${l.animal}年 · ${l.gzYear}${l.gzMonth}${l.gzDay}）`;
         } catch (e) { toast(window.api.errText(e), 'error'); }
       });
@@ -327,7 +382,7 @@
           const r = await invoke(Channels.CHANNELS.LUNAR.L2S, parseInt(lY.value), parseInt(lM.value), parseInt(lD.value), lLeap.checked);
           if (r === -1) { lOut.textContent = '无效的农历日期'; return; }
           lOut.textContent = `${r.cYear}-${pad2(r.cMonth)}-${pad2(r.cDay)}`;
-        } catch (e) { lOut.textContent = e.message; }
+        } catch (e) { lOut.textContent = window.api.errText(e); }
       });
       const lOut = h('span', { style: { userSelect: 'text' } }, '');
       convCard.appendChild(div('form-row', sIn, sBtn, sOut));
@@ -384,11 +439,15 @@
           const cb = h('input', { type: 'checkbox', class: 'checkbox', checked: it.done });
           cb.addEventListener('change', () => {
             /* 失败已由 mutate 内部 toast；这里吞掉 rejection 只为避免
-             * 未处理的 promise 在控制台里堆栈刷屏。 */
+             * 未处理的 promise 在控制台里堆栈刷屏。
+             * 【但界面要退回真实状态】勾选框是用户点下去的，写盘失败时
+             * mutate 已把原因说清，可这一行仍然显示「已勾上」——
+             * 用户以为已经改成功，直到下次刷新才发现又变回去了。
+             * 重新 load() 一次，让界面与磁盘上的内容一致。 */
             mutate((cur) => {
               const t = cur.find(x => x.id === it.id);
               if (t) t.done = cb.checked;
-            }).catch(() => {});
+            }).catch(() => { load().catch(() => {}); });
           });
           const row = div('form-row', cb,
             h('span', { style: { flex: '1', textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--text-3)' : 'var(--text-1)', userSelect: 'text' } }, it.text),

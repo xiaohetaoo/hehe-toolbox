@@ -101,8 +101,12 @@
         } catch (e) { toast(window.api.errText(e), 'error'); }
       });
       const pickDirBtn = btn('选择目录…', 'btn-sm btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dirInput.value = d[0]; loadDirBtn.click(); }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dirInput.value = d[0]; loadDirBtn.click(); }
+        } catch (e) {
+          if (dirInput.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
 
       const prefixIn = h('input', { class: 'input input-sm', placeholder: '新前缀', style: { width: '110px' } });
@@ -154,7 +158,11 @@
         if (caseSel.value === 'upper') nb = nb.toUpperCase();
         let ne = ext;
         if (extIn.value) ne = extIn.value.startsWith('.') ? extIn.value : '.' + extIn.value;
-        return [...parts, nb + ne].join('/');
+        /* 不能把 split 后的 parts 用 '/' 拼回去：UNC 路径开头的两个反斜杠
+         * 会被压成一个，变成当前盘的根路径（\\server\share\a → /server/share/a）。
+         * 用 PathText.dirname 保留 UNC/盘符根的形态，再拼文件名。 */
+        const dir = (window.PathText && window.PathText.dirname(path)) || parts.join('\\');
+        return (dir ? dir.replace(/[\\/]+$/, '') + '\\' : '') + nb + ne;
       }
       /* 预取 EXIF 时间。只读文件头 64KB —— EXIF 一定在 JPEG 开头，
        * 整份读进来再解析纯属浪费（一张 5MB 的照片 × 500 张 = 2.5GB IO）。
@@ -199,15 +207,6 @@
         return buildPreview().catch((e) => { try { toast('预览失败：' + window.api.errText(e), 'error'); } catch (x) {} });
       }
 
-      /* 把预览表导出成 CSV。
-       * 用途：几百个文件的重命名计划，用户想先在 Excel 里核对一遍再执行，
-       * 或者留个"我改过什么"的记录。
-       *
-       * 【必须加 BOM】Excel 读无 BOM 的 UTF-8 CSV 会把中文显示成乱码，
-       * 而中文文件名是这个工具的主要使用场景。﻿ 就是 Excel 认的标记。
-       *
-       * 【必须转义】文件名里可能出现逗号、引号、换行 —— 不按 RFC4180
-       * 加引号会把一行拆成两列，导出的表直接错位。 */
       /* 把预览表导出成 CSV。
        * 用途：几百个文件的重命名计划，用户想先在 Excel 里核对一遍再执行。
        *
@@ -417,15 +416,21 @@
             const dir = window.PathText.dirname(item.from);
             const tmp = dir + '\\.hehe-ren-' + REN_TS + '-' + tmpSeq
               + (item.from.match(/\.[^.\\/]+$/)?.[0] || '');
+            /* 【改名与登记必须分开 try】原来两条 invoke 挤在同一个 catch 里：
+             * 改名成功、登记写盘失败时，被记成一条「重命名失败」，可文件
+             * 其实已经挪到临时名、后续还会改成目标名 —— 用户看到"失败"，
+             * 实际成功，是最难自证的一类误报。登记只是崩溃恢复用的线索，
+             * 写不进去不应影响本次改名，更不该冒充失败。 */
             try {
               await invoke(Channels.CHANNELS.FS.RENAME, item.from, tmp, false);
-              staged.push({ tmp, from: item.from, to: item.to });
-              const reg = stagedReg.find((x) => x.seq === tmpSeq);
-              if (reg) reg.tmp = tmp;
-              await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg);
             } catch (e) {
-              failures.push({ from: item.from, to: item.to, err: e.message });
+              failures.push({ from: item.from, to: item.to, err: window.api.errText(e) });
+              continue;
             }
+            staged.push({ tmp, from: item.from, to: item.to });
+            const reg = stagedReg.find((x) => x.seq === tmpSeq);
+            if (reg) reg.tmp = tmp;
+            try { await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg); } catch (e) {}
           }
           for (let i = 0; i < staged.length; i++) {
             const s = staged[i];
@@ -452,7 +457,7 @@
                  * 用户必须知道这一点、并且知道去哪恢复。 */
                 failures.push({
                   from: s.from, to: s.to,
-                  err: e.message + '；且无法还原原名：' + ((e2 && e2.message) || e2)
+                  err: window.api.errText(e) + '；且无法还原原名：' + window.api.errText(e2)
                     + '（文件暂存为 ' + s.tmp + '，可在本工具的重命名恢复里处理）',
                 });
               }
@@ -460,9 +465,13 @@
               /* 只有还原成功才标 done（此时文件回到原名，登记可以清） */
               if (reg && restored) reg.done = true;
               /* 还原失败：reg 保持 done=false，tmp/from/to 原样保留 —— 恢复页能列出来 */
-              if (restored) failures.push({ from: s.from, to: s.to, err: e.message });
+              if (restored) failures.push({ from: s.from, to: s.to, err: window.api.errText(e) });
             }
-            await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg);
+            /* 【每步登记是尽力而为】这一行原来裸着：写盘抛错会跳出整个 for，
+             * 剩下的 staged 文件全部停在 .hehe-ren-* 临时名上（虽然收尾的
+             * finally 会把它们留在登记表里、恢复页能列出来，但用户以为
+             * 整批都成功了）。一次失败不该打断"把文件改回目标名"。 */
+            try { await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg); } catch (e) {}
           }
         } finally {
           prog.hide();
@@ -538,8 +547,12 @@
     render(page) {
       const dirInput = h('input', { class: 'input', placeholder: '目录路径', style: { flex: '1' } });
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dirInput.value = d[0]; }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dirInput.value = d[0]; }
+        } catch (e) {
+          if (dirInput.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const fromIn = h('input', { class: 'input input-sm', placeholder: '原后缀，如 txt（留空=全部）', style: { width: '200px' } });
       const toIn = h('input', { class: 'input input-sm', placeholder: '新后缀，如 md', style: { width: '140px' } });
@@ -595,7 +608,7 @@
         try {
           for (const p of plan) {
             try { await invoke(Channels.CHANNELS.FS.RENAME, p.path, p.newPath); ok++; }
-            catch (e) { failures.push({ from: p.path, to: p.newPath, err: e.message }); }
+            catch (e) { failures.push({ from: p.path, to: p.newPath, err: window.api.errText(e) }); }
           }
           // 失败明细必须列出来：只报「失败 1」用户不知道是哪个文件、为什么失败，
           // 而且批量操作半成功半失败的状态无从判断，后续手工整理极易出错。
@@ -639,7 +652,13 @@
         if (!filePath) return toast('请先选择文件', 'warn');
         if (!pwdIn.value) return toast('请输入密码', 'warn');
         const outDefault = mode === 'encrypt' ? filePath + '.hehe' : filePath.replace(/\.hehe$/, '') + '.dec';
-        const out = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
+        let out;
+        try {
+          out = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
+        } catch (e) {
+          if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+          return;
+        }
         if (!out) return;
         prog.show();
         const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.id === filePath) prog.set(d.done / d.total * 100); });
@@ -652,7 +671,7 @@
           if (r.legacy) status.appendChild(div('field-hint', '旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。'));
           toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');
         } catch (e) {
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
+          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
           toast(window.api.errText(e), 'error');
         } finally { prog.hide(); unsub(); }
       }
@@ -716,15 +735,24 @@
       sp.appendChild(div('card', div('card-title', '分割'), spPicker.el,
         div('form-row', h('span', { class: 'form-label' }, '每片大小'), sizeIn, h('span', { class: 'field-hint' }, 'MB'),
           btn('开始分割', 'btn-primary', window.ui.guard(async () => {
-            if (!spFile) return toast('请选择文件', 'warn');
+            if (!spFile) return toast('请先选择文件', 'warn');
+            /* 【分片大小不能靠 `|| 10` 兜】原来 `parseInt(sizeIn.value) || 10`：
+             * 用户填 0.5MB（拆日志很常见）被 parseInt 成 0，再被 `|| 10` 悄悄
+             * 换成 **10MB** —— 分出来比他想要的粗 20 倍，而且看不出为什么。
+             * 现在非数字/非正数直接说清楚，小数按主进程同一口径向下取整到整 MB。 */
+            const mbRaw = parseFloat(sizeIn.value);
+            if (!Number.isFinite(mbRaw) || mbRaw <= 0) {
+              return toast('分片大小必须是大于 0 的数字（单位 MB）', 'warn');
+            }
+            const chunkMB = Math.max(1, Math.floor(mbRaw));
             const outDir = spFile + '.parts';
             spProg.show(); spStatus.textContent = '';
             const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.id === spFile) spProg.set(d.done / d.total * 100); });
             try {
-              const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, parseInt(sizeIn.value) || 10, outDir);
-              spStatus.innerHTML = `<span class="status-ok">✓ 分割完成</span>：${r.parts} 个分片，输出目录 ${escapeHtml(r.outDir)}`;
+              const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, chunkMB, outDir);
+              spStatus.innerHTML = `<span class="status-ok">✓ 分割完成</span>：${r.parts} 个分片（每片 ${chunkMB} MB），输出目录 ${escapeHtml(r.outDir)}`;
               toast('分割完成', 'success');
-            } catch (e) { spStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; }
+            } catch (e) { spStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
             finally { spProg.hide(); unsub(); }
           }))),
         spProg.el, spStatus));
@@ -742,7 +770,7 @@
       const mgStatus = div('field-hint', '');
       mg.appendChild(div('card', div('card-title', '合并'), mgPicker.el,
         div('form-row', btn('开始合并', 'btn-primary', window.ui.guard(async () => {
-          if (!mgFile) return toast('请选择分片', 'warn');
+          if (!mgFile) return toast('请先选择分片', 'warn');
           mgProg.show(); mgStatus.textContent = '';
           // 只认「合并」自己的进度事件：hash/split/加密共用 job:progress，不过滤会被别的任务串扰
           /* 只认本次合并的进度：主进程发的 merge 事件里 id 是 finalOut 路径。
@@ -759,7 +787,7 @@
             const r = await invoke(Channels.CHANNELS.FS.MERGE_PARTS, mgFile);
             mgStatus.innerHTML = `<span class="status-ok">✓ 合并完成</span>：${escapeHtml(r.outPath)}（${fmtBytes(r.size)}，${r.parts} 片）`;
             toast('合并完成', 'success');
-          } catch (e) { mgStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; }
+          } catch (e) { mgStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
           finally { mgProg.hide(); unsub(); }
         }))),
         mgProg.el, mgStatus));
@@ -775,8 +803,12 @@
     render(page) {
       const dirInput = h('input', { class: 'input', placeholder: '要扫描的目录', style: { flex: '1' } });
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dirInput.value = d[0]; }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dirInput.value = d[0]; }
+        } catch (e) {
+          if (dirInput.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const modeSel = h('select', { class: 'select input-sm' },
         h('option', { value: 'content' }, '按内容（MD5，准确）'),
@@ -787,19 +819,29 @@
       let groups = [];
       let dedupeBusy = false;
       let dedupeSeq = 0;
+      /* 主进程 DEDUPE 生成的 job id，从 job:progress 里认领；「停止」靠它杀任务。 */
+      let dedupeJobId = null;
       const scanBtn = btn('开始扫描', 'btn-primary', async () => {
         if (dedupeBusy) return; // 双击/回车+点击会并发两次扫描并互相覆盖进度与结果
         dedupeBusy = true;
         const mySeq = ++dedupeSeq;
         scanBtn.disabled = true;
+        stopDedupeBtn.disabled = false;
+        dedupeJobId = null;
         const dir = dirInput.value.trim();
-        if (!dir) { dedupeBusy = false; scanBtn.disabled = false; return toast('请选择目录', 'warn'); }
+        if (!dir) { dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true; return toast('请先选择目录', 'warn'); }
         resultBox.innerHTML = ''; status.textContent = '扫描中…';
         /* 只认本轮：job:progress 的 id 是主进程内部生成的，渲染层拿不到；
-         * 用轮次序号把上一轮迟到的进度丢掉，避免状态行在两轮之间跳动。 */
+         * 用轮次序号把上一轮迟到的进度丢掉，避免状态行在两轮之间跳动。
+         * 【顺手从第一条进度里认领 job id】
+         * 主进程 DEDUPE 会先发一条 {id:'dedupe<n>',kind:'dedupe'} 再开扫，
+         * 认领到它「停止」才有东西可杀 —— 否则几十万文件的目录只能干等。 */
         const unsub = window.api.on('job:progress', (d) => {
           if (mySeq !== dedupeSeq) return;
-          if (d.kind === 'dedupe') status.textContent = `扫描中… 已检查 ${d.files || 0} 个文件`;
+          if (d.kind === 'dedupe') {
+            if (d.id) dedupeJobId = d.id;
+            status.textContent = `扫描中… 已检查 ${d.files || 0} 个文件`;
+          }
         });
         try {
           const r = await invoke(Channels.CHANNELS.FS.DEDUPE, dir, { mode: modeSel.value });
@@ -810,8 +852,25 @@
             : '未发现重复文件 ✓';
           renderGroups();
         } catch (e) { if (mySeq === dedupeSeq) status.textContent = '✗ ' + window.api.errText(e); }
-        finally { unsub(); if (mySeq === dedupeSeq) { dedupeBusy = false; scanBtn.disabled = false; } }
+        finally { unsub(); if (mySeq === dedupeSeq) { dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true; dedupeJobId = null; } }
       });
+      /* 【大目录必须能中止】按内容查重是逐个文件算 MD5，几十万文件要跑几分钟；
+       * 原来只有「开始扫描」、且扫描期间它自己是 disabled，用户只能干等
+       * 或者干脆关窗口。与同页「内容搜索」的停止按钮保持一致。
+       * 点下去先作废本轮（dedupeSeq++，迟到的结果不再写界面），再杀主进程任务：
+       * 主进程 walkDir 收 _cancelRef，会在下一个文件处跳出。 */
+      const stopDedupeBtn = btn('停止', 'btn-danger-plain', async () => {
+        if (!dedupeBusy) return;
+        dedupeSeq++;
+        dedupeBusy = false;
+        scanBtn.disabled = false;
+        stopDedupeBtn.disabled = true;
+        const jid = dedupeJobId;
+        dedupeJobId = null;
+        status.textContent = '已停止扫描';
+        if (jid) { try { await invoke(Channels.CHANNELS.JOB.KILL, jid); } catch (e) { /* 任务可能刚好自己结束 */ } }
+      });
+      stopDedupeBtn.disabled = true;
       /* 按大小 / 按文件名 只是「疑似重复」，内容可能完全不同。
          这两种模式下绝不能给出「保留第一个，删除其余」这种一键删除，
          也不能把非首个文件默认勾选 —— 否则用户一路点下去就把
@@ -874,7 +933,9 @@
       }
       async function deleteIn(g, keepIdx) {
         const del = g.files.filter((_, i) => i !== keepIdx);
-        if (!(await confirmBox({ title: '删除重复文件', message: `保留第一个，永久删除其余 ${del.length} 个文件，确定？`, danger: true, okText: '删除' }))) return;
+        /* 与上面「删除勾选文件」用同一句口径：FS.DELETE 是永久删除、不进回收站。
+         * 同一页两个删除入口一个写了、一个没写，用户会以为这条还能去回收站捞。 */
+        if (!(await confirmBox({ title: '删除重复文件', message: `保留第一个，永久删除其余 ${del.length} 个文件（不进回收站），确定？`, danger: true, okText: '删除' }))) return;
         let ok = 0, failN = 0;
         for (const f of del) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(window.api.errText(e), 'error'); } }
         toast(failN ? `已删除 ${ok} 个，失败 ${failN} 个` : `已删除 ${ok} 个`, failN ? 'warn' : 'success');
@@ -882,7 +943,7 @@
       }
       page.appendChild(div('card', div('card-title', '扫描设置'),
         div('form-row', dirInput, pickBtn),
-        div('form-row', h('span', { class: 'form-label' }, '方式'), modeSel, scanBtn),
+        div('form-row', h('span', { class: 'form-label' }, '方式'), modeSel, scanBtn, ' ', stopDedupeBtn),
         status));
       page.appendChild(resultBox);
     }
@@ -903,7 +964,7 @@
       const zipName = h('input', { class: 'input input-sm', placeholder: '输出 zip 路径（留空自动命名）', style: { flex: '1' } });
       const cBtn = btn('压缩', 'btn-primary', window.ui.guard(async () => {
         const cPaths = zipPicker.paths;
-        if (!cPaths.length) return toast('请选择文件', 'warn');
+        if (!cPaths.length) return toast('请先选择文件', 'warn');
         try {
           let out = zipName.value.trim();
           if (!out) {
@@ -1080,7 +1141,7 @@
         { title: '大小', w: '90px', render: (td, r) => td.append(r.dir ? '目录' : (r.size != null ? fmtBytes(r.size) : '-')) },
         { title: '完整路径', render: (td, r) => td.appendChild(h('span', { class: 'field-hint', style: { wordBreak: 'break-all', fontSize: '11px' } }, r.path)) },
         { title: '操作', w: '180px', render: (td, r) => {
-          td.appendChild(btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, r.path).catch(e2 => toast(e2.message, 'error'))));
+          td.appendChild(btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, r.path).catch(e2 => toast(window.api.errText(e2), 'error'))));
           td.appendChild(btn('位置', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, r.path)
             .catch((e) => toast('无法打开所在位置：' + window.api.errText(e), 'error'))));
           td.appendChild(btn('复制路径', 'btn-sm btn-text', () => copyText(r.path)));
@@ -1151,6 +1212,15 @@
         }).catch((e) => {
           if (runToken !== quickRunSeq) return;   // 过期的那趟不弹错
           toast(window.api.errText(e), 'error'); engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
+          /* 【失败也要退订】原来只改标签、把 quickUnsub 留在全局变量里：
+           * 下一次快扫会覆盖它，但本次这个监听器仍挂在广播上；它还没认领
+           * 过任何 id，于是下一次 qs 任务的第一条进度会被它和新监听器
+           * 同时接收 —— 同一批行 append 两次。连续失败几次就叠几层。
+           * 这里只在 token 仍属于本趟时退订，避免把下一趟刚挂的监听器退掉。 */
+          try { if (quickUnsub) { quickUnsub(); quickUnsub = null; } } catch (e2) {}
+          quickJob = null;
+          quickStopBtn.disabled = true;
+          statsLine.textContent = '✗ ' + window.api.errText(e);
         });
       }
       inBox.addEventListener('input', schedule);
@@ -1198,8 +1268,12 @@
       let root = '';
       const rootLabel = h('span', { class: 'field-hint' }, '未选择');
       const pickBtn = btn('选择目录…', 'btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { root = d[0]; rootLabel.textContent = root; }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { root = d[0]; rootLabel.textContent = root; }
+        } catch (e) {
+          if (rootLabel.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const inBox = h('input', { class: 'input', placeholder: '要搜索的内容…', style: { flex: '1' } });
       const regexChk = h('input', { type: 'checkbox', class: 'checkbox' });
@@ -1350,7 +1424,7 @@
           startBtn.disabled = false; stopBtn.disabled = true;
           jobId = null;
           status.textContent = '✗ ' + window.api.errText(e);
-          toast((e && e.message) || String(e), 'error');
+          toast(window.api.errText(e), 'error');
           return;
         }
         /* 【这趟是否还有效】无效说明用户又搜了一次或已离开页面：
@@ -1412,7 +1486,7 @@
       const volIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '分卷MB', style: { width: '90px' }, title: '分卷大小（MB，留空不分卷）' });
       const cBtn = btn('压缩', 'btn-primary', window.ui.guard(async () => {
         const cPaths = sevenPicker.paths;
-        if (!cPaths.length) return toast('请选择文件', 'warn');
+        if (!cPaths.length) return toast('请先选择文件', 'warn');
         try {
           let out = zipName.value.trim();
           if (!out) {
@@ -1439,7 +1513,7 @@
       });
       const exPwd = h('input', { class: 'input input-sm', placeholder: '密码（如有）', style: { width: '140px' } });
       const exBtn = btn('解压', 'btn-primary', window.ui.guard(async () => {
-        if (!exPath.p) return toast('请选择压缩包', 'warn');
+        if (!exPath.p) return toast('请先选择压缩包', 'warn');
         try {
           const outDir = exPath.p.replace(/\.\w+$/, '') + '_extracted';
           const r = await invoke(Channels.CHANNELS.SEVEN.EXTRACT, { archive: exPath.p, outDir, password: exPwd.value || '' });

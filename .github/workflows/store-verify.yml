@@ -1,0 +1,176 @@
+# 商店自动化「验证」workflow —— 只在手动触发时运行。
+#
+# ============ 为什么单独一个 workflow ============
+# 正式接入 release.yml 之前，必须先确认两件事：
+#   ① 4 个密钥有效（租户 / 客户端 / 密钥 / 卖家 ID）
+#   ② 该 Entra 应用在 Partner Center 有 Manager 角色（能读提交数据）
+#
+# 如果直接接进 release.yml，配错了会在**发版的最后一步**失败 ——
+# 前面的构建、测试、产物校验全白跑。所以先单独验证一遍。
+#
+# 用法：Actions → Store Verify → Run workflow
+#
+# 成功标志：日志里能看到当前商店提交的版本号与状态。
+# 失败时错误码会直接指向问题环节：
+#   AADSTS7000215 → Client Secret 错了或过期
+#   AADSTS700016 → Client ID 错了，或应用没加到 Partner Center
+#   403           → 角色不是 Manager
+#   404           → Product ID 错了，或应用还没上架
+name: Store Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      product_id:
+        description: '商店 Product ID'
+        required: false
+        default: '9P3RBH6T8MXL'
+        type: string
+
+# 最小权限：这个 workflow 只读，不需要写任何东西
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---------- 第一步：检查 4 个密钥是否都配了 ----------
+      # 【为什么先查这个】如果某个 secret 没配，GitHub 会把 ${{
+      # secrets.XXX }} 替换成空字符串 —— 后面 reconfigure 会报一个
+      # 很难懂的错误。先显式检查，错误信息才清晰。
+      - name: Check secrets are configured
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER: ${{ secrets.SELLER_ID }}
+        run: |
+          $missing = @()
+          if ([string]::IsNullOrWhiteSpace($env:TENANT)) { $missing += 'AZURE_AD_TENANT_ID' }
+          if ([string]::IsNullOrWhiteSpace($env:CLIENT)) { $missing += 'AZURE_AD_APPLICATION_CLIENT_ID' }
+          if ([string]::IsNullOrWhiteSpace($env:SECRET)) { $missing += 'AZURE_AD_APPLICATION_SECRET' }
+          if ([string]::IsNullOrWhiteSpace($env:SELLER)) { $missing += 'SELLER_ID' }
+
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::缺少这些 secret：$($missing -join ', ')"
+            Write-Host ''
+            Write-Host '请在仓库 Settings → Secrets and variables → Actions 里添加。'
+            Write-Host '详细步骤见 docs/store-automation-setup.md'
+            exit 1
+          }
+
+          # 只打印长度与前缀，不泄露内容
+          Write-Host "TENANT  长度 $($env:TENANT.Length)   开头 $($env:TENANT.Substring(0,8))…"
+          Write-Host "CLIENT  长度 $($env:CLIENT.Length)   开头 $($env:CLIENT.Substring(0,8))…"
+          Write-Host "SECRET  长度 $($env:SECRET.Length)   （不显示内容）"
+          Write-Host "SELLER  长度 $($env:SELLER.Length)   开头 $($env:SELLER.Substring(0,4))…"
+          Write-Host ''
+          Write-Host '✓ 4 个 secret 都已配置'
+
+      # ---------- 第二步：装 msstore CLI ----------
+      - name: Install Microsoft Store Developer CLI
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+
+      # ---------- 第三步：认证 ----------
+      - name: Configure store credentials
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER: ${{ secrets.SELLER_ID }}
+        run: |
+          msstore reconfigure `
+            --tenantId $env:TENANT `
+            --sellerId $env:SELLER `
+            --clientId $env:CLIENT `
+            --clientSecret $env:SECRET
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host ''
+            Write-Host '::error::认证失败。可能的错误码与原因：'
+            Write-Host '  AADSTS7000215 → AZURE_AD_APPLICATION_SECRET 错了或已过期'
+            Write-Host '  AADSTS700016 → AZURE_AD_APPLICATION_CLIENT_ID 错了，或应用没加到 Partner Center'
+            Write-Host '  403           → 该应用在 Partner Center 的角色不是 Manager'
+            Write-Host '  见 docs/store-automation-setup.md 第五节'
+            exit 1
+          }
+
+          Write-Host ''
+          Write-Host '✓ 认证成功'
+
+      # ---------- 第四步：读商店提交状态（真正的能力验证）----------
+      # 【为什么用 get 而不是 publish】get 是只读操作：
+      #   · 不会在 Partner Center 创建新提交
+      #   · 不会触发认证
+      #   · 能把「当前商店里是什么版本」打印出来，便于对比
+      # 如果能读到，就说明权限链路完全打通，publish 也能用。
+      - name: Read current submission (read-only)
+        shell: pwsh
+        env:
+          PRODUCT: ${{ inputs.product_id || '9P3RBH6T8MXL' }}
+        run: |
+          Write-Host "读取 Product ID: $env:PRODUCT"
+          Write-Host ''
+
+          $out = msstore submission get $env:PRODUCT 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+
+          if ($code -ne 0) {
+            Write-Host ''
+            Write-Host '::error::读取失败。可能的原因：'
+            Write-Host '  404 → Product ID 错了，或应用还没在商店上架'
+            Write-Host '        （自动化只能更新已上架的应用，首次发布必须手动）'
+            Write-Host '  403 → 该 Entra 应用在 Partner Center 没有 Manager 角色'
+            exit 1
+          }
+
+          Write-Host ''
+          Write-Host '✓ 读取成功 —— 权限链路已打通，可以接入 release.yml'
+
+      # ---------- 第五步：比对本地与商店的版本 ----------
+      - name: Compare local version with store
+        shell: pwsh
+        env:
+          PRODUCT: ${{ inputs.product_id || '9P3RBH6T8MXL' }}
+        run: |
+          $local = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Write-Host "本地 package.json 版本: $local"
+
+          $json = msstore submission get $env:PRODUCT 2>&1 | Out-String
+          # 从返回的 JSON 里找版本号（字段名可能是 packageVersion 或 version）
+          $m = [regex]::Match($json, '"packageVersion"\s*:\s*"([^"]+)"')
+          if (-not $m.Success) { $m = [regex]::Match($json, '"version"\s*:\s*"([^"]+)"') }
+
+          if ($m.Success) {
+            $storeVer = $m.Groups[1].Value
+            Write-Host "商店当前版本: $storeVer"
+            Write-Host ''
+            if ($storeVer -ne "$local.0" -and $storeVer -ne $local) {
+              Write-Host "::notice::本地 $local 与商店 $storeVer 不同 —— 下次发版会更新商店"
+            } else {
+              Write-Host "✓ 本地与商店版本一致（$local）"
+            }
+          } else {
+            Write-Host '::warning::没从返回里解析出版本号，请手动看上面的 JSON'
+          }
+
+      # ---------- 汇总 ----------
+      - name: Summary
+        if: success()
+        shell: pwsh
+        run: |
+          Write-Host '## 商店自动发布：验证通过' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host '' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host '认证、权限、Product ID 都正常。' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host '可以把「发布到商店」的步骤加进 `release.yml` 了。' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host '' >> $env:GITHUB_STEP_SUMMARY
+          Write-Host '参考 `docs/store-automation-setup.md` 第六节。' >> $env:GITHUB_STEP_SUMMARY

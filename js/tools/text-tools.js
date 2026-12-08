@@ -82,7 +82,11 @@
         const text = ta.value;
         if (!text) { result.innerHTML = '<div class="empty-tip">开始输入后显示统计结果</div>'; wordBox.style.display = 'none'; return; }
         const chars = [...text].length;
-        const noSpace = text.replace(/\s/g, '').length;
+        /* 【两个计数必须同一把尺】「总字符」按码点算 `[...text].length`，
+         * 而「不含空白」原来用 `str.length`（UTF-16 码元）。贴一段含 emoji
+         * 或生僻字（𠮷、😀，各占 2 个码元）的文本时，不含空白会比总字符**还大**
+         * —— 两个数字就摆在一起，用户一眼看到自相矛盾。 */
+        const noSpace = [...text.replace(/\s/g, '')].length;
         const lines = text.split(/\r?\n/).length;
         const cn = (text.match(/[\u4e00-\u9fff]/g) || []).length;
         const en = (text.match(/[a-zA-Z]+/g) || []).length;
@@ -133,7 +137,10 @@
         ['UPPER 全大写', s => s.toUpperCase()],
         ['lower 全小写', s => s.toLowerCase()],
         ['Sentence 首字母大写', s => s.toLowerCase().replace(/(^|[.!?]\s+)([a-z])/g, (_, p, c) => p + c.toUpperCase())],
-        ['Title Each Word', s => s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase())],
+        /* 【Title Case 不能把缩写词拆成两个大写】原来是 `\b[a-z]`：
+         * `\b` 在撇号前后也算词边界，于是 `don't` 变成 `Don'T`、`it's` 变成
+         * `It'S`。改成只在行首、空白/连字符/下划线/括号之后升首字母。 */
+        ['Title Each Word', s => s.toLowerCase().replace(/(^|[\s\-_([{/])([a-z])/g, (m, p, c) => p + c.toUpperCase())],
         ['camelCase', s => s.toLowerCase().replace(/[^a-z0-9]+(.)/g, (_, c) => c.toUpperCase())],
         ['PascalCase', s => { const c = s.toLowerCase().replace(/[^a-z0-9]+(.)/g, (_, x) => x.toUpperCase()); return c.charAt(0).toUpperCase() + c.slice(1); }],
         ['snake_case', s => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()],
@@ -167,7 +174,7 @@
             converter._mode = mode;
           }
           return converter(text);
-        } catch (e) { return '⚠ ' + e.message; }
+        } catch (e) { return '⚠ ' + window.api.errText(e); }
       }
       const b1 = btn('简 → 繁', 'btn-secondary btn-sm', () => { mode = 's2t'; fire(); }, null);
       const b2 = btn('繁 → 简', 'btn-secondary btn-sm', () => { mode = 't2s'; fire(); }, null);
@@ -270,7 +277,7 @@
             const rows = [header, ...data.map(o => header.map(k => cell(o[k])))];
             out.value = toCSV(rows, sepSel.value);
           }
-        } catch (e) { out.value = '⚠ ' + e.message; }
+        } catch (e) { out.value = '⚠ ' + window.api.errText(e); }
       }
       ta.addEventListener('input', window.ui.debounce(fire, 300));
       sepSel.addEventListener('change', fire);
@@ -301,11 +308,13 @@
       const sideList = div('', { style: { minWidth: '180px' } });
       const titleIn = h('input', { class: 'input input-sm', placeholder: '笔记标题…', style: { width: '100%', fontWeight: 600 } });
       const tagsIn = h('input', { class: 'input input-sm', placeholder: '标签（逗号分隔，如：工作,灵感）', style: { width: '100%' } });
-      const ta = h('textarea', { class: 'pane-ta', placeholder: '在这里书写笔记，右侧实时预览…', style: { minHeight: '300px', flex: '1' } });
-      const preview = div('md-view', { style: { flex: '1', minHeight: '300px', overflow: 'auto', padding: '6px 10px', background: 'var(--bg-2)', borderRadius: '8px' } });
+      const ta = h('textarea', { class: 'pane-ta', placeholder: '在这里书写笔记，右侧实时预览…', style: { minHeight: '300px', flex: '1 1 280px', minWidth: 0 } });
+      const preview = div('md-view', { style: { flex: '1 1 280px', minWidth: 0, minHeight: '300px', overflow: 'auto', padding: '6px 10px', background: 'var(--bg-2)', borderRadius: '8px' } });
       const searchIn = h('input', { class: 'input input-sm', placeholder: '搜索全部笔记…', style: { width: '100%' } });
       const tagFilter = div('form-row', { style: { flexWrap: 'wrap', gap: '4px' } });
-      const panes = div('', { style: { display: 'flex', gap: '10px' } });
+      /* 【窄窗口下编辑区和预览区要能换行】两个 flex:1 子项默认不换行，
+       * 会把各占一半，窗口再窄就压到 150px 以下，文字和预览都挤成一条。 */
+      const panes = div('notes-panes');
       let curTag = '';
       const TAG_MARK = /^<!--hehe:tags:(.*)-->$/m;
       function snapshot() { return titleIn.value + '\u0000' + tagsIn.value + '\u0000' + ta.value; }
@@ -424,6 +433,16 @@
          * 自己没触发的"覆盖确认"打断；不点它，内容就一直不落盘，而框还挡着界面。
          * 自动保存遇到这种情况一律跳过并说明原因，把决定权留给手动「保存」。 */
         const auto = !!(opts && opts.auto);
+        /* quiet：离开页面时的兜底保存。不弹 toast、不刷列表 —— 那时页面
+         * 正在被拆掉，提示会闪在下一个页面上。 */
+        const quiet = !!(opts && opts.quiet);
+        /* 【目录没就绪绝不能拼路径】init 失败时 notesDir 还是空串，
+         * `'' + '/' + name` 会变成盘符根下的 `/未命名.md`，等于往 C:\ 写文件。
+         * 自动保存现在允许在没有 curName 时落盘，必须先把这条堵死。 */
+        if (!notesDir) {
+          if (!quiet) toast('笔记目录尚未准备好，请稍后再试', 'warn');
+          return;
+        }
         const name = safeNoteName(titleIn.value);
         const tags = tagsIn.value.split(/[,，]/).map(x => x.trim()).filter(Boolean).join(',');
         const body = (tags ? `<!--hehe:tags:${tags}-->\n` : '') + ta.value;
@@ -468,8 +487,10 @@
         }
         curName = name;
         savedSnapshot = snapshot();
-        toast('已保存', 'success', 1200);
-        refreshList();
+        if (!quiet) {
+          toast('已保存', 'success', 1200);
+          refreshList();
+        }
       }
       async function exportPdf() {
         if (!ta.value.trim()) return toast('当前没有笔记内容', 'warn');
@@ -517,15 +538,27 @@
       let saveTimer = null;
       const startSaveTimer = () => {
         if (saveTimer) return;
-        saveTimer = setInterval(() => { if (curName && ta.value) save({ auto: true }).catch(() => {}); }, 30000);
+        /* 【没有 curName 也要存】新建笔记后从未手动「保存」时，curName 仍为
+         * null，而自动保存原来要求 curName 非空 —— 用户新建一篇、连续写半小时，
+         * 期间一次自动保存都不会发生（崩溃/断电就全丢），界面却写着「自动保存 30 秒」。
+         * 只要有正文就落盘，文件名用标题（空标题落到「未命名.md」）。 */
+        saveTimer = setInterval(() => { if (ta.value) save({ auto: true }).catch(() => {}); }, 30000);
       };
       const stopSaveTimer = () => {
         if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }
       };
       startSaveTimer();
-      /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      /* 离开页面先停表，再把未保存的改动静默落盘一次：
+       * 否则「改完最后一句话 → 切页」这段最多 30 秒的内容永远不写盘。
+       * 回页由 onEnter 重新接上同一个定时器（见上）。 */
       const lcNotes = window.registerPageLifecycle
-        ? window.registerPageLifecycle('local-notes', { onLeave: stopSaveTimer, onEnter: startSaveTimer })
+        ? window.registerPageLifecycle('local-notes', {
+          onLeave() {
+            stopSaveTimer();
+            if (ta.value && isDirty()) save({ auto: true, quiet: true }).catch(() => {});
+          },
+          onEnter: startSaveTimer,
+        })
         : null;
       if (!lcNotes) window.App.onCleanup(stopSaveTimer);
       panes.appendChild(ta); panes.appendChild(preview);
@@ -536,9 +569,9 @@
       page.appendChild(div('card', div('card-title', '笔记'),
         div('form-row', btn('新建', 'btn-sm btn-primary', createNew, 'plus'), btn('保存', 'btn-sm btn-secondary', save, 'save'),
           btn('导出 PDF', 'btn-sm btn-secondary', exportPdf, 'file-text'), btn('删除', 'btn-sm btn-text', removeCur), status),
-        div('', { style: { display: 'flex', gap: '10px' } },
-          div('', { style: { minWidth: '220px' } }, searchIn, tagFilter, sideList),
-          div('', { style: { flex: '1' } }, titleIn, tagsIn, panes)),
+        div('notes-split', null,
+          div('notes-side', null, searchIn, tagFilter, sideList),
+          div('notes-main', null, titleIn, tagsIn, panes)),
         div('field-hint', '笔记为纯本地 .md 文件（数据目录 notes/），自动保存 30 秒；标签随笔记保存，可点击左侧标签快速过滤')));
       (async () => {
         try {
@@ -659,7 +692,7 @@
           jobId = null;
           dropSub();
           resetUi();
-          status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(e.message) + '</span>';
+          status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(window.api.errText(e)) + '</span>';
         }
       }
       page.appendChild(div('card', div('card-title', '文本'),
@@ -674,7 +707,13 @@
             /* 与“朗读”同一个上限：否则 5 万字一次性合成会生成几百 MB 的
              * WAV，主进程读入内存再原子替换，直接把应用拖死。 */
             if (text.length > 5000) return toast('文本过长（>5000 字），请分段导出', 'warn');
-            const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+            let p;
+            try {
+              p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+            } catch (e) {
+              if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+              return;
+            }
             if (!p) return;
             status.textContent = '导出中…';
             /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */

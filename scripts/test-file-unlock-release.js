@@ -252,4 +252,35 @@ t('UL10 四种「没做成」都要在界面上说清（真机验证时踩到的
   assert.ok(/state\.notes = notes/.test(seg), '四类结果没有落到 notes 上展示');
 });
 
+t('UL11 复核失败不能说成"已解锁"（R89）', () => {
+  /* 锁的是：杀完进程后重查占用失败，代码只把 stillLocked 置 false ——
+   * ok 变 true、文案说「已结束 1 个进程」，用户回去删除照样失败，
+   * 只会认为工具在骗人。复核失败必须单独成句。 */
+  const s = safety.unlockSummary({
+    killed: [{ pid: 1, name: 'notepad' }], failed: [], blocked: [], stillLocked: false, recheckFailed: true,
+  });
+  assert.ok(/复核/.test(s), '复核失败没说出来：' + s);
+  assert.ok(/Restart Manager/.test(s), '没有点出是哪个查询失败：' + s);
+  /* 锁的是：既然没复核到，就不能再顺带说"文件仍然被占用"（那是相反的结论）。 */
+  assert.ok(!/仍然被占用/.test(s), '复核失败时不该断言仍然被占用：' + s);
+  /* 锁的是：正常路径被这段新文案污染。 */
+  const ok = safety.unlockSummary({ killed: [{ pid: 1, name: 'a' }], stillLocked: false });
+  assert.ok(!/复核/.test(ok), '正常成功也带了复核失败文案：' + ok);
+});
+
+t('UL12 UNLOCK 通道会带上 recheckFailed，界面也要展示', () => {
+  const src = readSrc('ipc/dir-acl-links.js');
+  const i = src.indexOf('handle(dirMoveCh.ACL_LINKS.UNLOCK');
+  const nextHandle = src.indexOf('handle(dirMoveCh.', i + 10);
+  const seg = src.slice(i, nextHandle > i ? nextHandle : i + 3200);
+  /* 锁的是：复核请求抛错就当成"没占用"，把失败伪装成成功。 */
+  assert.ok(/recheckFailed = true/.test(seg), 'UNLOCK 没有记录复核失败');
+  /* 锁的是：ok 只看 stillLocked，复核失败仍然报成功。 */
+  assert.ok(/ok:\s*killed\.length > 0 && !stillLocked && !recheckFailed/.test(seg),
+    'ok 没有把复核失败算进去');
+  const ui = readSrc('js/tools/file-unlock.js');
+  /* 锁的是：后端说了复核失败，界面一个字都不显示。 */
+  assert.ok(/r\.recheckFailed/.test(ui), '界面没有处理 recheckFailed');
+});
+
 done();

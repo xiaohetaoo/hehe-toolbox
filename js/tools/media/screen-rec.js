@@ -36,6 +36,16 @@ register({
         style: { width: '160px', height: '120px', objectFit: 'cover', borderRadius: '8px', background: '#000', display: 'none' } });
       const camPreviewHint = h('span', { class: 'field-hint' }, '选择摄像头后在此预览');
       let previewStream = null;
+      /* 【页面是否已销毁 —— 序号方案堵不住的那条路】
+       * generation 序号能挡住「同一个 startPreview 里迟到的 getUserMedia」，
+       * 但挡不住「离页之后才发起的新一轮 startPreview」：camOn() 由
+       * REC.AUDIO_DEVICES → STORE.GET 两条 IPC 的 then 链调用，设备枚举慢时
+       * 可能整条链在用户切页之后才跑到。那时 startPreview 先 await stopPreview()
+       * （内部又递增一次 generation），再领当下的新值当 gen —— 自己领的号
+       * 永远不会过期，于是摄像头被真的打开，而页面已经销毁、没人能关它。
+       * 用 disposed 把「这一页已经走了」这个事实显式记住；保活复用回来时
+       * 由 onEnter 复位（同一块 DOM，闭包变量还在）。 */
+      let disposed = false;
       /* 【页面已销毁的标记】
        * onCleanup 里 stopPreview() 只能停掉「当时已知」的 stream。
        * 但 getUserMedia 是异步的：用户刚选完摄像头就切走页面时，
@@ -93,14 +103,16 @@ register({
         } catch (e) { return null; }
       }
       async function startPreview(dshowName) {
+        if (disposed) return;
         await stopPreview();
         /* stopPreview 已经递增过 generation，这里领当下的值 */
         const gen = previewGeneration;
+        if (disposed) return;
         if (!dshowName) { camPreviewHint.textContent = '选择摄像头后在此预览'; return; }
         try {
           const realId = await resolveDeviceId(dshowName);
           /* resolveDeviceId 里要等权限，可能已经离开页面/换过设备 */
-          if (gen !== previewGeneration) return;
+          if (disposed || gen !== previewGeneration) return;
           if (!realId) {
             // 不静默回落到默认摄像头：那会预览一个跟录制不同的设备，比不预览更误导
             camPreviewHint.textContent = '预览不可用：浏览器未匹配到该摄像头（名称不一致），录制不受影响';
@@ -110,7 +122,7 @@ register({
           /* 【拿到 stream 时再比一次 generation】这个 await 可能跨越了整个
            * 页面生命周期（或用户又切了别的摄像头）。过期就把刚拿到的流关掉 ——
            * 否则摄像头指示灯一直亮，而此刻没有任何界面能关它。 */
-          if (gen !== previewGeneration) {
+          if (disposed || gen !== previewGeneration) {
             stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
             return;
           }
@@ -159,6 +171,9 @@ register({
         } catch (e) {}
       }
       const camOn = () => {
+        /* 页面已销毁（设备枚举/读配置的 IPC 在切页之后才回来）：不再开预览，
+         * 也不去动已经离开屏幕的控件。setControlsLocked 的复位交给 cleanup。 */
+        if (disposed) return;
         /* 这里没挂 no-shadow 压制 —— 因为 eslint 并不认为这里有遮蔽
          * （模块顶层的 on 来自 window.api 解构，与这里的局部 on 不在同一
          * 作用域链上）。原来挂过一条压制注释，eslint 报它
@@ -214,7 +229,7 @@ register({
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('screen-rec', { onLeave() { stopPreview(); } })
         : null;
-      if (!lc) window.App.onCleanup(() => { stopPreview(); });
+      if (!lc) window.App.onCleanup(() => { disposed = true; stopPreview(); });
       [fpsSel, audioSel, camPosSel, camSizeSel].forEach(el => el.addEventListener('change', saveRecPrefs));
       gifChk.addEventListener('change', saveRecPrefs);
       async function pickRegion() {
@@ -263,7 +278,17 @@ register({
       async function start() {
         if (starting) return;
         starting = true;
-        try { await startOnce(); } finally { starting = false; }
+        startBtn.disabled = true;
+        try { await startOnce(); }
+        catch (e) {
+          /* STATUS 之后的 DIALOG.SAVE 在 startOnce 的 try 之外；它若 reject，
+           * 没有这层 catch 就只剩 unhandled rejection，界面像点了没反应。 */
+          toast(window.api.errText(e), 'error');
+        } finally {
+          starting = false;
+          /* 真正开录后由录制态继续锁着；没开成（预检失败/取消保存框/异常）要放回。 */
+          if (!recording) startBtn.disabled = false;
+        }
       }
       async function startOnce() {
         /* 【领序号：这一趟录制请求的有效凭证】 */
@@ -332,7 +357,7 @@ register({
           const r = await invoke(Channels.CHANNELS.REC.STOP, gifChk.checked);
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          status.textContent = `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '');
+          status.textContent = `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : '');
           toast('录制完成：' + fmtBytes(r.size || 0), 'success');
           // 降级（分段合并失败、只保住第一段）必须明确告知用户，
           // 否则用户以为录到的是完整的，后半段其实丢了。
@@ -343,7 +368,7 @@ register({
         } catch (e) {
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          status.textContent = '✗ ' + window.api.errText(e);
+          status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(window.api.errText(e)) + '</span>';
         } finally {
           /* 离页时 cleanup 已经把按钮/锁/预览全部复位过了，这里再动一遍
            * 只会把「已离开页面」的提示覆盖掉、并重新占用摄像头。 */
@@ -374,6 +399,7 @@ register({
          * 仍会通过检查并把 recording 置真。 */
         recordingRunToken++;
         previewGeneration++;
+        disposed = true;
         /* 停止预览：离开页面时摄像头不该继续占用（也让之后的 getUserMedia 失效） */
         try { stopPreview(); } catch (e) {}
         if (!recording) {
@@ -414,6 +440,8 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
+            /* 复用回来：这一页重新变成「活的」，预览可以重新申请 */
+            disposed = false;
             const on = !!recording;
             setControlsLocked(on);
             startBtn.disabled = on;

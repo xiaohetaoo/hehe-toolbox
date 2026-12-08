@@ -79,6 +79,29 @@ const { concatFileLine } = require('../lib/fs-ops');
  *                                       net:download 与 ffmpeg:download 共用）
  * @returns {void} 全部 IPC 都在这里就地注册，没有返回值
  */
+/**
+ * 解析界面里的时间输入：`30`、`00:30`、`01:02:03.5` 都接受。
+ * 旧实现直接 `Number(opts.ss)` —— 输入框占位符写的是 `00:00`，
+ * 用户按提示填 `00:30` 会被判成「开始时间必须是非负数字（秒）」。
+ * 这里同时兼容秒数与 ffmpeg 常用的 mm:ss / hh:mm:ss。
+ */
+function parseTimeSpec(v, label) {
+  const s = v == null ? '' : String(v).trim();
+  if (!s) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return n;
+  }
+  const parts = s.split(':');
+  if (parts.length === 2 || parts.length === 3) {
+    const nums = parts.map((p) => Number(p));
+    if (parts.every((p) => p.trim() !== '') && nums.every((n) => Number.isFinite(n) && n >= 0)) {
+      return nums.reduce((total, n) => total * 60 + n, 0);
+    }
+  }
+  throw new Error(label + '格式无效，请填秒数或 mm:ss（如 00:30）');
+}
+
 module.exports = function register(ctx, deps) {
   const {
     handle, runCmd, pathExists, fmtErr, send,
@@ -143,6 +166,14 @@ module.exports = function register(ctx, deps) {
     return p;
   }
 
+  /* CRF 0 是 x264/x265/VP9 的合法无损档，不能被 `|| 23` 当成"没填"。
+   * 空值/非数字才回退；显式 0 必须原样保留。 */
+  function crfOrDefault(v, fallback) {
+    if (v == null || String(v).trim() === '') return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
   /**
    * 组装视频编码参数（CPU 或硬件）。
    *
@@ -187,7 +218,7 @@ module.exports = function register(ctx, deps) {
       };
     }
     const name = want === 'hevc' ? 'libx265' : 'libx264';
-    return { args: ['-c:v', name, '-crf', String(o.crf || 23), '-preset', String(o.preset || 'veryfast')], hw: false, encoder: name, family: null };
+    return { args: ['-c:v', name, '-crf', String(crfOrDefault(o.crf, 23)), '-preset', String(o.preset || 'veryfast')], hw: false, encoder: name, family: null };
   }
 
   /* ============ 硬件编码失败后自动退回 CPU ============
@@ -536,7 +567,15 @@ handle(CH.FFMPEG.PROBE, async (e, p) => {
   const ffprobe = findFfprobe();
   if (!ffprobe) throw new Error('未找到 ffprobe，请先在「FFmpeg 环境」中安装');
   const r = await runCmd(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', p], { timeout: 30000 });
-  return JSON.parse(r.stdout);
+  /* 【解析失败要给能看懂的原因】原来直接 JSON.parse(r.stdout)：用户选到损坏的
+   * 文件、或根本不是音视频（ffprobe 什么都不输出）时，界面上弹的是
+   * 「Unexpected end of JSON input」——纯技术串，看不出是文件的问题。 */
+  try {
+    return JSON.parse(r.stdout);
+  } catch (err) {
+    const why = String((r && r.stderr) || '').trim().split(/\r?\n/).pop() || 'ffprobe 没有输出任何元信息';
+    throw new Error('无法解析该文件的音视频信息（文件可能已损坏或不是音视频）：' + why);
+  }
 });
 
 /* ================= IPC: 目标体积压缩（音视频） =================
@@ -609,10 +648,20 @@ handle(CH.TARGET.COMPRESS_AV, async (e, { items, outDir, targetBytes, mode, rati
       /* 源文件本来就达标：直接另存一份，标「已符合上限」。
          这是对方明确处理的场景 —— 用户的文件本来就够小，不该被重编码白白降低画质。 */
       if (srcSize <= want) {
-        const dst = await uniqueTarget(outDir, base + path.extname(input));
-        await fsp.copyFile(input, dst);
-        results.push({ input, out: dst, ok: true, srcSize, outSize: srcSize, target: want, alreadyFits: true, rounds: 0 });
-        send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: true, alreadyFits: true }) });
+        /* 【单条提交失败不能毁掉整批】uniqueTarget / copyFile 会因目标被占用、
+         * 磁盘已满或目录权限不足抛错。原写法让它一路冒到外层 finally：整批
+         * 中断，而且已经压好的若干条 results 随异常一起消失 —— 用户既拿不到
+         * 成果清单，也不知道哪几个已完成（与上面 stat 那段是同一类问题）。
+         * 降级成"这一条失败，继续下一个"。 */
+        try {
+          const dst = await uniqueTarget(outDir, base + path.extname(input));
+          await fsp.copyFile(input, dst);
+          results.push({ input, out: dst, ok: true, srcSize, outSize: srcSize, target: want, alreadyFits: true, rounds: 0 });
+          send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: true, alreadyFits: true }) });
+        } catch (err) {
+          results.push({ input, out: null, ok: false, srcSize, target: want, err: '保存失败：' + fmtErr(err) });
+          send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: false }) });
+        }
         continue;
       }
 
@@ -718,11 +767,18 @@ handle(CH.TARGET.COMPRESS_AV, async (e, { items, outDir, targetBytes, mode, rati
            * 抛 EXDEV —— 八轮编码全部达标、成果就在 finalOut，却在最后一步
            * 失败，异常冒泡让 results 里连一条记录都没有，而 finally 还会把
            * tmpDir 整个删掉（成果一起没了）。项目在 7z 解压那边已经为同一个
-           * EXDEV 坑写过注释，这里是同一类问题。 */
-          const dst = await uniqueTarget(outDir, base + '.mp4');
-          await moveFile(finalOut.file, dst);
-          results.push({ input, out: dst, ok: true, srcSize, outSize: finalOut.size, target: want, rounds: usedRounds });
-          send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: true }) });
+           * EXDEV 坑写过注释，这里是同一类问题。
+           * 【提交本身也要能降级】moveFile 仍可能失败（目标被占用、磁盘满、
+           * 权限不足）。失败时同样只记这一条，别让一条失败抹掉整批结果。 */
+          try {
+            const dst = await uniqueTarget(outDir, base + '.mp4');
+            await moveFile(finalOut.file, dst);
+            results.push({ input, out: dst, ok: true, srcSize, outSize: finalOut.size, target: want, rounds: usedRounds });
+            send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: true }) });
+          } catch (commitErr) {
+            results.push({ input, out: null, ok: false, srcSize, target: want, rounds: usedRounds, err: '保存失败：' + fmtErr(commitErr) });
+            send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: false }) });
+          }
         } else {
           results.push({ input, out: null, ok: false, srcSize, target: want, rounds: usedRounds, err: lastErr || '未能压到目标体积' });
           send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), pct: 100, done: true, ok: false }) });
@@ -756,10 +812,8 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
    *  - ss/to 必须有限非负（避免 NaN 时长）；
    *  - fps 是 0–120 的有限数（gif 分支会拼进 fps=... 滤镜）；
    *  - gifWidth 限制在 16–8192，防止 `480,scale=...` 注入额外滤镜。 */
-  const ssRaw = (opts.ss == null || String(opts.ss).trim() === '') ? 0 : Number(opts.ss);
-  if (!Number.isFinite(ssRaw) || ssRaw < 0) throw new Error('开始时间必须是非负数字（秒）');
-  const toRaw = (opts.to == null || String(opts.to).trim() === '') ? 0 : Number(opts.to);
-  if (!Number.isFinite(toRaw) || toRaw < 0) throw new Error('结束时间必须是非负数字（秒）');
+  const ssRaw = parseTimeSpec(opts.ss, '开始时间');
+  const toRaw = parseTimeSpec(opts.to, '时长');
   const fpsRaw = (opts.fps == null || String(opts.fps).trim() === '') ? 0 : Number(opts.fps);
   if (!Number.isFinite(fpsRaw) || fpsRaw < 0 || fpsRaw > 120) throw new Error('帧率必须在 0–120 之间');
   const gifWidthRaw = (opts.gifWidth == null || String(opts.gifWidth).trim() === '') ? 480 : Number(opts.gifWidth);
@@ -802,7 +856,7 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
        * 统一用同一个判据，避免两份列表各写各的。 */
       const isAudioOut = ['mp3', 'm4a', 'wav', 'flac'].includes(opts.format);
       if (isAudioOut) args.push('-vn');
-      if (opts.mute) { args.push('-an'); }
+      if (opts.mute && !isAudioOut) { args.push('-an'); }
       else {
         // 音频编码按容器选择：wav→PCM、flac→无损 flac（aac 进这两个容器会被拒绝/非标）
         const ac = opts.acodec || (opts.format === 'webm' ? 'libopus' : opts.format === 'mp3' ? 'libmp3lame' : opts.format === 'wav' ? 'pcm_s16le' : opts.format === 'flac' ? 'flac' : 'aac');
@@ -818,7 +872,7 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
       let enc = null;
       if (!isAudioOut) {
         if (opts.vcodec === 'copy') args.push('-c:v', 'copy');
-        else if (opts.format === 'webm') { args.push('-c:v', 'libvpx-vp9', '-crf', String(opts.crf || 34), '-b:v', '0', '-row-mt', '1'); }
+        else if (opts.format === 'webm') { args.push('-c:v', 'libvpx-vp9', '-crf', String(crfOrDefault(opts.crf, 34)), '-b:v', '0', '-row-mt', '1'); }
         else if (opts.format === 'gif') { args.push('-an', '-vf', `fps=${opts.fps || 12},scale=${opts.gifWidth}:-2:flags=lanczos`); }
         else {
           enc = await videoEncodeArgs({ vcodec: opts.vcodec, crf: opts.crf, preset: 'veryfast' });
@@ -979,7 +1033,7 @@ handle(CH.FFMPEG.PRESS, async (e, { items, outDir, opts }) => {
         },
         rebuildCpu: () => {
           const cpuName = opts.vcodec === 'libx265' ? 'libx265' : 'libx264';
-          const fallback = ['-c:v', cpuName, '-crf', String(opts.crf || 23), '-preset', String(opts.preset || 'veryfast')];
+          const fallback = ['-c:v', cpuName, '-crf', String(crfOrDefault(opts.crf, 23)), '-preset', String(opts.preset || 'veryfast')];
           return buildArgs(fallback);
         },
         notify: () => send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), notice: 'hw-fallback' }) }),
@@ -1017,8 +1071,7 @@ handle(CH.FFMPEG.FRAMES, async (e, { input, outDir, mode, ss, every, count, widt
     throw new Error('输出宽度必须是 16–8192 之间的数字');
   }
   const widthNum = Math.round(widthRaw);
-  const ssNum = (ss == null || String(ss).trim() === '') ? 0 : Number(ss);
-  if (!Number.isFinite(ssNum) || ssNum < 0) throw new Error('开始时间必须是非负数字（秒）');
+  const ssNum = parseTimeSpec(ss, '开始时间');
   const everyRaw = (every == null || String(every).trim() === '') ? 1 : Number(every);
   if (!Number.isFinite(everyRaw) || everyRaw <= 0) throw new Error('截帧间隔必须是正数（秒）');
   const countRaw = (count == null || String(count).trim() === '') ? 20 : Number(count);
@@ -1142,8 +1195,8 @@ handle(CH.FFMPEG.TRIM, async (e, { input, out, start, duration, mode }) => {
   const isBlank = (v) => v == null || (typeof v === 'string' && v.trim() === '');
   if (isBlank(start)) throw new Error('缺少起点');
   if (isBlank(duration)) throw new Error('缺少时长');
-  const st = Number(start);
-  const du = Number(duration);
+  const st = parseTimeSpec(start, '起点');
+  const du = parseTimeSpec(duration, '时长');
   if (!isFinite(st) || st < 0) throw new Error('起点无效');
   if (!isFinite(du) || du <= 0) throw new Error('时长必须大于 0');
 
@@ -1250,7 +1303,7 @@ handle(CH.FFMPEG.TRIM, async (e, { input, out, start, duration, mode }) => {
           /* 进度按「已输出时长 / 目标时长」算，封顶 99 ——
            * 最后 1% 留给"文件真的写完了"这个确认动作。 */
           if (m && du > 0) {
-            const pct = Math.min(99, parseInt(m[1]) / 1e6 / du * 100);
+            const pct = Math.min(99, parseInt(m[1], 10) / 1e6 / du * 100);
             send('job:stream', { id, data: JSON.stringify({ pct }) });
           }
         }
@@ -1310,10 +1363,8 @@ handle(CH.FFMPEG.AUDIO_CUT, async (e, { input, out, ss, dur, fadeIn, fadeOut, ga
    * 字符串/对象可以绕过数值判断；虽然最终只是一个 argv，不会拆成额外参数，
    * 但会让 ffmpeg 收到 `NaN` / `1e999` / 负值而失败或产出意外时长。
    * 统一转成有限非负数，再进入参数与滤镜。 */
-  const ssNum = (ss == null || String(ss).trim() === '') ? 0 : Number(ss);
-  if (!Number.isFinite(ssNum) || ssNum < 0) throw new Error('开始时间必须是非负数字（秒）');
-  const durNum = (dur == null || String(dur).trim() === '') ? 0 : Number(dur);
-  if (!Number.isFinite(durNum) || durNum < 0) throw new Error('截取时长必须是非负数字（秒）');
+  const ssNum = parseTimeSpec(ss, '开始时间');
+  const durNum = parseTimeSpec(dur, '截取时长');
   const fadeInNum = (fadeIn == null || String(fadeIn).trim() === '') ? 0 : Number(fadeIn);
   if (!Number.isFinite(fadeInNum) || fadeInNum < 0) throw new Error('淡入时长必须是非负数字（秒）');
   const fadeOutNum = (fadeOut == null || String(fadeOut).trim() === '') ? 0 : Number(fadeOut);
@@ -1589,7 +1640,7 @@ handle(CH.REC.START, async (e, { outPath, fps, rect, audio, camera, camPos, camS
   } catch (err) {
     // 启动失败必须回滚状态：否则临时目录泄漏，且下次 resume 会误判会话仍在
     const dir = recSegDir;
-    recOpts = null; recSegs = []; recSegDir = null; recProc = null; recOwner = null; recDeath = null;
+    recOpts = null; recSegs = []; recSegDir = null; recProc = null; recOwner = null; recDeath = null; recOut = null;
     if (dir) await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     throw err;
   }
@@ -1708,9 +1759,10 @@ handle(CH.REC.STOP, (e, makeGif) => withRecordingOperation(e, async () => {
      * 现在虽然正常流程很难走到这里（START 成功必然 push 一段），
      * 但 START 与 STOP 的异常交错（启动失败回滚、进程被外部杀掉）都会落到它。 */
     const emptyDir = recSegDir;
-    recOpts = null; recSegs = []; recSegDir = null; recOwner = null; recDeath = null;
+    const emptyOut = recOut;
+    recOpts = null; recSegs = []; recSegDir = null; recOwner = null; recDeath = null; recOut = null;
     if (emptyDir) await fsp.rm(emptyDir, { recursive: true, force: true }).catch(() => {});
-    return { ok: true, size: 0, outPath: recOut };
+    return { ok: true, size: 0, outPath: emptyOut };
   }
   // 拼接失败时的降级标记：必须如实告诉用户只拿到了第一段，
   // 否则“暂停过的录制”会静默丢掉后半段，用户还以为完整。
@@ -1760,6 +1812,7 @@ handle(CH.REC.STOP, (e, makeGif) => withRecordingOperation(e, async () => {
       degraded += `；剩余分段保留在 ${recSegDir}`;
     }
     let gifOut = null;
+    let gifError = '';
     if (makeGif) {
       /* 【GIF 目标名的两个坑】
        * 1) 用户走 dialog:save，文件名可以是任意东西。原来用
@@ -1799,11 +1852,12 @@ handle(CH.REC.STOP, (e, makeGif) => withRecordingOperation(e, async () => {
         // 但**只删我们自己新建的**：万一目标名撞上了用户既有文件，删了就是毁数据。
         if (!gifPreexisted) await fsp.rm(gifTarget, { force: true }).catch(() => {});
         gifOut = null;
+        gifError = err.message || 'GIF 转码失败';
       }
     }
     let size = 0;
     try { size = (await fsp.stat(recOut)).size; } catch (e) {}
-    return { ok: true, size, outPath: recOut, gif: gifOut, degraded };
+    return { ok: true, size, outPath: recOut, gif: gifOut, gifError, degraded };
   } finally {
     // 降级（拼接失败、只保住第一段）时**不删**分段目录：
     // 用户可能想手工合并剩下的分段，无条件删掉等于把后半段录像永久销毁。
@@ -1813,7 +1867,7 @@ handle(CH.REC.STOP, (e, makeGif) => withRecordingOperation(e, async () => {
     } else {
       console.warn('[rec] 保留分段目录以便手工恢复：' + recSegDir);
     }
-    recOpts = null; recSegs = []; recSegDir = null; recOwner = null; recDeath = null;
+    recOpts = null; recSegs = []; recSegDir = null; recOwner = null; recDeath = null; recOut = null;
   }
 }));
 };

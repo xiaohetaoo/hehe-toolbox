@@ -59,6 +59,11 @@
         'No QR code found — make sure the image is clear and complete',
       '图片加载失败，请确认文件是有效的图片':
         'Failed to load the image — make sure the file is a valid image',
+      '图片尺寸无效，请换一张图片':
+        'Invalid image size — choose another image',
+      '图片过大，请先缩小到 1600 万像素以内再识别':
+        'Image too large — shrink it below 16 megapixels and try again',
+      '二维码识别失败：': 'QR decode failed: ',
       '图片加载失败，请确认剪贴板里是有效的图片':
         'Failed to load the image — make sure the clipboard contains a valid image',
       '从剪贴板识别': 'Decode from clipboard',
@@ -161,6 +166,13 @@
       '行数不一致 {n} 行': 'Line count mismatch: {n} line(s)',
       '三份文本的行数不同。本工具**按行号对齐**，行数不一致的位置已标橙——那种情况下后面的行可能整体错位，建议先让三份文本行数一致再比。':
         'The three texts have different line counts. This tool aligns **by line number**, and mismatched rows are marked in orange — after that point the rest may be shifted, so it is best to make the line counts match first.',
+      /* 按内容对齐（LCS）之后新增的两条说明，以及空格位的占位文案。 */
+      '文本行数过多，没有做内容对齐（按行号逐行比较）：插入/删除行之后的部分可能整体错位，建议拆小后再比。':
+        'Too many lines to align by content (comparing line by line instead): anything after an inserted or deleted line may be shifted, so compare smaller pieces.',
+      '已按内容对齐：A / B 里与基准相同的行会自动配对，某一边插入或删除一行不会让后面整体错位。':
+        'Aligned by content: lines that match the base are paired automatically, so inserting or deleting one line does not shift everything after it.',
+      '（无基准行）': '(no base line)',
+      '（无）': '(none)',
       '行号': 'Line',
       '基准': 'Base',
       '只显示有差异的行及其前后 2 行（共 {total} 行，显示 {shown} 行）。':
@@ -303,6 +315,7 @@
     avinfo: {
       '已离开页面，读取已中断': 'Left the page; reading was cancelled',
       '读取媒体信息…': 'Reading media info…',
+      '无法检测 FFmpeg 状态：': 'Could not check FFmpeg status: ',
       '容器信息': 'Container',
       '文件': 'File',
       '大小': 'Size',
@@ -330,9 +343,14 @@
       '拖入或选择音频文件（可多选则取第一个）': 'Drop or choose an audio file (if several, the first is used)',
       '还没有选择音频': 'No audio selected yet',
       '剪辑参数': 'Trim settings',
-      '起点': 'Start',
+      '起点（秒）': 'Start (s)',
+      '从音频第几秒开始截取（0=从头）': 'Start point in seconds (0 = beginning)',
       '时长（秒）': 'Length (s)',
       '从起点开始截取的时长': 'How long to keep from the start point',
+      '时长必须是非负数字（留空 = 到结尾）': 'Length must be a non-negative number (blank = to the end)',
+      '淡入时长必须是非负数字（秒）': 'Fade-in length must be a non-negative number of seconds',
+      '淡出时长必须是非负数字（秒）': 'Fade-out length must be a non-negative number of seconds',
+      '音量增益必须在 -96 ~ 60 dB 之间': 'Gain must be between -96 and 60 dB',
       '格式': 'Format',
       '保持原格式': 'Keep original format',
       '淡入': 'Fade in',
@@ -347,6 +365,7 @@
       '请先选择音频': 'Choose an audio file first',
       '未安装 FFmpeg': 'FFmpeg not installed',
       '已离开页面，本次剪辑结果不再写回': 'Left the page; this result will not be written back',
+      '✓ 已输出：{p}（{s}）': '✓ Saved: {p} ({s})',
 
       '秒数': 'Seconds',
       '音频': 'Audio',
@@ -355,6 +374,7 @@
     imgstitch: {
       '添加图片': 'Add images',
       '按顺序拖入多张截图（可多选）': 'Drop screenshots in order (multi-select supported)',
+      '已忽略 {n} 个非图片文件': 'Ignored {n} non-image file(s)',
       '纵向拼接 ↓': 'Stitch vertically ↓',
       '横向拼接 →': 'Stitch horizontally →',
       '上移': 'Move up',
@@ -364,6 +384,7 @@
       '至少需要两张图片': 'At least two images are required',
       '无法拼接：画布超出上限': 'Cannot stitch: canvas size limit exceeded',
       '有图片无法解码：': 'Some images could not be decoded: ',
+      '拼接失败：': 'Stitch failed: ',
       '已保存：': 'Saved: ',
       '<div class="field-hint">正在解码图片…</div>': '<div class="field-hint">Decoding images…</div>',
       /* 带进度的两条（数字无法整句做 key，调用方拆成「前缀 + 变量 + …」） */
@@ -411,6 +432,7 @@
       '已读取剪贴板截图': 'Screenshot read from clipboard',
       '开始识别': 'Start OCR',
       '识别完成': 'OCR finished',
+      '✓ 识别完成（置信度 {c}%）': '✓ OCR finished (confidence {c}%)',
       '识别失败：': 'OCR failed: ',
       '识别结果将显示在这里，可直接编辑…': 'Recognised text appears here and is editable…',
       '复制结果': 'Copy result',
@@ -439,6 +461,7 @@
       'gyan.dev 官方整合包（约 114MB）': 'gyan.dev official build (~114 MB)',
       'BtbN GitHub 构建（约 90MB）': 'BtbN GitHub build (~90 MB)',
       '下载完成，正在解压…': 'Download finished, extracting…',
+      '下载中 {a} / {b} MB（{c}%）': 'Downloading {a} / {b} MB ({c}%)',
       '手动导入 ffmpeg.exe': 'Import ffmpeg.exe manually',
       '也可以从 ffmpeg.org 下载后手动导入。': 'You can also download it from ffmpeg.org and import it manually.',
       '安装位置：用户数据目录 bin 文件夹；也可手动导入。转 GIF / H.265 等完整功能由同一引擎提供。': 'Installs into the bin folder under user data; manual import also works. Advanced features like GIF and H.265 use the same engine.',
@@ -449,6 +472,7 @@
       '移除 FFmpeg': 'Remove FFmpeg',
       '移除内置 FFmpeg': 'Remove bundled FFmpeg',
       '已移除': 'Removed',
+      '移除失败': 'Remove failed',
       '将删除内置下载的 ffmpeg/ffprobe，确定？': 'This deletes the downloaded ffmpeg/ffprobe. Continue?',
       '尚未检测到 FFmpeg。安装后即可使用「音视频信息查看」「音视频格式转换」工具；': 'FFmpeg was not found. Install it to use Media Info and Media Convert; ',
       '桌面端可用': 'Available on desktop',

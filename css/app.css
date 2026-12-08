@@ -278,7 +278,10 @@ body {
 }
 .sidebar.collapsed .logo .logo-name, .sidebar.collapsed .nav-item span, .sidebar.collapsed .nav-section-title { opacity: 0; pointer-events: none; }
 .nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 2px 10px 8px; }
-.nav-section-title { font-size: 11px; color: var(--text-3); padding: 12px 10px 4px; white-space: nowrap; letter-spacing: 0.5px; transition: opacity 0.2s; }
+/* 【分区标题用 --text-2】11px 已经是最小字号，再配 --text-3（3.5:1）就双重削弱。
+ * 它是分组标题（「功能模块」「我的收藏」），用户靠它定位，不是装饰。
+ * 实测全量扫描里这一条占了 130 处（每个页面都有）。 */
+.nav-section-title { font-size: 11px; color: var(--text-2); padding: 12px 10px 4px; white-space: nowrap; letter-spacing: 0.5px; transition: opacity 0.2s; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; padding: 8px 12px; margin-bottom: 2px;
   border-radius: 8px; cursor: pointer; color: var(--text-2); font-size: 13px;
@@ -342,9 +345,11 @@ body {
 }
 .nav-bottom { padding: 6px 10px 10px; }
 .nav-bottom .nav-item { color: var(--text-2); }
+/* 【「收起」按钮用 --text-2】它是可点击的控件，不是静态装饰。
+ * 可点元素用 3.5:1 的颜色会让用户误以为不可用（实测 130 处）。 */
 .collapse-btn {
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  color: var(--text-3); cursor: pointer; padding: 8px; border-radius: 8px; font-size: 12px;
+  color: var(--text-2); cursor: pointer; padding: 8px; border-radius: 8px; font-size: 12px;
 }
 .collapse-btn:hover { background: var(--nav-hover); color: var(--text-1); }
 
@@ -370,7 +375,11 @@ body {
  * 搜索框与右侧按钮早就各自声明了 no-drag，唯独面包屑漏了。
  * 这类遗漏的表现极具迷惑性：代码看起来完全正确，鼠标移上去也有
  * hover 效果（CSS 生效），但点击毫无反应。 */
-.titlebar .breadcrumb { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--text-3); white-space: nowrap; -webkit-app-region: no-drag; }
+/* 【面包屑用 --text-2 而不是 --text-3】面包屑是导航文字（「首页 / 文件处理 /
+ * 哈希校验」），用户靠它判断自己在哪、点它回退 —— 不是装饰性的辅助说明。
+ * --text-3 只有 3.24~4.05:1（实测 9 个主题），低于 WCAG AA 正文标准 4.5:1；
+ * --text-2 是 7.03~8.80:1，全部达标。 */
+.titlebar .breadcrumb { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--text-2); white-space: nowrap; -webkit-app-region: no-drag; }
 /* 【面包屑的可点项必须有可见反馈】
  * 旧实现只给 home 挂了 inline 的 cursor:pointer，其余层级连光标都不变 ——
  * 用户看到一行蓝色文字，鼠标移上去毫无反应，自然不会去点。
@@ -391,7 +400,10 @@ body {
 .titlebar .breadcrumb .bc-node:focus-visible {
   outline: 2px solid var(--primary); outline-offset: 1px;
 }
-.titlebar .breadcrumb .bc-sep { color: var(--text-3); opacity: 0.6; padding: 0 1px; }
+/* 【去掉 opacity 0.6：那是双重减淡】--text-3 本身已是最浅的文字色（3.5:1），
+ * 再乘 0.6 实际落到 #b0b9c6，只有 1.98:1 —— 几乎看不见（实测全量扫描 241 处）。
+ * 分隔符用 --text-2（7.53:1），靠「本身就是浅色」区分层级，不靠透明度。 */
+.titlebar .breadcrumb .bc-sep { color: var(--text-2); padding: 0 1px; }
 .titlebar .search-wrap { flex: 1; max-width: 440px; margin: 0 auto; position: relative; -webkit-app-region: no-drag; }
 .titlebar .search-input {
   width: 100%; height: 34px; border-radius: 17px; border: 1px solid transparent;
@@ -721,15 +733,26 @@ body {
 @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* 状态栏 */
+/* 【状态栏用 --text-2】「CPU 10%」「内存 63%」「就绪」这些是用户会主动去读的
+ * 运行状态（不是装饰），实测全量扫描里 .sb-val 占 191 处、102 个页面。
+ * 12px + --text-3（3.5:1）不达标；--text-2 是 7.53:1。 */
 .statusbar {
   height: 26px; min-height: 26px; display: flex; align-items: center; gap: 16px; padding: 0 16px;
-  background: transparent; border-top: none; font-size: 12px; color: var(--text-3);
+  background: transparent; border-top: none; font-size: 12px; color: var(--text-2);
 }
 .statusbar .sb-right { margin-left: auto; display: flex; gap: 14px; }
+/* 【.ok 原来是 --text-3，这是反的】实测：数据采集完成后 .sb-val 会加 .ok 类，
+ * 于是「CPU 0%」「内存 62%」变成 --text-3（2.92:1）—— 而未采集时（无 .ok）
+ * 反而是 --text-2（6.40:1）。也就是说**最常见的状态最难看清**。
+ *
+ * 语义上 .ok 是「一切正常、不需要你管」，用弱化色是有道理的；
+ * 但弱化到 2.92:1 就过头了（WCAG AA 正文要 4.5:1）。
+ * 折中：正常态保持 --text-2（与未采集一致），异常态用 warning/danger 靠**颜色**
+ * 区分而不是靠「正常态更淡」区分 —— 这样既保留了视觉层级，也不再牺牲可读性。 */
 .statusbar .sb-val { font-variant-numeric: tabular-nums; }
 .statusbar .sb-val.warn { color: var(--warning); }
 .statusbar .sb-val.bad { color: var(--danger); }
-.statusbar .sb-val.ok { color: var(--text-3); }
+.statusbar .sb-val.ok { color: var(--text-2); }
 
 /* ============ 卡片与网格 ============ */
 .card {
@@ -764,7 +787,10 @@ body {
   display: flex; align-items: center; justify-content: center; flex: none;
 }
 .tool-card .tc-name { font-size: 14px; font-weight: 500; color: var(--text-1); max-width: 100%; overflow-wrap: anywhere; }
-.tool-card .tc-desc { font-size: 12px; color: var(--text-3); margin-top: 3px; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
+/* 【工具卡片描述用 --text-2】这是模块页/搜索结果里每个工具下面的一句话
+ * （「查看磁盘的系统健康状态与寿命读数」），用户靠它判断要不要点进去。
+ * 实测 46 处、10 个页面。12px + 3.24:1 不达标。 */
+.tool-card .tc-desc { font-size: 12px; color: var(--text-2); margin-top: 3px; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
 .tool-card .tc-star { position: absolute; right: 10px; top: 10px; color: var(--text-3); opacity: 0; transition: opacity 0.15s; }
 .tool-card:hover .tc-star { opacity: 1; }
 /* fill 必须落在 svg 自身：.icon 自己写了 fill:none，父级 .tc-star.on 的 fill 继承不过去，
@@ -912,8 +938,11 @@ body {
 }
 .home-cat:hover .hc-intro { color: var(--text-2); }
 /* 模块页顶部的完整介绍 */
+/* 【模块页的完整介绍用 --text-2】这是整段正文（「看清楚这台机器在干什么：谁在占
+ * CPU 和内存、磁盘还剩多少、哪些文件最占地」），12px + 1.6 行高、宽 72ch ——
+ * 是需要读完的段落，不是辅助信息。--text-3（3.5:1）不够。 */
 .th-intro {
-  font-size: 12px; line-height: 1.6; color: var(--text-3);
+  font-size: 12px; line-height: 1.6; color: var(--text-2);
   margin-top: 6px; max-width: 72ch;
 }
 
@@ -924,13 +953,19 @@ body {
   background: var(--card-bg); box-shadow: var(--shadow-card); transition: all 0.15s; flex: none;
 }
 .recent-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--hover-fill); }
-.empty-tip { text-align: center; color: var(--text-3); padding: 20px 0; font-size: 13px; }
+/* 【空态提示用 --text-2】empty-tip 承载的是「还没有收藏工具，在工具页面点击☆添加」
+ * 这类**下一步指引** —— 用户必须读懂才知道该做什么，不是装饰。
+ * 13px 正文尺寸配 --text-3（3.24~4.05:1）低于 AA 标准。 */
+.empty-tip { text-align: center; color: var(--text-2); padding: 20px 0; font-size: 13px; }
 
 /* ============ 工具页通用 ============ */
 .tool-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .tool-header .th-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--primary-light); color: var(--primary); display: flex; align-items: center; justify-content: center; }
 .tool-header h2 { font-size: 16px; font-weight: 500; }
-.tool-header .th-desc { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+/* 【工具页副标题用 --text-2】这是每个工具页标题下的一句话说明
+ * （「硬件信息、进程管理、磁盘分析、系统维护」），属于正文级内容 ——
+ * 用户读它来确认「这个工具是不是我要的」。12px + --text-3（3.5:1）不达标。 */
+.tool-header .th-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .tool-header .th-star { margin-left: auto; }
 /* 英文模式下的「正文未翻译」提示。
    用信息色（不是警告色）：这是已知的、预期的边界，不是出错。
@@ -1049,11 +1084,42 @@ textarea.input { resize: vertical; line-height: 1.6; }
 /* 日期/时间框右侧的小图标同理，跟着 color-scheme 走（见文件顶部） */
 .input[type='date'], .input[type='time'], .input[type='datetime-local'], .input[type='month'] { font-family: inherit; }
 
-.checkbox, .radio { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
-.field-hint { font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+/* 【checkbox 从 15px 提到 16px，并让 label 撑出点击区】实测 15×15px 的勾选框
+ * 在 130 个界面里出现 49 处（URL 编解码 / 时间戳 / JSON 格式化等），比 WCAG 建议的
+ * 24×24 小得多 —— 鼠标用户要点准很费劲，触控板更难。
+ *
+ * 【为什么不用 ::after 外扩热区】input 是替换元素，不支持 ::before/::after
+ * （实测写了没生效）。真正的可点区域由包住它的 label 决定，
+ * 所以：视觉尺寸 15→16（不破坏行高），点击区靠 label 的 padding 撑开。 */
+.checkbox, .radio { accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; }
+/* 包住 checkbox 的 label：上下各 4px padding → 点击区从 19px 提到 27px，
+ * 视觉上行高只多 8px（原本 19px 的行现在 27px，仍在常规行高范围内）。 */
+label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 4px; }
+/* 【form-row 里没包 label 的 checkbox】实测 pdf-plus.js 有 3 个 checkbox 是裸的
+ *（numOn / numSkip / withPageMark），前面配了 .form-label 文字「启用」「跳过前几页」
+ * 「标注页号」，但用户点文字没反应 —— 只能点中 16×16 的方块。
+ * 这里把 .form-row 里的 checkbox 上下外边距撑开，让行内的可点高度达标。
+ * （input 不支持 ::after，所以只能靠 margin + flex 对齐。） */
+.form-row > .checkbox, .form-row > .radio { margin-top: 4px; margin-bottom: 4px; }
+/* 【表单说明用 --text-2】field-hint 写的是「同一段文字用 A 编码存、用 B 解码会怎样」
+ * 这类**用户必须读懂才能正确操作**的说明，不是可选的辅助信息。
+ * 实测 157 处（.field-hint + span.field-hint + label.field-hint）。 */
+.field-hint { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
 .field-err { font-size: 12px; color: var(--danger-text); overflow-wrap: anywhere; }
 
 /* 文本域左右分栏（转换类工具） */
+/* 笔记页：侧栏（搜索/标签/列表）+ 编辑区。窄窗口下侧栏独占一行，
+ * 避免把右侧两个预览栏压到 140px 以下；正常宽度仍是左右分栏。 */
+.notes-split { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+.notes-side { flex: 0 1 220px; min-width: 220px; }
+.notes-main { flex: 1 1 320px; min-width: 0; }
+/* 笔记编辑区与预览区：窄窗口下允许换行，避免各占一半后被压成一条 */
+.notes-panes { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+@media (max-width: 720px) {
+  .notes-side { flex: 1 1 100%; min-width: 0; }
+  .notes-main { flex: 1 1 100%; }
+}
+
 .split-pane { display: grid; grid-template-columns: 1fr 130px 1fr; gap: 12px; align-items: stretch; }
 .split-pane.no-btn { grid-template-columns: 1fr 1fr; }
 .pane-head { display: flex; align-items: center; margin-bottom: 8px; font-size: 13px; color: var(--text-2); font-weight: 500; }
@@ -1082,9 +1148,16 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .table tbody tr:hover { background: var(--hover-fill); }
 .table tbody tr.selected { background: var(--primary-light); }
 .table-scroll { overflow: auto; border: 1px solid var(--border-light); border-radius: 8px; max-height: 420px; }
-.status-ok { color: var(--success-text); } .status-err { color: var(--danger-text); } .status-warn { color: var(--warning-text); }
+.status-ok { color: var(--success-text); }
+.status-err { color: var(--danger-text); overflow-wrap: anywhere; }
+.status-warn { color: var(--warning-text); }
 .mono { font-family: Consolas, "Courier New", monospace; }
 .break-all { word-break: break-all; }
+/* 批量任务行里的体积列：数字等宽 + 固定最小宽度，进度更新时后面的
+ * 状态标签/进度条不会左右跳（压缩、压制两页共用这套行的视觉节奏）。 */
+.comp-size, .vp-size { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Wi-Fi 密码可能很长，等宽字体 + 可选中、可断行，避免整行被撑出卡片。 */
+.wifi-key { font-family: Consolas, "Courier New", monospace; user-select: text; word-break: break-all; }
 
 /* 拖拽区 */
 .dropzone {
@@ -1116,7 +1189,9 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .file-list { margin-top: 10px; }
 .file-list .fl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 6px; }
 .file-list .fl-count { font-size: 12px; color: var(--text-3); }
-.file-list .fl-empty { font-size: 12px; color: var(--text-3); padding: 10px 2px; }
+/* 【文件列表空态用 --text-2】「没有选择文件」「还没有添加文件」是操作指引，
+ * 用户读它才知道下一步该做什么。实测 35 处、32 个页面。 */
+.file-list .fl-empty { font-size: 12px; color: var(--text-2); padding: 10px 2px; }
 .file-list .fl-body { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
 /* flex-wrap 是必需的：哈希页的摘要在行尾追加 .hash-result（flexBasis:100%），
  * 没有 wrap 它就挤在同一行末尾，摘要被压成一条窄缝。 */
@@ -1166,7 +1241,14 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .progress-eta { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* 开关 */
+/* 【开关热区从 20px 提到 28px】.switch 是独立的 div（不在 label 里，
+ * 见 ui.js 的 switchEl），所以它的可点区域就是自身 40×20px —— 实测 37 处、
+ * 19 个页面，比 WCAG 建议的 24px 小。
+ * 做法：用 ::before 铺一层透明热区，上下各外扩 4px。视觉尺寸完全不变，
+ * 只是上下多了 4px 的可点范围（对触控板/鼠标都友好）。
+ * 【为什么用 ::before 不用 ::after】::after 已被滑块占用（见下）。 */
 .switch { position: relative; width: 40px; height: 20px; background: var(--border); border-radius: 10px; cursor: pointer; transition: background 0.2s; flex: none; }
+.switch::before { content: ''; position: absolute; inset: -4px -2px; }
 .switch::after {
   content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; transition: transform 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
@@ -1222,7 +1304,9 @@ textarea.input { resize: vertical; line-height: 1.6; }
 /* 加载动画 */
 .spinner { width: 20px; height: 20px; border: 2px solid var(--primary-light); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: -5px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.loading-block { text-align: center; padding: 32px; color: var(--text-3); font-size: 13px; }
+/* 【加载提示用 --text-2】「读取硬件信息（首次约需 2-3 秒）」是用户判断
+ * 「它是在加载还是卡死了」的唯一依据，13px 正文尺寸配 2.92:1 容易被忽略。 */
+.loading-block { text-align: center; padding: 32px; color: var(--text-2); font-size: 13px; }
 .loading-block .spinner { margin-right: 8px; }
 
 /* 取色放大镜 */
@@ -1246,7 +1330,10 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .set-row { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--border-light); }
 .set-row:last-child { border-bottom: none; }
 .set-label { font-size: 14px; color: var(--text-1); }
-.set-desc { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+/* 【设置项说明用 --text-2】每条设置下面的说明（「登录 Windows 后自动运行核核工具箱」）
+ * 是用户判断「这个开关是干什么的」的唯一依据，12px + 3.24:1 读起来吃力。
+ * 它是正文级内容，不是占位符那种装饰性文字。 */
+.set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .set-control { margin-left: auto; }
 
 /* 崩溃日志正文。用等宽字体 + 保留原始换行：堆栈靠缩进表达调用层级，
@@ -1284,7 +1371,11 @@ textarea.input { resize: vertical; line-height: 1.6; }
   background: var(--danger-light); border: 1px solid var(--danger-line);
   border-radius: 8px; padding: 14px 16px; margin-bottom: 6px;
 }
-.danger-banner-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--danger); margin-bottom: 6px; }
+/* 【安全警告标题不能只靠红色】--danger 是 #f53f3f，对白底 3.25:1 ——
+ * 13px 粗体还没到 WCAG 的「大字」门槛（14px+ 粗体才只需 3:1），所以要 4.5:1。
+ * 做法：字号提到 14px（进入大字范畴）+ 保留红色。颜色仍是危险信号，
+ * 但不再因为偏淡而读不清「视觉混淆不是加密」这类关键提醒。 */
+.danger-banner-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--danger); margin-bottom: 6px; }
 .danger-banner-title .icon { color: var(--danger); }
 .danger-banner-text { font-size: 12px; color: var(--text-2); line-height: 1.65; }
 .danger-row .set-label { color: var(--text-1); }
@@ -1376,20 +1467,31 @@ textarea.input { resize: vertical; line-height: 1.6; }
 .accent-card[data-accent='sand'] { --l-primary: #C2612F; --d-primary: #E8885C; }
 .accent-card[data-accent='mono'] { --l-primary: #2B2B2D; --d-primary: #C9C9CE; }
 .accent-card .tc-name2 { font-size: 13px; color: var(--text-1); font-weight: 500; }
-.accent-desc { font-size: 11px; color: var(--text-3); margin-top: 3px; line-height: 1.4; }
+/* 【配色主题的说明文字用 --text-2】11px 是最小字号，配 --text-3（3.24:1）读不清。
+ * 「经典商务蓝，清爽专业」是用户挑选配色时唯一的判断依据，不是装饰。 */
+.accent-desc { font-size: 11px; color: var(--text-2); margin-top: 3px; line-height: 1.4; }
 
 /* 快速键 kbd */
 kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-family: Consolas, monospace; color: var(--text-2); }
 
 /* 数字大字展示 */
 .stat-num { font-size: 26px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
-.stat-unit { font-size: 12px; color: var(--text-3); margin-left: 4px; }
+/* 【统计数字的单位用 --text-2】单位（「%」「MB」）虽小，但它是读数的组成部分 ——
+ * 少了单位数字就没意义。2px 的视觉弱化足够，不需要降到 3.24:1。 */
+.stat-unit { font-size: 12px; color: var(--text-2); margin-left: 4px; }
 
 /* 占位工具 */
 .placeholder-box { text-align: center; padding: 48px 24px; color: var(--text-3); }
 .placeholder-box .icon { color: var(--primary); opacity: 0.5; }
 .placeholder-box h3 { color: var(--text-2); font-weight: 500; margin: 12px 0 6px; }
-.placeholder-box p { font-size: 13px; max-width: 420px; margin: 0 auto; line-height: 1.7; }
+/* 【说明文字用 --text-2】placeholder 的 p 写的是「点击下方按钮将打开一个透明悬浮的
+ * 像素标尺窗口：支持横向 / 纵向切换……」这类操作指引 —— 用户必须读懂才知道下一步。
+ * 它继承父级的 --text-3（2.92:1），13px 正文尺寸下不达标。 */
+.placeholder-box p { font-size: 13px; color: var(--text-2); max-width: 420px; margin: 0 auto; line-height: 1.7; }
+/* 【整页空态里的操作按钮】placeholder 原本只放图标 + 标题 + 说明，
+ * 但「工具不存在」这类状态需要一条回到首页的路（否则用户只能点侧边栏）。
+ * 按钮与上面的说明文字之间留 20px，并保持水平居中。 */
+.placeholder-box .btn { margin-top: 20px; }
 
 /* ============ 全局拖拽：全屏提示层 ============
  * 拖文件到窗口任意位置时出现的蒙层。三个要点：

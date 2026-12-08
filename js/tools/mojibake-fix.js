@@ -152,7 +152,11 @@
         }
         acts.appendChild(btn('用这个结果重新分析', 'btn-sm btn-secondary', () => {
           ta.value = best.text || '';
-          analyzeBtn.click();
+          /* 【必须推迟到本轮结束后再点】analyzeBtn 的处理器被 guard() 包着，
+           * 而这段渲染正是在 analyzeOnce() 内部执行的 —— 此刻 state.busy 仍为 true。
+           * 直接 analyzeBtn.click() 会被防重入逻辑当成"用户连点"静默挡掉：
+           * 输入框变了、结果区却一直是上一次分析，按钮看上去完全没反应。 */
+          setTimeout(() => analyzeBtn.click(), 0);
         }));
         bestCard.appendChild(acts);
         resultBox.appendChild(bestCard);

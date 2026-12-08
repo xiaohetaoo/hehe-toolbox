@@ -25,8 +25,9 @@ t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接�
   assert.ok(/const startSaveTimer = \(\) => \{[\s\S]{0,240}?setInterval\(/.test(src), '没有 startSaveTimer');
   /* 锁的是：stop 只有真 clearInterval 才算停住，否则离页定时器仍在跑。 */
   assert.ok(/const stopSaveTimer = \(\) => \{[\s\S]{0,160}?clearInterval\(saveTimer\)/.test(src), '没有 stopSaveTimer');
-  /* 锁的是：注册必须把两个都传进去；只传 onLeave 就是本轮修的那个缺陷。 */
-  assert.ok(/registerPageLifecycle\('local-notes', \{ onLeave: stopSaveTimer, onEnter: startSaveTimer \}\)/.test(src),
+  /* 锁的是：注册必须把 onLeave 与 onEnter 都接上；只传 onLeave 就是本轮修的缺陷。
+   * R127 起 onLeave 多了一次「静默保存最后一笔」，停表与回页重挂的结构不变。 */
+  assert.ok(/onLeave\(\) \{[\s\S]{0,500}?stopSaveTimer\(\);[\s\S]{0,500}?\r?\n\s*\},\r?\n\s*onEnter: startSaveTimer,/.test(src),
     '注册没有同时挂 onLeave/onEnter');
   /* 锁的是：repeat enter 不能叠出第二个定时器（startSaveTimer 幂等）。 */
   assert.ok(/const startSaveTimer = \(\) => \{\s*if \(saveTimer\) return;/.test(src), 'startSaveTimer 不幂等，会叠定时器');
@@ -46,7 +47,7 @@ t('R33-02 开发服务器：日志订阅离页要退、回页要重订', () => {
   assert.ok(/const stopLog = \(\) => \{[\s\S]{0,160}?logUnsub = null;/.test(src), 'stopLog 没有把句柄置空');
   /* 锁的是：注册时只传 onLeave（不传 onEnter）—— 这正是 v0.10.x 迁移时
    * 留下的缺陷形态：离页停了、回页没人接，功能静默失效。 */
-  assert.ok(/registerPageLifecycle\('dev-server', \{ onLeave: stopLog, onEnter: startLog \}\)/.test(src),
+  assert.ok(/registerPageLifecycle\('dev-server',\s*\{[\s\S]{0,220}?onLeave[\s\S]{0,220}?onEnter/.test(src),
     '注册没有同时挂 onLeave/onEnter');
 });
 

@@ -205,7 +205,7 @@ t('S10 周期任务：armAllSchedules / ADD / REMOVE 对非数组 store 有兜�
    * 在启动阶段 TypeError，托盘/窗口初始化全部不执行（双击无反应）。
    * 行为测试要起完整 Electron 才能触发启动路径，这里锁数组兜底与逐条 try。 */
   has(all, /if \(!Array\.isArray\(list\)\) return;/, 'armAllSchedules 没有数组兜底');
-  has(all, /try \{ armSchedule\(s, false\); \} catch/, 'armAllSchedules 没有逐条隔离坏项');
+  has(all, /try \{[\s\S]*?const clean = s\.type === 'backup'[\s\S]*?armSchedule\(clean, false\);[\s\S]*?\} catch/, 'armAllSchedules 没有逐条隔离坏项');
   const add = seg(src, 'handle(CH.SCHED.ADD', 'handle(CH.SCHED.REMOVE');
   has(add, /Array\.isArray\(cur\) \? cur : \[\]/, 'SCHED.ADD 对非数组 store 没有兜底');
   const rm = seg(src, 'handle(CH.SCHED.REMOVE', 'const ONCE_CATCHUP_MS');

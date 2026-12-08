@@ -21,6 +21,13 @@ register({
        * 已离开的页面 —— 否则 toast 会出现在**新页面**上（T('剪辑完成')
        * 与用户当前在做的事无关）。与 lan-scan 同一口径。 */
       let cutRunSeq = 0;
+      /* 状态行当前处于哪一段：''（空）/ 'working'（处理中）/ 'left'（已离页）/ 'done'。
+       * 【为什么不用「status.textContent 里有没有"处理中"」判断】
+       * 这句文案早走 i18n 了（英文界面是 "Working…"），而三条判断用的都是
+       * `/处理中/` 这类中文正则 —— 英文界面下永远不匹配：离页时不会写
+       * 「结果不再写回」，回来时也不会清掉它，状态行会永久停在 "Working…"。
+       * 把状态放在显式变量里，文案怎么翻译都不影响状态机。 */
+      let statusPhase = '';
       /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('audio-cut', {
@@ -33,7 +40,10 @@ register({
             try {
               running = false;
               goBtn.disabled = false;
-              if (/处理中/.test(status.textContent || '')) status.textContent = T('已离开页面，本次剪辑结果不再写回');
+              if (statusPhase === 'working') {
+                statusPhase = 'left';
+                status.textContent = T('已离开页面，本次剪辑结果不再写回');
+              }
             } catch (e) {}
           },
         })
@@ -44,13 +54,18 @@ register({
           try {
             running = false;
             goBtn.disabled = false;
-            if (/处理中/.test(status.textContent || '')) status.textContent = T('已离开页面，本次剪辑结果不再写回');
+            if (statusPhase === 'working') {
+              statusPhase = 'left';
+              status.textContent = T('已离开页面，本次剪辑结果不再写回');
+            }
           } catch (e) {}
         });
       }
       /* 复用回来：清掉“已离开页面”的临时状态，真正完成/失败结果不动。 */
       if (window.App && App.onEnter) App.onEnter(() => {
-        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+        try {
+          if (statusPhase === 'left') { statusPhase = ''; status.textContent = ''; }
+        } catch (e) {}
       });
       const picker = filePicker({
         text: T('拖入或选择音频文件（可多选则取第一个）'),
@@ -58,7 +73,11 @@ register({
         emptyText: T('还没有选择音频'),
         filters: [{ name: '音频', extensions: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg'] }]
       });
-      const ssIn = h('input', { class: 'input input-sm mono', placeholder: '00:00', style: { width: '70px' } });
+      /* 【两端单位要一致】「起点」原来写 placeholder="00:00"（时间码），
+       * 但主进程 AUDIO_CUT 只收秒数（Number(ss)）：用户照着填 00:30 会变成
+       * NaN，被拦为「开始时间必须是非负数字（秒）」——提示语和填写格式自相
+       * 矛盾。这里统一成秒数，跟旁边的「时长（秒）」对齐。 */
+      const ssIn = h('input', { class: 'input input-sm mono', placeholder: '0', style: { width: '70px' }, title: T('从音频第几秒开始截取（0=从头）') });
       const toIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('秒数'), style: { width: '70px' }, title: T('从起点开始截取的时长') });
       const fadeInIn = h('input', { type: 'number', class: 'input input-sm', value: '0', min: '0', max: '30', style: { width: '56px' }, title: T('淡入秒数（0=关闭）') });
       const fadeOutIn = h('input', { type: 'number', class: 'input input-sm', value: '0', min: '0', max: '30', style: { width: '56px' }, title: T('淡出秒数（0=关闭）') });
@@ -70,14 +89,68 @@ register({
         if (running) return; // 防重入
         const runToken = ++cutRunSeq;
         running = true;
-        if (!picker.count) { running = false; return toast(T('请先选择音频'), 'warn'); }
+        goBtn.disabled = true;
+        if (!picker.count) { running = false; goBtn.disabled = false; return toast(T('请先选择音频'), 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 预检期间用户可能已经切页：这里必须先判过期，不能再往下启动 ffmpeg。 */
-        if (runToken !== cutRunSeq) { running = false; return; }
-        if (!st.ffmpeg) { running = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        if (runToken !== cutRunSeq) { running = false; goBtn.disabled = false; return; }
+        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
-        const dur = Math.max(0, +toIn.value || 0);
-        const fi = Math.max(0, +fadeInIn.value || 0), fo = Math.max(0, +fadeOutIn.value || 0), gain = +gainIn.value || 0;
+        /* 【起点两种写法都认】主进程 AUDIO_CUT 只做 Number(ss)，时间码
+         * "00:30" 会变成 NaN 被拦。这里在渲染层先归一：含冒号就按
+         * mm:ss / hh:mm:ss 折算成秒，否则原样交给主进程校验。 */
+        const ssText = ssIn.value.trim();
+        let ssVal = ssText;
+        if (ssText.includes(':')) {
+          const rawParts = ssText.split(':');
+          const parts = rawParts.map((x) => Number(x));
+          /* 空段不能当 0：`00:` / `1::2` 旧写法会静默折算成 0 / 62 秒，
+           * 用户以为格式错了会被拦，实际却从错误的位置开始截。 */
+          if (rawParts.length <= 3 && rawParts.every((x) => x.trim() !== '')
+              && parts.every((x) => Number.isFinite(x) && x >= 0)) {
+            ssVal = String(parts.reduce((acc, x) => acc * 60 + x, 0));
+          }
+        }
+        /* 【时长写错不能悄悄变成"整段"】旧写法 `Math.max(0, +toIn.value || 0)`
+         * 把 -5、abc 都折成 0；主进程把 0 当作"不截时长"，于是用户本意
+         * 是截 5 秒/输错单位，实际却输出了整段音频还提示成功。 */
+        /* type=number 的输入框在用户敲字母时 value 会变成空串，
+         * Number('') 仍是 0 —— 只判 Number 的话「abc」仍会被当成"留空=整段"。
+         * badInput 才能区分「真的没填」与「填了但浏览器拒绝接受」。 */
+        if (toIn.validity && toIn.validity.badInput) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(T('时长必须是非负数字（留空 = 到结尾）'), 'warn');
+        }
+        const durRaw = Number(toIn.value);
+        if (!Number.isFinite(durRaw) || durRaw < 0) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(T('时长必须是非负数字（留空 = 到结尾）'), 'warn');
+        }
+        const dur = Math.max(0, durRaw);
+        /* 淡入/淡出与增益原来用 `+value || 0` 兜底：用户敲 -1 或 abc 会被
+         * 静默折成 0，主进程的「非负数字」校验根本没机会看到，最后提示成功
+         * 却按"不淡入/不增益"处理。这里先按主进程同一口径校验，写错就明说。 */
+        const fadeInRaw = fadeInIn.value.trim() === '' ? 0 : Number(fadeInIn.value);
+        if ((fadeInIn.validity && fadeInIn.validity.badInput) || !Number.isFinite(fadeInRaw) || fadeInRaw < 0) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(T('淡入时长必须是非负数字（秒）'), 'warn');
+        }
+        const fadeOutRaw = fadeOutIn.value.trim() === '' ? 0 : Number(fadeOutIn.value);
+        if ((fadeOutIn.validity && fadeOutIn.validity.badInput) || !Number.isFinite(fadeOutRaw) || fadeOutRaw < 0) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(T('淡出时长必须是非负数字（秒）'), 'warn');
+        }
+        const gainRaw = gainIn.value.trim() === '' ? 0 : Number(gainIn.value);
+        if ((gainIn.validity && gainIn.validity.badInput) || !Number.isFinite(gainRaw) || gainRaw < -96 || gainRaw > 60) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(T('音量增益必须在 -96 ~ 60 dB 之间'), 'warn');
+        }
+        const fi = fadeInRaw, fo = fadeOutRaw, gain = gainRaw;
         let fmt = fmtSel.value;
         /* 【「保持原格式」要真的尽量保持】
          * 白名单里原来只有 mp3/m4a/wav/flac，.aac 源会一律落到 mp3 ——
@@ -92,27 +165,38 @@ register({
         }
         // 固定 _cut 名会让「反复调参数试听剪辑」每次都覆盖上一次的成果
         // （ffmpeg 带 -y 直接改写）。用 fs:unique-path 生成不重名的目标。
-        goBtn.disabled = true; status.textContent = T('处理中…');
+        goBtn.disabled = true; status.textContent = T('处理中…'); statusPhase = 'working';
         try {
-          const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, src.replace(/\.\w+$/, '_cut.' + fmt));
+          /* 【没有扩展名的源文件也要生成 _cut 名】旧写法只在末尾有扩展名时
+           * 才替换；源名是 `录音` 时正则不命中，输出会退回原名，
+           * 用户拿到一个没有扩展名、还可能被 UNIQUE_PATH 改成 `录音 (2)` 的文件。 */
+          const outBase = src.replace(/\.[^.\\/]+$/, '');
+          const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outBase + '_cut.' + fmt);
           /* UNIQUE_PATH 也是一次 IPC；期间切页就不能再真正开剪。 */
           if (runToken !== cutRunSeq) return;
           const r = await invoke(Channels.CHANNELS.FFMPEG.AUDIO_CUT, {
-            input: src, out, ss: ssIn.value.trim(), dur, fadeIn: fi, fadeOut: fo, gain, format: fmt
+            input: src, out, ss: ssVal, dur, fadeIn: fi, fadeOut: fo, gain, format: fmt
           });
           /* 页面已离开：结果不写回（文件已生成，但用户此刻在看别的页面） */
           if (runToken !== cutRunSeq) return;
-          status.textContent = `✓ 已输出：${out}（${fmtBytes(r.size)}）`;
+          status.textContent = T('✓ 已输出：{p}（{s}）', { p: out, s: fmtBytes(r.size) });
+          statusPhase = 'done';
           toast(T('剪辑完成'), 'success');
         } catch (e) {
           if (runToken !== cutRunSeq) return;   // 过期的失败不弹错
           status.textContent = '✗ ' + window.api.errText(e);
+          statusPhase = 'done';
           toast(window.api.errText(e), 'error');
-        } finally { goBtn.disabled = false; running = false; }
+        } finally {
+          /* 【过期那趟不能解开新一趟的按钮】离开页面后 onLeave 已复位；
+           * 用户回来又点了开始，旧 IPC 这时才返回。无条件复位会把新一轮
+           * 的 running 改回 false、按钮点亮 —— 再点一次就会并发跑两个 ffmpeg。 */
+          if (runToken === cutRunSeq) { goBtn.disabled = false; running = false; }
+        }
       }
       page.appendChild(div('card', div('card-title', T('音频')), picker.el));
       page.appendChild(div('card', div('card-title', T('剪辑参数')),
-        div('form-row', h('span', { class: 'form-label' }, T('起点')), ssIn,
+        div('form-row', h('span', { class: 'form-label' }, T('起点（秒）')), ssIn,
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('时长（秒）')), toIn,
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('淡入')), fadeInIn,
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('淡出')), fadeOutIn,

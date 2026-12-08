@@ -126,9 +126,9 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
   const net = require('net');
   const o = opts || {};
   /* 渲染层每次扫描带一个 token，进度事件原样带回。
-   * 离开页面不会取消主进程扫描（LAN.SCAN 是阻塞式、没有 job id 可 kill），
-   * 旧扫描会继续发 job:progress；渲染层靠 token 丢弃不属于本轮的事件，
-   * 否则回到页面再扫时，进度条会被上一轮的数字来回覆盖。 */
+   * 离开页面**不会**自动取消主进程扫描（下面注册了 job id，但只有显式
+   * job:kill 才会置 canceled），旧扫描会继续发 job:progress；渲染层靠 token
+   * 丢弃不属于本轮的事件，否则回到页面再扫时，进度条会被上一轮的数字来回覆盖。 */
   const token = String(o.token || '');
 
   /* 取本机 IPv4 与默认网关：用 ipconfig 而不是 WMI，因为 ipconfig 更稳且已在本项目里用了 */
@@ -174,6 +174,13 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
   const id = 'lanscan' + (nextJobSeq());
   const cancelRef = { canceled: false };
   jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
+  /* 与端口扫描同一处理：先发一条 0 进度，让渲染层立刻拿到 job id。
+   * 原来第一条进度要等第一批 20 个 ping 完成（网络差时 >1 秒），这期间
+   * 「停止」只能回「还没拿到任务号」；而 lanscan 是 kill 档，停不了就是
+   * 多跑 10–30 秒。 */
+  try {
+    send('job:progress', { id, kind: 'lan', token, phase: 'scan', done: 0, total: hosts.length, found: 0 });
+  } catch (err) {}
 
   /* ---- 1) 并发 ping ---- */
   const pinged = [];
@@ -346,8 +353,17 @@ handle(CH.NET.SCAN, async (e, host, ports, opts = {}) => {
   const concurrency = Math.min(1000, Math.max(1, Number(opts.concurrency) || 300));
   const timeout = Math.min(5000, Math.max(50, Number(opts.timeout) || 500));
   const id = 'scanp' + (nextJobSeq());
+  /* 【token 原样回传】渲染层可能在多个窗口同时扫描。job:progress 是广播，
+   * 只凭 kind:'ports' 无法分清这条进度属于哪个窗口 —— 另一个窗口的进度会
+   * 覆盖本页状态、并把 curJobId 换成别人的任务号（停止按钮随即失效）。
+   * 渲染层传一个自己生成的 token，这里原样带回，由它过滤。 */
+  const token = typeof opts.token === 'string' ? opts.token.slice(0, 80) : '';
   const cancelRef = { canceled: false };
   jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
+  /* 【立刻报一次 0 进度】进度原来每 100 个端口才发一次；少于 100 个端口时
+   * 一条都不发，渲染层拿不到任务号，「停止」只能回「还没拿到任务号」。
+   * 先发 id，停止按钮从第一毫秒起就是有效的。 */
+  try { send('job:progress', { id, kind: 'ports', done: 0, total: list.length, open: 0, token }); } catch (err) {}
   const open = [];
   let idx = 0, done = 0;
   async function worker() {
@@ -363,7 +379,7 @@ handle(CH.NET.SCAN, async (e, host, ports, opts = {}) => {
         try { s.connect(port, host); } catch (err) { fin(); }
       });
       done++;
-      if (done % 100 === 0) send('job:progress', { id, kind: 'ports', done, total: list.length, open: open.length });
+      if (done % 100 === 0) send('job:progress', { id, kind: 'ports', done, total: list.length, open: open.length, token });
     }
   }
   try {

@@ -2,8 +2,8 @@
 /* 图标一致性守卫：新增的 emoji 不许再混进界面文案。
  *
  * ============ 这条守的是什么 ============
- * 项目有一套统一的 89 个线性 SVG 图标（24×24、stroke 2、颜色继承 currentColor），
- * 由 js/icons.js 提供。afa0bdc 那一轮把全项目 122 处当图标用的 emoji
+ * 项目有一套统一的线性 SVG 图标（24×24、stroke 2、颜色继承 currentColor），
+ * 由 js/icons.js 提供（当前 94 个；这里不写死数字，免得加图标就要改注释）。afa0bdc 那一轮把全项目 122 处当图标用的 emoji
  * 换成了它们，理由是 emoji 的三个属性都不受控：
  *   · 字重 —— 系统 emoji 字体没有"2px 描边"这种概念，和旁边的文字对不齐；
  *   · 基线 —— emoji 的字面高度与中文字面不同，混排时整行会被顶歪；
@@ -42,8 +42,9 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B00}-\u{2BFF}\u{FE0F}]/u
 
 /* 存量基线：2026-11-05 实测 35 行；2026-11-07 把「文件占用解锁」里新增的
  * 两处 ⚠ 换成了 SVG 图标（js/icons.js 的 alert），顺手降一条到 34。
+ * 2026-12-03 又清掉一处，实测 32，基线跟到 32。
  * 只允许往下走。 */
-const BASELINE = 33;
+const BASELINE = 32;
 
 /* 收集全部界面源码（相对路径，供 readSrc 用）。 */
 function collectSources() {
@@ -88,6 +89,80 @@ t('界面源码里当图标用的 emoji 数量不超过基线（新增的必须�
     '界面源码里新增了 ' + (hits.length - BASELINE) + ' 行 emoji（基线 ' + BASELINE + '，现在 ' + hits.length + '）。\n'
     + '请改用 window.ui.icon(\'alert\') 这类 SVG 图标（见 js/icons.js）。\n'
     + '当前全部命中：\n  ' + hits.join('\n  '));
+});
+
+/* ============ 第二条守卫：图标名必须真实存在 ============
+ * iconSvg 的实现是 `I[name] || I.info` —— 未知名字不报错、不空白，
+ * 而是**静默兜底成一个"信息"圆圈**。于是写错一个字母、或用了还没建的
+ * 图标（scheduled-backup 的 'archive' 就是这样：图标库里根本没有，
+ * 界面上一直显示成 info），全靠肉眼在一排卡片里发现，几乎不可能。
+ * 这条把"引用名 ⊆ 定义名"钉住：以后新增工具写错名字会当场变红。 */
+
+/* 从 js/icons.js 抓键名。键有两种写法：无连字符的裸键（`home:`）、
+ * 带连字符的带引号键（`'file-text':`），值是 `<path d="..."` 开头的字符串。 */
+function definedIconKeys() {
+  const out = new Set();
+  for (const m of readSrc('js/icons.js').matchAll(/(?:^|\n)\s{2,6}'?([a-z0-9-]+)'?:\s*'</g)) {
+    out.add(m[1]);
+  }
+  return out;
+}
+
+/* 从 start（紧跟 `btn(` 之后）按**顶层**逗号切参数：跳过字符串字面量、
+ * 跟踪括号深度，嵌套调用里的逗号不会被当成分隔。 */
+function splitArgs(src, start) {
+  const args = [];
+  let cur = '';
+  let depth = 0;
+  let q = '';
+  for (let i = start; i < src.length; i++) {
+    const c = src[i];
+    if (q) {
+      cur += c;
+      if (c === '\\') { cur += src[i + 1] || ''; i++; continue; }
+      if (c === q) q = '';
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') { q = c; cur += c; continue; }
+    if (c === '(' || c === '[' || c === '{') { depth++; cur += c; continue; }
+    if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) { args.push(cur); return args; }
+      depth--; cur += c; continue;
+    }
+    if (c === ',' && depth === 0) { args.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  args.push(cur);
+  return args;
+}
+
+t('界面引用的图标名在 js/icons.js 里都有定义（未知键会被静默画成 info 圆圈）', () => {
+  const defined = definedIconKeys();
+  const bad = [];
+  for (const rel of collectSources()) {
+    if (rel === 'js/icons.js') continue;  /* 定义文件自己不算引用 */
+    const src = readSrc(rel);
+    /* 三种显式写法：注册项 icon:'x'、iconSvg('x')、ui.icon('x')（含 iconSvgLg） */
+    for (const m of src.matchAll(/(?:icon:\s*|iconSvg\(|iconSvgLg\(|icon\()'([a-z0-9-]+)'/g)) {
+      if (!defined.has(m[1])) bad.push(rel + ' → ' + m[1]);
+    }
+    /* 第四种：btn(文字, 类, 回调, 图标名) 的第 4 个实参。
+     * 只认**恰好是单个字符串字面量**的形态，动态表达式一律跳过 —— 
+     * 这条守卫的价值是"字面量写错名"，不追变量追不到的名字。 */
+    for (const m of src.matchAll(/\bbtn\(/g)) {
+      const args = splitArgs(src, m.index + 4);
+      if (args.length < 4) continue;
+      const lit = /^'([a-z0-9-]+)'$/.exec(args[3].trim());
+      if (lit && !defined.has(lit[1])) bad.push(rel + ' → btn 图标 ' + lit[1]);
+    }
+  }
+  /* 锁的是：scheduled-backup 写 icon:'archive' 而图标库没有这个键 ——
+   * iconSvg 的兜底让它在界面上显示成 info 圆圈，谁都没发现。
+   * 只能用源码断言：这是"引用名必须存在于定义表"的静态对应关系，
+   * 渲染结果只能靠人眼在一排图标里比对。 */
+  assert.ok(bad.length === 0,
+    '以下图标名在 js/icons.js 里没有定义（界面会显示成 info 圆圈）：\n  '
+    + bad.join('\n  '));
 });
 
 t('基线没有虚高（实际数量比基线少时提示改小，否则这条会失去意义）', () => {

@@ -512,8 +512,8 @@ function normalizeForComparePath(p) {
 
 function isInsideTree(absPath, rootAbs) {
   const rel = path.relative(normalizeForComparePath(rootAbs), normalizeForComparePath(absPath));
-  if (!rel) return true;                                  // 就是源目录自身
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
+  if (!rel) return true; // 自身；子目录 `..backup` 也以 `..` 开头，但它仍在源目录内
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 async function collectLockProbe(dir) {
@@ -658,10 +658,10 @@ async function dirMoveRun(opts) {
         freeBytes = sf.bavail * sf.bsize;
       }
     } catch (err) {}
-    let needBytes = 0;
+    let needBytes = null;   // dirSize 抛错或截断时保持未知；压成 0 会放行空间不足的搬家
     if (sst && sst.isDirectory() && !lst.isLink) {
-      try { needBytes = (await links.dirSize(srcAbs)).bytes; } catch (err) {}
-    }
+      try { const ds = await links.dirSize(srcAbs); needBytes = ds.truncated ? null : ds.bytes; } catch (err) {}
+    } else if (sst) needBytes = 0;
     /* 【执行阶段也要真的查一次占用，不能恒传空数组】
      * 早期这里写死 lockedPaths: []，等于预检的占用结论和执行现实完全脱节：
      * 预检说「可以搬」，执行时 fsp.cp 撞到被占用文件才失败，白拷一遍再删掉。
@@ -1339,6 +1339,7 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e, payload) => {
    * 不复核就会对用户说"已解锁"，然后删除仍然失败。 */
   let stillLocked = false;
   let remaining = [];
+  let recheckFailed = false;
   if (killed.length) {
     await new Promise((r) => setTimeout(r, 350));   // 给系统一点回收句柄的时间
     try {
@@ -1346,17 +1347,29 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e, payload) => {
       remaining = after.lockers || [];
       stillLocked = remaining.length > 0;
     } catch (err) {
-      /* 复核失败不一定是坏事（路径可能已经能删了），如实标"未确认" */
-      stillLocked = false;
+      /* 【复核失败 ≠ 已经解开】原实现的注释写着"如实标未确认"，但代码只是
+       * stillLocked = false —— 于是 ok 变成 true、界面说「已结束 1 个进程」，
+       * 用户回去删除照样失败，只会觉得工具骗人。
+       * 现在：重试一次（句柄回收期间 RM 查询偶发失败），两次都失败就明确
+       * 置 recheckFailed，让 summary 与界面都说"没复核到，请直接试删除"。 */
+      try {
+        await new Promise((r) => setTimeout(r, 500));
+        const after2 = await rmQueryLockers(paths);
+        remaining = after2.lockers || [];
+        stillLocked = remaining.length > 0;
+      } catch (err2) {
+        recheckFailed = true;
+      }
     }
   }
 
   return {
-    ok: killed.length > 0 && !stillLocked,
+    ok: killed.length > 0 && !stillLocked && !recheckFailed,
     killed, failed, blocked, missing,
     stillLocked,
+    recheckFailed,
     remaining: remaining.map((x) => ({ pid: x.pid, name: x.procName || x.name })),
-    summary: unlockSafety.unlockSummary({ killed, failed, blocked, stillLocked }),
+    summary: unlockSafety.unlockSummary({ killed, failed, blocked, stillLocked, recheckFailed }),
   };
 })
 handle(dirMoveCh.ACL_LINKS.LINK_SCAN, async (e, root, opts = {}) => {
@@ -1594,7 +1607,7 @@ handle(dirMoveCh.DIR_MOVE.PRECHECK, async (e, opts) => {
   if (srcExists && srcIsDir && !lst.isLink) {
     try {
       const walk = await collectLinks(srcAbs, { wantSize: true });
-      needBytes = walk.bytes;
+      needBytes = walk.truncated ? null : walk.bytes;   // 截断只是下界，体积算未知
       treeLinks = walk.links;
     } catch (err) { needBytes = null; }
   }
@@ -1662,7 +1675,7 @@ handle(dirMoveCh.DIR_MOVE.PRECHECK, async (e, opts) => {
     /* 把「为什么受保护」的原因交给 validateMove 拼进 reason（与目标侧对齐） */
     srcProtectedReason: protectedMod.protected ? protectedMod.reason : '',
     srcProtectedKind: protectedMod.protected ? protectedMod.kind : '',
-    dstExists, needBytes: needBytes || 0, freeBytes, lockedPaths,
+    dstExists, needBytes, freeBytes, lockedPaths,
     allowSameVolume: false,
     bakExists: await pathExists(tempNames.dirmoveBak(srcAbs)),
     bakPath: tempNames.dirmoveBak(srcAbs),

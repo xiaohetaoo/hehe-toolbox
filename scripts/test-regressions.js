@@ -189,7 +189,15 @@ t('P3 rec:stop 降级时如实返回 degraded', () => {
 /* ---------- P3：clean 任务 mtime 保护 ---------- */
 t('P3 定时清理保留 24 小时内的临时产物', () => {
   const s = readMainPlusFs();
-  const seg = s.slice(s.indexOf('if (s.type === \'clean\')'), s.indexOf('} else {\n      send(\'sched:fire\''));
+  /* 【切片的锚点跟着实现走】清理逻辑已从 schedFire 里的内联块抽成
+   * fireClean(s)（定时备份原先被嵌死在里面、从未执行，见 review 第 133 条）。
+   * 「清理函数体」= fireClean 到 fireBackup 之间的那一段；
+   * 语义不变：保留窗口 / mtime 比对 / 跳过计数三件都必须在这段里。 */
+  const a = s.indexOf('function fireClean(');
+  const b = s.indexOf('function fireBackup(');
+  assert.ok(a > 0 && b > a, '找不到定时清理函数 fireClean');
+  const seg = s.slice(a, b);
+  /* 锁的是：24 小时保留窗口 + mtime 比对 + 跳过计数三者都在清理函数体内。 */
   assert.ok(seg.includes('KEEP_MS'), '没有保留窗口');
   assert.ok(seg.includes('mtimeMs'), '没有比对 mtime');
   assert.ok(/skipped/.test(seg), '没有跳过计数');

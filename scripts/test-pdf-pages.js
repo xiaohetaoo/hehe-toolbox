@@ -81,6 +81,17 @@ t('PP4 页码范围：越界与垃圾输入被安全忽略', () => {
   assert.deepStrictEqual(parseRange('1，3', 10), [1, 3]);
 });
 
+t('PP11 超大区间不能把界面卡死（先夹取再循环）', () => {
+  const parseRange = loadParseRange();
+  const t0 = Date.now();
+  const r = parseRange('1-1000000000', 12);
+  /* 锁的是：区间端点必须先夹到 [1, max] 再循环 —— 十亿次的空转会让渲染
+   * 进程卡死几十秒，「删除这些页」看起来像没反应（用户会以为工具坏了）。 */
+  assert.deepStrictEqual(r, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  /* 锁的是：耗时上限。没夹取时这条会跑到超时（等于把缺陷变成了红灯）。 */
+  assert.ok(Date.now() - t0 < 500, '解析耗时 ' + (Date.now() - t0) + 'ms，疑似未夹取');
+});
+
 t('PP5 旋转累加在已有角度上', () => {
   const s = read('js/tools/pdf-pages.js');
   /* 锁的是：扫描件本身带 /Rotate 90 时，直接 setRotation(90) 会把它

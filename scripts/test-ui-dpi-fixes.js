@@ -97,11 +97,11 @@ function chk(name, ok, detail) {
    * 1369×818 → 1367×855，屏幕 1366×854）、isFullScreen 仍为 false，
    * 截图与屏幕错位被用户描述成"屏幕变形"。 */
   chk('S3 截屏窗口不再调 setFullScreen',
-    /snipWinRef\.set\(new BrowserWindow/.test(snip) && !/snipWin\.setFullScreen\(true\)/.test(main),
+    /(?:snipWinRef\.set\(new BrowserWindow|win = new BrowserWindow\()/.test(snip) && !/snipWin\.setFullScreen\(true\)/.test(main),
     '仍在调用 snipWin.setFullScreen(true)');
   /* 锁的是：没写 useContentSize → width 被当成"含边框"的外框尺寸。 */
   chk('S4 截屏窗口用 useContentSize（width 才被当作内容区）',
-    /snipWinRef\.set\(new BrowserWindow\([\s\S]{0,900}?useContentSize:\s*true/.test(snip),
+    /win = new BrowserWindow\([\s\S]{0,900}?useContentSize:\s*true/.test(snip),
     '没找到 useContentSize');
   /* 锁的是：用 setBounds 管"外框"而非"内容区" —— 用户看的是内容区。 */
   chk('S5 截屏窗口用 setContentBounds 校正（回退 setBounds）',

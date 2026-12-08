@@ -75,7 +75,14 @@
           if (from !== 'hsv') inputs.hsv.value = `${hv}, ${sv}%, ${vv}%`;
           lumEl.textContent = `亮度参考文本 · 对比度自检`;
           lumEl.style.color = hex;
-        } catch (e) { /* ignore */ }
+        } catch (e) {
+          /* 【非法输入不能静默】原来这里只有空 catch：用户把 HEX 写成
+           * `#12`、RGB 写成 `999,0,0` 时，预览仍停在上一组颜色、亮度文本
+           * 也仍是上一组的颜色 —— 看起来像“输入生效了”，实际什么都没变。
+           * 明确说格式不对，避免照着旧值去复制。 */
+          lumEl.textContent = '格式不正确：HEX 用 #RRGGBB，RGB/HSL/HSV 用「数字, 数字, 数字」';
+          lumEl.style.color = 'var(--danger, #f53f3f)';
+        }
         updating = false;
       }
       const lumEl = h('div', { style: { marginTop: '8px', fontSize: '14px', fontWeight: 500 } });
@@ -186,23 +193,29 @@
        * 一直到离开页面才释放。
        * 现在：页面级只登记一个稳定闭包，pick() 只更新槽位里的清理函数。 */
       let pickCleanup = null;
-      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
-      const lcPicker = window.registerPageLifecycle
-        ? window.registerPageLifecycle('color-picker', {
-          onLeave() {
-            if (!pickCleanup) return;
-            const fn = pickCleanup;
-            pickCleanup = null;
-            try { fn(); } catch (e) { /* 切页清理失败不影响主功能 */ }
-          },
-        })
-        : null;
-      if (!lcPicker) window.App.onCleanup(() => {
+      /* 【取色流程也要有代次与单飞】
+       * 原实现只清了「已经建好的遮罩」，没有管「截图还在路上」的那一段：
+       *   · 连点两次「开始取色」会并发两次 SCREEN.CAPTURE，两个遮罩叠在一起，
+       *     pickCleanup 只留最后一个，先建的那个再也清不掉；
+       *   · 截图 await 期间切页，onLeave 时 pickCleanup 还是 null，什么也没清；
+       *     await 回来后仍会把遮罩挂到已经换掉的页面上。
+       * 与媒体页的 runToken 同口径：每次取色拿一个代次，离页/重入都作废；
+       * 作废后即使截图回来也只 remove 临时 img，不再碰 DOM。 */
+      let pickSeq = 0;
+      let picking = false;
+      const dropPick = () => {
+        pickSeq++;
+        picking = false;
         if (!pickCleanup) return;
         const fn = pickCleanup;
         pickCleanup = null;
         try { fn(); } catch (e) { /* 切页清理失败不影响主功能 */ }
-      });
+      };
+      /* 【页面生命周期】交给统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
+      const lcPicker = window.registerPageLifecycle
+        ? window.registerPageLifecycle('color-picker', { onLeave: dropPick })
+        : null;
+      if (!lcPicker) window.App.onCleanup(dropPick);
 
       function rgbToHex(r, g, b) {
         return '#' + [r, g, b].map((x) => {
@@ -286,15 +299,33 @@
 
       async function pick() {
         if (!isDesktop) return toast('桌面端可用（需要屏幕捕获）', 'warn');
+        if (picking) return;
+        picking = true;
+        const my = ++pickSeq;
+        let shot = null;
         try {
           const cap = await invoke(Channels.CHANNELS.SCREEN.CAPTURE);
-          const img = h('img', { src: cap.dataUrl, style: { position: 'fixed', left: '-9999px', top: '-9999px' } });
-          document.body.appendChild(img);
-          await new Promise(r => { img.onload = r; setTimeout(r, 800); });
+          if (my !== pickSeq) return;
+          shot = h('img', { src: cap.dataUrl, style: { position: 'fixed', left: '-9999px', top: '-9999px' } });
+          document.body.appendChild(shot);
+          /* 图片加载失败时 onload 永远不会触发；只等 800ms 超时的话，
+           * 后面会拿 0×0 的画布继续建遮罩，表现为“取色器打开了但取不到色”。
+           * onerror 也 resolve，随后统一按 naturalWidth 判断并给出明确错误。 */
+          await new Promise((resolve) => {
+            if (shot.complete && shot.naturalWidth) return resolve();
+            shot.onload = resolve;
+            shot.onerror = resolve;
+            setTimeout(resolve, 800);
+          });
+          if (my !== pickSeq) return;
+          if (!shot.naturalWidth || !shot.naturalHeight) throw new Error('屏幕截图加载失败（图片为空或格式不受支持）');
           const canvas = h('canvas');
-          canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-          canvas.getContext('2d').drawImage(img, 0, 0);
-          img.remove();
+          canvas.width = shot.naturalWidth; canvas.height = shot.naturalHeight;
+          const c2d = canvas.getContext('2d');
+          if (!c2d) throw new Error('屏幕截图无法创建画布');
+          c2d.drawImage(shot, 0, 0);
+          shot.remove();
+          shot = null;
           // 放大镜遮罩
           const mask = div('pick-overlay');
           const mag = h('canvas', { class: 'pick-magnifier' });
@@ -302,6 +333,10 @@
           const info = div('pick-info', '移动鼠标取色，点击确认，Esc 取消');
           document.body.appendChild(mask); document.body.appendChild(mag); document.body.appendChild(info);
           const ctx = mag.getContext('2d');
+          if (!ctx) {
+            mask.remove(); mag.remove(); info.remove();
+            throw new Error('放大镜无法创建画布');
+          }
           const dpr = cap.display.scaleFactor;
           let cur = null;
           function onMove(e) {
@@ -321,10 +356,15 @@
                 ctx.strokeRect(72, 72, 16, 16);
               } catch (err) {}
             }
-            mag.style.left = (e.clientX + 20) + 'px';
-            mag.style.top = (e.clientY + 20) + 'px';
-            info.style.left = (e.clientX + 20) + 'px';
-            info.style.top = (e.clientY + 192) + 'px';
+            /* 放大镜 160×160，贴着鼠标右下放；靠近屏幕右下角时必须夹回
+             * 视口内，否则取色器自己的放大镜和说明会跑到屏幕外，用户看不到色值。 */
+            const vw = window.innerWidth, vh = window.innerHeight;
+            const mx = Math.min(Math.max(8, e.clientX + 20), Math.max(8, vw - 168));
+            const myTop = Math.min(Math.max(8, e.clientY + 20), Math.max(8, vh - 168));
+            mag.style.left = mx + 'px';
+            mag.style.top = myTop + 'px';
+            info.style.left = mx + 'px';
+            info.style.top = Math.min(myTop + 172, Math.max(8, vh - 28)) + 'px';
             if (!pt.inRange) {
               info.textContent = '已超出屏幕范围（鼠标在其他显示器上）';
               return;
@@ -363,13 +403,19 @@
             document.removeEventListener('mousemove', onMove); document.removeEventListener('keydown', onKey); mask.removeEventListener('click', onClick);
             /* 清空槽位：否则切页时会对已经清理过的对象再 remove 一次 */
             if (pickCleanup === cleanup) pickCleanup = null;
+            if (pickSeq === my) picking = false;
           }
           /* 【只更新槽位，不要再往 onCleanup 里塞新闭包】见上面 pickCleanup 的说明 */
           pickCleanup = cleanup;
           mask.addEventListener('mousemove', onMove);
           mask.addEventListener('click', onClick);
           document.addEventListener('keydown', onKey);
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) {
+          if (my === pickSeq) toast(window.api.errText(e), 'error');
+        } finally {
+          if (shot) shot.remove();
+          if (my === pickSeq) picking = false;
+        }
       }
       page.appendChild(div('card', div('card-title', '取色'),
         btn('开始取色', 'btn-primary btn-lg', pick, 'target'),
@@ -403,34 +449,34 @@
       const pxEl = h('div', { class: 'stat-num' }, '--');
       const pyEl = h('div', { class: 'stat-num' }, '--');
       let timer = null;
-      /* 离开页面时定时器会被清掉，但开关的视觉状态还在「开」。
-       * 保活复用回来时用户看到开关亮着、坐标却永远不动 —— 会以为功能坏了。
-       * 这里把开关一起复位（sw.set 不触发 onChange，不会反向再开定时器）。 */
-      /* 【页面生命周期】交给统一接入。 */
-      const lcTimer = window.registerPageLifecycle
-        ? window.registerPageLifecycle('dev-timer', {
-          onLeave() {
-            if (timer) { clearInterval(timer); timer = null; }
-            try { sw.set(false); } catch (e) {}
-          },
-        })
-        : null;
-      if (!lcTimer) window.App.onCleanup(() => {
+      /* 【轮询也要有代次】关掉开关或离页时，setInterval 已发出但还没回来的
+       * SCREEN.CURSOR 仍会写 DOM：用户看到开关是关的，数字却跳了一下。
+       * 离页后写旧节点虽然不报错，但复用页面时会污染新一轮的初始值。 */
+      let timerSeq = 0;
+      const stopTimer = () => {
+        timerSeq++;
         if (timer) { clearInterval(timer); timer = null; }
         try { sw.set(false); } catch (e) {}
-      });
+      };
+      /* 【页面生命周期】交给统一接入。 */
+      const lcTimer = window.registerPageLifecycle
+        ? window.registerPageLifecycle('dev-timer', { onLeave: stopTimer })
+        : null;
+      if (!lcTimer) window.App.onCleanup(stopTimer);
       const sw = window.ui.switchEl(false, (v) => {
         if (v) {
           if (!isDesktop) { sw.set(false); return toast('桌面端可用', 'warn'); }
+          const my = ++timerSeq;
           timer = setInterval(async () => {
             try {
               const r = await invoke(Channels.CHANNELS.SCREEN.CURSOR);
+              if (my !== timerSeq) return;
               xEl.textContent = r.x; yEl.textContent = r.y;
               pxEl.textContent = Math.round((r.x - r.display.bounds.x) * r.display.scaleFactor);
               pyEl.textContent = Math.round((r.y - r.display.bounds.y) * r.display.scaleFactor);
             } catch (e) {}
           }, 100);
-        } else clearInterval(timer);
+        } else stopTimer();
       });
       /* 4 个数字块在 560px 工具窗里固定 4 列会挤到标签换行；
        * auto-fit + 120px 下限让窄窗自动落成 3 列（第四块换行），宽窗仍是 4 列。 */
@@ -481,7 +527,10 @@
         for (let i = 0; i < n; i++) {
           if (kind === 'uuid') lines.push(uuid());
           else if (kind === 'num') {
-            let a = parseInt(rangeA.value) || 0, b = parseInt(rangeB.value) || 100;
+            /* 【上限 0 是合法值】旧写法 `parseInt(rangeB.value) || 100` 会把
+             * 用户填的 0 改成 100，想生成 0~0 的水印编号时永远得到 0~100。 */
+            const aRaw = parseInt(rangeA.value, 10), bRaw = parseInt(rangeB.value, 10);
+            let a = Number.isFinite(aRaw) ? aRaw : 0, b = Number.isFinite(bRaw) ? bRaw : 100;
             /* 【下限大于上限时要对调】原来直接算 b-a+1：用户把 100 填在前、
              * 10 填在后时 b-a+1 = -89，Math.random() 乘负数得到负值，
              * 「随机数」就变成了小于下限的数（100~10 会生成 10 以下的数）。
@@ -507,7 +556,10 @@
             for (let i = 0; i < len; i += CHUNK) {
               crypto.getRandomValues(arr.subarray(i, Math.min(i + CHUNK, len)));
             }
-            if (wantLen > len) toast('长度上限 65536', 'warn');
+            /* 【提示只能弹一次】原来这句在 1000 次的循环体里：长度填 10 万时
+             * 每生成一条就 toast 一次「长度上限 65536」，屏幕被同一条提示糊满、
+             * 生成过程也被拖慢。只在第一条时提示。 */
+            if (i === 0 && wantLen > len) toast('长度上限 65536', 'warn');
             lines.push([...arr].map(x => cs[x % cs.length]).join(''));
           } else if (kind === 'phone') {
             const prefixes = ['130','131','132','133','135','136','137','138','139','150','151','152','155','157','158','159','170','176','177','178','180','181','182','185','186','187','188','189','191','198'];
@@ -596,8 +648,12 @@
     render(page) {
       const dirIn = h('input', { class: 'input', placeholder: '要服务的目录', style: { flex: '1' } });
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) dirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) dirIn.value = d[0];
+        } catch (e) {
+          if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const portIn = h('input', { class: 'input input-sm', type: 'number', value: '8128', style: { width: '100px' } });
       const statusEl = h('span', { class: 'field-hint' }, '未启动');
@@ -625,14 +681,19 @@
         startBtn.disabled = false; stopBtn.disabled = true;
       }
       async function start() {
-        if (!dirIn.value.trim()) return toast('请选择目录', 'warn');
+        if (!dirIn.value.trim()) return toast('请先选择目录', 'warn');
         /* 【防重入】SERVER.START 是一次 await；连点两下会发两次启动，
          * 第二次必然报「已有服务在运行」，看起来像出了错。 */
         if (running) return toast('服务已在运行', 'warn');
+        const pRaw = parseInt(portIn.value, 10);
+        const port = Number.isFinite(pRaw) ? pRaw : 8128;
+        /* 0、负数和 65536 以上都不是合法端口；不要交给主进程去 listen
+         * 再抛一句难懂的 EACCES/EADDRINUSE，先在界面上说清楚。 */
+        if (port < 1 || port > 65535) return toast('端口必须在 1–65535 之间', 'warn');
         running = true;
         startBtn.disabled = true;
         try {
-          const r = await invoke(Channels.CHANNELS.SERVER.START, dirIn.value.trim(), parseInt(portIn.value) || 8128);
+          const r = await invoke(Channels.CHANNELS.SERVER.START, dirIn.value.trim(), port);
           paintRunning(r);
         } catch (e) { running = false; startBtn.disabled = false; toast(window.api.errText(e), 'error'); }
       }
@@ -655,9 +716,14 @@
        * 没有任何地方会重订阅 —— 服务还在主进程里跑，日志窗口却永远停在
        * 离开那一刻，用户会以为服务卡死了。 */
       let logUnsub = null;
+      /* 【页面保活时 isConnected 骗不了人】页面被缓存起来而不是销毁时，
+       * 旧节点仍然 isConnected；迟到的 STATUS 失败/日志会写进隐藏页，
+       * 下次复用又带着上一次的错误状态回来。显式记一个前台标志。 */
+      let pageAlive = true;
       const startLog = () => {
         if (logUnsub) return;
         logUnsub = window.api.on('server:log', (d) => {
+          if (!pageAlive) return;
           logEl.appendChild(h('div', null, `[${new Date(d.time).toLocaleTimeString('zh-CN', { hour12: false })}] ${d.text}`));
           logEl.scrollTop = logEl.scrollHeight;
           while (logEl.children.length > 200) logEl.firstChild.remove();
@@ -669,9 +735,14 @@
       startLog();
       /* 【页面生命周期】交给统一接入。 */
       const lcServer = window.registerPageLifecycle
-        ? window.registerPageLifecycle('dev-server', { onLeave: stopLog, onEnter: startLog })
+        ? window.registerPageLifecycle('dev-server', {
+          onLeave() { pageAlive = false; stopLog(); },
+          onEnter() { pageAlive = true; startLog(); },
+        })
         : null;
-      if (!lcServer) window.App.onCleanup(stopLog);
+      if (!lcServer) {
+        window.App.onCleanup(() => { pageAlive = false; stopLog(); });
+      }
       /* 【进页面先问主进程：服务还在不在？】
        * 服务活在主进程里，切页不会停服；而这个页面每次 render() 都是
        * 全新的局部状态。不查一次就会出现：
@@ -679,11 +750,27 @@
        *   「已有服务在运行」，而停止按钮是禁用的 → 死局（只能重启程序）。
        * 查到在跑就回填地址与按钮状态，并把目录/端口也填回输入框。 */
       invoke(Channels.CHANNELS.SERVER.STATUS).then((st) => {
+        /* 页面已经被换成别的工具：不要再往旧节点写状态。 */
+        if (!pageAlive || !dirIn.isConnected) return;
         if (!st || !st.running) return;
         paintRunning(st);
         if (st.root) dirIn.value = st.root;
         if (st.port) portIn.value = String(st.port);
-      }).catch(() => {});
+      }).catch((e) => {
+        /* 【状态查询失败不能显示成「未启动」】
+         * 服务在主进程里可能还在跑；页面若照常显示「未启动」，用户点启动会
+         * 拿到「已有服务在运行」，而停止按钮是禁用的 —— 正是注释里那个死局。
+         * 至少要把「查不到」如实显示出来，别让用户以为自己看到的是确定状态。 */
+        if (!pageAlive || !dirIn.isConnected) return;
+        statusEl.textContent = '状态查询失败：' + String((e && e.message) || e);
+        toast('无法查询本地服务状态：' + String((e && e.message) || e), 'warn');
+        /* 【给用户一条退路】查不到状态时若仍让「启动」可点、把「停止」禁用，
+         * 服务实际在跑的话就会卡在「启动报已有服务、停止点不了」。
+         * 保持未知态：禁止再启动，但允许点停止（对没在跑的服务是空操作）。 */
+        running = true;
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+      });
       page.appendChild(div('card', div('card-title', '服务配置'),
         div('form-row', dirIn, pickBtn),
         div('form-row', h('span', { class: 'form-label' }, '端口'), portIn, startBtn, ' ', stopBtn, statusEl)));
@@ -765,10 +852,16 @@
       const result = div('');
       function openTo(ta) {
         return async () => {
-          const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openFile'] });
-          if (!p || !p[0]) return;
-          const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p[0]);
-          ta.value = r.content;
+          try {
+            const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openFile'] });
+            if (!p || !p[0]) return;
+            const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p[0]);
+            /* 页面可能已在“选择文件/读取文件”期间被切换；不要往旧 textarea 写。 */
+            if (!ta.isConnected) return;
+            ta.value = r.content;
+          } catch (e) {
+            if (ta.isConnected) toast('打开文件失败：' + String((e && e.message) || e), 'error');
+          }
         };
       }
       function diff(aLines, bLines) {
@@ -809,7 +902,7 @@
           const lineEl = h('div');
           if (type === '+') { lineEl.style.background = 'rgba(0,180,42,0.15)'; lineEl.textContent = '+ ' + line; }
           else if (type === '-') { lineEl.style.background = 'rgba(245,63,63,0.15)'; lineEl.textContent = '- ' + line; }
-          else { lineEl.style.color = '#8B949E'; lineEl.textContent = '  ' + line; }
+          else { lineEl.style.color = 'var(--text-3)'; lineEl.textContent = '  ' + line; }
           box.appendChild(lineEl);
         }
         result.appendChild(box);

@@ -6,6 +6,10 @@
   const { invoke } = window.api;
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
+  /* 与图片压缩/拼接同一口径：单边或总面积超限时 canvas 会直接吃光内存，
+   * drawImage/toDataURL 本身不报错。先挡下来，按单张失败如实说明。 */
+  const MAX_CANVAS_SIDE = 32767;
+  const MAX_CANVAS_AREA = 268435456;
   /* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
    * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。
    * 这一页和 img-stitch 是同一批从 media.js 拆出来的，stitch 早就全量接了 T，
@@ -53,11 +57,14 @@ register({
          * 而 cleanup/停止标志的整套机制都以"用户能按到它"为前提 ——
          * 等于这一个页面的停止功能完全不存在。 */
         wmStopBtn.disabled = false;
+        /* 【开始后主按钮要变灰】running 只能挡住第二次点击，按钮看起来仍可点，
+         * 用户会以为没反应而反复点；同时无法从界面看出任务已经在跑。 */
+        wmRunBtn.disabled = true;
         picker.setLocked(true);
         const paths = picker.paths.slice();
         const firstDir = window.PathText.dirname(paths[0]);
         const outDir = firstDir + '/hehe-watermark';
-        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { running = false; prog.hide(); picker.setLocked(false); return toast(T('创建输出目录失败：') + e.message, 'error'); }
+        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (wmToken !== wmRunSeq) return; running = false; wmRunBtn.disabled = false; wmStopBtn.disabled = true; prog.hide(); picker.setLocked(false); return toast(T('创建输出目录失败：') + e.message, 'error'); }
         let ok = 0;
         let fail = 0;
         const errs = [];
@@ -68,6 +75,10 @@ register({
           try {
             const p = paths[i];
             const img = await loadImg(p);
+            const iw = img.naturalWidth, ih = img.naturalHeight;
+            if (iw > MAX_CANVAS_SIDE || ih > MAX_CANVAS_SIDE || iw * ih > MAX_CANVAS_AREA) {
+              throw new Error(`图片 ${iw}×${ih} 过大，请先用「图片压缩」缩小再加水印`);
+            }
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
             const ctx = canvas.getContext('2d');
@@ -174,7 +185,7 @@ register({
         } finally {
           // 异常也必须解锁，否则一次失败就让本页永久不可用
           if (wmToken === wmRunSeq) {
-            running = false; prog.hide(); picker.setLocked(false); wmStopBtn.disabled = true;
+            running = false; wmRunBtn.disabled = false; prog.hide(); picker.setLocked(false); wmStopBtn.disabled = true;
           }
         }
       }
@@ -192,6 +203,7 @@ register({
             wmRunSeq++;
             try {
               wmStopBtn.disabled = true; prog.hide();
+              wmRunBtn.disabled = false;
               /* 【离开页面必须把整页状态复位】原来只置停止标志，running 仍是 true、
                * picker 仍是 locked。保活复用回来时用户看到「加不了文件、删不掉列表、
                * 点开始也没反应」的卡死页面。 */
@@ -218,6 +230,7 @@ register({
           wmRunSeq++;
           try {
             wmStopBtn.disabled = true; prog.hide();
+            wmRunBtn.disabled = false;
             running = false;
             picker.setLocked(false);
           } catch (e) {}

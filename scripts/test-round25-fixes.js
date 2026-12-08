@@ -167,7 +167,7 @@ t('R25-13 walkDir 的 maxDepth 先转有限非负整数', () => {
 t('R25-14 音频剪辑/截帧/录制/转换的 ffmpeg 数值参数先归一', () => {
   const media = readSrc('ipc/media-ffmpeg.js');
   for (const needle of [
-    'const ssNum = (ss == null',
+    'const ssNum = parseTimeSpec(ss',
     'const fadeInNum = (fadeIn == null',
     'const widthRaw = (width == null',
     'const everyRaw = (every == null',

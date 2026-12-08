@@ -30,56 +30,124 @@ module.exports = function register(ctx) {
 
   /* ================= IPC: 周期任务（主进程持久化调度） ================= */
   const schedTimers = new Map(); // id -> {timeout, interval?}
+  /* 【同一任务不能叠跑】loop 最短 1 分钟，而一次备份可能跑十几分钟；
+   * 原来每到点就新起一份 copyTreeImpl，上一份还在写就被下一份再抄一遍，
+   * 既互相拖慢，也可能把半成品当源文件复制。clean 同理（大目录 rm 很慢）。
+   * 按任务 id 记在跑状态，未结束就跳过这一拍；结束（含失败）后自动放行。 */
+  const schedBusy = new Set();
+  /* 【在跑标记不能只静默跳过】备份/清理挂住时，用户只看到“这次没跑”，
+   * 不知道是上一轮还没结束。每个忙碌周期只提示一次，避免每分钟刷通知；
+   * 任务 finally 结束或失败后清掉标记，下一轮还能再提示。 */
+  const schedBusyNotified = new Set();
+  function notifyBusy(s) {
+    if (schedBusyNotified.has(s.id)) return;
+    schedBusyNotified.add(s.id);
+    send('sched:fire', {
+      id: s.id, type: s.type, skipped: true,
+      message: '上一轮任务尚未结束，本次触发已跳过',
+    });
+  }
+
+  /* 【定时清理：只清本应用自己的临时产物，24 小时内的保留】
+   * 与启动清扫的策略保持一致 —— 刚写出来的分段目录可能正在录制，
+   * 一律端掉会把 hehe-rec-* 连锅端（录制进程还在写，删了直接丢整段录像）。 */
+  function fireClean(s) {
+    if (schedBusy.has(s.id)) { notifyBusy(s); return; }
+    schedBusy.add(s.id);
+    (async () => {
+      try {
+        const tmp = app.getPath('temp');
+        const now = Date.now();
+        const KEEP_MS = 24 * 3600 * 1000;
+        let removed = 0, bytes = 0, skipped = 0;
+        /* 【读不到临时目录不能当成“没有可清理项”】原来 .catch(() => []) 会把
+         * 权限/磁盘错误吞成空列表，随后仍发“自动清理完成，释放 0 MB”，
+         * 用户会以为清理跑过了。现在交给外层 catch 发失败通知。 */
+        const entries = await fsp.readdir(tmp);
+        let failed = 0;
+        for (const n of entries) {
+          if (!isOwnTempName(n)) continue; // 只清本应用自己的产物
+          const full = path.join(tmp, n);
+          try {
+            /* 【必须 lstat，不能 stat】%TEMP% 里可能出现指向用户目录的
+             * junction / 符号链接（别的程序、压缩包、甚至用户自己建的）。
+             * stat 会跟随链接：这里随后对「目录」走 recursive rm，等于把
+             * 链接目标里的文件整片删掉。启动清扫 sweepTempFiles 早就用
+             * lstat 挡了这一类，定时清理这条独立路径漏了。
+             * 链接只删链接本身，绝不递归目标。 */
+            const st = await fsp.lstat(full);
+            if (st.isSymbolicLink()) {
+              if (now - st.mtimeMs <= KEEP_MS) { skipped++; continue; }
+              await fsp.unlink(full);
+              bytes += st.size;
+              removed++;
+              continue;
+            }
+            if (now - st.mtimeMs <= KEEP_MS) { skipped++; continue; } // 最近的保留
+            if (st.isDirectory()) {
+              const r = await dirSizeFast(full);
+              await fsp.rm(full, { recursive: true, force: true });
+              bytes += r.size;
+            } else {
+              await fsp.unlink(full);
+              bytes += st.size;
+            }
+            removed++;
+          } catch (e) { failed++; } // 单个文件失败不能让整轮静默变成“完成”
+        }
+        /* 单个条目失败（被占用/权限不足）时，不能只说“完成”——
+         * 用户会以为临时文件都清掉了。把失败数一起报出来。 */
+        const result = failed
+          ? `自动清理部分完成，释放 ${Math.round(bytes / 1048576)} MB（${removed} 个成功，${failed} 个失败${skipped ? '，' + skipped + ' 个 24 小时内的保留' : ''}）`
+          : `自动清理完成，释放 ${Math.round(bytes / 1048576)} MB（${removed} 个本应用临时文件${skipped ? '，' + skipped + ' 个 24 小时内的保留' : ''}）`;
+        send('sched:fire', { id: s.id, type: s.type, message: result });
+      } catch (err) { send('sched:fire', { id: s.id, type: s.type, message: '自动清理失败：' + fmtErr(err) }); }
+      finally { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); }
+    })();
+  }
+
+  /* 【定时备份：复用渲染层同一条实现，不另写一份】
+   * 两份复制逻辑迟早分叉 ——「手动备份成功、定时备份失败」是最难查的 bug。
+   * 失败必须明确发通知：定时在后台跑，silent fail 意味着用户以为每天都有
+   * 备份，实际从第一周就断了。 */
+  /* 定时备份每次落到目标目录下的独立时间戳子目录。
+   * 直接把 s.destDir 交给 copyTree 会把用户选的位置当成本次备份根，下一次
+   * 全量备份整个覆盖它 —— 与「每次带时间戳、不覆盖旧备份」的承诺相反。 */
+  function backupTargetOf(s) {
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
+    const raw = path.basename(s.srcDir) || 'backup';
+    const safe = String(raw).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').slice(0, 48) || 'backup';
+    const idTag = String(s.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(-10);
+    return path.join(s.destDir, safe + (idTag ? '.' + idTag : '') + '.bak-' + stamp);
+  }
+  function fireBackup(s) {
+    if (schedBusy.has(s.id)) { notifyBusy(s); return; }
+    schedBusy.add(s.id);
+    (async () => {
+      try {
+        const r = await copyTreeImpl(s.srcDir, backupTargetOf(s));
+        send('sched:fire', {
+          id: s.id, type: s.type,
+          message: `定时备份完成：${r.copied} 个文件，${Math.round((r.bytes || 0) / 1048576)} MB${r.skippedLinks ? `，跳过 ${r.skippedLinks} 个链接` : ''}`,
+        });
+      } catch (err) {
+        send('sched:fire', { id: s.id, type: s.type, message: '定时备份失败：' + fmtErr(err) });
+      } finally { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); }
+    })();
+  }
+
+  /* 【三类任务必须平级分派】
+   * 这里曾经把所有逻辑塞在 `if (s.type === 'clean') { …清扫循环… }` 里面，
+   * 而「备份」那段被嵌进了清扫循环的 `else if (s.type === 'backup')` ——
+   * 在已经确定 type 是 clean 的分支里，那个条件**永远为假**：定时备份
+   * 一次都没执行过，到点只走 else 发一条 `s.message`（用户填的描述），
+   * 看起来像"备份完成"的通知。这是数据安全级的缺陷：用户以为每天都有备份。
+   * 现在拆成 fireClean / fireBackup 两个独立函数，按类型平级分派。 */
   function schedFire(s) {
     try {
-      if (s.type === 'clean') {
-        (async () => {
-          try {
-            const tmp = app.getPath('temp');
-            const now = Date.now();
-            // 与启动清扫的 24 小时保留策略保持一致：刚写出来的分段目录可能正在录制，
-            // 一律端掉会把 hehe-rec-* 连锅端（录制进程还在写，删了直接丢整段录像）。
-            const KEEP_MS = 24 * 3600 * 1000;
-            let removed = 0, bytes = 0, skipped = 0;
-            const entries = await fsp.readdir(tmp).catch(() => []);
-            for (const n of entries) {
-              if (!isOwnTempName(n)) continue; // 只清本应用自己的产物
-              const full = path.join(tmp, n);
-              try {
-                const st = await fsp.stat(full);
-                if (now - st.mtimeMs <= KEEP_MS) { skipped++; continue; } // 最近的保留
-                if (st.isDirectory()) {
-                  const r = await dirSizeFast(full);
-                  await fsp.rm(full, { recursive: true, force: true });
-                  bytes += r.size;
-                } else if (s.type === 'backup') {
-                  /* 【定时备份：复用渲染层同一条实现，不另写一份】
-                   * 两份复制逻辑迟早分叉——「手动备份成功、定时备份失败」是最难查的 bug。
-                   * 失败必须明确发通知：定时在后台跑，silent fail 意味着用户
-                   * 以为每天都有备份，实际从第一周就断了。 */
-                  (async () => {
-                    try {
-                      const r = await copyTreeImpl(s.srcDir, s.destDir);
-                      send('sched:fire', { id: s.id, type: s.type,
-                        message: `定时备份完成：${r.copied} 个文件，${Math.round((r.bytes || 0) / 1048576)} MB` });
-                    } catch (err) {
-                      send('sched:fire', { id: s.id, type: s.type,
-                        message: '定时备份失败：' + ((err && err.message) || err) });
-                    }
-                  })();
-                } else {
-                  await fsp.unlink(full);
-                  bytes += st.size;
-                }
-                removed++;
-              } catch (e) {}
-            }
-            send('sched:fire', { id: s.id, type: s.type, message: `自动清理完成，释放 ${Math.round(bytes / 1048576)} MB（${removed} 个本应用临时文件${skipped ? '，' + skipped + ' 个 24 小时内的保留' : ''}）` });
-          } catch (err) { send('sched:fire', { id: s.id, type: s.type, message: '自动清理失败：' + err.message }); }
-        })();
-      } else {
-        send('sched:fire', { id: s.id, type: s.type, message: s.message || '定时提醒' });
-      }
+      if (s.type === 'clean') fireClean(s);
+      else if (s.type === 'backup') fireBackup(s);
+      else send('sched:fire', { id: s.id, type: s.type, message: s.message || '定时提醒' });
     } catch (e) {}
     armSchedule(s, true);
   }
@@ -116,7 +184,15 @@ module.exports = function register(ctx) {
     if (!Array.isArray(list)) return;
     for (const s of list) {
       if (!s || typeof s !== 'object' || !s.id) continue;
-      try { armSchedule(s, false); } catch (e) { console.warn('[sched] 挂载周期任务失败：', fmtErr(e)); }
+      try {
+        /* 旧版本可能把“目标在源里面”的备份任务写进了 store；ADD 时的校验
+         * 管不到重启恢复。这里再走一遍同一份路径校验，坏任务跳过并留下日志，
+         * 不能等它到点开始无限递归。 */
+        const clean = s.type === 'backup'
+          ? Object.assign({}, s, backupDirsOf(s))
+          : s;
+        armSchedule(clean, false);
+      } catch (e) { console.warn('[sched] 挂载周期任务失败：', fmtErr(e)); }
     }
   }
   handle(CH.SCHED.LIST, () => storeGet('settings.schedules', []));
@@ -125,6 +201,21 @@ module.exports = function register(ctx) {
   // 会把主进程变成提醒风暴（还连带不断写 store）。这里统一收口成合法值或直接拒绝。
   const SCHED_TYPES = ['loop', 'daily', 'clean', 'backup'];
   const SCHED_MIN_EVERY_MIN = 1, SCHED_MAX_EVERY_MIN = 7 * 24 * 60;
+  /* 备份任务的源/目标校验。新增任务与启动时恢复旧任务都要走同一份逻辑：
+   * 旧版本可能已经把「目标在源里面」的任务写进了 store，只在 ADD 时校验
+   * 挡不住它，重启后仍会边备份边递归复制。 */
+  function backupDirsOf(s) {
+    const srcDir = String(s.srcDir || '').trim();
+    const destDir = String(s.destDir || '').trim();
+    if (!srcDir || !destDir) throw new Error('备份任务必须同时指定源目录与备份位置');
+    /* 空串是同一目录（win32 大小写不敏感）；`..backup` 仍在源内，父目录只有 `..`/`..\`。 */
+    const relB = path.relative(path.resolve(srcDir), path.resolve(destDir));
+    if (!relB) throw new Error('源目录与备份位置不能是同一个');
+    if (relB !== '..' && !relB.startsWith('..' + path.sep) && !path.isAbsolute(relB)) {
+      throw new Error('备份位置不能放在源目录里面（会无限递归）');
+    }
+    return { srcDir, destDir };
+  }
   function normSchedule(s) {
     if (!s || typeof s !== 'object') throw new Error('任务参数无效');
     if (!SCHED_TYPES.includes(s.type)) throw new Error('任务类型无效：' + s.type);
@@ -134,17 +225,7 @@ module.exports = function register(ctx) {
        * 定时在**后台**执行，出错时用户不在旁边看；路径配错了（源不存在、
        * 目标是源自己、目标在源里面）会在凌晨三点静默失败，第二天才发现
        * 没备份。所以宁可在**添加时**就拒绝，也不要让它挂上去。 */
-      const srcDir = String(s.srcDir || '').trim();
-      const destDir = String(s.destDir || '').trim();
-      if (!srcDir || !destDir) throw new Error('备份任务必须同时指定源目录与备份位置');
-      if (path.resolve(srcDir) === path.resolve(destDir)) throw new Error('源目录与备份位置不能是同一个');
-      /* 目标在源里面 → 边备份边把备份产物再备份一遍，无限递归直到磁盘满 */
-      const relB = path.relative(path.resolve(srcDir), path.resolve(destDir));
-      if (relB && !relB.startsWith('..') && !path.isAbsolute(relB)) {
-        throw new Error('备份位置不能放在源目录里面（会无限递归）');
-      }
-      out.srcDir = srcDir;
-      out.destDir = destDir;
+      Object.assign(out, backupDirsOf(s));
     }
     if (s.type === 'loop') {
       const n = Number(s.everyMin);

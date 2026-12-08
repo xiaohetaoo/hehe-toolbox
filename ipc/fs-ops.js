@@ -37,7 +37,6 @@ module.exports = function register(ctx, deps) {
   } = deps;
 
   /* ======================= 以下为逐字搬来的实现 ======================= */
-
 /* ================= IPC: fs ================= */
 const TEXT_LIMIT = 8 * 1024 * 1024, BIN_LIMIT = 64 * 1024 * 1024;
 handle(CH.FS.READ_TEXT, async (e, p) => {
@@ -73,31 +72,30 @@ async function writeFileAtomic(dest, data, encoding) {
    *   fsp.rename(tmp, dest)        → 成功（原位置多出一个文本文件）
    *   fsp.rm(bak,{force:true})     → EISDIR 失败，被 .catch 吞掉
    * 最后 handler 返回成功 —— 用户的目录被藏成备份、原路径变文件，界面却报成功。
-   * 现有调用方都来自保存对话框（不会给目录），但闸门的职责是「看不懂就拒绝」，
    * 不能把不变式（失败可回滚）建立在调用方的自觉上。 */
+  let dstStat = null;
   try {
-    const dstStat = await fsp.lstat(dest);
+    dstStat = await fsp.lstat(dest);
     if (dstStat.isDirectory()) {
       throw pathGuard.err('DEST_IS_DIR', '目标是目录，不能写入文件：' + dest, '请换一个文件名');
     }
   } catch (e) {
     if (e && e.code === 'DEST_IS_DIR') throw e;
-    /* ENOENT（还没有这个文件）与 EPERM（读不到）都继续走原流程：
-     * rename 会给出更准确的错误，这里不越权替它下结论。 */
+    /* ENOENT 与 EPERM 都继续走原流程：rename 会给出更准确的错误。 */
   }
   const tag = process.pid + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex');
   const tmp = tempNames.writeTmp(dest, tag);
   try {
     if (encoding) await fsp.writeFile(tmp, data, encoding);
     else await fsp.writeFile(tmp, data);
-  } catch (err) {
-    await fsp.rm(tmp, { force: true }).catch(() => {});
-    throw err;
-  }
+  } catch (err) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw err; }
   try {
+    const now = await fsp.lstat(dest).catch(() => null); if (!dstStat ? !!now : (!now || now.isDirectory() || now.dev !== dstStat.dev || now.ino !== dstStat.ino || now.size !== dstStat.size || now.mtimeMs !== dstStat.mtimeMs)) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标位置出现了新文件/目录或被替换，已中止，未覆盖：' + dest); }
     await fsp.rename(tmp, dest);   // POSIX 语义：直接覆盖
     return dest;
   } catch (err) {
+    if (!dstStat) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw err; }
+    const cur = await fsp.lstat(dest).catch(() => null); if (cur && (cur.isDirectory() || cur.dev !== dstStat.dev || cur.ino !== dstStat.ino || cur.size !== dstStat.size || cur.mtimeMs !== dstStat.mtimeMs)) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标文件被替换或修改，已中止，未覆盖：' + dest); }
     // Windows：目标已存在时 rename 失败。绝不能「先 rm(dest) 再 rename」——
     // 那样中途失败会留下空目录项，原文件永久丢失。
     // 改为把原文件挪到备份名，新文件就位后再删备份。
@@ -106,6 +104,7 @@ async function writeFileAtomic(dest, data, encoding) {
     try {
       await fsp.rename(dest, bak);
       moved = true;
+      const m = await fsp.lstat(bak).catch(() => null); if (!m || m.isDirectory() || m.dev !== dstStat.dev || m.ino !== dstStat.ino || m.size !== dstStat.size || m.mtimeMs !== dstStat.mtimeMs) { try { await fsp.rename(bak, dest); } catch (e4) { await fsp.rm(tmp, { force: true }).catch(() => {}); const e = /** @type {Error & {code?:string}} */ (new Error('写入失败且原文件回滚失败。原文件已保全在：' + bak + '（请手动改回原名）')); e.code = 'ROLLBACK_FAILED'; throw e; } await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标文件被替换或修改，已中止，未覆盖：' + dest); }
     } catch (e2) { /* 目标不存在或无法改名，直接尝试下一步 */ }
     try {
       await fsp.rename(tmp, dest);
@@ -267,6 +266,18 @@ handle(CH.FS.RENAME, async (e, from, to, overwrite) => {
   }
   const rf = path.resolve(from), rt = path.resolve(to);
   if (rf === rt) return true;
+  /* 【重命名不能变成跨目录移动】
+   * 批量改名页的前缀/后缀/替换框都是自由文本，用户（或剪贴板里带路径的
+   * 一段文字）只要混进一个 `\\` 或 `/`，拼出来的目标就从「同目录换名」
+   * 变成了「移动到别处」；再配合 `..` 甚至能把文件搬出当前目录。
+   * 本项目所有 FS.RENAME 调用点（批量改名/改后缀/冲突临时名/链式输出）
+   * 都只在同目录内换名，因此把父目录不同一律拒绝，既挡住误操作，也把
+   * 通道的语义收紧到名字本身。 */
+  if (path.dirname(rf).toLowerCase() !== path.dirname(rt).toLowerCase()) {
+    throw new Error('重命名只允许在同一目录内修改文件名，不能移动到其它目录：' + to);
+  }
+  const renameNameBad = pathGuard.checkFileName(path.basename(rt));
+  if (renameNameBad) throw pathGuard.err(renameNameBad.code, renameNameBad.reason);
   /* 源侧也要过闸门：只校验目标会让「把 C:\Windows\System32\x 改名到用户目录」
    * 变成可用操作 —— 文件没被覆盖，但被搬出了系统目录。 */
   const srcGuard = pathGuard.checkDeletable(rf, false);
@@ -466,21 +477,26 @@ handle(CH.FS.DIR_CHILDREN, async (e, dir, opts = {}) => {
     for (const ent of entries) {
       if (cancelRef.canceled) break;
       const full = path.join(abs, ent.name);
-      let size = 0, n = 0, isDir = false;
+      let size = 0, n = 0, isDir = false, mtime = 0;
       try {
         if (ent.isDirectory()) {
           isDir = true;
           const r = await dirSizeFast(full);
           size = r.size; n = r.files;
+          /* 【目录也要带 mtime】定时备份页的「最近备份」按 mtime 倒序排、并显示
+           * 备份时间，而这里原来只给文件取 mtime —— 目录项的 mtime 恒为 undefined，
+           * 排序失真、时间列永远显示「—」。目录本来就要 walk 一遍算体积，
+           * 多一次 stat 的代价可以忽略。 */
+          try { const st = await fsp.stat(full); mtime = st.mtimeMs || 0; } catch (err) {}
         } else if (ent.isFile()) {
           const st = await fsp.stat(full);
-          size = st.size; n = 1;
+          size = st.size; n = 1; mtime = st.mtimeMs || 0;
         } else {
           continue;   // 链接 / 设备：体积口径不确定，不猜
         }
       } catch (err) { continue; }
       files += n; totalSize += size;
-      children.push({ name: ent.name, path: full, isDir, size, files: n });
+      children.push({ name: ent.name, path: full, isDir, size, files: n, mtime });
       const now = Date.now();
       /* 进度事件的 kind 必须与 scan-tree 区分开：渲染层的「扫描中…」文案
        * 是按 kind='scan' 订阅的，下钻时复用同一个 kind 会把
@@ -671,7 +687,7 @@ handle(CH.FS.SCAN_JUNK, async () => {
       for (const n of entries) {
         if (!isOwnTempName(n)) continue;   // 白名单：绝不动别人的东西
         const full = path.join(c.path, n);
-        const r = await dirSizeFast(full);
+        const lst = await fsp.lstat(full).catch(() => null); const r = !lst ? { size: 0, files: 0 } : lst.isSymbolicLink() ? { size: 0, files: 1 } : await dirSizeFast(full);
         size += r.size; files += r.files;
         targets.push(full);
       }
@@ -744,12 +760,12 @@ handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
       /* 【只接受本次扫描命中的候选，其他一律拒绝】
        * 这是能力范围的边界，不是可选的"额外保险"：
        * 这个通道叫「清理垃圾」，它该动的只有临时文件、浏览器缓存、缩略图缓存。
-       * 没有这道校验时，传入任意用户目录都会被递归删除（见上面的注释）。
-       * 缓存为空（没扫过 / 进程刚起来）时一律拒绝 —— 没有扫描结果就没有清理依据。 */
+       * 缓存为空/过期（没扫过、刚启动或放置太久）时一律拒绝。 */
       if (!junkScanCache.paths.size) {
         errors.push(`${t}: 没有扫描结果作为依据，请先执行扫描`);
         continue;
       }
+      if (!junkScanCache.at || Date.now() - junkScanCache.at > 30 * 60 * 1000) { errors.push(`${t}: 扫描结果已过期，请重新扫描`); continue; }
       if (!junkScanCache.paths.has(normForJunk(abs))) {
         errors.push(`${t}: 不在本次扫描结果内，拒绝清理（该功能只能清扫描出来的垃圾）`);
         continue;
@@ -768,13 +784,13 @@ handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
       // 系统关键目录也不许动
       const crit = pathGuard.checkDeletable(abs, true);
       if (crit) { errors.push(`${t}: ${crit.reason}`); continue; }
-      /* 链接目标必须先 lstat 看穿：`stat` 会跟随 junction，若目标恰好是
-       * 目录，下面的 keepRoot 分支会 readdir 进去，把**链接目标**里的内容
-       * 递归删掉 —— 这是清理通道最不该发生的事。链接本身只删链接。 */
+      /* 链接必须先 lstat 看穿：stat 会跟随 junction，keepRoot 分支会把链接目标里的内容递归删掉。 */
       const lst = await fsp.lstat(abs).catch(() => null);
       if (!lst) { errors.push(`${t}: 路径不存在`); continue; }
+      /* 24 小时内使用过的本应用临时文件可能正在写入，手动清理也不能动。 */
+      if ((absKey === tmpKey || absKey.startsWith(tmpKey + path.sep.toLowerCase())) && isOwnTempName(path.basename(abs)) && Date.now() - lst.mtimeMs <= 86400000) { errors.push(`${t}: 24 小时内使用过，暂不清理`); continue; }
       if (lst.isSymbolicLink()) {
-        await fsp.rm(abs, { force: true });
+        await fsp.unlink(abs);
         cleaned++;
         continue;
       }
@@ -783,7 +799,7 @@ handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
       if (st.isFile()) {
         await fsp.rm(abs, { force: true }); // 文件目标（缩略图缓存）直接删除
       } else if (keepRoot) {
-        const entries = await fsp.readdir(abs).catch(() => []);
+        const entries = await fsp.readdir(abs);
         for (const n of entries) await fsp.rm(path.join(abs, n), { recursive: true, force: true });
       } else {
         /* 【keepRoot=false 的「连根删」分支已移除】
@@ -1192,7 +1208,7 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
   try {
     let mergedBytes = 0;
     await new Promise((resolve, reject) => {
-      const ws = fs.createWriteStream(partTmp);
+      const ws = fs.createWriteStream(partTmp, { flags: 'wx' });
       ws.on('error', reject);
       let i = 1, done = 0, failed = false;
       const fail = (e) => { if (!failed) { failed = true; try { ws.destroy(); } catch (err) {} reject(e); } };
@@ -1217,7 +1233,7 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
     }
     await fsp.rename(partTmp, finalOut);
   } catch (err) {
-    await fsp.rm(partTmp, { force: true }).catch(() => {});
+    if (!err || err.code !== 'EEXIST') await fsp.rm(partTmp, { force: true }).catch(() => {});
     throw err;
   }
   // 返回真实体积，而不是清单里的声明值
@@ -1518,16 +1534,17 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
    */
   async function copyTree(srcDir, destDir, hooks) {
     const hk = hooks || {};
-    const src = normalizeRootForScan(srcDir);
-    const destRoot = normalizeRootForScan(destDir);
-    if (path.resolve(src) === path.resolve(destRoot)) throw new Error('源目录与目标目录不能是同一个');
-    /* 【目标不能在源里面】否则会边复制边把复制出来的东西再复制进去，
-     * 无限递归直到磁盘满。这是"备份把自己撑爆"的经典事故。 */
-    const rel = path.relative(src, destRoot);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
-    }
-
+    const src = normalizeRootForScan(srcDir); const destRoot = normalizeRootForScan(destDir);
+    if (pathGuard.isProtectedForModify(destRoot).protected) throw new Error('目标位置受系统保护，不能作为备份位置');
+    /* 目标必须是真实目录或不存在；文件/链接会被“旧目录让位”替换掉。 */
+    const destLst = await fsp.lstat(destRoot).catch(() => null); if (destLst && (destLst.isSymbolicLink() || !destLst.isDirectory())) throw new Error('备份目标必须是目录（或尚不存在的新目录），当前路径不是目录：' + destRoot);
+    const rel = path.relative(src, destRoot); // 空串同一目录；`..backup` 仍在源内，父目录只有 `..`/`..\`。
+    if (!rel) throw new Error('源目录与目标目录不能是同一个');
+    if (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)) throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
+    if (src.startsWith(destRoot.replace(/[\\/]+$/, '') + path.sep)) throw new Error('源目录不能放在目标目录里面（会连带替换掉源目录）');
+    const relReal = path.relative(pathGuard.resolveReal(src), pathGuard.resolveReal(destRoot));
+    if (!relReal || (relReal !== '..' && !relReal.startsWith('..' + path.sep) && !path.isAbsolute(relReal))) throw new Error('目标目录不能放在源目录里面（或经链接指回源目录）');
+    if (pathGuard.resolveReal(src).startsWith(pathGuard.resolveReal(destRoot).replace(/[\\/]+$/, '') + path.sep)) throw new Error('源目录不能放在目标目录里面（或经链接指回源目录）');
     /* ============ 增量模式 ============
      * 【为什么增量要单独一套目录语义】
      * 全量是「复制到 tmp，成功后整体改名为 destRoot」—— 干净、失败不留半套。
@@ -1545,13 +1562,14 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     const incremental = hk.incremental === true;
     let destExists = false;
     if (incremental) {
-      try { destExists = (await fsp.stat(destRoot)).isDirectory(); } catch (e) { destExists = false; }
+      /* lstat 而不是 stat：目标若是指向用户目录的 junction，stat 会把它当普通目录，copyFile 直接写进链接目标，覆盖同名文件；链接按「不存在」处理，走 tmp + 整体替换。 */
+      try { const d = await fsp.lstat(destRoot); destExists = d.isDirectory() && !d.isSymbolicLink(); } catch (e) { destExists = false; }
     }
 
-    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
     /* 增量的写入根就是 destRoot；全量先写 tmp */
-    const writeRoot = (incremental && destExists) ? destRoot : tmpDir;
+    const writeRoot = (incremental && destExists) ? destRoot : tmpDir; if (writeRoot === tmpDir && await fsp.lstat(tmpDir).catch(() => null)) throw new Error('临时备份目录已存在，请稍后重试：' + tmpDir); /* 临时目录若是旧残留/链接，mkdir recursive 会直接复用或跟进链接，必须拒绝 */
     let copied = 0, bytes = 0, skippedLinks = 0, lastEmit = 0, failed = null;
     /* 增量专有计数：跳过了多少"没变"的文件、更新了多少"变了"的文件 */
     let skippedUnchanged = 0, updated = 0;
@@ -1559,7 +1577,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     /** 判断目标文件是否可以跳过（大小与 mtime 都一致） */
     async function isUnchanged(srcPath, destPath, srcStat) {
       try {
-        const d = await fsp.stat(destPath);
+        const d = await fsp.lstat(destPath); if (d.isSymbolicLink()) return false;
         /* 【只比大小与 mtime，不比内容哈希】哈希要完整读两个文件，
          * 时间开销和直接复制差不多，失去了增量的意义。
          * 大小+mtime 是 rsync 默认的判据，实际够用；
@@ -1591,7 +1609,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     }
 
     async function walk(from, to) {
-      await fsp.mkdir(to, { recursive: true });
+      const toLst = await fsp.lstat(to).catch(() => null); if (toLst && (toLst.isSymbolicLink() || !toLst.isDirectory())) throw new Error('备份目标路径已被占用：' + to); await fsp.mkdir(to, { recursive: true });
       let entries;
       try { entries = await fsp.readdir(from, { withFileTypes: true }); }
       catch (err) { throw new Error('无法读取目录：' + from + '（' + (err.code || err.message) + '）'); }
@@ -1605,8 +1623,8 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
         if (ent.isDirectory()) { await walk(f, t); continue; }
         if (!ent.isFile()) { skippedLinks++; continue; }
 
-        const srcStat = await fsp.stat(f).catch(() => null);
-        if (!srcStat) { skippedLinks++; continue; }
+        const srcStat = await fsp.lstat(f).catch(() => null);
+        if (!srcStat || !srcStat.isFile()) { skippedLinks++; continue; }
 
         /* 增量：没变就跳过 */
         if (incremental && await isUnchanged(f, t, srcStat)) {
@@ -1618,8 +1636,8 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
         try {
           if (incremental) {
             /* 先写临时名再改名：单个文件不会留半截 */
-            const part = t + '.hehe-part';
-            await fsp.copyFile(f, part);
+            const part = t + '.hehe-part'; await fsp.rm(part, { force: true }).catch(() => {});
+            await fsp.copyFile(f, part, fs.constants.COPYFILE_EXCL);
             await keepTimes(part, srcStat);
             await fsp.rename(part, t);
             updated++;
@@ -1643,29 +1661,29 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
         }
       }
     }
-
     try {
-      await walk(src, writeRoot);
+      await walk(src, writeRoot); if (typeof hk.cancel === 'function' && hk.cancel()) throw new Error('已取消');
       if (writeRoot === tmpDir) {
         /* ============ 全量：三步换位，不能"先删后改名" ============
          * 原实现是 `rm(destRoot) → rename(tmpDir, destRoot)`。看着干净，
-         * 实际有两个毁数据的窗口：
-         *   ① rm 失败被 `.catch(() => {})` 吞掉（目录里有被占用的文件时，
-         *      Windows 会留下一半已删的目录），随后 rename 因为目标非空而失败；
+         * 实际有两个毁数据的窗口：① rm 失败被 `.catch(() => {})` 吞掉（目录里有被占用的文件时，
+         * Windows 会留下一半已删的目录），随后 rename 因为目标非空而失败；
          *   ② 失败分支（下面 catch）会把**刚复制好的 tmpDir 删掉**。
-         * 合起来：用户的旧备份被删残、新备份也被删 —— 一次清理不掉的占用
-         * 就能让"备份"变成"两份都没了"。
-         * 现在改成"旧目录改名让位 → 新目录上位 → 删旧目录"，
-         * 中间任一步失败都把旧目录改回来，最坏情况与操作前完全一致。 */
+         * 合起来：用户的旧备份被删残、新备份也被删 —— 一次清理不掉的占用就能让"备份"变成"两份都没了"。
+         * 现在改成"旧目录改名让位 → 新目录上位 → 删旧目录"。 */
         const oldDir = destRoot + '.hehe-old-' + stamp;
-        const hadDest = await fsp.stat(destRoot).then(() => true).catch(() => false);
+        const hadDest = !!destLst; /* 用开始时的存在性：结束时再 stat 会把复制期间新出现的目录当旧备份删掉 */
+        if (!hadDest && await fsp.lstat(destRoot).catch(() => null)) throw new Error('备份期间目标位置出现了新文件/目录，已中止，未覆盖：' + destRoot);
         if (hadDest) {
+          const nowDest = await fsp.lstat(destRoot).catch(() => null);
+          if (!nowDest || !nowDest.isDirectory() || nowDest.dev !== destLst.dev || nowDest.ino !== destLst.ino || nowDest.mtimeMs !== destLst.mtimeMs) throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot);
           try {
             await fsp.rename(destRoot, oldDir);
           } catch (err) {
             throw new Error('无法替换旧备份（目录可能正被占用）：'
               + (err.code || err.message) + '。旧备份未被改动。');
           }
+          const movedLst = await fsp.lstat(oldDir).catch(() => null); if (!movedLst || !movedLst.isDirectory() || movedLst.dev !== destLst.dev || movedLst.ino !== destLst.ino || movedLst.mtimeMs !== destLst.mtimeMs) { try { await fsp.rename(oldDir, destRoot); } catch (e3) { throw new Error('备份期间目标目录被替换且无法恢复，原目录已保全在：' + oldDir); } throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot); }
         }
         try {
           await fsp.rename(tmpDir, destRoot);
@@ -1674,8 +1692,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
           if (hadDest) await fsp.rename(oldDir, destRoot).catch(() => {});
           throw err;
         }
-        /* 旧备份已让位成功，这里删不掉只是占空间，不影响数据正确性 */
-        if (hadDest) await fsp.rm(oldDir, { recursive: true, force: true }).catch(() => {});
+        if (hadDest) { const oldLst = await fsp.lstat(oldDir).catch(() => null); if (oldLst && oldLst.isSymbolicLink()) await fsp.unlink(oldDir).catch(() => {}); else await fsp.rm(oldDir, { recursive: true, force: true }).catch(() => {}); } /* 旧目录是链接时只删链接，不递归目标 */
       }
       /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {
@@ -1711,6 +1728,11 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
       incremental: incremental === true,
     };
     try {
+      /* 【开头先发一条 0 进度】渲染层拿不到 job id（它只从事件里认领），
+       * 而 copyTree 的首个 onProgress 要等**扫描完**才来 —— 大目录要几十秒。
+       * 这期间用户点「停止」时页面还没认领到 id，杀不掉任务，界面却已经
+       * 写着「已停止」。所以这里先发一条空进度，让页面立刻认领。 */
+      try { send('job:progress', { id, kind: 'backup', files: 0, size: 0 }); } catch (err) {}
       const r = await copyTree(srcDir, destDir, hooks);
       return Object.assign({ id }, r);
     } finally {

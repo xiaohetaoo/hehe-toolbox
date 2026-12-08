@@ -62,6 +62,10 @@ module.exports = function register(ctx) {
     return hours * 3600 * 1000;
   }
   const UPDATE_API = 'https://api.github.com/repos/xiaohetaoo/hehe-toolbox/releases/latest';
+  /* 安装版走 electron-updater 时没有 GitHub 资产字段，但设置页在
+   * 「有更新但拿不到 assetUrl」时会回退显示这个页面地址。必须给真实链接，
+   * 否则文案会拼出 `请到 GitHub Releases 下载：undefined`。 */
+  const RELEASES_URL = 'https://github.com/xiaohetaoo/hehe-toolbox/releases/latest';
   function updateCacheGet() {
     const c = storeGet('updateCache', null);
     return c && typeof c === 'object' ? c : null;
@@ -96,11 +100,40 @@ module.exports = function register(ctx) {
 
     // 安装版：electron-updater（可用则直接通知升级）
     try {
-      if (process.env.HEHE_PORTABLE !== '1' && app.isPackaged && fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml'))) {
+      /* 【手动检查更新也不能碰商店版】
+       * 商店硬性规定应用内不许有任何自更新动作（见 shouldAutoUpdate 的第一条）。
+       * 自动更新那条路径已经挡了，但「手动点检查更新」这条原来只判了便携版和
+       * app-update.yml，商店打包一旦带上该文件就会走到 electron-updater。
+       * 判定顺序与 shouldAutoUpdate 保持一致：商店版最先排除。 */
+      if (process.windowsStore !== true &&
+          process.env.HEHE_PORTABLE !== '1' && app.isPackaged &&
+          fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml'))) {
         const { autoUpdater } = require('electron-updater');
+        /* 【必须关掉 electron-updater 的两个默认值】
+         * electron-updater 的 autoDownload 与 autoInstallOnAppQuit 默认都是 true：
+         *   · autoDownload=true   → checkForUpdates() 发现新版就直接开始下载，
+         *     用户只是点了一下「检查更新」，90MB 流量与磁盘写入却已经发生；
+         *   · autoInstallOnAppQuit=true → 下次退出应用时**静默安装并替换程序**，
+         *     等于绕开了 canInstall 那条「安装必须用户确认」的红线。
+         * 自动下载路径（autoUpdateMaybeDownload）里已经显式置 false，
+         * 但那条只在用户开了自动更新时才会跑；关掉开关的用户点手动检查，
+         * 就会落进这里的默认值。两处都必须显式关掉。 */
+        autoUpdater.autoDownload = false;
+        autoUpdater.autoInstallOnAppQuit = false;
         const res = await autoUpdater.checkForUpdates();
         if (res && res.updateInfo && res.updateInfo.version && cmpVer(res.updateInfo.version, current) > 0) {
-          return { current, latest: res.updateInfo.version, hasUpdate: true, engine: 'electron-updater', notes: String(res.updateInfo.releaseNotes || '').slice(0, 4000) };
+          /* 【返回形状必须与 GitHub 兜底分支一致】
+           * 设置页统一按 r.assetUrl / r.htmlUrl 决定下一步。electron-updater
+           * 这条路原来只回 current/latest/hasUpdate/engine/notes，于是安装版
+           * 点「检查更新」后界面会显示「请到 GitHub Releases 下载：undefined」
+           * —— 链接是 undefined，用户无法完成更新。安装版本来也没有可下载的
+           * 便携 exe 资产，assetUrl 保持 null，但 htmlUrl 必须给 Release 页。 */
+          return {
+            current, latest: res.updateInfo.version, hasUpdate: true, engine: 'electron-updater',
+            notes: String(res.updateInfo.releaseNotes || '').slice(0, 4000),
+            assetUrl: null, assetName: null, assetSize: null, assetSha256: null,
+            htmlUrl: RELEASES_URL,
+          };
         }
       }
     } catch (e) { console.warn('[update] electron-updater 不可用，回退 GitHub API：', e.message); }

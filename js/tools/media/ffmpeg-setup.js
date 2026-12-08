@@ -81,7 +81,12 @@ register({
             ]));
             card.appendChild(div('form-row', btn(T('移除内置 FFmpeg'), 'btn-sm btn-danger-plain', async () => {
               if (!(await confirmBox({ title: T('移除 FFmpeg'), message: T('将删除内置下载的 ffmpeg/ffprobe，确定？'), danger: true, okText: T('移除') }))) return;
-              await invoke(Channels.CHANNELS.FFMPEG.REMOVE);
+              try {
+                await invoke(Channels.CHANNELS.FFMPEG.REMOVE);
+              } catch (e) {
+                if (!disposed) toast(T('移除失败') + '：' + (e && e.message ? e.message : String(e)), 'error');
+                return;
+              }
               toast(T('已移除'), 'success');
               refresh();
             }, 'trash')));
@@ -128,7 +133,7 @@ register({
             try {
               const j = JSON.parse(d.data);
               if (j.stage === 'extract') { status.textContent = T('下载完成，正在解压…'); return; }
-              if (j.totalMB) status.textContent = `下载中 ${j.mb.toFixed(1)} / ${j.totalMB.toFixed(1)} MB（${(j.pct || 0).toFixed(0)}%）`;
+              if (j.totalMB) status.textContent = T('下载中 {a} / {b} MB（{c}%）', { a: j.mb.toFixed(1), b: j.totalMB.toFixed(1), c: (j.pct || 0).toFixed(0) });
               prog.set(j.pct || 0);
             } catch (e) {}
           }, { claimId: dlJobId });
@@ -136,7 +141,7 @@ register({
           if (disposed || myRun !== installRunSeq) return;
           toast(T('FFmpeg 安装完成'), 'success');
           status.textContent = T('✓ 安装完成：') + (r.ffmpeg || '');
-        } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`; toast(window.api.errText(e), 'error'); } }
+        } catch (e) { if (!disposed && myRun === installRunSeq) { status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; toast(window.api.errText(e), 'error'); } }
         finally {
           /* 旧轮的 finally 不能点亮当前轮的按钮、退掉当前轮的订阅。 */
           if (myRun === installRunSeq) {
@@ -151,7 +156,7 @@ register({
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PICK);
           if (r.picked && r.picked.length) { toast(T('已导入：') + r.picked.join('、'), 'success'); refresh(); }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { toast(String((e && e.message) || e), 'error'); }
       }, 'folder');
       page.appendChild(div('card', div('card-title', T('当前状态')), statusBox));
       page.appendChild(div('card', div('card-title', T('安装 FFmpeg')),

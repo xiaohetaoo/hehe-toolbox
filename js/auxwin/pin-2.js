@@ -31,12 +31,29 @@
     window.addEventListener('blur', () => { dragging = false; pending = null; });
 
     // 滚轮缩放：改窗口尺寸，图片自适应
+    let pendingResize = null, resizeRaf = 0;
+    function pushResize(w, h) {
+      pendingResize = [w, h];
+      if (resizeRaf || !window.hehe) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (pendingResize && window.hehe) {
+          hehe.invoke(window.Channels.CHANNELS.WIN.PIN_RESIZE, winId, pendingResize[0], pendingResize[1]).catch(() => {});
+        }
+      });
+    }
     window.addEventListener('wheel', (e) => {
       e.preventDefault();
       const dir = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-      const w = Math.max(80, Math.round(window.innerWidth * dir));
-      const h = Math.max(60, Math.round(window.innerHeight * dir));
-      if (window.hehe) hehe.invoke(window.Channels.CHANNELS.WIN.PIN_RESIZE, winId, w, h).catch(() => {});
+      /* 滚轮可以连发几十次；不封顶会请求出几万像素的窗口，
+       * 透明贴图窗会一直占着 GPU 表面。以当前屏幕可用区的 2 倍为上限，
+       * 两个方向用同一个缩放系数，避免宽高比被单独夹变形。 */
+      const maxW = Math.max(80, Math.round((window.screen.availWidth || 1920) * 2));
+      const maxH = Math.max(60, Math.round((window.screen.availHeight || 1080) * 2));
+      const scale = Math.min(dir, maxW / window.innerWidth, maxH / window.innerHeight);
+      const w = Math.max(80, Math.round(window.innerWidth * scale));
+      const h = Math.max(60, Math.round(window.innerHeight * scale));
+      pushResize(w, h);
     }, { passive: false });
 
     function closePin() { try { if (window.hehe) hehe.invoke(window.Channels.CHANNELS.WIN.PIN_CLOSE, winId).catch(() => {}); } catch (e) {} try { window.close(); } catch (e) {} }

@@ -67,7 +67,7 @@
         div('field-hint', { style: { marginTop: '6px' } },
           '结果：程序仍然按原路径访问它（路径完全不变），但实际数据已经在新盘上 —— ' +
           '适合「C 盘满了但某软件只认固定路径」的场景。'),
-        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-3)' } },
+        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
           '注意：目录联接只在本机有效。如果把这个目录所在的位置同步到云端或拷到别的机器，' +
           '链接不会跟着走。源目录与目标必须在不同盘（同盘搬家没意义，直接移动即可）。')));
 
@@ -173,7 +173,8 @@
         const rows = [
           { k: '源目录', v: r.src },
           { k: '新位置', v: r.dst },
-          { k: '需要空间', v: r.needBytes != null ? fmtBytes(r.needBytes) : '（无法预估）' },
+          { k: '需要空间', v: r.needBytes != null ? fmtBytes(r.needBytes)
+            : (r.needBytesUnknown ? '（无法预估，空间是否足够未校验）' : '（无法预估）') },
           /* 【读不到剩余空间时必须把话说全】
            * 原来只写「（未知）」，用户很容易扫一眼就当成"校验过了"。
            * 事实是：freeBytes 拿不到时 NO_SPACE 那条判据整段跳过 ——
@@ -409,7 +410,7 @@
           precheckBox.appendChild(div('card',
             div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, '已搬完')),
             div('field-hint', '源路径现在是一个指向新位置的目录联接，不能对同一路径再搬一次。'),
-            div('field-hint', { style: { marginTop: '4px', color: 'var(--text-3)' } },
+            div('field-hint', { style: { marginTop: '4px', color: 'var(--text-2)' } },
               '如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。')));
         } catch (e) {
           toast(window.api.errText(e), 'error');

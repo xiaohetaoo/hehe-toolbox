@@ -51,9 +51,20 @@
      *
      * 【注意】下面 render() 与 finish() 里所有几何都改成了物理像素坐标，
      * 鼠标事件给的仍是逻辑像素，统一在取用处乘 dpr（见 toPhysical()）。 */
-    const DPR = devicePixelRatio || 1;
-    canvas.width = Math.round(window.innerWidth * DPR);
-    canvas.height = Math.round(window.innerHeight * DPR);
+    /* 【DPR 要可重读、位图尺寸要跟窗口走】
+     * canvas 的 CSS 尺寸在 snip.html 里是 width/height:100%，所以窗口一变，
+     * 浏览器会把**旧位图**拉伸铺满新尺寸：画面变形，而且鼠标坐标与画布坐标
+     * 不再对应 —— 框选出来的位置整片偏移，用户完全看不出原因。
+     * DPI 改变（窗口被拖到缩放比例不同的显示器）同样会触发 resize，
+     * 所以 DPR 不能是一次性 const。 */
+    let DPR = devicePixelRatio || 1;
+    function sizeCanvas() {
+      const w = Math.round(window.innerWidth * DPR);
+      const h = Math.round(window.innerHeight * DPR);
+      /* 赋值 canvas.width 会清空位图并重置上下文状态，尺寸没变时不要赋 */
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    }
+    sizeCanvas();
     /* 不再 ctx.scale —— 画布坐标就是物理像素 */
     /* 逻辑像素 → 画布物理像素。鼠标事件（clientX/Y）与 sel 全程是逻辑像素，
      * 只有落到画布上时才换算，这样"选区几何"与"鼠标手感"仍是同一套数。 */
@@ -178,7 +189,9 @@
       }
     }
     img.onload = render;
-    window.addEventListener('resize', () => { render(); });
+    /* resize（含 DPI 变化）：重读 DPR、重设位图尺寸，再重绘。
+     * 只调 render 而不重设尺寸 = 拉伸旧位图，见 sizeCanvas 的说明。 */
+    window.addEventListener('resize', () => { DPR = devicePixelRatio || 1; sizeCanvas(); render(); });
 
     /* 【从源图读一块像素的平均色 —— 马赛克要用】
      *
@@ -242,8 +255,13 @@
     function drawingTool() { return ['rect', 'arrow', 'pen', 'mosaic', 'text'].includes(tool); }
     stage.addEventListener('mousemove', (e) => {
       if (selecting) {
-        sel = { x: Math.min(dragStart.x, e.clientX), y: Math.min(dragStart.y, e.clientY),
-          w: Math.abs(e.clientX - dragStart.x), h: Math.abs(e.clientY - dragStart.y) };
+        /* 鼠标拖到窗口外时 clientX/Y 会是负数或大于 innerWidth：
+         * 不夹紧的话选区会带负坐标，导出时 drawImage 取到画布外，
+         * 输出图左边/上边直接变透明。夹在窗口内，选区始终是真实可见区域。 */
+        const cx = Math.max(0, Math.min(window.innerWidth, e.clientX));
+        const cy = Math.max(0, Math.min(window.innerHeight, e.clientY));
+        sel = { x: Math.min(dragStart.x, cx), y: Math.min(dragStart.y, cy),
+          w: Math.abs(cx - dragStart.x), h: Math.abs(cy - dragStart.y) };
         sizeTip.style.display = 'block';
         sizeTip.style.left = (sel.x + sel.w / 2 - 30) + 'px';
         sizeTip.style.top = Math.max(4, sel.y - 26) + 'px';
@@ -265,8 +283,20 @@
           showBar();
         } else { sel = null; render(); }
       } else if (drawing) {
-        if (drawing.type !== 'text' && !drawing.pts || (drawing.pts && drawing.pts.length > 1) || (!drawing.pts && (Math.abs(drawing.x2 - drawing.x1) + Math.abs(drawing.y2 - drawing.y1) > 3))) shapes.push(drawing);
-        else if (drawing.pts && drawing.pts.length === 1) shapes.push(drawing);
+        /* 【画完要不要留下这个图形】
+         * 原写法是一串靠优先级黏在一起的条件：
+         *   drawing.type !== 'text' && !drawing.pts || (pts && pts.length>1) || (!pts && 位移>3)
+         * 头一段对矩形/箭头**恒为真**（它们本来就没有 pts），于是「在画布上点一下
+         * 不拖」也会 push 一个 0×0 的图形 —— 输出图上多一个方点，撤销栈也多一条。
+         * 现在按图形类型分开判，语义一眼能读：
+         *   · text：由 openTextInput 的提交负责，这里不管；
+         *   · pen/mosaic：至少一个采样点就算（点一下 = 一点）；
+         *   · rect/arrow：位移超过 3px 才算，防止误点留下残影。 */
+        let keep = false;
+        if (drawing.type === 'text') keep = false;
+        else if (drawing.pts) keep = drawing.pts.length > 0;
+        else keep = Math.abs(drawing.x2 - drawing.x1) + Math.abs(drawing.y2 - drawing.y1) > 3;
+        if (keep) shapes.push(drawing);
         drawing = null; render();
       }
     });
@@ -527,6 +557,14 @@
       textInput.style.left = p.x + 'px'; textInput.style.top = p.y + 'px';
       textInput.style.color = color;
       textInput.style.display = 'block';
+      /* textarea 默认高度只有一行；Shift+Enter 插进来的换行要能看见。
+       * 每次输入按 scrollHeight 长高，封顶 160px，避免长文本把工具条挤掉。 */
+      const grow = () => {
+        textInput.style.height = 'auto';
+        textInput.style.height = Math.min(160, textInput.scrollHeight) + 'px';
+      };
+      textInput.addEventListener('input', grow);
+      grow();
       textInput.focus();
       let committed = false;
       const commit = () => {
@@ -539,6 +577,7 @@
           render();
         }
         textInput.removeEventListener('blur', commit);
+        textInput.removeEventListener('input', grow);
       };
       textInput.onkeydown = (ev) => {
         ev.stopPropagation();
@@ -567,6 +606,8 @@
           const en = textInput.selectionEnd == null ? st : textInput.selectionEnd;
           textInput.value = textInput.value.slice(0, st) + '\n' + textInput.value.slice(en);
           try { textInput.setSelectionRange(st + 1, st + 1); } catch (e) {}
+          /* input 事件不会因为手动改 value 自动触发，手动长高一次。 */
+          try { textInput.dispatchEvent(new Event('input')); } catch (e) {}
           return;
         }
         if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
@@ -576,8 +617,14 @@
     }
 
     /* ---------- 输出 ---------- */
+    /* 一次截图只能交一次：按住回车会重复触发 keydown，
+     * 双击「保存/贴图」也可能在窗口真正关闭前连发两次 IPC ——
+     * 第二次会再写一张临时 PNG，或再弹一次保存框。 */
+    let finished = false;
     function finish(action) {
+      if (finished) return;
       if (action !== 'cancel' && !sel) return;
+      finished = true;
       let payload = { action };
       if (action === 'region') {
         // 物理坐标（供区域录制等）
@@ -603,7 +650,9 @@
       try { window.close(); } catch (e) {}
     }
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') finish(sel ? 'cancel' : 'cancel');
+      /* 原来写的是 `finish(sel ? 'cancel' : 'cancel')` —— 三元两边一样，
+       * 读起来像"有选区才取消"，实际无条件取消。直接写清楚。 */
+      if (e.key === 'Escape') finish('cancel');
       if (e.key === 'Enter' && sel && MODE !== 'region') finish('copy');
       if ((e.ctrlKey || e.metaKey) && e.key === 'z') { shapes.pop(); render(); }
     });

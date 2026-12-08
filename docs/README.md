@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **113 个文件**（含本索引）。
+> 本目录共 **125 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -9,8 +9,8 @@
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（47 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（19 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（49 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（20 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -23,6 +23,7 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.10.4 | [`v0.10.4.md`](release-notes/v0.10.4.md) |
 | 0.10.3 | [`v0.10.3.md`](release-notes/v0.10.3.md) |
 | 0.10.2 | [`v0.10.2.md`](release-notes/v0.10.2.md) |
 | 0.10.1 | [`v0.10.1.md`](release-notes/v0.10.1.md) |
@@ -37,9 +38,8 @@
 | 0.9.2 | [`v0.9.2.md`](release-notes/v0.9.2.md) |
 | 0.9.1 | [`v0.9.1.md`](release-notes/v0.9.1.md) |
 | 0.9.0 | [`v0.9.0.md`](release-notes/v0.9.0.md) |
-| 0.8.9 | [`v0.8.9.md`](release-notes/v0.8.9.md) |
 
-（更早的 32 个文件见目录）
+（更早的 34 个文件见目录）
 
 ## 设计决策（decisions/）
 
@@ -66,6 +66,7 @@
 | [`ui-tests-not-merged-into-one-electron.md`](decisions/ui-tests-not-merged-into-one-electron.md) | npm run test:ui 跑 21 个脚本，每个脚本自己： |
 | [`windows-rename-overwrites.md`](decisions/windows-rename-overwrites.md) | POSIX 的 rename(2) 在目标存在时覆盖目标；Windows 的 |
 | [`zero-tests-registered-must-fail.md`](decisions/zero-tests-registered-must-fail.md) | 有脚本的前置探针失败时走 done(); return;（例如 test-tool-i18n-e2e |
+| [`说明.md`](decisions/说明.md) | 记录“为什么选这个方案、否决了哪些方案、代价是什么”，避免后来的人重复讨论或重复踩坑。 |
 
 ## 历次深查（review-round*.md）
 
@@ -108,6 +109,10 @@
 |---|---|
 | [`encryption-format.md`](encryption-format.md) | 新文件使用 HEHEENC2，采用 AES-256-GCM。密码通过 scrypt 派生 32 字节密钥，参数为 N=16384、r=8、p |
 | [`eslint-disable-audit.md`](eslint-disable-audit.md) | 「真·指令」= 注释起头 + eslint-disable-next-line + 真实规则名。 |
+| [`known-issues.md`](known-issues.md) | 本文件是审查记录里“暂时不改、但必须记住”的问题清单。新增条目前先确认它真的需要产品决策或真机验证；能用代码修掉的，不要往这里放。 |
+| [`maintainability.md`](maintainability.md) | 这些护栏不是“建议”，是 npm test 会跑的测试。只允许指标变好，变差会红。 |
+| [`manual-verification.md`](manual-verification.md) | 用于 scripts/run-tests.js 因环境跳过的项目。每次发版前至少完成与本次改动相关的一组；结果写“通过 / 不通过 / 未执 |
+| [`store-automation-setup.md`](store-automation-setup.md) | 你打 tag v0.10.5 |
 | [`store-submission-fixes.md`](store-submission-fixes.md) | 实际现象：界面提示"最多上载 30 个文件"，但加到第 10 张后「+」添加位消失，保存重进也不恢复。 |
 | [`store-submission-prompt-2.md`](store-submission-prompt-2.md) | | 章节 | 状态 | |
 | [`store-submission-prompt.md`](store-submission-prompt.md) | 你现在的任务：在浏览器里帮我完成「核核工具箱」在 Microsoft Partner Center |
@@ -131,6 +136,14 @@
 - [`第三方组件清单.md`](copyright/%E7%AC%AC%E4%B8%89%E6%96%B9%E7%BB%84%E4%BB%B6%E6%B8%85%E5%8D%95.md)
 - [`签章页.pdf`](copyright/%E7%AD%BE%E7%AB%A0%E9%A1%B5.pdf)
 - [`软件说明书.md`](copyright/%E8%BD%AF%E4%BB%B6%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
+
+## 其他
+
+- [`certification/wack-report-v0.10.4.xml`](certification/wack-report-v0.10.4.xml)
+- [`certification/说明.md`](certification/%E8%AF%B4%E6%98%8E.md)
+- [`reviews/README.md`](reviews/README.md)
+- [`reviews/round-36.md`](reviews/round-36.md)
+- [`reviews/说明.md`](reviews/%E8%AF%B4%E6%98%8E.md)
 
 ## 怎么维护这个索引
 

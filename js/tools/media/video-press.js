@@ -41,8 +41,12 @@ register({
       const stripChk = h('input', { type: 'checkbox', class: 'checkbox' }); stripChk.checked = true;
       const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空 = 源文件目录/hehe-pressed）', style: { flex: '1' } });
       const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) outDirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) outDirIn.value = d[0];
+        } catch (e) {
+          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const picker = filePicker({
         text: '拖入或选择要压制的视频（可多选）',
@@ -204,12 +208,14 @@ register({
          *      切走后 ffmpeg 继续写盘而页面没有任何进度与取消入口。 */
         pageUnsub = unsub;
         if (runToken !== pressRunSeq) return;   // 注册订阅后再判一次
+        const crfNum = parseInt(crfIn.value, 10);
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PRESS, {
             items: picker.paths, outDir,
             opts: {
               vcodec: codecSel.value,
-              crf: Math.min(51, Math.max(0, parseInt(crfIn.value) || 23)),
+              /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
+              crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
               preset: speedSel.value,
               scale: scaleSel.value,
               fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,

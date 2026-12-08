@@ -147,8 +147,9 @@
         });
       }
       /* 磁盘信息也抽成函数：复用回来时刷新一次（容量可能已经变了） */
-      function loadDisks() {
-        return invoke(Channels.CHANNELS.SYS.HW_INFO).then(info => {
+      function loadDisks(force) {
+        /* 复用回来要的是「此刻」的容量，而主进程对 HW_INFO 有 60 秒缓存。 */
+        return invoke(Channels.CHANNELS.SYS.HW_INFO, !!force).then(info => {
           diskBox.innerHTML = '';
           for (const p of info.partitions.filter(x => x.type === 3 && x.size > 0)) {
             const usedPct = (1 - p.free / p.size) * 100;
@@ -185,7 +186,7 @@
       /* 【复用回来要重新订阅并刷新磁盘】否则曲线冻在离开那一刻，
        * 磁盘用量也不再更新 —— 用户以为监控卡死了。 */
       if (window.App.onEnter) {
-        window.App.onEnter(() => { bindStats(); loadDisks(); });
+        window.App.onEnter(() => { bindStats(); loadDisks(true); });
       }
     }
   });
@@ -384,23 +385,37 @@
         if (total > rows.length) card.appendChild(div('field-hint', `只显示前 ${rows.length} 个（共 ${total} 个）`));
         return card;
       }
-      async function loadExtra() {
+      /* 【force 必须能传进来】主进程给 autostart:inventory 加了 120 秒缓存
+       * （lib/query-cache.js，单次枚举约 4.5 秒）。这个页面的「刷新」按钮存在的
+       * 意义就是「我现在就要看真实的启动项」：不传 force 的话，用户在启动文件夹里
+       * 刚加的快捷方式、刚启用的计划任务，点刷新后最多两分钟都不出现 ——
+       * 用户会以为刷新坏了，或以为自启项没生效。 */
+      async function loadExtra(force) {
         extraBox.innerHTML = '';
         extraBox.appendChild(window.ui.loadingBlock('读取启动文件夹 / 计划任务 / 自启服务…'));
         let inv;
-        try { inv = await invoke(Channels.CHANNELS.AUTOSTART.INVENTORY); }
+        try { inv = await invoke(Channels.CHANNELS.AUTOSTART.INVENTORY, { force: !!force }); }
         catch (e) { extraBox.innerHTML = ''; extraBox.appendChild(div('empty-tip', '读取失败：' + window.api.errText(e))); return; }
         extraBox.innerHTML = '';
+        /* 【打开系统界面也要有人接失败】
+         * `shell.openPath` 打不开时主进程会 throw（路径不存在、被策略拦），
+         * 而这里原来是 `() => invoke(...)` 裸调用 —— Promise 拒绝没人接，
+         * 用户点了按钮什么都不发生，控制台里只有一条未捕获拒绝。
+         * 与本页其它 OPEN_PATH 调用点保持一致：失败就 toast 出来。 */
+        const openPanel = (p) => {
+          if (!p) { toast('系统没有提供这个入口', 'warn'); return; }
+          invoke(Channels.CHANNELS.FS.OPEN_PATH, p).catch((e) => toast(window.api.errText(e), 'error'));
+        };
         const head = div('card', div('card-title', '其他自启来源（只读）'),
           div('field-hint', '这三类同样会开机自动运行，但改动需要系统工具或管理员权限 —— 本工具只做展示，不代改。'));
         for (const d of (inv.startupDirs || [])) {
           head.appendChild(div('form-row', h('span', { style: { fontWeight: 500 } }, d.label),
             h('span', { class: 'field-hint mono', style: { flex: '1', wordBreak: 'break-all', fontSize: '11px' } }, d.dir),
-            d.exists ? btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, d.dir), 'external') : h('span', { class: 'tag tag-gray' }, '不存在')));
+            d.exists ? btn('打开', 'btn-sm btn-text', () => openPanel(d.dir), 'external') : h('span', { class: 'tag tag-gray' }, '不存在')));
         }
         head.appendChild(div('form-row',
-          btn('打开任务计划', 'btn-sm btn-secondary', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, (inv.panels || {}).tasks), 'external'),
-          btn('打开服务', 'btn-sm btn-secondary', () => invoke(Channels.CHANNELS.FS.OPEN_PATH, (inv.panels || {}).services), 'external')));
+          btn('打开任务计划', 'btn-sm btn-secondary', () => openPanel((inv.panels || {}).tasks), 'external'),
+          btn('打开服务', 'btn-sm btn-secondary', () => openPanel((inv.panels || {}).services), 'external')));
         extraBox.appendChild(head);
         const dirRows = (inv.startupDirs || []).flatMap((d) => d.items.map((it) => ({ name: it.name, hint: d.label })));
         extraBox.appendChild(sectionCard('启动文件夹里的项目', dirRows.length, dirRows.slice(0, CAP), '启动文件夹是空的'));
@@ -409,7 +424,7 @@
         const sRows = (inv.services || []).map((s) => ({ name: s.displayName, meta: s.state, hint: s.name }));
         extraBox.appendChild(sectionCard('自动启动的服务', sRows.length, sRows.slice(0, CAP), '没有自动启动的服务'));
       }
-      page.appendChild(div('card', div('card-title', '自启项', btn('刷新', 'btn-sm btn-secondary', () => { load(); loadExtra(); }, 'refresh')), status));
+      page.appendChild(div('card', div('card-title', '自启项', btn('刷新', 'btn-sm btn-secondary', () => { load(); loadExtra(true); }, 'refresh')), status));
       page.appendChild(box);
       page.appendChild(extraBox);
       load();
@@ -506,13 +521,17 @@
       }
 
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dirIn.value = d[0]; scan(); }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dirIn.value = d[0]; scan(); }
+        } catch (e) {
+          if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
 
       async function scan() {
         const dir = dirIn.value.trim();
-        if (!dir) return toast('请选择目录', 'warn');
+        if (!dir) return toast('请先选择目录', 'warn');
         if (busy) return toast('正在分析，请稍候', 'warn');
         const runToken = ++diskScanSeq;
         busy = true;
@@ -609,7 +628,7 @@
         } catch (e) {
           if (seq === levelSeq) {
             result.innerHTML = '';
-            result.appendChild(div('empty-tip', '无法读取：' + e.message));
+            result.appendChild(div('empty-tip', '无法读取：' + window.api.errText(e)));
           }
           return;
         }
@@ -668,7 +687,7 @@
   /* ---------- 垃圾清理 ---------- */
   register({
     id: 'junk-clean', name: '垃圾清理', nameEn: 'Junk Cleanup', module: MOD, icon: 'trash',
-    desc: '扫描临时文件、缓存、安装包与系统日志，勾选后一键清理（含回收站）', descEn: 'Scan temp files, caches, installers and system logs, then clean the selected ones',
+    desc: '扫描临时文件、缓存、安装包与系统日志，勾选后一键清理（含回收站；本应用临时文件 24 小时内保留）', descEn: 'Scan temp files, caches, installers and system logs, then clean selected ones (incl. Recycle Bin; own temp files newer than 24h are kept)',
     keywords: ['垃圾', '清理', '缓存', '临时文件', '安装包', '更新缓存', '日志'],
     render(page) {
       const box = div('');
@@ -676,13 +695,13 @@
       let items = [];
       const scanBtn = btn('开始扫描', 'btn-primary', async () => {
         if (!isDesktop) return toast('桌面端可用', 'warn');
-        box.innerHTML = ''; status.textContent = '扫描中…'; scanBtn.disabled = true;
+        box.innerHTML = ''; status.textContent = '扫描中…'; scanBtn.disabled = true; cleanBtn.disabled = true;
         try {
           items = await invoke(Channels.CHANNELS.FS.SCAN_JUNK);
           status.textContent = items.length ? `发现 ${items.length} 类可清理项` : '很干净，没有发现可清理项 ✓';
           draw();
         } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
-        finally { scanBtn.disabled = false; }
+        finally { scanBtn.disabled = false; cleanBtn.disabled = false; }
       });
       function draw() {
         box.innerHTML = '';
@@ -702,28 +721,28 @@
         }
       }
       const cleanBtn = btn('清理勾选项', 'btn-danger', async () => {
+        cleanBtn.disabled = true; scanBtn.disabled = true;
         const selected = items.filter(it => box.querySelector(`input[data-id="${it.id}"]`)?.checked);
-        if (!selected.length) return toast('请先扫描并勾选', 'warn');
+        if (!selected.length) { cleanBtn.disabled = false; scanBtn.disabled = false; return toast('请先扫描并勾选', 'warn'); }
         const total = selected.reduce((s, i) => s + i.size, 0);
-        if (!(await confirmBox({ title: '清理垃圾文件', message: `将永久删除 ${selected.length} 类共约 ${fmtBytes(total)} 的文件（不进回收站），确定继续？`, danger: true, okText: '清理' }))) return;
+        if (!(await confirmBox({ title: '清理垃圾文件', message: `将永久删除 ${selected.length} 类共约 ${fmtBytes(total)} 的文件（不进回收站），确定继续？`, danger: true, okText: '清理' }))) { cleanBtn.disabled = false; scanBtn.disabled = false; return; }
         try {
           const targets = selected.flatMap(i => i.targets);
           const r = await invoke(Channels.CHANNELS.FS.CLEAN_JUNK, targets, true);
-          /* 有失败时不能报成功：用户会以为都清掉了。
-           * （主进程现在会拒绝「不在本次扫描结果内」的路径，这类拒绝也必须可见。） */
+          /* 有失败时不能报成功：用户会以为都清掉了（主进程会拒绝不在扫描结果内的路径）。 */
           const nErr = (r.errors || []).length;
           if (nErr) toast(`已清理 ${fmtBytes(r.bytes)}，${nErr} 项未能清理：` + r.errors.slice(0, 3).join('；'), 'warn', 6000);
           else toast(`已清理 ${fmtBytes(r.bytes)}`, 'success');
-          scanBtn.click();
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          cleanBtn.disabled = false; scanBtn.disabled = false; scanBtn.click();
+        } catch (e) { cleanBtn.disabled = false; scanBtn.disabled = false; toast(window.api.errText(e), 'error'); }
       }, 'refresh');
       const rbBtn = btn('清空回收站', 'btn-danger-plain', async () => {
         if (!(await confirmBox({ title: '清空回收站', message: '确定清空系统回收站？此操作不可恢复。', danger: true, okText: '清空' }))) return;
         try { await invoke(Channels.CHANNELS.SYS.RECYCLE_EMPTY); toast('回收站已清空', 'success'); }
         catch (e) { toast(window.api.errText(e), 'error'); }
       });
-      page.appendChild(div('card', div('card-title', '扫描与清理'),
-        div('form-row', scanBtn, cleanBtn, rbBtn, status)));
+      page.appendChild(div('card', div('card-title', '扫描与清理'), div('form-row', scanBtn, cleanBtn, rbBtn),
+        div('form-row', status)));
       page.appendChild(box);
     }
   });
@@ -741,10 +760,13 @@
       let points = [];
       let rstrui = '';
 
-      async function load() {
+      /* 【force 必须一路传下去】主进程给 RESTORE_LIST / RESTORE_STORAGE 加了
+       * 60 / 120 秒缓存（lib/query-cache.js）。创建、删除、启用之后立刻重读，
+       * 不绕过缓存的话列表最多两分钟不变 —— 用户会以为操作没生效，反复点。 */
+      async function load(force) {
         status.textContent = '读取中…';
         try {
-          const r = await invoke(Channels.CHANNELS.SYS.RESTORE_LIST);
+          const r = await invoke(Channels.CHANNELS.SYS.RESTORE_LIST, { force: !!force });
           points = r.points || [];
           rstrui = r.rstrui || '';
           if (r.note) status.textContent = r.note;
@@ -753,7 +775,7 @@
             : '没有还原点（可能系统保护未启用，或从未创建过）';
           /* 存储占用单独取：它需要管理员，取不到也要如实说 */
           let st = null;
-          try { st = await invoke(Channels.CHANNELS.SYS.RESTORE_STORAGE); } catch (e) { st = null; }
+          try { st = await invoke(Channels.CHANNELS.SYS.RESTORE_STORAGE, { force: !!force }); } catch (e) { st = null; }
           if (st && st.storage) {
             const s = st.storage;
             storageEl.textContent = '卷影存储：已用 ' + fmtBytes(s.used || 0)
@@ -782,12 +804,12 @@
 
       const createBtn = btn('创建还原点', 'btn-primary', async () => {
         if (!(await confirmBox({ title: '创建还原点', message: `将用描述「${descIn.value.trim() || '核核工具箱手动还原点'}」创建一个系统还原点。\n\n创建需要系统保护已开启，且可能耗时十几秒。`, okText: '创建' }))) return;
-        try { await invoke(Channels.CHANNELS.SYS.RESTORE_CREATE, descIn.value); toast('已创建还原点', 'success'); load(); }
+        try { await invoke(Channels.CHANNELS.SYS.RESTORE_CREATE, descIn.value); toast('已创建还原点', 'success'); load(true); }
         catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'plus');
       const enableBtn = btn('启用系统保护', 'btn-secondary', async () => {
         if (!(await confirmBox({ title: '启用系统保护', message: '将为系统盘启用系统保护。\n\n这会占用一部分磁盘空间（Windows 默认上限约为该盘的 10%）。', okText: '启用' }))) return;
-        try { await invoke(Channels.CHANNELS.SYS.RESTORE_ENABLE); toast('已启用系统保护', 'success'); load(); }
+        try { await invoke(Channels.CHANNELS.SYS.RESTORE_ENABLE); toast('已启用系统保护', 'success'); load(true); }
         catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'shield');
       const openBtn = btn('打开系统还原', 'btn-secondary', () => {
@@ -800,7 +822,7 @@
       }, 'external');
       const delOldBtn = btn('删除最旧的还原点', 'btn-danger-plain', async () => {
         if (!(await confirmBox({ title: '删除最旧的还原点', message: '将删除系统中最早的卷影副本（还原点）。\n\n删除后无法恢复。确定继续？', danger: true, okText: '删除' }))) return;
-        try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'oldest'); toast('已删除最旧的还原点', 'success'); load(); }
+        try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'oldest'); toast('已删除最旧的还原点', 'success'); load(true); }
         catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'trash');
       const delAllBtn = btn('删除全部还原点', 'btn-danger', async () => {
@@ -809,11 +831,11 @@
           message: '将删除系统盘上「全部卷影副本」：系统还原点、部分备份软件与「文件历史」的副本都可能在其中，且不可恢复。\n\n确定要继续吗？',
           danger: true, okText: '全部删除'
         }))) return;
-        try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'all'); toast('已删除全部还原点', 'success'); load(); }
+        try { await invoke(Channels.CHANNELS.SYS.RESTORE_DELETE, 'all'); toast('已删除全部还原点', 'success'); load(true); }
         catch (e) { toast(window.api.errText(e), 'error', 8000); }
       }, 'trash');
 
-      page.appendChild(div('card', div('card-title', '系统还原点', btn('刷新', 'btn-sm btn-secondary', load, 'refresh')),
+      page.appendChild(div('card', div('card-title', '系统还原点', btn('刷新', 'btn-sm btn-secondary', () => load(true), 'refresh')),
         div('form-row', descIn, createBtn, enableBtn, openBtn),
         div('form-row', delOldBtn, delAllBtn),
         status, storageEl,
@@ -831,8 +853,12 @@
     render(page) {
       const dirIn = h('input', { class: 'input', placeholder: '要扫描的目录', style: { flex: '1' } });
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) dirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dirIn.value = d[0]; dirIn.dispatchEvent(new Event('input')); }
+        } catch (e) {
+          if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const status = h('span', { class: 'field-hint' }, '');
       const box = div('');
@@ -840,15 +866,16 @@
       let scanningDirs = false;
       /* 删除进行中标志（见 delBtn 的说明）：与 scanningDirs 分开，
        * 因为删除后会立刻重扫，两个状态在那一刻是叠加的。 */
-      let deleting = false;
+      let deleting = false; dirIn.addEventListener('input', () => { dirs = []; box.innerHTML = ''; status.textContent = ''; });
       const scanBtn = btn('扫描空目录', 'btn-primary', async () => {
         const dir = dirIn.value.trim();
-        if (!dir) return toast('请选择目录', 'warn');
-        /* SCAN_EMPTY_DIRS 会递归整棵目录树；双击/两指连点会并发两趟，
-         * 后一趟覆盖前一趟的 dirs，删除按钮就可能拿着半截列表去删。 */
+        if (!dir) return toast('请先选择目录', 'warn');
+        /* SCAN_EMPTY_DIRS 会递归整棵树；连点会并发两趟，后一趟覆盖 dirs。 */
         if (scanningDirs) return toast('正在扫描，请稍候', 'warn');
+        /* 删除中扫描会把 dirs 换成另一棵树，和删除后的自动重扫并发。 */
+        if (deleting) return toast('正在删除空目录，请稍候', 'warn');
         scanningDirs = true;
-        scanBtn.disabled = true;
+        scanBtn.disabled = true; dirIn.disabled = true; pickBtn.disabled = true;
         box.innerHTML = ''; status.textContent = '扫描中…';
         try {
           const r = await invoke(Channels.CHANNELS.FS.SCAN_EMPTY_DIRS, dir);
@@ -856,7 +883,7 @@
           status.textContent = dirs.length ? `发现 ${dirs.length} 个空目录` : '没有空目录 ✓';
           draw();
         } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
-        finally { scanningDirs = false; scanBtn.disabled = false; }
+        finally { scanningDirs = false; scanBtn.disabled = false; dirIn.disabled = false; pickBtn.disabled = false; }
       });
       function draw() {
         box.innerHTML = '';
@@ -873,12 +900,7 @@
         box.appendChild(scroll);
       }
       const delBtn = btn('删除全部空目录', 'btn-danger', async () => {
-        /* 【两个闸门】
-         * ① 扫描进行中不能删：`dirs` 还是上一趟的列表，而目标目录可能已换；
-         * ② 删除进行中不能再删：连点会在第一个确认框还没关时再弹一个，
-         *    两趟 DELETE_EMPTY 并发，第二趟的目标大多已不存在，
-         *    用户看到一堆"失败"却不知道是自己点了两次。
-         * 删除完成后会自动重扫（scanBtn.click），这段窗口同样要挡住。 */
+        /* 【两个闸门】扫描中不能删（dirs 可能还是旧列表）；删除中不能再删（连点会并发 DELETE_EMPTY；删完自动重扫也要挡住）。 */
         if (scanningDirs || deleting) return toast('上一次操作还没结束，请稍候', 'warn');
         if (!dirs.length) return toast('请先扫描', 'warn');
         if (!(await confirmBox({ title: '删除空目录', message: `将删除 ${dirs.length} 个空目录，确定继续？`, danger: true, okText: '删除' }))) return;
@@ -907,13 +929,13 @@
           } else {
             toast(`已删除 ${r.deleted} 个空目录`, 'success');
           }
-          scanBtn.click();
-        } catch (e) { toast(window.api.errText(e), 'error'); }
-        finally { deleting = false; }
+          /* 先撤闸门再重扫，否则扫描入口会挡掉自己的重扫。 */
+          deleting = false; scanBtn.click();
+        } catch (e) { toast(window.api.errText(e), 'error'); } finally { deleting = false; }
       });
       page.appendChild(div('card', div('card-title', '目标目录'),
-        div('form-row', dirIn, pickBtn),
-        div('form-row', scanBtn, delBtn, status)));
+        div('form-row', dirIn, pickBtn), div('form-row', scanBtn, delBtn),
+        div('form-row', status)));
       page.appendChild(box);
     }
   });
@@ -1069,12 +1091,14 @@
     render(page) {
       const listBox = div('');
       const status = h('span', { class: 'field-hint' }, '');
-      const refreshBtn = btn('刷新', 'btn-sm btn-secondary', load, 'refresh');
-      async function load() {
+      /* 【强制刷新】WINMGR.LIST 有 30 秒缓存；置顶/置底之后列表不重查的话，
+       * 标签与按钮还停在旧状态，用户会以为点的那一下没生效。 */
+      const refreshBtn = btn('刷新', 'btn-sm btn-secondary', () => load(true), 'refresh');
+      async function load(force) {
         listBox.innerHTML = '';
         listBox.appendChild(window.ui.loadingBlock('枚举窗口…'));
         try {
-          const rows = await invoke(Channels.CHANNELS.WINMGR.LIST);
+          const rows = await invoke(Channels.CHANNELS.WINMGR.LIST, { force: !!force });
           listBox.innerHTML = '';
           status.textContent = `${rows.length} 个窗口`;
           for (const w of rows) {
@@ -1083,7 +1107,7 @@
               h('span', { class: 'mono', style: { width: '110px', fontSize: '11px' } }, w.proc),
               h('span', { style: { flex: '1', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: w.title }, w.title));
             row.appendChild(btn(w.topmost ? '取消置顶' : '置顶', 'btn-sm btn-text', async () => {
-              try { await invoke(Channels.CHANNELS.WINMGR.TOPMOST, w.hwnd, !w.topmost); toast('已' + (w.topmost ? '取消置顶' : '置顶'), 'success'); load(); }
+              try { await invoke(Channels.CHANNELS.WINMGR.TOPMOST, w.hwnd, !w.topmost); toast('已' + (w.topmost ? '取消置顶' : '置顶'), 'success'); load(true); }
               catch (e) { toast(window.api.errText(e), 'error'); }
             }));
             const opSel = h('select', { class: 'select', style: { width: '76px', fontSize: '12px' } },
@@ -1131,7 +1155,7 @@
           allSvc = await invoke(Channels.CHANNELS.SVC.LIST);
           svcStatus.textContent = `${allSvc.length} 个服务`;
           renderSvc();
-        } catch (e) { svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + escapeHtml(e.message))); }
+        } catch (e) { svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
       }
       function renderSvc() {
         const q = svcFilter.value.trim().toLowerCase();
@@ -1161,7 +1185,10 @@
           }))) return;
         }
         try { await invoke(Channels.CHANNELS.SVC.ACTION, s.Name, action); toast(`已${action === 'start' ? '启动' : '停止'}：${s.DisplayName || s.Name}`, 'success'); loadSvc(); }
-        catch (e) { toast(e.message.includes('1060') || e.message.includes('访问') || /5$|拒绝/.test(e.message) ? '需要管理员权限：请以管理员身份运行核核工具箱' : window.api.errText(e), 'error'); }
+        /* 这里必须用 String(msg) 再判：invoke 的拒绝值不保证是 Error
+         * （老主进程/模拟层可能直接 reject 字符串或 null），
+         * `undefined.includes(...)` 会在 catch 里再抛一次、变成未捕获异常。 */
+        catch (e) { const msg = String((e && e.message) || (typeof e === 'string' ? e : '')); toast(msg.includes('1060') || msg.includes('访问') || /5$|拒绝/.test(msg) ? '需要管理员权限：请以管理员身份运行核核工具箱' : window.api.errText(e), 'error'); }
       }
       svcFilter.addEventListener('input', window.ui.debounce(renderSvc, 150));
       const powerBox = div('');
@@ -1188,7 +1215,7 @@
             }));
             powerBox.appendChild(row);
           }
-        } catch (e) { powerBox.innerHTML = ''; powerBox.appendChild(div('field-err', '✗ ' + escapeHtml(e.message))); }
+        } catch (e) { powerBox.innerHTML = ''; powerBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
       }
       page.appendChild(div('card', div('card-title', 'Windows 服务'),
         div('form-row', btn('刷新', 'btn-sm btn-secondary', loadSvc, 'refresh'), svcFilter, svcStatus),
@@ -1630,13 +1657,25 @@
         rList.innerHTML = '';
         if (!list.length) { rList.appendChild(div('empty-tip', '没有周期任务')); return; }
         for (const s of list) {
+          /* 【backup 必须单独一支】原来 else 只兜「清理」，而 SCHED 的类型里还有
+           * backup（每天自动备份目录）。于是定时备份在列表里被写成
+           * 「每天 03:00 自动清理本应用临时文件」、标签还是「提醒」——
+           * 用户会以为自己在删临时文件，实际到点是在复制整个目录。 */
           const desc = s.type === 'daily' ? `每天 ${s.hhmm} 提醒：${s.message}`
             : s.type === 'loop' ? `每 ${s.everyMin} 分钟提醒：${s.message || '（循环提醒）'}`
+            : s.type === 'backup' ? `每天 ${s.hhmm} 自动备份：${s.srcDir || ''} → ${s.destDir || ''}`
             : `每天 ${s.hhmm} 自动清理本应用临时文件`;
           rList.appendChild(div('form-row',
-            h('span', { class: 'tag ' + (s.type === 'clean' ? 'tag-green' : 'tag-blue'), style: { width: '48px', justifyContent: 'center' } }, s.type === 'clean' ? '清理' : '提醒'),
+            h('span', { class: 'tag ' + (s.type === 'clean' ? 'tag-green' : 'tag-blue'), style: { width: '48px', justifyContent: 'center' } }, s.type === 'clean' ? '清理' : s.type === 'backup' ? '备份' : '提醒'),
             h('span', { style: { flex: '1', fontSize: '12px' } }, desc),
-            btn('删除', 'btn-sm btn-text', async () => { await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id); loadRecurring(); })));
+            btn('删除', 'btn-sm btn-text', async () => {
+              /* 【删除周期任务要确认】同页其它删除（结束进程 / 永久删除自启项 /
+               * 清空回收站）都有 confirmBox，唯独这一行原来点一下就直接
+               * SCHED.REMOVE —— 一条「每天 03:00 自动备份」的配置误点即丢，
+               * 而列表行很窄、删除按钮紧挨着文字，误触成本不对等。 */
+              if (!(await confirmBox({ title: '删除周期任务', message: `删除「${desc}」？删除后需要重新添加。`, danger: true, okText: '删除' }))) return;
+              await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id); loadRecurring();
+            })));
         }
       }
       const rAddBtn = btn('添加周期任务', 'btn-primary', async () => {

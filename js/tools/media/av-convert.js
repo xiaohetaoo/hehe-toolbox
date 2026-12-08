@@ -26,8 +26,12 @@ register({
       const gifWIn = h('input', { type: 'number', class: 'input input-sm', value: '480', style: { width: '64px' } });
       const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空=源文件目录）', style: { flex: '1' } });
       const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) outDirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) outDirIn.value = d[0];
+        } catch (e) {
+          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const status = h('div', { class: 'field-hint' }, '');
       let running = false;
@@ -105,7 +109,10 @@ register({
       const AUDIO_FMTS = ['mp3', 'm4a', 'wav', 'flac'];
       function refreshFmt() {
         const isAudio = AUDIO_FMTS.indexOf(fmtSel.value) >= 0;
-        for (const el of [vcodecSel, crfIn, scaleSel, fpsIn]) { try { el.disabled = isAudio; } catch (e) {} }
+        for (const el of [vcodecSel, crfIn, scaleSel, fpsIn, muteChk]) { try { el.disabled = isAudio; } catch (e) {} }
+        /* 纯音频容器再「移除音频」就什么都不剩；切到 MP3/WAV 等时强制取消，
+         * 否则用户会得到一个 0 流/打不开的文件。 */
+        if (isAudio) { try { muteChk.checked = false; } catch (e) {} }
         try { gifWIn.disabled = fmtSel.value !== 'gif'; } catch (e) {}
       }
       fmtSel.addEventListener('change', () => { refreshFmt(); picker.list.refresh(); });
@@ -167,12 +174,14 @@ register({
           /* 【交给页面级清理，不在这里追加 App.onCleanup】见 pageCleanup 的说明 */
           pageUnsub = unsub;
           if (runToken !== convRunSeq) return;
+          const crfNum = parseInt(crfIn.value, 10);
           try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.CONVERT, {
             items: picker.paths, outDir,
             opts: {
               format: fmtSel.value, vcodec: vcodecSel.value,
-              crf: Math.min(51, Math.max(0, parseInt(crfIn.value) || 23)),
+              /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
+              crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
               scale: scaleSel.value,
               fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,
               mute: muteChk.checked, ss: ssIn.value.trim(), to: toIn.value.trim(),
@@ -199,7 +208,7 @@ register({
           /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */
           if (runToken !== convRunSeq) return;
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
+          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
           toast(window.api.errText(e), 'error');
           }
         } finally {

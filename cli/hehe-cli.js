@@ -40,7 +40,7 @@ const HELP = `核核工具箱 — 命令行模式
   expr <表达式>                计算数学表达式
   hash <文件路径>              计算文件的 MD5/SHA1/SHA256
   base64 enc|dec <文本>        Base64 编码/解码
-  csv <文件路径>               读取 CSV 并输出为 JSON
+  csv <文件路径>               读取 CSV 并输出为 JSON（单文件，上限 64 MB）
   job <任务 id>                解析任务 id 的档位与归属
 
 示例：
@@ -178,8 +178,23 @@ function cmdCsv(args) {
   const p = args[0];
   if (!p) { console.error('缺少文件路径'); process.exit(1); }
   if (!fs.existsSync(p)) { console.error('找不到文件：' + p); process.exit(1); }
-  /* 解析 CSV 的行：这里只做最简的逗号+引号处理，
-   * 真正的表格语义交给 lib/csv-table.js（它和 GUI 里用的是同一份）。 */
+  /* 【目录与超大文件要自己判，别把 Node 的堆栈甩给用户】
+   * · 传目录时 readFileSync 抛 EISDIR，用户看到的是 `Error: EISDIR: illegal
+   *   operation on a directory, read` 一整段堆栈 —— cmdHash 早就单独判了，
+   *   这里补上同样的判据。
+   * · CSV 解析必须整段读进内存（字段里可以带换行，不能逐行流式切），
+   *   内存大致是文本的 5~10 倍，再把结果 JSON.stringify 一遍。几百 MB 的
+   *   表格会把 CLI 直接 OOM 掉，什么提示都没有。这里给一个明确上限，
+   *   超了就告诉用户现在多大、该怎么做，而不是让他等到进程被杀。 */
+  const CSV_MAX_BYTES = 64 * 1024 * 1024;
+  let st;
+  try { st = fs.statSync(p); } catch (e) { console.error('无法读取：' + p + '（' + e.code + '）'); process.exit(1); }
+  if (st.isDirectory()) { console.error('这是一个文件夹，csv 只能读单个文件：' + p); process.exit(1); }
+  if (typeof st.size === 'number' && st.size > CSV_MAX_BYTES) {
+    console.error('文件太大（' + (st.size / 1048576).toFixed(1) + ' MB，上限 64 MB）：' + p
+      + '\nCSV 解析需要整段读进内存，超过上限会耗尽内存。可以先用表格工具拆分，或改用流式处理。');
+    process.exit(1);
+  }
   const raw = fs.readFileSync(p, 'utf8');
   /* 【解析用 lib 里那一份，不要自己逐行 split】逐行切在「字段里含换行」
    * 的 CSV 上会切错行（`1,"第一行\n第二行"` 被当成两行），而界面里的
@@ -246,7 +261,14 @@ function main(argv) {
 }
 
 if (require.main === module) {
-  process.exitCode = main(process.argv);
+  /* 【不能无条件覆盖 process.exitCode】cmdHash 是流式读文件：读取出错时它
+   * 走 `stream.on('error')` 分支，那里只能设 process.exitCode = 1（还没走到
+   * 同步返回）。原来的 `process.exitCode = main(...)` 会在随后把这个 1
+   * 无条件改回 0 —— 脚本里 `hehe-cli hash 坏文件 || echo 失败` 永远不会触发，
+   * 用户拿着 exit 0 以为校验成功，实际半个字节都没读到。
+   * 只在 main 明确返回非 0 时才写入。 */
+  const code = main(process.argv);
+  if (code) process.exitCode = code;
 }
 
 module.exports = { main, COMMANDS };

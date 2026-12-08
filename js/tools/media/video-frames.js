@@ -69,13 +69,28 @@ register({
       async function run() {
         if (running) return; // 防重入：双击会起两个 ffmpeg 抢同一输出
         const runToken = ++frameRunSeq;
-        running = true;
-        if (!picker.count) { running = false; return toast('请先选择视频', 'warn'); }
+        running = true; goBtn.disabled = true;
+        if (!picker.count) { running = false; goBtn.disabled = false; return toast('请先选择视频', 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 预检期间切页：不能再弹环境提示或继续往下走。 */
-        if (runToken !== frameRunSeq) { running = false; return; }
-        if (!st.ffmpeg) { running = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        if (runToken !== frameRunSeq) { running = false; goBtn.disabled = false; return; }
+        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
+        /* 【宽度框写错不能悄悄变成 1 像素】
+         * 原来是 `Math.max(1, Math.round(+wIn.value) || 0) || null`：
+         * 用户敲 `abc`（或只敲了个 `-`）→ +值 是 NaN → `|| 0` → Math.max 给 1
+         * → 导出 1 像素宽的整组帧，界面只说「完成」。留空才是「原尺寸」，
+         * 有内容就必须是能用的正整数。 */
+        let widthParam = null;
+        if (wIn.value.trim()) {
+          const wv = Math.round(Number(wIn.value));
+          if (!Number.isFinite(wv) || wv <= 0) {
+            running = false;
+            goBtn.disabled = false;
+            return toast('宽度必须是正整数（留空 = 原尺寸）', 'warn');
+          }
+          widthParam = Math.min(7680, Math.max(8, wv));
+        }
         /* 【用户点「取消」必须真的取消，不能当成"用默认目录"】
          * 原来写的是 `.catch(() => null)` 然后 `(r && r[0]) ? r[0] : outDir`，
          * 于是两种完全不同的情况被合并成同一条路径：
@@ -98,21 +113,22 @@ register({
           picked = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
         } catch (e) {
           running = false;
+          goBtn.disabled = false;
           outLabel.textContent = '✗ 打开目录选择框失败：' + window.api.errText(e);
           toast('打开目录选择框失败', 'error');
           return;
         }
-        if (!picked || !picked[0]) { running = false; return; }   // 用户取消：什么都不做
+        if (!picked || !picked[0]) { running = false; goBtn.disabled = false; return; }   // 用户取消：什么都不做
         /* 选目录期间也可能已经切页：不能把刚选的目录当成用户此刻的意图。 */
-        if (runToken !== frameRunSeq) { running = false; return; }
+        if (runToken !== frameRunSeq) { running = false; goBtn.disabled = false; return; }
         const finalDir = picked[0];
-        goBtn.disabled = true; outLabel.textContent = '处理中…';
+        outLabel.textContent = '处理中…';
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.FRAMES, {
             input: src, outDir: finalDir, mode: modeSel.value,
             ss: timeIn.value.trim(), every: Math.max(1, +everyIn.value || 1),
             count: Math.min(500, Math.max(1, Math.round(+countIn.value) || 20)),
-            width: wIn.value ? (Math.max(1, Math.round(+wIn.value) || 0) || null) : null
+            width: widthParam
           });
           if (runToken !== frameRunSeq) return;   // 页面已离开，结果不写回
           outLabel.textContent = modeSel.value === 'single'
@@ -126,7 +142,11 @@ register({
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错
           outLabel.textContent = '✗ ' + window.api.errText(e);
           toast(window.api.errText(e), 'error');
-        } finally { goBtn.disabled = false; running = false; }
+        } finally {
+          /* 同 audio-cut：过期那趟不能复位新一轮的按钮与 running，
+           * 否则回来再点一次会并发起两个 ffmpeg 抢同一输出目录。 */
+          if (runToken === frameRunSeq) { goBtn.disabled = false; running = false; }
+        }
       }
       page.appendChild(div('card', div('card-title', '视频'), picker.el));
       page.appendChild(div('card', div('card-title', '参数'),

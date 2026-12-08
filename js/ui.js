@@ -362,7 +362,7 @@
       else await navigator.clipboard.writeText(text);
       toast(TT('common.copied', '已复制'), 'success', 1200);
       return true;
-    } catch (e) { toast(TT('dialog.copyFailPrefix', '复制失败：') + e.message, 'error'); return false; }
+    } catch (e) { toast(TT('dialog.copyFailPrefix', '复制失败：') + window.api.errText(e), 'error'); return false; }
   }
 
   /* ---------- 表格 ---------- */
@@ -676,6 +676,13 @@
      * dz.setMain() 会被 fileList 更新成「继续添加文件（可多选）」，
      * 拖拽结束后该还原成那个，不是最初的 text。 */
     let baseMainText = text;
+    /* 拖拽文件夹时的临时提示是否正在显示。
+     * 【为什么不用「文字是否等于那句提示」来判断】原来 dragleave 里写的是
+     * `mainEl.textContent === '松开即可导入整个文件夹'` —— 一旦这句文案走
+     * i18n（英文界面下是别的字符串），这个比较永远为假，提示语就再也
+     * 还原不回来，用户拖一下文件夹后拖拽区会一直停在「松开即可导入…」。
+     * 用显式标志，文案怎么翻译都不影响状态机。 */
+    let dirHintShown = false;
     const setMainText = (t) => { baseMainText = t; mainEl.textContent = t; };
     dz.appendChild(mainEl);
     if (sub) dz.appendChild(div('dz-sub', sub));
@@ -755,16 +762,18 @@
       } catch (err) { /* 某些环境拿不到 entry，按普通文件处理 */ }
       dz.classList.toggle('dragover-dir', hasDir);
       if (hasDir) {
-        mainEl.textContent = '松开即可导入整个文件夹';
+        mainEl.textContent = TT('dropzone.dirHint', '松开即可导入整个文件夹');
+        dirHintShown = true;
         dz.classList.add('dragover-hint');
       }
     });
     dz.addEventListener('dragleave', () => {
       dz.classList.remove('dragover', 'dragover-dir');
-      if (dz.classList.contains('dragover-hint')) {
+      if (dirHintShown) {
+        dirHintShown = false;
         dz.classList.remove('dragover-hint');
         // 恢复原文案（展开逻辑在 drop 里也会改，这里只需还原）
-        if (mainEl.textContent === '松开即可导入整个文件夹') mainEl.textContent = baseMainText;
+        mainEl.textContent = baseMainText;
       }
     });
     dz.addEventListener('drop', async (e) => {
@@ -786,7 +795,8 @@
         try { const st = await invoke(Channels.CHANNELS.FS.STAT, p); if (st && st.isDir) { hasDir = true; break; } } catch (err) {}
       }
       if (hasDir) {
-        mainEl.textContent = '正在展开文件夹…';
+        dirHintShown = false;
+        mainEl.textContent = TT('dropzone.expanding', '正在展开文件夹…');
         dz.style.pointerEvents = 'none';
       }
       let expanded;
@@ -798,12 +808,14 @@
         mainEl.textContent = baseMainText;
         dz.style.pointerEvents = '';
         dz.classList.remove('dragover-dir', 'dragover-hint');
+        dirHintShown = false;
       }
       if (expanded.dirs > 0 && expanded.files.length) {
-        toast('已从 ' + expanded.dirs + ' 个文件夹展开 ' + expanded.files.length + ' 个文件', 'info', 2000);
+        toast(TV('dropzone.expanded', { dirs: expanded.dirs, files: expanded.files.length },
+          `已从 ${expanded.dirs} 个文件夹展开 ${expanded.files.length} 个文件`), 'info', 2000);
       } else if (expanded.dirs > 0 && !expanded.files.length) {
         // 拖了个空文件夹：明确说一声，否则"什么都没发生"
-        toast('文件夹里没有可处理的文件', 'warn');
+        toast(TT('dropzone.emptyFolder', '文件夹里没有可处理的文件'), 'warn');
         return;
       }
       /* 【触顶必须告知】否则用户以为整批都进来了，实际只处理了一部分。
@@ -926,7 +938,10 @@
           q.item.size = st.size;
           q.item.isDir = !!st.isDir;
           if (!items.includes(q.item)) return; // 期间被删掉了
-          q.sizeEl.textContent = st.isDir ? '文件夹' : fmtBytes(st.size);
+          /* 文案与 fillSize 同一套 key：这里是"批量查完回来补写"的路径，
+           * 原来写死中文「文件夹」，英文界面下同一列表里先出现的条目是
+           * Folder、后补上的条目变成「文件夹」。 */
+          q.sizeEl.textContent = st.isDir ? TT('list.folder', '文件夹') : fmtBytes(st.size);
         });
         renderHead(); // 每批更新一次合计，不必每项都刷
       }
@@ -985,7 +1000,7 @@
     async function removeAt(i) {
       const item = items[i];
       if (!item) return false;
-      if (locked) { toast('任务进行中，无法修改文件列表', 'warn'); return false; }
+      if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       if (beforeRemove) {
         let ok;
         try { ok = await beforeRemove(item, i); } catch (e) { ok = true; }
@@ -997,7 +1012,7 @@
     }
 
     async function clearAll() {
-      if (locked) { toast('任务进行中，无法修改文件列表', 'warn'); return false; }
+      if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       if (beforeRemove) {
         for (const [i, it] of items.entries()) {
           let ok;
@@ -1019,7 +1034,7 @@
        * （或点「选择文件」）会直接替换/追加 items，而任务侧拿的还是开跑那一刻
        * 的路径快照 —— 界面显示 5 个文件、实际只转了 2 个，用户无法理解。
        * 锁定期内只提示、不改数据。 */
-      if (locked) { toast('任务进行中，无法修改文件列表', 'warn'); return { added: 0, dup: 0 }; }
+      if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return { added: 0, dup: 0 }; }
       const raw = Array.isArray(paths) ? paths : [paths];
       const list = raw.map((x) => (typeof x === 'string' ? { path: x } : x))
         .filter((x) => x && typeof x.path === 'string' && x.path);
@@ -1227,7 +1242,12 @@
           ok = pending.paths.filter((p) => { try { return filter(p); } catch (e) { return false; } });
           const rejected = pending.paths.length - ok.length;
           if (rejected && onReject) onReject(rejected, pending.paths.filter((p) => !ok.includes(p)));
-          else if (rejected) toast('已忽略 ' + rejected + ' 个不支持的文件', 'warn');
+          /* 【文案要和拖拽主路径用同一套 key】
+           * 上面 dropzone 的 onFiles 已经走 TV('list.ignored' / 'list.dup')，
+           * 而这条「保活复用页接住全局拖拽」的路径原来是写死的中文。
+           * 结果同一件事（拖入不支持的文件/重复文件）在英文界面下，
+           * 新渲染的页面弹英文、复用回来的页面弹中文 —— 用户以为换了个功能。 */
+          else if (rejected) toast(TV('list.ignored', { n: rejected }, `已忽略 ${rejected} 个不支持的文件`), 'warn');
         }
         if (!ok.length) return;
         const r = fl.add(single ? ok.slice(0, 1) : ok);
@@ -1235,7 +1255,7 @@
          * 【字段名是 dup，不是 duplicated】fileList.add 返回 { added, dup }，
          * 写错字段名会让这条提示永远不出现（判 undefined 恒假），
          * 而"拖了 3 个只进来 2 个"正是最需要解释的情况。 */
-        if (r && r.dup) toast('已跳过 ' + r.dup + ' 个重复文件', 'info', 2000);
+        if (r && r.dup) toast(TV('list.dup', { n: r.dup }, `跳过 ${r.dup} 个重复项`), 'info', 1200);
       } catch (e) { /* 参数记忆/拖拽是增强，失败不能影响工具主功能 */ }
     }
     return api;
@@ -1452,8 +1472,11 @@
     const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px' } });
     for (const [k, v] of pairs) {
       const val = v == null || v === '' ? '-' : (v instanceof Node ? v : String(v));
+      /* 【标签用 --text-2 而不是 --text-3】k 是「主机名」「IPv4 地址」这类字段名，
+       * 用户靠它理解下面那行值是什么 —— 12px + --text-3（3.24:1）读起来吃力。
+       * 实测全量扫描这一处占 14 处。值本身已用 --text-1（16:1），层级区分足够。 */
       grid.appendChild(div('',
-        h('div', { style: { fontSize: '12px', color: 'var(--text-3)' } }, k),
+        h('div', { style: { fontSize: '12px', color: 'var(--text-2)' } }, k),
         h('div', { style: { fontSize: '14px', color: 'var(--text-1)', marginTop: '2px', wordBreak: 'break-all', userSelect: 'text' } }, val)));
     }
     return grid;

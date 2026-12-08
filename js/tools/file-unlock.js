@@ -232,6 +232,13 @@
               ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
               : '') + '。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。');
           }
+          /* 【复核失败要单独说】进程确实结束了，但重查占用这一步失败了 ——
+           * 这时既不能说"已解锁"（删除可能仍然失败），也不能不说，
+           * 否则用户只看到一句"已结束 1 个进程"就回去删，删不掉又回来。 */
+          if (r && r.recheckFailed && !r.stillLocked) {
+            notes.push('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），'
+              + '请直接试一次删除 / 改名确认是否真的解开了。');
+          }
           /* reason 只在"完全没做事"时补一句，避免与上面的 notes 重复 */
           if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
           state.notes = notes;
@@ -365,7 +372,7 @@
           const one = settled[i];
           const src = taskItems[i];
           if (!one.ok) {
-            failed.push({ name: (src && (src.name || src.path)) || '（未知条目）', msg: one.e && one.e.message });
+            failed.push({ name: (src && (src.name || src.path)) || '（未知条目）', msg: one.e ? window.api.errText(one.e) : '' });
             continue;
           }
           const r = one.r || {};

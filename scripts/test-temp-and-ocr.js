@@ -80,9 +80,13 @@ t('OCR2 批量 OCR 仍保留超时归因与 finally 复位', () => {
    * 按钮（取消后按钮可回用）。复位丢了表现为「第二次点开始没反应」。 */
   /* 锁的是：v0.9 后期给批量识别加了批次序号，finally 只在当前批复位；
    * 旧批不能把新批的按钮/进度关掉。复位本身仍必须存在。 */
-  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true; \}/.test(src)
-    && /finally \{[\s\S]{0,300}?ocrPending = false;/.test(src),
-    'finally 复位不见了（应同时复位 running / prog / 停止按钮，并释放 pending）');
+  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true;(?: ocrRunBtn\.disabled = false;)? \}/.test(src)
+    && /finally \{[\s\S]{0,400}?if \(myRun === ocrSeq\) ocrPendingUntil = 0;/.test(src),
+    'finally 复位不见了（应同时复位 running / prog / 停止按钮，并只清自己这一代的时间窗）');
+  /* 锁的是：离页时要把 pending 时间窗设到单张超时上限 —— 底层没有中止接口，
+   * 窗口内的“再来一批”会让两个 tesseract worker 叠加。 */
+  assert.ok(/ocrPendingUntil = Date\.now\(\) \+ OcrGuard\.DEFAULT_TIMEOUT_MS/.test(src),
+    '离页时没有设置 pending 时间窗');
 });
 
 /* ============ 17b) MB 口径 ============ */

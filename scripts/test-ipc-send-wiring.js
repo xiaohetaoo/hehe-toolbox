@@ -227,4 +227,16 @@ t('W7 ctx.send 保持「只发主窗」的语义（不许反向调用 main.js �
     'ctx.send 里出现了 ALS/路由相关调用 —— 它必须保持「只发主窗」的简单语义');
 });
 
+t('W8 main.js 的 sender 推送失败必须丢弃，不能回退主窗', () => {
+  /* 锁的是：isDestroyed 检查与 send 之间的关窗竞态 —— 失败后落到
+   * ipcCtx.send 会把事件塞给主窗，主窗同页会认领别人的任务。 */
+  const main = readSrc('main.js');
+  const i = main.indexOf('function send(ev, data)');
+  assert.ok(i > 0, '找不到 main.js 的 send()');
+  const seg = main.slice(i, i + 1400);
+  /* 锁的是：sender 分支的 catch 必须直接 return；掉到函数尾就是回退主窗。 */
+  assert.ok(/case 'sender':[\s\S]{0,700}catch \(e\) \{[\s\S]{0,300}return;/.test(seg),
+    'sender 发送失败仍在回退主窗');
+});
+
 done();

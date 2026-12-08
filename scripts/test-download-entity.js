@@ -90,4 +90,103 @@ t('盘上遗留的孤儿分片不会让下载永远 EEXIST',()=>serve((req,res)=
   assert.strictEqual(await fs.promises.readFile(out,'utf8'),'DATA');
 }));
 
+t('下载期间新出现的同名文件不被覆盖',()=>serve((req,res)=>{
+  setTimeout(()=>{res.writeHead(200,{'Content-Length':3});res.end('NEW');},120);
+},async({root,url})=>{
+  const out=path.join(root,'out');
+  const run=get(url,out);
+  await new Promise(r=>setTimeout(r,30));
+  fs.writeFileSync(out,'LATE');
+  await assert.rejects(()=>run,/下载期间已出现/);
+  assert.strictEqual(await fs.promises.readFile(out,'utf8'),'LATE');
+}));
+
+t('目标路径本身就是目录时直接拒绝，不移动目录',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'hehe-download-dir-'));
+  const out=path.join(root,'out');fs.mkdirSync(out);
+  const marker=path.join(out,'keep.txt');fs.writeFileSync(marker,'KEEP');
+  try{
+    await assert.rejects(()=>get('http://127.0.0.1:1/unused',out),/目标路径是目录/);
+    assert.ok(fs.statSync(out).isDirectory(),'原目录必须保留');
+    assert.strictEqual(await fs.promises.readFile(marker,'utf8'),'KEEP');
+  }finally{rmDir(root);}
+});
+
+t('下载期间文件被换成目录时拒绝，不把目录改名让位',()=>serve((req,res)=>{
+  setTimeout(()=>{res.writeHead(200,{'Content-Length':3});res.end('NEW');},150);
+},async({root,url})=>{
+  const out=path.join(root,'out');
+  fs.writeFileSync(out,'OLD');
+  const run=get(url,out);
+  await new Promise(r=>setTimeout(r,40));
+  fs.rmSync(out,{force:true});
+  fs.mkdirSync(out);
+  const marker=path.join(out,'keep.txt');fs.writeFileSync(marker,'KEEP');
+  await assert.rejects(()=>run,/变成了目录/);
+  assert.ok(fs.statSync(out).isDirectory(),'目录必须还在原位置');
+  assert.strictEqual(await fs.promises.readFile(marker,'utf8'),'KEEP');
+  assert.deepStrictEqual((await fs.promises.readdir(root)).filter(n=>n!=='out'),[]);
+}));
+
+t('覆盖下载失败且回滚也失败时，明确保留原文件备份路径',()=>serve((req,res)=>{
+  res.writeHead(200,{'Content-Length':3});res.end('NEW');
+},async({root,url})=>{
+  const out=path.join(root,'out');fs.writeFileSync(out,'OLD');
+  const realRename=fs.promises.rename;let calls=0;
+  fs.promises.rename=async(from,to,...rest)=>{
+    calls++;
+    /* 1: tmp -> dest 失败；2: dest -> bak 成功；3: tmp -> dest 再失败；
+     * 4: bak -> dest 回滚失败。剩下的收尾改名（若有）恢复正常。 */
+    if(calls===1||calls===3||calls===4){const e=new Error('locked');e.code='EPERM';throw e;}
+    return realRename.call(fs.promises,from,to,...rest);
+  };
+  try{
+    await assert.rejects(()=>get(url,out),/原文件已保全在/);
+    const baks=(await fs.promises.readdir(root)).filter(n=>n.includes('.hehe-dlbak-'));
+    assert.strictEqual(baks.length,1,'原文件备份应该保留一份');
+    assert.strictEqual(await fs.promises.readFile(path.join(root,baks[0]),'utf8'),'OLD');
+    assert.ok(!fs.existsSync(out),'新文件不应上位');
+    const parts=(await fs.promises.readdir(root)).filter(n=>n.includes('.part-'));
+    assert.deepStrictEqual(parts,[],'临时分片应清干净');
+  }finally{fs.promises.rename=realRename;}
+}));
+
+t('下载收尾首次改名失败且目标刚出现时，不把它改名让位',()=>serve((req,res)=>{
+  res.writeHead(200,{'Content-Length':3});res.end('NEW');
+},async({root,url})=>{
+  const out=path.join(root,'out');
+  const realRename=fs.promises.rename;let calls=0;
+  fs.promises.rename=async(from,to,...rest)=>{
+    calls++;
+    /* 第一次 tmp -> out 时模拟「目标刚好在这时出现」：旧实现会进入
+     * dest -> bak 让位分支，把用户刚放下的 LATE 改名后删掉。 */
+    if(calls===1&&to===out){fs.writeFileSync(out,'LATE');const e=new Error('locked');e.code='EPERM';throw e;}
+    return realRename.call(fs.promises,from,to,...rest);
+  };
+  try{
+    await assert.rejects(()=>get(url,out),/收尾期间已出现/);
+    assert.strictEqual(await fs.promises.readFile(out,'utf8'),'LATE');
+    assert.deepStrictEqual((await fs.promises.readdir(root)).filter(n=>n!=='out'),[],'不应留下备份或分片');
+  }finally{fs.promises.rename=realRename;}
+}));
+
+t('让位后才被换掉时，把新文件恢复而不是删备份',()=>serve((req,res)=>{
+  res.writeHead(200,{'Content-Length':3});res.end('NEW');
+},async({root,url})=>{
+  const out=path.join(root,'out');fs.writeFileSync(out,'OLD');
+  const realRename=fs.promises.rename;let calls=0;
+  fs.promises.rename=async(from,to,...rest)=>{
+    calls++;
+    if(calls===1){const e=new Error('locked');e.code='EPERM';throw e;}
+    /* 第 2 次 out -> bak：模拟检查之后、rename 之前用户换了一个同名文件 */
+    if(calls===2&&from===out){fs.rmSync(out,{force:true});fs.writeFileSync(out,'USER-NEW');}
+    return realRename.call(fs.promises,from,to,...rest);
+  };
+  try{
+    await assert.rejects(()=>get(url,out),/收尾期间被替换/);
+    assert.strictEqual(await fs.promises.readFile(out,'utf8'),'USER-NEW','用户的新文件必须回到原路径');
+    assert.deepStrictEqual((await fs.promises.readdir(root)).filter(n=>n!=='out'),[],'不应留下备份或分片');
+  }finally{fs.promises.rename=realRename;}
+}));
+
 done();

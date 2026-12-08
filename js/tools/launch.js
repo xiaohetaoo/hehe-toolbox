@@ -66,7 +66,9 @@
           const ops = div('', { style: { display: 'flex', gap: '4px', marginTop: '8px' } });
           ops.appendChild(btn('打开', 'btn-sm btn-primary', () => open(it)));
           ops.appendChild(btn('删除', 'btn-sm btn-text', async () => {
-            if (!(await confirmBox({ title: '删除快捷项', message: `删除「${it.name}」？` }))) return;
+            /* 删除类确认统一 danger：同页其它删除入口都是红色，
+         * 这里用默认浅色会让「删快捷项」看起来像可撤销的操作。 */
+        if (!(await confirmBox({ title: '删除快捷项', message: `删除「${it.name}」？`, danger: true, okText: '删除' }))) return;
             const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
             const cur = Array.isArray(rawDel) ? rawDel : [];
             // 旧数据没有 id 字段，只能按 name+target+type 定位；

@@ -29,7 +29,7 @@
           '① 文件被别的程序占用 —— 用「文件占用解锁」查是谁占着。'),
         div('field-hint', { style: { marginTop: '3px' } },
           '② 你没有权限 —— 就是这个工具。表现为「拒绝访问」「需要权限」或删除按钮灰掉。'),
-        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-3)' } },
+        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
           '本工具只处理你显式选中的那一个路径，不会全盘扫描、不会批量套用。' +
           '修复会放宽该路径（以及它的子项）的访问权限，请确认这确实是你要的。')));
 

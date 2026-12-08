@@ -124,7 +124,7 @@
       try {
         await handleFiles(files);
       } catch (err) {
-        if (window.ui && window.ui.toast) window.ui.toast('打开失败：' + (err && err.message || err), 'error');
+        if (window.ui && window.ui.toast) window.ui.toast('打开失败：' + window.api.errText(err), 'error');
       } finally {
         busy = false;
       }

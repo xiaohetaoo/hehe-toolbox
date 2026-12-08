@@ -178,13 +178,14 @@ t('两个未装 FFmpeg 的早退都会复位', () => {
   /* 【判据要兼容 i18n 迁移】文案可能已包成 toast(T('未安装 FFmpeg'), …)：
    * 那种形态下引号位置不同，写死 '未安装 FFmpeg' 会漏数。
    * 要锁的是「两处早退都复位了 running 并提示未安装」，不是引号的确切位置。 */
-  const hits = (src.match(/if \(!st\.ffmpeg\) \{ running = false; toast\((?:T\()?'未安装 FFmpeg'\)?/g) || []).length;
+  /* 锁的是：两处早退都复位了 running 并提示未安装；音频剪辑还会同时恢复主按钮。 */
+  const hits = (src.match(/if \(!st\.ffmpeg\) \{ running = false;(?: goBtn\.disabled = false;)? toast\((?:T\()?'未安装 FFmpeg'\)?/g) || []).length;
   assert.ok(hits >= 2, '应有两处（视频截帧 + 音频剪辑），实际 ' + hits);
 });
 
 t('图片查重「没选文件夹」会复位', () => {
   const src = readTree('js/tools/media');
-  assert.ok(/if \(!dir\) \{ running = false; return toast\('请先选择文件夹'/.test(src),
+  assert.ok(/if \(!dir\) \{ running = false; startBtn\.disabled = false; return toast\('请先选择文件夹'/.test(src),
     '图片查重的早退没复位');
 });
 

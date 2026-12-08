@@ -138,5 +138,29 @@ t('E17 同一 code 的多条规则文案必须一致（自造码与系统原文�
   assert.ok(byCode.size >= 15, '规则太少，可能漏了：' + byCode.size);
 });
 
+t('E18 把文件夹当文件用 → 说"这是文件夹"，不能归成权限不足', () => {
+  /* 锁的是：目录当文件操作的真实原文必须落在 PATH_IS_DIR，而不是被
+   * EPERM 规则吃掉变成「需要管理员权限」（提权也解决不了）。
+   * 只能靠这条行为断言守 —— 规则顺序一改就会静默退化。 */
+  const h = H.humanize(new Error("EPERM: illegal operation on a directory, open 'D:\\some\\dir'"));
+  assert.strictEqual(h.code, 'PATH_IS_DIR', '实际：' + h.code);
+  assert.ok(/文件夹/.test(h.message), '实际：' + h.message);
+});
+
+t('E19 ENOTDIR → "路径中间一段不是文件夹"', () => {
+  /* 锁的是：ENOTDIR 不能被归到「找不到文件」—— 前者是路径结构错，
+   * 后者是路径不存在，用户要改的地方完全不同。 */
+  const h = H.humanize(new Error("ENOTDIR: not a directory, scandir 'D:\\a.txt\\b'"));
+  assert.strictEqual(h.code, 'PATH_NOT_DIR', '实际：' + h.code);
+});
+
+t('E20 写保护 → 只读介质，提示换可写目录', () => {
+  /* 锁的是：写保护类原文归到 DISK_READONLY，且建议必须是「换目录」，
+   * 而不是笼统的「操作失败」。 */
+  const h = H.humanize(new Error('EROFS: read-only file system, open "/mnt/usb/x"'));
+  assert.strictEqual(h.code, 'DISK_READONLY', '实际：' + h.code);
+  assert.ok(/写|只读/.test(h.advice), '实际建议：' + h.advice);
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

@@ -163,7 +163,7 @@ t('S10 av-convert：选音频容器时视频编码/CRF/分辨率/帧率置灰', 
   const src = readSrc('js/tools/media/av-convert.js');
   has(src, /const AUDIO_FMTS = \['mp3', 'm4a', 'wav', 'flac'\];/, '缺少音频容器清单');
   has(src, /function refreshFmt\(\)/, '缺少按格式收敛参数区的函数');
-  has(src, /for \(const el of \[vcodecSel, crfIn, scaleSel, fpsIn\]\)/, '没有把视频参数纳入收敛');
+  has(src, /for \(const el of \[vcodecSel, crfIn, scaleSel, fpsIn, muteChk\]\)/, '没有把视频参数与「移除音频」纳入收敛');
   has(src, /gifWIn\.disabled = fmtSel\.value !== 'gif'/, 'GIF 宽度没有按格式置灰');
   has(src, /refreshFmt\(\); picker\.list\.refresh\(\)/, '切换格式时没有刷新行内「→ 格式」标签');
 });

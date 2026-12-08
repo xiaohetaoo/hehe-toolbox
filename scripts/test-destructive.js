@@ -875,9 +875,9 @@ t('P2 音频剪辑输出名唯一化', () => {
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   const ac = invokeIndex(s, 'fs:unique-path', '_cut.');
   assert.ok(ac > 0, '音频剪辑没有唯一化');
-  /* 锁的是：音频剪辑的唯一化基于 src.replace(/\.\w+$/, '_cut.…')。 */
-  assert.ok(/src\.replace\(\/\\\.\\w\+\$\/, '_cut\./.test(s.slice(ac, ac + 200)),
-    '音频剪辑唯一化应基于 src.replace(/\.\w+$/, \'_cut.…\')');
+  /* 锁的是：音频剪辑先剥原扩展名，再拼 _cut；无扩展名源也要得到 _cut。 */
+  assert.ok(/outBase \+ '_cut\./.test(s.slice(ac, ac + 400)),
+    '音频剪辑唯一化应基于 outBase + \'_cut.…\'');
 });
 
 /* P2-10 notes:pdf 原子写 */

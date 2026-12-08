@@ -134,6 +134,7 @@ function main() {
   const noRun = process.argv.includes('--no-run');
 
   let text;
+  let runFailed = 0;    // 本轮是否有脚本失败（--no-run 时按日志里的 FAIL 行判断）
   if (noRun) {
     if (!fs.existsSync(REPORT)) {
       console.error('找不到 ' + REPORT + '（--no-run 需要前一步先把带 @@FILE 标记的输出存到那里）');
@@ -144,6 +145,7 @@ function main() {
     console.log('正在跑完整测试并统计断言数…');
     const r = runAll();
     text = r.text;
+    runFailed = r.failed;
     fs.mkdirSync(path.dirname(REPORT), { recursive: true });
     fs.writeFileSync(REPORT, text);
     if (r.failed) console.log('注意：' + r.failed + ' / ' + r.total + ' 个脚本失败（仍在统计已通过的条数）');
@@ -188,6 +190,19 @@ function main() {
   const notRunAtAll = baselineFiles.filter((f) => !(f in counts));
 
   if (write) {
+    /* 【有脚本失败时拒绝写基线】这条是踩过坑补的：`--write` 写的是「实际
+     * PASS 数」，某个脚本红了（往往正是断言被删/被改坏）时照写不误，于是
+     * 基线被悄悄调低，下一轮全绿 —— 失败被"拍"进基线里，再也没人发现。
+     * 先修红，再拍基线。
+     * --no-run 模式没有退出码可用，按日志里有没有 FAIL 行判断。 */
+    const failedNow = noRun
+      ? text.split('\n').some((line) => /^FAIL\s+scripts\//.test(line))
+      : !!runFailed;
+    if (failedNow) {
+      console.error('拒绝写入基线：本次有脚本失败（见上方的「注意：N / M 个脚本失败」或日志里的 FAIL 行）。'
+        + '先修好失败的脚本再 --write，否则会把缺失的断言固化进基线。失败详情见 ' + REPORT);
+      process.exit(1);
+    }
     const payload = {
       _comment: '断言总数基线。由 scripts/check-assertion-count.js --write 生成，不要手改。',
       _why: '防止「某个测试文件里悄悄删掉一堆用例，剩下的仍然全绿」。只允许往上走。\n'

@@ -242,9 +242,11 @@ t('R30-22 批量 OCR 离页后旧批结果不再追加', () => {
   /* 锁的是：OCR 返回后直接 out.value +=，旧文本会写进复用页面。 */
   assert.ok(/withTimeout\([\s\S]{0,700}?if \(myRun !== ocrSeq\) return;[\s\S]{0,120}?out\.value \+=/.test(src), 'OCR 返回后没有复查批次');
   /* 锁的是：旧批 finally 清掉新批的 running/停止按钮。 */
-  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true; \}/.test(src), '旧批 finally 仍会复位新批');
-  /* 锁的是：离页时底层 OCR 仍可能在跑，直接允许第二批发 worker 会叠加占 CPU。 */
-  assert.ok(/let ocrPending = false;/.test(src) && /if \(ocrPending\) \{[\s\S]{0,120}?请稍候再开始/.test(src) && /if \(running\) \{ status\.textContent = '已离开页面，识别已停止'; ocrPending = true; \}/.test(src), '离页后没有挡住第二批并发');
+  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true;(?: ocrRunBtn\.disabled = false;)? \}/.test(src), '旧批 finally 仍会复位新批');
+  /* 锁的是：离页时底层 OCR 仍可能在跑，直接允许第二批发 worker 会叠加占 CPU。
+   * 【R73 起改用时间窗】原来的布尔 ocrPending 会被旧批 finally 无条件清掉，
+   * 离页后立刻回页点开始仍能叠加两个 worker；现在是 ocrPendingUntil。 */
+  assert.ok(/let ocrPendingUntil = 0;/.test(src) && /if \(Date\.now\(\) < ocrPendingUntil\) \{[\s\S]{0,120}?请稍候再开始/.test(src) && /if \(running\) \{ status\.textContent = '已离开页面，识别已停止'; ocrPendingUntil = Date\.now\(\) \+ OcrGuard\.DEFAULT_TIMEOUT_MS; \}/.test(src), '离页后没有挡住第二批并发');
   /* 锁的是：离页状态行还停在“识别中 x/N”，回来按钮已可用。 */
   assert.ok(/if \(running\) \{ status\.textContent = '已离开页面，识别已停止';/.test(src), '离页没有改状态行');
 });

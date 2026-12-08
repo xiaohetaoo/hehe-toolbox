@@ -123,6 +123,10 @@
        `o[表头] = 值` 改的是原型而不是加属性，那一列整个消失。
        必须排在 js/tools/text-tools.js 之前（那个工具在 fire() 里就要用它）。 -->
   <script src="lib/csv-table.js"></script>
+  <!-- lib/diff3-align.js：三栏对比的按内容对齐（LCS，挂 window.Diff3Align）。
+       原来按行号对齐，一边插/删一行后面全错位，合并模式还会多行或丢尾行。
+       必须排在 js/tools/diff3.js 之前。 -->
+  <script src="lib/diff3-align.js"></script>
   <!-- lib/time-stamp.js：文件名用的**本地**时间戳（UMD，挂 window.TimeStamp）。
        原来几处直接用 toISOString()，那是 UTC —— UTC+8 用户录屏文件名差 8 小时。
        必须排在 js/tools/media/*.js 与 js/tools/office.js 之前。 -->

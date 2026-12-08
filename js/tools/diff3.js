@@ -12,13 +12,12 @@
  *   · 两边都改 → 红（冲突，需要人判断）
  *   · 都没改     → 灰（不动）
  *
- * 【为什么不用 diff-tool 的 LCS 而是自己算】
- * diff-tool 的 diff() 定义在它的 render 作用域里，取不到。
- * 而且三栏的判据是「相对基准行是否变化」，不是"两两 LCS 再对齐"：
- * 逐行按索引比较就够用，且不会出现"两个 LCS 结果对不上"的问题。
- * 代价是插入/删除行会让后续行全部错位 —— 所以界面上明确说明
- * 「按行号对齐」，并提示这适用于"改了几行"的场景，
- * 不适用于"大段插入删除"的重构对比。
+ * 【对齐方式：按内容，不按行号】
+ * 对基准→A、基准→B 各算一次 LCS（lib/diff3-align.js），把「相同的行」配对、
+ * 「插入的行」单独成槽。这样中间插入/删除一行不会让后面整体错位，合并模式
+ * 也不会多出或丢掉首尾行。
+ * 只有行数太多（DP 超过上限）时才退回按行号对齐，界面上会明确提示。
+ * 仍然不做**自动**三路合并：每个冲突由用户在合并模式里逐个点选。
  */
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
@@ -57,36 +56,6 @@
 
       function lines(s) { return String(s || '').split(/\r?\n/); }
 
-      /* 逐行按索引比较。返回每一行的状态：
-       *   same     —— 三方一致
-       *   base-only —— 基准有、两边都删了
-       *   a        —— 只有 A 改了
-       *   b        —— 只有 B 改了
-       *   both     —— 两边都改了但内容不同（冲突）
-       *   both-same —— 两边改成了同样的内容（不算冲突，值得指出）
-       *   miss     —— 某一方没有这一行（长度不一致）
-       */
-      function compare(base, a, b) {
-        const n = Math.max(base.length, a.length, b.length);
-        const rows = [];
-        for (let i = 0; i < n; i++) {
-          /* 变量名要说清"谁的哪一行"：bl=基准行、al=A 行、cl=B 行。
-           * 一开始写成 bl/bl2，读代码时反复搞混 B 是哪一个。 */
-          const bl = base[i], al = a[i], cl = b[i];
-          const hasBase = i < base.length, hasA = i < a.length, hasB = i < b.length;
-          let kind;
-          if (!hasA && !hasB) kind = 'base-only';       // 两边都删了这一行
-          else if (!hasA || !hasB || !hasBase) kind = 'miss'; // 行数不一致，无法对齐
-          else if (al === bl && cl === bl) kind = 'same';     // 三方一致
-          else if (al === cl && al !== bl) kind = 'both-same'; // 两边改成了一样的内容
-          else if (al === bl) kind = 'b';               // 只有 B 改了
-          else if (cl === bl) kind = 'a';               // 只有 A 改了
-          else kind = 'both';                            // 两边都改了且不同 = 冲突
-          rows.push({ i, base: hasBase ? bl : null, a: hasA ? al : null, b: hasB ? cl : null, kind });
-        }
-        return rows;
-      }
-
       const KIND_STYLE = {
         same: { bg: 'transparent', label: T('一致'), cls: 'tag-gray' },
         'base-only': { bg: 'rgba(245,63,63,0.12)', label: T('两边都删了'), cls: 'tag-red' },
@@ -97,13 +66,50 @@
         miss: { bg: 'rgba(255,125,0,0.14)', label: T('行数不一致'), cls: 'tag-orange' }
       };
 
+      /* 【按内容对齐，不按行号】(R98-01)
+       * 原来第 i 行比第 i 行。只要一边在中间插入或删除一行，后面所有行就整体
+       * 错位：只改一行的地方，后面几十行全被标成冲突；更糟的是合并模式 ——
+       * A 删掉中间一行、B 没动，导出结果末尾会**多出一行**；A 插入一行则
+       * **丢掉最后一行**，而且不报错。
+       * 对齐算法抽到 lib/diff3-align.js（LCS，可单测）。行数特别多时它会退回
+       * 按行号对齐并给 approx=true，这里据此提示用户结果可能错位。 */
+      function compare(base, a, b) {
+        const Align = window.Diff3Align;
+        if (Align) {
+          const r = Align.align3(base, a, b);
+          return {
+            approx: r.approx,
+            rows: r.slots.map((s, i) => ({ i, baseNo: s.baseNo, base: s.base, a: s.a, b: s.b, kind: s.kind })),
+          };
+        }
+        /* 兜底（理论上不会走到：index.html 里 lib 排在页面脚本之前）：
+         * 保留旧的按行号对齐，宁可错位也不能整页空白。 */
+        const n = Math.max(base.length, a.length, b.length);
+        const rows = [];
+        for (let i = 0; i < n; i++) {
+          const bl = base[i], al = a[i], cl = b[i];
+          const hasBase = i < base.length, hasA = i < a.length, hasB = i < b.length;
+          let kind;
+          if (!hasA && !hasB) kind = 'base-only';
+          else if (!hasA || !hasB || !hasBase) kind = 'miss';
+          else if (al === bl && cl === bl) kind = 'same';
+          else if (al === cl && al !== bl) kind = 'both-same';
+          else if (al === bl) kind = 'b';
+          else if (cl === bl) kind = 'a';
+          else kind = 'both';
+          rows.push({ i, baseNo: hasBase ? i + 1 : null, base: hasBase ? bl : null, a: hasA ? al : null, b: hasB ? cl : null, kind });
+        }
+        return { approx: true, rows };
+      }
+
       function run() {
         result.innerHTML = '';
         const base = lines(taBase.value), a = lines(taA.value), b = lines(taB.value);
         if (!taBase.value && !taA.value && !taB.value) {
           return toast(T('请至少填入基准版本与一份改法'), 'warn');
         }
-        const rows = compare(base, a, b);
+        const cmp = compare(base, a, b);
+        const rows = cmp.rows;
 
         /* 统计：先给出结论，再给明细。用户最想知道"有几个冲突"。 */
         const conflicts = rows.filter((r) => r.kind === 'both').length;
@@ -124,6 +130,13 @@
           result.appendChild(div('field-hint', { style: { marginTop: '4px' } },
             T('三份文本的行数不同。本工具**按行号对齐**，行数不一致的位置已标橙——那种情况下后面的行可能整体错位，建议先让三份文本行数一致再比。')));
         }
+        /* 【对齐方式变了要说明】默认按内容对齐：A/B 与基准里相同的行会自动配对，
+         * 中间插入或删除一行不再让后面整体错位。
+         * 只有行数太多（超过对齐算法上限）时才退回按行号对齐 —— 那种情况必须
+         * 明说，否则用户会以为看到的就是逐行对应关系。 */
+        result.appendChild(div('field-hint', { style: { marginTop: '4px' } }, cmp.approx
+          ? T('文本行数过多，没有做内容对齐（按行号逐行比较）：插入/删除行之后的部分可能整体错位，建议拆小后再比。')
+          : T('已按内容对齐：A / B 里与基准相同的行会自动配对，某一边插入或删除一行不会让后面整体错位。')));
 
         /* 只显示"有差异的行 + 前后各 2 行上下文"，其余折叠。
          * 三份几十行的文本全铺出来没人看，冲突往往只有一两处。 */
@@ -151,7 +164,10 @@
               padding: '2px 6px', background: st.bg, alignItems: 'start'
             }
           });
-          row.appendChild(h('div', { style: { color: 'var(--text-3)', textAlign: 'right' } }, String(r.i + 1)));
+          /* 行号列显示的是**基准**行号；插入行没有基准行号，显示「＋」
+           * （按内容对齐之后，行号不再是"第几槽"，用槽序号会误导）。 */
+          row.appendChild(h('div', { style: { color: 'var(--text-3)', textAlign: 'right' } },
+            r.baseNo == null ? '＋' : String(r.baseNo)));
           const cell = (v, highlight) => {
             const d = h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: highlight ? 'var(--text-1)' : 'var(--text-3)' } }, v == null ? '' : v);
             return d;
@@ -171,7 +187,14 @@
         result.appendChild(div('form-row', { style: { marginTop: '10px' } },
           btn(T('复制冲突行'), 'btn-sm btn-secondary', () => {
             const txt = rows.filter((r) => r.kind === 'both')
-              .map((r) => T('第 {n} 行：\n  A: {a}\n  基准: {base}\n  B: {b}', { n: r.i + 1, a: r.a, base: r.base, b: r.b })).join('\n\n');
+              /* 基准行号可能是空的（两边各自插入的冲突行），此时写「基准无此行」；
+               * 一律写 r.i+1 会给出一个对不上原文的行号。 */
+              .map((r) => T('第 {n} 行：\n  A: {a}\n  基准: {base}\n  B: {b}', {
+                n: r.baseNo == null ? T('（无基准行）') : r.baseNo,
+                a: r.a == null ? T('（无）') : r.a,
+                base: r.base == null ? T('（无）') : r.base,
+                b: r.b == null ? T('（无）') : r.b,
+              })).join('\n\n');
             if (!txt) return toast(T('没有冲突行'), 'info');
             copyText(txt);
           }),
@@ -207,6 +230,13 @@
         const wrap = div('');
         /* 每行当前选择：'a' | 'base' | 'b' | 'none' */
         const choice = new Map();
+        /* 【"已经决定"必须单独记，不能靠"选择值不等于默认值"推断】
+         * 冲突行的默认选择就是「基准」，而「采用基准」本身是一个合法决定。
+         * 原实现用 `choice.get(i) === 'base'` 判断"还没决定"，于是用户点了
+         * 「基准」明确决定保留原稿，徽标仍显示「还有 1 行冲突未决定」——
+         * 用户会以为自己的点击没生效，反复点同一项。
+         * 这里记下用户真的动过手的行号（含「全部采用 A/B」批量操作）。 */
+        const decided = new Set();
         for (const r of rows) {
           if (r.kind === 'same') { choice.set(r.i, 'base'); continue; }
           if (r.kind === 'a') choice.set(r.i, 'a');
@@ -233,8 +263,8 @@
         }
         function refresh() {
           out.value = buildText();
-          /* 剩余待定冲突数：both 且还停在 base 的 */
-          const pending = rows.filter((r) => r.kind === 'both' && choice.get(r.i) === 'base'
+          /* 剩余待定冲突数：both 且用户还没做过任何选择 */
+          const pending = rows.filter((r) => r.kind === 'both' && !decided.has(r.i)
             && r.a !== r.base && r.b !== r.base).length;
           const badge = wrap.querySelector('.merge-pending');
           if (badge) {
@@ -250,7 +280,7 @@
           const row = div('merge-row');
           row.style.background = st.bg;
 
-          const num = div('merge-num', String(r.i + 1));
+          const num = div('merge-num', r.baseNo == null ? '＋' : String(r.baseNo));
           row.appendChild(num);
 
           const opts = div('merge-opts');
@@ -258,7 +288,7 @@
             const id = 'mg' + r.i + '_' + val;
             const input = h('input', { type: 'radio', name: 'mg' + r.i, id, class: 'radio' });
             input.checked = choice.get(r.i) === val;
-            input.addEventListener('change', () => { choice.set(r.i, val); refresh(); });
+            input.addEventListener('change', () => { choice.set(r.i, val); decided.add(r.i); refresh(); });
             /* 【不显示 null】那一方没有这一行时，选项要写"（无此行）"
              * 而不是显示空白 —— 空白和"这一行是空字符串"看起来一样，
              * 用户没法判断自己选的是什么。 */
@@ -291,13 +321,13 @@
           h('span', { class: 'form-label' }, T('合并结果')),
           pendingBadge,
           btn(T('全部采用 A'), 'btn-sm btn-secondary', () => {
-            for (const r of rows) if (r.kind !== 'same' && r.a != null) choice.set(r.i, 'a');
+            for (const r of rows) if (r.kind !== 'same' && r.a != null) { choice.set(r.i, 'a'); decided.add(r.i); }
             /* 重新勾一遍界面上的单选，否则选择与实际状态脱节 */
             syncRadios();
             refresh();
           }),
           btn(T('全部采用 B'), 'btn-sm btn-secondary', () => {
-            for (const r of rows) if (r.kind !== 'same' && r.b != null) choice.set(r.i, 'b');
+            for (const r of rows) if (r.kind !== 'same' && r.b != null) { choice.set(r.i, 'b'); decided.add(r.i); }
             syncRadios();
             refresh();
           })));

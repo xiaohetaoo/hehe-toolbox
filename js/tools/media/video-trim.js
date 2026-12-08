@@ -50,6 +50,9 @@
     if (!s) return NaN;
     if (s.indexOf(':') < 0) return Number(s);
     const parts = s.split(':');
+    /* 空段不能当 0：`00:` / `1::2` 旧写法会静默变成 0 或 62 秒，
+     * 用户以为填错了会被拦，实际却按一个错误的时间点去切。 */
+    if (parts.some((p) => String(p).trim() === '')) return NaN;
     if (parts.length === 2) return Number(parts[0]) * 60 + Number(parts[1]);
     if (parts.length === 3) return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
     return NaN;
@@ -126,8 +129,11 @@
           startIn.value = '00:00.000';
           durIn.value = fmtClock(meta.duration);
           /* file:// 直接给 <video>。CSP 里 media-src 含 file:，
-           * 实测 Electron 43 可以加载并 seek（见文件头说明）。 */
-          video.src = 'file:///' + String(p).replace(/\\/g, '/');
+           * 实测 Electron 43 可以加载并 seek（见文件头说明）。
+           * 文件名可能含 # / ? / %：不转义时浏览器把 # 后当 fragment，
+           * 预览黑屏、seek 失效；与 auxwin/pin-2.js 的写法保持一致。 */
+          video.src = 'file:///' + encodeURI(String(p).replace(/\\/g, '/'))
+            .replace(/#/g, '%23').replace(/\?/g, '%3F');
           video.style.display = '';
           renderPreview();
         } catch (e) {

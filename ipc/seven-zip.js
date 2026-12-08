@@ -75,6 +75,17 @@ module.exports = function register(ctx) {
   };
 
   /* 统一的归档调用入口：集中处理密码参数与超时，避免各处重复且不一致。 */
+  /* 【密码脱敏抽成单独函数，因为不止 runSeven 一条路】
+   * execFile / spawn 失败时 err.message 是**完整命令行**，里面有 -p<密码> 明文。
+   * 这个 err 会被 handle() 包装成 {ok:false,error} 返回渲染层，渲染层再 toast
+   * 出去 —— 等于把用户密码弹在屏幕上（还会进日志）。
+   * runSeven 里有脱敏，但 COMPRESS 是直接 runCmd 的（它不需要 extractLimited
+   * 的沙箱），超时/进程被杀时同样会抛含命令行的错误，之前没有抹。 */
+  function scrubPwd(err, password) {
+    const msg = String((err && err.message) || err || '');
+    if (!password) return msg;
+    return msg.split(String(password)).join('***').split(sevenPwdArg(password)).join('-p***');
+  }
   async function runSeven(bin, args, opts = {}) {
     const { password, timeout = 600000 } = opts;
     const realArgs = args.slice();
@@ -89,22 +100,10 @@ module.exports = function register(ctx) {
        * 拼出带 7z 原话的错误；默认 reject 会让那些分支变成死代码。 */
       return await runCmd(bin, realArgs, { timeout, allowNonZero: true });
     } catch (err) {
-      /* 密码脱敏：execFile 失败时 err.message 是**完整命令行**，
-         里面有 -p<密码> 明文。这个 err 会被 handle() 包装成
-         {ok:false,error} 返回渲染层，渲染层再 toast 出去 ——
-         等于把用户密码弹在屏幕上（还会进日志）。
-         另外进程管理器里也能看到命令行，这点无法完全消除（7za 只支持 -p 传参），
-         但至少不能让它回显到 UI。 */
-      const msg = String((err && err.message) || err || '');
-      const clean = password
-        ? msg.split(String(password)).join('***').split(sevenPwdArg(password)).join('-p***')
-        : msg;
-      /* 【为什么用 any 标注】Error 的标准类型里没有 code，但 IPC 信封要靠
-       * error.code 让渲染层区分「密码错」「格式不支持」「磁盘满」等情况 ——
-       * 只有这样才能给出针对性的下一步建议，而不是笼统的"操作失败"。
-       * 这是项目里既有的约定（见 lib/channels.js 的信封说明）。 */
+      /* 进程管理器里也能看到命令行，这点无法完全消除（7za 只支持 -p 传参），
+       * 但至少不能让它回显到 UI。 */
       /** @type {any} */
-      const e = new Error(clean || '7z 操作失败');
+      const e = new Error(scrubPwd(err, password) || '7z 操作失败');
       e.code = (err && err.code) || 'SEVEN_FAILED';
       throw e;
     }
@@ -163,7 +162,14 @@ module.exports = function register(ctx) {
     if (password) args.push(sevenPwdArg(password), '-mhe=on');
     if (split) args.push('-v' + Math.max(1, Math.floor(volume)) + 'm');
     args.push(out, ...files);
-    const r = await runCmd(bin, args, { timeout: 600000, allowNonZero: true });
+    let r;
+    try {
+      r = await runCmd(bin, args, { timeout: 600000, allowNonZero: true });
+    } catch (err) {
+      /* 【超时/进程被杀也会抛，而 err.message 是完整命令行】见 scrubPwd 的说明：
+       * 这里直接 runCmd（不走 runSeven），不抹一遍就会把 -p<密码> 弹到界面上。 */
+      throw new Error(scrubPwd(err, password) || '压缩失败');
+    }
     if (r.code !== 0) throw new Error('压缩失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
     const first = split ? out + '.001' : out;
     let size = 0; try { size = (await fsp.stat(first)).size; } catch (e) {}

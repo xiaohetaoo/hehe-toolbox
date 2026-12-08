@@ -62,6 +62,8 @@
        * 独立工具窗口靠它跟上 —— 没有这条通道时，主窗切成英文后独立窗
        * 仍然是中文，它自己的 data-theme / data-accent 也停在旧值。 */
       UI_PREFS_CHANGED: 'app:ui-prefs-changed',
+    /* 主进程写 hehe-data.json 失败的推送（见 lib/channels.js 同名条目） */
+    STORE_FAIL: 'app:store-fail',
     },
 
     /* ---- 开机自启项（注册表 Run 键） ---- */

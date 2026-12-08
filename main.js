@@ -41,6 +41,7 @@ const downloadLib = require('./lib/download');
  * 这里原先有一行未使用的 require，已删除 —— 留着会让「主进程也参与过滤」
  * 看起来像真的，实际两份数据源靠测试脚本手工对齐，容易长期漂移。 */
 const fsOps = require('./lib/fs-ops');               // 唯一名/临时名等文件命名纯逻辑
+const storeShape = require('./lib/store-shape');     // store 数据文件的结构规整（顶层类型兜底）
 const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
 /* lanScanLib 不再在 main.js 里用：它所有的调用点都随 network 域
  * 搬到了 ipc/net-lan.js（那个模块自己 require）。留在这里会让
@@ -67,10 +68,10 @@ const jobQueue = require('./lib/job-queue');
 /* 崩溃日志：打包后的 exe 没有控制台，异常只写 console 等于没记。
  * 这个模块负责脱敏、截断、轮转，主进程这边只提供目录与时机。 */
 const crashLog = require('./lib/crash-log');
-const CH = require('./lib/channels').CHANNELS;
+const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源（见文件头说明）
 /* 【慢查询缓存】autostart/sys-restore/winmgr/tts 这几个通道单次就要秒级，
  * 而它们都是只读查询、结果变化慢 —— 统一用这个模块加 TTL 缓存与并发合并。 */
-const { makeCached, warmUp } = require('./lib/query-cache');   // IPC 通道名唯一来源（见文件头说明）
+const { makeCached, warmUp } = require('./lib/query-cache');
 /* 用户可调偏好的规格表（默认值/区间/类型）。**渲染层与主进程共用同一份** ——
  * 主进程侧只有少数几项要用（标尺最小长度、崩溃日志份数、更新缓存时长），
  * 但区间校验必须与设置页一致，否则"设置页夹到 20，主进程照收 999"。
@@ -132,6 +133,8 @@ let storeLoadFailed = false;
 /* 加载失败时保存的原始损坏文件副本路径（供界面提示用户「原文件在这里」）。 */
 let storeCorruptCopy = null;
 let saveTimer = null;
+/* 写盘失败只提示一次（理由见 flushStore 的 catch） */
+let storeFailNotified = false;
 function loadStore() {
   try {
     /* 用 reviver 去掉 __proto__ / constructor / prototype。
@@ -139,10 +142,18 @@ function loadStore() {
      * Object.assign(storeData, parsed) 会触发 setter，把 storeData 的
      * 原型换成攻击者提供的对象 —— 之后任何 storeGet('任意键') 都可能
      * 从被污染的原型链上取值。store 文件是本地可编辑的，必须先净化。 */
-    storeData = Object.assign(storeData, JSON.parse(fs.readFileSync(storeFile(), 'utf8'), (k, v) => {
+    const parsed = JSON.parse(fs.readFileSync(storeFile(), 'utf8'), (k, v) => {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return undefined;
       return v;
-    }));
+    });
+    /* 【语法对 ≠ 结构对】sanitizeStoreShape 见 lib/store-shape.js：
+     * favorites/notes 等被写成非数组、settings 被写成数组时，后面的
+     * `.push()` / 键写入会直接抛 TypeError，界面整块崩掉。顶层类型一律
+     * 归到默认结构，并把「改了哪些键」打进控制台（不静默）。 */
+    const shape = storeShape.sanitizeStoreShape(parsed, storeData);
+    if (!shape.data) throw new Error('数据文件根不是对象');
+    if (shape.fixed.length) console.error('[store] 数据结构异常，已规整：' + shape.fixed.join(', '));
+    storeData = shape.data;
   } catch (e) {
     // 首次运行（ENOENT）是正常的；解析失败才是真问题，必须标记出来
     if (e && e.code !== 'ENOENT') {
@@ -182,7 +193,18 @@ function flushStore() {
     const tmp = storeFile() + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(storeData, null, 2));
     fs.renameSync(tmp, storeFile()); // 原子替换，避免断电/崩溃截断数据
-  } catch (e) { console.error('store save failed', e); }
+  } catch (e) {
+    console.error('store save failed', e);
+    /* 【写盘失败不能只留在控制台】store:set 是「先改内存、200ms 后落盘」，
+     * 落盘这一刻的失败发生在 invoke 返回之后，渲染层早已收到 success。
+     * 磁盘满 / 文件被占用时，用户设的选项、写的笔记看着都保存了，
+     * 重启后全部回到旧值 —— 和 R97-01 的浏览器模式是同一类问题。
+     * 每次运行只提示一次，避免 200ms 一次的 flush 把界面刷满。 */
+    if (!storeFailNotified) {
+      storeFailNotified = true;
+      try { send(CH.APP.STORE_FAIL, { message: fmtErr(e) }); } catch (e2) {}
+    }
+  }
 }
 function storeGet(key, def) {
   const parts = String(key).split('.');
@@ -301,8 +323,15 @@ function send(ev, data) {
   const target = currentSender();
   switch (pickSendTarget(target)) {
     case 'sender':
-      try { target.send(ev, data); return; } catch (e) { /* 落到下面的兜底 */ }
-      break;
+      /* 【发送失败不能回退主窗】isDestroyed() 与 send() 之间存在竞态：窗口
+       * 正好在这两步之间关闭时，sender.send 会抛 "Object has been destroyed"。
+       * 旧写法 catch 后掉进下面的 ipcCtx.send —— 把本该丢弃的事件塞给主窗，
+       * 正好复现了 lib/ipc-route.js 要消灭的串扰（主窗同页会认领别人的任务）。
+       * 发送失败就丢弃，与判据返回 drop 同一语义。 */
+      try { target.send(ev, data); return; } catch (e) {
+        console.warn('[ipc] 推送失败，已丢弃 ' + ev + '：' + ((e && e.message) || e));
+        return;
+      }
     case 'drop':
       /* 不静默：排查「进度条不动」时，最想知道的就是"事件到底有没有发出去"。
        * 一行 warn 就能把这条路径与「任务根本没启动」区分开。 */
@@ -531,7 +560,7 @@ async function psSoft(script, timeout = 30000) {
 }
 // 异步存在性判断：批量文件操作里替代 fs.existsSync，避免阻塞主进程
 async function pathExists(p) {
-  try { await fsp.access(p); return true; } catch (e) { return false; }
+  try { await fsp.lstat(p); return true; } catch (e) { return false; }
 }
 
 /* 生成不覆盖的目标路径：已存在则自动加序号。
@@ -1182,7 +1211,7 @@ function createTray() {
     const menu = Menu.buildFromTemplate([
       { label: trayText('show'), click: showMainWindow },
       { type: 'separator' },
-      { label: trayText('snip'), click: () => { snipStart('annotate').catch(() => {}); } },
+      { label: trayText('snip'), click: () => { snipStart('annotate').catch((e) => { showMainWindow(); send('tray:err', e.message); }); } },
       { label: trayText('pin'), click: () => { pinClipboardImage().catch((e2) => { showMainWindow(); send('tray:err', e2.message); }); } },
       { label: trayText('notes'), click: () => { showMainWindow(); send('app:open-tool', 'local-notes'); } },
       { label: trayText('ocr'), click: async () => {
@@ -1272,7 +1301,13 @@ setInterval(() => {
   }
   lastCpuSample = { idle: cur.idle, total: cur.total };
   const totalMem = os.totalmem(), freeMem = os.freemem();
-  send('sys:stats', { cpu: Math.round(cpu * 10) / 10, memUsed: totalMem - freeMem, memTotal: totalMem, memPct: Math.round((1 - freeMem / totalMem) * 1000) / 10 });
+  /* 【memPct 必须在数据出口夹住】os.totalmem() 极端情况下会返回 0
+   * （虚拟化环境 / 受限容器），`1 - 0/0` 是 NaN，Math.round(NaN) 还是 NaN，
+   * 一路推到状态栏就是「内存 NaN%」。硬件页（js/tools/sys-tools.js）对同一份
+   * 数据早就做了 `memTotal > 0` 的防御 —— 同一个数字两个界面一个防一个不防，
+   * 说明防线放在了使用点而不是出口，这里统一收到出口。 */
+  const memPct = totalMem > 0 ? Math.round((1 - freeMem / totalMem) * 1000) / 10 : 0;
+  send('sys:stats', { cpu: Math.round(cpu * 10) / 10, memUsed: totalMem - freeMem, memTotal: totalMem, memPct });
 }, 1500);
 
 /* ================= IPC: app / window / store ================= */
@@ -2030,8 +2065,15 @@ handle(CH.SCREEN.CAPTURE, async () => {
     types: ['screen'],
     thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
   });
-  let src = sources.find(s => s.display_id === String(display.id)) || sources[0];
-  if (!src) throw new Error('屏幕捕获失败');
+  /* 与 ipc/snip.js 同一口径：拿不到 display_id 时不能无条件取第一路画面，
+   * 否则副屏上截到的是主屏内容（拖出标签的跟手预览会显示错的窗口）。
+   * 只有一块屏、或者截的本来就是主屏时才允许兜底。 */
+  let src = sources.find(s => s.display_id === String(display.id));
+  if (!src) {
+    const primary = screen.getPrimaryDisplay();
+    if (sources.length === 1 || String(primary.id) === String(display.id)) src = sources[0];
+  }
+  if (!src) throw new Error('无法定位当前显示器的画面（多屏时 display_id 不匹配）');
   return {
     dataUrl: src.thumbnail.toDataURL(),
     display: { bounds: display.bounds, scaleFactor: display.scaleFactor, size: display.size },
@@ -2216,7 +2258,10 @@ handle(CH.SYS.BATTERY_DETAIL, async () => {
     const designCap = Array.isArray(d) ? d[0]?.DesignedCapacity : d?.DesignedCapacity;
     const fullCap = Array.isArray(f) ? f[0]?.FullChargedCapacity : f?.FullChargedCapacity;
     if (!designCap || !fullCap) return null;
-    return { designCap, fullCap, health: Math.round(fullCap / designCap * 1000) / 10 };
+    /* 【健康度要夹到 100】满充容量偶尔会略高于设计容量（新电池分容、固件
+     * 报的是标称值），直接除会显示「103%」这种不存在的读数，而且界面上
+     * 那段配色逻辑是按 80/60 分档、根本不会处理 >100 的情况。 */
+    return { designCap, fullCap, health: Math.min(100, Math.round(fullCap / designCap * 1000) / 10) };
   } catch (err) { return null; }
 });
 
@@ -2265,7 +2310,8 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
      * 预校验放在起任务之前：语法错误当场回报，不留一个空转的 worker。 */
     let re = null;
     if (useRegex) {
-      try { new RegExp(q, ci ? 'i' : ''); }
+      /* 这里的 g 只是语法预校验，与下面的实际执行保持一致（同样要带 g） */
+      try { new RegExp(q, ci ? 'gi' : 'g'); }
       catch (err) { send('job:stream', { id, data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
     } else {
       re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
@@ -2274,8 +2320,32 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
     const extSet = new Set(String(exts || '').split(/[,\s]+/).map(x => x.toLowerCase().replace(/^\./, '')).filter(Boolean));
     const limitRaw = Number(limit);
     const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
-    let matched = 0, scanned = 0, lastSend = 0, slowFiles = 0, batch = [];
+    let matched = 0, scanned = 0, lastSend = 0, slowTimedOut = false, batch = [];
     const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
+    /* 【正则模式分批喂 worker】每条都起一个 worker 要 24ms 左右（实测），
+     * 大目录下几千个文件白等多分钟。攒到 40 个文件或 8MB 就整批复用同一个
+     * worker；命中顺序仍是遍历顺序，输出与逐文件处理完全一致。 */
+    const RX_BATCH_FILES = 40;
+    const RX_BATCH_BYTES = 8 * 1024 * 1024;
+    let rxPending = [], rxBytes = 0;
+    const flushRegex = async () => {
+      if (!rxPending.length) return;
+      const items = rxPending;
+      rxPending = []; rxBytes = 0;
+      const r = await RegexWorker.runMany(q, ci ? 'gi' : 'g', items.map(x => x.text), { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
+      if (typeof r.timedOutAt === 'number') { slowTimedOut = true; cancelRef.canceled = true; return; }
+      for (let k = 0; k < items.length; k++) {
+        const res = r.results[k];
+        if (!res || !res.ok) continue;
+        for (const h of searchLines.hitsByLine(items[k].text, res.matches, 300)) {
+          matched++;
+          batch.push({ path: items[k].path, line: h.line, text: h.text });
+          if (batch.length >= 30) sendBatch();
+          if (matched >= cap) break;
+        }
+        if (matched >= cap) break;
+      }
+    };
     try {
       await walkDir(root, { _cancelRef: cancelRef }, async (item) => {
         if (cancelRef.canceled || item.type !== 'file') return;
@@ -2289,18 +2359,18 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
           let text = buf.toString('utf8');
           if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
           if (useRegex) {
-            /* 正则跑在 worker 里：超时即判灾难性回溯并放弃该文件，主进程不受影响 */
-            const r = await RegexWorker.run(q, ci ? 'i' : '', text, { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
-            if (r.timeout) { slowFiles++; return; }
-            if (!r.ok) return;
-            /* 偏移 → 行号/行文本 交给纯函数（行号差一行、同行重复这类问题
-             * 没有异常可抓，只能靠单测钉住，见 scripts/test-search-lines.js） */
-            for (const h of searchLines.hitsByLine(text, r.matches, 300)) {
-              matched++;
-              batch.push({ path: item.path, line: h.line, text: h.text });
-              if (batch.length >= 30) sendBatch();
-              if (matched >= cap) break;
-            }
+            /* 只入队，攒够一批再交给 worker。
+             * 【必须带 g】exec() 对非 global 正则忽略 lastIndex，每次都返回
+             * 同一个匹配 —— 回传的是同一偏移重复 N 次，hitsByLine 按行去重后
+             * 一个文件只报第一行命中，后面的行全被吞掉。 */
+            rxPending.push({ path: item.path, text });
+            rxBytes += item.size || text.length;
+            /* 【首个超时就整趟停，不能"每个文件各等 3 秒"】
+             * 灾难性回溯是表达式本身的性质，换一个文件照样超时。原来这里是
+             * slowFiles++ 然后接着扫下一个：一个 200 个文本文件的目录要空转
+             * 10 分钟，进度条一直在动、命中一直是 0，用户只会以为"搜得慢"。
+             * 现在立刻中止并说清原因。 */
+            if (rxPending.length >= RX_BATCH_FILES || rxBytes >= RX_BATCH_BYTES) await flushRegex();
           } else {
             const lines = text.split(/\r?\n/);
             for (let ln = 0; ln < lines.length; ln++) {
@@ -2317,12 +2387,14 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         } catch (err) {}
         if (matched >= cap) cancelRef.canceled = true;
       });
+      /* 末尾不足一批的也要跑完（walkDir 结束后不会再有 flush 机会） */
+      await flushRegex();
       sendBatch();
-      /* 【一行都没命中、却有文件被判定超时】说明正则很可能就是灾难性回溯。
-       * 这时若只报「完成：命中 0 行」，用户会以为是搜不到，而真相是表达式
-       * 根本跑不完 —— 必须说出来，否则他永远不知道该改正则。 */
-      const slowHint = (slowFiles > 0 && matched === 0)
-        ? ('正则在这批文件里都超时了（' + slowFiles + ' 个），很可能是灾难性回溯，请简化表达式')
+      /* 【首个超时就把整趟判死】这时若只报「完成：命中 0 行」，用户会以为
+       * 是搜不到，而真相是表达式根本跑不完 —— 必须说出来，并指明下一步。 */
+      const slowHint = slowTimedOut
+        ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
+          + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
         : null;
       send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, error: slowHint }) });
     } catch (err) {
@@ -2384,7 +2456,14 @@ async function createPinWindow(srcPath) {
       if (tempNames.isOwnTempName(path.basename(srcPath))) fs.rmSync(srcPath, { force: true });
     } catch (e) {}
   });
-  await bw.loadFile('pin.html', { query: { id: String(bw.id), src: srcPath, accent: currentAccent, lang: uiLang } });
+  try {
+    await bw.loadFile('pin.html', { query: { id: String(bw.id), src: srcPath, accent: currentAccent, lang: uiLang } });
+  } catch (e) {
+    /* 加载贴图页失败时这扇窗永远 show 不出来，不销毁就会留一个隐藏的
+     * alwaysOnTop 窗口；closed 回调此时才会清 pinWins 和临时图。 */
+    try { if (!bw.isDestroyed()) bw.destroy(); } catch (e2) {}
+    throw e;
+  }
   return { id: bw.id, w: size.width, h: size.height };
 }
 /* win:pin-image 通道已移除：截图「贴图」与「贴剪贴板图片」都直接调
@@ -2452,7 +2531,7 @@ function hwndNum(v) {
   return n;
 }
 /* 【慢查询加缓存】实测单次 winmgr:list 在本机要数秒，
- * 而它只是只读查询、结果变化慢。缓存 15 秒，
+ * 而它只是只读查询、结果变化慢。缓存 30 秒，
  * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
 const cWinmgrList = makeCached(async () => {
   const out = await winmgrRun('[HeheWin.Util]::List()');
@@ -3209,7 +3288,7 @@ let clipImgSeq = 0;
 const clipImgDir = () => path.join(app.getPath('userData'), 'clip-img');
 function isClipImgPath(p) {
   try {
-    const abs = path.resolve(p), dir = path.resolve(clipImgDir());
+    const abs = path.resolve(p).toLowerCase(), dir = path.resolve(clipImgDir()).toLowerCase(); // Windows 路径不区分大小写，前缀比较不能因大小写误判越权
     return abs.startsWith(dir + path.sep) && /\.png$/i.test(abs);
   } catch (e) { return false; }
 }
@@ -3366,9 +3445,9 @@ async function sweepPreviewTmp(maxAgeMs = 24 * 3600 * 1000) {
   for (const n of entries) {
     const full = path.join(dir, n);
     try {
-      const st = await fsp.stat(full);
+      const st = await fsp.lstat(full);
       if (now - st.mtimeMs <= maxAgeMs) continue;
-      await fsp.rm(full, { force: true });
+      await fsp.unlink(full);
       removed++;
     } catch (e) {}
   }
@@ -3395,12 +3474,12 @@ async function sweepClipImages() {
     }
     const used = new Set();
     for (const it of hist) {
-      if (it && it.file) used.add(path.resolve(it.file));
+      if (it && it.file) used.add(path.resolve(it.file).toLowerCase());
     }
     let removed = 0;
     for (const n of pngs) {
       const full = path.resolve(path.join(dir, n));
-      if (used.has(full)) continue;
+      if (used.has(full.toLowerCase())) continue;
       try { await fsp.unlink(full); removed++; } catch (e) {}
     }
     return removed;

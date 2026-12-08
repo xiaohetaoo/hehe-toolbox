@@ -1,6 +1,9 @@
 /* API 封装：桌面端走 IPC，浏览器演示模式自动降级 */
 (function () {
-  const native = window.hehe || null;
+  /* 这两个全局对象由 preload / index.html 注入，项目没有单独的 Window 声明；
+   * 通过 any 视图访问，避免 tsc 把“注入全局”误报成 5 条属性不存在。 */
+  const w = /** @type {any} */ (window);
+  const native = w.hehe || null;
   const isDesktop = !!native;
   const listeners = new Map();
 
@@ -10,21 +13,32 @@
       return raw == null ? def : JSON.parse(raw);
     } catch (e) { return def; }
   }
-  function lsSet(key, val) { try { localStorage.setItem('hehe-store:' + key, JSON.stringify(val)); } catch (e) {} }
+  /* 【返回布尔，别再吞掉写入失败】localStorage 只有约 5MB，写满时 setItem 抛
+   * QuotaExceededError。原来这里空 catch，浏览器演示模式下保存便签/收藏/快捷项
+   * 失败后 STORE.SET 照样回 true，界面照常弹「已保存」—— 用户下次打开发现内容
+   * 没了，还找不到原因。现在把失败交给调用方转成可见错误。 */
+  function lsSet(key, val) {
+    try { localStorage.setItem('hehe-store:' + key, JSON.stringify(val)); return true; } catch (e) { return false; }
+  }
   /* 原来还有个 lsRemove（配 store:remove 用）。那条通道确认无调用方、
    * 已从主进程移除，模拟分支的函数也一起删掉，不留死代码。 */
 
   function browserFallback(ch, args) {
     switch (ch) {
-      case window.Channels.CHANNELS.STORE.GET: return lsGet(args[0], args[1]);
-      case window.Channels.CHANNELS.STORE.SET: lsSet(args[0], args[1]); return true;
+      case w.Channels.CHANNELS.STORE.GET: return lsGet(args[0], args[1]);
+      case w.Channels.CHANNELS.STORE.SET:
+        /* 【写不进去必须报错】否则用户看到「已保存」，刷新后内容却没了。 */
+        if (!lsSet(args[0], args[1])) {
+          throw new Error('浏览器演示模式的本地存储已满（约 5MB），这次没有保存成功。请清理浏览器数据，或直接运行桌面版（npm start）');
+        }
+        return true;
       /* store:remove / win:is-maximized / server:status 三条模拟分支已删除：
        * 主进程侧对应的通道都确认无调用方并已移除，模拟分支留着只会让
        * 「哪些通道真实存在」这件事出现两份互相矛盾的清单。 */
-      case window.Channels.CHANNELS.APP.GET_INFO:
+      case w.Channels.CHANNELS.APP.GET_INFO:
         return { appVersion: '1.0.0', electron: '-', node: '-', chrome: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] || '-', platform: 'browser', userData: '(浏览器演示模式)', exePath: '-', hostname: 'demo', username: 'demo' };
-      case window.Channels.CHANNELS.APP.GET_AUTOSTART: return false;
-      case window.Channels.CHANNELS.APP.SET_HOTKEY: return true;
+      case w.Channels.CHANNELS.APP.GET_AUTOSTART: return false;
+      case w.Channels.CHANNELS.APP.SET_HOTKEY: return true;
       default:
         throw new Error('浏览器演示模式不支持该功能，请运行桌面版（npm start）');
     }
@@ -37,7 +51,7 @@
       // 主进程现在会附带稳定错误码与建议操作。把它们挂到 Error 上，
       // 现有代码 catch(e){ toast(e.message) } 完全不用改；
       // 需要更友好提示的地方可以读 e.code / e.advice。
-      const err = new Error((r && r.error) || '调用失败：' + ch);
+      const err = /** @type {any} */ (new Error((r && r.error) || '调用失败：' + ch));
       if (r && r.code) err.code = r.code;
       if (r && r.advice) err.advice = r.advice;
       throw err;
@@ -52,9 +66,9 @@
      * 普通用户看不懂，也不知道该做什么。lib/err-human.js 把它翻成
      * 「发生了什么 + 建议怎么办」；**认不出的错误原样返回**——
      * 编一个错的原因是比不翻译更糟的事，用户会照着错的建议去操作。 */
-    const H = window.ErrHuman;
+    const H = w.ErrHuman;
     if (H) {
-      const en = !!(window.i18n && window.i18n.lang === 'en');
+      const en = !!(w.i18n && w.i18n.lang === 'en');
       const h = H.humanize(e, en ? 'en' : 'zh');
       if (h.matched) {
         const sep = en ? '. ' : '。';
@@ -71,7 +85,7 @@
     /* 【这条兜底也要跟语言走】上面匹配到的分支已经做了中英分叉，
      * 这里漏了：英文界面下认不出的错误会变成
      * "EPERM ...\n建议：..."—— 前半句英文、后半句中文。 */
-    const en2 = !!(window.i18n && window.i18n.lang === 'en');
+    const en2 = !!(w.i18n && w.i18n.lang === 'en');
     return e.advice ? (msg + (en2 ? '\nTip: ' : '\n建议：') + e.advice) : msg;
   }
 

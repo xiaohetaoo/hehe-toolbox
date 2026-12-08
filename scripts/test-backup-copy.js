@@ -33,9 +33,15 @@ const fsp = fs.promises;
 const normalizeRootForScan = (p) => path.resolve(String(p || ''));
 
 let copyTree = null;
+/* copyTree 新增了 pathGuard.resolveReal 的真实路径复核；测试里用
+ * path.resolve 顶替即可覆盖普通路径分支（junction 场景由源码断言锁）。 */
+const stubPathGuard = {
+  resolveReal: (p) => path.resolve(String(p || '')),
+  isProtectedForModify: () => ({ protected: false, reason: '' }),
+};
 try {
-  copyTree = new Function('fsp', 'path', 'normalizeRootForScan',
-    body + '\nreturn copyTree;')(fsp, path, normalizeRootForScan);
+  copyTree = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+    body + '\nreturn copyTree;')(fsp, path, normalizeRootForScan, stubPathGuard);
 } catch (e) {
   console.log('FAIL  抽取 copyTree 失败：' + e.message);
   process.exit(1);
@@ -117,10 +123,71 @@ function mkTree(root, spec) {
     await assert.rejects(() => copyTree(src, src), /不能是同一个/, '没有拒绝同一目录');
   });
 
+  await ta('B4b 仅大小写不同的源/目标也必须拒绝', async () => {
+    if (process.platform !== 'win32') return;
+    const src = path.join(BASE, 'Src4b');
+    mkTree(src, { 'a.txt': 'x' });
+    /* 锁的是：Windows 路径大小写不敏感，旧实现只比 path.resolve 字符串，
+     * 会把同一目录当成两个不同目录。 */
+    await assert.rejects(() => copyTree(src, src.toLowerCase()), /不能是同一个/, '没有拒绝大小写变体');
+  });
+
   await ta('B5 目标在源里面 → 拒绝（防无限递归）', async () => {
     const src = path.join(BASE, 'src5');
     mkTree(src, { 'a.txt': 'x' });
     await assert.rejects(() => copyTree(src, path.join(src, 'inner')), /无限递归/, '没有拒绝');
+  });
+
+  await ta('B5b 源目录下名为 ..backup 的子目录也必须拒绝', async () => {
+    const src = path.join(BASE, 'src5b');
+    mkTree(src, { 'a.txt': 'x' });
+    /* 锁的是：startsWith('..') 会把 `..backup` 误判成父目录。它实际在
+     * src 里面，放行后会边复制边把产物再复制进去，无限递归。 */
+    await assert.rejects(() => copyTree(src, path.join(src, '..backup')), /无限递归/, '没有拒绝 ..backup 子目录');
+  });
+
+  await ta('B5d 目标是源的父目录 → 拒绝，且源保持完整', async () => {
+    const outer = path.join(BASE, 'b5d');
+    const src = path.join(outer, 'src');
+    mkTree(src, { 'a.txt': 'x' });
+    /* 锁的是：全量备份会先把 destRoot 改名让位；destRoot 是源父目录时
+     * 会把源目录一起改名，随后旧目录被删 —— 源数据直接消失。 */
+    await assert.rejects(() => copyTree(src, outer), /源目录不能放在目标目录里面/, '没有拒绝源在目标里面');
+    assert.ok(fs.existsSync(path.join(src, 'a.txt')), '拒绝后源目录被破坏了');
+  });
+
+  await ta('B5e 目标是已存在的文件 → 拒绝，不能把文件改名成备份目录', async () => {
+    const src = path.join(BASE, 'src5e');
+    const dst = path.join(BASE, 'dst5e-file');
+    mkTree(src, { 'a.txt': 'x' });
+    fs.writeFileSync(dst, 'USER-FILE');
+    /* 锁的是：全量替换的“旧目录让位”对文件同样会 rename，随后新目录上位、
+     * 旧文件被删；用户把备份位置误填成一个文件时，数据会被静默替换。 */
+    await assert.rejects(() => copyTree(src, dst), /备份目标必须是目录/, '没有拒绝文件目标');
+    assert.strictEqual(await fs.promises.readFile(dst, 'utf8'), 'USER-FILE', '用户文件被覆盖/移走');
+  });
+
+  await ta('B5f 复制期间目标位置新出现目录 → 拒绝，不能把它当旧备份删掉', async () => {
+    const src = path.join(BASE, 'src5f');
+    const dst = path.join(BASE, 'dst5f-new');
+    mkTree(src, { 'a.txt': 'x', 'b.txt': 'y' });
+    let calls = 0;
+    const appearedFsp = Object.assign({}, fsp, {
+      lstat: async (p) => {
+        if (path.resolve(String(p)) !== path.resolve(dst)) return fsp.lstat(p);
+        calls++;
+        /* 第一次是 copyTree 开头的目标存在性探测；之后模拟外部进程
+         * 在复制期间创建了一个同名目录。 */
+        if (calls === 1) return null;
+        return { isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false };
+      },
+    });
+    const appearedCopy = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(appearedFsp, path, normalizeRootForScan, stubPathGuard);
+    await assert.rejects(() => appearedCopy(src, dst), /备份期间目标位置出现/, '没有拒绝复制期间新出现的目标');
+    assert.ok(!fs.existsSync(dst), '目标位置被替换后留下了副本');
+    const leftovers = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-bak-'));
+    assert.deepStrictEqual(leftovers, [], '留下了临时目录');
   });
 
   console.log('\n=== 失败时的行为（最关键）===');
@@ -142,6 +209,18 @@ function mkTree(root, spec) {
     assert.deepStrictEqual(leftovers, [], '留下了临时目录：' + leftovers.join(','));
   });
 
+  await ta('B6b 最后一个文件复制完才取消 → 仍中止，不提交整份备份', async () => {
+    const src = path.join(BASE, 'src6b');
+    const dst = path.join(BASE, 'dst6b');
+    mkTree(src, { 'only.txt': 'ONLY' });
+    let n = 0;
+    /* 第 1 次检查在文件复制前放行，第 2 次在 walk 结束后检查取消。 */
+    await assert.rejects(() => copyTree(src, dst, { cancel: () => (++n > 1) }), /已取消/, '没有在提交前检查取消');
+    assert.ok(!fs.existsSync(dst), '取消后仍提交了整份备份');
+    const leftovers = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-bak-'));
+    assert.deepStrictEqual(leftovers, [], '留下了临时目录');
+  });
+
   await ta('B7 单个文件复制失败 → 整体失败，不留半套', async () => {
     const src = path.join(BASE, 'src7');
     const dst = path.join(BASE, 'dst7');
@@ -157,8 +236,8 @@ function mkTree(root, spec) {
         return realCopyFile.apply(fsp, args);
       },
     });
-      const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan',
-      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan);
+      const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan, stubPathGuard);
 
     await assert.rejects(() => brokenCopy(src, dst), /复制失败|ENOSPC/, '没有把单文件失败传播出去');
     assert.ok(!fs.existsSync(dst), '失败后目标位置仍存在（留下了半套）');
@@ -179,6 +258,33 @@ function mkTree(root, spec) {
     assert.deepStrictEqual(olds, [], '留下了让位目录：' + olds.join(','));
   });
 
+  await ta('B10b 让位时才被换掉 → 恢复用户新目录，不删旧备份', async () => {
+    const src = path.join(BASE, 'src10b');
+    const dst = path.join(BASE, 'dst10b');
+    mkTree(src, { 'new.txt': 'NEW' });
+    mkTree(dst, { 'old.txt': 'OLD' });
+    const realRename = fsp.rename;
+    let rc = 0;
+    const racingFsp = Object.assign({}, fsp, {
+      rename: async (from, to, ...rest) => {
+        rc++;
+        /* 第 1 次是 dest -> old：模拟检查之后、rename 之前用户换了同名目录；
+         * 旧实现会把 USER-NEW 移到 .hehe-old-*，再在收尾时递归删掉。 */
+        if (rc === 1 && path.resolve(String(from)) === path.resolve(dst) && String(to).includes('.hehe-old-')) {
+          fs.rmSync(dst, { recursive: true, force: true });
+          mkTree(dst, { 'user-new.txt': 'USER-NEW' });
+        }
+        return realRename(from, to, ...rest);
+      },
+    });
+    const racingCopy = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(racingFsp, path, normalizeRootForScan, stubPathGuard);
+    await assert.rejects(() => racingCopy(src, dst), /目标目录被替换/, '没有拒绝让位后的替换');
+    assert.strictEqual(await fs.promises.readFile(path.join(dst, 'user-new.txt'), 'utf8'), 'USER-NEW', '用户的新目录必须回到原路径');
+    const leftovers = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-'));
+    assert.deepStrictEqual(leftovers, [], '留下了临时/让位目录');
+  });
+
   await ta('B11 新目录上位失败 → 旧备份原样改回（不能两份都没）', async () => {
     const src = path.join(BASE, 'src11');
     const dst = path.join(BASE, 'dst11');
@@ -194,8 +300,8 @@ function mkTree(root, spec) {
         return realRename.apply(fsp, args);
       },
     });
-    const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan',
-      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan);
+    const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan, stubPathGuard);
     await assert.rejects(() => brokenCopy(src, dst), /模拟改名失败|EPERM/, '失败没有传播出去');
     assert.ok(fs.existsSync(dst), '旧备份不见了（最坏情况：两份都没有）');
     assert.strictEqual(fs.readFileSync(path.join(dst, 'keep.txt'), 'utf8'), 'OLD', '旧备份内容被破坏');
@@ -225,6 +331,20 @@ function mkTree(root, spec) {
       assert.ok(typeof p.copied === 'number' && p.copied >= 0, 'copied 不是数字');
       assert.ok(typeof p.bytes === 'number' && p.bytes >= 0, 'bytes 不是数字');
     }
+  });
+
+  await ta('B5c copyTree 必须按真实路径复核链接，不能只比字符串前缀', () => {
+    /* 词法 path.relative 挡不住 junction：dest 看起来在源外，realpath 却指回
+     * 源树，全量备份会边复制边把新目录再扫进去。行为测试在 Windows 上需要
+     * 建 junction 权限，这里用源码断言锁住第二道 realpath 判据。 */
+    /* 锁的是：词法 path.relative 挡不住 junction 指回源树，必须有 realpath 判据。 */
+    assert.ok(/pathGuard\.resolveReal/.test(body), 'copyTree 缺少 realpath 复核');
+    /* 锁的是：只拿到 realpath 却不用它做 relative，等于没有复核。 */
+    assert.ok(/relReal/.test(body), 'copyTree 没有使用真实路径的 relative 结果');
+    /* 锁的是：目标本身落在系统目录/盘符根时仍会新建备份树；行为测试
+     * 会真的往受保护位置写，只能在源码层锁这道闸。 */
+    assert.ok(/pathGuard\.isProtectedForModify\(destRoot\)/.test(body),
+      'copyTree 没有拦截受保护的目标位置（系统目录 / 盘符根）');
   });
 
   /* 清理 */

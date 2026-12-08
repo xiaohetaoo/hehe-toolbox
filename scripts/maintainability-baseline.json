@@ -1,0 +1,14 @@
+{
+  "sourceAssertions": 755,
+  "unI18nTools": 33,
+  "giantFiles": {
+    "main.js": 3970,
+    "js/app.js": 2850,
+    "ipc/dir-acl-links.js": 1876,
+    "ipc/media-ffmpeg.js": 1874,
+    "ipc/fs-ops.js": 1754,
+    "js/tools/sys-tools.js": 1717,
+    "js/tools/file-tools.js": 1585,
+    "js/ui.js": 1557
+  }
+}

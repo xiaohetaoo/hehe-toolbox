@@ -6,6 +6,11 @@
   const { invoke } = window.api;
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
+  /* canvas 的单边/总面积上限（与「图片拼接」同一口径）。超过这个量级时
+   * drawImage/toDataURL 不会报错，而是直接吃掉 1GB 级内存，渲染进程白屏；
+   * 必须在建 canvas 之前挡下来。 */
+  const MAX_CANVAS_SIDE = 32767;
+  const MAX_CANVAS_AREA = 268435456;
 
 register({
     id: 'img-compress', name: '图片压缩', nameEn: 'Image Compress', module: MOD, icon: 'image',
@@ -30,14 +35,31 @@ register({
         h('option', { value: 'image/png' }, 'PNG'));
       const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空 = 原图目录/hehe-compressed）', style: { flex: '1' } });
       const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) outDirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) outDirIn.value = d[0];
+        } catch (e) {
+          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
+      /* 【PNG + 指定质量是个空转组合，要当面说清】
+       * canvas.toDataURL('image/png', q) 会**忽略** quality：所有 q 值产出的字节
+       * 完全一样（本文件「目标体积」分支的注释也写了这一点）。可「指定质量」
+       * 模式下选 PNG 时，滑杆照样可调、界面照样说按质量压 —— 用户调到 10
+       * 发现体积一点没变（甚至比原图更大），只会以为工具坏了。
+       * 这里在 PNG 时禁用滑杆并把原因写在该行右侧，给出可行的两条路。 */
+      const pngQualityHint = h('span', { class: 'field-hint', style: { fontSize: '11px' } }, '');
       const refreshMode = () => {
-        qualityIn.disabled = modeSel.value !== 'quality';
+        const pngAtQuality = fmtSel.value === 'image/png' && modeSel.value === 'quality';
+        qualityIn.disabled = modeSel.value !== 'quality' || pngAtQuality;
         targetIn.disabled = modeSel.value !== 'target';
+        pngQualityHint.textContent = pngAtQuality
+          ? 'PNG 是无损格式，质量数值对体积无效：要变小请改用「压到目标体积」，或把输出格式改为 WebP / JPG'
+          : '';
       };
-      modeSel.addEventListener('change', refreshMode); refreshMode();
+      modeSel.addEventListener('change', refreshMode);
+      fmtSel.addEventListener('change', refreshMode);
+      refreshMode();
       const picker = filePicker({
         text: '拖入或选择要压缩的图片（可多选）',
         filters: [IMG_FILTER],
@@ -153,10 +175,17 @@ register({
       }
       function dataUrlBytes(du) { return Math.floor(du.length * 3 / 4); }
       function drawTo(img, mime, q, dimScale) {
-        const mw = parseInt(maxWIn.value) || 0;
+        /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
+         * `parseInt(...) || 0` 会把 -100 当有效宽度，w/h2 被算成负数后再夹到
+         * 1px，整批图静默输出成 1×1。0 仍然表示「不限」。 */
+        const mwRaw = parseInt(maxWIn.value, 10);
+        const mw = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : 0;
         let w = img.naturalWidth * (dimScale || 1), h2 = img.naturalHeight * (dimScale || 1);
         if (mw && w > mw) { h2 = h2 * mw / w; w = mw; }
         w = Math.max(1, Math.round(w)); h2 = Math.max(1, Math.round(h2));
+        if (w > MAX_CANVAS_SIDE || h2 > MAX_CANVAS_SIDE || w * h2 > MAX_CANVAS_AREA) {
+          throw new Error(`输出尺寸 ${w}×${h2} 过大，请填写较小的「最大宽」或先缩小原图`);
+        }
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h2;
         const ctx = canvas.getContext('2d');
@@ -207,6 +236,9 @@ register({
           if (size <= target) {
             // 达标：记录当前结果，然后尝试**放大**一点以更贴近上限（画质更好）
             if (size > bestSize || best === null) { best = du; bestSize = size; }
+            /* 已经在原尺寸且达标：再放大也只会被夹回 1，旧写法会原地重编码
+             * 最多 6 次（大 PNG 每次几百毫秒），纯属白烧 CPU。 */
+            if (scale >= 1) break;
             scale *= 1.15;
             if (scale > 1) scale = 1;
             else if (best && bestSize >= target * 0.95) break;
@@ -309,7 +341,11 @@ register({
              *     即便结果比原图大（用户要的是那个格式）；此时不再套用
              *     "绝不输出更大文件"的判据，但界面要如实标出体积变化。
              *   · 同格式或智能 → 保留原图的判据照旧生效。 */
-            const origExt = '.' + (p.split('.').pop() || 'img').toLowerCase();
+            const dot = name.lastIndexOf('.');
+            /* 没有扩展名的源（截图另存、程序导出临时文件）不能让
+             * `p.split('.').pop()` 把整个路径当成扩展名；否则保留原图时
+             * 会拼出 `photo.C:\dir\photo` 这种非法输出名。 */
+            const origExt = dot > 0 ? '.' + name.slice(dot + 1).toLowerCase() : '';
             const wantExt = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';
             const fmtExpl = fmtSel.value !== 'smart';
             const fmtDiff = wantExt !== origExt && !(origExt === '.jpeg' && wantExt === '.jpg');
@@ -330,7 +366,10 @@ register({
              * 编码本身可能耗时数秒；cleanup 的承诺是"离开后不写新文件"，
              * 所以写盘前再判一次。用户点「停止」时同样不再多写一张。 */
             if (cancelFlag || runToken !== imgRunSeq) break;
-            let outPath = outDir.replace(/[\\/]$/, '') + '/' + name.replace(/\.\w+$/, '') + outExt;
+            /* 没有扩展名/隐藏文件（.png）时 `replace` 可能得到空串，
+             * 兜底保留原文件名的主体，别让输出变成 .jpg 或丢失名字。 */
+            const outStem = name.replace(/\.[^.]+$/, '') || name.replace(/^\./, '');
+            let outPath = outDir.replace(/[\\/]$/, '') + '/' + outStem + outExt;
             outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
             /* UNIQUE_PATH 也是异步：期间切页/停止就不能再写这一张。 */
             if (cancelFlag || runToken !== imgRunSeq) break;
@@ -394,7 +433,7 @@ register({
               const tagEl2 = row.querySelector('.tag');
               if (tagEl2) { tagEl2.textContent = '✗'; tagEl2.className = 'tag tag-red'; }
               const errEl = row.querySelector('.comp-err');
-              if (errEl) errEl.textContent = (e && e.message) || String(e);
+              if (errEl) errEl.textContent = window.api.errText(e);
             }
           }
         }
@@ -435,6 +474,8 @@ register({
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '目标体积'), targetIn, h('span', { class: 'field-hint' }, 'KB'),
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '最大宽'), maxWIn),
         div('form-row', h('span', { class: 'form-label' }, '输出格式'), fmtSel),
+        /* PNG + 指定质量时把「为什么滑杆灰了」写在格式行下面 */
+        div('form-row', pngQualityHint),
         div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', stopBtn, prog.el, status)));
       registerHotkeys();

@@ -75,14 +75,38 @@ module.exports = function register(ctx) {
           desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }),
           new Promise((_, rej) => setTimeout(() => rej(new Error('屏幕捕获超时')), 8000))
         ]);
-        const src = sources.find(s => s.display_id === String(display.id)) || sources[0];
-        if (src) return src.thumbnail;
-        lastErr = new Error('屏幕捕获失败');
+        /* 【找不到匹配 display_id 时不能默认拿 sources[0]】
+         * 某些驱动 / HDR / 远程桌面下所有 source 的 display_id 都是空串，
+         * 原来的 `|| sources[0]` 会让副屏截图拿到**主屏**的画面：遮罩窗
+         * 铺在副屏上，底图却是主屏，用户框选出来的内容是错的，而且界面
+         * 一切正常、完全看不出问题。
+         * 只有一块屏时 sources[0] 必然就是它，可以兜底；
+         * 多屏且对不上号时宁可明确报错，让用户把鼠标移到主屏重试。 */
+        const matched = sources.find(s => s.display_id === String(display.id));
+        let src = matched;
+        if (!src) {
+          /* 拿不到 id 时只有两种情况可以兜底：整机只有一块屏，或者截的
+           * 就是主屏（desktopCapturer 的第一个源通常就是主屏）。副屏上
+           * 再兜底就一定会拿错画面。 */
+          const primary = screen.getPrimaryDisplay();
+          if (sources.length === 1 || String(primary.id) === String(display.id)) src = sources[0];
+        }
+        if (src) {
+          /* 取到 source 不等于取到画面：录屏权限被系统拒绝、HDR/远程桌面
+           * 某些驱动下 thumbnail 会是空的。原实现照样写出一张 0 字节 PNG，
+           * 覆盖窗打开后只有遮罩、没有任何底图，用户以为截图坏了。 */
+          if (!src.thumbnail || src.thumbnail.isEmpty()) {
+            lastErr = new Error('屏幕捕获返回空画面（可能被系统录屏权限拦截）');
+            continue;
+          }
+          return src.thumbnail;
+        }
+        lastErr = new Error('无法定位当前显示器的画面（多屏时 display_id 不匹配），请把鼠标移到主屏后重试');
       } catch (err) { lastErr = err; }
     }
     throw lastErr || new Error('屏幕捕获失败');
   }
-  async function snipStart(mode) {
+  async function snipStartOnce(mode) {
     if (snipWinRef.get() && !snipWinRef.get().isDestroyed()) { snipWinRef.get().close(); snipWinRef.set(null); }
     await dropSnipSrc();   // 上一张没清掉的，先收口
     const pt = screen.getCursorScreenPoint();
@@ -114,34 +138,60 @@ module.exports = function register(ctx) {
       x: Math.round(display.bounds.x), y: Math.round(display.bounds.y),
       width: Math.round(display.bounds.width), height: Math.round(display.bounds.height),
     };
-    snipWinRef.set(new BrowserWindow({
+    let win = null;
+    try {
+    win = new BrowserWindow({
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, hasShadow: false,
       useContentSize: true, show: false,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
         additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
-    }));
-    hardenWindow(snipWinRef.get());
-    snipWinRef.get().setAlwaysOnTop(true, 'screen-saver');
+    });
+    snipWinRef.set(win);
+    hardenWindow(win);
+    win.setAlwaysOnTop(true, 'screen-saver');
     /* 用 setContentBounds 而不是 setBounds：用户看的是内容区，
      * 而 setBounds 管的是"含边框的外框"——frame:false 时两者理论上相等，
      * 但 DPI 取整会让它们各差 1px（见上）。直接约束内容区更贴近意图。 */
     try {
-      if (typeof snipWinRef.get().setContentBounds === 'function') snipWinRef.get().setContentBounds(bounds);
-      else snipWinRef.get().setBounds(bounds);
+      if (typeof win.setContentBounds === 'function') win.setContentBounds(bounds);
+      else win.setBounds(bounds);
     } catch (e) { /* 某些平台在 ready 前不可设，忽略 */ }
     /* 保留原来的语义说明：这里**刻意不调 setFullScreen**（见上方实测）。 */
     /* 关窗即清临时图。走到这里说明截图源图已经没用了
      * （pin/save/ocr 分支会各自另存一份新文件，不复用这张）。 */
-    snipWinRef.get().on('closed', () => { snipWinRef.set(null); dropSnipSrc(); });
-    await snipWinRef.get().loadFile('snip.html', { query: {
+    win.on('closed', () => {
+      /* 旧覆盖窗的 closed 可能晚于下一张截图的建窗：只有当前登记的
+       * 仍是这扇窗/这张图时才清，否则会把新截图或新窗口一起收掉。 */
+      if (snipWinRef.get() === win) snipWinRef.set(null);
+      if (snipSrcFileRef.get() === file) dropSnipSrc();
+    });
+    await win.loadFile('snip.html', { query: {
       src: file, mode: mode === 'region' ? 'region' : 'annotate',
       dx: String(display.bounds.x), dy: String(display.bounds.y),
       scale: String(display.scaleFactor), w: String(display.bounds.width), h: String(display.bounds.height),
       accent: currentAccent(), lang: uiLang()
     } });
-    snipWinRef.get().show();
+    win.show();
     return { ok: true };
+    } catch (e) {
+      /* 建窗/加载覆盖页失败时，刚写的全屏临时图不能留在 %TEMP%；
+       * 窗口若已建出来也要销毁，否则会留下一个看不见的全屏窗口。 */
+      try { if (win && !win.isDestroyed()) win.destroy(); } catch (e2) {}
+      if (snipWinRef.get() === win) snipWinRef.set(null);
+      if (snipSrcFileRef.get() === file) await dropSnipSrc();
+      throw e;
+    }
+  }
+  /* 快捷键按住不放 / 按钮连点会在第一次截屏尚未完成时再进来一次：
+   * 两次都看到「没有旧窗」，各自写一张临时图、各建一扇全屏窗，
+   * 后一扇把前一扇顶掉，前一张临时图就没人回收了。
+   * 用同一个 Promise 闸住，重复调用直接返回 busy。 */
+  let snipPending = null;
+  function snipStart(mode) {
+    if (snipPending) return Promise.resolve({ ok: false, busy: true });
+    snipPending = snipStartOnce(mode).finally(() => { snipPending = null; });
+    return snipPending;
   }
   handle(CH.SNIP.START, (e, mode) => snipStart(mode));
   handle(CH.SNIP.FINISH, async (e, { action, dataUrl, rect }) => {
@@ -169,10 +219,20 @@ module.exports = function register(ctx) {
       return { ok: true };
     }
     const file = snipTmp();
-    fs.writeFileSync(file, Buffer.from(dataUrl.split(',')[1] || '', 'base64'));
+    /* 用异步写：4K 标注后的 PNG 有十几 MB，writeFileSync 会在主进程上
+     * 同步阻塞几十到上百毫秒 —— 那期间所有窗口的 IPC 都停住（进度条不动、
+     * 取消按钮点不动）。上面 snipStart 存原图走的就是 fsp.writeFile，
+     * 这里与它保持一致。 */
+    await fsp.writeFile(file, Buffer.from(dataUrl.split(',')[1] || '', 'base64'));
     if (action === 'pin') {
       await new Promise(r => setTimeout(r, 120));
-      await createPinWindow(file);
+      try {
+        await createPinWindow(file);
+      } catch (e) {
+        /* 建贴图窗失败时这张标注图没人引用，不能留在 %TEMP%。 */
+        try { await fsp.rm(file, { force: true }); } catch (e2) {}
+        throw e;
+      }
       return { ok: true, path: file };
     }
     if (action === 'ocr') { send('snip:ocr', file); return { ok: true, path: file }; }
@@ -201,9 +261,16 @@ module.exports = function register(ctx) {
     const img = clipboard.readImage();
     if (img.isEmpty()) throw new Error('剪贴板中没有图片');
     const file = snipTmp();
-    fs.writeFileSync(file, img.toPNG());
-    const r = await createPinWindow(file);
-    return { ok: true, ...r };
+    /* 异步写（同 SNIP.FINISH 的理由）；写失败或建窗失败都把临时图清掉，
+     * 否则每次失败都在 %TEMP% 留一张全屏 PNG。 */
+    try {
+      await fsp.writeFile(file, img.toPNG());
+      const r = await createPinWindow(file);
+      return { ok: true, ...r };
+    } catch (e) {
+      try { await fsp.rm(file, { force: true }); } catch (err) {}
+      throw e;
+    }
   }
   handle(CH.SNIP.PIN_CLIPBOARD, () => pinClipboardImage());
 

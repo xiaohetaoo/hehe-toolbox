@@ -18,8 +18,13 @@
     render(page) {
       let tab = 'file';
       const tabFile = btn(T('文件校验'), 'btn-sm btn-primary', () => switchTab('file'));
-      const tabText = btn(T('文本校验'), 'btn-sm btn-secondary', () => switchTab('file' === tab ? 'text' : 'file'));
+      /* 点当前已选中的标签页不应该把界面切回另一个标签。
+       * 原来这里写的是 `switchTab('file' === tab ? 'text' : 'file')`，
+       * 于是在「文本校验」页再点一次「文本校验」，画面跳回「文件校验」——
+       * 用户只会以为点错了或界面在抽风。两个标签页各自只负责切到自己。 */
+      const tabText = btn(T('文本校验'), 'btn-sm btn-secondary', () => switchTab('text'));
       function switchTab(t) {
+        if (tab === t) return;   // 已经在目标标签页：什么都不用做
         tab = t;
         fileCard.style.display = t === 'file' ? '' : 'none';
         textCard.style.display = t === 'text' ? '' : 'none';
@@ -105,7 +110,7 @@
           for (const algo of algos) hex[algo] = r.hex[algo];
           results.set(p, { hex });
         } catch (e) {
-          results.set(p, { err: (e && e.message) || String(e) });
+          results.set(p, { err: window.api.errText(e) });
         }
         progress.remove();
         /* 【结果按路径存好后，重画到"当前"的那一行】

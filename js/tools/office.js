@@ -71,6 +71,10 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'merged.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          /* 【状态行不能是摆设】这个 span 从第一版就创建并塞进「操作」卡片，
+           * 但四个操作都只弹 toast、从没往里写过 —— 卡片底部永远留着一行空白，
+           * 而 toast 几秒就消失，用户想再看一眼「存到哪了」已经没有依据。 */
+          status.innerHTML = `<span class="status-ok">✓ 已合并 ${picker.count} 份</span> → ${escapeHtml(outPath)}`;
           toast('合并完成：' + outPath, 'success');
         } catch (e) { toast('合并失败：' + window.api.errText(e), 'error'); }
       }), 'link');
@@ -94,6 +98,7 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'extracted.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
           toast(`已提取 ${parsed.pages.length} 页`, 'success');
         } catch (e) { toast('提取失败：' + window.api.errText(e), 'error'); }
       }), 'file-text');
@@ -122,6 +127,7 @@
             const partPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${dir}/part-${String(i + 1).padStart(3, '0')}.pdf`);
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, partPath, arrayB64(bytes));
           }
+          status.innerHTML = `<span class="status-ok">✓ 已拆分为 ${Math.ceil(n / per)} 个文件</span> → ${escapeHtml(dir)}`;
           toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
         } catch (e) { toast('拆分失败：' + window.api.errText(e), 'error'); }
       }), 'scissors');
@@ -140,6 +146,7 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: picker.paths[0].replace(/\.pdf$/i, '') + '-rotated.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
           toast('旋转完成', 'success');
         } catch (e) { toast('旋转失败：' + window.api.errText(e), 'error'); }
       }), 'refresh');
@@ -274,6 +281,7 @@
       const scaleIn = h('input', { type: 'number', class: 'input input-sm', value: '2', min: '1', max: '4', step: '0.5', style: { width: '80px' } });
       const list = div('');
       const status = h('span', { class: 'field-hint' }, '');
+      const renderBtn = btn('开始转换', 'btn-primary', render, 'image');
       const picker = filePicker({
         text: '选择 PDF 文件',
         single: true,
@@ -295,19 +303,32 @@
         if (!pdfPath) return toast('请先选择 PDF', 'warn');
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         rendering = true;
+        renderBtn.disabled = true;
         const runToken = ++pdfImgRunSeq;
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         status.textContent = '渲染中…';
+        /* pdf.js 每个 document 都占一个 worker + 页面缓存；不 destroy 时
+         * 连续转几个大 PDF 会一路堆到内存告警，离开页面也不释放。 */
+        let pdf = null;
         try {
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pdfPath);
           const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
-          const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+          pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
           // 输出目录带时间戳：固定目录名 + 固定 page-NNN.png 会让第二次渲染
           // 静默覆盖上一次的结果，不同 PDF 的输出还会混进同一目录。
           const stamp = window.TimeStamp.localStampCompact();
           const outDir = pdfPath.replace(/\.pdf$/i, '') + '-images-' + stamp;
           await invoke(Channels.CHANNELS.FS.MKDIR, outDir);
-          const scale = parseFloat(scaleIn.value) || 2;
+          /* 【清晰度必须夹取，不能只靠 input 的 max】
+           * max=4 只约束步进按钮和上下箭头，用户直接敲 40 是能填进去的：
+           * A4 单页 595pt × 40 = 23800px 宽，canvas 约 3 GB 内存，
+           * 渲染线程直接崩（窗口白屏），而且崩之前已经建好输出目录、
+           * 写过前几页 —— 留下一堆半成品。上限 4 倍（约 384dpi）时
+           * 单页已是 4200×5900，再高只是白烧内存。 */
+          const rawScale = parseFloat(scaleIn.value);
+          const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(1, rawScale)) : 2;
+          const scaleNote = Number.isFinite(rawScale) && (rawScale > 4 || rawScale < 1)
+            ? `（清晰度 ${rawScale} 倍超出 1-4 的范围，已按 ${scale} 倍渲染）` : '';
           for (let i = 1; i <= pdf.numPages; i++) {
             if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
@@ -323,16 +344,20 @@
             status.textContent = `渲染中… ${i}/${pdf.numPages}`;
           }
           if (runToken !== pdfImgRunSeq) return;   // 页面已离开，不 toast
-          status.innerHTML = `<span class="status-ok">✓ 完成</span> 共 ${pdf.numPages} 页，输出目录 ${escapeHtml(outDir)}`;
+          status.innerHTML = `<span class="status-ok">✓ 完成</span> 共 ${pdf.numPages} 页，输出目录 ${escapeHtml(outDir)}` + escapeHtml(scaleNote);
           toast('PDF 转图片完成', 'success');
         } catch (e) {
           if (runToken !== pdfImgRunSeq) return;
           status.textContent = '✗ ' + window.api.errText(e);
-        } finally { rendering = false; }
+        } finally {
+          rendering = false;
+          renderBtn.disabled = false;
+          if (pdf) { try { await pdf.destroy(); } catch (e) { /* worker 已退出时 destroy 会抛，忽略 */ } }
+        }
       }
       page.appendChild(div('card', div('card-title', '选择 PDF'), picker.el, info,
         div('form-row', h('span', { class: 'form-label' }, '清晰度'), scaleIn, h('span', { class: 'field-hint' }, '倍渲染（2 = 约 192dpi）'),
-          btn('开始转换', 'btn-primary', render, 'image'), status)));
+          renderBtn, status)));
       page.appendChild(list);
     }
   });
@@ -345,6 +370,14 @@
     render(page) {
       let filePath = '';
       let previewSeq = 0;
+      /* 【离页要作废在飞的预览】PDF 预览是逐页渲染 + 每页一次 await；
+       * 用户切走后旧循环仍会继续画 canvas（页面保活，DOM 还在），
+       * 大文档会白占几十页画布。递增序号后，循环在下一页的检查点退出，
+       * finally 里的 pdf.destroy() 也随之释放 worker。 */
+      const lcDoc = window.registerPageLifecycle
+        ? window.registerPageLifecycle('office-doc-preview', { onLeave() { previewSeq++; } })
+        : null;
+      if (!lcDoc) window.App.onCleanup(() => { previewSeq++; });
       const picker = filePicker({
         text: '拖入或选择文档（pdf / txt / md / doc(x) / xls(x) / ppt(x)）',
         single: true,
@@ -403,23 +436,30 @@
         const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
         if (seqToken != null && seqToken !== previewSeq) return;
         const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
-        const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
-        if (seqToken != null && seqToken !== previewSeq) return;
-        const pages = Math.min(pdf.numPages, 20);
-        for (let i = 1; i <= pages; i++) {
+        /* pdf.js 的 document 自带 worker 与页面缓存；预览换文件、离开页面
+         * 或渲染中途被新预览顶掉时都必须 destroy，否则每预览一次留一份。 */
+        let pdf = null;
+        try {
+          pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
           if (seqToken != null && seqToken !== previewSeq) return;
-          const pg = await pdf.getPage(i);
-          if (seqToken != null && seqToken !== previewSeq) return;
-          const vp = pg.getViewport({ scale: 1.4 });
-          const canvas = document.createElement('canvas');
-          canvas.width = vp.width; canvas.height = vp.height;
-          canvas.style.cssText = 'display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff';
-          await pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-          if (seqToken != null && seqToken !== previewSeq) return;
-          view.appendChild(canvas);
-          status.textContent = `渲染 ${i}/${pages} 页`;
+          const pages = Math.min(pdf.numPages, 20);
+          for (let i = 1; i <= pages; i++) {
+            if (seqToken != null && seqToken !== previewSeq) return;
+            const pg = await pdf.getPage(i);
+            if (seqToken != null && seqToken !== previewSeq) return;
+            const vp = pg.getViewport({ scale: 1.4 });
+            const canvas = document.createElement('canvas');
+            canvas.width = vp.width; canvas.height = vp.height;
+            canvas.style.cssText = 'display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff';
+            await pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+            if (seqToken != null && seqToken !== previewSeq) return;
+            view.appendChild(canvas);
+            status.textContent = `渲染 ${i}/${pages} 页`;
+          }
+          status.textContent = `✓ 共 ${pdf.numPages} 页${pdf.numPages > pages ? `（预览前 ${pages} 页）` : ''}`;
+        } finally {
+          if (pdf) { try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 异常退出 */ } }
         }
-        status.textContent = `✓ 共 ${pdf.numPages} 页${pdf.numPages > pages ? `（预览前 ${pages} 页）` : ''}`;
       }
       async function renderText(p, isMd, seqToken) {
         const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p);
@@ -465,7 +505,12 @@
         if (!ta.value.trim()) return;
         out.value = '翻译中…';
         try {
-          const q = encodeURIComponent(ta.value.slice(0, 4500));
+          /* 【截断必须说出来】引擎按 GET 长度限制只吃前 4500 字符，
+           * 原来直接 slice(0,4500) 且不提示：用户粘 8000 字，拿到一份
+           * 只翻了前一半的译文，还以为全文都译完了。 */
+          const srcText = ta.value;
+          const cutOff = srcText.length > 4500;
+          const q = encodeURIComponent(srcText.slice(0, 4500));
           const pair = `${fromSel.value}|${toSel.value}`;
           /* 加超时：网络半通时 fetch 会一直挂着，界面永远停在「翻译中…」。
            * 8 秒足够正常响应，超时就明确报错让用户重试。 */
@@ -477,9 +522,10 @@
           } finally { clearTimeout(timer); }
           const j = await resp.json();
           if (j.responseData && j.responseData.translatedText) {
-            out.value = j.responseData.translatedText.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+            const cutNote = cutOff ? `（原文 ${srcText.length} 字，只翻译了前 4500 字）\n` : '';
+            out.value = cutNote + j.responseData.translatedText.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
           } else out.value = '翻译失败：' + (j.responseDetails || '未知错误');
-        } catch (e) { out.value = '翻译失败（需要联网）：' + e.message; }
+        } catch (e) { out.value = '翻译失败（需要联网）：' + window.api.errText(e); }
       }
       /* 【防重入】8 秒超时窗口内连点会并发多个请求，返回顺序不定，
        * 译文区可能显示成上一次请求的结果。 */
@@ -509,8 +555,12 @@
         h('option', { value: 'docx' }, '转换为 DOCX（PDF→Word，需 Microsoft Word）'));
       const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空=源文件目录）', style: { flex: '1' } });
       const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) outDirIn.value = d[0];
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) outDirIn.value = d[0];
+        } catch (e) {
+          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const engineEl = h('div', { class: 'field-hint' }, '');
       const listBox = div('');
@@ -566,7 +616,7 @@
           toast('转换完成', r.results.some(x => x.ok) ? 'success' : 'error');
         } catch (e) {
           if (runToken !== officeRunSeq) return;
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span>`;
+          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
           toast(window.api.errText(e), 'error');
         } finally {
           startBtn.disabled = false;

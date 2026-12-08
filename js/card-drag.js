@@ -120,6 +120,10 @@
         beginDrag();
       }
       if (!session || !session.started) return;
+      /* 记下最后一次有效坐标：pointercancel（系统手势打断、触屏被接管）不带坐标，
+       * 落位动画要用"最后停在哪"而不是 undefined。 */
+      session.lastX = e.clientX;
+      session.lastY = e.clientY;
       positionGhost(e.clientX, e.clientY);
       updatePlaceholder(e.clientX, e.clientY);
     }
@@ -222,16 +226,43 @@
       }
       dragging = null;
 
-      /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓） */
+      /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓）
+       *
+       * 【原来这段是空的 —— 注释写了动画，代码一次都没播过】
+       * 原写法是
+       *     el.style.transition = 'none';
+       *     el.style.transform  = 'translate(...)';
+       *     el.style.transform  = '';        ← 与上一行在同一帧被合并
+       *     el.style.transition = '';
+       * 浏览器把同帧内的两次 transform 赋值合并成最后一次（''），于是既没有
+       * 起始位移也没有过渡 —— 松手瞬间跳到位。而且偏移量里 `- w/2 + w/2`
+       * 自己抵消了，只剩 x 方向的一半错误。
+       * 正确做法与上面的 flip() 一致：先落到起始位移、**强制读一次布局**
+       * 让这一帧生效，再清空 transform 交给 transition 滑回去。
+       * 松手坐标优先用 pointerup 的，pointercancel 没有坐标时退回最后一次移动位置。 */
       const nowRect = rectOf(el);
-      if (s.originRect &&
-          (Math.abs(nowRect.left - s.originRect.left) > 1 ||
-           Math.abs(nowRect.top - s.originRect.top) > 1)) {
-        el.style.transition = 'none';
-        el.style.transform = 'translate(' +
-          (s.dropX - nowRect.left - nowRect.width / 2 + nowRect.width / 2) + 'px,0)';
-        el.style.transform = '';
-        el.style.transition = '';
+      const dropX = Number.isFinite(s.dropX) ? s.dropX : s.lastX;
+      const dropY = Number.isFinite(s.dropY) ? s.dropY : s.lastY;
+      if (s.originRect && Number.isFinite(dropX) && Number.isFinite(dropY)) {
+        /* 拖拽期间卡片中心一直对齐指针（见 positionGhost），落位也从那里起算 */
+        const dx = (dropX - s.originRect.width / 2) - nowRect.left;
+        const dy = (dropY - s.originRect.height / 2) - nowRect.top;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+          el.style.transition = 'none';
+          el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+          void el.offsetWidth;                    // 关键：不读布局，下面的清空会把起始位移一起吃掉
+          el.style.transition = 'transform ' + RETURN_MS + 'ms cubic-bezier(.2,.8,.2,1)';
+          el.style.transform = '';
+          /* 动画结束后清掉内联 transition，恢复 .tool-card 自己的 hover 过渡。
+           * 必须按 propertyName 过滤：class 移除引起的 box-shadow 过渡也会触发
+           * transitionend，用 once 会被它抢先消费掉。 */
+          const onSettle = (ev) => {
+            if (ev.propertyName !== 'transform') return;
+            el.removeEventListener('transitionend', onSettle);
+            el.style.transition = '';
+          };
+          el.addEventListener('transitionend', onSettle);
+        }
       }
 
       /* 通知调用方持久化新顺序 */

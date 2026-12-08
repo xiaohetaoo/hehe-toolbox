@@ -12,6 +12,7 @@
   const { escapeHtml, div, btn, h, toast, copyText, filePicker } = window.ui;
   const { invoke } = window.api;
   const MOD = 'dev';
+  const MAX_QR_PIXELS = 16 * 1000 * 1000;
   const T = (zh, vars) => TT('qr', zh, vars);
 
   register({
@@ -64,18 +65,39 @@
       const preview = h('div', { style: { minHeight: '120px', display: 'flex', justifyContent: 'center' } });
       const result = h('textarea', { class: 'pane-ta readonly mono', readonly: true, placeholder: T('识别结果…'), style: { minHeight: '80px' } });
       async function decodeImage(img) {
-        const canvas = h('canvas');
-        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = window.jsQR ? window.jsQR(data.data, canvas.width, canvas.height) : null;
-        if (code && code.data) {
-          result.value = code.data;
-          toast(T('识别成功'), 'success');
-        } else {
+        const w = img.naturalWidth, h0 = img.naturalHeight;
+        /* 二维码识别会把整张图 getImageData 进内存。一张 20000×20000 的
+         * 图能申请到 1.6GB 像素数组，标签页会直接崩；先在入口挡下来。 */
+        if (!w || !h0) {
           result.value = '';
-          toast(T('未识别到二维码，请确保图片清晰完整'), 'warn');
+          toast(T('图片尺寸无效，请换一张图片'), 'error');
+          return;
+        }
+        if (w > 32767 || h0 > 32767 || w * h0 > MAX_QR_PIXELS) {
+          result.value = '';
+          toast(T('图片过大，请先缩小到 1600 万像素以内再识别'), 'error');
+          return;
+        }
+        const canvas = h('canvas');
+        canvas.width = w; canvas.height = h0;
+        try {
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, w, h0);
+          const code = window.jsQR ? window.jsQR(data.data, canvas.width, canvas.height) : null;
+          if (code && code.data) {
+            result.value = code.data;
+            toast(T('识别成功'), 'success');
+          } else {
+            result.value = '';
+            toast(T('未识别到二维码，请确保图片清晰完整'), 'warn');
+          }
+        } catch (e) {
+          /* getImageData/画布分配仍可能失败（内存不足、上下文丢失）；
+           * load 回调里没人接 Promise，必须在这里收口，否则只剩一条
+           * 控制台 unhandled rejection，界面看起来是"点了没反应"。 */
+          result.value = '';
+          toast(T('二维码识别失败：') + window.api.errText(e), 'error');
         }
       }
       let selfUpdating = false;
@@ -92,7 +114,14 @@
         } else {
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
           if (my !== loadSeq) return;   // 旧文件的读取晚到，丢弃（R24-35）
-          img = h('img', { src: 'data:image/png;base64,' + r.b64 });
+          /* data URL 的 MIME 要和源文件一致：JPG/WebP 被标成 image/png
+           * 时，部分 Chromium 版本会按声明类型解析而拒图。 */
+          const ext = (path.split('.').pop() || '').toLowerCase();
+          const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+            : ext === 'webp' ? 'image/webp'
+              : ext === 'bmp' ? 'image/bmp'
+                : ext === 'gif' ? 'image/gif' : 'image/png';
+          img = h('img', { src: `data:${mime};base64,` + r.b64 });
         }
         preview.appendChild(img);
         img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img); });
@@ -173,7 +202,11 @@
           btn(T('打开链接'), 'btn-sm btn-secondary', () => {
             /* 识别结果不是网址时要说一句，否则点了没反应，像按钮坏了 */
             if (!/^https?:\/\//.test(result.value)) return toast(T('识别结果不是 http/https 链接'), 'warn');
-            invoke(Channels.CHANNELS.SHELL.OPEN_URL, result.value);
+            /* 这里的 ^https?:// 只是快速拦最常见的误点；主进程还会再解析一次
+             * （空 host、非法字符都会 throw）。那条拒绝必须有人接，否则点了
+             * 按钮毫无反馈、控制台只留一条未捕获拒绝。 */
+            invoke(Channels.CHANNELS.SHELL.OPEN_URL, result.value)
+              .catch((e) => toast(window.api.errText(e), 'error'));
           }))));
     }
   });

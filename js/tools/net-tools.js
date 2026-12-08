@@ -180,7 +180,7 @@
             line.textContent = '✗ ' + window.api.errText(e);
             term.appendChild(line);
           } catch (e2) {}
-          toast((e && e.message) || String(e), 'error');
+          toast(window.api.errText(e), 'error');
           return;
         }
         /* 【过期就必须杀掉刚建出来的 job】ping -t 不会自己退出，
@@ -262,7 +262,7 @@
        * 有 id 就杀、退订、立刻复位按钮。 */
       const stopBtn = btn('停止追踪', 'btn-danger-plain', () => {
         traceRunSeq++;
-        if (jobId) { try { invoke(Channels.CHANNELS.JOB.KILL, jobId); } catch (e) {} jobId = null; }
+        if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
         if (unsubStream) { try { unsubStream(); } catch (e) {} unsubStream = null; }
         if (unsubExit) { try { unsubExit(); } catch (e) {} unsubExit = null; }
         startBtn.disabled = false; stopBtn.disabled = true;
@@ -337,7 +337,7 @@
             const errLine = h('div', { class: 'field-err' }, '✗ ' + window.api.errText(e));
             term.appendChild(errLine);
           } catch (e2) {}
-          toast((e && e.message) || String(e), 'error');
+          toast(window.api.errText(e), 'error');
           return;
         }
         /* 过期就杀掉刚建出来的 job（tracert 也会跑很久） */
@@ -498,14 +498,53 @@
         }
         return [...set].filter(p => p > 0 && p < 65536);
       }
-      async function scan() {
+      /* 【端口扫描必须有进度、能停止、防重入】
+       * 扫 1-65535 时并发 400、每个超时 600ms，最坏要等一两分钟；
+       * 主进程 NET.SCAN 其实每 100 个端口就 send 一次 job:progress
+       * （kind:'ports', done/total/open），并且注册了 jobs.set(id,{cancel})，
+       * 但这里原来只把状态行写成「扫描中（N 个端口）…」然后一直不动，
+       * 既看不到进展也停不下来，双击「开始扫描」还会并发跑两份。 */
+      let curJobId = null;
+      let stopRequested = false;
+      /* 【scanning 标记解决"扫描刚好结束、用户同时点了停止"】
+       * 没有它时：最后一刻点停止 → status 先被写成「正在停止…」，
+       * 而 JOB.KILL 因为任务已结束而抛错（catch 里吞掉）→ 状态行永远停在
+       * 「正在停止…」，同时结果表已经画出来了，两句话互相矛盾。 */
+      let scanning = false;
+      /* 【本轮扫描的凭证】job:progress 是广播，多个窗口同时扫描时，
+       * 只按 kind:'ports' 过滤会把别人的进度画到本页，并把 curJobId 换成
+       * 别人的任务号（随后「停止」对别人的任务发 KILL，被主进程按非属主
+       * 拒绝，本页自己的扫描反而停不掉）。token 由渲染层生成、主进程原样
+       * 带回，只有本轮的进度才允许改 DOM。 */
+      let scanToken = '';
+      /* 订阅句柄提到 scanOnce 外面：离页时也要能退订（原来只在 finally 退，
+       * 用户切走后订阅会一直挂到扫描结束）。 */
+      let scanUnsub = null;
+      async function scanOnce() {
         result.innerHTML = '';
+        stopRequested = false;
+        curJobId = null;
         const ports = parsePorts();
+        /* 【先校验再置 scanning】原来 `scanning = true` 写在两处校验之前，
+         * 输入为空或端口过多时直接 return，scanning 永远是 true：之后的
+         * 「停止」按钮会一直以为有任务在跑（curJobId 为 null），提示
+         * 「还没拿到任务号，请稍候」—— 而实际什么都没跑。 */
         if (!ports.length) return toast('请输入端口范围', 'warn');
         if (ports.length > 65535) return toast('端口数过多', 'warn');
+        const myToken = scanToken = 'ns' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        scanning = true;
         status.textContent = `扫描中（${ports.length} 个端口）…`;
+        scanUnsub = on('job:progress', (d) => {
+          if (!d || d.kind !== 'ports' || d.token !== myToken) return;
+          if (d.id) curJobId = d.id;
+          const pct = d.total ? Math.round((d.done / d.total) * 100) : 0;
+          if (d.total === 0) status.textContent = '扫描中，正在准备…';
+          else status.textContent = `扫描中 ${d.done}/${d.total}（${pct}%），已开放 ${d.open || 0} 个…`;
+        });
         try {
-          const r = await invoke(Channels.CHANNELS.NET.SCAN, hostIn.value.trim(), ports, { concurrency: 400, timeout: 600 });
+          const r = await invoke(Channels.CHANNELS.NET.SCAN, hostIn.value.trim(), ports, { concurrency: 400, timeout: 600, token: myToken });
+          /* 旧轮的结果不许写进新一轮的界面（离页→回页复用同一个 DOM）。 */
+          if (myToken !== scanToken) return;
           status.textContent = `完成：开放 ${r.open.length} 个`;
           result.innerHTML = '';
           if (!r.open.length) { result.appendChild(div('empty-tip', '未发现开放端口')); return; }
@@ -517,13 +556,71 @@
             rows: r.open.map(p => ({ p, s: SERVICES[p] || '未知' }))
           }));
         } catch (e) {
+          if (myToken !== scanToken) return;   // 已离页/已开新一轮：不碰当前界面
+          /* 用户主动停止时主进程抛「已取消」，不能显示成红色错误 */
+          if (stopRequested) {
+            stopRequested = false;
+            status.textContent = '已停止扫描';
+            toast('已停止扫描', 'info');
+            return;
+          }
           /* 端口扫描同样走 net 层（NET.SCAN），失败原文是英文 errno 串 */
           status.textContent = '✗ ' + (window.NetError ? window.NetError.text(e) : e.message);
+        } finally {
+          /* 只清自己这一轮的订阅与标记。旧轮若在新轮开始后才收尾，
+           * 无条件执行会把新轮的订阅退掉、把 scanning 改成 false。 */
+          if (myToken === scanToken) {
+            scanning = false;
+            curJobId = null;
+            if (scanUnsub) { try { scanUnsub(); } catch (e) {} scanUnsub = null; }
+          }
         }
       }
+      const doScan = window.ui.guard(scanOnce, {
+        before: () => { scanBtn.disabled = true; stopBtn.disabled = false; },
+        after: () => { scanBtn.disabled = false; stopBtn.disabled = true; },
+      });
+      const scanBtn = btn('开始扫描', 'btn-primary', () => doScan());
+      const stopBtn = btn('停止', 'btn-danger-plain', async () => {
+        if (!scanning || !curJobId) {
+          /* 扫描已经收尾（哪怕结果刚画出来）时说清楚，而不是把状态改成"正在停止" */
+          return toast(scanning ? '还没拿到任务号，请稍候再点' : '扫描已经结束', 'warn');
+        }
+        stopRequested = true;
+        stopBtn.disabled = true;
+        status.textContent = '正在停止…';
+        const jid = curJobId;
+        try { await invoke(Channels.CHANNELS.JOB.KILL, jid); }
+        catch (e) { /* 任务可能刚好自己结束 */ }
+        /* KILL 之后扫描线程若已经收尾，状态行会停在我们刚写的「正在停止…」 */
+        if (!scanning) status.textContent = '已停止扫描';
+      });
+      stopBtn.disabled = true;
+      /* 【离页必须停扫描】scanp 在 lib/job-queue 里是 kill 档（几十秒、
+       * 重跑成本低），但这一页原来没有任何生命周期钩子：切页后任务继续占
+       * 网络与主进程、本页的 job:progress 订阅也挂到扫描自然结束为止。
+       * 与 Ping/路由追踪保持一致：离页作废本轮、退订、按分级决定是否杀任务。
+       * 同时复位按钮 —— 页面是保活复用的，回来时不能还是「停止」可点。 */
+      function leavePorts() {
+        scanToken = '';
+        scanning = false;
+        stopRequested = false;
+        if (scanUnsub) { try { scanUnsub(); } catch (e) {} scanUnsub = null; }
+        const jid = curJobId;
+        curJobId = null;
+        if (jid && (!window.shouldKillJob || window.shouldKillJob(jid))) {
+          invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+        }
+        scanBtn.disabled = false;
+        stopBtn.disabled = true;
+      }
+      const lcPorts = window.registerPageLifecycle
+        ? window.registerPageLifecycle('net-ports', { onLeave: leavePorts })
+        : null;
+      if (!lcPorts) window.App.onCleanup(leavePorts);
       page.appendChild(div('card', div('card-title', '扫描目标'),
         div('form-row', h('span', { class: 'form-label' }, '主机'), hostIn, ' ', preset),
-        div('form-row', h('span', { class: 'form-label' }, '范围'), rangeIn, btn('开始扫描', 'btn-primary', scan)), status));
+        div('form-row', h('span', { class: 'form-label' }, '范围'), rangeIn, scanBtn, ' ', stopBtn), status));
       page.appendChild(result);
     }
   });
@@ -550,7 +647,7 @@
           status.innerHTML = '<span class="status-ok">✓ 已保存并刷新 DNS 缓存</span>';
           toast('Hosts 已保存', 'success');
         } catch (e) {
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(e.message)}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>`;
+          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>`;
           toast('保存失败：' + window.api.errText(e), 'error');
         }
       }, 'save');
@@ -563,7 +660,14 @@
           if (!list.length) return toast('没有备份', 'warn');
           const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { defaultPath: list[0], properties: ['openFile'] });
           if (!p || !p[0]) return;
-          if (!(await window.ui.confirmBox({ title: '还原 Hosts', message: '将用备份覆盖当前 hosts 文件，确定？' }))) return;
+          /* 【覆盖系统文件必须是危险确认】这是用一份备份整体替换 hosts，
+           * 确认框要走 danger（红色主按钮）+ 说清"原内容会被覆盖"，
+           * 与同页「保存」「备份」这类非破坏操作的浅色确认区分开。 */
+          if (!(await window.ui.confirmBox({
+            title: '还原 Hosts',
+            message: '将用选中的备份文件整体覆盖当前 hosts（原内容会被替换，且不进回收站）。确定继续？',
+            danger: true, okText: '覆盖',
+          }))) return;
           await invoke(Channels.CHANNELS.HOSTS.RESTORE, p[0]); toast('已还原', 'success'); load();
         } catch (e) { toast(window.api.errText(e), 'error'); }
       });
@@ -770,8 +874,12 @@
       const urlIn = h('input', { class: 'input mono', placeholder: 'https://… 直链地址', style: { flex: '1' } });
       const fileIn = h('input', { class: 'input input-sm', placeholder: '保存路径（留空 = 数据目录/文件名）', style: { flex: '1' } });
       const pickBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
-        const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, {});
-        if (p) fileIn.value = p;
+        try {
+          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, {});
+          if (p) fileIn.value = p;
+        } catch (e) {
+          if (fileIn.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const prog = progressEl(); prog.hide();
       const status = h('span', { class: 'field-hint' }, '');
@@ -942,7 +1050,7 @@
           /* 过期的那趟不弹错（用户已经不在这一页了） */
           if (runToken !== downloadRunSeq) return;
           status.textContent = '✗ ' + (window.api.errText ? window.api.errText(err) : (err && err.message) || '下载失败');
-          toast('下载失败：' + ((err && err.message) || err), 'error');
+          toast('下载失败：' + window.api.errText(err), 'error');
         } finally {
           /* 无论成功失败都复位：这里的「成功」指的是**任务已受理**，
            * 真正的完成由 job:stream 的 j.done 分支处理（那时才隐藏进度条）。

@@ -37,7 +37,7 @@
           '厂商驱动可能拦截读取、外置 USB 盘通常不支持、普通权限也可能被系统策略挡住。' +
           '这些情况下本工具会明确写「本机取不到」，不会显示 0，也不会给你算一个健康度。' +
           '没有数据 ≠ 磁盘健康。'),
-        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-3)' } },
+        div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
           '想知道真实寿命，最可靠的办法是用硬盘厂商自家工具（如三星 Magician、' +
           '西数 Dashboard）或用管理员权限下的 CrystalDiskInfo。')));
 
@@ -150,18 +150,18 @@
             eBox.appendChild(div('', { style: { fontSize: '13px', fontWeight: 600 } }, '寿命估算'));
             eBox.appendChild(div('field-hint', { style: { marginTop: '2px' } }, d.estimate.text));
             if (d.estimate.caveat) {
-              eBox.appendChild(div('field-hint', { style: { marginTop: '2px', color: 'var(--text-3)' } }, d.estimate.caveat));
+              eBox.appendChild(div('field-hint', { style: { marginTop: '2px', color: 'var(--text-2)' } }, d.estimate.caveat));
             }
             card.appendChild(eBox);
           } else if (!d.hasSmart) {
             /* 明确说「不给估算」以及原因，而不是留白让用户以为漏了 */
-            card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-3)' } },
+            card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-2)' } },
               '没有寿命估算：本机读不到厂商上报的磨损百分比。任何在此情况下给出的「剩余 X%」都是猜的。'));
           }
 
           /* 缺哪些字段，列清楚 */
           if (d.missingFields && d.missingFields.length) {
-            card.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--text-3)' } },
+            card.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
               '本机取不到：' + d.missingFields.join('、')));
           }
 

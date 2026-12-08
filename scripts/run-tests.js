@@ -109,17 +109,30 @@ function collect() {
   return out;
 }
 
+/* 已知偶发项：同一批脚本串行跑时偶发网络抖动。
+ * 只对明确登记的文件重试一次，避免把真实回归也重试掩盖；
+ * 第二次仍失败就按失败上报，并保留第二次的完整输出。 */
+const RETRY_ONCE = new Set(['test-download-entity.js']);
+
 function runOne(file) {
   const t0 = Date.now();
   let ok = true;
   let out = '';
-  try {
-    out = execFileSync(process.execPath, [path.join(SCRIPTS, file)], {
-      encoding: 'utf8', timeout: 300000, stdio: 'pipe', cwd: ROOT,
-    });
-  } catch (e) {
-    ok = false;
-    out = String(e.stdout || '') + String(e.stderr || '');
+  const attempts = RETRY_ONCE.has(file) ? 2 : 1;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      out = execFileSync(process.execPath, [path.join(SCRIPTS, file)], {
+        encoding: 'utf8', timeout: 300000, stdio: 'pipe', cwd: ROOT,
+      });
+      ok = true;
+      break;
+    } catch (e) {
+      ok = false;
+      out = String(e.stdout || '') + String(e.stderr || '');
+      if (i + 1 < attempts) {
+        console.log('RETRY ' + file + '（第 1 次失败，按已知偶发项重试一次）');
+      }
+    }
   }
   return { file, ok, ms: Date.now() - t0, out };
 }

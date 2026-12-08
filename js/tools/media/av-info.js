@@ -43,8 +43,11 @@ register({
         })
         : null;
       if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; if (loading) { loading = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {} } });
-      function evalFps(fr) { try { const [a, b] = fr.split('/').map(Number); return b ? a / b : 0; } catch (e) { return 0; } }
-      async function probe(p) {
+      /* 【启动探测也要看轮次】FFMPEG.STATUS 是异步的：用户可能在它返回前
+       * 已经选了文件（probeSeq++）或切走页面（probeSeq++）。旧回调若再调
+       * probe('')，会把「读取中」或「需要 FFmpeg」重新盖到页面/隐藏页上。 */
+      const bootSeq = probeSeq;
+      function evalFps(fr) { try { const [a, b] = fr.split('/').map(Number); return b ? a / b : 0; } catch (e) { return 0; } }      async function probe(p) {
         const my = ++probeSeq;
         loading = true;
         result.innerHTML = '';
@@ -96,7 +99,7 @@ register({
           if (/ffprobe/.test(e.message)) {
             result.appendChild(window.ui.placeholder('film', T('需要 FFmpeg 引擎'), T('音视频信息查看依赖 ffprobe。点击下方按钮前往安装（只需一次）。')));
             result.appendChild(div('form-row', btn(T('前往 FFmpeg 环境安装'), 'btn-primary', () => window.App.openTool('ffmpeg-setup'), 'settings')));
-          } else result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`;
+          } else result.innerHTML = `<div class="field-err">${escapeHtml(window.api.errText(e))}</div>`;
         }
       }
       const picker = filePicker({
@@ -106,7 +109,16 @@ register({
         onChange: (items) => { if (items.length) probe(items[0].path); }
       });
       page.appendChild(div('card', picker.el, result));
-      invoke(Channels.CHANNELS.FFMPEG.STATUS).then(r => { if (!r.ffmpeg) probe(''); }).catch(() => {});
+      invoke(Channels.CHANNELS.FFMPEG.STATUS).then(r => {
+        /* 用户已经选文件/离页：这次启动探测就不再覆盖当前界面。 */
+        if (probeSeq !== bootSeq) return;
+        if (!r.ffmpeg) probe('');
+      }).catch((e) => {
+        /* STATUS 失败不能停在「启动探测」的空白/转圈上：用户会以为工具卡死。 */
+        if (probeSeq !== bootSeq) return;
+        loading = false;
+        result.innerHTML = '<div class="field-err">' + escapeHtml(T('无法检测 FFmpeg 状态：')) + escapeHtml(String((e && e.message) || e)) + '</div>';
+      });
     }
   })
 })();

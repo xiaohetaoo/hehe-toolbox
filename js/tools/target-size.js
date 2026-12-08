@@ -231,6 +231,15 @@
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, dst, r.b64);
           return { ok: true, out: dst, srcSize: srcBytes, outSize: srcBytes, alreadyFits: true, rounds: 0 };
         }
+        /* 【画布尺寸闸门】只有需要真正重编码时才建 canvas；已达标的小文件
+         * 上面已经直接另存，不该因为原图尺寸大而被误拒。
+         * 超大图会在建 canvas 时吃光渲染内存（窗口白屏），先按与图片压缩页
+         * 相同的口径挡下，文案给出可操作的下一步。 */
+        const iw = Math.max(1, img.naturalWidth || 1);
+        const ih = Math.max(1, img.naturalHeight || 1);
+        if (iw > 32767 || ih > 32767 || iw * ih > 268435456) {
+          return { ok: false, err: `图片尺寸 ${iw}×${ih} 过大（单边上限 32767 / 面积上限 2.68 亿像素），请先用「图片压缩」缩小再压缩到目标大小` };
+        }
         const tmpDir = outDir; // 候选也写同目录，最终成功后改名；这里直接按轮次生成不同文件名
         let lastBytes = 0, lastErr = '';
         for (let round = 0; round < 8; round++) {
@@ -309,6 +318,8 @@
         const avs = files.filter(isAv);
         const outDirBase = outDirIn.value.trim() || (window.PathText.dirname(files[0]) + '/hehe-target');
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDirBase); } catch (e) {
+          /* 建目录的 await 期间可能已经切页；迟到的失败不能弹到新页面，也不能复位新一轮。 */
+          if (runToken !== targetRunSeq) return;
           unlockUi();
           setTimeout(() => prog.hide(), 800);
           return toast('创建输出目录失败：' + (window.api.errText ? window.api.errText(e) : e.message), 'error');
@@ -341,7 +352,7 @@
                 setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: r.err });
               }
             } catch (e) {
-              failCount++; failures.push(`${imgs[k]}: ${e.message}`);
+              failCount++; failures.push(`${imgs[k]}: ${window.api.errText(e)}`);
               setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: e.message });
             }
           }

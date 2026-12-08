@@ -31,11 +31,16 @@ const body = SRC.slice(start, end);
 const fsp = fs.promises;
 /* 本测试只用绝对路径，等价于 path.resolve */
 const normalizeRootForScan = (p) => path.resolve(String(p || ''));
+/* copyTree 新增了 pathGuard.resolveReal 的真实路径复核；普通路径用 path.resolve 顶替。 */
+const stubPathGuard = {
+  resolveReal: (p) => path.resolve(String(p || '')),
+  isProtectedForModify: () => ({ protected: false, reason: '' }),
+};
 
 let copyTree = null;
 try {
-  copyTree = new Function('fsp', 'path', 'normalizeRootForScan',
-    body + '\nreturn copyTree;')(fsp, path, normalizeRootForScan);
+  copyTree = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard', 'fs',
+    body + '\nreturn copyTree;')(fsp, path, normalizeRootForScan, stubPathGuard, fs);
 } catch (e) {
   console.log('FAIL  抽取 copyTree 失败：' + e.message);
   process.exit(1);

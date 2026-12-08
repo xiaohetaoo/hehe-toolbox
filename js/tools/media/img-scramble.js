@@ -57,7 +57,10 @@
    * 严格回放同样的随机序列"更不容易出错。
    *
    * 【大图保护】超过 MAX_PIXELS 直接拒绝，避免浏览器标签直接崩掉。 */
-  const MAX_PIXELS = 16 * 1024 * 1024; // 1600 万像素（约 4000×4000）
+  /* 像素计数不用 1024 进位（那是字节的写法）：写成 16*1024*1024 实际是
+ * 16,777,216 像素，而下面的提示文案按 /1048576 换算会显示“16 百万像素”，
+ * 既和注释里的“1600 万像素”对不上，也不是中文里的说法。统一按十进制写。 */
+const MAX_PIXELS = 16 * 1000 * 1000; // 1600 万像素（约 4000×4000）
 
   function buildPermutation(n, seed) {
     const rng = makeRng(seed);
@@ -194,7 +197,8 @@
        * 现在把已解码的 img 直接传进来，只解码一次。 */
       async function processOne(path, img, perm, inverse, outDir) {
         const w = img.naturalWidth, h0 = img.naturalHeight;
-        if (w * h0 > MAX_PIXELS) throw new Error('图片过大（超过 ' + (MAX_PIXELS / 1048576) + ' 百万像素），请先压缩');
+        /* 面积没超也可能单边超 32767（例如 50000×1），canvas 仍会失败。 */
+        if (w > 32767 || h0 > 32767 || w * h0 > MAX_PIXELS) throw new Error('图片过大（单边上限 32767 像素 / 超过 1600 万像素），请先压缩');
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h0;
         const ctx = canvas.getContext('2d');
@@ -239,7 +243,15 @@
          * 任务在已经离开的页面上继续解码写盘，直到整批结束。
          * 先领序号、对话框回来后再比对，才真正是"离开即作废"。 */
         const runToken = ++scrambleRunSeq;
-        const outDir = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+        let outDir;
+        try {
+          outDir = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+        } catch (e) {
+          /* guard 只保证按钮复位，不会替调用方吞异常；对话框 IPC 失败
+           * 若不接，用户只会看到按钮闪一下，控制台留一条未捕获拒绝。 */
+          if (runToken === scrambleRunSeq) toast('打开目录选择框失败：' + window.api.errText(e), 'error');
+          return;
+        }
         if (runToken !== scrambleRunSeq) return;   // 选目录期间离开了页面
         if (!outDir || !outDir[0]) return;
         stopBtn.disabled = false;
@@ -263,7 +275,7 @@
             try {
               const img = await loadImg(files[i]);
               const n = img.naturalWidth * img.naturalHeight;
-              if (n > MAX_PIXELS) throw new Error('图片过大');
+              if (img.naturalWidth > 32767 || img.naturalHeight > 32767 || n > MAX_PIXELS) throw new Error('图片过大（单边上限 32767 像素 / 超过 1600 万像素）');
               // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
               let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
               if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
@@ -275,7 +287,7 @@
                 preview.innerHTML = '';
                 preview.appendChild(h('img', { src: dataUrl, style: { maxWidth: '100%', maxHeight: '240px', borderRadius: '8px', border: '1px solid var(--border)' } }));
               }
-            } catch (e) { errs.push(files[i].split(/[\\/]/).pop() + '：' + e.message); }
+            } catch (e) { errs.push(files[i].split(/[\\/]/).pop() + '：' + window.api.errText(e)); }
           }
           if (runToken !== scrambleRunSeq) return;   // 页面已离开，不 toast
           if (ok) toast('完成 ' + ok + ' 张，输出：' + outDir[0], 'success');

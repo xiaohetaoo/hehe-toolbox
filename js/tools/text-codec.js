@@ -296,12 +296,24 @@
     keywords: ['hex', 'ascii', 'utf8', '十六进制', '字节'],
     render(page) {
       let sep = ' ';
-      const box = convertLayout({
-        inputLabel: T('文本'), outputLabel: T('十六进制'), realtime: true,
-        onConvert: (t) => [...utf8ToBytes(t)].map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(sep)
-      });
       const sel = h('select', { class: 'select input-sm' },
         h('option', { value: ' ' }, T('空格分隔')), h('option', { value: '' }, T('无分隔')), h('option', { value: ',' }, T('逗号分隔')), h('option', { value: '\\x' }, T('\\x 前缀')));
+      /* 【编码只能有一份实现】
+       * 这里又一次踩了上面「Unicode 转义」那条注释记过的坑：`onConvert`
+       * 自己拼一遍十六进制、`fire2` 再拼一遍，两边的「\x 前缀」分支不同 ——
+       * 选了「\x 前缀」时 fire2 输出小写 `\xe4\xb8\xad`，而输入框一有击键，
+       * convertLayout 内部的 realtime 监听器改调 onConvert，输出立刻变成
+       * 无分隔的大写 `E4B8AD` —— 和「无分隔」选项一模一样，用户以为前缀选项坏了。
+       * 现在两边都走 encodeHex。 */
+      const encodeHex = (t) => {
+        const arr = [...utf8ToBytes(t)];
+        if (sel.value === '\\x') return arr.map(b => '\\x' + b.toString(16).padStart(2, '0')).join('');
+        return arr.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(sep);
+      };
+      const box = convertLayout({
+        inputLabel: T('文本'), outputLabel: T('十六进制'), realtime: true,
+        onConvert: (t) => encodeHex(t)
+      });
       sel.addEventListener('change', () => { sep = sel.value === '\\x' ? '' : sel.value; fire2(); });
       page.appendChild(div('form-row', h('span', { class: 'form-label' }, T('格式')), sel));
       page.appendChild(box.el);
@@ -336,10 +348,7 @@
               out.value = T('解码失败：') + decodeErrHint(e);
             }
           } else {
-            const arr = [...utf8ToBytes(ta.value)];
-            out.value = sep === '' && sel.value === '\\x'
-              ? arr.map(b => '\\x' + b.toString(16).padStart(2, '0')).join('')
-              : arr.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(sep);
+            out.value = encodeHex(ta.value);
           }
         } catch (e) {
           /* 走到这里的是"十六进制串本身有问题"（奇数长度、含非 hex 字符）——

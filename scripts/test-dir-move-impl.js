@@ -236,6 +236,10 @@ t('悬空链接仍按字面比较（归一失败不能漏判）', () => {
     assert.strictEqual(mod.isInsideTree(path.join(src, 'sub', 'gone'), src), true,
       '悬空但字面上在源树内部 —— 归一失败时要退回字面比较');
     assert.strictEqual(mod.isInsideTree(path.join(root, 'elsewhere', 'gone'), src), false);
+    /* 锁的是：子目录名以 `..` 开头（如 `..backup`）时，relative 也是
+     * `..backup`，旧写法 startsWith('..') 会把它误判成源树之外。 */
+    assert.strictEqual(mod.isInsideTree(path.join(src, '..backup'), src), true,
+      '源目录下名为 ..backup 的子目录仍应判为内部');
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
@@ -609,208 +613,209 @@ t('悬空链接不算查询失败（它本来就正常）', async () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-t('问题1：两处占用检查都用 collectLockProbe（只注册普通文件）', () => {
-  const code = stripComments(mainSrc);
+t('问题1：两处占用检查都用 collectLockProbe（只注册普通文件）', () => {
+  const code = stripComments(mainSrc);
   /* 锁的是：「问题1：两处占用检查都用 collectLockProbe（只注册普通文件）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const n = (code.match(/collectLockProbe\(/g) || []).length;
-  /* 定义 1 次 + 两处调用 */
-  assert.ok(n >= 3, 'collectLockProbe 出现 ' + n + ' 次，应有定义 + 两处调用');
+  const n = (code.match(/collectLockProbe\(/g) || []).length;
+  /* 定义 1 次 + 两处调用 */
+  assert.ok(n >= 3, 'collectLockProbe 出现 ' + n + ' 次，应有定义 + 两处调用');
   /* 锁的是：「问题1：两处占用检查都用 collectLockProbe（只注册普通文件）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/names\.map\(\(n\)\s*=>\s*path\.join\(srcAbs,\s*n\)\)/.test(code),
-    '还在把 readdir 的全部条目名拼成 probe（目录/链接会留下，整批 ERR 5）');
-});
+  assert.ok(!/names\.map\(\(n\)\s*=>\s*path\.join\(srcAbs,\s*n\)\)/.test(code),
+    '还在把 readdir 的全部条目名拼成 probe（目录/链接会留下，整批 ERR 5）');
+});
 
-t('问题1：collectLockProbe 只收 isFile()，且不跟随链接', () => {
+t('问题1：collectLockProbe 只收 isFile()，且不跟随链接', () => {
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const fn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/);
-  assert.ok(fn, '找不到 collectLockProbe');
-  const code = stripComments(fn[0]);
+  const fn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/);
+  assert.ok(fn, '找不到 collectLockProbe');
+  const code = stripComments(fn[0]);
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/withFileTypes: true/.test(code), '必须用 withFileTypes 拿 Dirent');
+  assert.ok(/withFileTypes: true/.test(code), '必须用 withFileTypes 拿 Dirent');
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/if \(!ent\.isFile\(\)\) continue;/.test(code),
-    '必须只收普通文件 —— 目录/junction 会让整批查询 ERR 5');
-});
+  assert.ok(/if \(!ent\.isFile\(\)\) continue;/.test(code),
+    '必须只收普通文件 —— 目录/junction 会让整批查询 ERR 5');
+});
 
-t('问题1：占用查询失败不再被 .catch(() => null) 静默吞掉', () => {
-  const code = stripComments(mainSrc);
-  /* 只检查搬家相关的两段：不允许出现「rmQueryLockers(...).catch(() => null)」 */
+t('问题1：占用查询失败不再被 .catch(() => null) 静默吞掉', () => {
+  const code = stripComments(mainSrc);
+  /* 只检查搬家相关的两段：不允许出现「rmQueryLockers(...).catch(() => null)」 */
   /* 锁的是：「问题1：占用查询失败不再被 .catch(() => null) 静默吞掉」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/rmQueryLockers\([^)]*\)\.catch\(\(\)\s*=>\s*null\)/.test(code),
-    '仍在用 .catch(() => null) 把查询失败吞成「没有占用」');
+  assert.ok(!/rmQueryLockers\([^)]*\)\.catch\(\(\)\s*=>\s*null\)/.test(code),
+    '仍在用 .catch(() => null) 把查询失败吞成「没有占用」');
   /* 锁的是：「问题1：占用查询失败不再被 .catch(() => null) 静默吞掉」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/lockCheckError/.test(code),
-    '应把查询失败带进 lockCheckError，让用户看到「查询失败」而不是「没有占用」');
-});
+  assert.ok(/lockCheckError/.test(code),
+    '应把查询失败带进 lockCheckError，让用户看到「查询失败」而不是「没有占用」');
+});
 
-t('问题1（行为）：含 junction 的目录，collectLockProbe 不会把链接注册进去', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-'));
-  const src = path.join(root, 'src');
-  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
-  fs.writeFileSync(path.join(src, 'a.txt'), 'a');
-  fs.writeFileSync(path.join(src, 'sub', 'b.txt'), 'b');
-  const junction = path.join(src, 'jlink');
-  try {
-    cp.execFileSync('cmd.exe', ['/c', 'mklink', '/J', junction, path.join(src, 'sub')],
-      { windowsHide: true, stdio: 'ignore' });
-
-    /* 抽出真实现求值 */
+t('问题1（行为）：含 junction 的目录，collectLockProbe 不会把链接注册进去', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lkp-'));
+  const src = path.join(root, 'src');
+  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'a.txt'), 'a');
+  fs.writeFileSync(path.join(src, 'sub', 'b.txt'), 'b');
+  const junction = path.join(src, 'jlink');
+  try {
+    cp.execFileSync('cmd.exe', ['/c', 'mklink', '/J', junction, path.join(src, 'sub')],
+      { windowsHide: true, stdio: 'ignore' });
+
+    /* 抽出真实现求值 */
   /* 锁的是：「问题1（行为）：含 junction 的目录，collectLockProbe 不会把链接注册进去」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-    const srcFn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/)[0];
-    const fsp = fs.promises;
-    const fn = new Function('fsp', 'path', srcFn + '\nreturn collectLockProbe;')(fsp, path);
-    const r = await fn(src);
-
-    assert.strictEqual(r.error, null, '不该报错：' + r.error);
-    assert.strictEqual(r.files.length, 1, '只应收 1 个普通文件，实际 ' + r.files.length);
-    assert.ok(r.files[0].endsWith('a.txt'), '收到的应是 a.txt，实际 ' + r.files[0]);
-    /* 关键：链接和子目录都不在里面 */
-    assert.ok(!r.files.some((f) => f.indexOf('jlink') !== -1), '链接不该被注册（会让整批 ERR 5）');
-    assert.ok(!r.files.some((f) => f.indexOf('sub') !== -1), '子目录不该被注册');
-  } finally { rmDir(root); }
-});
-
-/* ================= 问题 2：mine 精确匹配，不做子串 ================= */
+    const srcFn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/)[0];
+    const fsp = fs.promises;
+    const fn = new Function('fsp', 'path', srcFn + '\nreturn collectLockProbe;')(fsp, path);
+    const r = await fn(src);
 
-t('问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）', () => {
-  const code = stripComments(mainSrc);
-  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/await fsp\.cp\(srcAbs, dstAbs/.test(code),
-    '仍在用 fsp.cp 整树复制 —— 遇到 junction 会 EPERM');
-  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/copyTreeExcludingLinks/.test(code), '应有「排除链接后复制」的实现');
-  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/restoreLinksIntoTarget/.test(code), '应有「在目标侧重建链接」的实现');
-  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/dereference:\s*true/.test(code),
-    '不能靠 dereference: true 绕过 —— 那会把链接目标内容整个复制进来');
-});
+    assert.strictEqual(r.error, null, '不该报错：' + r.error);
+    assert.strictEqual(r.files.length, 1, '只应收 1 个普通文件，实际 ' + r.files.length);
+    assert.ok(r.files[0].endsWith('a.txt'), '收到的应是 a.txt，实际 ' + r.files[0]);
+    /* 关键：链接和子目录都不在里面 */
+    assert.ok(!r.files.some((f) => f.indexOf('jlink') !== -1), '链接不该被注册（会让整批 ERR 5）');
+    assert.ok(!r.files.some((f) => f.indexOf('sub') !== -1), '子目录不该被注册');
+  } finally { rmDir(root); }
+});
 
-t('问题5（行为）：源目录含 junction 时，复制 + 重建能完成', async () => {
-  const fsp = fs.promises;
-  function extract(name, isAsync) {
-    const pat = (isAsync ? 'async function ' : 'function ') + name + '(';
-    const start = mainSrc.indexOf(pat);
-    if (start < 0) throw new Error('not found: ' + name);
-    let i = mainSrc.indexOf('{', start);
-    let depth = 0;
-    for (; i < mainSrc.length; i++) {
-      if (mainSrc[i] === '{') depth++;
-      else if (mainSrc[i] === '}') { depth--; if (depth === 0) { i++; break; } }
-    }
-    return mainSrc.slice(start, i);
-  }
-  const pathExists = async (p) => { try { await fsp.access(p); return true; } catch (e) { return false; } };
-  /* 沙箱要跟上 main.js 的实现：restoreLinksIntoTarget 现在依赖
-   * linkTargetAbs / isInsideTree（内部链接改写），缺了会直接报未定义。 */
-  const mod = new Function('fsp', 'path', 'fs', 'pathExists',
-    extract('relKey', false) + '\n' + extract('buildLinkKeySet', false) + '\n'
-    + extract('linkNature', false) + '\n'
-    + extract('linkTargetAbs', false) + '\n'
-    + extract('normalizeForComparePath', false) + '\n'
-    + extract('isInsideTree', false) + '\n'
-    + extract('copyTreeExcludingLinks', true) + '\n' + extract('restoreLinksIntoTarget', true) + '\n'
-    + 'return { copyTreeExcludingLinks, restoreLinksIntoTarget, linkNature };')(fsp, path, fs, pathExists);
-
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mvj2-'));
-  const src = path.join(root, 'src');
-  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
-  fs.writeFileSync(path.join(src, 'plain.txt'), 'plain');
-  fs.writeFileSync(path.join(src, 'sub', 'inner.txt'), 'inner');
-  const junction = path.join(src, 'jlink');
-  try {
-    cp.execFileSync('cmd.exe', ['/c', 'mklink', '/J', junction, path.join(src, 'sub')],
-      { windowsHide: true, stdio: 'ignore' });
-
-    const dst = path.join(root, 'dst');
-    /* 与 main.js 里 collectLinks 同语义的收集（不跟随链接） */
-    const links = [junction];
-    await mod.copyTreeExcludingLinks(src, dst, links);
-    assert.ok(fs.existsSync(path.join(dst, 'plain.txt')), '普通文件应被复制');
-    assert.ok(fs.existsSync(path.join(dst, 'sub', 'inner.txt')), '子目录文件应被复制');
-    assert.ok(!fs.existsSync(path.join(dst, 'jlink')), '复制阶段不该碰链接');
-
-    const rr = await mod.restoreLinksIntoTarget(src, dst, links);
-    assert.strictEqual(rr.created, 1, '链接应被重建，实际 created=' + rr.created +
-      ' failed=' + JSON.stringify(rr.failed));
-    assert.ok(fs.lstatSync(path.join(dst, 'jlink')).isSymbolicLink(), '目标侧应是真正的链接');
-    assert.strictEqual(fs.readFileSync(path.join(dst, 'jlink', 'inner.txt'), 'utf8'), 'inner',
-      '通过目标侧链接应能读到内容');
-  } finally { rmDir(root); }
-});
+/* ================= 问题 2：mine 精确匹配，不做子串 ================= */
 
-t('问题5：重建失败不会被静默吞掉（应中止并回退）', () => {
-  const code = stripComments(mainSrc);
+t('问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）', () => {
+  const code = stripComments(mainSrc);
+  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
+   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
+   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
+  assert.ok(!/await fsp\.cp\(srcAbs, dstAbs/.test(code),
+    '仍在用 fsp.cp 整树复制 —— 遇到 junction 会 EPERM');
+  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
+   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
+   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
+  assert.ok(/copyTreeExcludingLinks/.test(code), '应有「排除链接后复制」的实现');
+  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
+   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
+   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
+  assert.ok(/restoreLinksIntoTarget/.test(code), '应有「在目标侧重建链接」的实现');
+  /* 锁的是：「问题5：不再用 fsp.cp 直接复制整棵树（会被 junction 打成 EPERM）」这一组回归。
+   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
+   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
+  assert.ok(!/dereference:\s*true/.test(code),
+    '不能靠 dereference: true 绕过 —— 那会把链接目标内容整个复制进来');
+});
+
+t('问题5（行为）：源目录含 junction 时，复制 + 重建能完成', async () => {
+  const fsp = fs.promises;
+  function extract(name, isAsync) {
+    const pat = (isAsync ? 'async function ' : 'function ') + name + '(';
+    const start = mainSrc.indexOf(pat);
+    if (start < 0) throw new Error('not found: ' + name);
+    let i = mainSrc.indexOf('{', start);
+    let depth = 0;
+    for (; i < mainSrc.length; i++) {
+      if (mainSrc[i] === '{') depth++;
+      else if (mainSrc[i] === '}') { depth--; if (depth === 0) { i++; break; } }
+    }
+    return mainSrc.slice(start, i);
+  }
+  const pathExists = async (p) => { try { await fsp.access(p); return true; } catch (e) { return false; } };
+  /* 沙箱要跟上 main.js 的实现：restoreLinksIntoTarget 现在依赖
+   * linkTargetAbs / isInsideTree（内部链接改写），缺了会直接报未定义。 */
+  const mod = new Function('fsp', 'path', 'fs', 'pathExists',
+    extract('relKey', false) + '\n' + extract('buildLinkKeySet', false) + '\n'
+    + extract('linkNature', false) + '\n'
+    + extract('linkTargetAbs', false) + '\n'
+    + extract('normalizeForComparePath', false) + '\n'
+    + extract('isInsideTree', false) + '\n'
+    + extract('copyTreeExcludingLinks', true) + '\n' + extract('restoreLinksIntoTarget', true) + '\n'
+    + 'return { copyTreeExcludingLinks, restoreLinksIntoTarget, linkNature };')(fsp, path, fs, pathExists);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mvj2-'));
+  const src = path.join(root, 'src');
+  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'plain.txt'), 'plain');
+  fs.writeFileSync(path.join(src, 'sub', 'inner.txt'), 'inner');
+  const junction = path.join(src, 'jlink');
+  try {
+    cp.execFileSync('cmd.exe', ['/c', 'mklink', '/J', junction, path.join(src, 'sub')],
+      { windowsHide: true, stdio: 'ignore' });
+
+    const dst = path.join(root, 'dst');
+    /* 与 main.js 里 collectLinks 同语义的收集（不跟随链接） */
+    const links = [junction];
+    await mod.copyTreeExcludingLinks(src, dst, links);
+    assert.ok(fs.existsSync(path.join(dst, 'plain.txt')), '普通文件应被复制');
+    assert.ok(fs.existsSync(path.join(dst, 'sub', 'inner.txt')), '子目录文件应被复制');
+    assert.ok(!fs.existsSync(path.join(dst, 'jlink')), '复制阶段不该碰链接');
+
+    const rr = await mod.restoreLinksIntoTarget(src, dst, links);
+    assert.strictEqual(rr.created, 1, '链接应被重建，实际 created=' + rr.created +
+      ' failed=' + JSON.stringify(rr.failed));
+    assert.ok(fs.lstatSync(path.join(dst, 'jlink')).isSymbolicLink(), '目标侧应是真正的链接');
+    assert.strictEqual(fs.readFileSync(path.join(dst, 'jlink', 'inner.txt'), 'utf8'), 'inner',
+      '通过目标侧链接应能读到内容');
+  } finally { rmDir(root); }
+});
+
+t('问题5：重建失败不会被静默吞掉（应中止并回退）', () => {
+  const code = stripComments(mainSrc);
   /* 锁的是：「问题5：重建失败不会被静默吞掉（应中止并回退）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/linkRestore\.failed/.test(code), '应检查重建失败列表');
+  assert.ok(/linkRestore\.failed/.test(code), '应检查重建失败列表');
   /* 锁的是：「问题5：重建失败不会被静默吞掉（应中止并回退）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/重建链接失败/.test(code), '失败时应给出明确错误');
-});
-
-/* ================= 问题 6：splash 注入 + 配平断言 ================= */
+  assert.ok(/重建链接失败/.test(code), '失败时应给出明确错误');
+});
 
-t('问题8：lockedPaths 不再假设 lockers 元素有 files 字段', () => {
-  const code = stripComments(mainSrc);
+/* ================= 问题 6：splash 注入 + 配平断言 ================= */
+
+t('问题8：lockedPaths 不再假设 lockers 元素有 files 字段', () => {
+  const code = stripComments(mainSrc);
   /* 锁的是：「问题8：lockedPaths 不再假设 lockers 元素有 files 字段」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/x\.files\s\?\s*x\.files\.join/.test(code),
-    '仍在用 x.files（rmQueryLockers 返回的 {pid,name,type} 根本没有这个字段）');
-});
+  assert.ok(!/x\.files\s\?\s*x\.files\.join/.test(code),
+    '仍在用 x.files（rmQueryLockers 返回的 {pid,name,type} 根本没有这个字段）');
+});
 
-t('问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占用解锁工具', () => {
-  const D = require('../lib/dir-move');
-  const r = D.validateMove(Object.assign({}, {
-    src: 'C:' + BS + 'a', dst: 'D:' + BS + 'a',
-    srcExists: true, srcIsDir: true, srcIsLink: false, srcIsRoot: false,
-    srcIsCritical: false, dstExists: false,
-    needBytes: 1000, freeBytes: 10 * 1024 * 1024 * 1024,
-    lockedPaths: ['123:foo.exe', '456:bar.exe'],
-  }));
-  assert.strictEqual(r.code, 'LOCKED');
-  assert.ok(/个进程/.test(r.reason), '应说「N 个进程」而不是「N 个文件」：' + r.reason);
-  assert.ok(!/个文件/.test(r.reason), '不该再说是文件数：' + r.reason);
-  assert.ok(/文件占用解锁/.test(r.advice), 'advice 应指向占用解锁工具：' + r.advice);
-});
-
+t('问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占用解锁工具', () => {
+  const D = require('../lib/dir-move');
+  const r = D.validateMove(Object.assign({}, {
+    src: 'C:' + BS + 'a', dst: 'D:' + BS + 'a',
+    srcExists: true, srcIsDir: true, srcIsLink: false, srcIsRoot: false,
+    srcIsCritical: false, dstExists: false,
+    needBytes: 1000, freeBytes: 10 * 1024 * 1024 * 1024,
+    lockedPaths: ['123:foo.exe', '456:bar.exe'],
+  }));
+  assert.strictEqual(r.code, 'LOCKED');
+  assert.ok(/个进程/.test(r.reason), '应说「N 个进程」而不是「N 个文件」：' + r.reason);
+  assert.ok(!/个文件/.test(r.reason), '不该再说是文件数：' + r.reason);
+  assert.ok(/文件占用解锁/.test(r.advice), 'advice 应指向占用解锁工具：' + r.advice);
+});
+
 /* ================= 额外项 ================= */
 
 t('5a restoreLinksIntoTarget：同名目录要能删，且清不掉要记账', () => {
   const code = stripComments(mainSrc);
   const fn = extractFn(code, 'async function restoreLinksIntoTarget(');
-  /* 反面：不能再是「unlinkSync + 空 catch」 */
+  /* 锁的是：restoreLinksIntoTarget 清不掉同名项时不能静默忽略 */
   assert.ok(!/catch\s*\(\s*e\s*\)\s*\{\s*\}/.test(fn),
     '仍有空 catch（清不掉同名项会被静默忽略，后面 symlink 再撞一次，报错说不清原因）');
   assert.ok(/lstatSync/.test(fn), '没有先判类型：unlinkSync 删不掉目录');
   assert.ok(/rmSync/.test(fn), '没有针对目录的删除分支');
+  /* 锁的是：清不掉时必须记进 failed 或抛出，让上层能说清原因 */
   assert.ok(/created\.failed\.push|throw new Error/.test(fn),
     '清不掉时既没记进 failed 也没抛出 —— 上层无法说清原因');
 });
@@ -847,6 +852,7 @@ t('7a verifyCopy：源文件在复制后消失 → 不抛错，计入 skippedFil
     assert.strictEqual(r.skippedFiles, 1, '消失的文件没有被计数');
     assert.strictEqual(r.skippedDirs, 0, '没有目录消失，skippedDirs 应为 0');
     assert.strictEqual(r.files, 2, '剩余 2 个文件仍应被校验');
+    /* 锁的是：消失的文件名要被记下来，界面才能说清哪些没校验到 */
     assert.ok(r.skippedList.includes('c.txt'), '消失的条目名应当被记下来：' + JSON.stringify(r.skippedList));
   } finally { rmDir(dir); }
 });
@@ -910,10 +916,11 @@ t('7d copyTreeExcludingLinks：复制期间源文件消失 → 跳过并计数�
    * 的方式验证分支：直接传一个不存在的文件路径给 copyFile 触发 ENOENT。 */
   const code = stripComments(mainSrc);
   const fn = extractFn(code, 'async function copyTreeExcludingLinks(');
-  /* 结构断言（剥注释后）：ENOENT 分支必须跳过并计数，EBUSY/EPERM 必须抛出 */
+  /* 锁的是：copyTreeExcludingLinks 的 ENOENT 必须跳过并计数，EBUSY/EPERM 必须抛出 */
   assert.ok(/ENOENT/.test(fn) && /noteGone/.test(fn), '复制循环里没有 ENOENT 的容忍分支');
   assert.ok(/EBUSY|EPERM|EACCES/.test(fn), '被占用/没权限的分支不存在（真被占用必须让用户处理）');
   assert.ok(/throw/.test(fn), '被占用时没有抛出 —— 会得到一份悄悄变少的副本');
+  /* 锁的是：文件与目录的消失必须分开计数，文案才不会被说成「文件」 */
   assert.ok(/skippedFiles/.test(fn) && /skippedDirs/.test(fn),
     '文件与目录没有分开计数（文案会把目录说成「文件」）');
   /* 行为：verify 一下 stats 结构真的区分两类 */
@@ -938,7 +945,7 @@ t('7d copyTreeExcludingLinks：复制期间源文件消失 → 跳过并计数�
 t('7e copyTreeExcludingLinks：消失的目录不会在目标侧留下空目录', async () => {
   const code = stripComments(mainSrc);
   const fn = extractFn(code, 'async function copyTreeExcludingLinks(');
-  /* 结构断言：判为消失的目录必须清理掉刚建的空目录（否则目标树多一个空目录，
+  /* 锁的是：判为消失的目录必须清理掉刚建的空目录（否则目标树多一个空目录，
    * 而 verifyCopy 只从源侧往目标侧对，永远发现不了它）。 */
   assert.ok(/readdir\(/.test(fn) && /rm\(/.test(fn),
     '消失目录的分支没有清理目标侧刚建出来的空目录');

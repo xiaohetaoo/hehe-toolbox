@@ -73,9 +73,10 @@
           const img = await loadImg(buf);
           const ext = (p.match(/\.([^.\\/]+)$/) || [])[1] || 'png';
           const mime = /^jpe?g$/i.test(ext) ? 'image/jpeg' : /^webp$/i.test(ext) ? 'image/webp' : 'image/png';
+          const [iw, ih] = guardCanvasSize(img, baseName(p));
           const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, img.naturalWidth);
-          canvas.height = Math.max(1, img.naturalHeight);
+          canvas.width = iw;
+          canvas.height = ih;
           const c2d = canvas.getContext('2d');
           /* JPEG 无 alpha：不铺白底的话透明区会变黑 */
           if (mime === 'image/jpeg') { c2d.fillStyle = '#fff'; c2d.fillRect(0, 0, canvas.width, canvas.height); }
@@ -102,9 +103,14 @@
         const first = ctx.files[0];
         const dir = first ? window.PathText.dirname(first) : '';
         const name = String(ctx.params.name || '').trim() || 'bundle';
+        /* 【包名只是名字，不能当路径用】这个输入框叫「包名」，但值被直接拼进
+         * `dir + '/' + name + '.zip'`：填 `..\..\dcim\2024` 就会把压缩包写到
+         * 源目录之外（用户本意多半只是想要个带层级的名字）。
+         * 把路径分隔符与 Windows 非法字符统一换成下划线，语义仍是他填的那串字。 */
+        const safeName = name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+$/, '_') || 'bundle';
         /* 【签名是位置参数，不是对象】zip:compress(paths, outZip)。
          * 传对象会静默拼出错误的归档内容（参数错位），所以这里逐个对齐。 */
-        const outZip = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/' + name + '.zip');
+        const outZip = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/' + safeName + '.zip');
         await invoke(Channels.CHANNELS.ZIP.COMPRESS, ctx.files, outZip);
         return { files: [outZip], note: ctx.files.length + ' 个文件已打包' };
       },
@@ -170,7 +176,11 @@
       ],
       async run(ctx) {
         const prefix = String(ctx.params.prefix || 'file');
-        let n = Number(ctx.params.start) || 1;
+        /* 【起始序号 0 是合法值】参数 min=0；旧写法 `Number(...) || 1`
+         * 会把用户填的 0 改成 1，生成 file-001 而不是 file-000。 */
+        const startRaw = Number(ctx.params.start);
+        let n = Number.isFinite(startRaw) && String(ctx.params.start == null ? '' : ctx.params.start).trim() !== ''
+          ? Math.max(0, Math.round(startRaw)) : 1;
         const out = [];
         for (const p of ctx.files) {
           checkStop(ctx);   // 文件之间可停：切页后不再继续改剩下的名字
@@ -212,9 +222,10 @@
             bytes = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0));
           } else {
             const img = await loadImg('data:image/' + guessMime(p) + ';base64,' + r.b64);
+            const [cw, ch] = guardCanvasSize(img, baseName(p));
             const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, img.naturalWidth);
-            canvas.height = Math.max(1, img.naturalHeight);
+            canvas.width = cw;
+            canvas.height = ch;
             canvas.getContext('2d').drawImage(img, 0, 0);
             bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
           }
@@ -238,6 +249,19 @@
   const OP_BY_ID = new Map(OPERATIONS.map((o) => [o.id, o]));
 
   function baseName(p) { return String(p || '').replace(/^.*[\\/]/, ''); }
+
+  /* 【画布尺寸闸门】工具链里的「图片压缩」和「图片合 PDF」都会把整张图
+   * 放进 canvas。图片压缩页早就按 32767 / 2.68 亿像素挡过一次，这里如果
+   * 不挡，同一张超大图走工具链仍会把渲染进程撑爆（窗口白屏）。
+   * 只做尺寸判断，不改任何编码逻辑；返回夹到至少 1 的宽高。 */
+  function guardCanvasSize(img, label) {
+    const iw = Math.max(1, img.naturalWidth || 1);
+    const ih = Math.max(1, img.naturalHeight || 1);
+    if (iw > 32767 || ih > 32767 || iw * ih > 268435456) {
+      throw new Error(`图片 ${label} 尺寸 ${iw}×${ih} 过大（单边上限 32767，面积上限 2.68 亿像素）`);
+    }
+    return [iw, ih];
+  }
 
   /* 从扩展名推 MIME。只在 read-file-b64 → <img> 这一步用得上：
    * 浏览器按 data URL 的 mime 决定解码器，猜错就解码失败。

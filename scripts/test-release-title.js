@@ -37,7 +37,12 @@ function startFakeGithub({ initialName, honorFormBody = false, releases = null }
       state.requests.push({ method: req.method, url: req.url, contentType: ct, body });
 
       const send = (code, obj) => {
-        res.writeHead(code, { 'Content-Type': 'application/json' });
+        /* 【必须显式 Connection: close】全量串行跑时这条脚本曾偶发 3 条
+         * `fetch failed`（单独跑必绿）：子进程的 undici 默认 keep-alive，
+         * 响应结束后 socket 留在连接池里，而本用例紧接着 `server.close()`
+         * 只停止接受新连接、不踢已有 socket —— 下一次请求复用到一个正在
+         * 关闭的连接上就是 ECONNRESET。响应后主动断开，池子里不会有残留。 */
+        res.writeHead(code, { 'Content-Type': 'application/json', Connection: 'close' });
         res.end(JSON.stringify(obj));
       };
 

@@ -76,7 +76,7 @@ register({
             } catch (e) { toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
           }, 'refresh');
           result.appendChild(div('form-row', cleanBtn));
-        } catch (e) { if (my === analyzeSeq) { analyzing = false; result.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; } }
+        } catch (e) { if (my === analyzeSeq) { analyzing = false; result.innerHTML = `<div class="field-err">${escapeHtml(window.api.errText(e))}</div>`; } }
       }
       /* EXIF 解析已抽到 lib/exif.js（纯函数、可单测，也被
        * 「按拍摄时间批量重命名」复用）。这里只保留 stripExif ——
@@ -84,6 +84,11 @@ register({
       function stripExif(b) {
         // remove APP1 segment
         const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        /* 要删的 APP1 可能有**多段**：照片里 EXIF 与 XMP 各占一段 APP1
+         * （Adobe / Google 导出的文件很常见），XMP 里同样能带 GPS 坐标。
+         * 旧实现遇到第一段 APP1 就 return，第二段原样留在副本里 ——
+         * 界面写着「已保存无 EXIF 副本」，定位信息却还在。 */
+        const drops = [];   // [start, end) 区间，按出现顺序
         let offset = 2;
         while (offset < b.length) {
           if (b[offset] !== 0xFF) { offset++; continue; }
@@ -110,26 +115,32 @@ register({
           if (marker === 0xE1) {
             const segEnd = m + 1 + size;          // 该段结束位置（不含）
             if (segEnd > b.length) break;         // 损坏：段越界，宁可不删
-            const cut = segEnd - offset;          // 实际删除的字节数（含前置填充）
-            const out = new Uint8Array(b.length - cut);
-            out.set(b.subarray(0, offset), 0);
-            out.set(b.subarray(segEnd), offset);
-            let bin = '';
-            for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-            return btoa(bin);
+            drops.push([offset, segEnd]);         // 先记账，循环结束后统一拼接
+            offset = segEnd;
+            continue;
           }
           if (marker === 0xDA) break;
           offset = m + 1 + size;
+        }
+        /* 统一拼接：drops 里的区间按出现顺序、互不重叠，保留其余字节原样。
+         * 没有 APP1 时 out 就是 b 本身（输出与输入逐字节相同）。 */
+        let out = b;
+        if (drops.length) {
+          const cut = drops.reduce((a, r) => a + (r[1] - r[0]), 0);
+          out = new Uint8Array(b.length - cut);
+          let oi = 0, cur = 0;
+          for (const [s, e] of drops) { out.set(b.subarray(cur, s), oi); oi += s - cur; cur = e; }
+          out.set(b.subarray(cur), oi);
         }
         // 【分块转换】不能写 String.fromCharCode(...b) —— 展开运算符会把整个
         // Uint8Array 作为实参压入调用栈，实测 1,000,000 字节即抛
         // RangeError: Maximum call stack size exceeded。
         // 一张不带 EXIF 的普通大图（>1MB）会直接崩溃。
         let bin2 = '';
-        for (let i = 0; i < b.length; i += 0x8000) bin2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+        for (let i = 0; i < out.length; i += 0x8000) bin2 += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
         return btoa(bin2);
       }
-      page.appendChild(div('card', div('card-title', '照片'), picker.el, result));
+      page.appendChild(div('card', div('card-title', T('照片')), picker.el, result));
     }
   })
 })();

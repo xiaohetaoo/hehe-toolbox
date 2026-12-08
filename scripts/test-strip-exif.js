@@ -95,4 +95,20 @@ t('EXIF-4 没有 APP1：输出与输入逐字节相同', () => {
   assert.strictEqual(toB64(out), toB64(src), '无 APP1 时输出应与输入一致');
 });
 
+t('EXIF-5 同时有 EXIF 与 XMP 两段 APP1：两段都要删掉', () => {
+  /* 锁的是：旧实现删完第一段 APP1 就 return。Adobe / Google 导出的照片
+   * 常把 XMP 放在第二段 APP1 里，XMP 也能带 GPS —— 副本里留着它，
+   * 界面却写着「已保存无 EXIF 副本」。 */
+  const exif = seg(0xE1, [0x45, 0x78, 0x69, 0x66, 0x00, 0x00, ...Array(6).fill(0x33)]);
+  const xmp = seg(0xE1, [0x68, 0x74, 0x74, 0x70, 0x3A, ...Array(9).fill(0x44)]); // "http:"
+  const sos = seg(0xDA, [0x01]);
+  const src = bytes([0xFF, 0xD8, ...exif, ...xmp, ...sos, 0x7E, 0xFF, 0xD9]);
+
+  const out = fromB64(strip(src));
+  assert.strictEqual(out.length, src.length - exif.length - xmp.length, '两段 APP1 没有全部删除');
+  assert.strictEqual(findMarker(out, 0xE1), -1, '输出中仍存在 APP1 段');
+  // 扫描数据与 EOI 必须原样保留
+  assert.deepStrictEqual(Array.from(out.subarray(out.length - 4)), [0x01, 0x7E, 0xFF, 0xD9], '扫描数据被改动');
+});
+
 done();

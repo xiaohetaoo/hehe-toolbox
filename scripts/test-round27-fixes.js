@@ -95,6 +95,7 @@ t('R27-07 局域网扫描进度按本轮 token 过滤，旧一趟不能覆盖新
   const ipc = readSrc('ipc/net-lan.js');
   /* 锁的是：主进程要先接住 token，才能原样带进进度事件；坏输入回落空串。 */
   assert.ok(/const token = String\(o\.token \|\| ''\)/.test(ipc), 'net-lan 没有读取渲染层 token');
-  /* 锁的是：扫描/反查两个阶段都要带回 token，少一个阶段仍会被旧事件污染。 */
-  assert.strictEqual((ipc.match(/kind: 'lan', token/g) || []).length, 2, 'LAN 两个阶段的进度没有都带 token');
+  /* 锁的是：扫描/反查两个阶段都要带回 token，少一个阶段仍会被旧事件污染。
+   * 第三条是扫描开跑时立刻发的 0 进度（让渲染层第一时间拿到 job id），同样要带 token。 */
+  assert.strictEqual((ipc.match(/kind: 'lan', token/g) || []).length, 3, 'LAN 进度的三条事件没有都带 token');
 });

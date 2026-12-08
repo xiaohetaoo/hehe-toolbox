@@ -18,15 +18,25 @@ register({
         h('option', { value: 'chi_sim+eng' }, '中文+英文'), h('option', { value: 'chi_sim' }, '仅中文'), h('option', { value: 'eng' }, '仅英文'));
       const dirLabel = h('span', { class: 'field-hint' }, '未选择');
       const pickBtn = btn('选择文件夹…', 'btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
+        } catch (e) {
+          if (dirLabel.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const prog = progressEl(); prog.hide();
       const status = h('span', { class: 'field-hint' }, '');
       const out = h('textarea', { class: 'pane-ta', placeholder: '识别结果（文件名 + 内容）…', style: { minHeight: '220px' } });
       const saveBtn = btn('导出 TXT', 'btn-sm btn-secondary', async () => {
         if (!out.value) return toast('还没有识别结果，请先点「开始批量识别」', 'warn');
-        const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'ocr-result.txt' });
+        let p;
+        try {
+          p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'ocr-result.txt' });
+        } catch (e) {
+          if (out.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+          return;
+        }
         if (!p) return;
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
@@ -47,8 +57,13 @@ register({
        * 都不能再写进复用页面的结果框。 */
       let ocrSeq = 0;
       /* 旧批虽然已经从界面上“停下”，但底层 Tesseract.recognize 没有中止接口，
-       * 当前这张可能还在跑；用 pending 挡住第二批次并发起 worker。 */
-      let ocrPending = false;
+       * 当前这张可能还在跑；用一个时间窗挡住第二批立刻发起 worker。
+       * 【为什么是时间窗而不是布尔量】离页时只知道“这一张还在跑”，并不知道它
+       * 什么时候结束（无中止接口）。原来的布尔量 ocrPending 被 onLeave 置 true
+       * 之后，旧批走到 finally 又会无条件清成 false —— 用户切回页面立刻点开始，
+       * 就会出现两个 worker 叠加（正是上面那段要防的僵尸）。改成“离页时把锁
+       * 设到单张超时上限”，窗口内不许再起，窗口过了自动放开。 */
+      let ocrPendingUntil = 0;
       const ocrRunBtn = btn('开始批量识别', 'btn-primary', run, 'search');
       const ocrStopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; ocrStopBtn.disabled = true; }, 'square');
       ocrStopBtn.disabled = true;
@@ -60,7 +75,7 @@ register({
           toast('上一次识别仍在后台，请稍候', 'warn');
           return;
         }
-        if (ocrPending) {
+        if (Date.now() < ocrPendingUntil) {
           status.textContent = '上一次识别仍在后台收尾（单张超时前无法中止），请稍候再开始';
           toast('上一次识别仍在后台收尾，请稍候', 'warn');
           return;
@@ -70,7 +85,8 @@ register({
         const runDir = dir;
         const myRun = ++ocrSeq;
         cancelFlag = false;
-        running = true; ocrPending = true; prog.show(); out.value = '';
+        running = true; prog.show(); out.value = '';
+        ocrRunBtn.disabled = true;
         /* 【停止按钮必须真的可用】它初始 disabled（空闲时不该能点），
          * 但原实现没有在开工时解开：整批识别期间「停止」一直是灰的，
          * 而 cancelFlag 的整套停止机制都以"用户能按到它"为前提。 */
@@ -126,9 +142,10 @@ register({
         }
         finally {
           /* 旧批 finally 不能清掉新批的 running/按钮。 */
-          if (myRun === ocrSeq) { running = false; prog.hide(); ocrStopBtn.disabled = true; }
-          /* 无论哪一批结束，底层 OCR 都已经不再跑，可以放开下一批。 */
-          ocrPending = false;
+          if (myRun === ocrSeq) { running = false; prog.hide(); ocrStopBtn.disabled = true; ocrRunBtn.disabled = false; }
+          /* 【只清自己这一代的窗】旧批 finally 不能把 onLeave 刚设下的时间窗
+           * 清掉 —— 那正好是“底层 worker 可能还在跑”的那段时间。 */
+          if (myRun === ocrSeq) ocrPendingUntil = 0;
         }
       }
       /* 【离开页面 = 停止】原来没有任何 cleanup：切页后整批图片继续逐张识别
@@ -145,8 +162,9 @@ register({
             prog.hide(); ocrStopBtn.disabled = true;
             /* 正在跑：底层 OCR 可能还要等到单张超时才结束，标记 pending
              * 阻止复用回来立刻再起一批，避免两个 worker 叠加。 */
-            if (running) { status.textContent = '已离开页面，识别已停止'; ocrPending = true; }
+            if (running) { status.textContent = '已离开页面，识别已停止'; ocrPendingUntil = Date.now() + OcrGuard.DEFAULT_TIMEOUT_MS; }
             running = false;
+            ocrRunBtn.disabled = false;
           } catch (e) {}
       
           },
@@ -161,10 +179,11 @@ register({
         ocrSeq++;
         try {
           prog.hide(); ocrStopBtn.disabled = true;
-          /* 正在跑：底层 OCR 可能还要等到单张超时才结束，标记 pending
-           * 阻止复用回来立刻再起一批，避免两个 worker 叠加。 */
-          if (running) { status.textContent = '已离开页面，识别已停止'; ocrPending = true; }
+          /* 正在跑：底层 OCR 可能还要等到单张超时才结束，把时间窗设到单张
+           * 超时上限，阻止复用回来立刻再起一批，避免两个 worker 叠加。 */
+          if (running) { status.textContent = '已离开页面，识别已停止'; ocrPendingUntil = Date.now() + OcrGuard.DEFAULT_TIMEOUT_MS; }
           running = false;
+          ocrRunBtn.disabled = false;
         } catch (e) {}
       })
       };

@@ -136,7 +136,7 @@
           catalog = await invoke(Channels.CHANNELS.ENV.CATALOG);
         } catch (e) {
           listBox.innerHTML = '';
-          listBox.appendChild(div('empty-tip', T('读取失败：') + e.message));
+          listBox.appendChild(div('empty-tip', T('读取失败：') + window.api.errText(e)));
           return;
         }
         draw();

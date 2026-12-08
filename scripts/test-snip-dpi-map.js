@@ -147,13 +147,34 @@ t('snip-2.js 的全局 ctx 不再做 dpr 缩放', () => {
 
 t('画布按 innerWidth × DPR 建，且 DPR 有兜底', () => {
   const src = readSrc('js/auxwin/snip-2.js');
-  // 锁的是：DPR 必须有 || 1 兜底（某些环境下 devicePixelRatio 可能取不到）。
-  assert.ok(/const\s+DPR\s*=\s*devicePixelRatio\s*\|\|\s*1/.test(src), 'DPR 缺少兜底值');
-  // 锁的是：画布位图尺寸 = 逻辑尺寸 × DPR 并取整（不取整会与源图差更多像素）。
-  assert.ok(/canvas\.width\s*=\s*Math\.round\(window\.innerWidth\s*\*\s*DPR\)/.test(src),
+  /* 锁的是：DPR 必须有 || 1 兜底（某些环境下 devicePixelRatio 可能取不到）。
+   * 【允许 let】第二轮深查把 DPR 从 const 改成 let，因为窗口被拖到缩放不同的
+   * 显示器时 devicePixelRatio 会变，resize 里要重读；一次性 const 会把旧值
+   * 一直用下去，位图与显示尺寸就差了。兜底值本身没变。 */
+  /* 锁的是：高 DPI 下的缩放计算形态 —— 改了会让界面在 125%/150% 下错位。
+   * 只能源码断言：要复现得在真实高 DPI 显示器上目测，CI 无法构造。 */
+  assert.ok(/(?:const|let)\s+DPR\s*=\s*devicePixelRatio\s*\|\|\s*1/.test(src), 'DPR 缺少兜底值');
+  /* 锁的是：画布位图尺寸 = 逻辑尺寸 × DPR 并取整（不取整会与源图差更多像素）。
+   * 【允许经中间变量】尺寸现在写在 sizeCanvas() 里，先算 w/h 再比对新旧 ——
+   * 直接给 canvas.width 赋值会清空位图并重置上下文状态，尺寸没变时不能赋。
+   * 因此断言"乘法存在"且"canvas.width 被赋成算出来的那个值"。 */
+  /* 锁的是：高 DPI 下的缩放计算形态 —— 改了会让界面在 125%/150% 下错位。
+   * 只能源码断言：要复现得在真实高 DPI 显示器上目测，CI 无法构造。 */
+  assert.ok(/Math\.round\(\s*window\.innerWidth\s*\*\s*DPR\s*\)/.test(src),
     '画布宽度没有按 innerWidth × DPR 取整');
-  assert.ok(/canvas\.height\s*=\s*Math\.round\(window\.innerHeight\s*\*\s*DPR\)/.test(src),
+  /* 锁的是：高 DPI 下的缩放计算形态 —— 改了会让界面在 125%/150% 下错位。
+   * 只能源码断言：要复现得在真实高 DPI 显示器上目测，CI 无法构造。 */
+  assert.ok(/Math\.round\(\s*window\.innerHeight\s*\*\s*DPR\s*\)/.test(src),
     '画布高度没有按 innerHeight × DPR 取整');
+  /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）。
+   * 只能源码断言：复现条件需要真实设备或长流程操作，CI 上无法构造。 */
+  assert.ok(/canvas\.width\s*=\s*w\b/.test(src) && /canvas\.height\s*=\s*h\b/.test(src),
+    '算出来的位图尺寸没有真正落到 canvas.width/height 上');
+  /* 锁的是：resize 时必须重设位图尺寸，而不只是重绘 —— 只 render 会把旧位图
+   * 拉伸到新窗口尺寸（画面变形 + 鼠标坐标错位）。 */
+  const resizeSeg = src.slice(src.indexOf("addEventListener('resize'"));
+  assert.ok(/sizeCanvas\(\)/.test(resizeSeg.slice(0, 200)),
+    'resize 只重绘不重设位图尺寸 —— 窗口变化后画面会被拉伸');
 });
 
 t('导出裁剪不再二次缩放', () => {
@@ -206,8 +227,15 @@ t('snip.html 给 canvas 声明了 CSS 宽高（否则画面会放大 dpr 倍）'
 t('canvas 位图是物理像素，CSS 是逻辑像素（两者必须差 dpr 倍）', () => {
   const js = readSrc('js/auxwin/snip-2.js');
   /* 锁的是：位图必须按 innerWidth × DPR 建。
-   * 配合 CSS 100%，就得到"位图 = 物理、显示 = 逻辑"的正确组合。 */
-  assert.ok(/canvas\.width\s*=\s*Math\.round\(window\.innerWidth\s*\*\s*DPR\)/.test(js),
+   * 配合 CSS 100%，就得到"位图 = 物理、显示 = 逻辑"的正确组合。
+   * 【允许经中间变量】尺寸写在 sizeCanvas() 里（见上一条的说明），
+   * 所以这里检查"乘法 + 落到 canvas.width"两件事，而不是一次赋值的字面形态。 */
+  /* 锁的是：高 DPI 下的缩放计算形态 —— 改了会让界面在 125%/150% 下错位。
+   * 只能源码断言：要复现得在真实高 DPI 显示器上目测，CI 无法构造。 */
+  assert.ok(/Math\.round\(\s*window\.innerWidth\s*\*\s*DPR\s*\)/.test(js)
+    /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）。
+     * 只能源码断言：复现条件需要真实设备或长流程操作，CI 上无法构造。 */
+    && /canvas\.width\s*=\s*w\b/.test(js),
     'canvas 位图没有按物理像素建 —— 高 DPI 下会模糊');
   /* 锁的是：DPR 与 CSS 显示尺寸必须自洽。
    * 这里做一次数值推演：位图 2563 / 显示 1367 ≈ 1.875 = dpr。

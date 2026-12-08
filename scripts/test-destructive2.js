@@ -31,7 +31,18 @@ function fnBody(src, name) {
   const a = src.indexOf('async function ' + name + '(');
   const i = a < 0 ? src.indexOf('function ' + name + '(') : a;
   assert.ok(i > 0, '找不到函数: ' + name);
-  const open = src.indexOf('{', i);
+  /* 先跳过参数列表再找函数体的 `{` —— 签名里带默认值时（如
+   * `opts = {}`）直接 indexOf('{') 会停在默认值那个对象字面量上，
+   * 括号配平到 `}` 就提前 return，函数体后半段全丢（P0 的 runSeven
+   * 脱敏断言就是这么假红的）。 */
+  const paren = src.indexOf('(', i);
+  let pd = 0;
+  let q = paren;
+  for (; q < src.length; q++) {
+    if (src[q] === '(') pd++;
+    else if (src[q] === ')') { pd--; if (!pd) break; }
+  }
+  const open = src.indexOf('{', q > 0 ? q : i);
   assert.ok(open > 0, name + ' 没有函数体');
   /* 用括号配平，不要 indexOf 找收尾 —— 函数以单括号结尾时那种找法会返回 -1 */
   let depth = 0;
@@ -188,8 +199,14 @@ t('P0 脱敏覆盖 -p 密码与常见 key=value', () => {
   assert.ok(fn.toLowerCase().includes('token'), '没有抹 token=');
 });
 t('P0 runSeven 额外做一次密码脱敏', () => {
-  const fn = main.match(/async function runSeven[\s\S]*?\n\}/)[0];
-  assert.ok(fn.includes("split(String(password)).join('***')"), 'runSeven 没抹密码');
+  /* 锁的是：7z 的失败信息里是**完整命令行**（含 -p 明文），runSeven 必须抹掉它。
+   * 第二十三轮把这段抽成 scrubPwd 与加密压缩共用，判据随之改成
+   * 「runSeven 调 scrubPwd，且 scrubPwd 两种形态都抹」——语义没变，位置变了。 */
+  const fn = fnBody(main, 'runSeven');
+  assert.ok(fn.includes('scrubPwd(err, password)'), 'runSeven 没抹密码');
+  const scrub = fnBody(main, 'scrubPwd');
+  assert.ok(scrub.includes("split(String(password)).join('***')"), 'scrubPwd 没抹明文密码');
+  assert.ok(scrub.includes('sevenPwdArg(password)'), 'scrubPwd 没抹 -p 形态');
 });
 
 /* ---------- P1-1：clipHistory 缺失时不删光图片 ---------- */

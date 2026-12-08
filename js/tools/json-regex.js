@@ -153,10 +153,24 @@
        * 「发现但未修」里。这里先把「规模」这条最容易撞上的路掐掉。 */
       const MAX_TEXT = 200000;
       const MAX_MATCHES = 5000;
+      /* 【替换结果只覆盖前 20 万字符，必须写出来】
+       * 文本被截断时，replOut 里是「前 20 万字符处理后的结果、后面全丢」。
+       * 匹配结果那边有 note 提示，替换结果却什么都没有 —— 用户把这块
+       * 复制去覆盖原文件，后半段内容就没了。 */
+      const truncHint = div('field-hint', '');
+      /* 【每次 fire 一个序号：晚到的 worker 结果不能盖掉新的】
+       * 匹配跑在 Worker 里（最长 3 秒），而输入是 debounce 300ms 连续触发的。
+       * 用户改了表达式/文本之后，上一轮的 promise 仍会 resolve —— 没有序号时
+       * 它会把旧正则的匹配写进「匹配结果」，而输入框里已经是新正则，用户
+       * 据此判断"新正则匹配到了这些"，结论直接是错的（还会把状态行改回旧结论）。
+       * 这是本项目统一约定：凡异步回写界面都要先比序号。 */
+      let runSeq = 0;
       function fire() {
+        const token = ++runSeq;
         status.textContent = '';
         status.style.color = '';
         matchOut.value = ''; replOut.value = '';
+        truncHint.textContent = '';
         if (!patternIn.value) return;
       
         /* 【两类卡死，两道防线】**
@@ -175,12 +189,16 @@
           ? window.RegexWorker.audit(patternIn.value) : [];
       
         const finishWith = (result) => {
+          if (token !== runSeq) return;   // 过期一轮：输入已变，旧结果一律丢弃
           const notes = [];
           if (fullText.length > MAX_TEXT) {
             notes.push(`文本过长，只测了前 ${MAX_TEXT.toLocaleString()} 个字符`);
           }
           if (result.truncated) notes.push(`匹配超过 ${MAX_MATCHES} 处，只列前 ${MAX_MATCHES} 处`);
           const note = notes.length ? '（' + notes.join('；') + '）' : '';
+          truncHint.textContent = fullText.length > MAX_TEXT
+            ? `只处理了前 ${MAX_TEXT.toLocaleString()} 个字符：替换结果不包含后面的内容，不要直接拿它覆盖原文件。`
+            : '';
       
           /* 【超时是"中止"不是"失败"】必须说清界面为什么停住了、以及该改什么，
            * 否则用户会以为工具坏了。 */
@@ -199,6 +217,26 @@
           }
       
           const matches = result.matches || [];
+          /* 【替换结果必须真的算出来】
+           * 这个页面从写下那天起就有「替换为（支持 $1 $2）」输入框、一张
+           * 「替换结果」卡片和一个「复制替换结果」按钮，desc 也写着「批量替换」，
+           * 但 fire() 从头到尾没读过 replaceIn、也没往 replOut 写过一个字 ——
+           * 用户填好替换串、看着空盒子，复制按钮永远复制空字符串。
+           * 这里在**同一条正则刚被 worker 成功跑完**之后才做替换：
+           * 既然 worker 在 3 秒内跑完了这份（已被截到 20 万字符的）文本，
+           * 同一正则再跑一遍 replace 的复杂度是同一量级，不会把界面卡死；
+           * 超时 / 正则无效这两条早退路径已经在上面 return，不走这里。 */
+          if (replaceIn.value) {
+            try {
+              const re2 = new RegExp(patternIn.value, flags);
+              replOut.value = matches.length ? text.replace(re2, replaceIn.value) : '';
+            } catch (e) {
+              replOut.value = '';
+              status.textContent = '替换失败：' + window.api.errText(e);
+              status.style.color = 'var(--danger)';
+              return;
+            }
+          }
           if (!matches.length) {
             status.textContent = '无匹配' + note
               + (warns.length ? '　注意：这个形态有回溯风险' : '');
@@ -245,7 +283,7 @@
       page.appendChild(div('card', div('card-title', '匹配结果'),
         matchOut,
         div('form-row', h('span', { class: 'form-label' }, '替换'), replaceIn)));
-      page.appendChild(div('card', div('card-title', '替换结果'), replOut, div('form-row', btn('复制替换结果', 'btn-sm btn-secondary', () => copyText(replOut.value)))));
+      page.appendChild(div('card', div('card-title', '替换结果'), replOut, truncHint, div('form-row', btn('复制替换结果', 'btn-sm btn-secondary', () => copyText(replOut.value)))));
       [patternIn, flagsIn, testTa, replaceIn].forEach(el => el.addEventListener('input', window.ui.debounce(fire, 300)));
       fire();
     }

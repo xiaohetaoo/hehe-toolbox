@@ -185,7 +185,7 @@ module.exports = function register(ctx) {
          * uniqueTarget 的保证清掉本次新建的目标，避免失败后目录里留下
          * 一个打不开的半截同名文件。 */
         try { await fsp.rm(out, { force: true }); } catch (e2) {}
-        results.push({ input: f, out: null, ok: false, err: (err.message || '').includes('Cannot create') || /0x80040154/.test(err.message) ? '未检测到 Microsoft Office，请安装 Office 或 LibreOffice' : fmtErr(err) });
+        results.push({ input: f, out: null, ok: false, err: String((err && err.message) || '').includes('Cannot create') || /0x80040154/.test(String((err && err.message) || '')) ? '未检测到 Microsoft Office，请安装 Office 或 LibreOffice' : fmtErr(err) });
       }
     }
     return { engine: 'Office COM', results };

@@ -11,31 +11,50 @@
 #
 # 类别必须是元测试 CATEGORIES 里登记过的键，或者 `exact:<具体理由>`。
 
+scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂给 espree 解析成 AST（算每个域的行数/依赖/可变状态）。必须读原文 —— 剥掉注释会丢失「===== IPC: xxx =====」这些域标记，而域边界正是从注释里提取的。这不是「用源码字符串断言替代行为测试」，是静态分析工具。
+scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
 scripts/check-assertion-count.js | A=3 | B=0 | exact:四处 readFileSync 读的都是数据文件不是源码 —— package.json、reports/test-output.log（上一步的测试输出）、scripts/assertions-baseline.json（本守卫自己的基线）（第 4 处是判定分支里再读一次基线，同样是数据文件）；无源码断言
-scripts/check-installer-name.js | A=1 | B=8 | build-meta
+scripts/check-handlers.js | A=2 | B=0 | exact:读的是自己生成的 handlers.txt / hcount.txt，不是项目源码。同 patrol-runtime。
+scripts/check-installer-name.js | A=1 | B=7 | build-meta
+scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
+scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON 配置，用 JSON.parse 取 version），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与读配置无关。
+scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.txt / fcount.txt，不是项目源码。同 patrol-runtime。
+scripts/check-store-ready.js | A=5 | B=0 | exact:读的全是打包产物 —— 解包后的 AppxManifest.xml（要按 XML 结构校验 Identity/能力/图标引用）与 PNG 前 24 字节（取 IHDR 宽高）。SA-3 针对「用源码字符串断言替代行为测试」，与读产物无关；而且这些是 XML/二进制，无法用会剥注释的 readSrc 处理。
 scripts/ensure-electron.js | A=2 | B=0 | legacy-source-assertion
 scripts/ensure-release-notes.js | A=1 | B=0 | build-meta
 scripts/fix-release-title.js | A=1 | B=0 | build-meta
-scripts/gen-lint-baseline.js | A=1 | B=3 | build-meta
+scripts/gen-docs-index.js | A=2 | B=0 | exact:读的是 docs/ 下的 **Markdown 文档**（取每个文件第一行正文做摘要），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，而这是文档索引生成器，与源码断言无关。
+scripts/gen-icons.js | A=1 | B=0 | exact:读的是渲染产物（render-result.json）与待打包的 PNG 尺寸，不是源码。SA-3 针对「用源码字符串断言替代行为测试」，与读二进制图片无关。
+scripts/gen-lint-audit.js | A=3 | B=0 | exact:它审计的对象**就是注释**（eslint-disable 指令写在注释里）。用 readSrc 会剥掉注释，那等于把要审计的东西删掉了。这与 SA-3 的意图（别用源码字符串断言替代行为测试）无关 —— 它是文档生成器。
+scripts/gen-lint-baseline.js | A=1 | B=0 | build-meta
 scripts/gen-source-assertions-baseline.js | A=1 | B=0 | meta-self
+scripts/pack-icons.js | A=2 | B=0 | exact:读 PNG 二进制来拼 .ico（需要原始字节），不是读源码。ICO 格式要求把 PNG 数据原样嵌入，无法用剥注释的 readSrc。
 scripts/pack-zip.js | A=1 | B=0 | build-meta
+scripts/patrol-runtime.js | A=2 | B=0 | exact:读的是脚本自己刚生成的巡检报告（.tmp-patrol/report.txt、errors.json），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与它无关 —— 这个脚本本身就是行为测试。
 scripts/run-tests.js | A=2 | B=0 | exact:这是测试运行器本身，必须读测试脚本的原始文本才能判断它是否依赖 Electron（分组依据）。它不做任何"断言实现形态"的事，因此不存在需要剥注释的问题；上面的 electronNeeded 三条匹配已写「锁的是」
+scripts/split-check.js | A=2 | B=0 | exact:拆分工具的校验脚本：它要判断「main.js 里这段代码是否还在、搬到哪个新模块了」，必须读原文按行号/原文比对。readSrc 会剥注释并改变行号，校验结论会失真。读源码是本职，不是用源码字符串替代行为测试。
+scripts/split-ipc-domain.js | A=1 | B=0 | exact:拆分工具必须读**原文**而不是剥注释后的文本 —— 它的工作就是按行号切分 main.js 并原样搬到新模块，剥注释会把要搬的代码弄坏（注释里的说明正是拆分依据）。这不是"用源码字符串断言替代行为测试"，是代码生成工具。
+scripts/split-run.js | A=1 | B=0 | exact:拆分工具的执行脚本：读 main.js 原文后按 `split(/\r?\n/)` 取行、按行号切片搬到新模块。必须 raw —— readSrc 剥注释会让行号映射整体错位，切出来的区间就不是原来那段代码。
 scripts/test-acl-diagnose-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-acl-gate-e2e.js | A=2 | B=0 | e2e-fixture
-scripts/test-acl-repair.js | A=4 | B=34 | legacy-read
+scripts/test-acl-repair.js | A=4 | B=33 | legacy-read
 scripts/test-assertion-guard.js | A=2 | B=0 | exact:那 2 处读的是 scripts/run-tests.js 与 scripts/check-assertion-count.js 的**字面量集合成员**（EXIT_ONLY 表），必须拿原始文本 —— readSrc 只服务 js/ 下的应用源码，且它剥注释的语义与这里无关（要的就是源码里写的名字）。B=0：本用例靠直接比对两张表的成员来锁「口径一致」，不是匹配源码形态的断言。
+scripts/test-auto-update-wiring.js | A=2 | B=0 | exact:两处读的是 main.js 与 .github/workflows/release.yml 的原文 —— 本测试要验的是「发版流程有没有把安装包和 latest.yml 传上去」这种**流程配置事实**，不是 JS 源码断言；release.yml 是 YAML，readSrc 不适用（它剥 // 注释会把 YAML 里的 URL 吃掉）。这 10 条守卫锁的是「自动更新永远查不到新版且不报错」这类缺陷。
 scripts/test-aux-csp.js | A=4 | B=0 | legacy-source-assertion
-scripts/test-aux-windows-csp.js | A=4 | B=8 | legacy-read
 scripts/test-aux-lang-live.js | A=1 | B=0 | exact:那 1 处 fs.readFileSync 读的是本测试刚让 Electron 子进程写出的 result.json（运行时探针结果，不是项目源码；readSrc 的剥注释/项目根语义都不适用）
+scripts/test-aux-windows-csp.js | A=4 | B=5 | legacy-read
+scripts/test-backup-copy.js | A=7 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 6 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容：B1/B10/B11 各 1~2 处），与项目源码无关，只是扫描器按 readFileSync 一律计数
+scripts/test-backup-incremental.js | A=3 | B=0 | exact:这 3 处读的是测试自己刚写入 dest/ 的产物文件（a.txt / old-from-last-time.txt / b.txt），用来断言「内容确实更新了」，不是项目源码；同文件里真正读 ipc/fs-ops.js 的那处已改走 readSrc。
 scripts/test-batch-cancel.js | A=1 | B=1 | exact:读三个批量工具原文核对取消标志的声明/循环检查/停止按钮/收尾复位。行为断言需要真实跑批量（几十张图几分钟）且无法验证取消时机，源码形态断言成本最低。
 scripts/test-chain.js | A=1 | B=0 | exact:读源码核对工具链的操作通道签名（位置参数 vs 对象、单文件 vs 批量、图片压缩走 canvas）。这类错误传错了也不报错，只能对源码判；真机跑一遍已在 CDP 覆盖。
 scripts/test-channels-sync.js | A=2 | B=1 | legacy-read
+scripts/test-ci-env.js | A=1 | B=0 | exact:读的是每个 test-*.js 的源码原文，用来判断它是否依赖界面文案（正则扫 executeJavaScript / textContent / 中文按钮名）。必须用原文而不是 readSrc：readSrc 会剥注释，而这些危险信号恰好常出现在注释示例里 —— 剥掉注释反而会漏判。这是本脚本的扫描输入，不是源码断言。
+scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本断言」—— 一处读 package.json 用 node crypto 独立算一遍哈希，与 CLI 输出比对（测试数据）；一处读 cli/hehe-cli.js 检查它有没有 require electron（依赖检查）。都不涉及剥注释后的语义比对，所以不用 readSrc。
 scripts/test-click-sweep.js | A=1 | B=0 | e2e-fixture
 scripts/test-clip-history.js | A=1 | B=0 | exact:迁移自 round15 的 2 / 16a / 16b。倒计时分支与裁剪上限只能看源码形态（真跑要等 25 分钟倒计时 + 真实剪贴板事件）；16b 的「淘汰图片必须回收文件」有行为断言。
 scripts/test-cmdk.js | A=1 | B=0 | exact:读源码核对命令面板的接线（依赖方向、导出函数、加载顺序、Ctrl+K 去向）。运行时已由 CDP 真机走查覆盖 14 项，Node 侧构造不出窗口与焦点。
 scripts/test-color-picker.js | A=1 | B=0 | exact:读 js/tools/dev.js 原文核对 COLORREF 的 BGR 组合式、HSL 的 gg<bb 修正、历史去重与初次渲染调用。换算本身的正确性由行为断言覆盖（CP1-CP3），此处的源码匹配只做「实现与测试抄本不漂移」的印证。
 scripts/test-crash-log.js | A=1 | B=0 | exact:那 1 处是 readFile() 助手，读的是测试自己在 %TEMP% 里刚写的 crash.log（运行时日志正文，不是项目源码，没有剥注释的语义）；另有 3 处直接调用已改成走这个助手；对 main.js 的 4 条接线断言走 readMain()，已写「锁的是」
-scripts/test-critical-dirs.js | A=1 | B=0 | legacy-source-assertion
 scripts/test-crossdrive.js | A=1 | B=0 | e2e-fixture
 scripts/test-crypt-guard.js | A=1 | B=0 | exact:那 1 处 fs.readFileSync 读的是用例自己在 %TEMP% 里刚写的 a.txt / b.txt（CS5 用来实测「rename 到已存在目标会静默覆盖」这个前提），不是项目源码；换成 readSrc 无从谈起
 scripts/test-crypto-file.js | A=4 | B=0 | exact:迁移自 round13 的 1a/1b/1c。加密格式的边界只能用构造出的字节序列验证；A=4 是读取测试自己生成的临时密文文件（夹具，不是项目源码）
@@ -43,120 +62,99 @@ scripts/test-csp-wasm.js | A=3 | B=0 | exact:三处裸读都是为"原样检查�
 scripts/test-css-responsive.js | A=1 | B=0 | exact:读 css/app.css 原文找 .home-cats 的 4 列基准与 @media 覆盖 —— 与 test-css-vars 同理，readSrc 是给 js 的（剥 // 注释），对 CSS 不适用；这里读的是选择器与断点宽度字面量。
 scripts/test-css-vars.js | A=6 | B=0 | exact:A=3（CSS1/CSS2）扫 css/app.css 与 snip/pin/ruler.html 找变量定义与 var() 引用，必须读原始文本 —— readSrc 是给 js 用的（剥 // 与 /* */），对 CSS/HTML 不适用。A=6 多的 3 处来自 CSS3：扫 js/ 内联样式里的 var() 引用（补 F3 的测试盲区，--fill-1 就是只在 js 里被引用而未定义），其中 1 处读 js 文件后自己剥注释、1 处读 app.css 取变量定义、1 处读三个辅助窗口 html 取 --aux-* 定义。读的都是字面量，不做形态断言。
 scripts/test-danger-inline-enable.js | A=2 | B=0 | e2e-fixture
-scripts/test-destructive.js | A=1 | B=11 | legacy-source-assertion
+scripts/test-destructive.js | A=1 | B=8 | legacy-source-assertion
 scripts/test-destructive2.js | A=0 | B=64 | legacy-source-assertion
 scripts/test-dir-move-e2e.js | A=4 | B=0 | e2e-fixture
-scripts/test-dir-move-impl.js | A=3 | B=14 | exact:这 9 条锁的是内部链接改写 / 悬空链接 stat 判据 / PS_PATH_BATCH 分块 / innerLinkCount 同源，都只能看源码形态（真搬家要完整目录树与真实链接）；2 处 readFileSync 是 read() 助手与 8.3 短名测试读 %TEMP% 夹具
-scripts/test-dir-move.js | A=0 | B=26 | legacy-source-assertion
+scripts/test-dir-move-impl.js | A=3 | B=12 | exact:这 9 条锁的是内部链接改写 / 悬空链接 stat 判据 / PS_PATH_BATCH 分块 / innerLinkCount 同源，都只能看源码形态（真搬家要完整目录树与真实链接）；2 处 readFileSync 是 read() 助手与 8.3 短名测试读 %TEMP% 夹具
+scripts/test-dir-move.js | A=0 | B=25 | legacy-source-assertion
 scripts/test-disk-health-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-drop-route.js | A=1 | B=0 | exact:扫 js/tools 下所有工具文件提取真实的 register id，用来校验路由表没有引用不存在的工具。这里必须读原始文本而不能用 readSrc —— readSrc 默认剥注释，被注释掉的 register 块也要把 id 算进来，否则会误报「路由表引用了不存在的工具」。读的是 id 字面量，不做形态断言。
-scripts/test-dz-el.js | A=2 | B=13 | legacy-source-assertion
-scripts/test-expr-eval.js | A=1 | B=2 | legacy-source-assertion
+scripts/test-dz-el.js | A=2 | B=12 | legacy-source-assertion
+scripts/test-err-human-wiring.js | A=1 | B=0 | exact:这里读 lib/err-human.js 原文是为了用 vm.runInContext **真正执行它**（验证 window.ErrHuman 能否挂上、真实错误能否翻成人话），不是做源码文本断言。readSrc 会剥注释，剥完的文本不保证仍可执行，所以必须读原文；该模块的行为正确性由加上本文件共 17+10 条行为断言覆盖
+scripts/test-expr-eval.js | A=0 | B=2 | legacy-source-assertion
 scripts/test-extract-safety.js | A=2 | B=0 | e2e-fixture
 scripts/test-fail-text.js | A=1 | B=0 | legacy-source-assertion
+scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 —— ① package.json（JSON 配置，用 JSON.parse）；② scripts/run-tests.js 里 SLOW 白名单那段文本（验证筛选表非空）。这是测试调度器的元信息，不是被测试的实现。
 scripts/test-file-unlock-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-fs-ops.js | A=6 | B=0 | exact:迁移自 round2。A=6 是用例读取测试自己生成的临时文件（唯一名/临时名/分片/跨卷复制结果），用于验证「不覆盖已有文件」「跨卷内容正确」这类契约，不是读项目源码
 scripts/test-harness.js | A=0 | B=1 | legacy-source-assertion
 scripts/test-hash-results.js | A=1 | B=1 | exact:迁移自 round15 的 3a。结果回填依赖 filePicker 的 rowEnd 回调与真实 DOM，单测只能断言「按路径存进 Map + rowEnd 回填」这个形态；3b 用等价实现验了行为。
 scripts/test-hosts-fallback.js | A=2 | B=0 | e2e-fixture
 scripts/test-hosts-restore.js | A=4 | B=0 | e2e-fixture
-scripts/test-i18n-coverage.js | A=10 | B=25 | legacy-source-assertion
+scripts/test-i18n-coverage-media.js | A=4 | B=0 | exact:一处在 vm 沙箱里执行 js/tools/i18n.js（必须用原文：剥注释会破坏语法），其余三处读工具源码用于「表与调用点两边集合是否相等」的比对 —— 需要剥注释后的文本做正则扫描，readSrc 不做这件事。这 7 条守卫锁的是「英文界面漏成中文」这一类缺陷。
+scripts/test-i18n-coverage.js | A=9 | B=19 | legacy-source-assertion
 scripts/test-i18n-dict.js | A=1 | B=0 | exact:那 1 处读的是 js/i18n.js 原文并用 new Function 加载真实 DICT —— 必须拿原始文本（要的是字面量数据，不是剥注释后的形态）；A=1 是它唯一的读取
 scripts/test-improvements-a.js | A=1 | B=0 | exact:那 1 处读的是 Electron 子进程写出的探测结果 JSON（%TEMP% 下），不是项目源码；本脚本全部是真实渲染后的事件/DOM 断言，没有源码匹配断言
 scripts/test-ipc-channels.js | A=4 | B=0 | legacy-read
 scripts/test-ipc-ctx.js | A=2 | B=0 | legacy-source-assertion
 scripts/test-ipc-split.js | A=3 | B=0 | legacy-source-assertion
 scripts/test-job-ownership.js | A=1 | B=0 | exact:那 1 处 readFileSync 读的是 main.js，但**不能**用 harness 的 readMain —— 它对同一文件有模块级缓存，本文件顶部已调用过一次，再调拿到的是修改前的快照（实测因此让 JO7 假红）。这里必须从磁盘重读再 stripComments
-scripts/test-job-prefix-sync.js | A=5 | B=6 | legacy-source-assertion
+scripts/test-job-prefix-sync.js | A=5 | B=5 | legacy-source-assertion
+scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。
 scripts/test-job-stream-isolation.js | A=2 | B=0 | legacy-read
 scripts/test-job-subscribe.js | A=2 | B=0 | legacy-read
 scripts/test-keyboard-a11y.js | A=1 | B=0 | exact:那 1 处读的是 Electron 子进程写出的探测结果 JSON（%TEMP% 下），不是项目源码；本脚本的断言全部是真实渲染后的 DOM/样式探测，没有源码匹配断言
 scripts/test-lan-scan.js | A=1 | B=0 | exact:迁移来的 read() 助手用 fs.readFileSync 读 js/tools/lan-scan.js 源码（该文件整体形态是自建助手，改成 readSrc 会改变既有行为，属语义变更）
+scripts/test-lib-wiring.js | A=4 | B=0 | exact:读的是 index.html 与 js/ 下脚本的原文 —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉，实测 8KB→3.4KB），而本测试要扫的是"哪些脚本被加载、顺序如何"这种**结构事实**，不是 JS 源码文本断言。这 4 条守卫锁的是「lib 模块写好了但没接线」这一类缺陷（v0.10.1 真实漏掉过 lib/job-queue.js）。
 scripts/test-lib.js | A=1 | B=0 | exact:A=1：readAny() 助手读项目源码遍历「全库」检查展开传参（Math.max(...arr) 这类）。
-scripts/test-links.js | A=2 | B=41 | exact:同上：迁移来的 read() 助手读 lib/links.js 与 js/tools/link-doctor.js 源码，与文件原有的助手风格一致
+scripts/test-links.js | A=2 | B=37 | exact:同上：迁移来的 read() 助手读 lib/links.js 与 js/tools/link-doctor.js 源码，与文件原有的助手风格一致
 scripts/test-markdown-sanitize.js | A=1 | B=0 | exact:读 office.js/dev.js/text-tools.js 原文核对 marked.parse 调用点的守卫与退化路径、index.html 的 DOMPurify 加载。XSS 防御深度无法用行为断言验证（DOMPurify 缺失才会走退化路径，正常环境不会触发）。
-scripts/test-media-ffmpeg.js | A=1 | B=3 | exact:rec:start 覆盖语义与系统闸门的分离，只能看源码形态（真开录要 ffmpeg+桌面捕获），行为面由 test-destructive 的 rec:stop 覆盖
-scripts/test-media-split.js | A=6 | B=8 | legacy-source-assertion
+scripts/test-media-ffmpeg.js | A=1 | B=2 | exact:rec:start 覆盖语义与系统闸门的分离，只能看源码形态（真开录要 ffmpeg+桌面捕获），行为面由 test-destructive 的 rec:stop 覆盖
+scripts/test-media-split.js | A=6 | B=3 | legacy-source-assertion
 scripts/test-modal-close.js | A=1 | B=0 | exact:迁移自 round15 的 10a/10b。modal 的 onClose 是否被传、是否被 try/catch 包住，只能看源码（要验行为得真点弹窗）；10c 用 Promise.race 把「永不 settle」变成可判定失败。
 scripts/test-module-intro.js | A=1 | B=0 | exact:读 js/registry.js 的 MODULES 原文核对 intro/introEn 的条数、长度、是否抄了 desc、英文里有无中文。这些都是对源码文本的判定；卡片真的显示介绍由 CDP 真机走查覆盖（4 项 + 深浅色截图）。
 scripts/test-mojibake.js | A=3 | B=0 | exact:第 1 处读 lib/mojibake 源码（legacy-read 同理）；另两处读 scripts/fixtures/mojibake-golden.json 与 mojibake-corpus.json —— 那是测试夹具（预存的外部编码器结果与语料快照），不是项目源码，也没有注释要剥
-scripts/test-packaged-assets.js | A=2 | B=4 | legacy-read
+scripts/test-packaged-assets.js | A=2 | B=3 | legacy-read
 scripts/test-packaged-isdev.js | A=2 | B=0 | e2e-fixture
-scripts/test-path-guard.js | A=1 | B=6 | exact:A=1：25a 用例读 lib/path-guard.js 源码。B=6：F2（非递归删除系统深层）与 F5（checkOverwritable 类型闸门）两条修复的判据都是「某个分支条件被去掉/被加回」，行为上验要真实删除 System32 下的文件，不可行 —— 所以锁源码形态：深层保护不受 recursive 限定、两个闸门共用 stringPathOrError 助手。
+scripts/test-page-hotkeys-wiring.js | A=2 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉）。这里校验的是「模块加载顺序」这个结构事实：page-hotkeys 必须在 lib/hotkey 之后、js/app.js 之前。
+scripts/test-page-hotkeys.js | A=2 | B=0 | exact:这 2 处是 vm.runInContext 的入参，必须在隔离上下文里执行脚本原文 —— readSrc 会剥注释、改变行号，vm 报错时的 filename:line 就与源文件对不上，排障会指向错误的位置。
+scripts/test-page-lifecycle-boot.js | A=2 | B=0 | exact:这两处读的是 lib/page-lifecycle.js 与 js/page-lifecycle-boot.js 的原文，用来在 vm 沙箱里**真正执行**它们，验证「模块存在/缺失两种环境下行为一致」。readSrc 会剥注释，剥完的文本不保证仍可执行；而剥注释恰恰会破坏 vm 里的语法。这两个模块的行为正确性由本文件 12 条 + test-page-lifecycle.js 20 条覆盖。
+scripts/test-path-guard.js | A=1 | B=5 | exact:A=1：25a 用例读 lib/path-guard.js 源码。B=6：F2（非递归删除系统深层）与 F5（checkOverwritable 类型闸门）两条修复的判据都是「某个分支条件被去掉/被加回」，行为上验要真实删除 System32 下的文件，不可行 —— 所以锁源码形态：深层保护不受 recursive 限定、两个闸门共用 stringPathOrError 助手。
 scripts/test-pdf-pages.js | A=1 | B=0 | exact:读 js/tools/pdf-pages.js 原文核对旋转累加、从源文件重新 load、删空回滚、三表登记。这些是「逻辑结构」而非可计算的值；parseRange 的真实行为已由 vm 沙箱行为断言覆盖（PP1-PP4）。
 scripts/test-pick-point.js | A=1 | B=0 | exact:迁移自 round15 的 4a/4b/4c。取色坐标要真实鼠标事件与真实屏幕才测得到，所以断言 calcPickPoint 的形态与调用点传的是 screenX/screenY；4a 抽真函数跑行为。
 scripts/test-picker-func.js | A=1 | B=0 | e2e-fixture
 scripts/test-pinyin.js | A=1 | B=0 | exact:那 1 处读的是 Electron 子进程写出的探测结果 JSON（%TEMP% 下），不是项目源码；本脚本对 lib/pinyin.js 用 require 直接调用，对 index.html 的引入检查走 readSrc
 scripts/test-pomodoro-target.js | A=1 | B=0 | exact:迁移自 round15 的 12a。这个缺陷的形态本身就是「countIn 创建后从未被读取」，由 no-unused-vars 直接指出；修好后要断言的仍是「它被读了」这个形态。
-scripts/test-powergate.js | A=2 | B=3 | legacy-source-assertion
+scripts/test-powergate.js | A=1 | B=3 | legacy-source-assertion
+scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
 scripts/test-pwd-bias.js | A=1 | B=0 | legacy-source-assertion
 scripts/test-random-inputs.js | A=1 | B=0 | exact:迁移自 round15 的 11a/11b。两个 input 是否是不同元素、rangeA 是否只出现一次，属于 DOM 结构断言，要验行为得起渲染层。
-scripts/test-reentry-guard.js | A=7 | B=22 | legacy-read
-scripts/test-regressions.js | A=1 | B=56 | legacy-source-assertion
-scripts/test-report-fixes.js | A=1 | B=35 | legacy-read
+scripts/test-reentry-guard.js | A=7 | B=7 | legacy-read
+scripts/test-regressions.js | A=1 | B=45 | legacy-source-assertion
+scripts/test-report-fixes.js | A=1 | B=32 | legacy-read
+scripts/test-round33-fixes.js | A=1 | B=0 | exact:遍历 js/ 目录读源码原文，用于按**块位置**判断某个 registerPageLifecycle 调用里有没有 onEnter。必须用原文：readSrc 会剥注释，而剥完的文本无法用括号配平定位「这一块」的边界（注释里的括号会破坏配平）。
 scripts/test-runcmd.js | A=0 | B=1 | legacy-source-assertion
-scripts/test-schedule.js | A=0 | B=3 | legacy-source-assertion
+scripts/test-runtime-patrol-guard.js | A=1 | B=0 | exact:读的是巡检脚本的源码文本（patrol-runtime.js / check-regressions.js 等），不是 main.js 那种「被测项目源码」。SA-3 禁止的是「用源码字符串断言替代行为测试」，而这个测试锁的正是「巡检脚本里有没有防假绿的闸」—— 那只能读脚本源码。
+scripts/test-schedule.js | A=0 | B=2 | legacy-source-assertion
+scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待检查的模块原文** —— ① lib/settings-panel.js 的原文（SP1 要在 vm 里跑它验证 UMD，剥注释会改变被测结构）；② index.html（不能用 readSrc，会剥 // 注释吃掉内容）。
+scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
 scripts/test-shell-unsub.js | A=0 | B=1 | exact:shellCleanup 的 splice 形态与 9 个事件的 sub 登记，行为面已由本文件前 3 条真实 bus 断言覆盖，这 3 条锁的是源码里确实这么写
 scripts/test-single-instance.js | A=2 | B=12 | legacy-read
 scripts/test-snip-temp.js | A=0 | B=3 | legacy-source-assertion
+scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里校验的是「脚本加载顺序」这种结构事实：sort-tools 与 card-drag 必须早于 app.js。
 scripts/test-source-assertions.js | A=1 | B=0 | meta-self
 scripts/test-spawn-detached.js | A=1 | B=0 | exact:那 1 处读的是**主进程树的每一个文件**（main.js + ipc/*.js，文件名在循环里动态拼出），要的是"这一批文件里还有没有裸 spawn"。readSrc/readMain 都不接受动态清单 —— readMain 只返回拼接后的一整串，行号与文件对不上；而这条断言报错时必须指出**是哪个文件**漏改（历史回归：只修 main.js、ipc/media-ffmpeg.js 的 6 处 taskkill 没动，断言却绿）。所以这里必须逐文件读，并自己 stripComments 后扫描
-scripts/test-startup-timing.js | A=7 | B=29 | legacy-source-assertion
+scripts/test-startup-timing.js | A=7 | B=28 | legacy-source-assertion
 scripts/test-static-server.js | A=1 | B=0 | exact:迁移自 round15 的 5a/5b。server:status 是否存在、页面是否查一次并回填，要真起服务器才能验行为；这两条锁的是「通道确实存在且被调用」。
 scripts/test-stopwatch-resume.js | A=1 | B=5 | legacy-source-assertion
+scripts/test-store-config.js | A=3 | B=0 | exact:三处读的都不是「项目源码文本」——① package.json（JSON 配置，用 JSON.parse 读）；② scripts/prepare-store-screenshots.js 的 MAP 数组（统计截图数量，需要原文做正则提取，readSrc 剥注释后反而可能改变数组形态）；③ docs/store-submission.md（商店文案，检查广告法禁用词）。全是读数据/配置，不是源码断言。
 scripts/test-store-health.js | A=3 | B=0 | exact:B=7 锁的是「损坏的 store 必须先备份再回退」的实现形态（真跑要伪造损坏的 store 文件）；A=3 是读测试自己写出的临时 store 文件
+scripts/test-store-tooling.js | A=5 | B=0 | exact:读的是构建期脚本源码（gen-icons/build-appx/verify-appx-icons/check-store-ready）与图标 PNG 二进制。理由：① 这四个脚本不打包进 app.asar，无法用包内校验，只能在仓库侧读源文件；② 图标是二进制，必须用 pngjs 解析像素才能区分「木」（4 画）与「核」（10 画），SA-3 的剥注释 readSrc 对二进制无意义。与 test-tool-i18n.js 同类（它也用 readFileSync 读源码）。
 scripts/test-svc-action.js | A=0 | B=3 | legacy-source-assertion
 scripts/test-sweep-preview.js | A=1 | B=0 | exact:读 main.js 原文找 sweepPreviewTmp 的函数体与 Promise.all 接线 —— 与 test-assertion-guard 同理，readSrc 只服务 js/ 下应用源码且剥注释语义无关；这里读的是函数名与目录字面量。
+scripts/test-tab-order.js | A=2 | B=0 | exact:两处读的都是**配置/待执行源码** —— ① index.html（HTML，不能用 readSrc，会剥 // 注释吃掉内容）；② lib/tab-order.js 的原文（TO11 验证 UMD 包装能否在浏览器执行，剥注释会改变被测结构）。
 scripts/test-target-e2e.js | A=1 | B=0 | e2e-fixture
-scripts/test-tool-i18n.js | A=4 | B=4 | legacy-source-assertion
-scripts/test-tool-order.js | A=2 | B=2 | legacy-source-assertion
+scripts/test-tool-i18n.js | A=4 | B=3 | legacy-source-assertion
+scripts/test-tool-order.js | A=2 | B=0 | legacy-source-assertion
 scripts/test-tray-i18n.js | A=3 | B=1 | e2e-fixture
 scripts/test-ui-consistency.js | A=5 | B=0 | exact:读 js/icons.js 与全部 js/ 源码核对图标引用、硬编码颜色、window.ui 两份导出面的一致性。iconSvg 对未知名静默回退 info 不报错、Object.assign(window) 与 window.ui 双导出面必然漂移 —— 都只能扫源码文本。
 scripts/test-ui-dpi-fixes.js | A=1 | B=0 | exact:那 1 处读的是本测试在 %TEMP% 里让 Electron 子进程写出的探测结果 JSON（运行时数据，不是项目源码，没有剥注释的语义）；对 ruler-2.js / main.js / convert.js / app.css 的 4 处源码读取已全部改用 readSrc
 scripts/test-ui-prefs-sync.js | A=1 | B=0 | exact:那 1 处用 fs.readFileSync 读 js/channels.js 是为了把它**原样求值**（在最小 window 桩里跑出 window.Channels 再比对，属于行为断言）。不能换成 readSrc：readSrc 会先剥注释，而这里要跑的就是项目里那份 IIFE 原文；剥过注释的文本虽语义等价，却让「求值的是项目里那份」这个前提不再直观。求值前也不需要剥注释 —— 注释本就不参与语义
 scripts/test-update-cleanup.js | A=0 | B=2 | legacy-source-assertion
+scripts/test-version-sync.js | A=5 | B=0 | exact:五处读的全是**配置与文档文件** —— package.json / package-lock.json（用 JSON.parse 校验版本一致）、docs/release-notes/v*.md、index.html。没有一处读项目源码做"实现形态"断言，与 SA-3 的意图（别用源码字符串断言替代行为测试）无关。
 scripts/test-version.js | A=3 | B=0 | exact:三处读的都是用例自己在 %TEMP% 里生成的 package.json 副本（验证 --write 是否落盘、是否只改一行），不是项目源码
 scripts/test-win-layout.js | A=1 | B=0 | exact:读 js/tools/win-layout.js 与 js/icons.js 原文核对 Place 的 Win32 常量、图标名是否在库里、三表登记。几何计算的正确性由 vm 沙箱行为断言覆盖（WL1-WL8 共 8 组），此处只锁结构与登记。
 scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
+scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
 scripts/verify-dist-round3.js | A=0 | B=1 | build-meta
 scripts/version.js | A=3 | B=0 | build-meta
-scripts/test-err-human-wiring.js | A=1 | B=0 | exact:这里读 lib/err-human.js 原文是为了用 vm.runInContext **真正执行它**（验证 window.ErrHuman 能否挂上、真实错误能否翻成人话），不是做源码文本断言。readSrc 会剥注释，剥完的文本不保证仍可执行，所以必须读原文；该模块的行为正确性由加上本文件共 17+10 条行为断言覆盖
-scripts/test-backup-copy.js | A=7 | B=0 | exact:其中 1 处读 ipc/fs-ops.js 是为了用 new Function 真正执行 copyTree 函数体（验证失败不留半套、取消清理、同源拒绝等行为），readSrc 剥注释后的文本不保证可执行；另外 6 处读的是**测试自己刚写出来的临时文件**（比对复制结果内容：B1/B10/B11 各 1~2 处），与项目源码无关，只是扫描器按 readFileSync 一律计数
-scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 会剥 // 注释，实测把 HTML 从 8KB+ 剥成 3.4KB，video-press 的 script 标签整段消失）。这里要校验的是「脚本加载顺序」这个结构事实，不是 JS 源码文本断言。
-scripts/test-job-queue-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里要校验的是"脚本加载顺序"这个结构事实。
-scripts/test-page-lifecycle-boot.js | A=2 | B=0 | exact:这两处读的是 lib/page-lifecycle.js 与 js/page-lifecycle-boot.js 的原文，用来在 vm 沙箱里**真正执行**它们，验证「模块存在/缺失两种环境下行为一致」。readSrc 会剥注释，剥完的文本不保证仍可执行；而剥注释恰恰会破坏 vm 里的语法。这两个模块的行为正确性由本文件 12 条 + test-page-lifecycle.js 20 条覆盖。
-scripts/test-lib-wiring.js | A=4 | B=0 | exact:读的是 index.html 与 js/ 下脚本的原文 —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉，实测 8KB→3.4KB），而本测试要扫的是"哪些脚本被加载、顺序如何"这种**结构事实**，不是 JS 源码文本断言。这 4 条守卫锁的是「lib 模块写好了但没接线」这一类缺陷（v0.10.1 真实漏掉过 lib/job-queue.js）。
-scripts/test-round33-fixes.js | A=1 | B=0 | exact:遍历 js/ 目录读源码原文，用于按**块位置**判断某个 registerPageLifecycle 调用里有没有 onEnter。必须用原文：readSrc 会剥注释，而剥完的文本无法用括号配平定位「这一块」的边界（注释里的括号会破坏配平）。
-scripts/test-backup-incremental.js | A=3 | B=0 | exact:这 3 处读的是测试自己刚写入 dest/ 的产物文件（a.txt / old-from-last-time.txt / b.txt），用来断言「内容确实更新了」，不是项目源码；同文件里真正读 ipc/fs-ops.js 的那处已改走 readSrc。
-scripts/test-page-hotkeys.js | A=2 | B=0 | exact:这 2 处是 vm.runInContext 的入参，必须在隔离上下文里执行脚本原文 —— readSrc 会剥注释、改变行号，vm 报错时的 filename:line 就与源文件对不上，排障会指向错误的位置。
-scripts/test-page-hotkeys-wiring.js | A=2 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉）。这里校验的是「模块加载顺序」这个结构事实：page-hotkeys 必须在 lib/hotkey 之后、js/app.js 之前。
-scripts/test-i18n-coverage-media.js | A=4 | B=0 | exact:一处在 vm 沙箱里执行 js/tools/i18n.js（必须用原文：剥注释会破坏语法），其余三处读工具源码用于「表与调用点两边集合是否相等」的比对 —— 需要剥注释后的文本做正则扫描，readSrc 不做这件事。这 7 条守卫锁的是「英文界面漏成中文」这一类缺陷。
-scripts/test-cli.js | A=2 | B=0 | exact:两处读文件都不是「源码文本断言」—— 一处读 package.json 用 node crypto 独立算一遍哈希，与 CLI 输出比对（测试数据）；一处读 cli/hehe-cli.js 检查它有没有 require electron（依赖检查）。都不涉及剥注释后的语义比对，所以不用 readSrc。
-scripts/test-auto-update-wiring.js | A=2 | B=0 | exact:两处读的是 main.js 与 .github/workflows/release.yml 的原文 —— 本测试要验的是「发版流程有没有把安装包和 latest.yml 传上去」这种**流程配置事实**，不是 JS 源码断言；release.yml 是 YAML，readSrc 不适用（它剥 // 注释会把 YAML 里的 URL 吃掉）。这 10 条守卫锁的是「自动更新永远查不到新版且不报错」这类缺陷。
-scripts/test-ci-env.js | A=1 | B=0 | exact:读的是每个 test-*.js 的源码原文，用来判断它是否依赖界面文案（正则扫 executeJavaScript / textContent / 中文按钮名）。必须用原文而不是 readSrc：readSrc 会剥注释，而这些危险信号恰好常出现在注释示例里 —— 剥掉注释反而会漏判。这是本脚本的扫描输入，不是源码断言。
-scripts/test-auto-update.js | A=1 | B=0 | exact:读的是 lib/auto-update.js 原文，用来校验 shouldAutoUpdate 里 isStore 判断的**先后顺序**（必须在 enabled 之前）。必须用原文：readSrc 会剥注释，而这里要连注释里的说明一起看 —— 注释恰好解释了为什么必须排在最前。
-scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
-scripts/prepare-store-screenshots.js | A=1 | B=0 | exact:读的是图片文件字节（fs.statSync/existsSync 之外的那处是读 PNG），不是项目源码。SA-3 的意图是"别用源码字符串断言替代行为测试"，与此无关。
-scripts/test-store-config.js | A=3 | B=0 | exact:三处读的都不是「项目源码文本」——① package.json（JSON 配置，用 JSON.parse 读）；② scripts/prepare-store-screenshots.js 的 MAP 数组（统计截图数量，需要原文做正则提取，readSrc 剥注释后反而可能改变数组形态）；③ docs/store-submission.md（商店文案，检查广告法禁用词）。全是读数据/配置，不是源码断言。
-scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里校验的是「脚本加载顺序」这种结构事实：sort-tools 与 card-drag 必须早于 app.js。
-scripts/split-ipc-domain.js | A=3 | B=0 | exact:拆分工具必须读**原文**而不是剥注释后的文本 —— 它的工作就是按行号切分 main.js 并原样搬到新模块，剥注释会把要搬的代码弄坏（注释里的说明正是拆分依据）。这不是"用源码字符串断言替代行为测试"，是代码生成工具。
-scripts/split-check.js | A=2 | B=0 | exact:拆分工具的校验脚本：它要判断「main.js 里这段代码是否还在、搬到哪个新模块了」，必须读原文按行号/原文比对。readSrc 会剥注释并改变行号，校验结论会失真。读源码是本职，不是用源码字符串替代行为测试。
-scripts/split-run.js | A=1 | B=0 | exact:拆分工具的执行脚本：读 main.js 原文后按 `split(/\r?\n/)` 取行、按行号切片搬到新模块。必须 raw —— readSrc 剥注释会让行号映射整体错位，切出来的区间就不是原来那段代码。
-scripts/patrol-runtime.js | A=2 | B=0 | exact:读的是脚本自己刚生成的巡检报告（.tmp-patrol/report.txt、errors.json），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与它无关 —— 这个脚本本身就是行为测试。
-scripts/check-handlers.js | A=2 | B=0 | exact:读的是自己生成的 handlers.txt / hcount.txt，不是项目源码。同 patrol-runtime。
-scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.txt / fcount.txt，不是项目源码。同 patrol-runtime。
-scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
-scripts/test-runtime-patrol-guard.js | A=2 | B=0 | exact:读的是巡检脚本的源码文本（patrol-runtime.js / check-regressions.js 等），不是 main.js 那种「被测项目源码」。SA-3 禁止的是「用源码字符串断言替代行为测试」，而这个测试锁的正是「巡检脚本里有没有防假绿的闸」—— 那只能读脚本源码。
-scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
-scripts/gen-docs-index.js | A=3 | B=0 | exact:读的是 docs/ 下的 **Markdown 文档**（取每个文件第一行正文做摘要），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，而这是文档索引生成器，与源码断言无关。
-scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 —— ① package.json（JSON 配置，用 JSON.parse）；② scripts/run-tests.js 里 SLOW 白名单那段文本（验证筛选表非空）。这是测试调度器的元信息，不是被测试的实现。
-scripts/test-version-sync.js | A=5 | B=0 | exact:五处读的全是**配置与文档文件** —— package.json / package-lock.json（用 JSON.parse 校验版本一致）、docs/release-notes/v*.md、index.html。没有一处读项目源码做"实现形态"断言，与 SA-3 的意图（别用源码字符串断言替代行为测试）无关。
-scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂给 espree 解析成 AST（算每个域的行数/依赖/可变状态）。必须读原文 —— 剥掉注释会丢失「===== IPC: xxx =====」这些域标记，而域边界正是从注释里提取的。这不是「用源码字符串断言替代行为测试」，是静态分析工具。
-scripts/test-tab-order.js | A=2 | B=0 | exact:两处读的都是**配置/待执行源码** —— ① index.html（HTML，不能用 readSrc，会剥 // 注释吃掉内容）；② lib/tab-order.js 的原文（TO11 验证 UMD 包装能否在浏览器执行，剥注释会改变被测结构）。
-scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待检查的模块原文** —— ① lib/settings-panel.js 的原文（SP1 要在 vm 里跑它验证 UMD，剥注释会改变被测结构）；② index.html（不能用 readSrc，会剥 // 注释吃掉内容）。
-scripts/gen-lint-audit.js | A=3 | B=0 | exact:它审计的对象**就是注释**（eslint-disable 指令写在注释里）。用 readSrc 会剥掉注释，那等于把要审计的东西删掉了。这与 SA-3 的意图（别用源码字符串断言替代行为测试）无关 —— 它是文档生成器。
-scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON 配置，用 JSON.parse 取 version），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与读配置无关。
-scripts/gen-icons.js | A=3 | B=0 | exact:读的是渲染产物（render-result.json）与待打包的 PNG 尺寸，不是源码。SA-3 针对「用源码字符串断言替代行为测试」，与读二进制图片无关。
-scripts/pack-icons.js | A=2 | B=0 | exact:读 PNG 二进制来拼 .ico（需要原始字节），不是读源码。ICO 格式要求把 PNG 数据原样嵌入，无法用剥注释的 readSrc。
-scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
-scripts/check-store-ready.js | A=5 | B=0 | exact:读的全是打包产物 —— 解包后的 AppxManifest.xml（要按 XML 结构校验 Identity/能力/图标引用）与 PNG 前 24 字节（取 IHDR 宽高）。SA-3 针对「用源码字符串断言替代行为测试」，与读产物无关；而且这些是 XML/二进制，无法用会剥注释的 readSrc 处理。

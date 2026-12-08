@@ -232,4 +232,26 @@ t('H9 Base64 正常解码路径不受影响（空/换行/JWT 都要能解）', (
     '没有把 URL-safe 的 - _ 还原成 + /');
 });
 
+t('H10 「\\x 前缀」在实时输入时也必须生效（编码只有一份实现）', () => {
+  /* 锁的是：onConvert 与 fire2 各写一套十六进制拼接，两边的「\x 前缀」
+   * 分支不同 —— 选完前缀后再敲一个字符，realtime 监听器改调 onConvert，
+   * 输出立刻变成无分隔的大写（与「无分隔」选项一模一样）。 */
+  assert.ok(/const encodeHex = \(t\) =>/.test(src), '没有收成单一的 encodeHex');
+  /* 锁的是：convertLayout 仍在用另一套拼接（前缀会时有时无）。 */
+  assert.ok(/onConvert: \(t\) => encodeHex\(t\)/.test(src), 'realtime 路径没有走 encodeHex');
+  /* 锁的是：encodeHex 里丢了 \x 前缀分支 —— 那就退化成「无分隔」。 */
+  assert.ok(/'\\\\x' \+ b\.toString\(16\)/.test(src), 'encodeHex 里没有 \\x 前缀分支');
+
+  /* 行为：按 encodeHex 的两种分支各跑一遍（粘贴前缀后继续输入的场景） */
+  const enc = (mode, s) => {
+    const arr = [...new TextEncoder().encode(s)];
+    if (mode === '\\x') return arr.map((b) => '\\x' + b.toString(16).padStart(2, '0')).join('');
+    return arr.map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  };
+  /* 锁的是：前缀分支给出的是「无前缀大写」—— 用户看到选项没生效。 */
+  assert.strictEqual(enc('\\x', '中'), '\\xe4\\xb8\\xad');
+  /* 锁的是：修前缀时把默认的空格分隔弄成不带分隔。 */
+  assert.strictEqual(enc(' ', '中'), 'E4 B8 AD');
+});
+
 done();

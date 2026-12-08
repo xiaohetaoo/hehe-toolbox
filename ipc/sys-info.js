@@ -232,8 +232,20 @@ $tmp = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperat
     try { ldArr = JSON.parse(ld.stdout || '[]'); if (!Array.isArray(ldArr)) ldArr = [ldArr]; } catch (err) {}
     for (const d of ldArr) parts.push({ drive: d.DeviceID, label: d.VolumeName || '', type: d.DriveType, size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
   } catch (err) {}
+  const cpuList = norm(j.cpu);
+  /* 【多路 CPU 时 Win32_Processor 返回数组】
+   * 原实现直接把 `j.cpu` 当对象交给界面，双路工作站上 `info.cpu.Name`
+   * 全是 undefined，CPU 卡片显示空型号/空核心数（看起来像采集失败）。
+   * 单路保持原对象；多路合并型号并把核心数求和。 */
+  const cpu = cpuList.length > 1
+    ? Object.assign({}, cpuList[0], {
+      Name: cpuList.map(c => c && c.Name).filter(Boolean).join(' / '),
+      NumberOfCores: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfCores) || 0), 0),
+      NumberOfLogicalProcessors: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfLogicalProcessors) || 0), 0),
+    })
+    : (cpuList[0] || {});
   const info = {
-    cpu: maybeParse(j.cpu) || {},
+    cpu: cpu || {},
     board: j.board || {}, bios: j.bios || {},
     gpu: norm(j.gpu), disks: norm(j.disks),
     /* 【PS 5.1 的 ConvertTo-Json 会把 DateTime 序列化成 "\/Date(1793413286500)\/"】
@@ -346,15 +358,38 @@ handle(CH.SYS.RESTORE_DELETE, async (e, mode) => {
   return true;
 });
 handle(CH.SYS.RECYCLE_EMPTY, async () => {
-  /* eslint-disable-next-line no-unused-vars -- r 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
-  const r = await ps(`Clear-RecycleBin -Force -ErrorAction Stop`, 20000);
-  return true;
+  /* 【回收站本来就是空的时候，不能报「清空失败」】
+   * Clear-RecycleBin 在空回收站上会以非零码退出（"The Recycle Bin is empty"
+   * / "回收站为空"）。原实现直接 await ps(...)，这条错误会原样弹到界面，
+   * 用户点「清空回收站」得到的是一句红字，看起来像功能坏了。
+   * 这里把「空」当成成功（目标状态已经达成），其余失败仍如实上报。 */
+  const r = await psSoft('Clear-RecycleBin -Force -ErrorAction Stop', 20000);
+  if (r && r.code === 0 && !r.failed) return true;
+  const text = lastErrLines(r, 3);
+  if (/recycle\s*bin\s+is\s+empty|回收站.*为空|没有可清除|无需清空/i.test(text)) return true;
+  throw new Error('清空回收站失败：' + (text || '系统没有返回原因'));
 });
 /* autostart via registry */
 const RUN_KEYS = [
   { hive: 'HKCU', key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', label: '当前用户' },
   { hive: 'HKLM', key: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', label: '所有用户' }
 ];
+/* 【自启项的写入/删除必须限定在 Run 白名单内】
+ * 这两个通道的参数（key / name / cmd）全部来自渲染层。原实现直接把它们
+ * 交给 `reg delete` / `reg add`，于是渲染层只要改一个参数就能删掉或改写
+ * HKCU/HKLM 下**任意**注册表值（例如系统策略、浏览器配置），远超「管理
+ * 自启项」这个功能应有的权限。list/inventory 只产出 RUN_KEYS 里的键，
+ * 正常路径不会有别的值；这里做 fail-closed 校验，同时挡掉缺字段时的
+ * TypeError（`item.key` 为 undefined 会抛 "Cannot read properties of undefined"）。 */
+function normAutostartItem(item) {
+  const it = (item && typeof item === 'object') ? item : {};
+  const key = String(it.key == null ? '' : it.key).trim();
+  const hit = RUN_KEYS.find(k => k.key.toLowerCase() === key.toLowerCase());
+  if (!hit) throw new Error('无效的自启项：注册表键不在 Run 白名单内');
+  const name = String(it.name == null ? '' : it.name).trim();
+  if (!name) throw new Error('无效的自启项：缺少名称');
+  return { hive: hit.hive, key: hit.key, label: hit.label, name, type: String(it.type || 'REG_SZ'), cmd: String(it.cmd == null ? '' : it.cmd) };
+}
 /* 读注册表 Run 键。抽成函数是为了让 autostart:inventory 复用同一份实现 ——
  * 否则「自启项列表」与「自启来源汇总」里的 Run 部分会各写一遍、迟早漂移。 */
 async function collectRunItems() {
@@ -431,28 +466,41 @@ const cAutostartInventory = makeCached(async () => {
 }, { ttlMs: 120000, name: 'autostart:inventory' });
 handle(CH.AUTOSTART.INVENTORY, (e, p) => cAutostartInventory.get(!!(p && p.force)));
 handle(CH.AUTOSTART.DELETE, async (e, item, permanent) => {
+  const it = normAutostartItem(item);
   if (permanent) {
-    await runCmd('reg', ['delete', item.key, '/v', item.name, '/f'], { timeout: 10000 });
+    await runCmd('reg', ['delete', it.key, '/v', it.name, '/f'], { timeout: 10000 });
     return true;
   }
   // disable = backup + delete
   const cur = storeGet('autostartBackup', []);
   const bak = Array.isArray(cur) ? cur : [];   // store 损坏成 null/对象时不能 .find
-  if (!bak.find(b => b && b.hive === item.hive && b.name === item.name)) { bak.push(item); storeSet('autostartBackup', bak); }
-  await runCmd('reg', ['delete', item.key, '/v', item.name, '/f'], { timeout: 10000 });
+  /* 【删除失败必须把刚写进去的备份撤掉】
+   * 原顺序是「先登记备份、再删注册表」且不判删除结果：HKLM 的项在非管理员
+   * 下一个 reg delete 就失败（runCmd 抛错），配置里却已经留下一条「已禁用」记录 ——
+   * 界面把这一项列进「已禁用」列表，而它其实还在自启，用户以为已经关掉了。
+   * 删除失败时回滚到操作前的数组再抛，保证「列在已禁用里」= 真的删掉了。 */
+  const before = bak.slice();
+  if (!bak.find(b => b && b.hive === it.hive && b.name === it.name)) { bak.push(it); storeSet('autostartBackup', bak); }
+  try {
+    await runCmd('reg', ['delete', it.key, '/v', it.name, '/f'], { timeout: 10000 });
+  } catch (err) {
+    storeSet('autostartBackup', before);
+    throw err;
+  }
   return true;
 });
 handle(CH.AUTOSTART.ENABLE, async (e, item) => {
+  const it = normAutostartItem(item);
   /* /t 必须带 REG_ 前缀！实测（Windows 11 + Node 24）：
        reg add ... /t REG_SZ   -> 成功
        reg add ... /t SZ       -> "无效语法" 失败
      曾有人误以为 reg 只认 SZ，建议去掉前缀 —— 那会让「恢复启用」永远失败。
      item.type 在 autostart:list 里就是按 'REG_' + m[2] 存的，这里直接用。 */
-  const rawType = String(item.type || 'REG_SZ').trim().toUpperCase();
+  const rawType = it.type.trim().toUpperCase();
   const type = rawType.startsWith('REG_') ? rawType : 'REG_' + rawType;
-  await runCmd('reg', ['add', item.key, '/v', item.name, '/t', type, '/d', item.cmd, '/f'], { timeout: 10000 });
+  await runCmd('reg', ['add', it.key, '/v', it.name, '/t', type, '/d', it.cmd, '/f'], { timeout: 10000 });
   const cur = storeGet('autostartBackup', []);
-  const bak = (Array.isArray(cur) ? cur : []).filter(b => b && !(b.hive === item.hive && b.name === item.name));
+  const bak = (Array.isArray(cur) ? cur : []).filter(b => b && !(b.hive === it.hive && b.name === it.name));
   storeSet('autostartBackup', bak);
   return true;
 });

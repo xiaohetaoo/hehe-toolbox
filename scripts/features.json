@@ -67,9 +67,11 @@
       "lib/regex-worker.js",
       "scripts/check-release-ready.js",
       "lib/query-cache.js",
-      "scripts/build-appx.js",
-      "scripts/verify-appx-icons.js",
-      "scripts/check-store-ready.js"
+      "build-appx.js",
+      "verify-appx-icons.js",
+      "check-store-ready.js",
+      "gen-icons.js",
+      "pack-icons.js"
     ],
     "tests": [
       "test-channels-sync.js",
@@ -90,6 +92,8 @@
       "test-window-security*",
       "test-features-map.js",
       "test-err-human*",
+      "test-maintainability-ratchets.js",
+      "test-app-type-ratchet.js",
       "test-hotkey*",
       "test-net-parse.js",
       "test-backup-copy.js",
@@ -124,7 +128,8 @@
       "test-tab-order.js",
       "test-settings-panel.js",
       "test-regex-worker.js",
-      "test-query-cache.js"
+      "test-query-cache.js",
+      "test-store-tooling.js"
     ]
   },
   "ui-shell": {

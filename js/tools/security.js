@@ -94,7 +94,10 @@
     desc: '评估密码强度等级（熵值估算），给出优化建议', descEn: 'Estimate password strength and see what to improve',
     keywords: ['强度', '检测', '熵'],
     render(page) {
-      const pwdIn = h('input', { type: 'text', class: 'input', placeholder: '输入要检测的密码（仅本地计算，不上传）', style: { flex: '1', fontSize: '16px' } });
+      /* 【autocomplete / spellcheck 必须关掉】输入的是真实密码：
+       * 浏览器自动填充会把密码存进用户资料，拼写检查会把它送进输入法的
+       * 学习词库甚至云端候选；这一页只做本地熵估算，不该让密码离开这个框。 */
+      const pwdIn = h('input', { type: 'text', class: 'input', autocomplete: 'off', spellcheck: 'false', placeholder: '输入要检测的密码（仅本地计算，不上传）', style: { flex: '1', fontSize: '16px' } });
       const bar = div('progress', div('progress-fill'));
       bar.style.margin = '12px 0';
       const level = h('div', { style: { fontWeight: 600, fontSize: '18px' } }, '');
@@ -461,7 +464,17 @@
           const btns = h('span', { style: { marginLeft: 'auto' } });
           btns.appendChild(btn(item.pinned ? '取消置顶' : '置顶', 'btn-sm btn-text', async () => {
             item.pinned = !item.pinned;
-            await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+            /* 【写盘失败必须回滚】原来不接 catch：磁盘满/文件被占用时界面已经
+             * 显示"已置顶"，而 hehe-data.json 没变，下次进页面又变回去。
+             * 置顶是纯偏好、删掉一条历史却是"用户以为删干净了" —— 两种都要
+             * 让界面与文件保持一致。 */
+            try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history); }
+            catch (e) {
+              item.pinned = !item.pinned;
+              toast('保存失败：' + window.api.errText(e), 'error');
+              render();
+              return;
+            }
             render();
           }));
           const contentRef = item.content || null; // 图片：优先已有 dataURL，否则异步读文件
@@ -483,9 +496,20 @@
           }));
           btns.appendChild(btn('删除', 'btn-sm btn-text', async () => {
             const idx = history.indexOf(item);
-            if (idx >= 0) history.splice(idx, 1);
+            if (idx < 0) return;
+            const backup = history.slice();
+            history.splice(idx, 1);
+            /* 【先落盘再删图片】顺序反过来的话，写盘失败时图片已经被删掉，
+             * 条目却还留在历史里 —— 点开是一张打不开的空图。写盘成功才回收
+             * 文件；失败则整条恢复，界面与磁盘始终一致。 */
+            try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history); }
+            catch (e) {
+              history = backup;
+              toast('删除失败：' + window.api.errText(e), 'error');
+              render();
+              return;
+            }
             await dropImages([item]);
-            await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
             render();
           }));
           head.appendChild(btns);
@@ -496,7 +520,10 @@
             pre.addEventListener('dblclick', async () => { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); toast('已复制', 'success', 1000); });
             card.appendChild(pre);
           } else {
-            const imgEl = h('img', { src: contentRef || '', alt: '剪贴板历史图片', style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
+            /* 【不能给 src 传空串】src="" 会按文档 URL 解析，浏览器真的会去
+             * 请求一次当前页面当图片（控制台报错、白占一次请求）。没有缓存时
+             * 干脆不设 src，交给下面的异步读盘填。 */
+            const imgEl = h('img', { src: contentRef || undefined, alt: '剪贴板历史图片', style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
             /* 点图片 = 把这张图重新写回剪贴板，这是图片条目**唯一**的操作入口。
              * 不接键盘的话，纯键盘用户能看见历史图片却一张都复用不了。 */
             imgEl.addEventListener('click', async () => {
@@ -533,8 +560,12 @@
       const clearBtn = btn('清空历史', 'btn-sm btn-danger-plain', async () => {
         if (!(await window.ui.confirmBox({ title: '清空剪贴板历史', message: '确定清空全部剪贴板历史？图片文件也会一并删除。', danger: true, okText: '清空' }))) return;
         const old = history.slice();
+        /* 【先落盘再清内存与删文件】原来先清空 history、再 await 写盘：
+         * 写盘失败时界面已经空了、图片文件也被删掉，而磁盘上的历史还在 ——
+         * 重启后整批记录"复活"，但图片已经打不开。 */
+        try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', []); }
+        catch (e) { toast('清空失败：' + window.api.errText(e), 'error'); return; }
         history = [];
-        await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', []);
         await dropImages(old);
         render();
       });
@@ -547,8 +578,12 @@
         div('form-row', searchIn,
           makeTypeBtn('all', '全部'), makeTypeBtn('text', '文本'),
           makeTypeBtn('image', '图片'), makeTypeBtn('url', '网址'),
-          makeTypeBtn('json', 'JSON'), makeTypeBtn('misc', '哈希/令牌/颜色'),
-          clearBtn),
+          makeTypeBtn('json', 'JSON'), makeTypeBtn('misc', '哈希/令牌/颜色')),
+        /* 【清空按钮不能跟筛选项同一行】六个筛选按钮已经能占满窄窗一整行，
+         * 清空会折到第二行、紧贴"哈希/令牌/颜色"，两个都带色块，误点一次
+         * 就是全部历史（含图片文件）被删。危险操作单独一行、右对齐，
+         * 与「设置 → 危险操作」的处理一致。 */
+        div('form-row', h('span', { style: { marginLeft: 'auto' } }, clearBtn)),
         /* ---- 敏感内容自动过期 ---- */
         /* 【为什么需要】
          * 剪贴板历史会把用户复制的密码、密钥、身份证号一并存进一个

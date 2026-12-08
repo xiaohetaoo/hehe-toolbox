@@ -21,11 +21,17 @@ register({
       let cancelFlag = false;
       const stopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
       stopBtn.disabled = true;
+      /* 开始按钮在扫描期间变灰：running 只挡第二次点击，按钮仍亮着会误导。 */
+      const startBtn = btn('查找相似', 'btn-primary', run, 'search');
       let dir = '';
       const dirLabel = h('span', { class: 'field-hint' }, '未选择');
       const pickBtn = btn('选择文件夹…', 'btn-secondary', async () => {
-        const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
+        try {
+          const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
+        } catch (e) {
+          if (dirLabel.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+        }
       });
       const threshIn = h('input', { type: 'number', class: 'input input-sm', value: '6', min: '0', max: '20', style: { width: '60px' }, title: '汉明距离阈值，越小越严格' });
       const prog = progressEl(); prog.hide();
@@ -34,7 +40,8 @@ register({
       async function run() {
         if (running) return; // 防重入：重复扫描会叠加两次哈希计算
         running = true;
-        if (!dir) { running = false; return toast('请先选择文件夹', 'warn'); }
+        startBtn.disabled = true;
+        if (!dir) { running = false; startBtn.disabled = false; return toast('请先选择文件夹', 'warn'); }
         const myRun = ++runSeq;
         /* 锁定开始目录：扫描中用户还能改选择器，旧文件名不能拿到新目录里拼。 */
         const runDir = dir;
@@ -90,7 +97,12 @@ register({
           if (myRun !== runSeq) return;
           const wasStopped = cancelFlag;
           status.textContent = '比对中…';
-          const thresh = Math.max(0, Math.min(20, +threshIn.value || 6));
+          /* 【阈值 0 是合法值，不能被 || 吃掉】
+           * 旧写法 `+threshIn.value || 6`：输入 0（只找完全相同的图）会变成 6，
+           * 用户把阈值调到最严反而得到更松的结果。空/非法才回默认 6。 */
+          const rawThresh = Number(threshIn.value);
+          const thresh = Number.isFinite(rawThresh) && String(threshIn.value).trim() !== ''
+            ? Math.max(0, Math.min(20, Math.round(rawThresh))) : 6;
           const groups = [];
           const used = new Array(hashes.length).fill(false);
           for (let i = 0; i < hashes.length; i++) {
@@ -99,7 +111,10 @@ register({
             for (let j = i + 1; j < hashes.length; j++) {
               if (used[j]) continue;
               let dist = 0;
-              for (let k = 0; k < 64; k++) if (hashes[i].bits[k] !== hashes[j].bits[k]) dist++;
+              /* 【超过阈值就提前停】64 位逐位比，原来无论差多少都跑满 64 次；
+               * thresh 默认 6，两张不相干的图前 7 位内就会有 7 个差异。提前
+               * 剪枝后，大目录（上千张）的 O(n²) 比对从数十秒降到秒级。 */
+              for (let k = 0; k < 64 && dist <= thresh; k++) if (hashes[i].bits[k] !== hashes[j].bits[k]) dist++;
               if (dist <= thresh) { grp.push(hashes[j]); used[j] = true; }
             }
             if (grp.length > 1) groups.push(grp);
@@ -138,7 +153,7 @@ register({
         } catch (e) { if (myRun === runSeq) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); prog.hide(); } }
         finally {
           /* 只复位自己这一轮：旧轮不能在复用页面里清掉新一轮的 running/按钮。 */
-          if (myRun === runSeq) { prog.hide(); running = false; stopBtn.disabled = true; }
+          if (myRun === runSeq) { prog.hide(); running = false; startBtn.disabled = false; stopBtn.disabled = true; }
         }
       }
       /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。
@@ -150,6 +165,7 @@ register({
           cancelFlag = true;
           try {
             stopBtn.disabled = true; prog.hide();
+            startBtn.disabled = false;
             if (running) status.textContent = '已离开页面，扫描已停止';
             running = false;
           } catch (e) {}
@@ -166,6 +182,7 @@ register({
         cancelFlag = true;
         try {
           stopBtn.disabled = true; prog.hide();
+          startBtn.disabled = false;
           if (running) status.textContent = '已离开页面，扫描已停止';
           running = false;
         } catch (e) {}
@@ -181,7 +198,7 @@ register({
       page.appendChild(div('card', div('card-title', '图片文件夹'),
         div('form-row', pickBtn, dirLabel,
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '相似阈值'), threshIn,
-          btn('查找相似', 'btn-primary', run, 'search'), ' ', stopBtn, prog.el, status)));
+          startBtn, ' ', stopBtn, prog.el, status)));
       page.appendChild(listBox);
     }
   })

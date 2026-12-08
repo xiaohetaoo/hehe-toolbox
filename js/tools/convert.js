@@ -22,8 +22,13 @@
         if (!val) return;
         try {
           const neg = val.startsWith('-');
-          const raw = neg ? val.slice(1) : val;
-          if (!/^[0-9a-fA-F]+$/.test(raw)) throw new Error('包含非法字符');
+          let raw = neg ? val.slice(1) : val;
+          /* 【允许用户带进制前缀】`0xFF`、`0b1010`、`0o17` 是大家最顺手的写法，
+           * 原来一律判「包含非法字符」—— 用户会以为工具不支持十六进制。
+           * 只剥与所选进制匹配的那一个前缀，剥完仍要过字符集校验。 */
+          const prefix = from === 16 ? /^0x/i : from === 8 ? /^0o/i : from === 2 ? /^0b/i : null;
+          if (prefix && prefix.test(raw)) raw = raw.slice(2);
+          if (!raw || !/^[0-9a-fA-F]+$/.test(raw)) throw new Error('包含非法字符');
           // 注意：BigInt('-0xFF') / BigInt('-0b101') 按规范是 SyntaxError（带符号的字符串只允许十进制）。
           // 所以必须先按进制取绝对值，再取反。
           const abs = BigInt((from === 16 ? '0x' : from === 8 ? '0o' : from === 2 ? '0b' : '') + raw);
@@ -39,7 +44,7 @@
             grid.appendChild(row);
           }
         } catch (e) {
-          grid.appendChild(div('field-err', '⚠ ' + e.message + '（请确认与所选进制匹配）'));
+          grid.appendChild(div('field-err', '⚠ ' + window.api.errText(e) + '（请确认与所选进制匹配）'));
         }
       }
       input.addEventListener('input', fire);
@@ -64,7 +69,11 @@
       });
       const tsInput = h('input', { class: 'input mono', placeholder: '输入时间戳', style: { flex: '1' } });
       const unitSel = h('select', { class: 'select input-sm' }, h('option', { value: 's' }, '秒级'), h('option', { value: 'ms' }, '毫秒级'));
-      unitSel.addEventListener('change', () => { unit = unitSel.value; fireTs(); });
+      /* 【切秒/毫秒必须同时刷新「日期 → 时间戳」】原来这里只调 fireTs()：
+       * 用户在「日期 → 时间戳」卡片里看到的是上一次算出的秒级时间戳，
+       * 切到「毫秒级」后回显与「复制上方时间戳」仍是旧值 —— 界面标着毫秒、
+       * 复制出来是秒，差 1000 倍且看不出来。 */
+      unitSel.addEventListener('change', () => { unit = unitSel.value; fireTs(); fireDate(); });
       const dateIn = h('input', { type: 'datetime-local', class: 'input', step: '1' });
       const tzChk = h('label', { class: 'field-hint' }, h('input', { type: 'checkbox', class: 'checkbox' }), ' 使用 UTC 时区');
       tzChk.querySelector('input').addEventListener('change', (e) => { useUTC = e.target.checked; fireTs(); fireDate(); });
@@ -115,7 +124,13 @@
         for (const [k, val] of rows) outGrid.appendChild(div('form-row', h('span', { class: 'form-label' }, k), h('span', { class: 'mono', style: { userSelect: 'text' } }, val)));
       }
       function fireDate() {
-        if (!dateIn.value) return;
+        /* 【清空日期要把结果一起清掉】原来直接 return，回显与复制按钮
+         * 还留着上一次的时间戳 —— 用户以为「空着也能复制」，复制到的是旧值。 */
+        if (!dateIn.value) {
+          tsOut.value = '';
+          if (tsEcho) tsEcho.textContent = '';
+          return;
+        }
         const d = new Date(dateIn.value + (useUTC ? 'Z' : ''));
         if (isNaN(d.getTime())) return;
         tsOut.value = unit === 's' ? String(Math.floor(d.getTime() / 1000)) : String(d.getTime());

@@ -116,6 +116,56 @@ ta('RW12 大数据量不因 input 字段膨胀（只回传必要字段）', asyn
   assert.ok(!/input/.test(json), '匹配结果里带了 input 字段');
 });
 
+ta('RW13 没有 g 标志的正则不会死循环（只返回第一个匹配）', async () => {
+  /* 锁的是：exec() 对非 global 正则忽略 lastIndex —— `x*` 对 'abc' 首次就是
+   * 空匹配，`lastIndex++` 完全无效，while 变成死循环，最后被 3 秒超时误判成
+   * 「灾难性回溯」（实测 1.2s 超时、0 条匹配）。非 g 语义本来就只有一个匹配。 */
+  const t0 = Date.now();
+  const r = await W.run('x*', '', 'abc', { timeoutMs: 1500 });
+  const ms = Date.now() - t0;
+  assert.strictEqual(r.timeout, false, '非 g 正则被误判成灾难性回溯');
+  assert.ok(ms < 1000, '非 g 正则仍慢：' + ms + 'ms');
+  assert.ok(r.matches.length <= 1, '非 g 正则返回了多个匹配：' + r.matches.length);
+});
+
+ta('RW14 带 g 时同一文件的每处命中都能被还原成行', async () => {
+  /* 锁的是：内容搜索若传非 g 标志，worker 只会回传同一偏移重复多次，
+   * hitsByLine 按行去重后就只剩第一行 —— 一个日志文件里 20 行 error
+   * 只显示 1 行。这条盯住「调用方必须带 g」的可观测后果。 */
+  const text = 'error a\nerror b\nerror c';
+  const r = await W.run('error', 'g', text, { max: 50 });
+  assert.strictEqual(r.matches.length, 3, '带 g 应拿到 3 处，实际 ' + r.matches.length);
+  const lines = require('../lib/search-lines').hitsByLine(text, r.matches, 300);
+  assert.strictEqual(lines.length, 3, 'hitsByLine 应给出 3 行，实际 ' + lines.length);
+});
+
+ta('RW15 runMany：一批文本只起一个 worker，结果与入参同序', async () => {
+  /* 锁的是：全局内容搜索按文件逐个 run()，实测每次 24ms 里 23ms 是
+   * worker 启动/销毁 —— 5000 个文件凭空多等两分钟。批量接口必须保证
+   * （1）结果顺序与入参一致（错位会把命中挂到别的文件上）；
+   * （2）每个文件的匹配仍是自己的（不能串味）；
+   * （3）空批次/无匹配不报错。 */
+  const texts = ['alpha one\nalpha two', 'no hit here', 'alpha three'];
+  const r = await W.runMany('alpha', 'g', texts, { max: 50 });
+  assert.strictEqual(r.timedOutAt, null, '正常批次不该判超时');
+  assert.strictEqual(r.results.length, 3, '结果条数应与入参一致');
+  assert.strictEqual(r.results[0].matches.length, 2, '第 1 个文件应 2 处，实际 ' + r.results[0].matches.length);
+  assert.strictEqual(r.results[1].matches.length, 0, '第 2 个文件不该有命中');
+  assert.strictEqual(r.results[2].matches.length, 1, '第 3 个文件应 1 处，实际 ' + r.results[2].matches.length);
+  /* 偏移必须落在本文本内，串味会让行号指到别人家的内容 */
+  assert.ok(r.results[2].matches[0].i < texts[2].length, '偏移不属于本文本');
+});
+
+ta('RW16 runMany：首个超时即中止，timedOutAt 指出是哪一条', async () => {
+  /* 锁的是：一批里某条灾难性回溯后还继续跑后面的 —— 每条各等满 3 秒，
+   * 用户看到的是进度一直在动、命中一直 0。必须立刻中止并指明位置。 */
+  const bad = 'a'.repeat(40) + '!';
+  const r = await W.runMany('(a+)+$', 'g', ['ok text', bad, 'after'], { timeoutMs: 800 });
+  assert.strictEqual(r.timedOutAt, 1, '超时位置不对：' + r.timedOutAt);
+  assert.strictEqual(r.results[0].ok, true, '超时之前的正常结果被丢掉了');
+  assert.strictEqual(r.results[2], null, '超时之后不该继续执行');
+});
+
 (async () => {
   for (const c of cases) {
     try { await c.fn(); console.log('PASS  ' + c.name); pass++; }

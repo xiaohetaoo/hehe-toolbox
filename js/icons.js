@@ -95,7 +95,11 @@
     line: '<path d="M4 20 20 4"/>',
     layout: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M12 12h9"/>',
     /* 层叠：三个错开的矩形，表示多层窗口 */
-    layers: '<rect x="3" y="8" width="13" height="13" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v11"/>'
+    layers: '<rect x="3" y="8" width="13" height="13" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v11"/>',
+    /* 档案盒：定时备份工具的图标。此前 scheduled-backup 写了 icon:'archive'
+     * 但这里没有对应键，iconSvg 的 `I[name] || I.info` 兜底让它显示成
+     * 一个"信息"圆圈 —— 用户看不出那是备份，且与其它工具的语义图标不一致。 */
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/>'
   };
   window.iconSvg = function (name, cls) {
     const body = I[name] || I.info;

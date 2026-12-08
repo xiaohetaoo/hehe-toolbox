@@ -192,7 +192,10 @@ function layoutPreviewSvg(kind, w, h, n) {
 
       async function loadWindows() {
         try {
-          const rows = await invoke(Channels.CHANNELS.WINMGR.LIST);
+          /* 【必须绕缓存】点「刷新」就是要看此刻真实的窗口列表；主进程对
+           * WINMGR.LIST 有 30 秒缓存，不传 force 的话刚打开/关掉的窗口看不见，
+           * 用户会以为枚举坏了。 */
+          const rows = await invoke(Channels.CHANNELS.WINMGR.LIST, { force: true });
           windows = rows || [];
           renderList();
         } catch (e) {

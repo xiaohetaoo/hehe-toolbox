@@ -125,6 +125,31 @@ ta('QC9 stats 能反映命中情况', async () => {
   assert.strictEqual(s.hits, 2);
 });
 
+ta('QC9b invalidate 之后不复用作废中的旧查询，旧结果也不回写', async () => {
+  /* 锁的是：「刷新」点下去仍拿到作废前那份数据 —— 因为一个旧查询正在跑，
+   * get() 直接复用了它；它跑完还会把旧值连同新的时间戳写回缓存，
+   * 于是接下来一整个 TTL 都是旧数据，用户点几次刷新都没用。 */
+  let calls = 0;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const c = makeCached(async () => {
+    calls++;
+    if (calls === 1) { await gate; return 'old'; }
+    return 'new';
+  }, { ttlMs: 10000 });
+
+  const first = c.get();            /* 第一次查询，挂在 gate 上 */
+  await sleep(10);
+  c.invalidate();                   /* 相当于用户点了刷新 */
+  const second = c.get();
+  assert.strictEqual(await second, 'new', '作废之后应重新查询，而不是复用作废中的那次');
+  release();
+  assert.strictEqual(await first, 'old');
+  assert.strictEqual(calls, 2, '应查询两次，实际 ' + calls + ' 次');
+  /* 锁的是：旧代查询收尾后把旧值写回缓存。 */
+  assert.strictEqual(await c.get(), 'new', '旧代查询的结果不应回写缓存');
+});
+
 /* ---------- warmUp ---------- */
 
 ta('QC10 预热串行执行，不会同时发起', async () => {
@@ -186,6 +211,29 @@ ta('QC13 cancel 后不再执行', async () => {
   w.cancel();
   await sleep(200);
   assert.strictEqual(ran, false, 'cancel 后不该执行');
+});
+
+ta('QC14 force 不复用「变更前」的在飞查询', async () => {
+  /* 锁的是：后台预热/上次调用正在跑时，用户点了「刷新」。若直接 join 那个
+   * 在飞查询，拿到的是变更前的结果，而且它完成后会写进缓存再锁 TTL ——
+   * 刷新按了等于没按，两分钟内都不会变。 */
+  let n = 0, release;
+  const c = makeCached(async () => {
+    n++;
+    if (n === 1) { await new Promise((r) => { release = r; }); return 'old'; }
+    return 'new';
+  }, { ttlMs: 10000 });
+
+  const p = c.get();                 // 第一次：卡住，模拟慢查询
+  const forced = c.get(true);        // 强制刷新：必须自己再查一次
+  const r = await Promise.race([forced, sleep(150).then(() => 'TIMEOUT')]);
+  assert.strictEqual(r, 'new', 'force 复用了在飞的旧查询');
+  assert.strictEqual(n, 2, 'force 应触发第二次查询');
+
+  release();                          // 放行旧查询
+  assert.strictEqual(await p, 'old');
+  await sleep(20);
+  assert.strictEqual(c.peek().value, 'new', '旧查询完成后不得回写缓存');
 });
 
 /* ---------- 跑异步用例 ---------- */

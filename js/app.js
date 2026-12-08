@@ -1,7 +1,7 @@
 /* 应用外壳：导航、标签页、搜索、首页、状态栏、设置 */
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
-  const { div, icon, iconLg, toast, confirmBox, switchEl, fmtBytes, btn, makeButtonLike } = window.ui;
+  const { div, icon, iconLg, toast, confirmBox, switchEl, fmtBytes, btn, makeButtonLike, focusable } = window.ui;
   const { invoke, on, isDesktop } = window.api;
   const R = window.Registry;
   /* 取词：外壳文案统一走 i18n，工具正文保持中文。
@@ -236,7 +236,7 @@
           setThemeAttr(mode);
         }
       } catch (e) {
-        toast(T('app.themeFail', { err: e.message }), 'error');
+        toast(T('app.themeFail', { err: window.api.errText(e) }), 'error');
       }
     };
     const supportsVT = typeof document.startViewTransition === 'function' && origin;
@@ -267,20 +267,33 @@
      * 坏 store 同样兜底成空对象，让缺省值（Ctrl+K）生效。 */
     try {
       const hk = await invoke(Channels.CHANNELS.STORE.GET, 'settings.hotkeys', {});
+      state.hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
+    } catch (e) { state.hotkeys = {}; }
     /* 【工具卡片顺序】一次读全部模块的（数量很少，不值得按模块懒加载）。
-     * 读失败就当没有自定义顺序，退回默认排序 —— 排序坏了不该让页面打不开。 */
+     * 读失败就当没有自定义顺序，退回默认排序 —— 排序坏了不该让页面打不开。
+     * 【这一段原来被塞进了上面 hk 那个 try 里】两段互不相关的读取套在一起，
+     * 内层 catch 的变量遮蔽外层，且 hk 的使用被挤到内层 try 之后 —— 只要
+     * 以后有人把那一行挪进内层，hk 就会变成 undefined 而没人看得出来。
+     * 拆成两个并列的 try，各自兜各自的默认值。 */
     try {
       const to = await invoke(Channels.CHANNELS.STORE.GET, 'toolOrder', {});
       state.toolOrder = (to && typeof to === 'object' && !Array.isArray(to)) ? to : {};
     } catch (e) { state.toolOrder = {}; }
-      state.hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
-    } catch (e) { state.hotkeys = {}; }
   }
   async function toggleFavorite(toolId) {
     if (!Array.isArray(state.favorites)) state.favorites = [];
     const i = state.favorites.indexOf(toolId);
     if (i >= 0) state.favorites.splice(i, 1); else state.favorites.unshift(toolId);
-    await invoke(Channels.CHANNELS.STORE.SET, 'favorites', state.favorites);
+    /* 【写盘失败要回滚】原来裸 await：写失败时 state 已经改了、星标也亮着，
+     * 而「成功」的 toast 没机会执行 —— 用户看到星标变了、没有任何提示，
+     * 重启后收藏又消失。回滚成原状再报错，界面与磁盘才一致。 */
+    try { await invoke(Channels.CHANNELS.STORE.SET, 'favorites', state.favorites); }
+    catch (e) {
+      if (i >= 0) state.favorites.splice(i, 0, toolId);
+      else state.favorites = state.favorites.filter((x) => x !== toolId);
+      toast(T('toast.favFailed') + window.api.errText(e), 'error');
+      return;
+    }
     toast(i >= 0 ? T('toast.favRemoved') : T('toast.favAdded'), 'success', 1000);
     // 原地更新星标：不重建工具页，避免清空用户未保存的输入/结果
     const starBtn = document.querySelector('.tool-header .th-star');
@@ -299,7 +312,9 @@
     const limit = Prefs.get('recentLimit');
     if (!Array.isArray(state.recents)) state.recents = [];
     state.recents = [toolId, ...state.recents.filter(x => x !== toolId && typeof x === 'string')].slice(0, limit);
-    await invoke(Channels.CHANNELS.STORE.SET, 'recents', state.recents);
+    /* 最近使用只是便利数据，写不进去不该冒泡成未捕获异常（会污染控制台、
+     * 在严格环境下还可能中断后续渲染）。 */
+    try { await invoke(Channels.CHANNELS.STORE.SET, 'recents', state.recents); } catch (e) {}
   }
 
   /* ============ 工具检索 ============
@@ -603,7 +618,11 @@
 
     /* 主进程事件路由：截图 OCR / 托盘直达工具 / 周期任务触发 / 区域截图结果 / 托盘错误 */
     sub('snip:ocr', (filePath) => {
+      /* 连按两次截图 OCR 时，第一张临时图还没被页面取走就会被覆盖；
+       * 覆盖前先回收上一张，否则它永远不会再有人删。 */
+      const prev = window.__ocrPendingPath;
       window.__ocrPendingPath = filePath;
+      if (prev && prev !== filePath) invoke(Channels.CHANNELS.FS.DELETE, prev).catch(() => {});
       openTool('screenshot-ocr');
     });
     sub('app:open-tool', (id) => { if (R.get(id)) openTool(id); });
@@ -618,6 +637,12 @@
     });
     sub('snip:region', (rect) => { window.__recRegion = rect; });
     sub('tray:err', (msg) => toast(msg, 'warn'));
+    /* 主进程写 hehe-data.json 失败（磁盘满、文件被占用）。store:set 早已
+     * 返回成功，用户以为设置/笔记都保存了，这里补一次可见的说明。 */
+    sub(Channels.CHANNELS.APP.STORE_FAIL, (p) => {
+      const msg = (p && p.message) || '';
+      toast(T('app.storeFail', { err: msg }), 'error', 8000);
+    });
 
     /* 标题栏搜索：结果行复用 searchResultRow()，与首页结果列表同一套渲染 */
     let hlIndex = -1;
@@ -809,12 +834,16 @@
 
     if (v.type === 'module') {
       const m = R.MODULES.find(x => x.id === v.moduleId);
-      trail.push({ text: m ? MN(m) : '', go: m ? () => showView({ type: 'module', moduleId: m.id }) : null });
+      /* 【查不到就不 push】原来无条件 push 一个 text 为 '' 的节点，
+       * 渲染出来就是「首页 / 」—— 一个没有名字的层级，用户会以为是加载坏了。
+       * 查不到模块意味着路由本身失效，此时只留「首页」一级反而是对的。 */
+      if (m) trail.push({ text: MN(m), go: () => showView({ type: 'module', moduleId: m.id }) });
     } else if (v.type === 'tool') {
       const t = R.get(v.toolId);
       const m = t && R.MODULES.find(x => x.id === t.module);
-      trail.push({ text: m ? MN(m) : '', go: m ? () => showView({ type: 'module', moduleId: m.id }) : null });
-      trail.push({ text: t ? TN(t) : '', go: null });   // 末级：go 由下面统一补成"上一级"
+      /* 同上：模块和工具都查不到时，两个空节点会渲染成「首页 / /」。 */
+      if (m) trail.push({ text: MN(m), go: () => showView({ type: 'module', moduleId: m.id }) });
+      if (t) trail.push({ text: TN(t), go: null });   // 末级：go 由下面统一补成"上一级"
     } else if (v.type === 'fav') {
       trail.push({ text: T('nav.favorites'), go: null });
     } else if (v.type === 'settings') {
@@ -1346,7 +1375,9 @@
         /* 【不关闭原标签】用户可能只是想"多开一个"；而且工具页可能正在跑任务，
          * 关标签会触发页面清理、任务中断。 */
         invoke(Channels.CHANNELS.APP.OPEN_TOOL_WINDOW, st.toolId).catch((err) => {
-          toast((err && err.message) || T('app.windowFail'), 'error');
+          /* errText 对空值返回「操作失败」，会把「窗口打开失败」这个更具体的
+           * 兜底顶掉 —— 所以只在真有 err 时过人话层。 */
+          toast(err ? window.api.errText(err) : T('app.windowFail'), 'error');
         });
         return;
       }
@@ -1783,7 +1814,7 @@
           }
         }).catch((e) => {
           console.error('工具页渲染失败', v.toolId, e);
-          page.appendChild(window.ui.placeholder('alert', T('tool.renderFail'), e && e.message));
+          page.appendChild(window.ui.placeholder('alert', T('tool.renderFail'), window.api.errText(e)));
         });
       }
       else if (v.type === 'settings') renderSettings(page);
@@ -1865,6 +1896,13 @@
       const on = state.favorites.includes(t.id);
       const star = div('tc-star' + (on ? ' on' : ''), icon('star'));
       star.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(t.id); });
+      /* 【星标也必须能用键盘】卡片本身是 makeButtonLike（Tab 能到、回车打开），
+       * 而星标是嵌在卡片里的纯 div —— 键盘用户只能打开工具，收藏不了。
+       * 补 role/tabindex/回车与空格，并把当前状态写进读屏名称
+       * （「收藏」/「已收藏」两个键词典里已有，不新增文案）。
+       * stopPropagation 在 click 上，卡片不会被连带触发。 */
+      makeButtonLike(star, T(on ? 'tool.favorited' : 'tool.favorite'));
+      focusable(star);
       card.appendChild(star);
     }
     card.addEventListener('click', () => openTool(t.id));
@@ -2160,7 +2198,17 @@ function renderModulePage(page, moduleId) {
   }
   async function renderToolPage(page, toolId) {
     const t = R.get(toolId);
-    if (!t) { page.appendChild(div('empty-tip', T('tool.notFound'))); return; }
+    if (!t) {
+      /* 【整页空态不能用 empty-tip】empty-tip 是「卡片内的一行小字」
+       * （padding 20px、无图标），用在整页上会是一行字孤零零漂在中间，
+       * 用户既看不出出了什么事，也没有回到首页的路 —— 实测截图里就是这样。
+       * 这里改用 placeholder（图标 + 标题 + 说明）并给一个回首页按钮，
+       * 与「工具页渲染失败」的兜底保持一致。 */
+      const box = window.ui.placeholder('alert', T('tool.notFound'), T('tool.notFoundHint'));
+      box.appendChild(btn(T('tool.backHome'), 'btn-primary', () => showView({ type: 'home' }), 'home'));
+      page.appendChild(box);
+      return;
+    }
     const head = div('tool-header');
     head.appendChild(div('th-icon', iconLg(t.icon)));
     const info = div('');
@@ -2223,7 +2271,7 @@ function renderModulePage(page, moduleId) {
       t.render(page, { App: window.App, ui: window.ui, api: window.api, toolId });
     } catch (e) {
       console.error('工具渲染失败', toolId, e);
-      page.appendChild(window.ui.placeholder('alert', T('tool.renderFail'), e.message));
+      page.appendChild(window.ui.placeholder('alert', T('tool.renderFail'), window.api.errText(e)));
       return;
     }
     // 渲染成功后恢复上次用过的参数（见 rememberToolParams 的说明）
@@ -2320,6 +2368,9 @@ function renderModulePage(page, moduleId) {
    * （例如用地址栏/接口返回当输入）。超过这个长度的值不记，
    * 只保留"参数型"短值 —— 与上面 textarea 的理由同源。 */
   const PARAM_MAX_LEN = 512;
+  /* 参数自动保存失败的提示只弹一次：防抖 flush 会反复触发，
+   * 磁盘满或被占用时每次输入都弹一遍会把界面刷满。 */
+  let paramSaveWarned = false;
   const PARAM_SKIP_PLACEHOLDER = /搜索|search|输入文本|粘贴|请输入内容|要处理|关键词/i;
 
   function paramKeyFor(el, indexMap) {
@@ -2403,7 +2454,17 @@ function renderModulePage(page, moduleId) {
       }
       savedState = data;
       dirty.clear();
-      invoke(Channels.CHANNELS.STORE.SET, storeKey, data).catch(() => {});
+      /* 【写盘失败不能装作成功】参数自动保存原来把异常整个吞掉：
+       * 用户调好的滑块、填的路径在界面里都在，重启后全部回到默认值，
+       * 只会觉得「这工具的设置老是自己变」。失败必须说一次原因。 */
+      invoke(Channels.CHANNELS.STORE.SET, storeKey, data).catch((e) => {
+        if (paramSaveWarned) return;
+        paramSaveWarned = true;
+        try {
+          const msg = window.api.errText ? window.api.errText(e) : String((e && e.message) || e);
+          toast(T('app.paramSaveFail', { err: msg }), 'error', 6000);
+        } catch (e2) {}
+      });
     };
     /* onChange 要带上是哪个键：dirty 决定"记哪些"，见上面 flush 的说明。 */
     const onChange = (key) => () => {
@@ -2496,7 +2557,7 @@ function renderModulePage(page, moduleId) {
         box.appendChild(row);
       }
       card.appendChild(box);
-      card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-3)' } },
+      card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-2)' } },
         T('danger.lockHint')));
     }
 

@@ -622,6 +622,56 @@ const CHECKS_BY_VERSION = {
     ['index.html', 'A14 index.html 引入了 tab-order.js',
       (s2) => /<script src="lib\/tab-order\.js">/.test(s2)],
   ],
+
+  /* v0.10.4：商店图标认证修复 + makepri 绕开 + 全量 UI 审查的对比度/点击区修复。
+   *
+   * 【这一版的特殊性】改动大多在 CSS 与图标二进制里 —— 光看「文件在不在包内」
+   * 查不出问题（CSS 一直在包里）。所以这里检查的是**具体规则与具体数值**：
+   *   · CSS 里某个选择器是否真的改成了 --text-2（而不是还在 --text-3）
+   *   · 图标的小尺寸是否真的换成了「木」（用白字像素占比区分笔画数）
+   */
+  '0.10.4': [
+    /* ---- 图标（商店认证 10.1.1.11 的直接原因） ---- */
+    ['css/app.css', 'B1 面包屑不再用 --text-3 且去掉 opacity 0.6',
+      (s2) => /\.titlebar \.breadcrumb \{[^}]*color: var\(--text-2\)/.test(s2)
+        && !/\.bc-sep \{[^}]*opacity: 0\.6/.test(s2)],
+    ['css/app.css', 'B2 状态栏正常态不再被压成最浅色',
+      /* 锁的是：.sb-val.ok 曾经是 --text-3（2.92:1），把「最常见的状态」
+       * 变成最难看清的。改成 --text-2 后语义层级仍在，但可读了。 */
+      (s2) => /\.sb-val\.ok \{ color: var\(--text-2\); \}/.test(s2)],
+    ['css/app.css', 'B3 点击区已扩大（checkbox / switch）',
+      (s2) => /label:has\(> \.checkbox\)/.test(s2)
+        && /\.switch::before/.test(s2)],
+    ['css/app.css', 'B4 整页空态里的按钮有上边距',
+      (s2) => /\.placeholder-box \.btn \{ margin-top/.test(s2)],
+    /* ---- 整页空态与面包屑 ---- */
+    ['js/app.js', 'B5 「工具不存在」用 placeholder 并给返回入口',
+      (s2) => /window\.ui\.placeholder\('alert', T\('tool\.notFound'\)/.test(s2)
+        && /T\('tool\.backHome'\)/.test(s2)],
+    ['js/app.js', 'B6 面包屑查不到就不 push（不再渲染空层级）',
+      (s2) => /if \(m\) trail\.push/.test(s2) && /if \(t\) trail\.push/.test(s2)],
+    ['js/i18n.js', 'B7 中英都有 notFoundHint',
+      (s2) => (s2.match(/'tool\.notFoundHint'/g) || []).length >= 2],
+    ['js/i18n.js', 'B8 设置页语言说明已精简且保留诚实边界',
+      /* 锁的是：说明既不能长到撑高行（77 字→33 字），也不能丢掉
+       * 「其余工具页正文仍为中文」这个诚实边界（test-tool-i18n 会校验）。 */
+      (s2) => /'settings\.languageDesc': '界面文字与全部工具的名称、描述都跟随此设置；部分工具页正文仍为中文'/.test(s2)],
+    /* ---- 其它被审查修掉的 ---- */
+    ['js/ui.js', 'B9 kvGrid 标签用 --text-2',
+      (s2) => /fontSize: '12px', color: 'var\(--text-2\)'/.test(s2)],
+    ['js/tools/life.js', 'B10 日历表头与农历用 --text-2',
+      (s2) => /color: 'var\(--text-2\)', fontWeight: 500/.test(s2)],
+    ['js/tools/pdf-plus.js', 'B11 checkbox 已包进 label（整行可点）',
+      (s2) => /h\('label', \{ class: 'form-label' \}, numOn/.test(s2)],
+    ['js/tools/scheduled-backup.js', 'B12 定时备份的 checkbox 补了 class',
+      (s2) => /type: 'checkbox', class: 'checkbox', id: 'bak-inc'/.test(s2)],
+  ],
+
+  /* 【B13~B16 为什么不在这里】那四个是**构建期脚本**（gen-icons / build-appx /
+   * verify-appx-icons / check-store-ready），它们不参与运行，electron-builder
+   * 不会把 scripts/ 打进 app.asar —— 放进包内检查必然报「产物里读不到该文件」。
+   *
+   * 改由 scripts/test-store-tooling.js 在仓库侧检查（那里能读到源文件）。 */
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

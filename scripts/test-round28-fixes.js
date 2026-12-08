@@ -74,8 +74,9 @@ t('R28-05 空目录扫描双击不会并发两趟递归扫描', () => {
    * dirs 会覆盖前一趟，删除按钮可能用半截列表去删。 */
   assert.ok(/if \(scanningDirs\) return toast\('正在扫描，请稍候'/.test(src), '空目录扫描没有拦截重复点击');
   assert.ok(/scanningDirs = true;[\s\S]{0,40}scanBtn\.disabled = true;/.test(src), '空目录扫描开始前没有占闸');
-  /* 锁的是：finally 不恢复 scanningDirs/按钮，扫描一次后入口永久不可用。 */
-  assert.ok(/finally \{ scanningDirs = false; scanBtn\.disabled = false; \}/.test(src), '空目录扫描结束没有复位');
+  /* 锁的是：finally 不恢复 scanningDirs/按钮，扫描一次后入口永久不可用。
+   * 空目录页后来又在扫描期间禁用了目录输入与选择按钮，收尾必须一并复位。 */
+  assert.ok(/finally \{ scanningDirs = false; scanBtn\.disabled = false; dirIn\.disabled = false; pickBtn\.disabled = false; \}/.test(src), '空目录扫描结束没有复位');
 });
 
 t('R28-06 PDF 水印/提取/瘦身：处理期间换文件不能把 A 内容存成 B 名', () => {

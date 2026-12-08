@@ -292,6 +292,121 @@ await t('10b writeFileAtomic：目标是目录时必须拒绝，不能把目录�
   } finally { rmDir(dir); }
 });
 
+await t('10c writeFileAtomic：写入期间目标位置出现新文件 → 拒绝，不覆盖', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r12x-atomic-race-'));
+  try {
+    const dest = path.join(dir, 'out.txt');
+    const handlers = new Map();
+    const realFsp = fs.promises;
+    let madeUserFile = false;
+    const fakeFsp = Object.assign({}, realFsp, {
+      writeFile: async (p, data, enc) => {
+        await realFsp.writeFile(p, data, enc);
+        if (!madeUserFile && path.basename(String(p)).startsWith('.hehe-w-')) {
+          madeUserFile = true;
+          await realFsp.writeFile(dest, 'USER');
+        }
+      },
+    });
+    const deps = {
+      handle: (ch, fn) => handlers.set(ch, fn), send: () => {}, jobs: new Map(),
+      fmtErr: (e) => String((e && e.message) || e), setLatestCancelable: () => {},
+      fs, fsp: fakeFsp, path, os, crypto: require('crypto'), shell: {},
+      AdmZip: {}, pathGuard: require('../lib/path-guard'),
+      tempNames: require('../lib/temp-names'), fsOps: {}, archiveGuard: {},
+      uniqueTarget: () => { throw new Error('不该调用'); }, isOwnTempName: () => false,
+    };
+    require('../ipc/fs-ops')({ nextJobSeq: () => 1, jobs: deps.jobs }, deps);
+    const write = handlers.get('fs:write-text');
+    let err = null;
+    try { await write({}, dest, 'NEW'); } catch (e) { err = e; }
+    /* 锁的是：目标开始时不存在，写入临时文件期间外部新建了同名文件；
+     * 旧逻辑会把用户的 USER 文件改名成 .hehe-bak-*、写入 NEW、再删掉 USER。 */
+    assert.ok(err, '目标位置出现新文件时必须报错');
+    assert.strictEqual(await fs.promises.readFile(dest, 'utf8'), 'USER', '用户新文件被覆盖/删除了');
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n.startsWith('.hehe-')), [], '留下了临时文件');
+  } finally { rmDir(dir); }
+});
+
+await t('10d writeFileAtomic：写入期间目标文件被替换 → 拒绝，不覆盖新内容', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r12x-atomic-race2-'));
+  try {
+    const dest = path.join(dir, 'out.txt');
+    fs.writeFileSync(dest, 'OLD');
+    const handlers = new Map();
+    const realFsp = fs.promises;
+    let madeUserFile = false;
+    const fakeFsp = Object.assign({}, realFsp, {
+      writeFile: async (p, data, enc) => {
+        await realFsp.writeFile(p, data, enc);
+        if (!madeUserFile && path.basename(String(p)).startsWith('.hehe-w-')) {
+          madeUserFile = true;
+          await realFsp.writeFile(dest, 'USER-NEW');
+        }
+      },
+    });
+    const deps = {
+      handle: (ch, fn) => handlers.set(ch, fn), send: () => {}, jobs: new Map(),
+      fmtErr: (e) => String((e && e.message) || e), setLatestCancelable: () => {},
+      fs, fsp: fakeFsp, path, os, crypto: require('crypto'), shell: {},
+      AdmZip: {}, pathGuard: require('../lib/path-guard'),
+      tempNames: require('../lib/temp-names'), fsOps: {}, archiveGuard: {},
+      uniqueTarget: () => { throw new Error('不该调用'); }, isOwnTempName: () => false,
+    };
+    require('../ipc/fs-ops')({ nextJobSeq: () => 1, jobs: deps.jobs }, deps);
+    const write = handlers.get('fs:write-text');
+    let err = null;
+    try { await write({}, dest, 'NEW'); } catch (e) { err = e; }
+    /* 锁的是：目标开始时存在，但写入期间被另一个程序改成了 USER-NEW；
+     * 旧逻辑会把 USER-NEW 改名成备份、写入 NEW、再删备份。 */
+    assert.ok(err, '目标被替换时必须报错');
+    assert.strictEqual(await fs.promises.readFile(dest, 'utf8'), 'USER-NEW', '用户的新内容被覆盖了');
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n.startsWith('.hehe-')), [], '留下了临时文件');
+  } finally { rmDir(dir); }
+});
+
+await t('10e writeFileAtomic：让位后才被替换 → 恢复用户新文件，不删备份', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r12x-atomic-race3-'));
+  try {
+    const dest = path.join(dir, 'out.txt');
+    fs.writeFileSync(dest, 'OLD');
+    const handlers = new Map();
+    const realFsp = fs.promises;
+    let calls = 0;
+    const fakeFsp = Object.assign({}, realFsp, {
+      rename: async (from, to, ...rest) => {
+        calls++;
+        /* 第一次 tmp -> dest 失败，逼出「旧文件让位」分支 */
+        if (calls === 1 && String(from).includes('.hehe-w-')) {
+          const e = new Error('locked'); e.code = 'EPERM'; throw e;
+        }
+        /* 第 2 次 dest -> bak：检查之后、rename 之前用户换了同名文件；
+         * 旧实现会把 USER-NEW 移到备份、写入 NEW、再删掉 USER-NEW。 */
+        if (calls === 2 && String(from) === dest) {
+          await realFsp.rm(dest, { force: true });
+          await realFsp.writeFile(dest, 'USER-NEW');
+        }
+        return realFsp.rename(from, to, ...rest);
+      },
+    });
+    const deps = {
+      handle: (ch, fn) => handlers.set(ch, fn), send: () => {}, jobs: new Map(),
+      fmtErr: (e) => String((e && e.message) || e), setLatestCancelable: () => {},
+      fs, fsp: fakeFsp, path, os, crypto: require('crypto'), shell: {},
+      AdmZip: {}, pathGuard: require('../lib/path-guard'),
+      tempNames: require('../lib/temp-names'), fsOps: {}, archiveGuard: {},
+      uniqueTarget: () => { throw new Error('不该调用'); }, isOwnTempName: () => false,
+    };
+    require('../ipc/fs-ops')({ nextJobSeq: () => 1, jobs: deps.jobs }, deps);
+    const write = handlers.get('fs:write-text');
+    let err = null;
+    try { await write({}, dest, 'NEW'); } catch (e) { err = e; }
+    assert.ok(err, '目标在让位后被替换时必须报错');
+    assert.strictEqual(await fs.promises.readFile(dest, 'utf8'), 'USER-NEW', '用户的新文件必须回到原路径');
+    assert.deepStrictEqual(fs.readdirSync(dir).filter((n) => n.startsWith('.hehe-')), [], '留下了临时/备份文件');
+  } finally { rmDir(dir); }
+});
+
 /* ---------- (11) 空间分析器的下钻通道（第四轮新增功能） ---------- */
 await t('11a fs:dir-children：按体积降序列出直接子项，且不跟随符号链接', async () => {
   const { loadFsOpsHandlers } = require('./lib/load-fs-ops-handlers');

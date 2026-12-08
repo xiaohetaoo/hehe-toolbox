@@ -168,4 +168,27 @@ t('M13e fmtClock 不会输出 00:60.000（毫秒进位传回分钟）', () => {
   assert.strictEqual(fn(9.9999), '00:10.000');
 });
 
+/* ============ 22) 农历越界返回 -1 不能拼出 undefined；番茄钟时长要夹取 ============
+ * 实测：solarlunar 对 1900–2100 之外的公历返回数字 -1（`solar2lunar(1800,1,1) === -1`）。
+ * -1 是**真值**，旧代码用 `!l ? '' : l.dayCn` 判空，越界月份于是每个格子都写 undefined；
+ * 详情卡与「公历→农历」转换器同理，会拼出「undefined年 undefinedundefined」。 */
+t('M22 农历 -1 归一成「无数据」，番茄钟时长夹到界面标称范围', () => {
+  const src = readSrc('js/tools/life.js');
+  const lunar = require(path.join(__dirname, '..', 'node_modules', 'solarlunar'));
+  /* 锁的是：这条前提变了（库改成抛错）就说明归一写法要跟着改 —— 先钉死前提。 */
+  assert.strictEqual(lunar.solar2lunar(1800, 1, 1), -1, 'solarlunar 越界不再返回 -1');
+  /* 锁的是：日历整月数据没做归一 —— 翻到 1900 年以前满屏 undefined。 */
+  assert.ok(/const norm = \(x\) => \(x && x !== -1 && x\.yearCn \? x : null\);/.test(src),
+    'MONTH 结果没有把 -1 归一成 null');
+  /* 锁的是：逐日兜底路径漏了同一道归一（整月通道不可用时又满屏 undefined）。 */
+  assert.ok(/l = \(got && got !== -1 && got\.yearCn\) \? got : null;/.test(src),
+    '逐日兜底没有挡 -1');
+  /* 锁的是：详情卡照样拼 undefined。 */
+  assert.ok(/这个日期超出农历可换算范围/.test(src), '详情/转换器没有越界说明');
+  /* 锁的是：用户能敲 0 / -5 / 9999 分钟 —— -5 让倒计时一点开始就"完成"，
+   * 9999 让这一轮永远结束不了；0 被 `|| 25` 悄悄换成 25。 */
+  assert.ok(/function readMinutes\(el, def, max\)/.test(src), '时长没有统一夹取');
+  assert.ok(/Math\.min\(max, Math\.max\(1, n\)\) \* 60/.test(src), '夹取范围不对');
+});
+
 done();

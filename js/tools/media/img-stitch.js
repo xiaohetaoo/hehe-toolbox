@@ -4,7 +4,7 @@
   const { register } = window.Registry;
 /* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
  * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
-const T = (zh) => TT('imgstitch', zh);
+const T = (zh, vars) => TT('imgstitch', zh, vars);
   const { div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
   const MOD = 'media';
@@ -25,7 +25,7 @@ register({
         text: T('按顺序拖入多张截图（可多选）'),
         filters: [IMG_FILTER],
         filter: isImgPath,
-        onReject: (n) => toast(`已忽略 ${n} 个非图片文件`, 'warn'),
+        onReject: (n) => toast(T('已忽略 {n} 个非图片文件', { n }), 'warn'),
         onChange: (items) => {
           /* 顺序即拼接顺序。新加入的按文件名自然序排好，之后用户可以手动上移/下移。
            * 【必须用 sortBy】onChange 收到的是 items.slice() 拷贝，
@@ -198,6 +198,13 @@ register({
           } catch (e) { toast(window.api.errText(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
+        } catch (e) {
+          /* 画布分配成功但 toDataURL 仍可能因内存不足抛错；按钮事件没人接
+           * Promise，必须在这里给用户一句明确的失败，而不是静默复位。 */
+          if (runToken === stitchSeq) {
+            canvasBox.innerHTML = '';
+            toast(T('拼接失败：') + window.api.errText(e), 'error');
+          }
         } finally {
           /* 旧轮 finally 不能解开复用页面里新一轮的 stitching，也不能解锁新轮的按钮。 */
           if (runToken === stitchSeq) {

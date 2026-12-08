@@ -191,9 +191,14 @@
             for (const part of wmPages.value.split(/[,，]/)) {
               const t = part.trim();
               if (!t) continue;
-              const m = /^(\d+)\s*-\s*(\d+)$/.exec(t);
+              /* 【区间要容错反向与波浪号】用户把 `5-3` 或 `5~3` 写出来是常事；
+               * `PDF 页面管理` 的 parseRange 会交换两端并认 `~`，这里是另写的一份，
+               * 原来只认 `-` 且不交换 —— 同一串写在两个页面上「一个生效一个静默无效」。 */
+              const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
               if (m) {
-                let a = Math.max(1, +m[1]), b = Math.min(total, +m[2]);
+                let a = +m[1], b = +m[2];
+                if (a > b) [a, b] = [b, a];
+                a = Math.max(1, a); b = Math.min(total, b);
                 for (let i = a; i <= b; i++) set.add(i - 1);
               } else if (/^\d+$/.test(t)) {
                 const n = +t;
@@ -318,11 +323,15 @@
         div('field-hint', '注意：PDF 内置字体只支持英文/数字/常用西文符号。中文水印请改用「图片水印」工具（它渲染成图片，能写中文）。')));
       page.appendChild(div('card',
         div('card-title', '页码'),
-        div('form-row', h('span', { class: 'form-label' }, '启用'), numOn,
+        /* 【checkbox 包进 label】原来 numOn / numSkip 是裸 input，用户点旁边的
+         * 「启用」「跳过前几页」文字没反应，只能点中 16×16 的方块 ——
+         * 实测扫描器报这 3 个不达标。包进 label 后整行可点，
+         * label:has(> .checkbox) 的 padding 也会生效。 */
+        div('form-row', h('label', { class: 'form-label' }, numOn, ' 启用'),
           h('span', { class: 'form-label' }, '格式'), numFmt,
           h('span', { class: 'form-label' }, '位置'), numPos,
           h('span', { class: 'form-label' }, '字号'), numSize),
-        div('form-row', h('span', { class: 'form-label' }, '跳过前几页'), numSkip, numSkipN,
+        div('form-row', h('label', { class: 'form-label' }, numSkip, ' 跳过前几页'), numSkipN,
           h('span', { class: 'field-hint' }, '封面/目录通常不计页码'))));
       page.appendChild(div('card', div('form-row', runBtn, status)));
     },
@@ -402,13 +411,17 @@
         status.textContent = '读取中…';
         runBtn.disabled = true;
         const runToken = ++txtRunSeq;
+        /* pdf.js 的 document 不 destroy 会一直占着 worker 和整份 PDF 的
+         * 页面缓存；连续提取几个大文件就堆到内存告警。成功、失败、离开
+         * 页面的提前 return 都要走 finally 释放。 */
+        let pdf = null;
         try {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, srcPath);
           const bin = atob(r.b64);
           const arr = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          const pdf = await window.pdfjsLib.getDocument({ data: arr }).promise;
+          pdf = await window.pdfjsLib.getDocument({ data: arr }).promise;
           if (runToken !== txtRunSeq) return;   // 页面已离开
           const total = pdf.numPages;
 
@@ -419,9 +432,13 @@
             for (const part of pageRange.value.split(/[,，]/)) {
               const t = part.trim();
               if (!t) continue;
-              const m = /^(\d+)\s*-\s*(\d+)$/.exec(t);
+              /* 同「生成 PDF」那处：反向区间与 `~` 必须一致容错，
+               * 否则 `5~3` 在这里被判成无效区间，整串就被当成"页码范围无效"。 */
+              const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
               if (m) {
-                const a = Math.max(1, +m[1]), b = Math.min(total, +m[2]);
+                let a = +m[1], b = +m[2];
+                if (a > b) [a, b] = [b, a];
+                a = Math.max(1, a); b = Math.min(total, b);
                 for (let i = a; i <= b; i++) set.add(i);
               } else if (/^\d+$/.test(t)) {
                 const n = +t;
@@ -493,6 +510,7 @@
             : window.api.errText(e)), 'error', 6000);
         } finally {
           if (runToken === txtRunSeq) runBtn.disabled = false;
+          if (pdf) { try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 异常退出 */ } }
         }
       }, 'type');
 
@@ -500,7 +518,7 @@
       page.appendChild(div('card',
         div('card-title', '提取'),
         div('form-row', h('span', { class: 'form-label' }, '页码范围'), pageRange,
-          h('span', { class: 'form-label' }, '标注页号'), withPageMark, runBtn, status),
+          h('label', { class: 'form-label' }, withPageMark, ' 标注页号'), runBtn, status),
         div('field-hint', '只能提取 PDF 里**本来就有的文字层**。扫描件是图片、没有文字层，请用 OCR 工具。')));
       page.appendChild(div('card',
         div('card-title', '结果'),
@@ -614,7 +632,10 @@
           result.appendChild(ui.kvGrid([
             ['原始大小', ui.fmtBytes(beforeBytes)],
             ['处理后', ui.fmtBytes(afterBytes)],
-            ['节省', saved > 0 ? (ui.fmtBytes(saved) + '（' + pct.toFixed(1) + '%）') : ('无变化（' + pct.toFixed(1) + '%）')],
+            /* 【变大也要说「变大了」】原来只写「无变化（-2.3%）」：负数百分比
+             * 说明文件反而更大，读者却看到"无变化"，两句话打架。 */
+            ['节省', saved > 0 ? (ui.fmtBytes(saved) + '（' + pct.toFixed(1) + '%）')
+              : (saved < 0 ? ('反而增大 ' + ui.fmtBytes(-saved) + '（' + Math.abs(pct).toFixed(1) + '%）') : '无变化')],
             ['输出', outPath],
           ]));
           /* 【如实说明收益来源】用户拿扫描件来试，看到只省 3% 会觉得

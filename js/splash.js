@@ -39,9 +39,12 @@
 
   /* 两次事件之间进度条不能「卡死」：用缓动缓慢逼近目标。
      实测主进程从 window-created 到 ready-to-show 有数百毫秒空档，
-     没有这个缓动，进度条会一直停在同一个数字上。 */
-  setInterval(function () {
-    if (done) return;
+     没有这个缓动，进度条会一直停在同一个数字上。
+     【done 时自停】原来只判 `if (done) return;`，定时器本身仍在每 60ms
+     空转一次，直到主进程关窗。虽然窗一关就随页面销毁，但这一段是启动
+     最敏感的时候，白跑的空 tick 没有理由留着。 */
+  var tickTimer = setInterval(function () {
+    if (done) { clearInterval(tickTimer); return; }
     if (cur < target) cur = Math.min(target, cur + Math.max(0.6, (target - cur) * 0.12));
     paint();
   }, 60);

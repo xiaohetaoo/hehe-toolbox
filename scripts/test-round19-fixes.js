@@ -75,7 +75,7 @@ t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', ()
   const blk = seg(src, 'if (!recSegs.length)', 'let degraded = null;');
   /* 锁的是：早退分支直接 return，recOpts 留着 → 下次开始录制被
    * 「已有录制会话进行中」挡住，只能重启应用。 */
-  has(blk, /recOpts = null; recSegs = \[\]; recSegDir = null; recOwner = null; recDeath = null;/, '早退分支没有复位录制会话状态');
+  has(blk, /recOpts = null; recSegs = \[\]; recSegDir = null; recOwner = null; recDeath = null;(?: recOut = null;)?/, '早退分支没有复位录制会话状态');
   has(blk, /fsp\.rm\(emptyDir/, '早退分支留下了空的录屏分段目录');
 });
 

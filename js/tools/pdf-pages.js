@@ -52,7 +52,13 @@
       if (m) {
         let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
         if (a > b) [a, b] = [b, a];
-        for (let i = a; i <= b; i++) if (i >= 1 && i <= max) out.add(i);
+        /* 【先把两端夹进合法区间再循环】原来是把 `1-1000000000` 整个跑一遍，
+         * 靠循环体里的 if 逐个过滤越界值 —— 用户手滑多打几个 0，渲染进程就要
+         * 空转十亿次（几十秒），点「删除这些页」看起来像没反应。夹取之后
+         * 最多只循环 max 次。 */
+        a = Math.max(1, a);
+        b = Math.min(max, b);
+        for (let i = a; i <= b; i++) out.add(i);
       } else if (/^\d+$/.test(seg)) {
         const n = parseInt(seg, 10);
         if (n >= 1 && n <= max) out.add(n);
@@ -306,7 +312,17 @@
       }
 
       /* ---- 按钮组 ---- */
-      const saveBtn = btn('另存为…', 'btn-primary', () => saveAs('-edited'), 'save');
+      /* 【「另存为」必须防重入】
+       * saveAs 里第一句是 `const runToken = ++pagesRunSeq`，这是"离开页面就
+       * 不再写盘"的判据。双击按钮会连开两个保存对话框：第二个把 pagesRunSeq
+       * 又加一次，于是**第一个**选完路径后 `runToken !== pagesRunSeq` 直接
+       * return —— 用户看到一个保存框消失了、什么都没存，也没有任何提示。
+       * 用 guard 在入口挡住第二次点击，并在生成期间把按钮置灰。 */
+      const saveGuarded = window.ui.guard(saveAs, {
+        before: () => { saveBtn.disabled = true; },
+        after: () => { saveBtn.disabled = false; },
+      });
+      const saveBtn = btn('另存为…', 'btn-primary', () => saveGuarded('-edited'), 'save');
 
       const delRangeBtn = btn('删除这些页', 'btn-sm btn-secondary', () => {
         /* 【两个状态都要判】读取失败后 srcB64 与 doc 必须同时为 null，

@@ -112,7 +112,8 @@
     #sizeTip { position: fixed; color: #fff; background: rgba(0,0,0,.6); font: 12px Consolas, monospace; padding: 2px 8px;
       border-radius: 4px; pointer-events: none; display: none; z-index: 98; }
     #textInput { position: fixed; display: none; background: transparent; border: 1px dashed var(--aux-primary); outline: none;
-      color: #fff; font-size: 16px; padding: 2px 4px; min-width: 60px; z-index: 97; }
+      color: #fff; font-family: 'Microsoft YaHei', sans-serif; font-size: 16px; padding: 2px 4px; min-width: 60px; z-index: 97;
+      resize: none; overflow: hidden; line-height: 1.5; height: 1.5em; }
   </style>
   <script src="js/channels.js"></script>
   <script src="js/auxwin/snip-1.js"></script>
@@ -122,7 +123,7 @@
   <div id="bar"></div>
   <div id="tip">拖动选择区域，松开后进行标注</div>
   <div id="sizeTip"></div>
-  <input id="textInput" />
+  <textarea id="textInput" rows="1"></textarea>
   <script src="js/auxwin/snip-2.js"></script>
 </body>
 </html>
