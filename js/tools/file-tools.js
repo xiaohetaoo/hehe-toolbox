@@ -1152,7 +1152,7 @@
         if (!rows.length && !append) { listBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
         if (!resTbody) {
           const table = h('table', { class: 'table' });
-          const thead = h('thead', h('tr', null, ...COLS.map(c => h('th', { style: c.w ? { width: c.w } : null }, c.title))));
+          const thead = h('thead', h('tr', null, ...COLS.map(c => h('th', { scope: 'col', style: c.w ? { width: c.w } : null }, c.title))));
           resTbody = h('tbody');
           table.appendChild(thead); table.appendChild(resTbody);
           const wrap = div('table-scroll'); wrap.appendChild(table);
@@ -1360,7 +1360,7 @@
           const table = h('table', { class: 'table' });
           const thead = h('thead');
           const trh = h('tr');
-          for (const c of COLS) trh.appendChild(h('th', { style: c.w ? { width: c.w } : null }, c.title));
+          for (const c of COLS) trh.appendChild(h('th', { scope: 'col', style: c.w ? { width: c.w } : null }, c.title));
           thead.appendChild(trh);
           table.appendChild(thead);
           resTbody = h('tbody');

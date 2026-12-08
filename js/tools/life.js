@@ -270,7 +270,7 @@
         const table = h('table', { style: { width: '100%', borderCollapse: 'collapse', textAlign: 'center' } });
         /* 【表头用 --text-2】星期几是用户对位日期的坐标轴（找「三」在哪一列），
          * 14px + --text-3（3.24:1）实测偏淡。值的部分已是 --text-1，层级区分足够。 */
-        const thead = h('thead', null, h('tr', null, ...['日', '一', '二', '三', '四', '五', '六'].map(d => h('th', { style: { padding: '8px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
+        const thead = h('thead', null, h('tr', null, ...['日', '一', '二', '三', '四', '五', '六'].map(d => h('th', { scope: 'col', style: { padding: '8px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
         const tbody = h('tbody');
         let row = h('tr');
         /* 【整月一次取，不要逐日 await】
