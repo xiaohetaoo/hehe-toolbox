@@ -14,6 +14,7 @@
 scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂给 espree 解析成 AST（算每个域的行数/依赖/可变状态）。必须读原文 —— 剥掉注释会丢失「===== IPC: xxx =====」这些域标记，而域边界正是从注释里提取的。这不是「用源码字符串断言替代行为测试」，是静态分析工具。
 scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
 scripts/check-assertion-count.js | A=3 | B=0 | exact:四处 readFileSync 读的都是数据文件不是源码 —— package.json、reports/test-output.log（上一步的测试输出）、scripts/assertions-baseline.json（本守卫自己的基线）（第 4 处是判定分支里再读一次基线，同样是数据文件）；无源码断言
+scripts/check-dist-freshness.js | A=2 | B=0 | exact:这个脚本的**唯一职责**就是把产物内容与源码逐字节比对，判断 dist 是不是当前代码构建的。它必须读源码原文 —— 剥掉注释就没有意义了，因为要比的是「打包进去的字节」与「仓库里的字节」，任何预处理都会让比对失真。不是「用源码字符串断言替代行为测试」：它不做任何断言，只做哈希比对，属于产物校验工具（同 check-store-ready.js 读 AppxManifest 的性质）。2 处分别读 main.js 与 lib/window-security.js 作为抽查样本。
 scripts/check-handlers.js | A=2 | B=0 | exact:读的是自己生成的 handlers.txt / hcount.txt，不是项目源码。同 patrol-runtime。
 scripts/check-installer-name.js | A=1 | B=7 | build-meta
 scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。

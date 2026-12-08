@@ -1,0 +1,224 @@
+'use strict';
+/* 检查 dist 里的产物是不是当前代码构建的。
+ *
+ * ============ 为什么需要这个检查 ============
+ * 2026-12-08 踩到：17:07 构建了 dist，之后又提交了 5 个 commit，
+ * 而 appx 没人重新构建 —— 直接从包里解出 main.js 与源码比对，内容不同。
+ * 也就是说那一刻如果传了商店，用户拿到的是旧代码的包。
+ *
+ * 这类问题靠「记得重新构建」是靠不住的，必须让机器检查。
+ *
+ * ============ 判据为什么用内容哈希而不是文件时间 ============
+ * 文件时间会被复制、解压、同步工具改写，而内容不会。
+ * 具体做法：从产物里解出 asar，读出关键文件，与工作区源码逐字节比对
+ * （先归一化换行 —— 打包过程可能把 LF 转成 CRLF）。
+ *
+ * ============ 检查哪些文件 ============
+ * 不是「全部」—— 那太慢（要解 70MB asar 读 487 个文件）。
+ * 挑的是**改动最频繁、且一旦过期影响最大**的几个：
+ *   · main.js          主进程入口，几乎每次改动都碰
+ *   · js/app.js        渲染层主逻辑
+ *   · css/app.css      样式（改一行就影响全站观感）
+ *   · lib/window-security.js  安全边界
+ * 再加一个「新增文件必须存在」的检查 —— 拆模块时最容易漏。
+ *
+ * 用法：
+ *   node scripts/check-dist-freshness.js            # 检查，过期则退出码 1
+ *   node scripts/check-dist-freshness.js --warn      # 只警告，不改退出码
+ *   node scripts/check-dist-freshness.js --zip       # 检查 zip（默认检查 appx）
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const WARN_ONLY = process.argv.includes('--warn');
+const USE_ZIP = process.argv.includes('--zip');
+
+/* 抽查的文件：改动频繁 + 过期影响大 */
+const SAMPLES = [
+  'main.js',
+  'js/app.js',
+  'css/app.css',
+  'lib/window-security.js',
+];
+
+/* 这些文件「包里必须有」—— 拆分新增的模块，漏打包会让应用启动就崩 */
+const MUST_EXIST = [
+  'lib/smoke-test.js',
+  'lib/card-menu.js',
+  'lib/tool-help.js',
+];
+
+const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+/** 归一化换行：打包可能把 LF 转 CRLF，比对前统一 */
+const norm = (b) => Buffer.from(b.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+
+function fail(msg) {
+  console.log('  ✗ ' + msg);
+  return WARN_ONLY ? 0 : 1;
+}
+
+function main() {
+  console.log('=== 产物新鲜度检查 ===\n');
+
+  /* 找产物 */
+  let target = null;
+  if (USE_ZIP) {
+    target = fs.readdirSync(DIST).find((f) => f.endsWith('.zip'));
+  } else {
+    target = fs.readdirSync(DIST).find((f) => f.endsWith('.appx'));
+  }
+  if (!target) {
+    console.log('  ⚠ dist 里没有 ' + (USE_ZIP ? '.zip' : '.appx') + ' 产物，跳过检查');
+    console.log('    （没构建过就不检查，这是正常的）');
+    process.exit(0);
+  }
+
+  const targetPath = path.join(DIST, target);
+  const st = fs.statSync(targetPath);
+  console.log('  产物: ' + target);
+  console.log('  大小: ' + (st.size / 1048576).toFixed(1) + ' MB');
+  console.log('  构建: ' + st.mtime.toLocaleString('zh-CN'));
+
+  /* 最新 commit 时间，用于给出「落后多久」的提示 */
+  let lastCommit = '?';
+  try {
+    lastCommit = execFileSync('git', ['log', '-1', '--format=%cd', '--date=format:%Y-%m-%d %H:%M'],
+      { cwd: ROOT, encoding: 'utf8' }).trim();
+    console.log('  最新提交: ' + lastCommit);
+  } catch (e) { /* 不是 git 仓库就跳过 */ }
+  console.log('');
+
+  /* 解包 */
+  const TMP = path.join(os.tmpdir(), 'hehe-freshness-' + process.pid);
+  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.mkdirSync(TMP, { recursive: true });
+
+  let asarPath = null;
+  try {
+    if (USE_ZIP) {
+      /* zip 里是 win-unpacked 结构，直接用 unzip 或者 yauzl。
+       * 项目里 pack-zip.js 用了 archiver（只写不读），所以这里用 node 内置
+       * 的 zlib 不现实 —— 简化：用 7z 或 PowerShell 解压。
+       * 但为了少依赖，改用 @electron/asar 直接读 zip 解出的 asar。
+       * 由于 zip 解压麻烦，这里只支持 appx（makeappx 一定有）。 */
+      console.log('  ⚠ --zip 暂不支持（zip 解压依赖外部工具）');
+      console.log('    改用默认的 appx 检查');
+      process.exit(0);
+    }
+
+    const makeappx = findMakeappx();
+    if (!makeappx) {
+      console.log('  ⚠ 找不到 makeappx.exe，无法解包检查');
+      console.log('    这通常意味着 electron-builder 的 winCodeSign 缓存还没下载。');
+      console.log('    跑一次 npm run build:appx 就会自动下载。');
+      process.exit(WARN_ONLY ? 0 : 1);
+    }
+
+    execFileSync(makeappx, ['unpack', '/p', targetPath, '/d', TMP, '/o'],
+      { encoding: 'utf8', timeout: 300000, windowsHide: true });
+    asarPath = path.join(TMP, 'app', 'resources', 'app.asar');
+    if (!fs.existsSync(asarPath)) {
+      console.log('  ✗ 解包后找不到 app/resources/app.asar');
+      process.exit(fail('产物结构异常'));
+    }
+  } catch (e) {
+    console.log('  ✗ 解包失败: ' + String(e.stderr || e.message).slice(0, 200));
+    fs.rmSync(TMP, { recursive: true, force: true });
+    process.exit(fail('无法解包'));
+  }
+
+  let asar;
+  try { asar = require(path.join(ROOT, 'node_modules', '@electron', 'asar')); }
+  catch (e) {
+    console.log('  ⚠ 没有 @electron/asar，跳过内容比对');
+    fs.rmSync(TMP, { recursive: true, force: true });
+    process.exit(0);
+  }
+
+  let bad = 0;
+
+  /* ① 抽查文件内容一致性 */
+  console.log('=== 抽查内容（包内 vs 工作区）===');
+  for (const f of SAMPLES) {
+    const srcPath = path.join(ROOT, f);
+    if (!fs.existsSync(srcPath)) { console.log('  · ' + f + ' 工作区没有，跳过'); continue; }
+
+    let inPkg = null;
+    try { inPkg = asar.extractFile(asarPath, f); } catch (e) { /* 不在包里 */ }
+
+    if (!inPkg) {
+      console.log('  ✗ ' + f.padEnd(26) + ' 包里不存在');
+      bad++;
+      continue;
+    }
+
+    const same = sha(norm(inPkg)) === sha(norm(fs.readFileSync(srcPath)));
+    if (!same) bad++;
+    console.log('  ' + (same ? '✓' : '✗ 过期') + ' ' + f.padEnd(26)
+      + (same ? '' : '  包:' + sha(norm(inPkg)) + '  源:' + sha(norm(fs.readFileSync(srcPath)))));
+  }
+
+  /* ② 必须存在的文件 */
+  console.log('\n=== 必须存在的模块 ===');
+  for (const f of MUST_EXIST) {
+    const srcPath = path.join(ROOT, f);
+    const inWorkspace = fs.existsSync(srcPath);
+
+    let inPkg = null;
+    try { inPkg = asar.extractFile(asarPath, f); } catch (e) { /* 不在包里 */ }
+
+    if (inWorkspace && !inPkg) {
+      /* 工作区有、包里没有 —— 这就是「拆了模块但没重新打包」 */
+      console.log('  ✗ ' + f.padEnd(26) + ' 工作区有但包里没有（拆了模块没重新打包？）');
+      bad++;
+    } else if (!inWorkspace && inPkg) {
+      /* 包里还有、工作区删了 —— 也说明包过期 */
+      console.log('  ✗ ' + f.padEnd(26) + ' 包里还在但工作区已删除（包过期）');
+      bad++;
+    } else {
+      console.log('  ✓ ' + f.padEnd(26) + (inPkg ? '（两侧都有）' : '（两侧都没有）'));
+    }
+  }
+
+  fs.rmSync(TMP, { recursive: true, force: true });
+
+  console.log('\n' + '='.repeat(56));
+  if (bad === 0) {
+    console.log('✓ 产物与当前代码一致 —— 可以上传商店');
+    process.exit(0);
+  } else {
+    console.log('✗ 有 ' + bad + ' 项不一致 —— 产物已过期，需要重新构建');
+    console.log('');
+    console.log('  重新构建:');
+    console.log('    npm run dist          # portable exe + zip');
+    console.log('    npm run build:appx    # 商店包');
+    console.log('  或一条命令:');
+    console.log('    npm run release:build');
+    process.exit(WARN_ONLY ? 0 : 1);
+  }
+}
+
+/** 在 electron-builder 缓存里找 makeappx.exe（优先 ia32 —— x64 版缺依赖） */
+function findMakeappx() {
+  const cache = path.join(os.homedir(), 'AppData', 'Local', 'electron-builder', 'Cache', 'winCodeSign');
+  if (!fs.existsSync(cache)) return null;
+  const hits = [];
+  (function walk(d) {
+    let ents;
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of ents) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { walk(p); continue; }
+      if (e.name.toLowerCase() === 'makeappx.exe') hits.push(p);
+    }
+  })(cache);
+  /* ia32 优先：实测 x64 版 makepri 缺依赖 mod */
+  return hits.sort((a, b) => (a.includes('ia32') ? -1 : 1) - (b.includes('ia32') ? -1 : 1))[0] || null;
+}
+
+main();

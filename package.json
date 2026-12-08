@@ -33,7 +33,10 @@
     "release:check": "node scripts/check-release-ready.js",
     "build:appx": "node scripts/build-appx.js",
     "verify:appx": "node scripts/verify-appx-icons.js",
-    "check:store": "node scripts/check-store-ready.js"
+    "check:store": "node scripts/check-store-ready.js",
+    "release:verify": "npm run lint && npm run typecheck && node scripts/test-source-assertions.js && node scripts/test-maintainability-ratchets.js && node scripts/test-features-map.js && node scripts/test-test-map.js",
+    "release:build": "npm run dist && npm run build:appx && npm run verify:appx && npm run check:store && node scripts/check-dist-freshness.js",
+    "release:dist-check": "node scripts/check-dist-freshness.js"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",

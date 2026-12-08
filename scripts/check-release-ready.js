@@ -103,12 +103,19 @@ step('dist 无旧版本产物', () => {
   return versions.size + ' 个版本';
 });
 
-/* ---- 5-8. 产物内容校验 ---- */
+/* ---- 5-9. 产物内容校验 ---- */
 const CHECKS = [
   ['产物校验 round3', 'scripts/verify-dist-round3.js'],
   ['产物校验 round4', 'scripts/verify-dist-round4.js'],
   ['关键文件在包内', 'scripts/verify-fixes-in-package.js'],
   ['辅助页脚本在包内', 'scripts/test-packaged-assets.js'],
+  /* 【为什么加了这一项】2026-12-08 踩到：17:07 构建 dist，之后又提交了
+   * 5 个 commit，而 appx 没人重新构建 —— 那一刻传商店就是传旧代码。
+   * 前四项只能证明「打包过程没漏文件」，证明不了「包是当前代码构建的」。
+   *
+   * 这一项从产物里解出 asar，读几个关键文件与源码逐字节比对，
+   * 并检查拆分新增的模块是否存在。包过期时会明确报「需要重新构建」。 */
+  ['产物是否为当前代码构建', 'scripts/check-dist-freshness.js'],
 ];
 for (const [name, script] of CHECKS) {
   step(name, () => {

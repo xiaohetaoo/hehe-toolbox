@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **130 个文件**（含本索引）。
+> 本目录共 **131 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（50 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（24 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（25 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -57,6 +57,7 @@
 | [`mojibake-skip-reencode-when-fffd.md`](decisions/mojibake-skip-reencode-when-fffd.md) | 日期：2026-11-03 |
 | [`msix-untrusted-sender-prompt.md`](decisions/msix-untrusted-sender-prompt.md) | 修复 lib/window-security.js 里 isTrustedPage 的路径比对逻辑， |
 | [`powershell-newline-is-statement-separator.md`](decisions/powershell-newline-is-statement-separator.md) | 把一段命令拼成单个字符串传给 powershell -Command 时，字符串里的换行 |
+| [`release-flow-optimization.md`](decisions/release-flow-optimization.md) | dist 产物时间            12-08 17:07 ~ 17:08 |
 | [`restart-manager-has-no-file-to-process-mapping.md`](decisions/restart-manager-has-no-file-to-process-mapping.md) | RmGetList 返回的是一组进程，不是「路径 → 进程」的映射。 |
 | [`restart-manager-rejects-directories.md`](decisions/restart-manager-rejects-directories.md) | 给 RmRegisterResources 传目录（而不是文件）时，返回 ERROR_ACCESS_DENIED(5)， |
 | [`source-assertions-not-bulk-rewritten.md`](decisions/source-assertions-not-bulk-rewritten.md) | 交接文档里有一条遗留：项目 716 条源码匹配断言中，有 420 条没写「锁的是」 |
