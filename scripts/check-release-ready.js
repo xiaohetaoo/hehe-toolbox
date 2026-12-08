@@ -74,9 +74,18 @@ step('版本号格式合规', () => {
 
 /* ---- 3. tag 与 package.json 一致 ---- */
 step('tag 与 package.json 一致', () => {
-  /* 只验证「如果打 v<version> 这个 tag，会不会通过一致性检查」 */
+  /* 原来这里写的是 `if (tag !== 'v' + pkg.version) throw`，同一行自比，
+   * 永远不成立 —— 等于什么都没查。真正的风险是「这个版本号以前打过标签」：
+   * tag 一旦推出去就指向了别的提交，再拿同一个号发版，CI 产物与 tag 对不上。
+   * 已存在：必须指向 HEAD；不存在：正常（马上要打）。 */
   const tag = 'v' + pkg.version;
-  if (tag !== 'v' + pkg.version) throw new Error('不一致');
+  let sha = '';
+  try {
+    sha = execFileSync('git', ['rev-parse', '-q', '--verify', 'refs/tags/' + tag + '^{commit}'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  } catch (e) { sha = ''; }
+  if (!sha) return tag + '（待打）';
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  if (sha !== head) throw new Error(tag + ' 已存在且指向 ' + sha.slice(0, 7) + '，不是 HEAD —— 换一个版本号');
   return tag;
 });
 
