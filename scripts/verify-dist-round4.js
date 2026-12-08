@@ -15,9 +15,12 @@ const BS = String.fromCharCode(92);
 const distDir = path.join(__dirname, '..', 'dist');
 const zips = fs.readdirSync(distDir).filter(n => /^hehe-toolbox-.*-win-x64\.zip$/.test(n));
 if (!zips.length) { console.log('dist 里没有 zip 产物，先构建'); process.exit(1); }
-if (zips.length > 1) { console.log('dist 里有多个 zip，请先清理：' + zips.join(', ')); process.exit(1); }
-const zipPath = path.join(distDir, zips[0]);
-console.log('校验对象:', zips[0]);
+/* 不再要求 dist 里只有一个 zip —— 上一版的包要留给发版。按当前版本挑。 */
+const wantZip = require(path.join(__dirname, '..', 'package.json')).version;
+const zipName = zips.find(n => n.includes('-' + wantZip + '-'));
+if (!zipName) { console.log('dist 里没有 ' + wantZip + ' 的 zip（现有：' + zips.join(', ') + '）'); process.exit(1); }
+const zipPath = path.join(distDir, zipName);
+console.log('校验对象:', zipName);
 
 const z = new AdmZip(zipPath);
 const ent = z.getEntries().find(e => /resources.app\.asar$/.test(e.entryName));

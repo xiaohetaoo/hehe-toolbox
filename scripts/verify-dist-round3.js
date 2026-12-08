@@ -13,8 +13,16 @@ const BS = String.fromCharCode(92);
 const distDir = path.join(__dirname, '..', 'dist');
 const zips = fs.readdirSync(distDir).filter((n) => /^hehe-toolbox-.*-win-x64\.zip$/.test(n));
 if (!zips.length) { console.log('dist 里没有 zip 产物'); process.exit(1); }
-const zipPath = path.join(distDir, zips[0]);
-console.log('校验对象:', zips[0]);
+/* dist 里可能同时留着上一版的 zip（旧包还要发版，不能删）。
+ * 以前取 zips[0]，拿到旧包就会报「包内版本不等于当前版本」的假失败。 */
+const wantZip = require(path.join(__dirname, '..', 'package.json')).version;
+const zipName = zips.find((n) => n.includes('-' + wantZip + '-'));
+if (!zipName) {
+  console.log('dist 里没有 ' + wantZip + ' 的 zip（现有：' + zips.join('、') + '）');
+  process.exit(1);
+}
+const zipPath = path.join(distDir, zipName);
+console.log('校验对象:', zipName);
 
 const z = new AdmZip(zipPath);
 const ent = z.getEntries().find((e) => /resources.app\.asar$/.test(e.entryName));

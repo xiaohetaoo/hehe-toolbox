@@ -34,7 +34,16 @@ function findPackage() {
   if (!fs.existsSync(dist)) { console.log('✗ dist 不存在'); process.exit(1); }
   const cand = fs.readdirSync(dist).filter((f) => /\.(appx|msix)$/i.test(f));
   if (!cand.length) { console.log('✗ dist 里没有 .appx / .msix'); process.exit(1); }
-  return path.join(dist, cand[0]);
+  /* dist 里会同时留着上一版的包（旧包还要上传商店，不能删）。
+   * 以前直接取 cand[0]，结果拿旧包校验、报出「新版本不匹配」的假失败。
+   * 按当前 package.json 的版本号挑。 */
+  const want = require(path.join(ROOT, 'package.json')).version;
+  const hit = cand.find((f) => f.includes(want));
+  if (!hit) {
+    console.log('✗ dist 里没有 ' + want + ' 的包（现有：' + cand.join('、') + '）');
+    process.exit(1);
+  }
+  return path.join(dist, hit);
 }
 
 const pkg = findPackage();

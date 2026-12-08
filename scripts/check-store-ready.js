@@ -36,7 +36,15 @@ const dist = path.join(ROOT, 'dist');
 if (!fs.existsSync(dist)) { console.log('✗ dist 不存在'); process.exit(1); }
 const cand = fs.readdirSync(dist).filter((f) => /\.(appx|msix)$/i.test(f));
 if (!cand.length) { console.log('✗ dist 里没有 .appx / .msix，先跑 npm run build:appx'); process.exit(1); }
-const pkgName = cand[0];
+/* dist 里会同时留着上一版的包，取第一个会校验错对象（报假失败）。
+ * 按当前 package.json 的版本号挑。 */
+const wantVer = require(path.join(ROOT, 'package.json')).version;
+const picked = cand.find((f) => f.includes(wantVer));
+if (!picked) {
+  console.log('✗ dist 里没有 ' + wantVer + ' 的包（现有：' + cand.join('、') + '）');
+  process.exit(1);
+}
+const pkgName = picked;
 const pkgPath = path.join(dist, pkgName);
 
 console.log('包: ' + pkgName + '  ' + (fs.statSync(pkgPath).size / 1048576).toFixed(2) + ' MB\n');
@@ -185,8 +193,18 @@ for (const f of fs.readdirSync(OUT).filter((x) => x.endsWith('.xml'))) {
 if (dbg.length) warn(dbg.join('; '));
 else good('未发现调试参数');
 
-/* ============ 8. 截图（本地素材） ============ */
-console.log('\n【8】商店截图 10.1.1.3');
+/* ============ 8. 语言声明（商店列表跟的就是这里） ============ */
+/* 商店「支持的语言」不读 Partner Center 的列表，读包内 AppxManifest 的
+ * <Resources>。少了中文声明，商店页就只显示 English (United States)，
+ * 而且构建、安装都不会报错 —— 只能在这里拦。 */
+console.log('\n【8】语言声明');
+const langs = [...mf.matchAll(/<Resource\s+Language="([^"]+)"/g)].map((m) => m[1]);
+if (!langs.length) bad('Manifest 里没有 <Resource Language>');
+else if (!langs.some((l) => /^zh(-Hans|-CN)?$/i.test(l))) bad('缺少中文语言声明（现有：' + langs.join('、') + '）');
+else good('语言：' + langs.join('、'));
+
+/* ============ 9. 截图（本地素材） ============ */
+console.log('\n【9】商店截图 10.1.1.3');
 const sd = path.join(ROOT, 'store-assets', 'screenshots');
 if (fs.existsSync(sd)) {
   const shots = fs.readdirSync(sd).filter((f) => /\.(png|jpg)$/i.test(f));

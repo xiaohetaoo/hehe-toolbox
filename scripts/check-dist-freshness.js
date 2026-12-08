@@ -42,6 +42,7 @@ const USE_ZIP = process.argv.includes('--zip');
 const SAMPLES = [
   'main.js',
   'js/app.js',
+  'js/ui.js',
   'css/app.css',
   'lib/window-security.js',
 ];
@@ -65,12 +66,22 @@ function fail(msg) {
 function main() {
   console.log('=== 产物新鲜度检查 ===\n');
 
-  /* 找产物 */
+  /* 找产物：dist 里会留着上一版的包，按当前版本号挑；
+   * 找不到再退回最新的那个（并提示），否则会拿旧包比对、给出假结论。 */
+  const wantVer = require(path.join(ROOT, 'package.json')).version;
   let target = null;
   if (USE_ZIP) {
-    target = fs.readdirSync(DIST).find((f) => f.endsWith('.zip'));
+    const zips = fs.readdirSync(DIST).filter((f) => f.endsWith('.zip'));
+    target = zips.find((f) => f.includes(wantVer)) || zips[0];
   } else {
-    target = fs.readdirSync(DIST).find((f) => f.endsWith('.appx'));
+    const apps = fs.readdirSync(DIST).filter((f) => f.toLowerCase().endsWith('.appx'));
+    target = apps.find((f) => f.includes(wantVer));
+    if (!target && apps.length) {
+      target = apps
+        .map((f) => ({ f, t: fs.statSync(path.join(DIST, f)).mtimeMs }))
+        .sort((a, b) => b.t - a.t)[0].f;
+      console.log('  ⚠ dist 里没有 ' + wantVer + ' 的包，改查最新的 ' + target);
+    }
   }
   if (!target) {
     console.log('  ⚠ dist 里没有 ' + (USE_ZIP ? '.zip' : '.appx') + ' 产物，跳过检查');
