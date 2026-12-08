@@ -44,7 +44,10 @@ const REPORT = path.join(ROOT, 'reports', 'test-output.log');
 /** 日志里出现过 @@FILE <file> 标记吗（file 为不带 scripts/ 前缀的名字）。 */
 function cnt0(text) {
   const out = {};
-  for (const ln of text.split('\n')) {
+  /* 按 \r?\n 切：PowerShell 重定向出来的日志是 CRLF，行尾的 \r 会让
+   * `/^@@FILE (.+)$/` 匹配失败（. 不匹配 \r，$ 也不认行尾的 \r），
+   * 整份日志会被当成「0 个脚本」。 */
+  for (const ln of text.split(/\r?\n/)) {
     const m = /^@@FILE scripts\/(.+)$/.exec(ln);
     if (m) out[m[1].trim()] = true;
   }
@@ -55,7 +58,7 @@ function parseByFile(text) {
   /* 测试脚本是一条条 node 命令串起来的，输出里没有文件名。
    * 所以改用「标记行」：每个脚本跑之前由 runAll() 自己打一行
    * `@@FILE <相对路径>`，然后数这行之后到下一条标记之间的 PASS。 */
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const out = {};
   let cur = null;
   for (const ln of lines) {
@@ -84,7 +87,7 @@ const EXIT_ONLY_FILES = new Set(['scripts/test-target-e2e.js']);
  * @returns {Array<{file:string, reason:string}>}
  */
 function detectSkipped(text) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const out = [];
   let cur = null;
   for (const ln of lines) {

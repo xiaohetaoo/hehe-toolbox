@@ -51,17 +51,31 @@ console.log('包: ' + pkgName + '  ' + (fs.statSync(pkgPath).size / 1048576).toF
 
 
 function findTool(names) {
-  const cache = path.join(os.homedir(), 'AppData', 'Local', 'electron-builder', 'Cache', 'winCodeSign');
+  /* 先看 build-appx 复制好的 kit（%LOCALAPPDATA%\hehe-win-kits），
+   * 再看 electron-builder 的缓存。缓存有两个位置：
+   *   Cache\winCodeSign\...        —— 老版本解压后的布局
+   *   Cache\winCodeSign-2.6.0\...  —— build-appx 自动下载时的布局（干净机器只有这个）
+   * 原来只扫前者，CI 上新下载的包找不到，报「找不到 makeappx.exe」。 */
+  const local = path.join(os.homedir(), 'AppData', 'Local');
+  const bases = [path.join(local, 'hehe-win-kits')];
+  const cacheRoot = path.join(local, 'electron-builder', 'Cache');
+  let ents = [];
+  try { ents = fs.readdirSync(cacheRoot, { withFileTypes: true }); } catch (e) { ents = []; }
+  for (const e of ents) {
+    if (e.isDirectory() && /^winCodeSign/i.test(e.name)) bases.push(path.join(cacheRoot, e.name));
+  }
   const hits = [];
-  (function walk(d) {
-    let ents;
-    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
-    for (const e of ents) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) { walk(p); continue; }
-      if (names.includes(e.name)) hits.push(p);
-    }
-  })(cache);
+  for (const base of bases) {
+    (function walk(d) {
+      let list;
+      try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+      for (const e of list) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { walk(p); continue; }
+        if (names.includes(e.name)) hits.push(p);
+      }
+    })(base);
+  }
   /* 优先 ia32（x64 版 makepri 在这台机器上缺依赖，见 build-appx.js） */
   return hits.sort((a, b) => (a.includes('ia32') ? -1 : 1) - (b.includes('ia32') ? -1 : 1))[0];
 }
