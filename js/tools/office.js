@@ -501,6 +501,21 @@
       fromSel.value = 'zh';
       const ta = h('textarea', { class: 'pane-ta', placeholder: '输入要翻译的文本…', style: { minHeight: '140px' } });
       const out = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '140px' } });
+      /* 公共翻译接口返回的是 HTML 实体文本：只解 &amp;/&quot;/&#39; 会让
+       * &lt;、&gt;、&#x27; 之类原样留在译文里。一次扫描全部解掉，避免
+       * “先解 &amp; 再解 &lt;” 那种二次解码把用户原文的 &lt; 变成标签。 */
+      function decodeEntities(s) {
+        const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" };
+        return String(s == null ? '' : s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|#39);/gi, (m, e) => {
+          const k = e.toLowerCase();
+          if (named[k]) return named[k];
+          try {
+            if (k.startsWith('#x')) return String.fromCodePoint(parseInt(k.slice(2), 16));
+            if (k.startsWith('#')) return String.fromCodePoint(parseInt(k.slice(1), 10));
+          } catch (err) { /* 非法码点原样保留 */ }
+          return m;
+        });
+      }
       async function goRun() {
         if (!ta.value.trim()) return;
         out.value = '翻译中…';
@@ -523,7 +538,7 @@
           const j = await resp.json();
           if (j.responseData && j.responseData.translatedText) {
             const cutNote = cutOff ? `（原文 ${srcText.length} 字，只翻译了前 4500 字）\n` : '';
-            out.value = cutNote + j.responseData.translatedText.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+            out.value = cutNote + decodeEntities(j.responseData.translatedText);
           } else out.value = '翻译失败：' + (j.responseDetails || '未知错误');
         } catch (e) { out.value = '翻译失败（需要联网）：' + window.api.errText(e); }
       }
