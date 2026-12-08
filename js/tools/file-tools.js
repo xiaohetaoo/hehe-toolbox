@@ -89,7 +89,9 @@
         if (!d) return;
         try {
           const list = await invoke(Channels.CHANNELS.FS.LIST, d);
-          const found = list.filter(x => !x.isDir).map(x => x.path);
+          /* 链接本身不是「目录里的文件」：把 junction/符号链接当文件改名，
+           * 改的是链接而不是目标，用户会看到目标目录里少了一个入口。 */
+          const found = list.filter(x => !x.isDir && !x.isLink).map(x => x.path);
           selfLoad = true;
           try {
             picker.clear();
@@ -572,6 +574,9 @@
         async function walk(d) {
           const list = await invoke(Channels.CHANNELS.FS.LIST, d);
           for (const item of list) {
+            /* 链接本身不参与改后缀：junction 的 isDir 可能是 false，
+             * 若当文件处理，改的是链接入口而不是目标目录里的文件。 */
+            if (item.isLink) continue;
             if (item.isDir) { if (recursive.checked) await walk(item.path); continue; }
             // 用 lastIndexOf 判断是否真有扩展名（"a.b.txt" 的扩展名是 txt；"README" 没有扩展名）
             const dot = item.name.lastIndexOf('.');
