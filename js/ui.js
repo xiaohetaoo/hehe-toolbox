@@ -259,7 +259,8 @@
     const entry = { close };
     openOverlays.add(entry);
     closeBtn.addEventListener('click', close);
-    mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
+    /* 用 mousedown 而非 click：选字后松手落在遮罩上时 click 会误关弹窗 */
+    mask.addEventListener('mousedown', (e) => { if (e.target === mask) close(); });
     /* 轻量 Tab 循环：不让焦点跑到遮罩后面的页面上。 */
     m.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
@@ -376,24 +377,36 @@
     const trh = h('tr');
     let sort = { key: null, dir: 1 };
     const tbody = h('tbody');
+    const headCells = new Map();
+    /* th 只建一次、排序只改 aria-sort 与箭头：重建会把键盘焦点弄丢 */
     function drawHead() {
       trh.innerHTML = '';
       for (const c of columns) {
-        const th = h('th', { class: c.sortable ? 'sortable' : '', tabindex: c.sortable ? '0' : null, style: c.width ? { width: c.width } : null }, c.title);
+        const th = h('th', { scope: 'col', class: c.sortable ? 'sortable' : '', tabindex: c.sortable ? '0' : null, style: c.width ? { width: c.width } : null }, c.title);
         if (c.sortable) {
-          th.setAttribute('aria-sort', sort.key === c.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
-          if (sort.key === c.key) th.appendChild(h('span', { class: 'sort-arrow' }, sort.dir > 0 ? '▲' : '▼'));
+          const arrow = h('span', { class: 'sort-arrow' });
+          th.appendChild(arrow);
+          th.__arrow = arrow;
           const doSort = () => {
             if (sort.key === c.key) sort.dir *= -1; else sort = { key: c.key, dir: 1 };
             drawBody();
-            drawHead();
+            syncHead();
           };
           th.addEventListener('click', doSort);
           th.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doSort(); }
           });
         }
+        if (c.sortable) headCells.set(c.key, th);
         trh.appendChild(th);
+      }
+      syncHead();
+    }
+    function syncHead() {
+      for (const [key, th] of headCells) {
+        const active = sort.key === key;
+        th.setAttribute('aria-sort', active ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+        th.__arrow.textContent = active ? (sort.dir > 0 ? '▲' : '▼') : '';
       }
     }
     function drawBody() {
@@ -402,7 +415,19 @@
       if (sort.key) {
         const c = columns.find(x => x.key === sort.key);
         const val = c.sortVal || ((r) => r[c.key]);
-        data.sort((a, b) => { const va = val(a), vb = val(b); return (va > vb ? 1 : va < vb ? -1 : 0) * sort.dir; });
+        /* 数字走减法，其余 localeCompare+numeric：否则 file10 会排在 file9 前面 */
+        data.sort((a, b) => {
+          const va = val(a), vb = val(b);
+          let r;
+          if (typeof va === 'number' && typeof vb === 'number') r = va - vb;
+          else {
+            const sa = va == null ? '' : String(va);
+            const sb = vb == null ? '' : String(vb);
+            r = sa.localeCompare(sb, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+          }
+          if (r < 0) r = -1; else if (r > 0) r = 1;
+          return r * sort.dir;
+        });
       }
       if (!data.length) {
         tbody.appendChild(h('tr', null, h('td', { colspan: columns.length, style: { textAlign: 'center', color: 'var(--text-3)', padding: '24px' } }, empty)));
@@ -426,6 +451,8 @@
         tbody.appendChild(tr);
       }
     }
+    /* trh 必须挂进 thead：漏了它表格照常出数据，只是没有列标题（静默失效） */
+    thead.appendChild(trh);
     drawHead(); drawBody();
     table.appendChild(thead); table.appendChild(tbody);
     wrap.appendChild(table);
@@ -543,7 +570,6 @@
   async function expandDroppedPaths(paths) {
     const out = [];
     let dirs = 0;
-    let skippedFiles = 0;
     let hitFileCap = false;
     let hitDepth = false;
     const MAX_FILES = expandMaxFiles();
@@ -572,42 +598,17 @@
       // 顺序展开而不是并发：一次拖 20 个目录时并发会把主进程 IO 打满
       await walk(p, 0);
     }
-    return { files: out, dirs, skippedFiles, hitFileCap, hitDepth };
+    return { files: out, dirs, hitFileCap, hitDepth };
   }
 
   /**
-   * 把展开结果渲染成一句给用户看的提示（没有触顶时返回空串）。
-   *
-   * 【为什么不返回精确的"还有多少个"】
-   * 那要求把剩余整棵树遍历完 —— 而触顶时立即停止正是为了避免那种代价。
-   * 用"是否触顶"这类布尔量 + 已知的部分计数，已经足够让用户知道
-   * "结果不完整、该去调大上限"。
-   */
-  /**
    * 问用户「要选文件还是选文件夹」，返回对应的 dialog properties；取消返回 null。
    *
-   * ============ 为什么需要这一步 ============
-   * Electron 在 Windows/Linux 上**不可能**给出一个同时能选文件和文件夹的对话框：
-   * `properties: ['openFile','openDirectory']` 会被静默退化成纯目录选择器。
-   * 依据是 electron.d.ts 里 showOpenDialog 的 properties 说明：
-   *   > On Windows and Linux an open dialog can not be both a file selector
-   *   > and a directory selector, so if you set `properties` to
-   *   > ['openFile', 'openDirectory'] on these platforms,
-   *   > a directory selector will be shown.
-   * 实测确认：标题变成「选择文件夹」、列表里只有文件夹、没有「文件类型」下拉。
-   *
-   * 而项目里有三个工具确实需要"两者都能选"：
-   *   · zip-tool / archive-7z —— 压缩对象可能是若干文件，也可能是一个目录
-   *   · file-unlock          —— 删不掉的可能是文件，也可能是目录
-   * 它们原来直接传那个组合，于是在 Windows 上永远只能选目录，
-   * 属于"界面承诺了两者、实际只有一半能用"。
-   *
-   * 既然系统不给双模对话框，就在上层**先问类型、再开对应对话框**。
-   * 这是唯一能在 Windows 上真正同时支持两者的做法。
-   *
-   * 【为什么用 modal 而不是系统菜单】
-   * modal 的取消语义干净（点 × 或「取消」都 resolve(null)），
-   * 且键盘可达、Esc 关闭已由 modal 统一处理。
+   * Windows/Linux 的 open dialog 不能同时选文件和目录：两个一起传会被静默
+   * 退化成纯目录选择器，于是 zip-tool / archive-7z / file-unlock 的
+   * 「两者都能选」实际只有一半能用。系统不给双模框，就在上层先问类型。
+   * 用 modal 而不是系统菜单：取消语义干净（× / Esc / 取消都 resolve(null)），
+   * 键盘可达也由 modal 统一处理。
    *
    * @param {boolean} multiple 是否允许多选
    * @returns {Promise<string[]|null>} 可直接用作 properties；取消为 null
@@ -962,8 +963,7 @@
       row.appendChild(main);
       const sizeEl = h('span', { class: 'fl-size' }, item.virtual ? (item.sizeLabel || '剪贴板') : '…');
       row.appendChild(sizeEl);
-      if (item.virtual) { /* 虚拟条目没有磁盘路径，不 stat */ }
-      else fillSize(item, sizeEl);
+      if (!item.virtual) fillSize(item, sizeEl);
       // 行尾插槽（状态标签、进度条、上下移按钮）
       if (rowEnd) { try { rowEnd(item, i, row); } catch (e) {} }
       const del = h('button', {

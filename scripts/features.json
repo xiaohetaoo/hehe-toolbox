@@ -162,6 +162,7 @@
       "test-icon-consistency.js",
       "test-css-*",
       "test-ui-*",
+      "test-render-table.js",
       "test-module-intro.js",
       "test-markdown-sanitize.js",
       "test-tool-help.js",

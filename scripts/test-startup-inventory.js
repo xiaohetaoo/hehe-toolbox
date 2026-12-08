@@ -73,6 +73,24 @@ t('SI4 启动文件夹：只列真实可执行的快捷方式，排除 desktop.i
   assert.strictEqual(out[1].path, 'C:\\Users\\x\\Startup\\WeChat.lnk');
 });
 
+t('SI6 服务：StartMode 不是 Auto 的必须剔除（注释承诺的兜底原来没实现）', () => {
+  /* 背景：ipc/sys-info.js 的查询已经带了 StartMode='Auto'，而
+   * normalizeServices 的注释写着「这里再兜一次」，代码里却没有这条过滤 ——
+   * 一旦有人改宽查询（比如为了显示全部服务），手动/禁用服务会静默混进
+   * 「自动启动的服务」列表，用户会以为自己系统里全是自启项。 */
+  const out = inv.normalizeServices([
+    { Name: 'A', DisplayName: 'A', StartMode: 'Auto' },
+    { Name: 'B', DisplayName: 'B', StartMode: 'Manual' },
+    { Name: 'C', DisplayName: 'C', StartMode: 'Disabled' },
+    { Name: 'D', DisplayName: 'D', StartMode: 'AutoStart' },
+  ]);
+  assert.deepStrictEqual(out.map((x) => x.name), ['A', 'D']);
+  /* 字段要保留：界面以后要显示启动类型，不能在这一层丢掉 */
+  assert.strictEqual(out[0].startMode, 'Auto');
+  /* 缺字段时不能整表清空（旧形状、别处调用） */
+  assert.strictEqual(inv.normalizeServices([{ Name: 'X', DisplayName: 'X' }]).length, 1);
+});
+
 t('SI5 主进程必须复用这份实现（不是各写一套）', () => {
   const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
   /* 锁的是：INVENTORY 自己复刻一份过滤/排序 —— 两份规则必然漂移。 */
