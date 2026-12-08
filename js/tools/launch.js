@@ -61,7 +61,10 @@
           card.style.alignItems = 'center';
           card.style.textAlign = 'center';
           card.appendChild(div('tc-icon', iconFor(it.type)));
-          card.appendChild(div('tc-name', String(it.name == null ? '' : it.name)));
+          const nameText = String(it.name == null ? '' : it.name);
+          const nameEl = div('tc-name', nameText);
+          nameEl.title = nameText;
+          card.appendChild(nameEl);
           card.appendChild(div('tc-desc', targetText.length > 40 ? targetText.slice(0, 40) + '…' : targetText));
           const ops = div('', { style: { display: 'flex', gap: '4px', marginTop: '8px' } });
           ops.appendChild(btn('打开', 'btn-sm btn-primary', () => open(it)));
@@ -242,7 +245,11 @@
                 td.appendChild(btn('删除', 'btn-sm btn-text', async () => {
                   const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
                   const curItems = Array.isArray(rawDel) ? rawDel : [];
-                  const idx = curItems.findIndex(x => x && typeof x === 'object' && x.id === r.id);
+                  /* 旧版收藏没有 id 字段。只按 id 找会得到 -1，删除按钮
+                   * 静默变成「重新加载」，老用户永远删不掉那几条。 */
+                  const idx = curItems.findIndex(x => x && typeof x === 'object' && (r.id
+                    ? x.id === r.id
+                    : (x.name === r.name && x.cmd === r.cmd && x.shell === r.shell)));
                   // findIndex 未命中时返回 -1，splice(-1,1) 会误删最后一条，必须先挡住
                   if (idx < 0) { load(); return; }
                   curItems.splice(idx, 1);

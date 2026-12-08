@@ -72,6 +72,36 @@ t('插值：{p} 在两种语言下都被替换，缺失变量时保留占位符'
   assert.strictEqual(en.TT('hash', '计算失败: {e}', { e: 'EACCES' }), 'Failed: EACCES');
 });
 
+/* ---- 3b. 英文值里不能出现字面量反斜杠 + n ---- */
+/* 源码里写 '...\\n'（两个字符）时，界面会原样显示「\n」，而不是换行。
+ * img-stitch 的画布超限提示就踩过：中文键带真换行，英文值却写成 \\n，
+ * 英文界面里三行提示挤成一行，还带着可见的反斜杠。 */
+t('英文值里没有字面量 \\n（应为真实换行）', () => {
+  const sb = loadWith('en');
+  const bad = [];
+  for (const [domain, dict] of Object.entries(sb.ToolI18n.TOOL_TEXT)) {
+    for (const [zh, en] of Object.entries(dict)) {
+      if (typeof en === 'string' && en.includes('\\n')) bad.push(domain + ' → ' + zh);
+    }
+  }
+  assert.deepStrictEqual(bad, [], '这些英文值里是字面量 \\n，界面会显示反斜杠：\n  ' + bad.join('\n  '));
+});
+
+/* ---- 3c. 中英文的占位符集合必须一致 ---- */
+/* 英文漏写 {n} 会让数字消失；多写一个占位符会原样显示 {x}。
+ * 这类错误在英文界面才出现，中文早退路径完全看不到。 */
+t('中英文占位符集合一致', () => {
+  const sb = loadWith('en');
+  const bad = [];
+  const keys = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+  for (const [domain, dict] of Object.entries(sb.ToolI18n.TOOL_TEXT)) {
+    for (const [zh, en] of Object.entries(dict)) {
+      if (keys(zh) !== keys(en)) bad.push(domain + ' → ' + zh + '（zh:{' + keys(zh) + '} en:{' + keys(en) + '}）');
+    }
+  }
+  assert.deepStrictEqual(bad, [], '这些条目的占位符对不上：\n  ' + bad.join('\n  '));
+});
+
 /* ---- 5. 静态：调用点用到的原文都有英文（否则英文界面漏中文） ---- */
 /* 解析 TT('域', '原文') —— 这就是被测试 API 的调用形态本身。
  * 只扫已经迁好的两个样板文件；未迁移的工具故意保持纯中文（边界见 README）。 */

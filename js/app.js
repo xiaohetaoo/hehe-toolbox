@@ -1881,8 +1881,8 @@
     const card = div('tool-card' + (danger ? ' danger' : '') + (danger && !dangerOn ? ' closed' : ''));
     card.appendChild(div('tc-icon', iconLg(t.icon)));
     const info = div('');
-    info.appendChild(div('tc-name', TN(t)));
-    info.appendChild(div('tc-desc', TD(t)));
+    const nameEl = div('tc-name', TN(t)); nameEl.title = TN(t);
+    info.appendChild(nameEl); info.appendChild(div('tc-desc', TD(t)));
     // 高危标记：已开启显示「高危」，未开启显示「未启用」并加锁，提示需去设置里开启
     if (danger) {
       info.appendChild(div('tc-danger-tag', dangerOn ? '⚠ ' + T('badge.danger') : T('badge.disabled')));

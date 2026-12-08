@@ -390,10 +390,10 @@
       /* 带进度的两条（数字无法整句做 key，调用方拆成「前缀 + 变量 + …」） */
       '正在解码图片 ': 'Decoding image ',
       '正在绘制 ': 'Drawing ',
-      '可以这样做：\n': 'You can try: \\n',
-      '• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n': '• Stitch in batches: combine every 5–10 images, then stitch the results\\n',
+      '可以这样做：\n': 'You can try: \n',
+      '• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n': '• Stitch in batches: combine every 5–10 images, then stitch the results\n',
       '• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）': '• When stitching vertically, check whether one image is unusually tall (it sets the total height)',
-      '• 或者先用「图片批量处理」把每张缩小一半再拼\n': '• Or use "Batch Image Processing" to halve each image first\\n',
+      '• 或者先用「图片批量处理」把每张缩小一半再拼\n': '• Or use "Batch Image Processing" to halve each image first\n',
 
       '拼接': 'Stitch',
     },

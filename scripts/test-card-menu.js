@@ -194,7 +194,12 @@ function fakeDom() {
     get childNodes() { return this.children; },
     set innerHTML(v) { if (v === '') this.children = []; },
     get innerHTML() { return ''; },
-    classList: { add() {}, remove() {}, contains() { return false; } },
+    classList: {
+      _set: new Set(),
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
+    },
   });
   doc = {
     body: mk('body'), activeElement: null, listeners: {},
@@ -251,6 +256,7 @@ t('CM9 DOM 路径：decorate 挂问号与右键菜单，菜单项真的能触发
   const help = card.children.find((c) => String(c.className).includes('tc-help'));
   assert.ok(help, '卡片上没有问号图标');
   assert.strictEqual(help.attrs['aria-label'], 'card.help');
+  assert.ok(card.classList.contains('has-help'), '没给卡片加 has-help 类，名称不会给问号让位');
   /* 幂等：重复 decorate 不挂第二份。 */
   mod.decorate(card, { id: 'img-compress' });
   assert.strictEqual(card.children.filter((c) => String(c.className).includes('tc-help')).length, 1);
