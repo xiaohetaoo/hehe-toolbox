@@ -850,6 +850,11 @@ body {
 .tool-card:hover .tc-help { opacity: 1; }
 .tool-card .tc-help:hover { opacity: 1; color: var(--primary); background: var(--hover-fill); }
 .tool-card .tc-help:focus-visible { opacity: 1; color: var(--primary); background: var(--hover-fill); }
+/* 触屏/纯触摸设备没有 hover：星标和问号默认透明就永远点不到。
+   这类设备直接常显，保证「收藏 / 查看说明」仍可达。 */
+@media (hover: none) {
+  .tool-card .tc-star, .tool-card .tc-help { opacity: 1; }
+}
 
 /* ---- 右键菜单（卡片：查看说明 / 隐藏卡片）----
    z-index 高于 modal 遮罩（1500）之下、toast（2000）之下：菜单只会从卡片上
