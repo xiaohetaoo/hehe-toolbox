@@ -291,6 +291,44 @@ t('CM9 DOM 路径：decorate 挂问号与右键菜单，菜单项真的能触发
   delete global.document;
 });
 
+t('CM10 右键菜单：焦点不在菜单项上时，↑ 从最后一项开始', () => {
+  const { mod } = fresh();
+  const doc = fakeDom();
+  global.document = doc;
+  const win = global.window;
+  win.ui = {
+    div: (cls, ...ch) => { const e = doc.createElement('div'); e.className = cls; ch.forEach((c) => e.appendChild(c)); return e; },
+    h: (tag, attrs, ...ch) => { const e = doc.createElement(tag); if (attrs && attrs.class) e.className = attrs.class; ch.forEach((c) => e.appendChild(c)); return e; },
+    icon: () => { const e = doc.createElement('span'); e.className = 'icon'; return e; },
+    btn: (text, cls, onClick, iconName) => {
+      const e = doc.createElement('button');
+      e.className = 'btn ' + cls;
+      e.textContent = text;
+      e.iconName = iconName;
+      e.addEventListener('click', onClick);
+      return e;
+    },
+    makeButtonLike: (el, label) => { el.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('aria-label', label); },
+    focusable: (el) => { el.className += ' kb-focusable'; },
+    toast: () => {},
+  };
+  win.Registry = { get: (id) => ({ id, name: '工具' + id, nameEn: 'Tool ' + id, desc: 'd' }), toolName: (x) => x.name, toolDesc: (x) => x.desc };
+  const card = doc.createElement('div');
+  mod.decorate(card, { id: 'a' });
+  card.fire('contextmenu', { preventDefault() {}, clientX: 10, clientY: 10, target: card });
+  const menu = doc.body.children.find((c) => c.className === 'ctx-menu');
+  assert.ok(menu, '右键没有弹出菜单');
+  /* 模拟点了菜单空白处：焦点落到 body，不在任何一行上。 */
+  doc.activeElement = doc.body;
+  doc.listeners.keydown.forEach((fn) => fn({ key: 'ArrowUp', preventDefault() {} }));
+  assert.strictEqual(doc.activeElement, menu.children[menu.children.length - 1], '↑ 没有落到最后一项');
+  doc.activeElement = doc.body;
+  doc.listeners.keydown.forEach((fn) => fn({ key: 'ArrowDown', preventDefault() {} }));
+  assert.strictEqual(doc.activeElement, menu.children[0], '↓ 没有落到第一项');
+  mod.closeMenu();
+  delete global.document;
+});
+
 (async () => {
   for (const { name, fn } of tests) {
     try { await fn(); console.log('PASS  ' + name); pass++; }
