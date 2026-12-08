@@ -138,4 +138,17 @@ t('英文模式下用英文关键词也能搜到工具', () => {
   assert.ok(zh.some((x) => x.id === 'zz-en-only'), '加了英文之后中文搜不到了');
 });
 
+/* ---- 5. 说明文案覆盖：每个工具都要有一段中英说明 ---- */
+t('每个工具在 lib/tool-help.js 里都有说明条目，且没有多余条目', () => {
+  /* 锁的是：卡片右上角的问号点开后是空白 —— 说明表漏了某个 id。
+   * 复用上面已经收集好的 tools（不额外读源码），所以这条不增加源码读取次数；
+   * 反向也查：说明表里写了已不存在的工具 id，会让设置页的隐藏列表出现空行。 */
+  const H = require(path.join(ROOT, 'lib', 'tool-help.js'));
+  const ids = tools.map((x) => x.id);
+  const miss = ids.filter((id) => !H.has(id));
+  const extra = H.ids().filter((id) => !ids.includes(id));
+  assert.deepStrictEqual(miss, [], '这些工具没有说明：' + miss.join(', '));
+  assert.deepStrictEqual(extra, [], '说明表里有不存在的工具 id：' + extra.join(', '));
+});
+
 done();

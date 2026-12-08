@@ -51,6 +51,12 @@
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
     grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
     eye: '<path d="M1 12s4-7.5 11-7.5S23 12 23 12s-4 7.5-11 7.5S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+    /* 问号：工具卡右上角的「查看说明」入口。库里原先没有问号，
+     * 写 icon('help') 会被 iconSvg 静默兜底成 info 圆圈 —— 与旁边的
+     * 「信息」语义图标长得一样，用户分不出哪个是说明（test-ui-consistency 的 UC1 就是拦这个）。 */
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2-2.5 3.9"/><path d="M12 17.2h.01"/>',
+    /* 闭眼：右键菜单里的「隐藏卡片」。与 eye 成对，便于用户看懂可逆。 */
+    'eye-off': '<path d="M2 2l20 20"/><path d="M10.6 6.2A9.9 9.9 0 0 1 12 6c7 0 11 6 11 6a18.6 18.6 0 0 1-3.2 3.9"/><path d="M6.5 7.6A18.4 18.4 0 0 0 1 12s4 6 11 6a10.4 10.4 0 0 0 4.6-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     shield: '<path d="M12 2l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V5z"/>',
     unlock: '<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-.8"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',

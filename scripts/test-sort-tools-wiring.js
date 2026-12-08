@@ -53,11 +53,19 @@ t('CD4 模块页挂了 CardDrag', () => {
   assert.ok(/attachCardDrag\(grid,\s*moduleId\)/.test(app), '没有调用 attachCardDrag');
 });
 
-t('CD5 拖拽顺序会持久化到 store', () => {
-  /* 锁的是：只在内存里改了顺序 —— 切页或重启就丢。 */
+t('CD5 拖拽顺序会持久化到 store，而且写的键就是启动时读的那个键', () => {
+  /* 【这一条原来锁错了一半】旧版断言的是「用了 storeKeyOf」，而 storeKeyOf 给的是
+   * 'toolOrder.<模块>'，启动时读的却是 'toolOrder' 整个对象：写进一个没人读的键，
+   * 拖完重启顺序照样丢，测试却一直是绿的。现在锁真正的不变量：写的键 === 读的键。 */
   const seg = app.slice(app.indexOf('function attachCardDrag'), app.indexOf('function attachCardDrag') + 1200);
+  /* 锁的是：只在内存里改了顺序 —— 切页或重启就丢。 */
   assert.ok(/STORE\.SET/.test(seg), '没有写 store');
-  assert.ok(/storeKeyOf/.test(seg), '没有用统一的键构造（各模块要分开存）');
+  /* 锁的是：写 store 时用 'toolOrder' 这个键（loadUserData 读的就是它）；
+   * 写成 'toolOrder.' + 模块名 会落到一个没人读的键上。 */
+  assert.ok(/STORE\.SET,\s*'toolOrder',\s*state\.toolOrder/.test(seg),
+    '拖拽顺序没有写回启动时读取的 toolOrder 对象');
+  /* 锁的是：有人为了「各模块分开存」把键改回带模块名的写法 —— 那就又回到读不到的键上。 */
+  assert.ok(!/STORE\.SET,\s*(key|S\.storeKeyOf)/.test(seg), '又写到了 storeKeyOf 那个没人读的键上');
 });
 
 t('CD6 切页会清掉拖拽残留', () => {

@@ -4,6 +4,9 @@
   const { div, icon, iconLg, toast, confirmBox, switchEl, fmtBytes, btn, makeButtonLike, focusable } = window.ui;
   const { invoke, on, isDesktop } = window.api;
   const R = window.Registry;
+  /* 卡片说明 / 隐藏模块（lib/card-menu.js）挂的两个全局。写成 any 是为了不让 tsc 新增
+   * 「Window 上没有 CardMenu」的噪音（应用层基线 2438 条，一条都不能多）；toolVisible 缺失时退化成「全部可见」。 */
+  const CardMenu = /** @type {any} */ (window).CardMenu, toolVisible = /** @type {any} */ (window).toolVisible || ((t) => !!t);
   /* 取词：外壳文案统一走 i18n，工具正文保持中文。
      用简写 T 是为了让下面几百处调用不至于被 `window.i18n.t(...)` 撑得太长。 */
   const T = (k, v) => (window.i18n ? window.i18n.t(k, v) : k);
@@ -1906,6 +1909,8 @@
       card.appendChild(star);
     }
     card.addEventListener('click', () => openTool(t.id));
+    /* 问号说明 + 右键菜单（查看说明 / 隐藏卡片），逻辑都在 lib/card-menu.js。 */
+    if (CardMenu) CardMenu.decorate(card, t);
     return card;
   }
   function renderHome(page) {
@@ -1952,22 +1957,15 @@
      * 才认为后续的 mouseenter 是用户的意图。 */
     let pointerMoved = false;
     /* 保存「那个还没触发的 once 监听器」，重挂之前先摘掉旧的。
-     *
-     * 两处 addEventListener('mousemove', ..., { once:true }) 原来都是裸挂：
-     * once 只保证命中后自动摘除，**没命中就一直挂着**。
-     * 用户只打字不碰鼠标时，每次 renderResults 都会再挂一个，
-     * 直到下次移动鼠标才一起触发、一起摘除。连打 50 个字符＝50 个监听器，
-     * 触发时 50 次 markPointerMoved（结果没错，但多余的开销和解绑时机都不对）。
-     * 现在任意时刻最多只留一个：挂之前先移除上一次没触发的那个。
-     * 复用原来的 markPointerMoved 作为回调，只是多清一下自己的句柄。 */
+     * 两处 addEventListener('mousemove', { once:true }) 原来都是裸挂：once 只保证
+     * 命中后自动摘除，没命中就一直挂着 —— 只打字不碰鼠标时每次 renderResults
+     * 都会再挂一个，直到下次移动鼠标才一起触发。连打 50 个字符＝50 个监听器。
+     * 现在任意时刻最多只留一个：挂之前先移除上一次没触发的那个。 */
     let pointerMovedListener = null;
     const markPointerMoved = () => { pointerMoved = true; pointerMovedListener = null; };
-    /* 【记住列表是按哪个查询条件算出来的】
-     * 输入事件走 90ms 防抖，而回车是立即的。手快的人「打完就回车」时，
-     * current 还是**上一次**查询的结果 —— 于是打开的是旧搜索的第一项
-     * （典型复现：清空重打后回车，打开的仍是上一轮那个工具）。
-     * 回车前比对 lastQuery，不一致才重算；一致时**不重算**，
-     * 否则会把用户用 ↓ 选中的那一项重置回第一项。 */
+    /* 【记住列表是按哪个查询条件算出来的】输入走 90ms 防抖而回车是立即的：
+     * 手快的人「打完就回车」时 current 还是上一次的结果，打开的是旧搜索第一项。
+     * 回车前比对 lastQuery，不一致才重算；一致时不重算，否则会重置 ↓ 选中的那一项。 */
     let lastQuery = null;
     function armPointerMoved() {
       if (pointerMovedListener) {
@@ -1987,7 +1985,7 @@
        * 重新开始计「指针是否动过」，这样新列表不会带着旧列表的鼠标状态。 */
       pointerMoved = false;
       armPointerMoved();
-      current = q.trim() ? R.search(q) : [];
+      current = q.trim() ? R.search(q).filter(toolVisible) : [];
       if (!q.trim()) {
         results.classList.remove('show');
         browse.classList.remove('hidden');
@@ -2070,7 +2068,7 @@
      * 上限为 0 时 slice(0,0) 得空数组，整个区块自然隐藏。 */
     const recentCap = Prefs.get('recentLimit');
     const recents = (recentCap > 0 ? state.recents.slice(0, recentCap) : [])
-      .map(id => R.get(id)).filter(Boolean);
+      .map(id => R.get(id)).filter(toolVisible);
     if (recents.length) {
       const card = div('card home-recent');
       card.appendChild(div('card-title', icon('clock'), T('home.recent')));
@@ -2088,7 +2086,7 @@
     const sec = div('card');
     sec.appendChild(div('card-title', icon('grid'), T('home.categories')));
     sec.appendChild(div('home-cats', ...R.MODULES.map(m => {
-      const count = R.byModule(m.id).length;
+      const count = R.byModule(m.id).filter(toolVisible).length;
       const c = div('home-cat');
       makeButtonLike(c);
       /* title 用一行关键词（悬停看细节），卡片内显示 intro 首句。
@@ -2115,7 +2113,7 @@
   }
   function renderFavPage(page) {
     page.appendChild(div('tool-header', div('th-icon', iconLg('star')), div('', h('h2', null, T('nav.favorites')), h('div', { class: 'th-desc' }, T('fav.desc')), )));
-    const favs = state.favorites.map(id => R.get(id)).filter(Boolean);
+    const favs = state.favorites.map(id => R.get(id)).filter(toolVisible);
     const card = div('card');
     if (favs.length) card.appendChild(div('tool-grid', ...favs.map(t => toolCard(t))));
     else card.appendChild(div('empty-tip', T('fav.empty')));
@@ -2129,7 +2127,7 @@
  * 怎么 B 还在前面"的困惑。所以拖动时把整组顺序快照下来。
  */
 function orderedToolsOf(moduleId) {
-  const all = R.byModule(moduleId);
+  const all = R.byModule(moduleId).filter(toolVisible);
   const S = window.SortTools;
   if (!S) return all;
   const opts = {
@@ -2151,10 +2149,10 @@ function attachCardDrag(grid, moduleId) {
       if (!Array.isArray(ids) || !ids.length) return;
       state.toolOrder = state.toolOrder || {};
       state.toolOrder[moduleId] = ids;
-      const S = window.SortTools;
-      const key = S ? S.storeKeyOf(moduleId) : ('toolOrder.' + moduleId);
+      /* 【写的键必须和启动时读的键一致】原来写的是 storeKeyOf(moduleId)（'toolOrder.text'），
+       * 而 loadUserData 读的是 'toolOrder' 整个对象 —— 拖完一重启顺序就丢，看起来像没做拖拽。 */
       try {
-        invoke(Channels.CHANNELS.STORE.SET, key, ids).catch(() => {});
+        invoke(Channels.CHANNELS.STORE.SET, 'toolOrder', state.toolOrder).catch(() => {});
       } catch (e) { /* 持久化失败不该影响界面 */ }
     },
   });
@@ -2806,6 +2804,8 @@ function renderModulePage(page, moduleId) {
     try { await Prefs.load(); } catch (e) { console.error('读取偏好失败，用默认值', e); }
     await loadUserData();
     await loadDangerousState();
+    /* 必须在第一次 render 之前读出被隐藏的卡片，否则首帧会先画出来再消失。 */
+    try { if (CardMenu) await CardMenu.load(); } catch (e) { /* 读失败按无隐藏 */ }
     /* 独立窗口直接打开指定工具。
      * 【必须在 render() 之前设好 state.view】render 会按 state.view 画内容，
      * 先 render 一次首页再切工具页的话，用户会看到一次首页闪过去

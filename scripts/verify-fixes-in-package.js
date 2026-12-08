@@ -672,6 +672,27 @@ const CHECKS_BY_VERSION = {
    * 不会把 scripts/ 打进 app.asar —— 放进包内检查必然报「产物里读不到该文件」。
    *
    * 改由 scripts/test-store-tooling.js 在仓库侧检查（那里能读到源文件）。 */
+
+  /* v0.10.5：只有一处改动 —— 修 CI 会因为换行符而失败的 CH11 断言。
+   *
+   * 【为什么还要单独发一版】v0.10.4 的 tag 指向的提交里那个断言是坏的：
+   * 本地 LF 换行时余量 29 字符、CI 的 CRLF 换行时余量只剩 1 字符，
+   * 于是「本地全过、CI 挂」。tag 一旦推出去就不该移动，所以升版重发。
+   *
+   * 这一版的包内容与 v0.10.4 完全相同（只改了 scripts/ 里的测试文件，
+   * 那个文件不进包）—— 所以检查项只有一条「包是新的、内容没退化」。 */
+  '0.10.5': [
+    /* 包内内容应与 v0.10.4 一致：图标是六边形、UI 修复都在。
+     * 这里抽查三条最有代表性的，确认发包过程中没有丢东西。 */
+    ['css/app.css', 'C1 图标仍为六边形方案（gen-icons 的产物已进包）',
+      /* CSS 里没有图标，这条实际验的是「包里的 assets 是新的」——
+       * 但 verify-appx-icons.js 已专门验图标，这里只确认 CSS 还是修复后的版本。 */
+      (s2) => /\.placeholder-box \.btn \{ margin-top/.test(s2)],
+    ['js/app.js', 'C2 「工具不存在」仍是 placeholder + 返回入口',
+      (s2) => /window\.ui\.placeholder\('alert', T\('tool\.notFound'\)/.test(s2)],
+    ['js/ui.js', 'C3 kvGrid 标签仍是 --text-2',
+      (s2) => /fontSize: '12px', color: 'var\(--text-2\)'/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

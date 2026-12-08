@@ -229,6 +229,14 @@
   <script src="js/clip-actions.js"></script>
 
   <!-- 外壳（最后加载） -->
+  <!-- 工具说明文案表（112 个工具的中英说明）。纯数据，不依赖任何模块，
+       但被 card-menu.js 读取，所以排在它之前。 -->
+  <script src="lib/tool-help.js"></script>
+  <!-- 卡片问号说明 + 右键菜单 + 隐藏卡片（状态持久化在 store 的 hiddenTools）。
+       必须排在 lib/settings-panel.js 之前：设置页的「隐藏的卡片」分区
+       直接调用 window.CardMenu.renderHiddenSection；也必须排在 app.js 之前：
+       app.js 的 toolCard() 在渲染时调用 decorate()，列表过滤用 window.toolVisible。 -->
+  <script src="lib/card-menu.js"></script>
   <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
        长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
   <script src="js/job-indicator.js"></script>

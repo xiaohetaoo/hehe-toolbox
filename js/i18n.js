@@ -372,6 +372,21 @@
       'jobs.tierKill': '离开页面即停止',
       'jobs.tierBg': '离开页面后继续，可在任务列表查看',
       'jobs.tierLong': '后台长时间运行，可随时取消',
+      /* 工具卡片：问号说明 / 右键菜单 / 隐藏（lib/card-menu.js）。 */
+      'card.help': '查看说明',
+      'card.open': '打开工具',
+      'card.hide': '隐藏卡片',
+      'card.restore': '恢复',
+      'card.restoreAll': '全部恢复',
+      'card.hideToast': '已隐藏「{name}」，可在设置 → 隐藏的卡片里找回',
+      'card.restoredToast': '已恢复「{name}」',
+      'card.restoredAllToast': '已恢复全部隐藏的卡片',
+      'card.hideFailed': '操作失败：',
+      'help.noText': '这个工具暂时没有说明。',
+      'settings.hidden': '隐藏的卡片',
+      'settings.hiddenDesc': '在工具卡片上点右键可以隐藏它；被隐藏的卡片列在这里，恢复后重新出现在首页与各模块页。',
+      'settings.hiddenEmpty': '还没有隐藏任何卡片。',
+      'settings.hiddenCount': '已隐藏 {n} 个',
     },
     en: {
       'app.name': 'HeHe Toolbox',
@@ -722,6 +737,21 @@
       'jobs.tierKill': 'Stops when you leave the page',
       'jobs.tierBg': 'Keeps running after you leave; see the task list',
       'jobs.tierLong': 'Runs in the background; cancel any time',
+      /* Tool cards: help button / context menu / hiding (lib/card-menu.js). */
+      'card.help': 'Help',
+      'card.open': 'Open tool',
+      'card.hide': 'Hide card',
+      'card.restore': 'Restore',
+      'card.restoreAll': 'Restore all',
+      'card.hideToast': '"{name}" hidden. Restore it in Settings → Hidden cards',
+      'card.restoredToast': '"{name}" restored',
+      'card.restoredAllToast': 'All hidden cards restored',
+      'card.hideFailed': 'Operation failed: ',
+      'help.noText': 'No description for this tool yet.',
+      'settings.hidden': 'Hidden cards',
+      'settings.hiddenDesc': 'Right-click a tool card to hide it. Hidden cards are listed here and reappear on the home and module pages once restored.',
+      'settings.hiddenEmpty': 'No cards are hidden.',
+      'settings.hiddenCount': '{n} hidden',
     }
   };
 

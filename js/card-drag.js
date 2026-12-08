@@ -91,14 +91,28 @@
       return el && el.dataset ? (el.dataset.toolId || null) : null;
     }
 
+    /* ---- 拖完不能顺带触发 click ----
+     * 拖拽期间卡片被挪到 body 下、松手再插回网格，pointerdown 与 pointerup 的
+     * 目标始终是同一张卡片，浏览器会照常派发一次 click —— 于是每拖一次就顺带
+     * 把工具打开了，用户会以为"拖拽没做、点了就跳走"。这里在 document 的捕获
+     * 阶段把「刚拖完」的那一次 click 吃掉（400ms 窗口，只吃一次）。 */
+    let swallowUntil = 0;
+    function onClickCapture(e) {
+      if (!swallowUntil || Date.now() > swallowUntil) { swallowUntil = 0; return; }
+      swallowUntil = 0;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    document.addEventListener('click', onClickCapture, true);
+
     /* ---- 按下：记录起点，先不进入拖拽 ---- */
     function onPointerDown(e) {
       /* 只处理鼠标左键 / 触摸 / 笔 */
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const el = e.target && e.target.closest ? e.target.closest('.tool-card') : null;
       if (!el) return;
-      /* 【点在星星上不开始拖】收藏按钮要能正常点击 */
-      if (e.target.closest && e.target.closest('.tc-star')) return;
+      /* 【点在星星/问号上不开始拖】收藏按钮和说明按钮要能正常点击 */
+      if (e.target.closest && (e.target.closest('.tc-star') || e.target.closest('.tc-help'))) return;
 
       session = {
         el,
@@ -113,6 +127,9 @@
     /* ---- 移动：超过阈值才真正开始拖 ---- */
     function onPointerMove(e) {
       if (!session || e.pointerId !== session.pointerId) return;
+      /* 【鼠标没按键却收到 move】上一轮的 pointerup 丢在了窗口外，session 还留着；
+       * 不丢掉的话卡片会"自己被拖走"（用户只是把鼠标划过网格）。 */
+      if (e.pointerType === 'mouse' && e.buttons === 0) { session = null; return; }
       if (!session.started) {
         const dx = e.clientX - session.startX;
         const dy = e.clientY - session.startY;
@@ -126,6 +143,14 @@
       session.lastY = e.clientY;
       positionGhost(e.clientX, e.clientY);
       updatePlaceholder(e.clientX, e.clientY);
+    }
+
+    /* ---- 没拖起来就松手：把 session 清掉 ----
+     * 【为什么必须有】按下后直接松手（普通点击）时 onPointerUp 还没注册，
+     * session 会一直留着；下一次鼠标只是划过网格，onPointerMove 就会拿这个
+     * 陈旧 session 去比阈值 —— 没按鼠标卡片却被"拿起"跟着指针跑。 */
+    function onPointerEndIdle(e) {
+      if (session && !session.started && e.pointerId === session.pointerId) session = null;
     }
 
     function beginDrag() {
@@ -225,6 +250,8 @@
         gridEl.appendChild(el);
       }
       dragging = null;
+      /* 真的拖过才需要吞 click（只是按下没移动的不吞，否则点不开工具） */
+      swallowUntil = Date.now() + 400;
 
       /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓）
        *
@@ -283,6 +310,17 @@
     }
     document.addEventListener('pointerup', rememberDrop, true);
 
+    /* 【移动监听必须在按下之前就挂上 —— 这是拖拽一直没反应的真凶】
+     * 原来 pointermove 只在 beginDrag() 里挂到 document 上，而 beginDrag 又只能
+     * 由 onPointerMove 自己触发：第一次移动时没有任何监听器，onPointerMove 永远
+     * 不会被调用，阈值判定、占位块、让位动画、落位、onReorder 整条链一次都没跑过。
+     * 现象就是用户看到的"卡片拖不动、拖拽改顺序没做"。
+     * 这里在 attach 时就挂到 document 捕获阶段；beginDrag 里再挂一次是同参重复注册，
+     * 按 DOM 规范会被忽略，不会触发两次。 */
+    document.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerup', onPointerEndIdle, true);
+    document.addEventListener('pointercancel', onPointerEndIdle, true);
+
     /* 【选择 dragstart 也拦掉】否则 Chromium 会尝试原生拖拽图片/文字 */
     function onDragStart(e) { e.preventDefault(); }
 
@@ -295,8 +333,11 @@
         gridEl.removeEventListener('dragstart', onDragStart);
         document.removeEventListener('pointerup', rememberDrop, true);
         document.removeEventListener('pointermove', onPointerMove, true);
+        document.removeEventListener('pointerup', onPointerEndIdle, true);
+        document.removeEventListener('pointercancel', onPointerEndIdle, true);
         document.removeEventListener('pointerup', onPointerUp, true);
         document.removeEventListener('pointercancel', onPointerUp, true);
+        document.removeEventListener('click', onClickCapture, true);
         if (dragging && dragging.parentElement === document.body) {
           try { dragging.remove(); } catch (e) {}
         }
