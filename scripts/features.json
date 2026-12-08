@@ -131,7 +131,8 @@
       "test-regex-worker.js",
       "test-query-cache.js",
       "test-store-tooling.js",
-      "test-window-security-msix.js"
+      "test-window-security-msix.js",
+      "test-smoke-test-module.js"
     ]
   },
   "ui-shell": {

@@ -170,7 +170,11 @@ t('S10 expr-eval：百分号判定的「左侧操作数结尾」必须包含常�
  * ================================================================== */
 
 t('S11 冒烟布局：getComputedStyle 的 px 值不能用字符串全等', () => {
-  const src = readSrc('main.js');
+  /* 【2026-12-08 改了读取位置】冒烟代码从 main.js 拆到 lib/smoke-test.js 了
+   * （main.js 有棘轮行数上限，拆出去才不再撞 M3）。断言本身不变，
+   * 但必须跟着搬家 —— 否则这条测试会因为「在 main.js 里找不到 pxNear」
+   * 而误报，把一条好好的保护网变成噪音。 */
+  const src = readSrc('lib/smoke-test.js');
   /* 锁的是：Windows 125% 缩放下 Chromium 会报 37.9921px / 179.995px，
    * 字符串全等把正确布局判成 LAYOUT 失败（本机冒烟实测命中）。
    * pxNear 必须同时被 expect 和卡片图标检查使用。 */

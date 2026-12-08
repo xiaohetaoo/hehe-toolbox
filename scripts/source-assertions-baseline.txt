@@ -130,6 +130,7 @@ scripts/test-settings-panel.js | A=2 | B=0 | exact:两处都读**待执行/待�
 scripts/test-settings-spec.js | A=1 | B=0 | exact:SS9 要验证 UMD 包装在浏览器环境能否执行 —— 必须读**原文**（注释在包装函数内部，剥掉就改变了被测结构）。这不是"用源码字符串断言替代行为测试"，而是把模块源码送进 vm 真跑一遍。
 scripts/test-shell-unsub.js | A=0 | B=1 | exact:shellCleanup 的 splice 形态与 9 个事件的 sub 登记，行为面已由本文件前 3 条真实 bus 断言覆盖，这 3 条锁的是源码里确实这么写
 scripts/test-single-instance.js | A=2 | B=12 | legacy-read
+scripts/test-smoke-test-module.js | A=3 | B=0 | exact:这个测试验的对象就是**源码结构** —— 冒烟测试从 main.js 拆到 lib/smoke-test.js 时，曾「凭记忆重写」静默漏掉四块真实断言（标题栏贴右、设置页三条、CSS 规则数、SMOKE_RESULT 汇总输出）。唯一的防线是逐条确认那 20 个关键断言块还在，而这件事只能看源码文本。不是「用源码字符串断言替代行为测试」：行为测试要跑 Electron 加载全部 112 个工具页（8 分钟、只能 CI 跑），而这里守的是「拆分/重构时别把断言弄丢」，那是静态属性。3 处 readFileSync 分别读 main.js、lib/smoke-test.js、maintainability-baseline.json（最后一个读的是配置数据不是源码）。不剥注释是有意的：断言里要验的正是注释中的设计说明是否还在。
 scripts/test-snip-temp.js | A=0 | B=3 | legacy-source-assertion
 scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里校验的是「脚本加载顺序」这种结构事实：sort-tools 与 card-drag 必须早于 app.js。
 scripts/test-source-assertions.js | A=1 | B=0 | meta-self
