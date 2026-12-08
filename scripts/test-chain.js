@@ -142,7 +142,20 @@ t('CH11 哈希结果必须逐文件带进报告（不是只拼一句计数）', 
    * Node 侧没有等价入口；真实链路由 CDP 真机走查覆盖。 */
   const i = s.indexOf("id: 'hash'");
   assert.ok(i >= 0, '找不到 hash 操作');
-  const seg = s.slice(i, i + 1200);
+
+  /* 【这里踩过大坑】原来用 `s.slice(i, i + 1200)` 截取 hash 段 —— 按**固定字符数**
+   * 切代码，余量一度只剩 1~29 字符。实测：
+   *     LF  换行：extras, 距 hash 起点 1171 字符 → 恰好在 1200 内（余量 29）
+   *     CRLF 换行：距离变 1199 → 仍在内，但只差 1 字符
+   * 而 core.autocrlf=true 的仓库在不同环境 checkout 出不同换行，
+   * 于是同一个提交「本地过、CI 挂」—— 2026-12-08 v0.10.4 的 CI 就是这么挂的。
+   *
+   * 改成**按代码结构**截取：从 `id: 'hash'` 到下一个 `id: 'xxx'` 之前。
+   * 这样不管换行符、注释、空行怎么变，截出来的始终是「这一个操作的完整定义」。 */
+  const nextOp = s.indexOf("id: '", i + 10);
+  const seg = nextOp > i ? s.slice(i, nextOp) : s.slice(i);
+  assert.ok(seg.length > 200, 'hash 操作段太短（' + seg.length + ' 字符）—— 截取逻辑可能出错');
+
   /* 锁的是：hash 操作返回里没有 extras —— 结果又没有出口了。 */
   assert.ok(/extras,/.test(seg) || /extras:\s*extras/.test(seg), 'hash 操作必须返回 extras');
   /* 锁的是：按文件对齐写回（失败留空串），否则后面的哈希会错位挂到别人名下。 */
