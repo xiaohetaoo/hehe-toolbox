@@ -90,7 +90,10 @@
       function fireTs() {
         const v = tsInput.value.trim();
         outGrid.innerHTML = '';
-        if (!v) { tsOut.value = ''; return; }
+        /* 结果框先清空：输入变成非法值时如果只往 outGrid 里加错误，
+         * 「复制」按钮仍会复制上一次的旧时间戳，界面看起来像新结果。 */
+        tsOut.value = '';
+        if (!v) return;
         if (!/^-?\d+$/.test(v)) { outGrid.appendChild(div('field-err', '⚠ 时间戳必须是整数')); return; }
         let ms = parseInt(v, 10);
         if (unit === 's') ms *= 1000;
@@ -132,7 +135,12 @@
           return;
         }
         const d = new Date(dateIn.value + (useUTC ? 'Z' : ''));
-        if (isNaN(d.getTime())) return;
+        if (isNaN(d.getTime())) {
+          /* 与时间戳方向一致：日期非法时清空结果，别让复制按钮留着旧值。 */
+          tsOut.value = '';
+          if (tsEcho) tsEcho.textContent = '';
+          return;
+        }
         tsOut.value = unit === 's' ? String(Math.floor(d.getTime() / 1000)) : String(d.getTime());
         if (tsEcho) tsEcho.textContent = tsOut.value;
       }
