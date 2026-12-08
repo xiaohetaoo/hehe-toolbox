@@ -50,12 +50,17 @@
           })));
       page.appendChild(actCard);
       page.appendChild(div('card', div('card-title', '结果', h('span', { class: 'pane-count', id: 'tb-count' })), out,
-        div('form-row', btn('复制结果', 'btn-secondary btn-sm', () => copyText(out.value)), btn('替换输入', 'btn-secondary btn-sm', () => { ta.value = out.value; out.value = ''; updateCount(); }))));
+        div('form-row', btn('复制结果', 'btn-secondary btn-sm', () => copyText(out.value)), btn('替换输入', 'btn-secondary btn-sm', () => { ta.value = out.value; out.value = ''; hasResult = false; updateCount(); }))));
+      /* 有结果时叠加在结果上；不能拿 out.value 的真假判断，
+       * 因为「去空行」等操作合法地产生空结果，假值回退会让下一次操作
+       * 又回到原始输入，等于把刚清空的内容复活。 */
+      let hasResult = false;
       function apply(fn) {
-        const src = out.value ? out.value : ta.value; // 有上次结果时基于其叠加执行
+        const src = hasResult ? out.value : ta.value;
         if (!src) return toast('请先输入文本', 'warn');
         const result = fn(src.split(/\r?\n/));
         out.value = result.join('\n');
+        hasResult = true;
         updateCount();
       }
       function updateCount() {

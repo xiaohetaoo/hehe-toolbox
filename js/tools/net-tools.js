@@ -493,7 +493,14 @@
         const set = new Set();
         for (const part of v.split(/[,，]/)) {
           const m = part.trim().match(/^(\d+)-(\d+)$/);
-          if (m) { for (let i = +m[1]; i <= +m[2]; i++) set.add(i); }
+          if (m) {
+            /* 先把范围夹到合法端口再展开。原来直接 for (i=a; i<=b; i++)：
+             * 手滑输入 1-999999999 会在渲染线程里循环十亿次，页面直接卡死
+             * （后面的 p < 65536 过滤要等循环结束才执行）。 */
+            const a = Math.max(1, +m[1]);
+            const b = Math.min(65535, +m[2]);
+            for (let i = a; i <= b; i++) set.add(i);
+          }
           else if (/^\d+$/.test(part.trim())) set.add(parseInt(part));
         }
         return [...set].filter(p => p > 0 && p < 65536);
