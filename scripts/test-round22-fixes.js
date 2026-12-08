@@ -31,4 +31,23 @@ t('S2 快捷启动卡片：长 URL/长名称不能横向溢出卡片', () => {
   assert.ok(desc, '.tc-desc 缺少 overflow-wrap:anywhere');
 });
 
+t('S3 翻译结果：HTML 实体必须一次完整解码', () => {
+  const s = src('js/tools/office.js');
+  /* 锁的是：MyMemory 返回 &lt;/&gt;/&#x27; 时不能原样显示，
+   * 也不能先解 &amp; 再解 &lt; 造成二次解码。 */
+  assert.ok(/function decodeEntities\(/.test(s), '缺少 decodeEntities');
+  assert.ok(/decodeEntities\(j\.responseData\.translatedText\)/.test(s), '翻译结果没有走完整解码');
+  assert.ok(!/replace\(\/&#39;\/g/.test(s), '仍在使用只解三种实体的旧写法');
+});
+
+t('S4 文件列表：链接必须标出来，批量改名不能改链接本身', () => {
+  const fsOps = src('ipc/fs-ops.js');
+  assert.ok(/isLink:\s*d\.isSymbolicLink\(\)/.test(fsOps), 'FS.LIST 没有暴露 isLink');
+  const ft = src('js/tools/file-tools.js');
+  assert.ok(/!x\.isDir\s*&&\s*!x\.isLink/.test(ft), '批量重命名目录加载没有排除链接');
+  assert.ok(/if \(item\.isLink\) continue;/.test(ft), '批量改后缀没有跳过链接');
+  const ui = src('js/ui.js');
+  assert.ok(/!it\.path \|\| it\.isLink/.test(ui), '拖拽展开没有跳过链接');
+});
+
 done();
