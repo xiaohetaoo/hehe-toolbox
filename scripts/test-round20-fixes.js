@@ -252,4 +252,12 @@ t('S13 剪贴板历史：store 坏成非数组时页面仍能读', () => {
   has(load, /Array\.isArray\(raw\) \? raw : \[\]/, 'clipHistory 没有数组兜底');
 });
 
+t('S14 剪贴板历史：敏感内容开关开着时也要定期清理', () => {
+  const src = readSrc('js/tools/security.js');
+  /* 锁的是：只在 load / 切换开关时 sweep，用户开着页面几小时，
+   * 过期凭据仍留在历史与磁盘里。poll 必须按时间间隔再扫一次。 */
+  assert.ok(/Date\.now\(\) - lastSweepAt > 60000/.test(src),
+    'poll 没有定期调用 sweepSensitive');
+});
+
 done();

@@ -221,6 +221,9 @@
         render();
       });
       let sensitiveTtl = 0;
+      /* 上次清理时间：开关开着时也要定期扫，不能只在进页面/切换开关时扫。
+       * 否则用户开着剪贴板历史几小时，过期的凭据仍一直留在内存与磁盘里。 */
+      let lastSweepAt = 0;
       /* 载入用户的开关状态 */
       invoke(Channels.CHANNELS.STORE.GET, 'settings.clipSensitiveTtl', 0).then((v) => {
         sensitiveTtl = Number(v) || 0;
@@ -239,6 +242,7 @@
       /* 清掉过期的敏感条目。返回删掉几条（0 表示没动，不写盘）。 */
       async function sweepSensitive() {
         if (!(sensitiveTtl > 0)) return 0;
+        lastSweepAt = Date.now();
         const S = window.Sensitive;
         if (!S || !S.pickExpired) return 0;
         const r = S.pickExpired(history, { ttlMinutes: sensitiveTtl, now: Date.now() });
@@ -385,6 +389,11 @@
       }
       async function poll() {
         if (!watching) return;
+        /* 每 60 秒扫一次过期敏感条目。放在 poll 里而不是另起 interval：
+         * 同一页面只需要一个轮询；多一个定时器就多一处切页清理。 */
+        if (sensitiveTtl > 0 && Date.now() - lastSweepAt > 60000) {
+          try { if (await sweepSensitive()) render(); } catch (e) {}
+        }
         try {
           const text = await invoke(Channels.CHANNELS.CLIP.READ_TEXT);
           if (text && text !== lastClip) {
