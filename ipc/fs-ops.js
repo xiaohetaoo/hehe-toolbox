@@ -234,10 +234,6 @@ handle(CH.FS.LIST, async (e, p) => {
     const full = path.join(p, d.name);
     try {
       const st = await fsp.stat(full);
-      /* isLink 是给渲染层判断「这是不是链接本身」用的。
-       * Windows 的 junction 在 readdir 里通常 isDirectory()=false、
-       * isSymbolicLink()=true；批量改后缀/重命名若把它当普通文件，
-       * 会把链接本身改名（目标目录看起来「消失」）。 */
       out.push({ name: d.name, path: full, isDir: d.isDirectory(), isLink: d.isSymbolicLink(), size: st.size, mtime: st.mtimeMs });
     } catch (err) { out.push({ name: d.name, path: full, isDir: d.isDirectory(), isLink: d.isSymbolicLink(), size: 0, mtime: 0 }); }
   }

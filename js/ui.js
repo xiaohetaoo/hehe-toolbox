@@ -584,7 +584,7 @@
       dirs++;
       for (const it of items || []) {
         if (out.length >= MAX_FILES) { hitFileCap = true; return; }
-        if (!it || !it.path) continue;
+        if (!it || !it.path || it.isLink) continue;
         if (it.isDir) {
           /* 只在"还要继续钻进这个子目录"时判断深度上限 */
           if (depth + 1 >= MAX_DEPTH) { hitDepth = true; continue; }
