@@ -80,6 +80,9 @@
       return { destroy() {} };
     }
     const o = opts || {};
+    /* 只有真正挂了拖拽的网格才显示抓取光标；快捷启动等复用 .tool-card
+     * 但没有拖拽的卡片不能暗示“可拖”，否则用户按下发现拖不动。 */
+    if (gridEl.classList) gridEl.classList.add('card-drag-enabled');
 
     /** 网格里所有可拖的卡片（顺序与 DOM 一致） */
     function cards() {
@@ -331,6 +334,7 @@
       destroy() {
         gridEl.removeEventListener('pointerdown', onPointerDown);
         gridEl.removeEventListener('dragstart', onDragStart);
+        if (gridEl.classList) gridEl.classList.remove('card-drag-enabled');
         document.removeEventListener('pointerup', rememberDrop, true);
         document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerup', onPointerEndIdle, true);

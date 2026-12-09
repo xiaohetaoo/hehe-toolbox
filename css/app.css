@@ -2028,9 +2028,10 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   to   { opacity: .6; transform: scale(1); }
 }
 
-/* 可拖的卡片给一个抓取光标暗示 */
-.tool-card { cursor: grab; }
-.tool-card:active { cursor: grabbing; }
+/* 可拖的卡片给一个抓取光标暗示；限定在真的挂了拖拽的网格上，
+   快捷启动等复用 .tool-card 的静态卡片不能假装可拖。 */
+.card-drag-enabled .tool-card { cursor: grab; }
+.card-drag-enabled .tool-card:active { cursor: grabbing; }
 
 /* 【拖拽期间禁止选中文本】否则会一边拖一边把标题选蓝。
  * 光标也一起锁成 grabbing：拖动时手会离开原来那张卡片（掠过别的卡片或空白处），

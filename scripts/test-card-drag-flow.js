@@ -366,6 +366,16 @@ t('DF9 拖拽中途 destroy：卡片要换回占位块，不能永久留在 body
   assert.deepStrictEqual(order(grid), ['a', 'b', 'c'], 'destroy 后卡片顺序被破坏');
 });
 
+t('DF10 只有挂了拖拽的网格才标记 card-drag-enabled', () => {
+  const env = fresh();
+  const { grid } = makeGrid(env, ['a', 'b']);
+  assert.ok(!grid.classList.contains('card-drag-enabled'), '前置：未绑定时不应有拖拽标记');
+  const h = global.CardDrag.attach(grid, {});
+  assert.ok(grid.classList.contains('card-drag-enabled'), '绑定后应标记网格，CSS 才能只给可拖卡片 grab 光标');
+  h.destroy();
+  assert.ok(!grid.classList.contains('card-drag-enabled'), 'destroy 后应摘掉拖拽标记');
+});
+
 delete global.document;
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

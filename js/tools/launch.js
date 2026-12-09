@@ -53,7 +53,7 @@
         const valid = items.filter((it) => it && typeof it === 'object');
         list.innerHTML = '';
         if (!valid.length) { list.appendChild(div('empty-tip', '还没有快捷项，点「添加」创建一个')); return; }
-        const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' } });
+        const grid = h('div', { class: 'tool-grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' } });
         for (const it of valid) {
           const targetText = String(it.target == null ? '' : it.target);
           const card = div('tool-card');

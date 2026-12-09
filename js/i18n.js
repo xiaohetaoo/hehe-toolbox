@@ -119,6 +119,8 @@
       'home.tools': '{n} 个工具',
 
       'fav.empty': '还没有收藏工具，在工具页面点击 ★ 收藏',
+      'fav.emptyHidden': '收藏的工具都被隐藏了，可在「设置 → 隐藏的卡片」里找回',
+      'module.emptyHidden': '这个分类的工具都被隐藏了，可在「设置 → 隐藏的卡片」里找回',
       'fav.desc': '高频工具快速访问',
 
       'tool.favorite': '收藏',
@@ -489,6 +491,8 @@
       'home.tools': '{n} tools',
 
       'fav.empty': 'No favorites yet — tap ★ on any tool page to add one',
+      'fav.emptyHidden': 'All favorited tools are hidden. Restore them in Settings → Hidden cards.',
+      'module.emptyHidden': 'All tools in this category are hidden. Restore them in Settings → Hidden cards.',
       'fav.desc': 'Quick access to frequently used tools',
 
       'tool.favorite': 'Favorite',

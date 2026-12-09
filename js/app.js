@@ -1909,8 +1909,8 @@
       card.appendChild(star);
     }
     card.addEventListener('click', () => openTool(t.id));
-    /* 问号说明 + 右键菜单（查看说明 / 隐藏卡片），逻辑都在 lib/card-menu.js。 */
-    if (CardMenu) CardMenu.decorate(card, t);
+    /* toolId 是拖拽排序的唯一键，不能只依赖 CardMenu 是否加载；问号/右键菜单在 lib/card-menu.js。 */
+    if (card.dataset) card.dataset.toolId = t.id; if (CardMenu) CardMenu.decorate(card, t);
     return card;
   }
   function renderHome(page) {
@@ -2116,7 +2116,7 @@
     const favs = state.favorites.map(id => R.get(id)).filter(toolVisible);
     const card = div('card');
     if (favs.length) { const grid = div('tool-grid', ...favs.map(t => toolCard(t))); const CD = /** @type {any} */ (window).CardDrag; card.appendChild(grid); if (CD && CD.attachFavorites) CD.attachFavorites(grid); }
-    else card.appendChild(div('empty-tip', T('fav.empty')));
+    else card.appendChild(div('empty-tip', T(state.favorites.some(id => R.get(id)) ? 'fav.emptyHidden' : 'fav.empty')));
     page.appendChild(card);
   }
   /**
@@ -2190,9 +2190,9 @@ function renderModulePage(page, moduleId) {
       if (c && c.dataset) c.dataset.toolId = t.id;
       return c;
     }));
-    card.appendChild(grid);
+    card.appendChild(grid.children.length ? grid : div('empty-tip', T('module.emptyHidden')));
     page.appendChild(card);
-    attachCardDrag(grid, moduleId);
+    if (grid.children.length) attachCardDrag(grid, moduleId);
   }
   async function renderToolPage(page, toolId) {
     const t = R.get(toolId);
