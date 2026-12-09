@@ -214,22 +214,54 @@ function main() {
   }
 }
 
-/** 在 electron-builder 缓存里找 makeappx.exe（优先 ia32 —— x64 版缺依赖） */
+/** 找 makeappx.exe。
+ *
+ * 【2026-12-09 CI 踩到的坑】原来只查 electron-builder 的缓存目录：
+ *     %LOCALAPPDATA%\electron-builder\Cache\winCodeSign
+ * 本地能过，CI 上必然失败 —— 因为 `build-appx.js` 会把 ia32 全套**复制**
+ * 到 `%LOCALAPPDATA%\hehe-win-kits` 再从那里用，缓存目录里那层临时哈希路径
+ * 在干净 runner 上不保证还存在。
+ *
+ * 结果：Release 流水线里 appx 明明构建成功（164.36 MB，图标/Identity
+ * 全绿），这一步却报「找不到 makeappx.exe」把整条流水线判红。
+ *
+ * 现在按优先级查三处（与 check-store-ready.js 的 findTool 保持一致）：
+ *   ① %LOCALAPPDATA%\hehe-win-kits —— build-appx.js 复制好的，最可靠
+ *   ② electron-builder 缓存里的 winCodeSign 子目录
+ *   ③ PATH（万一系统里装了 Windows SDK）
+ */
 function findMakeappx() {
-  const cache = path.join(os.homedir(), 'AppData', 'Local', 'electron-builder', 'Cache', 'winCodeSign');
-  if (!fs.existsSync(cache)) return null;
-  const hits = [];
-  (function walk(d) {
-    let ents;
-    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
-    for (const e of ents) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) { walk(p); continue; }
-      if (e.name.toLowerCase() === 'makeappx.exe') hits.push(p);
-    }
-  })(cache);
-  /* ia32 优先：实测 x64 版 makepri 缺依赖 mod */
-  return hits.sort((a, b) => (a.includes('ia32') ? -1 : 1) - (b.includes('ia32') ? -1 : 1))[0] || null;
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+
+  /* ① build-appx 复制好的 kit —— 优先，因为 CI 上只有它一定存在 */
+  const kit = path.join(local, 'hehe-win-kits', 'makeappx.exe');
+  if (fs.existsSync(kit)) return kit;
+
+  /* ② electron-builder 缓存 */
+  const cache = path.join(local, 'electron-builder', 'Cache', 'winCodeSign');
+  if (fs.existsSync(cache)) {
+    const hits = [];
+    (function walk(d) {
+      let ents;
+      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+      for (const e of ents) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { walk(p); continue; }
+        if (e.name.toLowerCase() === 'makeappx.exe') hits.push(p);
+      }
+    })(cache);
+    /* ia32 优先：实测 x64 版 makepri 缺依赖 mod */
+    const hit = hits.sort((a, b) => (a.includes('ia32') ? -1 : 1) - (b.includes('ia32') ? -1 : 1))[0];
+    if (hit) return hit;
+  }
+
+  /* ③ PATH 里 */
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    const p = path.join(dir, 'makeappx.exe');
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 }
 
 main();
