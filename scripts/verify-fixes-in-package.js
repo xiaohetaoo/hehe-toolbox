@@ -703,6 +703,23 @@ const CHECKS_BY_VERSION = {
     ['lib/startup-inventory.js', 'C2 服务兜底保留 startMode 并过滤非 Auto',
       (s2) => /startMode/.test(s2) && /\.filter\(\(s\) => !s\.startMode \|\| \/\^auto\/i\.test\(s\.startMode\)\)/.test(s2)],
   ],
+  /* v0.10.8：0.10.7 的标签指向 f5d3686，之后又落了 17 个修复提交，
+   * 标签固定在旧提交上，用同一个号重发会让 CI 产物与标签对不上。
+   * 所以升到 0.10.8，把 0.10.7 之后的所有修复一起带上。
+   *
+   * 这里挑三个「修了但很容易在打包时丢掉」的验证点：
+   *   C1 排序不重建表头节点（键盘焦点保持）—— 0.10.7 只验了 thead 挂载，
+   *      这次的 syncHead 是同一处代码的进一步修复
+   *   C2 命令收藏删除兼容无 id 的旧数据 —— 老用户能不能删掉条目
+   *   C3 敏感历史定期清理 —— 安全相关，只在 poll 里接上才有用 */
+  '0.10.8': [
+    ['js/ui.js', 'C1 排序不再重建表头（syncHead 保留节点与焦点）',
+      (s2) => /function syncHead\(/.test(s2)],
+    ['js/tools/launch.js', 'C2 命令收藏删除兼容无 id 的旧数据',
+      (s2) => /x\.id === r\.id/.test(s2) && /x\.name === r\.name && x\.cmd === r\.cmd/.test(s2)],
+    ['js/tools/security.js', 'C3 敏感历史在页面停留期间定期清理',
+      (s2) => /Date\.now\(\) - lastSweepAt > 60000/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
