@@ -720,6 +720,24 @@ const CHECKS_BY_VERSION = {
     ['js/tools/security.js', 'C3 敏感历史在页面停留期间定期清理',
       (s2) => /Date\.now\(\) - lastSweepAt > 60000/.test(s2)],
   ],
+  /* v0.10.9：功能上与 0.10.8 **完全相同**。
+   *
+   * 0.10.8 的 Release 挂在「Build appx」这一步：产物新鲜度检查在
+   * 干净 runner 上找不到 makeappx.exe —— 它只查 electron-builder 缓存，
+   * 而 build-appx.js 实际把工具复制到 %LOCALAPPDATA%\hehe-win-kits。
+   * 修复在 03bc205，但 tag 已推送且 GitHub 拒绝 tag 强制更新
+   * （--force-with-lease 对 tag 无效），所以升版本号重发。
+   *
+   * 因为代码与 0.10.8 一致，检查项也相同 —— 仍然验那三处，
+   * 确保「为了修发版而升版」这个动作没有意外丢东西。 */
+  '0.10.9': [
+    ['js/ui.js', 'C1 排序不再重建表头（syncHead 保留节点与焦点）',
+      (s2) => /function syncHead\(/.test(s2)],
+    ['js/tools/launch.js', 'C2 命令收藏删除兼容无 id 的旧数据',
+      (s2) => /x\.id === r\.id/.test(s2) && /x\.name === r\.name && x\.cmd === r\.cmd/.test(s2)],
+    ['js/tools/security.js', 'C3 敏感历史在页面停留期间定期清理',
+      (s2) => /Date\.now\(\) - lastSweepAt > 60000/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
