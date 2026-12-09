@@ -28,7 +28,7 @@ function loadNormSchedule() {
   const open = mainSrc.indexOf('{', fnAt);
   const end = scanBrace(mainSrc, open);
   assert.ok(end > open, 'normSchedule 括号不配平');
-  return new Function('path', mainSrc.slice(start, end) + '\nreturn { normSchedule, SCHED_TYPES };')(require('path'));
+  return new Function('path', 'pathGuard', mainSrc.slice(start, end) + '\nreturn { normSchedule, SCHED_TYPES };')(require('path'), require('../lib/path-guard'));
 }
 
 t('3a normSchedule：clean 类型必须保留用户选的 hhmm', () => {
@@ -73,6 +73,22 @@ t('3e normSchedule：仅大小写不同的源/目标是同一个目录', () => {
     () => normSchedule({ type: 'backup', srcDir: src, destDir: src.toLowerCase(), message: '' }),
     /不能是同一个/,
     'Windows 大小写不敏感：同一目录的不同大小写被漏判');
+});
+
+t('3h normSchedule：定时备份目标不能是系统保护目录', () => {
+  if (process.platform !== 'win32') return;
+  const { normSchedule } = loadNormSchedule();
+  /* 锁的是：页面只校验「目标不在源里面」，系统保护目录要等凌晨到点执行
+   * 才在后台失败；现在保存时就拒绝。 */
+  assert.throws(
+    () => normSchedule({ type: 'backup', srcDir: 'D:\\data\\src', destDir: 'C:\\Windows\\Backup', message: '' }),
+    /系统保护/,
+    '系统保护目录被放进了定时备份目标');
+  /* 相对路径同样不能在后台按进程 cwd 解析。 */
+  assert.throws(
+    () => normSchedule({ type: 'backup', srcDir: 'D:\\data\\src', destDir: 'relative\\backup', message: '' }),
+    /绝对路径/,
+    '相对备份路径没有被拒绝');
 });
 
 t('3g 定时备份每次落到独立时间戳子目录，不能覆盖用户选的备份位置', () => {

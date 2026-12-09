@@ -1566,7 +1566,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
       try { const d = await fsp.lstat(destRoot); destExists = d.isDirectory() && !d.isSymbolicLink(); } catch (e) { destExists = false; }
     }
 
-    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17) + '-' + Math.random().toString(36).slice(2, 7); /* 残留/并发同毫秒不撞名 */
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
     /* 增量的写入根就是 destRoot；全量先写 tmp */
     const writeRoot = (incremental && destExists) ? destRoot : tmpDir; if (writeRoot === tmpDir && await fsp.lstat(tmpDir).catch(() => null)) throw new Error('临时备份目录已存在，请稍后重试：' + tmpDir); /* 临时目录若是旧残留/链接，mkdir recursive 会直接复用或跟进链接，必须拒绝 */

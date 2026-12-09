@@ -149,6 +149,8 @@
           }
         }
         if (findIn.value) {
+          const RW = /** @type {any} */ (window).RegexWorker;
+          if (useRegex.checked && RW && RW.audit && RW.audit(findIn.value).length) return path;
           try {
             nb = useRegex.checked ? nb.replace(new RegExp(findIn.value, 'g'), replIn.value) : nb.split(findIn.value).join(replIn.value);
           } catch (e) { /* invalid regex */ }
@@ -355,15 +357,13 @@
       }
       const applyBtn = btn('执行重命名', 'btn-primary', guard(async () => {
         if (!files.length) return toast('请先添加文件', 'warn');
-        /* 【非法正则必须在这里报出来】newName 里的正则替换是 try/catch 静默吞掉的
-         * （预览阶段不能因为一个坏正则就整页报错），于是会出现这种局面：用户勾了
-         * 「正则」、输入 `[`、点执行 → 文件名一个都没变、界面也没有任何提示，
-         * 看起来就是"重命名功能坏了"。执行前预校验一次，说清是哪条规则的问题。
-         * 注意判据与 newName 里完全一致（useRegex.checked && 有替换规则），
-         * 否则会出现"校验说没问题、执行却静默不改"的错位。 */
+        /* 正则替换在 newName 里静默吞错；执行前统一拦非法/灾难性回溯，给用户明确反馈。 */
         if (useRegex.checked && findIn.value) {
-          try { new RegExp(findIn.value, 'g'); }
-          catch (e) { return toast('替换规则里的正则无效：' + window.api.errText(e), 'error'); }
+          try {
+            new RegExp(findIn.value, 'g');
+            const RW = /** @type {any} */ (window).RegexWorker;
+            if (RW && RW.audit && RW.audit(findIn.value).length) return toast('这个正则可能造成灾难性回溯，可能卡死界面；请先改写再执行', 'error');
+          } catch (e) { return toast('替换规则里的正则无效：' + window.api.errText(e), 'error'); }
         }
         if (useExif.checked) await ensureExifTimes();
         /* 【执行前重新算一次冲突】

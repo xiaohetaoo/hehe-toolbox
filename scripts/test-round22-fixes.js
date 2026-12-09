@@ -70,4 +70,11 @@ t('S7 JSON 压缩：解析失败不能保留上一次的压缩结果', () => {
     '压缩失败时没有清空结果框');
 });
 
+t('S8 批量重命名：灾难性回溯正则不能在渲染线程跑', () => {
+  const s = src('js/tools/file-tools.js');
+  assert.ok(/RW\.audit\(findIn\.value\)\.length\) return path;/.test(s),
+    'newName 没有用 RegexWorker.audit 拦住危险正则');
+  assert.ok(/灾难性回溯/.test(s), '执行入口没有给用户明确提示');
+});
+
 done();

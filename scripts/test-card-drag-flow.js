@@ -323,6 +323,49 @@ t('DF7 destroy() 之后不再响应拖拽，且残留状态被清掉', () => {
   assert.deepStrictEqual(got, [], 'destroy 之后还在响应拖拽');
 });
 
+t('DF8 收藏页拖拽只重排可见收藏，隐藏项留在原索引', () => {
+  const env = fresh();
+  const { grid, cards } = makeGrid(env, ['a', 'b', 'c']);
+  const calls = [];
+  global.App = {
+    state: { favorites: ['a', 'b', 'c', 'hidden'] },
+    onCleanup: () => {},
+    refresh: () => {},
+  };
+  global.Channels = { CHANNELS: { STORE: { SET: 'store:set' } } };
+  global.api = { invoke: (ch, key, list) => { calls.push({ ch, key, list }); return Promise.resolve(); } };
+  const h = global.CardDrag.attachFavorites(grid);
+  assert.ok(h && typeof h.destroy === 'function', 'attachFavorites 没有返回句柄');
+
+  env.fire(cards.a, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 100, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 120, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 700, clientY: 40 });
+  env.fire(cards.a, 'pointerup', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 700, clientY: 40 });
+
+  assert.deepStrictEqual(global.App.state.favorites, ['b', 'c', 'a', 'hidden'],
+    '收藏顺序没有重排或把隐藏项挤掉：' + JSON.stringify(global.App.state.favorites));
+  assert.deepStrictEqual(calls.map((x) => x.key), ['favorites'], '没有持久化 favorites');
+  assert.deepStrictEqual(calls[0].list, ['b', 'c', 'a', 'hidden'], '写盘顺序不对');
+  h.destroy();
+  delete global.App; delete global.api; delete global.Channels;
+});
+
+t('DF9 拖拽中途 destroy：卡片要换回占位块，不能永久留在 body', () => {
+  const env = fresh();
+  const { grid, cards } = makeGrid(env, ['a', 'b', 'c']);
+  const h = global.CardDrag.attach(grid, { onReorder: () => {} });
+
+  env.fire(cards.a, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 100, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 120, clientY: 40 });
+  assert.strictEqual(cards.a.parentElement, env.doc.body, '前置：卡片应该已被拿到 body 下');
+  h.destroy();
+
+  assert.strictEqual(cards.a.parentElement, grid, 'destroy 后卡片没有回到网格');
+  assert.ok(!cards.a.classList.contains('tool-card-dragging'), 'destroy 后还留着拖拽态样式');
+  assert.strictEqual(grid.querySelectorAll('.tool-card-placeholder').length, 0, 'destroy 后占位块没有清掉');
+  assert.deepStrictEqual(order(grid), ['a', 'b', 'c'], 'destroy 后卡片顺序被破坏');
+});
+
 delete global.document;
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

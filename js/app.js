@@ -2115,7 +2115,7 @@
     page.appendChild(div('tool-header', div('th-icon', iconLg('star')), div('', h('h2', null, T('nav.favorites')), h('div', { class: 'th-desc' }, T('fav.desc')), )));
     const favs = state.favorites.map(id => R.get(id)).filter(toolVisible);
     const card = div('card');
-    if (favs.length) card.appendChild(div('tool-grid', ...favs.map(t => toolCard(t))));
+    if (favs.length) { const grid = div('tool-grid', ...favs.map(t => toolCard(t))); const CD = /** @type {any} */ (window).CardDrag; card.appendChild(grid); if (CD && CD.attachFavorites) CD.attachFavorites(grid); }
     else card.appendChild(div('empty-tip', T('fav.empty')));
     page.appendChild(card);
   }

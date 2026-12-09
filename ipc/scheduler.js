@@ -14,6 +14,8 @@
 const path = require('path');
 const fsp = require('fs/promises');
 const { app } = require('electron');
+/* 路径闸门：定时备份的目标不能在系统目录里，否则会在凌晨静默失败/写坏系统。 */
+const pathGuard = require('../lib/path-guard');
 /* 纯逻辑模块：一次性定时的时间戳解析 / 该不该补跑 */
 const onceSchedule = require('../lib/once-schedule');
 const CH = require('../lib/channels').CHANNELS;
@@ -208,6 +210,17 @@ module.exports = function register(ctx) {
     const srcDir = String(s.srcDir || '').trim();
     const destDir = String(s.destDir || '').trim();
     if (!srcDir || !destDir) throw new Error('备份任务必须同时指定源目录与备份位置');
+    /* IPC 参数可能来自渲染层以外的调用；相对路径会跟着进程 cwd 变，不能留到
+     * 凌晨三点才在后台解析出错。UI 的文件选择器本来就只给绝对路径。 */
+    if (!path.isAbsolute(srcDir) || !path.isAbsolute(destDir)) {
+      throw new Error('备份任务必须使用绝对路径');
+    }
+    /* 与「目录搬家 / 权限修复」共用同一份保护规则。目标若是 Windows / Program Files /
+     * 盘符根 / 用户目录本身，写入会失败或产生系统级影响；宁可在保存时拒绝。 */
+    const destGuard = pathGuard.isProtectedForModify(destDir);
+    if (destGuard && destGuard.protected) {
+      throw new Error('备份位置受系统保护：' + (destGuard.reason || destDir));
+    }
     /* 空串是同一目录（win32 大小写不敏感）；`..backup` 仍在源内，父目录只有 `..`/`..\`。 */
     const relB = path.relative(path.resolve(srcDir), path.resolve(destDir));
     if (!relB) throw new Error('源目录与备份位置不能是同一个');

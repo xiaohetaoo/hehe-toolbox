@@ -338,8 +338,19 @@
         document.removeEventListener('pointerup', onPointerUp, true);
         document.removeEventListener('pointercancel', onPointerUp, true);
         document.removeEventListener('click', onClickCapture, true);
-        if (dragging && dragging.parentElement === document.body) {
-          try { dragging.remove(); } catch (e) {}
+        if (dragging) {
+          /* 切页/重绘正好发生在拖拽中途时，被拖的卡片在 body 下，占位块还在网格里。
+           * 这里必须把卡片换回占位块，否则页面快照里只剩一个空占位，卡片永久消失。 */
+          try {
+            const ph = session && session.placeholder;
+            if (ph && ph.parentElement) ph.parentElement.insertBefore(dragging, ph);
+            else if (dragging.parentElement === document.body) gridEl.appendChild(dragging);
+            if (ph) ph.remove();
+            dragging.classList.remove('tool-card-dragging');
+            dragging.style.transform = '';
+            dragging.style.width = '';
+            dragging.style.height = '';
+          } catch (e) {}
         }
         dragging = null;
         session = null;
@@ -354,7 +365,56 @@
     };
   }
 
+  /**
+   * 收藏页排序：只重排当前可见的收藏，隐藏/失效收藏保留原索引。
+   * 顺序来源是 App.state.favorites；写盘失败回滚并让 App.refresh() 重画。
+   * @param {HTMLElement} gridEl
+   * @returns {{destroy:Function}|null}
+   */
+  function attachFavorites(gridEl) {
+    const App = root && root.App;
+    if (!App || !App.state) return null;
+    const h = attach(gridEl, {
+      idOf: (el) => (el && el.dataset ? el.dataset.toolId || null : null),
+      onReorder: (ids) => {
+        if (!Array.isArray(ids) || !ids.length) return;
+        const old = Array.isArray(App.state.favorites) ? App.state.favorites.slice() : [];
+        const visible = new Set(ids);
+        let k = 0;
+        const next = old.map((id) => (visible.has(id) ? ids[k++] : id));
+        /* DOM 与 state 对不上（收藏在拖拽期间被删/加）时不动数据，避免丢收藏。 */
+        if (k !== ids.length) return;
+        App.state.favorites = next;
+        const api = root.api;
+        const ch = root.Channels;
+        const fail = (e) => {
+          App.state.favorites = old;
+          const msg = '收藏顺序保存失败：' + ((api && api.errText) ? api.errText(e) : String((e && e.message) || e));
+          if (root.ui && root.ui.toast) root.ui.toast(msg, 'error');
+          if (typeof App.refresh === 'function') App.refresh();
+        };
+        try {
+          Promise.resolve((api && api.invoke && ch) ? api.invoke(ch.CHANNELS.STORE.SET, 'favorites', next) : null).catch(fail);
+        } catch (e) { fail(e); }
+      },
+    });
+    if (h && typeof App.onCleanup === 'function') {
+      App.onCleanup(() => {
+        try { h.destroy(); } catch (e) {}
+        try {
+          const d = root.document;
+          if (d) {
+            d.querySelectorAll('.tool-card-dragging').forEach((el) => el.remove());
+            d.querySelectorAll('.tool-card-placeholder').forEach((el) => el.remove());
+            d.body.classList.remove('card-dragging-active');
+          }
+        } catch (e) {}
+      });
+    }
+    return h;
+  }
+
   /** @type {any} */
   const g = root;
-  g.CardDrag = { attach, rectOf, flip, DRAG_THRESHOLD, RETURN_MS };
+  g.CardDrag = { attach, attachFavorites, rectOf, flip, DRAG_THRESHOLD, RETURN_MS };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
