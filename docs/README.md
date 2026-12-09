@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **137 个文件**（含本索引）。
+> 本目录共 **138 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（53 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（28 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（29 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -66,6 +66,7 @@
 | [`store-icon-fix-handoff.md`](decisions/store-icon-fix-handoff.md) | 认证报告只列了一项问题：10.1.1.11 Inaccurate Representation - Icon。 |
 | [`store-listing-copy.md`](decisions/store-listing-copy.md) | "SupportedLanguages": ["英语(美国)"] |
 | [`store-listing-fill-prompt.md`](decisions/store-listing-fill-prompt.md) | 在 Partner Center 更新「核核工具箱」的商店页面信息，补 4 项缺失内容。 |
+| [`store-p0-p1-p2-prompt.md`](decisions/store-p0-p1-p2-prompt.md) | 从 Microsoft Store API 读到的线上状态： |
 | [`store-resubmit-prompt.md`](decisions/store-resubmit-prompt.md) | 【任务】把「核核工具箱」重新提交到微软应用商店，通过认证。 |
 | [`store-trailer-upload.md`](decisions/store-trailer-upload.md) | 微软商店的预告片需要三样，缺一不可： |
 | [`store-upload-0.10.5-prompt.md`](decisions/store-upload-0.10.5-prompt.md) | 从微软商店下载的 0.10.4，进入「设置 → 关于」会显示： |
