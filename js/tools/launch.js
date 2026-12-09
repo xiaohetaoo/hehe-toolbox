@@ -66,7 +66,7 @@
           nameEl.title = nameText;
           card.appendChild(nameEl);
           card.appendChild(div('tc-desc', targetText.length > 40 ? targetText.slice(0, 40) + '…' : targetText));
-          const ops = div('', { style: { display: 'flex', gap: '4px', marginTop: '8px' } });
+          const ops = div('', { style: { display: 'flex', gap: '4px', marginTop: 'auto', paddingTop: '8px' } });
           ops.appendChild(btn('打开', 'btn-sm btn-primary', () => open(it)));
           ops.appendChild(btn('删除', 'btn-sm btn-text', async () => {
             /* 删除类确认统一 danger：同页其它删除入口都是红色，
