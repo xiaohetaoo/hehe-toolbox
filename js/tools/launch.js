@@ -60,6 +60,8 @@
           card.style.flexDirection = 'column';
           card.style.alignItems = 'center';
           card.style.textAlign = 'center';
+          /* 卡片本身没有点击行为，只有右下角两个按钮；不要沿用模块卡片的手型光标。 */
+          card.style.cursor = 'default';
           card.appendChild(div('tc-icon', iconFor(it.type)));
           const nameText = String(it.name == null ? '' : it.name);
           const nameEl = div('tc-name', nameText);
