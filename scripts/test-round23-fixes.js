@@ -38,8 +38,22 @@ t('S2 快捷启动/命令收藏：坏 store 不能中断渲染，也不能误执
     '快捷项删除没有跳过 null 项');
   assert.ok(/typeof x\.cmd === 'string' && x\.cmd/.test(s),
     '命令收藏没有过滤缺 cmd 的坏项');
-  assert.ok(/x && typeof x === 'object' && x\.id === r\.id/.test(s),
+  /* 【这里不能钉死 `x.id === r.id` 紧跟其后】实际实现是三元：
+   *     findIndex(x => x && typeof x === 'object' && (r.id
+   *       ? x.id === r.id
+   *       : (x.name === r.name && ...)))
+   * 带 id 走 id 匹配，旧数据（没有 id）走 name+cmd+shell 匹配 —— 比单纯
+   * 比 id 更完整（否则老用户的条目永远删不掉，删除按钮会静默变成重新加载）。
+   *
+   * 原来的断言写成 /x && typeof x === 'object' && x\.id === r\.id/，
+   * 中间隔着 `(r.id ?` 就匹配不上 —— 那是断言太死，不是代码错。
+   * 改为：null 保护在 + 两种匹配路径都在。 */
+  assert.ok(/x && typeof x === 'object'/.test(s),
     '命令删除没有跳过 null 项');
+  assert.ok(/x\.id === r\.id/.test(s),
+    '命令删除没有按 id 匹配');
+  assert.ok(/x\.name === r\.name && x\.cmd === r\.cmd/.test(s),
+    '命令删除没有兼容无 id 的旧数据（老用户会删不掉）');
 });
 
 done();

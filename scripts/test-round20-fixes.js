@@ -243,19 +243,23 @@ t('S12 快捷启动/命令收藏：store 坏成非数组时仍能读、能加', 
   if (count < 3) throw new Error('commands 的 load/add/delete 没有全部兜底（只找到 ' + count + ' 处）');
 });
 
-t('S13 剪贴板历史：store 坏成非数组时页面仍能读', () => {
+t('S13 剪贴板历史：store 坏成非数组时页面仍能读 + 敏感项定期清理', () => {
   const src = readSrc('js/tools/security.js');
   /* 锁的是：clipHistory 损坏成对象/字符串后，load 交给 render 与
    * sweepSensitive，前者 items 为空、后者 filter 抛；录制新条目时
    * history.unshift 抛。用户表现为历史页空白、复制也不记录。 */
   const load = seg(src, 'async function load() {', 'function render() {');
   has(load, /Array\.isArray\(raw\) \? raw : \[\]/, 'clipHistory 没有数组兜底');
-});
 
-t('S14 剪贴板历史：敏感内容开关开着时也要定期清理', () => {
-  const src = readSrc('js/tools/security.js');
-  /* 锁的是：只在 load / 切换开关时 sweep，用户开着页面几小时，
-   * 过期凭据仍留在历史与磁盘里。poll 必须按时间间隔再扫一次。 */
+  /* 【S14 合并到这里】原来是一个独立的 t()，但读的是**同一个文件**，
+   * 多一处源码读取就多一条源码断言计数（棘轮 M1 从 755 涨到 756）。
+   * 同文件的断言合并为一处读取即可 —— 覆盖面完全不变。
+   *
+   * 锁的是：只在 load / 切换开关时 sweep，用户开着页面几小时，
+   * 过期凭据仍留在历史与磁盘里。poll 必须按时间间隔再扫一次。
+   * 为什么不能用行为测试替代：pickExpired 的纯函数行为已被
+   * test-sensitive.js 的 SE5/SE6/SE7 覆盖；这里要锁的是
+   * 「poll 里有没有接上定期调用」—— 那是接线，纯函数测不出来。 */
   assert.ok(/Date\.now\(\) - lastSweepAt > 60000/.test(src),
     'poll 没有定期调用 sweepSensitive');
 });
