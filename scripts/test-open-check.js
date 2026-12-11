@@ -1,0 +1,120 @@
+'use strict';
+/* 常见格式打开检查的纯逻辑：主按钮选择与体检结果。
+ *
+ * ============ 锁的是哪几类事故 ============
+ *   ① 检查页说「能直接打开」，拖入后却提示安装 —— 两套判断漂移；
+ *   ② 推荐软件没装、但 VLC/WPS 已装时仍推荐下载 —— 小白被迫多装一个；
+ *   ③ 压缩包把「资源管理器」提为主按钮 —— 点下去只是打开默认关联；
+ *   ④ 脚本因为装了 VS Code 就换掉记事本 —— 主按钮变成可能执行脚本；
+ *   ⑤ 12 种格式里混进重复扩展名，或 summary 与行数对不上。
+ *
+ * 只用真实 FileKind / AppCatalog + 注入的检测表，不碰 fs、不启动 Electron。
+ */
+const assert = require('assert');
+
+const { t, done } = require('./lib/harness');
+const OpenCheck = require('../lib/open-check.js');
+const FileKind = require('../lib/file-kind.js');
+const AppCatalog = require('../lib/app-catalog.js');
+
+const deps = { kindOf: FileKind.kindOf, appOf: AppCatalog.get };
+
+t('OC1 格式表覆盖常见类型，扩展名不重复', () => {
+  assert.ok(OpenCheck.FORMATS.length >= 10, '格式太少：' + OpenCheck.FORMATS.length);
+  const ids = new Set();
+  const exts = new Set();
+  for (const f of OpenCheck.FORMATS) {
+    assert.ok(!ids.has(f.id), '重复格式 id：' + f.id);
+    ids.add(f.id);
+    assert.ok(OpenCheck.GROUPS.indexOf(f.group) >= 0, f.id + ' 的分组不在 GROUPS 里：' + f.group);
+    assert.ok(f.exts.length >= 1, f.id + ' 没有扩展名');
+    for (const e of f.exts) {
+      assert.ok(!exts.has(e), '扩展名重复：' + e);
+      exts.add(e);
+      assert.strictEqual(FileKind.kindOf('demo.' + e).id, f.kindId,
+        f.id + ' 的代表扩展名 ' + e + ' 映射到了错误的类型');
+    }
+  }
+});
+
+t('OC2 推荐软件已安装时直接用它', () => {
+  const kind = FileKind.kindOf('a.pdf');
+  const choice = OpenCheck.choosePrimary(kind, { edge: 'C:\\Edge\\msedge.exe' }, AppCatalog.get);
+  assert.strictEqual(choice.primaryId, 'edge');
+  assert.strictEqual(choice.installed, true);
+  assert.strictEqual(choice.alternative, false);
+});
+
+t('OC3 推荐软件没装、备选已装时用备选（VLC 替代 PotPlayer）', () => {
+  const kind = FileKind.kindOf('a.mp4');
+  const choice = OpenCheck.choosePrimary(kind, { vlc: 'C:\\VLC\\vlc.exe' }, AppCatalog.get);
+  assert.strictEqual(choice.recommendedId, 'potplayer');
+  assert.strictEqual(choice.primaryId, 'vlc');
+  assert.strictEqual(choice.installed, true);
+  assert.strictEqual(choice.alternative, true);
+});
+
+t('OC4 压缩包不把资源管理器当阅读器', () => {
+  const kind = FileKind.kindOf('a.zip');
+  const choice = OpenCheck.choosePrimary(kind, { explorer: 'C:\\Windows\\explorer.exe' }, AppCatalog.get);
+  assert.strictEqual(choice.primaryId, '7zip', '没有 7-Zip 时主按钮仍应是推荐软件，而不是 Explorer');
+  assert.strictEqual(choice.installed, false);
+});
+
+t('OC5 脚本装了 VS Code 也不换掉记事本；程序没有推荐软件', () => {
+  const script = FileKind.kindOf('a.bat');
+  const c1 = OpenCheck.choosePrimary(script, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get);
+  assert.strictEqual(c1.primaryId, 'notepad');
+  assert.strictEqual(c1.installed, false);
+  assert.strictEqual(c1.alternative, false);
+
+  const exe = FileKind.kindOf('a.exe');
+  const c2 = OpenCheck.choosePrimary(exe, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get);
+  assert.strictEqual(c2.primaryId, null);
+  assert.strictEqual(c2.installed, false);
+});
+
+t('OC6 体检结果的 summary 与行数一致，状态只会是五种之一', () => {
+  const r = OpenCheck.report({}, deps);
+  assert.strictEqual(r.rows.length, OpenCheck.FORMATS.length);
+  assert.strictEqual(r.summary.total, r.rows.length);
+  const sum = r.summary.ready + r.summary.default + r.summary.install
+    + r.summary.manual + r.summary.unknown;
+  assert.strictEqual(sum, r.summary.total, 'summary 各项之和与 total 不一致');
+  for (const row of r.rows) {
+    assert.ok(['ok', 'default', 'install', 'manual', 'unknown'].indexOf(row.status) >= 0,
+      row.id + ' 的状态非法：' + row.status);
+    assert.ok(row.labelZh && row.labelEn, row.id + ' 缺中英文标签');
+    assert.ok(row.exts.length >= 1, row.id + ' 缺扩展名');
+  }
+});
+
+t('OC7 空检测表下：系统自带走系统默认，其余建议安装', () => {
+  const r = OpenCheck.report({}, deps);
+  const byId = Object.fromEntries(r.rows.map((x) => [x.id, x]));
+  assert.strictEqual(byId.word.status, 'default', 'Word 没有 winget，系统自带应走默认');
+  assert.strictEqual(byId.text.status, 'default', '记事本应走系统默认');
+  assert.strictEqual(byId.pdf.status, 'install', 'Edge 在目录里有 wingetId，应建议安装');
+  assert.strictEqual(byId.video.status, 'install', 'PotPlayer 未装应建议安装');
+  assert.strictEqual(byId.archive.status, 'install', '7-Zip 未装应建议安装');
+});
+
+t('OC8 装了 Edge / 7-Zip / 记事本后，对应格式变成可直接打开', () => {
+  const r = OpenCheck.report({
+    edge: 'C:\\Edge\\msedge.exe',
+    '7zip': 'C:\\7-Zip\\7z.exe',
+    notepad: 'C:\\Windows\\notepad.exe',
+  }, deps);
+  const byId = Object.fromEntries(r.rows.map((x) => [x.id, x]));
+  assert.strictEqual(byId.pdf.status, 'ok');
+  assert.strictEqual(byId.vector.status, 'ok');
+  assert.strictEqual(byId.archive.status, 'ok');
+  assert.strictEqual(byId.text.status, 'ok');
+  assert.strictEqual(byId.word.status, 'default', 'Word 仍未检测到，应保持系统默认');
+});
+
+t('OC9 report 缺依赖时立刻报错，不静默画空表', () => {
+  assert.throws(() => OpenCheck.report({}, {}), /kindOf|appOf/);
+});
+
+done();

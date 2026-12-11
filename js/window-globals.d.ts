@@ -13,7 +13,15 @@ interface Window {
   ui: any;
   i18n: any;
   Channels: any;
+  Registry: any;
   AppCatalog: any;
+  OpenCheck: any;
+  FileKind: any;
   SuperDrop: any;
   pdfjsLib: any;
 }
+
+/* 工具页的双语取词函数：由 js/tools/i18n.js 挂到全局。
+ * 这里声明成函数，工具页里直接写 TT('opencheck', '中文原文') 才有类型；
+ * 参数保持宽松，避免为每个域单独生成类型。 */
+declare function TT(domain: string, zh: string, vars?: Record<string, any>): string;

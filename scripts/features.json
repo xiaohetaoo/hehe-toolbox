@@ -449,9 +449,11 @@
     "src": [
       "js/drop-open.js",
       "js/super-drop.js",
+      "js/tools/open-check.js",
       "lib/drop-route.js",
       "lib/file-kind.js",
       "lib/app-catalog.js",
+      "lib/open-check.js",
       "ipc/file-actions.js"
     ],
     "tests": [
@@ -461,7 +463,8 @@
       "test-dz-el.js",
       "test-super-drop.js",
       "test-super-drop-e2e.js",
-      "test-super-ipc.js"
+      "test-super-ipc.js",
+      "test-open-check.js"
     ]
   },
   "paths": {

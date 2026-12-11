@@ -485,6 +485,51 @@
       '当前状态': 'Status',
     },
 
+    /* 常见格式打开检查：给超级拖拽配的体检表。
+     * 文案刻意避免「文件关联」「默认应用」这类词，改用「系统默认」「官网」。 */
+    opencheck: {
+      '常见格式打开检查': 'Open Format Check',
+      '检查这台电脑有没有能打开常见格式的软件，并告诉你超级拖拽会怎么处理。':
+        'Checks whether this PC has software for common formats and explains what Super Drop will do.',
+      '超级拖拽的顺序：已安装的推荐软件 → 系统默认程序 → 提示安装。':
+        'Super Drop tries the installed recommended app first, then the system default, then offers to install.',
+      '这里只检查推荐软件，不会自动安装或打开任何文件；电脑里其他能打开该格式的程序不会列出。':
+        'Only recommended apps are checked. Nothing is installed or opened automatically, and other apps that can open the format are not listed.',
+      '正在检查这台电脑上的常见软件…': 'Checking the common apps on this PC…',
+      '检查完成。': 'Check complete.',
+      '检查失败：{e}': 'Check failed: {e}',
+      '重新检查': 'Check again',
+      '复制报告': 'Copy report',
+      '检查结果': 'Results',
+      '可直接打开': 'Ready',
+      '系统默认': 'System default',
+      '建议安装': 'Install suggested',
+      '需手动安装': 'Manual install',
+      '已就绪': 'Ready',
+      '未识别': 'Unknown',
+      '全部就绪：常见格式都能直接打开。':
+        'All set: every common format can be opened directly.',
+      '有 {n} 种格式需要额外确认或安装，下面已经标出来了。':
+        '{n} formats need extra confirmation or installation; they are marked below.',
+      '最后检查：{time}': 'Last checked: {time}',
+      '会直接用 {app} 打开': 'Super Drop will open it with {app}',
+      '会优先用已安装的 {app} 打开': 'Super Drop will use the installed {app}',
+      '没有检测到专用软件；拖入后会先交给系统默认程序':
+        'No dedicated app found; Super Drop will try the system default first',
+      '没有检测到；拖入后会提示安装 {app}':
+        'Not found; Super Drop will offer to install {app}',
+      '没有检测到；拖入后会打开 {app} 官网':
+        'Not found; Super Drop will open the {app} website',
+      '没有找到对应的打开方式': 'No matching way to open this format',
+      '官网': 'Website',
+      '文档': 'Documents',
+      '图片': 'Images',
+      '音视频': 'Audio & video',
+      '压缩包': 'Archives',
+      '文本与代码': 'Text & code',
+      '电子书': 'E-books',
+    },
+
   };
 
   /**

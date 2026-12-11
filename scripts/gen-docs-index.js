@@ -25,6 +25,17 @@ function list(dir) {
 }
 
 const rootFiles = list(DOCS).filter((n) => n.endsWith('.md') && n !== 'README.md' && n !== '说明.md');
+/* 索引头部写的是「本目录共 N 个文件」，要按递归计数：
+ * docs 下的 certification / copyright 等目录还有一层子目录，
+ * 只数顶层目录会漏掉它们。 */
+function countFiles(dir) {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue;
+    n += e.isDirectory() ? countFiles(path.join(dir, e.name)) : 1;
+  }
+  return n;
+}
 const subdirs = {};
 for (const d of list(DOCS)) {
   const abs = path.join(DOCS, d);
@@ -89,7 +100,7 @@ const p = (s) => L.push(s);
 
 p('# docs 索引');
 p('');
-p('> 本目录共 **' + (rootFiles.length + Object.values(subdirs).reduce((a, b) => a + b.length, 0) + 1) + ' 个文件**（含本索引）。');
+p('> 本目录共 **' + countFiles(DOCS) + ' 个文件**（含本索引）。');
 p('> 按**问题**组织，不按文件名 —— 读者是带着问题来的。');
 p('>');
 p('> 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。');

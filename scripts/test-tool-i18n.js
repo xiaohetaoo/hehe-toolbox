@@ -117,6 +117,8 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/media/img-stitch.js',
   'js/tools/media/screenshot-ocr.js',
   'js/tools/media/ffmpeg-setup.js',
+  /* 常见格式打开检查：工具页正文与状态文案全部走 TT('opencheck', …)。 */
+  'js/tools/open-check.js',
   /* 第十六轮把 img-watermark 整页接进双语（此前和 img-stitch 同批拆出来却漏了翻译） */
   'js/tools/media/img-watermark.js',
 ];

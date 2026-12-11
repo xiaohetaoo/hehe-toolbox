@@ -162,6 +162,11 @@
        两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
   <script src="lib/file-kind.js"></script>
   <script src="lib/app-catalog.js"></script>
+  <!-- 常见格式打开检查的纯逻辑 + 超级拖拽主按钮选择：必须在
+       js/tools/open-check.js 与 ipc/file-actions.js（Node require）之前。
+       放到 lib 是为了让「检查页说能打开」和「拖入后真的用哪个程序」
+       共用同一份判断，不再各写一套。 -->
+  <script src="lib/open-check.js"></script>
   <!-- 剪贴板内容分析（纯函数，无 UI）：内容 → 类型 → 建议动作。
        必须早于 js/clip-actions.js —— 后者只负责把结果画出来。 -->
   <script src="lib/clip-analyze.js"></script>
@@ -178,6 +183,7 @@
   <script src="js/tools/hash.js"></script>
   <script src="js/tools/file-tools.js"></script>
   <script src="js/tools/file-unlock.js"></script>
+  <script src="js/tools/open-check.js"></script>
   <script src="js/tools/acl-repair.js"></script>
   <script src="js/tools/link-doctor.js"></script>
   <script src="js/tools/dir-move.js"></script>

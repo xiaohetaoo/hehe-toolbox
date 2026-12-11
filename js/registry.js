@@ -128,6 +128,9 @@
       'file-unlock',
       'zip-tool', 'archive-7z',
       'global-search', 'content-search',
+      /* 打开方式体检：与超级拖拽配套；放在搜索之后，避免把最高频的
+       * 文件搜索挤出首行（test-tool-order 的首行约束）。 */
+      'open-check',
       // 权限修复与占用解锁是「删不掉」的两个并列原因，紧随其后
       'acl-repair',
       // 链接体检（只读、看一眼就走）与搬家（高危、低频）放在主力之后，

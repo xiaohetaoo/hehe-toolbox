@@ -3,8 +3,8 @@
  * ============ 和 js/drop-open.js 的分工 ============
  * drop-open.js 负责「接住拖拽事件 + 按扩展名路由到内置工具」。
  * 本文件负责「在路由之前，先用小白能懂的话说明这是什么，并给一个
- * 打开/安装按钮」。原来的工具候选不会消失，只是收进「更多」或
- * 多文件总览的底部。
+ * 打开/安装按钮」。原来的工具候选不会消失，只是收进卡片底部默认折叠的
+ * 「原来的拖拽选择」，不抢推荐打开方式的主位。
  *
  * ============ 为什么所有交互都围绕一个主按钮 ============
  * 目标用户不知道「默认程序」「关联」「解码器」这些概念。界面上同时出现
@@ -284,7 +284,7 @@
   }
 
   /* ---------- 更多操作 ---------- */
-  function makeMore(info, opts, statusEl, onRecheck) {
+  function makeMore(info, statusEl, onRecheck) {
     const more = window.ui.div('sd-more');
     more.style.display = 'none';
     const title = window.ui.div('sd-more-title', T('super.moreTitle', '更多操作'));
@@ -358,16 +358,31 @@
       try { await window.ui.copyText(info.path); toast(T('super.copied', '路径已复制')); }
       catch (e) { toast(T('super.copyFail', '复制失败'), 'error'); }
     });
-    if (opts && typeof opts.onToolbox === 'function') {
-      add(T('super.useToolbox', '用核核工具箱处理'), 'grid', () => {
-        closeActive();
-        opts.onToolbox();
-      });
-    }
     if (onRecheck) {
       add(T('super.retry', '重新检查'), 'refresh', onRecheck);
     }
     return more;
+  }
+
+  /* ---------- 原来的拖拽选择 ----------
+   * 超级拖拽是新的主路径，但原来的「按扩展名交给工具箱里的工具」不能丢。
+   * 它现在收进一个默认折叠的 <details>：小白先看到的是「这是什么、怎么打开」，
+   * 需要批量处理时再展开，不会一上来就被一屏工具名吓到。 */
+  function makeLegacy(opts) {
+    if (!opts || typeof opts.onToolbox !== 'function') return null;
+    const details = document.createElement('details');
+    details.className = 'sd-legacy';
+    const summary = document.createElement('summary');
+    summary.className = 'sd-legacy-summary';
+    summary.textContent = T('super.legacyTitle', '原来的拖拽选择');
+    details.appendChild(summary);
+    details.appendChild(window.ui.div('sd-legacy-hint',
+      T('super.legacyHint', '不想用上面的推荐打开方式？可以按文件类型交给核核工具箱里的工具处理。')));
+    details.appendChild(window.ui.btn(T('super.useToolbox', '用核核工具箱处理'), 'btn-secondary btn-sm', () => {
+      closeActive();
+      opts.onToolbox();
+    }, 'grid'));
+    return details;
   }
 
   /* ---------- 安装 ---------- */
@@ -491,8 +506,10 @@
      * 这个标记保证下一次点击走检测，而不是又把 winget 安装跑一遍。 */
     let recheckMode = false;
     const recheck = makeRecheck(info, statusEl, () => primaryBtn);
-    more = makeMore(info, opts, statusEl, recheck);
+    more = makeMore(info, statusEl, recheck);
     body.appendChild(more);
+    const legacy = makeLegacy(opts);
+    if (legacy) body.appendChild(legacy);
 
     const moreBtn = window.ui.btn(T('super.more', '更多'), 'btn-secondary', () => {
       const isOpen = more.style.display !== 'none';
@@ -633,15 +650,11 @@
 
     const statusEl = window.ui.div('sd-status warn', T('super.multiStatus', '这些文件可以逐个打开；如果它们是同一类文件，也可以交给核核工具箱批量处理。'));
     body.appendChild(statusEl);
+    const legacy = makeLegacy(opts);
+    if (legacy) body.appendChild(legacy);
 
     const foot = [];
     foot.push(window.ui.btn(T('super.close', '关闭'), 'btn-secondary', () => closeActive()));
-    if (opts && typeof opts.onToolbox === 'function') {
-      foot.push(window.ui.btn(T('super.useToolbox', '用核核工具箱处理'), 'btn-primary', () => {
-        closeActive();
-        opts.onToolbox();
-      }, 'grid'));
-    }
 
     const m = window.ui.modal({
       title: T('super.multiTitle', '你拖入了 {n} 个项目', { n: infos.length }),

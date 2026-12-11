@@ -2304,3 +2304,180 @@ body.card-dragging-active * { cursor: grabbing !important; }
   .sd-icon .icon { width: 24px; height: 24px; }
   .sd-preview-img, .sd-preview-video, .sd-preview-pdf { max-height: 180px; }
 }
+
+/* ============ 常见格式打开检查 ============ */
+.oc-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.oc-stat {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.oc-stat-num {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.oc-stat-label {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-stat-ok .oc-stat-num { color: var(--success-text); }
+.oc-stat-default .oc-stat-num { color: var(--primary); }
+.oc-stat-install .oc-stat-num { color: var(--warning-text); }
+.oc-stat-manual .oc-stat-num { color: var(--danger-text); }
+.oc-verdict {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.oc-group .card-title {
+  margin-bottom: 8px;
+}
+.oc-list {
+  display: flex;
+  flex-direction: column;
+}
+.oc-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.15fr) 96px minmax(0, 1.6fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--border-light);
+}
+.oc-row:first-child { border-top: 0; }
+.oc-format {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.oc-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--primary-light);
+  color: var(--primary);
+}
+.oc-icon .icon { width: 17px; height: 17px; }
+.oc-format-text { min-width: 0; }
+.oc-name {
+  font-size: 13px;
+  color: var(--text-1);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-ext {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-badge {
+  justify-self: start;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  color: var(--text-2);
+  background: var(--bg-2);
+  white-space: nowrap;
+}
+.oc-badge.oc-ok {
+  color: var(--success-text);
+  background: color-mix(in srgb, var(--success) 10%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--success) 28%, var(--border-light));
+}
+.oc-badge.oc-default {
+  color: var(--primary);
+  background: var(--primary-light);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border-light));
+}
+.oc-badge.oc-install {
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--warning) 10%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--border-light));
+}
+.oc-badge.oc-manual {
+  color: var(--danger-text);
+  background: var(--danger-light);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border-light));
+}
+.oc-badge.oc-unknown {
+  color: var(--text-3);
+  background: var(--bg-2);
+}
+.oc-detail {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.oc-action {
+  justify-self: end;
+  min-width: 46px;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .oc-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oc-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 11px 2px;
+  }
+  .oc-detail { grid-column: 1 / -1; }
+  .oc-action { grid-column: 2; grid-row: 1; }
+}
+
+/* 超级拖拽：原来的拖拽选择，默认折叠，放在推荐打开方式之后。 */
+.sd-legacy {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+.sd-legacy-summary {
+  cursor: pointer;
+  list-style-position: inside;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 3px 0;
+  user-select: none;
+}
+.sd-legacy-summary:hover { color: var(--text-1); }
+.sd-legacy-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.sd-legacy-hint {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+}

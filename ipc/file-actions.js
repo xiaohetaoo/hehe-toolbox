@@ -22,6 +22,7 @@ const { pathToFileURL } = require('url');
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 const AppCatalog = require('../lib/app-catalog');
+const OpenCheck = require('../lib/open-check');
 const { spawnDetached } = require('../lib/spawn-detached');
 
 module.exports = function register(deps) {
@@ -117,27 +118,14 @@ module.exports = function register(deps) {
         try { st = await fsp.stat(p); } catch (err) { st = null; }
         const isDir = !!(st && st.isDirectory());
         const kind = FileKind.kindOf(p, { isDir });
-        const recommended = kind.appId ? appInfo(kind.appId) : null;
+        /* 主按钮的选择规则放在 lib/open-check.js：检查页要显示「超级拖拽
+         * 会怎么处理」，必须和这里用同一份判断，否则检查页说能打开、
+         * 真拖进来却提示安装。 */
+        const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id));
+        const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
+        const primary = choice.primaryId ? appInfo(choice.primaryId) : null;
+        const installed = choice.installed;
         const alternatives = withAlternatives(kind, detected);
-        let primary = recommended;
-        let installed = !!(kind.appId && detected[kind.appId]);
-
-        /* 「本地已经有软件就直接打开」不能只看默认推荐：用户可能装的是
-         * VLC 而不是 PotPlayer，或 WPS 而不是 Office。默认软件没装、但
-         * 备选里有一个已装的，就把那个已装的提为主按钮；推荐文案仍然保留
-         * 默认值，方便「更多」里解释为什么推荐它。
-         * 脚本不参与：脚本的主按钮必须是记事本，不能因为装了 VS Code
-         * 就把「用记事本打开」换成别的程序。 */
-        if (recommended && !installed && kind.risk !== 'script' && kind.risk !== 'executable') {
-          const alt = alternatives.find((a) => a && a.installed
-            && a.id !== kind.appId
-            /* 资源管理器不是压缩包阅读器；把它提为主按钮只会打开默认关联。 */
-            && !(kind.id === 'archive' && a.id === 'explorer'));
-          if (alt) {
-            primary = appInfo(alt.id);
-            installed = true;
-          }
-        }
         let previewUrl = null;
         if (!isDir && (kind.preview === 'image' || kind.preview === 'video' || kind.preview === 'audio')) {
           try { previewUrl = pathToFileURL(p).href; } catch (err) { previewUrl = null; }

@@ -63,6 +63,8 @@ const probe = `(async () => {
     more: tt('super.more', '更多'),
     reveal: tt('super.reveal', '在文件夹中显示'),
     useToolbox: tt('super.useToolbox', '用核核工具箱处理'),
+    legacyTitle: tt('super.legacyTitle', '原来的拖拽选择'),
+    legacyHint: tt('super.legacyHint', '不想用上面的推荐打开方式？可以按文件类型交给核核工具箱里的工具处理。'),
     openFolder: tt('super.openFolder', '打开文件夹'),
     dangerExec: tt('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置。只打开你信任来源的文件。'),
     dangerScript: tt('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。'),
@@ -92,9 +94,18 @@ const probe = `(async () => {
   out.single.moreOpen = card && card.querySelector('.sd-more') ? card.querySelector('.sd-more').style.display !== 'none' : null;
   out.single.moreText = card && card.querySelector('.sd-more') ? (card.querySelector('.sd-more').textContent || '') : '';
   out.single.hasReveal = (out.single.moreText || '').includes(out.labels.reveal);
-  out.single.hasToolbox = (out.single.moreText || '').includes(out.labels.useToolbox);
-  const toolboxBtn = [...document.querySelectorAll('.super-drop .sd-more button')]
-    .find(b => (b.textContent || '').includes(out.labels.useToolbox));
+  const legacy = card && card.querySelector('.sd-legacy');
+  out.single.hasLegacy = !!legacy;
+  out.single.legacyHidden = !!(legacy && legacy.open === false);
+  out.single.legacyText = legacy ? (legacy.textContent || '') : '';
+  out.single.legacyHasHint = (out.single.legacyText || '').includes(out.labels.legacyHint);
+  out.single.legacyHasToolbox = (out.single.legacyText || '').includes(out.labels.useToolbox);
+  const legacySummary = legacy && legacy.querySelector('summary');
+  if (legacySummary) legacySummary.click();
+  await new Promise(r => setTimeout(r, 40));
+  out.single.legacyOpen = !!(legacy && legacy.open === true);
+  const toolboxBtn = legacy ? [...legacy.querySelectorAll('button')]
+    .find(b => (b.textContent || '').includes(out.labels.useToolbox)) : null;
   if (toolboxBtn) toolboxBtn.click();
   await new Promise(r => setTimeout(r, 80));
   out.single.afterToolboxModal = !!document.querySelector('.modal-mask');
@@ -105,6 +116,9 @@ const probe = `(async () => {
     rows: document.querySelectorAll('.sd-file-row').length,
     title: (document.querySelector('.sd-name') || {}).textContent || '',
     foot: footText(),
+    hasLegacy: !!document.querySelector('.sd-legacy'),
+    legacyHidden: !!(document.querySelector('.sd-legacy') && document.querySelector('.sd-legacy').open === false),
+    footHasToolbox: footText().some((x) => x.includes(out.labels.useToolbox)),
   };
   out.multi.hasCount = /2/.test(out.multi.title || '');
   await closeAll();
@@ -147,6 +161,19 @@ const probe = `(async () => {
     status: (document.querySelector('.sd-status') || {}).textContent || '',
   };
   await closeAll();
+
+  /* 新增的「常见格式打开检查」工具页：在真实 main.js + 真实 IPC 下
+   * 打开一次，确认它会自己拉 DETECT 并把结果画成 12 行。 */
+  if (window.App && typeof window.App.openTool === 'function') {
+    window.App.openTool('open-check');
+    await new Promise(r => setTimeout(r, 1200));
+    out.openCheck = {
+      summary: !!document.querySelector('.oc-summary'),
+      rows: document.querySelectorAll('.oc-row').length,
+      groups: document.querySelectorAll('.oc-group').length,
+      badges: document.querySelectorAll('.oc-badge').length,
+    };
+  }
 
   return out;
 })()`;
@@ -218,11 +245,18 @@ chk(P.single && P.labels && P.single.primary === P.labels.open, '文本文件主
 chk(P.single && P.single.moreHidden === true, '更多操作默认收起');
 chk(P.single && P.single.moreOpen === true, '点「更多」后展开');
 chk(P.single && P.single.hasReveal === true, '更多里有「在文件夹中显示」');
-chk(P.single && P.single.hasToolbox === true, '更多里保留「用核核工具箱处理」');
+chk(P.single && P.single.hasLegacy === true, '原来的拖拽选择仍然保留');
+chk(P.single && P.single.legacyHidden === true, '原来的拖拽选择默认折叠');
+chk(P.single && P.single.legacyHasHint === true, '折叠区有「按文件类型交给工具」的说明');
+chk(P.single && P.single.legacyHasToolbox === true, '折叠区保留「用核核工具箱处理」');
+chk(P.single && P.single.legacyOpen === true, '点摘要后折叠区展开');
 chk(P.single && P.single.afterToolboxModal === false, '点「用核核工具箱处理」后卡片关闭');
 chk(P.single && P.single.aria > 300, '卡片宽度正常（不是被压扁）', JSON.stringify(P.single && P.single.aria));
 chk(P.multi && P.multi.rows === 2, '多文件显示两行总览', JSON.stringify(P.multi));
 chk(P.multi && P.multi.hasCount === true, '多文件标题带数量', JSON.stringify(P.multi && P.multi.title));
+chk(P.multi && P.multi.hasLegacy === true, '多文件也保留原来的拖拽选择');
+chk(P.multi && P.multi.legacyHidden === true, '多文件的拖拽选择默认折叠');
+chk(P.multi && P.multi.footHasToolbox === false, '多文件不再把工具箱入口放在主按钮区');
 chk(P.exe && P.labels && P.exe.primary === P.labels.reveal, '程序文件主按钮是「在文件夹中显示」', JSON.stringify(P.exe));
 chk(P.exe && P.exe.status && P.exe.status.length > 3, '程序文件有风险说明', JSON.stringify(P.exe && P.exe.status));
 chk(P.exe && P.exe.hasPreview === false, '程序文件不做文本预览');
@@ -232,6 +266,10 @@ chk(P.image && P.image.hasImg === true && P.image.width === 1, '图片预览真�
 chk(P.image && P.image.primary && P.image.primary.length > 1, '图片主按钮有明确动作', JSON.stringify(P.image));
 chk(P.folder && P.labels && P.folder.primary === P.labels.openFolder, '文件夹主按钮是「打开文件夹」', JSON.stringify(P.folder));
 chk(P.folder && P.folder.status && P.folder.status.length > 3, '文件夹有说明状态', JSON.stringify(P.folder));
+chk(P.openCheck && P.openCheck.summary === true, '打开检查页真的画出汇总区', JSON.stringify(P.openCheck));
+chk(P.openCheck && P.openCheck.rows === 12, '打开检查页列出 12 种常见格式', JSON.stringify(P.openCheck));
+chk(P.openCheck && P.openCheck.groups >= 4 && P.openCheck.badges === 12,
+  '打开检查页按分组展示，每行都有状态标签', JSON.stringify(P.openCheck));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}
