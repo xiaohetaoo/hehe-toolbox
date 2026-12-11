@@ -26,6 +26,7 @@ const pathGuard = require('../lib/path-guard');
 const updateFile = require('../lib/update-file');
 const psScript = require('../lib/ps-script');     // 更新/回滚脚本的 UTF-8 BOM 约定
 const crashLog = require('../lib/crash-log');
+const releaseNotes = require('../lib/release-notes');
 
 /**
  * @param {{handle: Function, prefsGet: Function, send: Function,
@@ -66,6 +67,16 @@ module.exports = function register(ctx) {
    * 「有更新但拿不到 assetUrl」时会回退显示这个页面地址。必须给真实链接，
    * 否则文案会拼出 `请到 GitHub Releases 下载：undefined`。 */
   const RELEASES_URL = 'https://github.com/xiaohetaoo/hehe-toolbox/releases/latest';
+  /* 设置 → 关于 → 更新历史。列表只回元数据，点开某一版才读正文；
+   * 目录跟着 app.asar 走（package.json 的 build.files 已包含
+   * docs/release-notes），开发态就是仓库根目录。 */
+  handle(CH.APP.UPDATE_HISTORY, (e, version) => {
+    const dir = path.join(app.getAppPath(), 'docs', 'release-notes');
+    if (version === undefined || version === null || version === '') {
+      return { currentVersion: app.getVersion(), versions: releaseNotes.list(dir) };
+    }
+    return releaseNotes.read(dir, version);
+  });
   function updateCacheGet() {
     const c = storeGet('updateCache', null);
     return c && typeof c === 'object' ? c : null;

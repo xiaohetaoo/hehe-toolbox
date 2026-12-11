@@ -1555,6 +1555,85 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 /* kvGrid 自带 auto-fill 网格，塞进设置面板后需要下边距与分隔线 */
 .settings-body .about-head ~ div { margin-bottom: 6px; }
 
+/* 更新历史（设置 → 关于 → 查看更新历史） */
+.release-history-list {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+.release-history-item { border-bottom: 1px solid var(--border-light); }
+.release-history-item.is-current { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.release-history-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 8px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 6px;
+}
+.release-history-summary::-webkit-details-marker { display: none; }
+.release-history-summary::before {
+  content: '›';
+  flex: none;
+  width: 12px;
+  color: var(--text-3);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.release-history-item[open] > .release-history-summary::before { transform: rotate(90deg); }
+.release-history-summary:hover { background: var(--nav-hover); }
+.release-history-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.release-history-version {
+  flex: none;
+  min-width: 72px;
+  color: var(--text-1);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.release-history-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.release-history-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary-text);
+  font-size: 11px;
+}
+.release-history-content { padding: 0 10px 14px 30px; }
+.release-history-md { font-size: 13px; line-height: 1.7; }
+.release-history-raw {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-1);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (max-width: 720px) {
+  .release-history-content { padding-left: 8px; }
+  .release-history-version { min-width: 62px; }
+}
+
+
 /* 高危功能分区（设置页） */
 .danger-banner {
   background: var(--danger-light); border: 1px solid var(--danger-line);

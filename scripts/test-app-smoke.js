@@ -65,6 +65,7 @@ function __ensureScratch(env) {
 }
 
 const ROOT = path.resolve(__dirname, '..');
+const PKG_VERSION = require(path.join(ROOT, 'package.json')).version;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'r14app-'));
 
 /* 这个 runner 以 main.js 为入口，等应用就绪后对主窗口跑探测。 */
@@ -98,6 +99,33 @@ const runner = [
   '          const last = masks[masks.length-1];',
   '          out.alert = last ? { blank: (last.textContent||"").trim().length < 6, hasDetail: (last.textContent||"").includes("a.txt"), text: (last.textContent||"").slice(0,80) } : { missing: true };',
   '        } catch (e) { out.alertErr = e.message; }',
+  '        try {',
+  '          [...document.querySelectorAll(".modal-mask .modal-close")].forEach((x) => x.click());',
+  '          await new Promise(r => setTimeout(r, 60));',
+  '          window.App.openSettings("about");',
+  '          await new Promise(r => setTimeout(r, 450));',
+  '          const histBtn = document.querySelector("[data-release-history]");',
+  '          out.history = { button: !!histBtn, disabled: histBtn ? histBtn.disabled : null, count: histBtn ? (histBtn.parentElement.parentElement.textContent || "").trim() : "" };',
+  '          if (histBtn && !histBtn.disabled) {',
+  '            histBtn.click();',
+  '            await new Promise(r => setTimeout(r, 500));',
+  '            const list = document.querySelector(".modal-mask .release-history-list");',
+  '            const items = list ? [...list.querySelectorAll(".release-history-item")] : [];',
+  '            out.history.modal = !!list;',
+  '            out.history.items = items.length;',
+  '            if (items.length) {',
+  '              out.history.firstVersion = (items[0].querySelector(".release-history-version") || {}).textContent;',
+  '              out.history.firstOpen = items[0].open;',
+  '              out.history.firstHasBody = !!items[0].querySelector(".release-history-md, .release-history-raw");',
+  '              out.history.firstHeading = (items[0].querySelector(".release-history-md h1") || {}).textContent;',
+  '              if (items[1]) {',
+  '                items[1].querySelector("summary").click();',
+  '                await new Promise(r => setTimeout(r, 400));',
+  '                out.history.secondHasBody = !!items[1].querySelector(".release-history-md, .release-history-raw");',
+  '              }',
+  '            }',
+  '          }',
+  '        } catch (e) { out.historyErr = String((e && e.message) || e); }',
   '        out.pages = Object.keys(window.Registry ? window.Registry._all || {} : {}).length;',
   '        return out;',
   '      })()`;',
@@ -150,6 +178,14 @@ chk(P.evalInf && /无法计算/.test(P.evalInf.err || ''), '错误文案可读',
 chk(P.evalOk && P.evalOk.ok === true && Math.abs(P.evalOk.v - 1 / 3) < 1e-12, '1/3 经真链路正常返回');
 chk(P.alert && P.alert.blank === false, 'alertBox 对象实参在真 DOM 里不是空白框', JSON.stringify(P.alert));
 chk(P.alert && P.alert.hasDetail === true, '正文含失败明细文件名', JSON.stringify(P.alert && P.alert.text));
+chk(P.historyErr === undefined, '更新历史探测能执行', P.historyErr);
+chk(P.history && P.history.button === true, '设置 → 关于有「查看更新历史」入口');
+chk(P.history && P.history.disabled === false, '更新历史按钮在列表加载后可用', JSON.stringify(P.history));
+chk(P.history && P.history.modal === true, '点开后出现更新历史弹窗');
+chk(P.history && P.history.items >= 40, '弹窗列出全部发行说明', JSON.stringify(P.history && P.history.items));
+chk(P.history && P.history.firstVersion === 'v' + PKG_VERSION, '列表第一项是当前版本', JSON.stringify(P.history && { want: 'v' + PKG_VERSION, first: P.history.firstVersion }));
+chk(P.history && P.history.firstOpen === true && P.history.firstHasBody === true, '第一项默认展开并渲染正文', JSON.stringify(P.history && { open: P.history.firstOpen, body: P.history.firstHasBody, h1: P.history.firstHeading }));
+chk(P.history && P.history.secondHasBody === true, '展开第二项时才加载该版正文', JSON.stringify(P.history && P.history.secondHasBody));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}

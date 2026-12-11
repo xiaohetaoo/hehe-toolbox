@@ -79,6 +79,7 @@
       "ipc/**/*",
       "cli/**/*",
       "assets/**/*",
+      "docs/release-notes/**/*.md",
       "!assets/splash.bmp",
       "package.json",
       "LICENSE",
