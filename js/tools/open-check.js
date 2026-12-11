@@ -51,6 +51,9 @@
   function detailOf(row) {
     const app = appName(row);
     if (row.status === 'ok') {
+      if (row.alternative && row.alwaysAvailable) {
+        return T('会优先用系统自带的 {app} 打开', { app });
+      }
       return row.alternative
         ? T('会优先用已安装的 {app} 打开', { app })
         : T('会直接用 {app} 打开', { app });

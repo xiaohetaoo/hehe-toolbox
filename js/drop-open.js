@@ -116,7 +116,14 @@
       e.preventDefault();
       hideOverlay();
 
-      if (busy) return;
+      if (busy) {
+        /* 识别上一批还没结束时，新的拖拽会被丢掉；必须告诉用户，
+         * 否则看起来像「拖了没反应」。 */
+        if (window.ui && window.ui.toast) {
+          window.ui.toast('正在识别上一批文件，请稍候再拖入', 'warn', 2500);
+        }
+        return;
+      }
       const files = [...e.dataTransfer.files];
       if (!files.length) return;
 

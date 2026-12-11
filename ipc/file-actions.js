@@ -82,6 +82,10 @@ module.exports = function register(deps) {
       wingetId: a.wingetId || null,
       canInstall: !!a.wingetId,
       builtin: !!a.builtin,
+      /* 没有固定 exe、但系统一定可用的项目（目前是 Windows 照片）。
+       * 渲染层用它决定“能打开”而不是“建议安装”；它不会被写进 detected，
+       * 避免 SUPER.OPEN 拿到一个假路径去 spawn。 */
+      alwaysAvailable: !!a.alwaysAvailable,
       discontinued: !!a.discontinued,
     };
   }
@@ -93,7 +97,8 @@ module.exports = function register(deps) {
     return ids.map((id) => {
       const info = appInfo(id);
       if (!info) return null;
-      return Object.assign(info, { installed: !!detected[id], exePath: detected[id] || null });
+      const installed = !!detected[id] || !!info.alwaysAvailable;
+      return Object.assign(info, { installed, exePath: detected[id] || null });
     }).filter(Boolean);
   }
 

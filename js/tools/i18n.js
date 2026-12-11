@@ -514,6 +514,7 @@
       '最后检查：{time}': 'Last checked: {time}',
       '会直接用 {app} 打开': 'Super Drop will open it with {app}',
       '会优先用已安装的 {app} 打开': 'Super Drop will use the installed {app}',
+      '会优先用系统自带的 {app} 打开': 'Super Drop will use the built-in {app}',
       '没有检测到专用软件；拖入后会交给系统默认程序':
         'No dedicated app found; Super Drop will use the system default',
       '没有检测到；拖入后会提示安装 {app}':

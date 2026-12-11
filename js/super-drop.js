@@ -193,7 +193,9 @@
         setText(meta, T('super.imageSize', '{w} × {h}', { w: img.naturalWidth, h: img.naturalHeight }));
       }
     });
-    img.addEventListener('error', () => showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。')));
+    img.addEventListener('error', () => {
+      if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+    });
     wrap.appendChild(img);
     wrap.appendChild(meta);
     wrap.style.display = '';
@@ -210,7 +212,9 @@
       if (isFinite(video.duration)) bits.push(window.ui.fmtTime(video.duration * 1000));
       setText(meta, bits.join(' · '));
     });
-    video.addEventListener('error', () => showPreviewMessage(wrap, T('super.previewUnsupported', '这个文件暂时不能在这里预览，点“打开”用软件查看。')));
+    video.addEventListener('error', () => {
+      if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewUnsupported', '这个文件暂时不能在这里预览，点“打开”用软件查看。'));
+    });
     wrap.appendChild(video);
     wrap.appendChild(meta);
     wrap.style.display = '';
@@ -231,6 +235,8 @@
     }
     try {
       const r = await invoke(window.Channels.CHANNELS.FS.READ_TEXT, info.path);
+      /* 卡片可能已经被关闭；异步读取回来时不要再往脱离文档的节点里写。 */
+      if (!wrap.isConnected) return;
       /* FS.READ_TEXT 返回 { content, size, encoding }，不是裸字符串；
        * 老代码直接 String(r) 会渲染成 "[object Object]"。 */
       const text = (r && typeof r === 'object' && 'content' in r) ? r.content : r;
@@ -239,7 +245,7 @@
       wrap.appendChild(pre);
       wrap.style.display = '';
     } catch (e) {
-      showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+      if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
     }
   }
 
@@ -254,6 +260,7 @@
     }
     try {
       const r = await invoke(window.Channels.CHANNELS.FS.READ_FILE_B64, info.path);
+      if (!wrap.isConnected) return;
       const bin = atob(r.b64 || '');
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -261,6 +268,7 @@
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
       }
       const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+      if (!wrap.isConnected) return;
       const page = await pdf.getPage(1);
       const base = page.getViewport({ scale: 1 });
       const scale = Math.min(1.4, 420 / base.width);
@@ -270,12 +278,13 @@
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      if (!wrap.isConnected) return;
       wrap.appendChild(canvas);
       wrap.appendChild(window.ui.div('sd-preview-meta',
         T('super.pdfPages', '共 {n} 页', { n: pdf.numPages })));
       wrap.style.display = '';
     } catch (e) {
-      showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+      if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
     }
   }
 
@@ -450,8 +459,9 @@
         const r = await invoke(window.Channels.CHANNELS.SUPER.DETECT);
         const detected = (r && r.detected) || {};
         const app = appOf(info);
-        info.installed = !!(app && detected[app.id]);
-        info.exePath = info.installed ? detected[app.id] : null;
+        const available = !!(app && (detected[app.id] || app.alwaysAvailable));
+        info.installed = available;
+        info.exePath = available && detected[app.id] ? detected[app.id] : null;
         if (info.installed) {
           showStatus(statusEl, { kind: 'ok', text: T('super.installed', '已经找到 {app}，可以直接打开。', { app: appName(app.id) }) });
           setBtnLabel(getPrimaryBtn(), T('super.open', '打开'));

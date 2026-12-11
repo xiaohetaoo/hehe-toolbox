@@ -117,4 +117,18 @@ t('OC9 report 缺依赖时立刻报错，不静默画空表', () => {
   assert.throws(() => OpenCheck.report({}, {}), /kindOf|appOf/);
 });
 
+t('OC10 图片没装 Honeyview 时用系统自带照片，不谎报“需要安装”', () => {
+  const kind = FileKind.kindOf('a.png');
+  const choice = OpenCheck.choosePrimary(kind, {}, AppCatalog.get);
+  assert.strictEqual(choice.recommendedId, 'honeyview');
+  assert.strictEqual(choice.primaryId, 'photos', 'Windows 照片是系统自带，应作为可用的备选');
+  assert.strictEqual(choice.installed, true);
+  assert.strictEqual(choice.alternative, true);
+
+  const r = OpenCheck.report({}, deps);
+  const image = r.rows.find((x) => x.id === 'image');
+  assert.strictEqual(image.status, 'ok', '图片格式应显示已就绪，而不是建议安装');
+  assert.strictEqual(image.alwaysAvailable, true, '报告要标记这是系统自带程序，文案才能写准');
+});
+
 done();
