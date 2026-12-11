@@ -270,9 +270,22 @@ const probe = `(async () => {
     hasCompressCard: !!co7Card,
   };
 
-  /* 设置 → 超级拖拽：真实渲染一次，确认格式卡与软件标签都出现。 */
+  /* 设置 → 超级拖拽：真实渲染一次，确认格式卡与软件标签都出现。
+   *
+   * 【为什么用轮询而不是固定等 900ms】drawSuperDrop 里有一句
+   * await invoke(SUPER.DETECT)，卡片是在这次 IPC 往返之后才画的。
+   * 本地 IPC 热、几十毫秒就回来，900ms 够；CI 上首次 IPC 要起主进程
+   * handler、还可能被 Defender 扫，实测超过 900ms —— 于是同一个测试
+   * 本地绿、CI 红（2026-12-11 就是这样挂在 CI 上的，本地 45/45 全过）。
+   *
+   * 改成「等到 cards > 0 或超时」：快的时候立刻返回，慢的时候等到 8 秒，
+   * 两种情况都能过，而且不掩盖真正渲染不出来的情况。 */
   window.App.openSettings('superdrop');
-  await new Promise(r => setTimeout(r, 900));
+  const settingsDeadline = Date.now() + 8000;
+  while (Date.now() < settingsDeadline) {
+    await new Promise(r => setTimeout(r, 100));
+    if (document.querySelectorAll('.sdg-card').length > 0) break;
+  }
   out.settings = {
     hasNav: [...document.querySelectorAll('.settings-nav-item')]
       .some(el => (el.textContent || '').includes(tt('settings.superDrop', '超级拖拽'))),
