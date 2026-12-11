@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **148 个文件**（含本索引）。
+> 本目录共 **149 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（57 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（30 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（31 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -74,6 +74,7 @@
 | [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
 | [`strip-comments-must-recognize-regex.md`](decisions/strip-comments-must-recognize-regex.md) | 朴素地扫描「// 到行尾」与「/ 到 /」会把正则字面量内部的字符 |
 | [`ui-tests-not-merged-into-one-electron.md`](decisions/ui-tests-not-merged-into-one-electron.md) | npm run test:ui 跑 21 个脚本，每个脚本自己： |
+| [`v0.11.3-release-status.md`](decisions/v0.11.3-release-status.md) | 提交  1027596（已推送） |
 | [`windows-rename-overwrites.md`](decisions/windows-rename-overwrites.md) | POSIX 的 rename(2) 在目标存在时覆盖目标；Windows 的 |
 | [`zero-tests-registered-must-fail.md`](decisions/zero-tests-registered-must-fail.md) | 有脚本的前置探针失败时走 done(); return;（例如 test-tool-i18n-e2e |
 | [`说明.md`](decisions/说明.md) | 记录“为什么选这个方案、否决了哪些方案、代价是什么”，避免后来的人重复讨论或重复踩坑。 |
