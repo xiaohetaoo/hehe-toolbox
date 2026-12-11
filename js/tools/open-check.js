@@ -1,8 +1,8 @@
 /* 模块：文件处理 —— 常见格式打开检查
  *
  * 给「超级拖拽」配一张体检表：电脑里有没有能打开 PDF、Word、视频、压缩包
- * 这些常见格式的软件；如果没有，拖进去时超级拖拽会走哪一步（系统默认 /
- * 提示安装 / 去官网）。
+ * 这些常见格式的软件；如果没有，拖进去时超级拖拽会走哪一步（已装备选 /
+ * 提示安装 / 系统默认 / 去官网）。
  *
  * 这里只做检查和解释，不自动安装、不自动打开文件。安装仍然发生在用户
  * 真正拖入文件后的超级拖拽卡片里 —— 那张卡有明确的「安装并打开」主按钮，
@@ -56,7 +56,7 @@
         : T('会直接用 {app} 打开', { app });
     }
     if (row.status === 'default') {
-      return T('没有检测到专用软件；拖入后会先交给系统默认程序');
+      return T('没有检测到专用软件；拖入后会交给系统默认程序');
     }
     if (row.status === 'install') {
       return T('没有检测到；拖入后会提示安装 {app}', { app });
@@ -92,7 +92,7 @@
         div('field-hint',
           T('检查这台电脑有没有能打开常见格式的软件，并告诉你超级拖拽会怎么处理。')),
         div('field-hint', { style: { marginTop: '6px' } },
-          T('超级拖拽的顺序：已安装的推荐软件 → 系统默认程序 → 提示安装。')),
+          T('推荐软件没装时，会先用已装的备选；再没有，能一键安装的提示安装，不能安装的交给系统默认程序或官网。')),
         div('field-hint', { style: { marginTop: '6px' } },
           T('这里只检查推荐软件，不会自动安装或打开任何文件；电脑里其他能打开该格式的程序不会列出。')),
         div('form-row', { style: { marginTop: '12px', gap: '8px', flexWrap: 'wrap' } },
@@ -204,11 +204,12 @@
 
       async function copyReport() {
         if (!state.report) return;
+        const en = !!(window.i18n && window.i18n.lang === 'en');
         const lines = [T('常见格式打开检查')];
         for (const row of state.report.rows) {
-          const name = (window.i18n && window.i18n.lang === 'en' ? row.labelEn : row.labelZh)
-            + '（' + row.exts.join('/').toUpperCase() + '）';
-          lines.push(name + '：' + statusTextOf(row) + ' — ' + detailOf(row));
+          const name = (en ? row.labelEn : row.labelZh)
+            + (en ? ' (' : '（') + row.exts.join('/').toUpperCase() + (en ? ')' : '）');
+          lines.push(name + (en ? ': ' : '：') + statusTextOf(row) + ' — ' + detailOf(row));
         }
         await copyText(lines.join('\n'));
       }

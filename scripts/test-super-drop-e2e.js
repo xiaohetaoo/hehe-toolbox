@@ -268,7 +268,7 @@ chk(P.folder && P.labels && P.folder.primary === P.labels.openFolder, '文件夹
 chk(P.folder && P.folder.status && P.folder.status.length > 3, '文件夹有说明状态', JSON.stringify(P.folder));
 chk(P.openCheck && P.openCheck.summary === true, '打开检查页真的画出汇总区', JSON.stringify(P.openCheck));
 chk(P.openCheck && P.openCheck.rows === 12, '打开检查页列出 12 种常见格式', JSON.stringify(P.openCheck));
-chk(P.openCheck && P.openCheck.groups >= 4 && P.openCheck.badges === 12,
+chk(P.openCheck && P.openCheck.groups === 6 && P.openCheck.badges === 12,
   '打开检查页按分组展示，每行都有状态标签', JSON.stringify(P.openCheck));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

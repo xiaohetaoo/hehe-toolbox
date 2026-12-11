@@ -491,8 +491,8 @@
       '常见格式打开检查': 'Open Format Check',
       '检查这台电脑有没有能打开常见格式的软件，并告诉你超级拖拽会怎么处理。':
         'Checks whether this PC has software for common formats and explains what Super Drop will do.',
-      '超级拖拽的顺序：已安装的推荐软件 → 系统默认程序 → 提示安装。':
-        'Super Drop tries the installed recommended app first, then the system default, then offers to install.',
+      '推荐软件没装时，会先用已装的备选；再没有，能一键安装的提示安装，不能安装的交给系统默认程序或官网。':
+        'If the recommended app is missing, Super Drop uses an installed alternative first. If there is none, it offers a one-click install when available; otherwise it falls back to the system default or the official website.',
       '这里只检查推荐软件，不会自动安装或打开任何文件；电脑里其他能打开该格式的程序不会列出。':
         'Only recommended apps are checked. Nothing is installed or opened automatically, and other apps that can open the format are not listed.',
       '正在检查这台电脑上的常见软件…': 'Checking the common apps on this PC…',
@@ -510,12 +510,12 @@
       '全部就绪：常见格式都能直接打开。':
         'All set: every common format can be opened directly.',
       '有 {n} 种格式需要额外确认或安装，下面已经标出来了。':
-        '{n} formats need extra confirmation or installation; they are marked below.',
+        'Formats needing extra confirmation or installation: {n}. They are marked below.',
       '最后检查：{time}': 'Last checked: {time}',
       '会直接用 {app} 打开': 'Super Drop will open it with {app}',
       '会优先用已安装的 {app} 打开': 'Super Drop will use the installed {app}',
-      '没有检测到专用软件；拖入后会先交给系统默认程序':
-        'No dedicated app found; Super Drop will try the system default first',
+      '没有检测到专用软件；拖入后会交给系统默认程序':
+        'No dedicated app found; Super Drop will use the system default',
       '没有检测到；拖入后会提示安装 {app}':
         'Not found; Super Drop will offer to install {app}',
       '没有检测到；拖入后会打开 {app} 官网':

@@ -20,7 +20,7 @@ const AppCatalog = require('../lib/app-catalog.js');
 const deps = { kindOf: FileKind.kindOf, appOf: AppCatalog.get };
 
 t('OC1 格式表覆盖常见类型，扩展名不重复', () => {
-  assert.ok(OpenCheck.FORMATS.length >= 10, '格式太少：' + OpenCheck.FORMATS.length);
+  assert.strictEqual(OpenCheck.FORMATS.length, 12, '格式表应固定为 12 类，实际：' + OpenCheck.FORMATS.length);
   const ids = new Set();
   const exts = new Set();
   for (const f of OpenCheck.FORMATS) {
