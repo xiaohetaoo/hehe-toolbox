@@ -738,6 +738,22 @@ const CHECKS_BY_VERSION = {
     ['js/tools/security.js', 'C3 敏感历史在页面停留期间定期清理',
       (s2) => /Date\.now\(\) - lastSweepAt > 60000/.test(s2)],
   ],
+  /* v0.11.3：0.11.x 系列的收口版（0.11.0 起步，中间 0.11.1/0.11.2
+   * 是同一轮的多批修复）。挑三个「修了但最容易在打包时丢掉」的点：
+   *
+   *   C1 own-files.js 的三条判据 —— 图片压缩 / Office 预览的清理
+   *      全靠它才有豁免；丢了就等于清理又静默失败（用户目录堆垃圾）
+   *   C2 open-check.js 认出「系统自带但没固定 exe」—— 原来图片被误判成
+   *      「没有能打开它的软件」，建议装个多余的看图工具
+   *   C3 static-server.js 的路径逃逸检查 —— 安全关键，搬模块时最容易漏 */
+  '0.11.3': [
+    ['lib/own-files.js', 'C1 own-files 的「本次进程写出的路径」判据还在',
+      (s2) => /function isOwn\(/.test(s2) && /function mark\(/.test(s2)],
+    ['lib/open-check.js', 'C2 open-check 认出系统自带（没有固定 exe 也算可用）',
+      (s2) => /app\.builtin/.test(s2)],
+    ['ipc/static-server.js', 'C3 静态服务的路径逃逸检查还在',
+      (s2) => /path\.resolve/.test(s2) && /startsWith/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
