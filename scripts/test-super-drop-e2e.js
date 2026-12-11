@@ -16,14 +16,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const AdmZip = require('adm-zip');
 
 const ROOT = path.resolve(__dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'superdrop-e2e-'));
+/* ZIP 产物放在项目内：本机 Electron 子进程对「测试进程在 %TEMP% 新建的
+ * 目录」没有 mkdir 权限（实测 EPERM，而 PowerShell 同路径可以），这不是
+ * 应用的正常用户路径。把压缩包放到项目里的可写目录，才能验证真实解压。 */
+const zipDir = fs.mkdtempSync(path.join(ROOT, '.tmp-superdrop-zip-'));
 const txt = path.join(tmp, '说明.txt');
 const txt2 = path.join(tmp, '第二份.txt');
 const exe = path.join(tmp, '演示程序.exe');
 const bat = path.join(tmp, '演示脚本.bat');
 const png = path.join(tmp, '像素.png');
+const zip = path.join(zipDir, '演示压缩包.zip');
 const folder = path.join(tmp, '一个文件夹');
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(txt, '这是一个用来测试超级拖拽的文本文件。\n第二行。', 'utf8');
@@ -32,6 +38,10 @@ fs.writeFileSync(exe, 'MZ', 'binary');
 fs.writeFileSync(bat, '@echo off\r\necho test\r\n', 'utf8');
 /* 1×1 透明 PNG，用来验证 file:// 预览真的能解码。 */
 fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+/* 用项目已有依赖生成一个真实 ZIP，验证拖入压缩包时进解压槽而不是压缩槽。 */
+const zipFile = new AdmZip();
+zipFile.addFile('inside.txt', Buffer.from('压缩包里的内容。\n', 'utf8'));
+zipFile.writeZip(zip);
 
 const probe = `(async () => {
   const out = {};
@@ -182,6 +192,95 @@ const probe = `(async () => {
     };
   }
 
+  /* 压缩包路由回归：把真实 zip 放进待处理队列，模拟 drop-open 的交接。
+   * 断言它落在「解压」槽而不是「压缩」槽。 */
+  const rowCount = (card, p) => card
+    ? [...card.querySelectorAll('.fl-row')].filter(r => r.dataset.path === p).length
+    : -1;
+  const cardByTitle = (title) => [...document.querySelectorAll('.card')]
+    .find(c => ((c.querySelector('.card-title') || {}).textContent || '').trim() === title);
+
+  window.__pendingDrop = {
+    toolId: 'zip-tool', paths: [${JSON.stringify(zip)}], exts: ['zip'], at: Date.now(),
+  };
+  window.App.openTool('zip-tool');
+  await new Promise(r => setTimeout(r, 1800));
+  const zipUnCard = cardByTitle('解压 ZIP');
+  const zipCoCard = cardByTitle('压缩为 ZIP');
+  out.zipRoute = {
+    unzipRows: rowCount(zipUnCard, ${JSON.stringify(zip)}),
+    compressRows: rowCount(zipCoCard, ${JSON.stringify(zip)}),
+    hasUnzipCard: !!zipUnCard,
+    hasCompressCard: !!zipCoCard,
+  };
+  /* 保活复用页：先切到别的工具，再把 zip + 普通文件一起拖回来。
+   * app.js 的复用分支只会拿到第一个 picker，必须靠它身上的 routePending
+   * 才能把普通文件分到压缩槽，而不是被解压入口过滤掉。 */
+  window.App.openTool('text-stats');
+  await new Promise(r => setTimeout(r, 500));
+  window.__pendingDrop = {
+    toolId: 'zip-tool', paths: [${JSON.stringify(zip)}, ${JSON.stringify(txt)}], exts: ['zip', 'txt'], at: Date.now(),
+  };
+  window.App.openTool('zip-tool');
+  await new Promise(r => setTimeout(r, 900));
+  const zipReuseUn = cardByTitle('解压 ZIP');
+  const zipReuseCo = cardByTitle('压缩为 ZIP');
+  out.zipReuse = {
+    unzipRows: rowCount(zipReuseUn, ${JSON.stringify(zip)}),
+    compressRows: rowCount(zipReuseCo, ${JSON.stringify(txt)}),
+  };
+  const firstPicker = document.querySelector('.page .picker');
+  out.reuseDebug = {
+    hasPicker: !!firstPicker,
+    keys: firstPicker && firstPicker.__picker ? Object.keys(firstPicker.__picker) : [],
+    hasRoute: !!(firstPicker && firstPicker.__picker && firstPicker.__picker.routePending),
+  };
+  /* 直接再调一次 IPC，把自动解压失败时的真实错误带出来；不靠 toast 猜。 */
+  const tryExtract = async (outDir) => {
+    try {
+      await window.api.invoke(window.Channels.CHANNELS.ZIP.EXTRACT,
+        ${JSON.stringify(zip)}, outDir);
+      return { ok: true };
+    } catch (e) {
+      return {
+        ok: false,
+        text: window.api.errText ? window.api.errText(e) : String(e && e.message || e),
+        raw: {
+          name: e && e.name,
+          code: e && e.code,
+          message: e && e.message,
+          stack: String((e && e.stack) || '').slice(0, 500),
+        },
+      };
+    }
+  };
+  out.zipExtract = await tryExtract(${JSON.stringify(zip + '-direct-extracted')});
+
+  window.__pendingDrop = {
+    toolId: 'archive-7z', paths: [${JSON.stringify(zip)}], exts: ['zip'], at: Date.now(),
+  };
+  window.App.openTool('archive-7z');
+  await new Promise(r => setTimeout(r, 1000));
+  const ex7Card = cardByTitle('解压');
+  const co7Card = cardByTitle('压缩为 7z');
+  out.archiveRoute = {
+    extractRows: rowCount(ex7Card, ${JSON.stringify(zip)}),
+    compressRows: rowCount(co7Card, ${JSON.stringify(zip)}),
+    hasExtractCard: !!ex7Card,
+    hasCompressCard: !!co7Card,
+  };
+
+  /* 设置 → 超级拖拽：真实渲染一次，确认格式卡与软件标签都出现。 */
+  window.App.openSettings('superdrop');
+  await new Promise(r => setTimeout(r, 900));
+  out.settings = {
+    hasNav: [...document.querySelectorAll('.settings-nav-item')]
+      .some(el => (el.textContent || '').includes(tt('settings.superDrop', '超级拖拽'))),
+    cards: document.querySelectorAll('.sdg-card').length,
+    apps: document.querySelectorAll('.sdg-app').length,
+    title: (document.querySelector('.set-label') || {}).textContent || '',
+  };
+
   return out;
 })()`;
 
@@ -280,9 +379,22 @@ chk(P.openCheck && P.openCheck.summary === true, '打开检查页真的画出汇
 chk(P.openCheck && P.openCheck.rows === 12, '打开检查页列出 12 种常见格式', JSON.stringify(P.openCheck));
 chk(P.openCheck && P.openCheck.groups === 6 && P.openCheck.badges === 12,
   '打开检查页按分组展示，每行都有状态标签', JSON.stringify(P.openCheck));
+chk(P.zipRoute && P.zipRoute.hasUnzipCard && P.zipRoute.hasCompressCard
+  && P.zipRoute.unzipRows === 1 && P.zipRoute.compressRows === 0,
+  '拖入 zip 后进入解压槽，不落进压缩槽', JSON.stringify(P.zipRoute));
+chk(P.zipReuse && P.zipReuse.unzipRows === 1 && P.zipReuse.compressRows === 1,
+  '保活复用的 zip 页也能把 zip 与普通文件分流', JSON.stringify({ reuse: P.zipReuse, debug: P.reuseDebug }));
+chk(fs.existsSync(path.join(zipDir, '演示压缩包-extracted', 'inside.txt')),
+  '拖入 zip 后真的解压出了内部文件', JSON.stringify({ extract: P.zipExtract }));
+chk(P.archiveRoute && P.archiveRoute.hasExtractCard && P.archiveRoute.hasCompressCard
+  && P.archiveRoute.extractRows === 1 && P.archiveRoute.compressRows === 0,
+  '拖入 zip 到 7z 页后也进入解压槽', JSON.stringify(P.archiveRoute));
+chk(P.settings && P.settings.hasNav && P.settings.cards >= 15 && P.settings.apps > 10,
+  '设置 → 超级拖拽列出格式卡与可选软件', JSON.stringify(P.settings));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}
+try { fs.rmSync(zipDir, { recursive: true, force: true }); } catch (e) {}
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
 try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
 process.exit(fail ? 1 : 0);

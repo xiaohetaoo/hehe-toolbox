@@ -181,6 +181,9 @@
   <script src="js/tools/convert.js"></script>
   <script src="js/tools/json-regex.js"></script>
   <script src="js/tools/hash.js"></script>
+  <!-- ZIP 页与 7z 页的拖拽分流器：file-tools.js 与 file-unlock.js 都会调用
+       window.ArchiveTools.routePending；必须先于这两个文件加载。 -->
+  <script src="js/tools/archive-tools.js"></script>
   <script src="js/tools/file-tools.js"></script>
   <script src="js/tools/file-unlock.js"></script>
   <script src="js/tools/open-check.js"></script>

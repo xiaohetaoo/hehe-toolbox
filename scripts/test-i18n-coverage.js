@@ -150,7 +150,7 @@ const raws = APP_FILES.map((p) => ({ path: p, text: fs.readFileSync(p, 'utf8') }
 
 /* ---- 1. 设置区（含高危提示卡）不得有中文界面文案 ---- */
 const SETTINGS_FNS = [
-  'renderSettings', 'drawGeneral', 'drawAppearance', 'drawDanger', 'drawData', 'drawAbout',
+  'renderSettings', 'drawGeneral', 'drawSuperDrop', 'drawAppearance', 'drawDanger', 'drawData', 'drawAbout',
   'dangerLockedCard', 'dangerNoticeCard',
 ];
 

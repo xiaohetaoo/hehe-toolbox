@@ -1126,7 +1126,7 @@
     const {
       text = '点击选择或拖拽文件到此处', textMore, sub = '', multiple = true,
       directory = false, filters, filter, onReject, onChange, single = false,
-      beforeRemove, rowStart, rowEnd, emptyText, onBlob,
+      beforeRemove, rowStart, rowEnd, emptyText, onBlob, autoPending = true, // 压缩页多入口时置 false，自行分流
       /* 【pickProps 必须解构出来再传下去 —— 曾经漏了，两个工具因此半坏】
        * dropzone() 里 props 的取法是
        *   pickProps || (directory ? ['openDirectory'] : (multiple ? [...] : ['openFile']))
@@ -1211,7 +1211,7 @@
      *
      * 【只消费一次】takePending 取完即清空，所以用户之后手动再点「选择文件」
      * 不会被上次拖的文件污染。 */
-    setTimeout(() => { try { consumePendingDrop(); } catch (e) { /* 增强逻辑，失败不影响主功能 */ } }, 0);
+    if (autoPending) setTimeout(() => { try { consumePendingDrop(); } catch (e) { /* 增强逻辑，失败不影响主功能 */ } }, 0);
 
     /* 【必须定义成 filePicker 作用域内的具名函数并挂到 API 上】
      *

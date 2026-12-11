@@ -105,7 +105,8 @@ t('R28-08 网络实时速率 5 个指标在窄窗自动落列', () => {
 });
 
 t('R28-09 同一个 zip 重复拖入不会并发解压到同一目录', () => {
-  const src = readSrc('js/tools/file-tools.js', { raw: true });
+  /* ZIP 页已迁到 file-unlock.js；7z 页仍留在 file-tools.js。 */
+  const src = readSrc('js/tools/file-unlock.js', { raw: true });
   /* 锁的是：onChange 自动解压，同一个包连续触发会并发写同一个 -extracted
    * 目标目录；不同包目标不同，不能用一个全局 busy 把换包也挡掉。 */
   assert.ok(/const unzipDirs = new Set\(\);/.test(src), '自动解压没有按目标目录占闸');

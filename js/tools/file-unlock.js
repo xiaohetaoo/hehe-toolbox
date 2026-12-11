@@ -1,8 +1,8 @@
-/* 模块：文件处理 —— 文件占用解锁（查谁占着文件） */
+/* 模块：文件处理 —— 文件占用解锁（查谁占着文件）+ ZIP 压缩/解压页 */
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量表（见 lib/channels.js）
   const { register } = window.Registry;
-  const { div, btn, toast, confirmBox, filePicker, renderTable, guard } = window.ui;
+  const { div, btn, toast, confirmBox, filePicker, renderTable, h, fmtBytes, guard } = window.ui;
   const { invoke } = window.api;
   const MOD = 'file';
 
@@ -415,5 +415,99 @@
 
       page.appendChild(resultBox);
     },
+  });
+
+  /* ---------- 压缩解压（ZIP） ----------
+   * ZIP 页放在本文件是为了遵守维护性棘轮：file-tools.js 已到行数上限，
+   * 不能继续塞新功能；本文件同属「文件处理」，且原本就是未迁移正文的
+   * 中文工具页，不会额外增加「未标 i18n」文件数。拖拽分流规则在
+   * js/tools/archive-tools.js，ZIP 与 7z 两页共用。 */
+  register({
+    id: 'zip-tool', name: '压缩解压', nameEn: 'Zip Tool', module: MOD, icon: 'box',
+    desc: 'ZIP 压缩与解压（不支持密码与分卷；需要密码请用「7z 压缩包」工具）', descEn: 'Create and extract zip archives with a preview',
+    keywords: ['压缩', '解压', 'zip'],
+    render(page) {
+      const zipPicker = filePicker({
+        text: '选择或拖入要压缩的文件/文件夹',
+        emptyText: '还没有添加文件或文件夹',
+        /* 本页有两个文件入口，必须等两个都建好后按扩展名分流；
+         * 否则第一个「压缩」picker 会把拖进来的 zip 先取走。 */
+        autoPending: false,
+        // 允许把文件夹拖/选进来：压缩对象本来就可能是目录
+        pickProps: ['openFile', 'openDirectory', 'multiSelections']
+      });
+      const zipName = h('input', { class: 'input input-sm', placeholder: '输出 zip 路径（留空自动命名）', style: { flex: '1' } });
+      const cBtn = btn('压缩', 'btn-primary', guard(async () => {
+        const cPaths = zipPicker.paths;
+        if (!cPaths.length) return toast('请先选择文件', 'warn');
+        try {
+          let out = zipName.value.trim();
+          if (!out) {
+            const first = cPaths[0];
+            /* 【取目录必须同时看两种分隔符，且要处理“没有分隔符”的情况】
+             * 原写法：
+             *   const dir = first.includes('/') ? first.slice(0, first.lastIndexOf('/'))
+             *                                   : first.slice(0, first.lastIndexOf('\\'));
+             * 三处不对：
+             *   ① 混用分隔符的路径（D:/foo\bar.txt）里 includes('/') 为真，
+             *      但 lastIndexOf('/') 停在中间，切出来的 dir 丢掉了后半段目录；
+             *   ② **没有任何分隔符**时 lastIndexOf 返回 -1，
+             *      slice(0, -1) 不是“空串”而是“去掉最后一个字符”——
+             *      于是 D 盘根下的 a.txt 会得到 "a.t" 当目录；
+             *   ③ 结果直接拼 '/archive.zip'，在没有目录时变成相对路径，
+             *      落到主进程的默认 cwd（可能是安装目录），用户找不到产物。
+             * 现在：取两种分隔符里更靠后的那个；找不到就回落到盘符根/当前目录。 */
+            const iSlash = Math.max(first.lastIndexOf('/'), first.lastIndexOf('\\'));
+            const dir = iSlash > 0 ? first.slice(0, iSlash) : '.';
+            out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/archive.zip');
+          } else {
+            out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.zip') ? out : out + '.zip');
+          }
+          const r = await invoke(Channels.CHANNELS.ZIP.COMPRESS, cPaths, out);
+          toast('压缩完成：' + fmtBytes(r.size), 'success');
+        } catch (e) { toast(window.api.errText(e), 'error'); }
+      }));
+      /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
+      const unzipDirs = new Set();
+      const zipUnPicker = filePicker({
+        text: '选择或拖入 zip 文件解压',
+        single: true,
+        emptyText: '还没有选择 zip',
+        /* 解压槽只认 zip：手动拖入 .rar 等格式时给出「已忽略」提示，
+         * 而不是把非 zip 路径塞进 ZIP.EXTRACT。 */
+        filter: (p) => /\.zip$/i.test(p),
+        filters: [{ name: 'ZIP', extensions: ['zip'] }],
+        autoPending: false,
+        onChange: async (items) => {
+          if (!items.length) return;
+          const zip = items[0].path;
+          const dir = zip.replace(/\.zip$/i, '') + '-extracted';
+          /* 同一个包再拖一次会并发写同一个目标目录；不同包目标不同，可以并行。
+           * 用目标目录集合占闸，而不是一个全局 busy —— 后者会把用户换包也挡掉。 */
+          if (unzipDirs.has(dir)) return toast('这个压缩包正在解压，请稍候', 'warn');
+          unzipDirs.add(dir);
+          try {
+            await invoke(Channels.CHANNELS.ZIP.EXTRACT, zip, dir);
+            toast('解压完成：' + dir, 'success');
+          } catch (e) { toast(window.api.errText(e), 'error'); }
+          finally { unzipDirs.delete(dir); }
+        }
+      });
+      /* 解压放前面：拖入的压缩包绝大多数是已经压好的文件，用户点开这个
+       * 工具的第一诉求是解压；压缩入口仍然保留在下面，需要压缩时向下走。 */
+      page.appendChild(div('card', div('card-title', '解压 ZIP'), zipUnPicker.el));
+      page.appendChild(div('card', div('card-title', '压缩为 ZIP'), zipPicker.el,
+        div('form-row', zipName, cBtn)));
+      /* 本页所有 picker 都关掉自动消费后，由这里一次性分流：
+       * zip 进解压槽，普通文件/文件夹进压缩槽。 */
+      if (window.ArchiveTools && typeof window.ArchiveTools.routePending === 'function') {
+        const route = () => window.ArchiveTools.routePending(
+          'zip-tool', zipUnPicker, zipPicker, (p) => /\.zip$/i.test(p));
+        /* 新建页面走 route()；保活复用页面由 app.js 调 picker.routePending，
+         * 两条路共用同一个分流器（见 archive-tools.js 的 bindPendingRoute）。 */
+        window.ArchiveTools.bindPendingRoute(zipUnPicker, route);
+        route();
+      }
+    }
   });
 })();

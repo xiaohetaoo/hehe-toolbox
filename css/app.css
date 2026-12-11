@@ -1525,6 +1525,67 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .set-control { margin-left: auto; }
 
+/* 设置 → 超级拖拽：按文件类型摊开格式与可选软件。
+ * 用独立的 sdg- 前缀，避免和超级拖拽卡片已有的 sd-* 类名冲突。 */
+.sdg-intro { margin-top: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.sdg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.sdg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.sdg-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.sdg-icon { flex: none; display: flex; color: var(--primary); }
+.sdg-icon .icon { width: 17px; height: 17px; }
+.sdg-title { font-size: 13px; font-weight: 600; color: var(--text-1); line-height: 1.45; overflow-wrap: anywhere; }
+.sdg-exts { display: flex; flex-wrap: wrap; gap: 4px; }
+.sdg-ext {
+  padding: 1px 5px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: var(--card-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+.sdg-app {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.sdg-app-primary { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-light)); background: var(--primary-light); color: var(--primary-text); }
+.sdg-role { opacity: .72; font-size: 10px; }
+.sdg-name { font-weight: 500; overflow-wrap: anywhere; }
+.sdg-state { font-size: 10px; opacity: .82; }
+.sdg-ok { color: var(--success-text); }
+.sdg-missing { color: var(--text-3); }
+.sdg-none { color: var(--text-3); }
+@media (max-width: 760px) {
+  .sdg-grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
+}
+
 /* 崩溃日志正文。用等宽字体 + 保留原始换行：堆栈靠缩进表达调用层级，
    换成比例字体后每层缩进宽度不一致，几百行会读成一团。
    max-height 是必需的 —— 一份日志可能有几十 KB，不夹住会把设置页撑到很长，

@@ -963,77 +963,6 @@
     }
   });
 
-  /* ---------- 压缩解压（ZIP） ---------- */
-  register({
-    id: 'zip-tool', name: '压缩解压', nameEn: 'Zip Tool', module: MOD, icon: 'box',
-    desc: 'ZIP 压缩与解压（不支持密码与分卷；需要密码请用「7z 压缩包」工具）', descEn: 'Create and extract zip archives with a preview',
-    keywords: ['压缩', '解压', 'zip'],
-    render(page) {
-      const zipPicker = filePicker({
-        text: '选择或拖入要压缩的文件/文件夹',
-        emptyText: '还没有添加文件或文件夹',
-        // 允许把文件夹拖/选进来：压缩对象本来就可能是目录
-        pickProps: ['openFile', 'openDirectory', 'multiSelections']
-      });
-      const zipName = h('input', { class: 'input input-sm', placeholder: '输出 zip 路径（留空自动命名）', style: { flex: '1' } });
-      const cBtn = btn('压缩', 'btn-primary', window.ui.guard(async () => {
-        const cPaths = zipPicker.paths;
-        if (!cPaths.length) return toast('请先选择文件', 'warn');
-        try {
-          let out = zipName.value.trim();
-          if (!out) {
-            const first = cPaths[0];
-            /* 【取目录必须同时看两种分隔符，且要处理"没有分隔符"的情况】
-             * 原写法：
-             *   const dir = first.includes('/') ? first.slice(0, first.lastIndexOf('/'))
-             *                                   : first.slice(0, first.lastIndexOf('\\'));
-             * 三处不对：
-             *   ① 混用分隔符的路径（D:/foo\bar.txt）里 includes('/') 为真，
-             *      但 lastIndexOf('/') 停在中间，切出来的 dir 丢掉了后半段目录；
-             *   ② **没有任何分隔符**时 lastIndexOf 返回 -1，
-             *      slice(0, -1) 不是"空串"而是"去掉最后一个字符"——
-             *      于是 D 盘根下的 a.txt 会得到 "a.t" 当目录；
-             *   ③ 结果直接拼 '/archive.zip'，在没有目录时变成相对路径，
-             *      落到主进程的默认 cwd（可能是安装目录），用户找不到产物。
-             * 现在：取两种分隔符里更靠后的那个；找不到就回落到盘符根/当前目录。 */
-            const iSlash = Math.max(first.lastIndexOf('/'), first.lastIndexOf('\\'));
-            const dir = iSlash > 0 ? first.slice(0, iSlash) : '.';
-            out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/archive.zip');
-          } else {
-            out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.zip') ? out : out + '.zip');
-          }
-          const r = await invoke(Channels.CHANNELS.ZIP.COMPRESS, cPaths, out);
-          toast('压缩完成：' + fmtBytes(r.size), 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
-      }));
-      /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
-      const unzipDirs = new Set();
-      const zipUnPicker = filePicker({
-        text: '选择或拖入 zip 文件解压',
-        single: true,
-        emptyText: '还没有选择 zip',
-        filters: [{ name: 'ZIP', extensions: ['zip'] }],
-        onChange: async (items) => {
-          if (!items.length) return;
-          const zip = items[0].path;
-          const dir = zip.replace(/\.zip$/i, '') + '-extracted';
-          /* 同一个包再拖一次会并发写同一个目标目录；不同包目标不同，可以并行。
-           * 用目标目录集合占闸，而不是一个全局 busy —— 后者会把用户换包也挡掉。 */
-          if (unzipDirs.has(dir)) return toast('这个压缩包正在解压，请稍候', 'warn');
-          unzipDirs.add(dir);
-          try {
-            await invoke(Channels.CHANNELS.ZIP.EXTRACT, zip, dir);
-            toast('解压完成：' + dir, 'success');
-          } catch (e) { toast(window.api.errText(e), 'error'); }
-          finally { unzipDirs.delete(dir); }
-        }
-      });
-      page.appendChild(div('card', div('card-title', '压缩为 ZIP'), zipPicker.el,
-        div('form-row', zipName, cBtn)));
-      page.appendChild(div('card', div('card-title', '解压 ZIP'), zipUnPicker.el));
-    }
-  });
-
   /* ---------- 全局文件搜索（Everything 式） ---------- */
   register({
     id: 'global-search', name: '全局文件搜索', nameEn: 'Global Search', module: MOD, icon: 'search',
@@ -1483,6 +1412,16 @@
       const engineLine = div('field-hint', '检测引擎…');
       /* eslint-disable-next-line no-unused-vars -- engines 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       let engines = null;
+      /* 解压/预览入口只收压缩包。手动拖入普通文件时由 filePicker 的
+       * filter 挡下，避免把 .txt 当成压缩包交给 SEVEN.EXTRACT。 */
+      const isArchivePath = (p) => {
+        try {
+          if (window.FileKind && typeof window.FileKind.kindOf === 'function') {
+            return window.FileKind.kindOf(p).id === 'archive';
+          }
+        } catch (e) { /* 退回扩展名判断 */ }
+        return /\.(7z|zip|tar|gz|tgz|bz2|xz|cab|lzh|rar)$/i.test(String(p || ''));
+      };
       invoke(Channels.CHANNELS.SEVEN.STATUS).then((s) => {
         engines = s;
         engineLine.innerHTML = '';
@@ -1493,6 +1432,9 @@
       const sevenPicker = filePicker({
         text: '拖入或选择要压缩的文件/文件夹（可多选）',
         emptyText: '还没有添加文件或文件夹',
+        /* 本页有压缩、解压、预览三个入口；不能让第一个压缩入口把
+         * 拖进来的压缩包取走，交给页面末尾的 ArchiveTools.routePending 分流。 */
+        autoPending: false,
         pickProps: ['openFile', 'openDirectory', 'multiSelections']
       });
       const zipName = h('input', { class: 'input input-sm', placeholder: '输出 .7z 路径（留空自动命名）', style: { flex: '1' } });
@@ -1522,7 +1464,9 @@
         text: '拖入或选择压缩包（.7z / .zip）',
         single: true,
         emptyText: '还没有选择压缩包',
+        filter: isArchivePath,
         filters: [{ name: '压缩包', extensions: ['7z', 'zip', 'tar', 'gz', 'rar'] }],
+        autoPending: false,
         onChange: (items) => { exPath.p = items.length ? items[0].path : null; }
       });
       const exPwd = h('input', { class: 'input input-sm', placeholder: '密码（如有）', style: { width: '140px' } });
@@ -1536,11 +1480,13 @@
       }), 'folder');
       page.appendChild(div('card', div('card-title', '引擎'), engineLine,
         div('field-hint', '内置 7za 支持 7z/zip/tar/gz 等并支持密码与分卷；RAR 等更多格式需系统安装 7-Zip 完整版。')));
+      /* 解压放在压缩前面：拖入压缩包的人默认是想解压，而不是再压一层。
+       * 压缩入口仍完整保留，需要压缩时向下走。 */
+      page.appendChild(div('card', div('card-title', '解压'), exPicker.el,
+        div('form-row', exPwd, exBtn, h('span', { class: 'field-hint' }, '解压到压缩包旁的同名目录'))));
       page.appendChild(div('card', div('card-title', '压缩为 7z'), sevenPicker.el,
         div('form-row', zipName),
         div('form-row', pwdIn, h('span', { class: 'field-hint' }, ' '), volIn, cBtn)));
-      page.appendChild(div('card', div('card-title', '解压'), exPicker.el,
-        div('form-row', exPwd, exBtn, h('span', { class: 'field-hint' }, '解压到压缩包旁的同名目录'))));
       /* 预览：不解压直接列出内容 */
       const pvPath = { p: null };
       let pvSeq = 0;
@@ -1548,7 +1494,9 @@
         text: '拖入压缩包预览内容（不解压）',
         single: true,
         emptyText: '还没有选择压缩包',
+        filter: isArchivePath,
         filters: [{ name: '压缩包', extensions: ['7z', 'zip', 'tar', 'gz', 'rar'] }],
+        autoPending: false,
         onChange: (items) => {
           pvPath.p = items.length ? items[0].path : null;
           /* 换一个压缩包就把上一趟的读取作废：7z l 读大包可能几秒，
@@ -1588,6 +1536,18 @@
       }
       page.appendChild(div('card', div('card-title', '预览（不解压）'), pvPicker.el,
         div('form-row', pvPwd, btn('列出内容', 'btn-sm btn-secondary', listArchive, 'clipboard')), pvBox));
+      /* 三个入口都建好后再分流：压缩包进「解压」，普通文件进「压缩」。
+       * 预览入口保持手动选择，不抢拖入的默认动作。
+       * 分流器由 js/tools/archive-tools.js 提供：zip 页与 7z 页共用同一
+       * 套规则，避免两边各写一份后行为漂移。 */
+      if (window.ArchiveTools && typeof window.ArchiveTools.routePending === 'function') {
+        const route = () => window.ArchiveTools.routePending(
+          'archive-7z', exPicker, sevenPicker, isArchivePath);
+        /* 新建页面走 route()；保活复用页面由 app.js 调 picker.routePending，
+         * 两条路共用同一个分流器（见 archive-tools.js 的 bindPendingRoute）。 */
+        window.ArchiveTools.bindPendingRoute(exPicker, route);
+        route();
+      }
     }
   });
 })();

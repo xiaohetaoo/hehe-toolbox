@@ -17,6 +17,11 @@ interface Window {
   AppCatalog: any;
   OpenCheck: any;
   FileKind: any;
+  /* 全局拖拽路由（js/drop-open.js）：压缩工具页要在两个入口之间分流
+   * 待处理文件，需要直接调用它暴露的 takePending。 */
+  DropOpen: any;
+  /* 压缩包工具（js/tools/archive-tools.js）：ZIP 页与 7z 页共用的拖拽分流器。 */
+  ArchiveTools: any;
   SuperDrop: any;
   pdfjsLib: any;
 }

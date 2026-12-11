@@ -111,8 +111,8 @@ t('SP8 防竞态判据仍在（token !== drawToken）', () => {
   assert.ok(hits >= 5, '防竞态判据只有 ' + hits + ' 处，应有 5+ 处');
 });
 
-t('SP9 六个分区绘制函数都在', () => {
-  const FNS = ['drawGeneral', 'drawDefaults', 'drawAppearance', 'drawDanger',
+t('SP9 各分区绘制函数都在（含超级拖拽说明页）', () => {
+  const FNS = ['drawGeneral', 'drawSuperDrop', 'drawDefaults', 'drawAppearance', 'drawDanger',
     'drawData', 'drawCrashSection', 'drawAbout'];
   for (const f of FNS) {
     /* 锁的是：搬家时漏掉某个分区绘制函数 —— 那个标签点开是空白。

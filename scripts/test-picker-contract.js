@@ -145,7 +145,9 @@ t('js/tools 下没有任何 picker.files() 调用', () => {
 /* ---------------- ③ 传了 pickProps 的工具必须真的能选文件夹 ---------------- */
 
 t('zip-tool 与 archive-7z 的 pickProps 里包含 openDirectory', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  /* ZIP 页在 file-unlock.js，7z 页在 file-tools.js；两处都属于
+   * 「工具页」这一层，按目录读完再统计，避免 ZIP 页搬家后测试假红。 */
+  const src = readTree('js/tools');
   /* 锁的是：这两个"要压缩文件夹"的工具必须显式要求 openDirectory。 */
   const hits = src.match(/pickProps:\s*\[([^\]]+)\]/g) || [];
   assert.ok(hits.length >= 2, 'zip-tool / archive-7z 的 pickProps 少了（应有两处）');

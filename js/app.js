@@ -1786,10 +1786,8 @@
           try {
             const el = rec.el.querySelector('.picker') || rec.el.querySelector('.dropzone');
             const api = el && (el.__picker || (el.parentElement && el.parentElement.__picker));
-            /* 【必须传 v.toolId】复用路径不 render，window.__renderingTool 停在
-             * 上一次渲染的工具上 —— 不传的话 consumePendingDrop 会拿错 id，
-             * 拖给本页的文件被判成"不属于我"，队列保留到 30 秒后过期。 */
-            if (api && api.consumePendingDrop) api.consumePendingDrop(v.toolId);
+            // 压缩页把 routePending 挂在第一个 picker 上；优先分流，v.toolId 必须传。
+            if (api) (api.routePending || (() => api.consumePendingDrop(v.toolId)))();
           } catch (e) { /* 交接失败不影响主功能 */ }
         }, 0);
       }

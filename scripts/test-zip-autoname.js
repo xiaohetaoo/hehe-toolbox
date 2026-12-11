@@ -23,7 +23,7 @@
  * 否则改了算法、测试还在测旧副本，就是典型的假绿。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, readTree } = require('./lib/harness');
 
 /* 参考实现：取两种分隔符里更靠后的那个；找不到回落到 '.'。
  * 【与工具里的实现必须逐字等价】改动这里等于改标准，要同步改工具。 */
@@ -60,11 +60,13 @@ t('自动命名：盘符根下的文件不会把盘符当文件名切掉', () =>
 });
 
 t('两个压缩工具的自动命名都用了「两种分隔符取靠后者」的写法', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  /* ZIP 页在 file-unlock.js，7z 页在 file-tools.js；按目录读，
+   * 避免 ZIP 页搬家后只扫到一个实现。 */
+  const src = readTree('js/tools');
   /* 锁的是：zip-tool 与 archive-7z 都不再出现「includes('/') ? ... : ...」那套
    * 会切错目录的旧写法。两处都要改成 max(lastIndexOf('/'), lastIndexOf('\\'))。 */
   assert.ok(!/includes\('\/'\)\s*\?/.test(src),
-    'file-tools.js 里仍有 includes(\'/\') ? ... 的旧路径推导（会切错目录）');
+    '压缩工具里仍有 includes(\'/\') ? ... 的旧路径推导（会切错目录）');
   /* 锁的是：两处自动命名都必须用 Math.max 取更靠后的分隔符。 */
   const hits = src.match(/Math\.max\(first\.lastIndexOf\('\/'\), first\.lastIndexOf\('\\\\'\)\)/g) || [];
   assert.strictEqual(hits.length, 2, '自动命名的路径推导应有两处，实际 ' + hits.length + ' 处');
