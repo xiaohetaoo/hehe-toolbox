@@ -194,8 +194,12 @@ t('R25-15 TTS 导出在 mkdir/合成之前过覆盖闸门', () => {
 
 t('R25-16 store 反序列化去原型键，主题值夹到合法枚举', () => {
   const code = readMain();
-  /* 锁的是：R25-16 store 反序列化去原型键，主题值夹到合法枚举（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
-  assert.ok(/k === '__proto__' \|\| k === 'constructor' \|\| k === 'prototype'/.test(code),
+  const storeLoad = require('../lib/store-load');
+  /* 读取实现已从 main.js 抽到 lib/store-load.js（R194），这里直接测 reviver
+   * 的行为，不再拿源码正则判断实现搬家后就失效。 */
+  const parsed = JSON.parse('{"__proto__":{"polluted":true},"constructor":1,"prototype":1,"keep":2}',
+    storeLoad.safeReviver);
+  assert.ok(Object.keys(parsed).join(',') === 'keep',
     'loadStore 没有过滤原型污染键');
   const setTheme = code.slice(code.indexOf('CH.APP.SET_THEME'), code.indexOf('CH.APP.SET_AUTOSTART'));
   /* 锁的是：R25-16 store 反序列化去原型键，主题值夹到合法枚举（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */

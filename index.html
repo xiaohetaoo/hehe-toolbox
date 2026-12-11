@@ -158,6 +158,10 @@
   <!-- 拖拽路由表（纯数据+纯函数，无 UI）：扩展名 → 能处理的工具。
        必须在 js/drop-open.js 与各工具页之前 —— 两边都要查它。 -->
   <script src="lib/drop-route.js"></script>
+  <!-- 超级拖拽的类型说明与推荐软件目录：必须在 js/super-drop.js 之前。
+       两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
+  <script src="lib/file-kind.js"></script>
+  <script src="lib/app-catalog.js"></script>
   <!-- 剪贴板内容分析（纯函数，无 UI）：内容 → 类型 → 建议动作。
        必须早于 js/clip-actions.js —— 后者只负责把结果画出来。 -->
   <script src="lib/clip-analyze.js"></script>
@@ -229,6 +233,7 @@
   <!-- 全局拖拽：把文件拖到窗口任意位置 → 路由到能处理的工具。
        排在 app.js 之前（它要用 App.openTool / ui.modal，这些在运行时才有，
        加载顺序只要不早于 ui.js / registry.js 即可）。 -->
+  <script src="js/super-drop.js"></script>
   <script src="js/drop-open.js"></script>
   <!-- 剪贴板动作面板（Ctrl+Shift+V）。依赖 lib/clip-analyze.js 与 ui.modal。 -->
   <script src="js/clip-actions.js"></script>

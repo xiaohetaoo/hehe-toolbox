@@ -147,6 +147,32 @@
       return;
     }
 
+    /* 【先给超级拖拽看原始路径，不展开目录】
+     * 小白拖进来一个文件夹时，他要的是「这是什么、怎么打开」，不是
+     * 一屏里冒出 300 个文件。展开只发生在「用核核工具箱处理」之后。
+     *
+     * SuperDrop 只负责展示；用户点「用核核工具箱处理」时才回调
+     * handleRoute，把原来的展开 + 路由 + 选择面板完整保留。 */
+    if (window.SuperDrop && typeof window.SuperDrop.open === 'function') {
+      try {
+        const shown = await window.SuperDrop.open(paths, {
+          onToolbox: () => { handleRoute(paths).catch(() => {}); },
+        });
+        /* open() 返回 false / undefined = 说明卡没建成（IPC 失败/空结果）。
+         * 这时必须继续走老路由，不能把文件静默吞掉。 */
+        if (shown === true) return;
+      } catch (e) {
+        /* 超级拖拽自己出错时不能把文件吞掉：继续走老路由。 */
+        if (ui) ui.toast('说明卡打开失败，改用工具路由：'
+          + (window.api.errText ? window.api.errText(e) : String((e && e.message) || e)), 'warn', 4000);
+      }
+    }
+    await handleRoute(paths);
+  }
+
+  /* 老路径：展开目录 → 按扩展名路由 → 唯一候选直接打开 / 多候选弹面板。 */
+  async function handleRoute(paths) {
+    const ui = window.ui;
     /* 展开目录：拖一个文件夹进来时，路由要按里面的文件算。
      * 用 ui 里已有的实现（它自己处理上限与提示）。 */
     let expanded;

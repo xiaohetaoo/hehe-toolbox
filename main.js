@@ -1741,7 +1741,7 @@ const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
 });
 /* 从模块取回被其他域共用的实现（见上面那段说明） */
 const { writeFileAtomic, dirSizeFast, walkDir, copyTree } = fsIpc;
-
+/* 超级拖拽 IPC：安全边界见 ipc/file-actions.js。 */ require('./ipc/file-actions')({ handle, send, fs, fsp, path, shell });
 /* ================= IPC: 本应用自己产出的文件（不进门禁）================= */
 /* fs:own-delete / fs:own-rename 的判据与说明见 ipc/own-files.js 与 lib/own-files.js。 */
 require('./ipc/own-files')({

@@ -1,0 +1,682 @@
+/* 超级拖拽：给「不知道文件怎么打开」的人一张卡。
+ *
+ * ============ 和 js/drop-open.js 的分工 ============
+ * drop-open.js 负责「接住拖拽事件 + 按扩展名路由到内置工具」。
+ * 本文件负责「在路由之前，先用小白能懂的话说明这是什么，并给一个
+ * 打开/安装按钮」。原来的工具候选不会消失，只是收进「更多」或
+ * 多文件总览的底部。
+ *
+ * ============ 为什么所有交互都围绕一个主按钮 ============
+ * 目标用户不知道「默认程序」「关联」「解码器」这些概念。界面上同时出现
+ * 「用系统打开」「用 PotPlayer 打开」「下载」「选择其他应用」会让他先愣住。
+ * 所以：
+ *   · 已安装 → 主按钮「打开」；
+ *   · 未安装 → 主按钮「安装 X 并打开」；
+ *   · 程序/安装包 → 主按钮「在文件夹中显示」，运行是次级且二次确认；
+ *   · 其余操作一律收进「更多」。
+ *
+ * ============ 预览 ============
+ * 图片/视频/音频用 file://（CSP 已允许 media-src file: / img-src file:）；
+ * PDF 用 pdfjs-dist 渲染第一页；文本用 FS.READ_TEXT 截前几千字。
+ * 预览失败不阻断打开 —— 卡片会降级成一句「点打开用软件查看」。
+ */
+(function () {
+  'use strict';
+
+  const invoke = window.api.invoke;
+  const on = window.api.on;
+  let active = null; // { m, offProgress }
+
+  function T(key, fallback, vars) {
+    try {
+      if (window.i18n && window.i18n.t) {
+        const v = window.i18n.t(key, vars);
+        if (v && v !== key) return v;
+      }
+    } catch (e) { /* 语言模块还没加载时用 fallback */ }
+    return fallback;
+  }
+  function lang() {
+    try { return window.i18n && window.i18n.lang === 'en' ? 'en' : 'zh'; } catch (e) { return 'zh'; }
+  }
+  function appName(id) {
+    return window.AppCatalog ? window.AppCatalog.nameOf(id, lang()) : id;
+  }
+  /* primary 是主进程挑出的「现在就能用的软件」：默认软件没装、但备选里
+   * 有已装的（例如 VLC/WPS）时，primary 会指向备选。 */
+  function appOf(info) { return info.primary || info.recommended; }
+  function kindLabel(k) { return lang() === 'en' ? k.labelEn : k.labelZh; }
+  function kindDesc(k) { return lang() === 'en' ? k.descEn : k.descZh; }
+  function fmtSize(n) { return (window.ui && window.ui.fmtBytes) ? window.ui.fmtBytes(n) : String(n || 0); }
+  function fmtDate(ms) { return (window.ui && window.ui.fmtDate) ? window.ui.fmtDate(ms) : ''; }
+  function setText(el, text) { if (el) el.textContent = text; }
+  function setBtnLabel(btn, text) {
+    if (!btn) return;
+    const label = btn.querySelector('.btn-label');
+    if (label) label.textContent = text;
+    else btn.textContent = text;
+  }
+  function disabled(btn, v) {
+    if (!btn) return;
+    btn.disabled = !!v;
+    btn.classList.toggle('disabled', !!v);
+  }
+
+  function closeActive() {
+    if (!active) return;
+    const a = active;
+    active = null;
+    try { if (a.offProgress) a.offProgress(); } catch (e) { /* ignore */ }
+    try { a.m.close(); } catch (e) { /* already closed */ }
+  }
+
+  function metaLine(info) {
+    if (info.isDir) return T('super.folderMeta', '文件夹');
+    const bits = [kindLabel(info.kind)];
+    if (info.size) bits.push(fmtSize(info.size));
+    if (info.mtime) bits.push(fmtDate(info.mtime));
+    return bits.join(' · ');
+  }
+
+  function statusFor(info) {
+    if (info.isDir) return { kind: 'ok', text: T('super.folderStatus', '这是一个文件夹，点下面的按钮打开。') };
+    if (info.kind.risk === 'executable') {
+      return { kind: 'danger', text: T('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置。只打开你信任来源的文件。') };
+    }
+    if (info.kind.risk === 'script') {
+      return { kind: 'warn', text: T('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。') };
+    }
+    if (info.kind.risk === 'macro') {
+      return { kind: 'warn', text: T('super.dangerMacro', '这个文档带有宏。打开前请确认来源可信。') };
+    }
+    if (info.kind.risk === 'link') {
+      return { kind: 'warn', text: T('super.dangerLink', '这是一个快捷方式或链接文件，可能指向别的位置。') };
+    }
+    const app = appOf(info);
+    if (app && info.installed) {
+      return { kind: 'ok', text: T('super.installed', '已经找到 {app}，可以直接打开。', { app: appName(app.id) }) };
+    }
+    if (app) {
+      if (app.canInstall) {
+        return { kind: 'warn', text: T('super.notInstalled', '没有找到能打开它的软件。建议安装 {app}（{size}）。', { app: appName(app.id), size: (lang() === 'en' ? app.sizeEn : app.sizeZh) || '' }) };
+      }
+      if (app.builtin) {
+        return { kind: 'warn', text: T('super.tryDefault', '没有找到 {app}，先试着用电脑上已有的软件打开。', { app: appName(app.id) }) };
+      }
+      return { kind: 'warn', text: T('super.notInstalledManual', '没有找到能打开它的软件。可以打开官网下载，或选择其他应用。') };
+    }
+    return { kind: 'warn', text: T('super.noApp', '暂时没有找到合适的软件。可以先在文件夹里看看，或选择其他应用。') };
+  }
+
+  function primaryLabel(info) {
+    if (info.isDir) return T('super.openFolder', '打开文件夹');
+    if (info.kind.risk === 'executable') return T('super.reveal', '在文件夹中显示');
+    if (info.kind.risk === 'script') {
+      /* 记事本都找不到时不要写「用记事本打开」再拦下来；直接给一个
+       * 安全且能执行的出口。 */
+      const app = appOf(info);
+      if (!app || !info.installed) return T('super.reveal', '在文件夹中显示');
+      return T('super.openInNotepad', '用记事本打开');
+    }
+    const app = appOf(info);
+    if (app && !info.installed) {
+      if (app.canInstall) return T('super.installAndOpen', '安装 {app} 并打开', { app: appName(app.id) });
+      if (app.builtin) return T('super.open', '打开');
+      return T('super.official', '打开官网下载');
+    }
+    return T('super.open', '打开');
+  }
+
+  function showStatus(el, status) {
+    if (!el) return;
+    el.className = 'sd-status ' + (status.kind || 'warn');
+    el.textContent = status.text;
+  }
+
+  function openUrl(url) {
+    if (!url) return Promise.resolve();
+    return invoke(window.Channels.CHANNELS.SHELL.OPEN_URL, url);
+  }
+
+  async function reveal(path) {
+    try { await invoke(window.Channels.CHANNELS.FS.SHOW_ITEM, path); } catch (e) { /* 仅提示，不阻断 */ }
+  }
+
+  async function openDefault(info) {
+    return invoke(window.Channels.CHANNELS.SUPER.OPEN, info.path);
+  }
+
+  async function openWith(info, appId) {
+    return invoke(window.Channels.CHANNELS.SUPER.OPEN, info.path, appId);
+  }
+
+  function toast(msg, type) {
+    if (window.ui && window.ui.toast) window.ui.toast(msg, type || 'info');
+  }
+
+  /* 打开失败时，把错误放进状态行；不弹第二个模态框，避免小白被叠窗。 */
+  function showError(statusEl, err, prefix) {
+    const msg = window.api.errText ? window.api.errText(err) : String((err && err.message) || err);
+    showStatus(statusEl, { kind: 'danger', text: (prefix || T('super.openFailed', '打开失败：{err}', { err: msg })) });
+  }
+
+  /* ---------- 预览 ---------- */
+  function previewBox() {
+    const wrap = window.ui.div('sd-preview');
+    wrap.style.display = 'none';
+    return wrap;
+  }
+
+  function showPreviewMessage(wrap, text) {
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    wrap.appendChild(window.ui.div('sd-preview-note', text));
+    wrap.style.display = '';
+  }
+
+  function fillImagePreview(wrap, info) {
+    if (!info.previewUrl) return;
+    const img = window.ui.h('img', { src: info.previewUrl, alt: info.name });
+    img.className = 'sd-preview-img';
+    const meta = window.ui.div('sd-preview-meta', '');
+    img.addEventListener('load', () => {
+      if (img.naturalWidth && img.naturalHeight) {
+        setText(meta, T('super.imageSize', '{w} × {h}', { w: img.naturalWidth, h: img.naturalHeight }));
+      }
+    });
+    img.addEventListener('error', () => showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。')));
+    wrap.appendChild(img);
+    wrap.appendChild(meta);
+    wrap.style.display = '';
+  }
+
+  function fillVideoPreview(wrap, info) {
+    if (!info.previewUrl) return;
+    const video = window.ui.h('video', { src: info.previewUrl, controls: true, preload: 'metadata' });
+    video.className = 'sd-preview-video';
+    const meta = window.ui.div('sd-preview-meta', '');
+    video.addEventListener('loadedmetadata', () => {
+      const bits = [];
+      if (video.videoWidth && video.videoHeight) bits.push(video.videoWidth + ' × ' + video.videoHeight);
+      if (isFinite(video.duration)) bits.push(window.ui.fmtTime(video.duration * 1000));
+      setText(meta, bits.join(' · '));
+    });
+    video.addEventListener('error', () => showPreviewMessage(wrap, T('super.previewUnsupported', '这个文件暂时不能在这里预览，点“打开”用软件查看。')));
+    wrap.appendChild(video);
+    wrap.appendChild(meta);
+    wrap.style.display = '';
+  }
+
+  function fillAudioPreview(wrap, info) {
+    if (!info.previewUrl) return;
+    const audio = window.ui.h('audio', { src: info.previewUrl, controls: true, preload: 'metadata' });
+    audio.className = 'sd-preview-audio';
+    wrap.appendChild(audio);
+    wrap.style.display = '';
+  }
+
+  async function fillTextPreview(wrap, info) {
+    if (info.size > 1024 * 1024) {
+      showPreviewMessage(wrap, T('super.previewTooLarge', '文件较大，已跳过预览。'));
+      return;
+    }
+    try {
+      const r = await invoke(window.Channels.CHANNELS.FS.READ_TEXT, info.path);
+      /* FS.READ_TEXT 返回 { content, size, encoding }，不是裸字符串；
+       * 老代码直接 String(r) 会渲染成 "[object Object]"。 */
+      const text = (r && typeof r === 'object' && 'content' in r) ? r.content : r;
+      const pre = window.ui.h('pre', { class: 'sd-preview-text' });
+      pre.textContent = String(text || '').slice(0, 4000);
+      wrap.appendChild(pre);
+      wrap.style.display = '';
+    } catch (e) {
+      showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+    }
+  }
+
+  async function fillPdfPreview(wrap, info) {
+    if (!window.pdfjsLib) {
+      showPreviewMessage(wrap, T('super.previewUnsupported', '这个文件暂时不能在这里预览，点“打开”用软件查看。'));
+      return;
+    }
+    if (info.size > 30 * 1024 * 1024) {
+      showPreviewMessage(wrap, T('super.previewTooLarge', '文件较大，已跳过预览。'));
+      return;
+    }
+    try {
+      const r = await invoke(window.Channels.CHANNELS.FS.READ_FILE_B64, info.path);
+      const bin = atob(r.b64 || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
+      }
+      const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+      const page = await pdf.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.4, 420 / base.width);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.className = 'sd-preview-pdf';
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      wrap.appendChild(canvas);
+      wrap.appendChild(window.ui.div('sd-preview-meta',
+        T('super.pdfPages', '共 {n} 页', { n: pdf.numPages })));
+      wrap.style.display = '';
+    } catch (e) {
+      showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+    }
+  }
+
+  function mountPreview(wrap, info) {
+    if (!info || info.isDir || info.kind.risk === 'executable') return;
+    const p = info.kind.preview;
+    /* CSV 是文本，预览没问题；xlsx/xls 是二进制，硬读会是一屏乱码。 */
+    if (p === 'text' && info.kind.id === 'spreadsheet'
+      && ['csv', 'tsv'].indexOf(String(info.ext || '').toLowerCase()) < 0) return;
+    if (p === 'image') fillImagePreview(wrap, info);
+    else if (p === 'video') fillVideoPreview(wrap, info);
+    else if (p === 'audio') fillAudioPreview(wrap, info);
+    else if (p === 'text') fillTextPreview(wrap, info);
+    else if (p === 'pdf') fillPdfPreview(wrap, info);
+  }
+
+  /* ---------- 更多操作 ---------- */
+  function makeMore(info, opts, statusEl, onRecheck) {
+    const more = window.ui.div('sd-more');
+    more.style.display = 'none';
+    const title = window.ui.div('sd-more-title', T('super.moreTitle', '更多操作'));
+    more.appendChild(title);
+
+    const add = (text, icon, fn, danger) => {
+      const b = window.ui.btn(text, 'btn-text btn-sm' + (danger ? ' sd-danger-text' : ''), fn, icon);
+      more.appendChild(b);
+      return b;
+    };
+
+    /* 备选程序：只列已安装的，避免给小白再制造选择困难。 */
+    const mainApp = appOf(info);
+    const seen = new Set();
+    for (const alt of (info.alternatives || [])) {
+      if (!alt || !alt.installed || seen.has(alt.id)) continue;
+      if (mainApp && alt.id === mainApp.id) continue;
+      seen.add(alt.id);
+      add(T('super.openWith', '用 {app} 打开', { app: appName(alt.id) }), 'external', async () => {
+        try { await openWith(info, alt.id); closeActive(); }
+        catch (e) { showError(statusEl, e); }
+      });
+    }
+
+    /* 推荐软件没找到，不等于电脑上一定没有能开的程序（例如 WPS 装在 D 盘、
+     * 或系统关联是商店应用）。给一个不安装也能试的出口，避免小白被“安装”
+     * 按钮堵死。程序/脚本不在此列：它们必须走风险确认。 */
+    if (mainApp && !info.installed
+      && info.kind.risk !== 'executable' && info.kind.risk !== 'script') {
+      add(T('super.openDefault', '用电脑已有的程序打开'), 'external', async () => {
+        try { await openDefault(info); closeActive(); }
+        catch (e) { showError(statusEl, e); }
+      });
+    }
+
+    add(T('super.chooseApp', '选择其他应用'), 'chev-down', async () => {
+      try { await invoke(window.Channels.CHANNELS.SUPER.OPEN_WITH_DIALOG, info.path); closeActive(); }
+      catch (e) { showError(statusEl, e); }
+    });
+    add(T('super.reveal', '在文件夹中显示'), 'folder', async () => {
+      await reveal(info.path);
+      closeActive();
+    });
+    if (info.kind.risk === 'executable') {
+      add(T('super.runAnyway', '仍要打开（有风险）'), 'alert', async () => {
+        const ok = await window.ui.confirmBox({
+          title: T('super.runTitle', '确认运行这个文件？'),
+          message: T('super.runConfirm', '这是一个程序或安装包。只有在你信任它的来源时才继续。'),
+          danger: true,
+          okText: T('super.runAnywayShort', '仍要打开'),
+        });
+        if (!ok) return;
+        try { await openDefault(info); closeActive(); }
+        catch (e) { showError(statusEl, e); }
+      }, true);
+    }
+    if (info.kind.risk === 'script') {
+      add(T('super.runScript', '仍要运行（有风险）'), 'alert', async () => {
+        const ok = await window.ui.confirmBox({
+          title: T('super.runTitle', '确认运行这个文件？'),
+          message: T('super.runScriptConfirm', '这是脚本，运行后可能自动改动文件或设置。只有在你信任它时才继续。'),
+          danger: true,
+          okText: T('super.runAnywayShort', '仍要打开'),
+        });
+        if (!ok) return;
+        try { await openDefault(info); closeActive(); }
+        catch (e) { showError(statusEl, e); }
+      }, true);
+    }
+    add(T('super.copyPath', '复制文件路径'), 'copy', async () => {
+      try { await window.ui.copyText(info.path); toast(T('super.copied', '路径已复制')); }
+      catch (e) { toast(T('super.copyFail', '复制失败'), 'error'); }
+    });
+    if (opts && typeof opts.onToolbox === 'function') {
+      add(T('super.useToolbox', '用核核工具箱处理'), 'grid', () => {
+        closeActive();
+        opts.onToolbox();
+      });
+    }
+    if (onRecheck) {
+      add(T('super.retry', '重新检查'), 'refresh', onRecheck);
+    }
+    return more;
+  }
+
+  /* ---------- 安装 ---------- */
+  async function installApp(info, statusEl, primaryBtn, progressEl, setRecheck, isOpen) {
+    const app = appOf(info);
+    if (!app) return;
+    if (!app.canInstall) {
+      await openUrl(app.officialUrl);
+      showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+      setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+      if (setRecheck) setRecheck(true);
+      return;
+    }
+    disabled(primaryBtn, true);
+    showStatus(statusEl, { kind: 'warn', text: T('super.installing', '正在安装 {app}…', { app: appName(app.id) }) });
+    progressEl.style.display = '';
+    progressEl.classList.add('indeterminate');
+    const off = on(window.Channels.CHANNELS.SUPER.INSTALL_PROGRESS, (d) => {
+      if (!d || d.appId !== app.id) return;
+      if (d.percent != null) {
+        progressEl.classList.remove('indeterminate');
+        const fill = progressEl.querySelector('.sd-progress-fill');
+        if (fill) fill.style.width = Math.max(0, Math.min(100, d.percent)) + '%';
+      }
+      if (d.message) setText(statusEl, d.message);
+    });
+    if (active) active.offProgress = off;
+    try {
+      const r = await invoke(window.Channels.CHANNELS.SUPER.INSTALL, app.id);
+      /* 用户可能等不及把卡片关了；安装是主进程的事，但“装完自动打开”
+       * 不能越过用户已经关窗的意图。 */
+      if (isOpen && !isOpen()) return;
+      if (r && r.ok && r.installed) {
+        info.installed = true;
+        if (r.exePath) info.exePath = r.exePath;
+        showStatus(statusEl, { kind: 'ok', text: T('super.installDone', '安装完成，正在打开…') });
+        setBtnLabel(primaryBtn, T('super.open', '打开'));
+        disabled(primaryBtn, false);
+        try { await openWith(info, app.id); closeActive(); return; } catch (e) { showError(statusEl, e); }
+      } else if (r && r.fallback) {
+        showStatus(statusEl, { kind: 'warn', text: (r.error || '') + ' ' + T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+        disabled(primaryBtn, false);
+        if (setRecheck) setRecheck(true);
+        if (r.officialUrl) openUrl(r.officialUrl).catch(() => {});
+      } else {
+        showStatus(statusEl, { kind: 'danger', text: (r && r.error) || T('super.installFailed', '安装失败') });
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+        disabled(primaryBtn, false);
+        if (setRecheck) setRecheck(true);
+      }
+    } catch (e) {
+      showError(statusEl, e, T('super.installFailed', '安装失败：{err}', {
+        err: (window.api.errText ? window.api.errText(e) : String((e && e.message) || e)),
+      }));
+      setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+      disabled(primaryBtn, false);
+      if (setRecheck) setRecheck(true);
+    } finally {
+      try { off(); } catch (e) { /* ignore */ }
+      if (active && active.offProgress === off) active.offProgress = null;
+      progressEl.classList.remove('indeterminate');
+    }
+  }
+
+  function makeRecheck(info, statusEl, getPrimaryBtn) {
+    return async () => {
+      try {
+        const r = await invoke(window.Channels.CHANNELS.SUPER.DETECT);
+        const detected = (r && r.detected) || {};
+        const app = appOf(info);
+        info.installed = !!(app && detected[app.id]);
+        info.exePath = info.installed ? detected[app.id] : null;
+        if (info.installed) {
+          showStatus(statusEl, { kind: 'ok', text: T('super.installed', '已经找到 {app}，可以直接打开。', { app: appName(app.id) }) });
+          setBtnLabel(getPrimaryBtn(), T('super.open', '打开'));
+        } else {
+          showStatus(statusEl, { kind: 'warn', text: T('super.recheckFail', '还是没有找到，可能安装没有完成。') });
+        }
+      } catch (e) {
+        showError(statusEl, e);
+      }
+    };
+  }
+
+  /* ---------- 单文件卡 ---------- */
+  function showSingle(info, opts) {
+    closeActive();
+    if (!info) return;
+    const body = window.ui.div('super-drop');
+    const head = window.ui.div('sd-head');
+    const iconWrap = window.ui.div('sd-icon', window.ui.icon(info.kind.icon || 'file'));
+    const infoWrap = window.ui.div('sd-info');
+    const name = window.ui.div('sd-name', info.name || info.path || '');
+    const meta = window.ui.div('sd-meta', metaLine(info));
+    infoWrap.appendChild(name);
+    infoWrap.appendChild(meta);
+    head.appendChild(iconWrap);
+    head.appendChild(infoWrap);
+    body.appendChild(head);
+
+    body.appendChild(window.ui.div('sd-desc', kindDesc(info.kind)));
+
+    const preview = previewBox();
+    body.appendChild(preview);
+
+    const statusEl = window.ui.div('sd-status');
+    const status = statusFor(info);
+    showStatus(statusEl, status);
+    body.appendChild(statusEl);
+
+    const progressEl = window.ui.div('sd-progress');
+    progressEl.style.display = 'none';
+    progressEl.appendChild(window.ui.div('sd-progress-fill'));
+    body.appendChild(progressEl);
+
+    /* 先建按钮占位，更多区里的“重新检查”和主按钮要互相改文案。 */
+    let primaryBtn;
+    let more;
+    /* 安装失败/回退官网后，主按钮文案会变成「重新检查」。
+     * 这个标记保证下一次点击走检测，而不是又把 winget 安装跑一遍。 */
+    let recheckMode = false;
+    const recheck = makeRecheck(info, statusEl, () => primaryBtn);
+    more = makeMore(info, opts, statusEl, recheck);
+    body.appendChild(more);
+
+    const moreBtn = window.ui.btn(T('super.more', '更多'), 'btn-secondary', () => {
+      const isOpen = more.style.display !== 'none';
+      more.style.display = isOpen ? 'none' : '';
+    }, 'chev-down');
+    primaryBtn = window.ui.btn(primaryLabel(info), 'btn-primary btn-lg', async () => {
+      if (recheckMode) {
+        if (info.installed) recheckMode = false;
+        else { await recheck(); return; }
+      }
+      if (info.isDir) {
+        try { await openWith(info, 'explorer'); closeActive(); } catch (e) { showError(statusEl, e); }
+        return;
+      }
+      /* 脚本的主按钮写的是「用记事本打开」，就必须真的用记事本。
+       * 不能落到「系统默认程序」：.bat/.cmd 的默认动作是执行，点一下
+       * 就可能把脚本跑起来，和界面承诺相反。 */
+      if (info.kind.risk === 'script') {
+        if (!appOf(info) || !info.installed) {
+          showStatus(statusEl, { kind: 'warn', text: T('super.scriptNoEditor', '没有找到记事本，已阻止直接运行。可以先在文件夹里查看。') });
+          await reveal(info.path);
+          return;
+        }
+        try { await openWith(info, 'notepad'); closeActive(); }
+        catch (e) { showError(statusEl, e); more.style.display = ''; }
+        return;
+      }
+      if (info.kind.risk === 'executable') {
+        await reveal(info.path);
+        closeActive();
+        return;
+      }
+      const app = appOf(info);
+      if (app && !info.installed) {
+        if (app.canInstall) await installApp(info, statusEl, primaryBtn, progressEl,
+          (v) => { recheckMode = v; }, () => !!(active && active.m === m));
+        else if (app.builtin) {
+          try { await openDefault(info); closeActive(); }
+          catch (e) { showError(statusEl, e); more.style.display = ''; }
+        } else {
+          try {
+            await openUrl(app.officialUrl);
+            showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+            setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+            recheckMode = true;
+          } catch (e) { showError(statusEl, e); }
+        }
+        return;
+      }
+      try {
+        if (app) await openWith(info, app.id);
+        else await openDefault(info);
+        closeActive();
+      } catch (e) {
+        showError(statusEl, e);
+        more.style.display = '';
+      }
+    }, info.isDir ? 'folder' : (info.kind.risk === 'executable' ? 'folder' : (info.kind.risk === 'script' ? 'file-text' : 'external')));
+
+    /* 主按钮在右侧（符合现有弹窗习惯），「更多」在左侧；焦点仍先给主按钮。 */
+    const m = window.ui.modal({
+      title: T('super.title', '这个文件是什么？'),
+      width: 560,
+      body,
+      foot: [moreBtn, primaryBtn],
+      onClose: () => {
+        if (!active || active.m !== m) return;
+        const off = active.offProgress;
+        active = null;
+        if (off) { try { off(); } catch (e) { /* ignore */ } }
+      },
+    });
+    active = { m, offProgress: null };
+    /* 主按钮在右侧（符合现有弹窗习惯），但焦点必须落在它身上：
+     * 小白打开卡片后直接按回车，应该执行「打开」而不是展开「更多」。 */
+    setTimeout(() => { try { primaryBtn.focus(); } catch (e) { /* ignore */ } }, 0);
+    mountPreview(preview, info);
+  }
+
+  /* ---------- 多文件总览 ---------- */
+  function showMany(infos, opts) {
+    closeActive();
+    const body = window.ui.div('super-drop');
+    const head = window.ui.div('sd-head sd-head-many');
+    const iconWrap = window.ui.div('sd-icon', window.ui.icon('grid'));
+    const infoWrap = window.ui.div('sd-info');
+    infoWrap.appendChild(window.ui.div('sd-name', T('super.multiTitle', '你拖入了 {n} 个项目', { n: infos.length })));
+    infoWrap.appendChild(window.ui.div('sd-meta', T('super.multiHint', '先看看每个是什么，再决定打开哪个；也可以交给工具箱批量处理。')));
+    head.appendChild(iconWrap);
+    head.appendChild(infoWrap);
+    body.appendChild(head);
+
+    const list = window.ui.div('sd-file-list');
+    for (const info of infos) {
+      const row = window.ui.div('sd-file-row');
+      row.appendChild(window.ui.div('sd-file-icon', window.ui.icon(info.kind ? info.kind.icon : 'file')));
+      const infoEl = window.ui.div('sd-file-info');
+      infoEl.appendChild(window.ui.div('sd-file-name', info.name || info.path || ''));
+      let meta = info.error ? info.error : metaLine(info);
+      const mainApp = appOf(info);
+      if (mainApp && !info.installed && !info.isDir) {
+        meta += ' · ' + T('super.needApp', '需要 {app}', { app: appName(mainApp.id) });
+      }
+      infoEl.appendChild(window.ui.div('sd-file-meta', meta));
+      row.appendChild(infoEl);
+
+      const action = window.ui.btn(T('super.open', '打开'), 'btn-text btn-sm', async () => {
+        if (!info || info.error) return;
+        if (info.isDir) {
+          try { await openWith(info, 'explorer'); closeActive(); } catch (e) { toast(window.api.errText ? window.api.errText(e) : String(e), 'error'); }
+          return;
+        }
+        if (info.kind.risk === 'executable' || info.kind.risk === 'script'
+          || info.kind.risk === 'macro' || info.kind.risk === 'link'
+          || (mainApp && !info.installed)) {
+          closeActive();
+          showSingle(info, opts);
+          return;
+        }
+        try {
+          if (mainApp) await openWith(info, mainApp.id);
+          else await openDefault(info);
+          closeActive();
+        } catch (e) {
+          closeActive();
+          showSingle(info, opts);
+        }
+      }, info.isDir ? 'folder' : 'external');
+      if (info.error) {
+        action.disabled = true;
+        action.classList.add('disabled');
+        action.setAttribute('aria-label', T('super.unavailable', '这个文件暂时打不开'));
+      }
+      row.appendChild(action);
+      list.appendChild(row);
+    }
+    body.appendChild(list);
+
+    const statusEl = window.ui.div('sd-status warn', T('super.multiStatus', '这些文件可以逐个打开；如果它们是同一类文件，也可以交给核核工具箱批量处理。'));
+    body.appendChild(statusEl);
+
+    const foot = [];
+    foot.push(window.ui.btn(T('super.close', '关闭'), 'btn-secondary', () => closeActive()));
+    if (opts && typeof opts.onToolbox === 'function') {
+      foot.push(window.ui.btn(T('super.useToolbox', '用核核工具箱处理'), 'btn-primary', () => {
+        closeActive();
+        opts.onToolbox();
+      }, 'grid'));
+    }
+
+    const m = window.ui.modal({
+      title: T('super.multiTitle', '你拖入了 {n} 个项目', { n: infos.length }),
+      width: 620,
+      body,
+      foot,
+      onClose: () => { if (active && active.m === m) active = null; },
+    });
+    active = { m, offProgress: null };
+  }
+
+  /**
+   * 入口：drop-open.js 在展开目录之前调用。
+   * @param {string[]} paths
+   * @param {{onToolbox?: Function}} [opts]
+   */
+  async function open(paths, opts) {
+    const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
+    if (!list.length) return false;
+    let infos;
+    try {
+      infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list);
+    } catch (e) {
+      toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
+      return false;
+    }
+    if (!Array.isArray(infos) || !infos.length) return false;
+    if (infos.length === 1 && infos[0] && infos[0].error) {
+      toast(infos[0].error, 'error');
+      return false;
+    }
+    if (infos.length === 1) showSingle(infos[0], opts);
+    else showMany(infos, opts);
+    return true;
+  }
+
+  window.SuperDrop = { open, close: closeActive };
+})();

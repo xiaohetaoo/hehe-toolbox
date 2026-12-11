@@ -448,13 +448,20 @@
     "label": "拖拽与文件选择",
     "src": [
       "js/drop-open.js",
-      "lib/drop-route.js"
+      "js/super-drop.js",
+      "lib/drop-route.js",
+      "lib/file-kind.js",
+      "lib/app-catalog.js",
+      "ipc/file-actions.js"
     ],
     "tests": [
       "test-drop-*",
       "test-picker-contract.js",
       "test-file-list-*",
-      "test-dz-el.js"
+      "test-dz-el.js",
+      "test-super-drop.js",
+      "test-super-drop-e2e.js",
+      "test-super-ipc.js"
     ]
   },
   "paths": {

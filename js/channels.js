@@ -306,6 +306,16 @@
       OPEN_URL: 'shell:open-url',
     },
 
+    /* ---- 超级拖拽：文件说明、打开、安装 ---- */
+    SUPER: {
+      INFO: 'super:info',
+      DETECT: 'super:detect',
+      OPEN: 'super:open',
+      OPEN_WITH_DIALOG: 'super:open-with-dialog',
+      INSTALL: 'super:install',
+      INSTALL_PROGRESS: 'super:install-progress',
+    },
+
     /* ---- 截图标注流程 ---- */
     SNIP: {
       FINISH: 'snip:finish',
