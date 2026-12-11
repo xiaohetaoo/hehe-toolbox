@@ -6,13 +6,17 @@
  * 打开/安装按钮」。原来的工具候选不会消失，只是收进卡片底部默认折叠的
  * 「原来的拖拽选择」，不抢推荐打开方式的主位。
  *
- * ============ 为什么所有交互都围绕一个主按钮 ============
+ * ============ 程序/安装包只做介绍 ============
+ * exe/msi 这类文件不能在这里查看内部，也不应该由工具箱直接运行。
+ * 它们的卡片只说明「这是什么、有什么风险」，不提供打开、运行或定位按钮，
+ * 只保留关闭；多文件列表里的入口也写成「查看说明」。
+ *
+ * ============ 其余文件围绕一个主按钮 ============
  * 目标用户不知道「默认程序」「关联」「解码器」这些概念。界面上同时出现
  * 「用系统打开」「用 PotPlayer 打开」「下载」「选择其他应用」会让他先愣住。
  * 所以：
  *   · 已安装 → 主按钮「打开」；
  *   · 未安装 → 主按钮「安装 X 并打开」；
- *   · 程序/安装包 → 主按钮「在文件夹中显示」，运行是次级且二次确认；
  *   · 其余操作一律收进「更多」。
  *
  * ============ 预览 ============
@@ -81,7 +85,7 @@
   function statusFor(info) {
     if (info.isDir) return { kind: 'ok', text: T('super.folderStatus', '这是一个文件夹，点下面的按钮打开。') };
     if (info.kind.risk === 'executable') {
-      return { kind: 'danger', text: T('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置。只打开你信任来源的文件。') };
+      return { kind: 'danger', text: T('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置；请只运行你信任来源的文件。') };
     }
     if (info.kind.risk === 'script') {
       return { kind: 'warn', text: T('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。') };
@@ -108,9 +112,14 @@
     return { kind: 'warn', text: T('super.noApp', '暂时没有找到合适的软件。可以先在文件夹里看看，或选择其他应用。') };
   }
 
+  /* 程序/安装包不能在这里查看内部，也不应由工具箱直接运行。
+   * 范围与 FileKind 的 risk === 'executable' 保持一致。 */
+  function isIntroOnly(info) {
+    return !!(info && info.kind && info.kind.risk === 'executable');
+  }
+
   function primaryLabel(info) {
     if (info.isDir) return T('super.openFolder', '打开文件夹');
-    if (info.kind.risk === 'executable') return T('super.reveal', '在文件夹中显示');
     if (info.kind.risk === 'script') {
       /* 记事本都找不到时不要写「用记事本打开」再拦下来；直接给一个
        * 安全且能执行的出口。 */
@@ -328,19 +337,6 @@
       await reveal(info.path);
       closeActive();
     });
-    if (info.kind.risk === 'executable') {
-      add(T('super.runAnyway', '仍要打开（有风险）'), 'alert', async () => {
-        const ok = await window.ui.confirmBox({
-          title: T('super.runTitle', '确认运行这个文件？'),
-          message: T('super.runConfirm', '这是一个程序或安装包。只有在你信任它的来源时才继续。'),
-          danger: true,
-          okText: T('super.runAnywayShort', '仍要打开'),
-        });
-        if (!ok) return;
-        try { await openDefault(info); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      }, true);
-    }
     if (info.kind.risk === 'script') {
       add(T('super.runScript', '仍要运行（有风险）'), 'alert', async () => {
         const ok = await window.ui.confirmBox({
@@ -486,13 +482,34 @@
 
     body.appendChild(window.ui.div('sd-desc', kindDesc(info.kind)));
 
-    const preview = previewBox();
-    body.appendChild(preview);
-
     const statusEl = window.ui.div('sd-status');
     const status = statusFor(info);
     showStatus(statusEl, status);
     body.appendChild(statusEl);
+
+    if (isIntroOnly(info)) {
+      body.appendChild(window.ui.div(
+        'sd-readonly-note',
+        T('super.introOnly', '这类文件只做介绍，核核工具箱不会运行或打开它。')
+      ));
+      let m;
+      const closeBtn = window.ui.btn(T('super.close', '关闭'), 'btn-secondary', () => {
+        if (m) m.close();
+      });
+      m = window.ui.modal({
+        title: T('super.title', '这个文件是什么？'),
+        width: 560,
+        body,
+        foot: [closeBtn],
+        onClose: () => { if (active && active.m === m) active = null; },
+      });
+      active = { m, offProgress: null };
+      setTimeout(() => { try { closeBtn.focus(); } catch (e) { /* ignore */ } }, 0);
+      return;
+    }
+
+    const preview = previewBox();
+    body.appendChild(preview);
 
     const progressEl = window.ui.div('sd-progress');
     progressEl.style.display = 'none';
@@ -537,11 +554,6 @@
         catch (e) { showError(statusEl, e); more.style.display = ''; }
         return;
       }
-      if (info.kind.risk === 'executable') {
-        await reveal(info.path);
-        closeActive();
-        return;
-      }
       const app = appOf(info);
       if (app && !info.installed) {
         if (app.canInstall) await installApp(info, statusEl, primaryBtn, progressEl,
@@ -567,7 +579,7 @@
         showError(statusEl, e);
         more.style.display = '';
       }
-    }, info.isDir ? 'folder' : (info.kind.risk === 'executable' ? 'folder' : (info.kind.risk === 'script' ? 'file-text' : 'external')));
+    }, info.isDir ? 'folder' : (info.kind.risk === 'script' ? 'file-text' : 'external'));
 
     /* 主按钮在右侧（符合现有弹窗习惯），「更多」在左侧；焦点仍先给主按钮。 */
     const m = window.ui.modal({
@@ -616,28 +628,34 @@
       infoEl.appendChild(window.ui.div('sd-file-meta', meta));
       row.appendChild(infoEl);
 
-      const action = window.ui.btn(T('super.open', '打开'), 'btn-text btn-sm', async () => {
-        if (!info || info.error) return;
-        if (info.isDir) {
-          try { await openWith(info, 'explorer'); closeActive(); } catch (e) { toast(window.api.errText ? window.api.errText(e) : String(e), 'error'); }
-          return;
-        }
-        if (info.kind.risk === 'executable' || info.kind.risk === 'script'
-          || info.kind.risk === 'macro' || info.kind.risk === 'link'
-          || (mainApp && !info.installed)) {
-          closeActive();
-          showSingle(info, opts);
-          return;
-        }
-        try {
-          if (mainApp) await openWith(info, mainApp.id);
-          else await openDefault(info);
-          closeActive();
-        } catch (e) {
-          closeActive();
-          showSingle(info, opts);
-        }
-      }, info.isDir ? 'folder' : 'external');
+      const introOnly = isIntroOnly(info);
+      const action = window.ui.btn(
+        introOnly ? T('super.viewInfo', '查看说明') : T('super.open', '打开'),
+        'btn-text btn-sm',
+        async () => {
+          if (!info || info.error) return;
+          if (info.isDir) {
+            try { await openWith(info, 'explorer'); closeActive(); } catch (e) { toast(window.api.errText ? window.api.errText(e) : String(e), 'error'); }
+            return;
+          }
+          if (introOnly || info.kind.risk === 'script'
+            || info.kind.risk === 'macro' || info.kind.risk === 'link'
+            || (mainApp && !info.installed)) {
+            closeActive();
+            showSingle(info, opts);
+            return;
+          }
+          try {
+            if (mainApp) await openWith(info, mainApp.id);
+            else await openDefault(info);
+            closeActive();
+          } catch (e) {
+            closeActive();
+            showSingle(info, opts);
+          }
+        },
+        info.isDir ? 'folder' : (introOnly ? 'info' : 'external')
+      );
       if (info.error) {
         action.disabled = true;
         action.classList.add('disabled');
@@ -648,7 +666,7 @@
     }
     body.appendChild(list);
 
-    const statusEl = window.ui.div('sd-status warn', T('super.multiStatus', '这些文件可以逐个打开；如果它们是同一类文件，也可以交给核核工具箱批量处理。'));
+    const statusEl = window.ui.div('sd-status warn', T('super.multiStatus', '先看看每个是什么；能打开的直接打开，只能介绍的点「查看说明」。'));
     body.appendChild(statusEl);
     const legacy = makeLegacy(opts);
     if (legacy) body.appendChild(legacy);

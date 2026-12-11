@@ -2240,7 +2240,8 @@ body.card-dragging-active * { cursor: grabbing !important; }
 
 /* ================= 超级拖拽卡 =================
  * 目标用户是「不知道文件怎么打开」的人，所以视觉顺序固定：
- * 大图标 + 文件名 → 一句人话说明 → 预览 → 状态 → 一个主按钮。
+ * 大图标 + 文件名 → 一句人话说明 → 预览（可预览时）→ 状态 → 操作。
+ * 程序/安装包没有预览和操作，只保留介绍与关闭。
  * 所有尺寸用 4 的倍数，和现有弹窗的 12/16 间距保持一致。 */
 .super-drop { display: flex; flex-direction: column; gap: 12px; }
 .sd-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -2267,6 +2268,12 @@ body.card-dragging-active * { cursor: grabbing !important; }
 .sd-status.ok { color: var(--success-text); background: color-mix(in srgb, var(--success) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--success) 28%, var(--border-light)); }
 .sd-status.warn { color: var(--warning-text); background: color-mix(in srgb, var(--warning) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--warning) 30%, var(--border-light)); }
 .sd-status.danger { color: var(--danger-text); background: var(--danger-light); border-color: color-mix(in srgb, var(--danger) 35%, var(--border-light)); }
+.sd-readonly-note {
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
 .sd-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; }
 .sd-preview-img, .sd-preview-video, .sd-preview-pdf {
   display: block; max-width: 100%; max-height: 260px;

@@ -66,7 +66,9 @@ const probe = `(async () => {
     legacyTitle: tt('super.legacyTitle', '原来的拖拽选择'),
     legacyHint: tt('super.legacyHint', '不想用上面的推荐打开方式？可以按文件类型交给核核工具箱里的工具处理。'),
     openFolder: tt('super.openFolder', '打开文件夹'),
-    dangerExec: tt('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置。只打开你信任来源的文件。'),
+    dangerExec: tt('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置；请只运行你信任来源的文件。'),
+    introOnly: tt('super.introOnly', '这类文件只做介绍，核核工具箱不会运行或打开它。'),
+    close: tt('super.close', '关闭'),
     dangerScript: tt('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。'),
     openInNotepad: tt('super.openInNotepad', '用记事本打开'),
     folderStatus: tt('super.folderStatus', '这是一个文件夹，点下面的按钮打开。'),
@@ -128,8 +130,13 @@ const probe = `(async () => {
   const exeCard = document.querySelector('.super-drop');
   out.exe = {
     status: exeCard ? (exeCard.querySelector('.sd-status') || {}).textContent : '',
+    foot: footText(),
     primary: primary() ? (primary().textContent || '').trim() : '',
-    hasPreview: !!(exeCard && exeCard.querySelector('.sd-preview-text')),
+    hasPreview: !!(exeCard && exeCard.querySelector('.sd-preview')),
+    hasMore: !!(exeCard && exeCard.querySelector('.sd-more')),
+    hasLegacy: !!(exeCard && exeCard.querySelector('.sd-legacy')),
+    introNote: exeCard && exeCard.querySelector('.sd-readonly-note')
+      ? exeCard.querySelector('.sd-readonly-note').textContent : '',
   };
   await closeAll();
 
@@ -257,9 +264,12 @@ chk(P.multi && P.multi.hasCount === true, '多文件标题带数量', JSON.strin
 chk(P.multi && P.multi.hasLegacy === true, '多文件也保留原来的拖拽选择');
 chk(P.multi && P.multi.legacyHidden === true, '多文件的拖拽选择默认折叠');
 chk(P.multi && P.multi.footHasToolbox === false, '多文件不再把工具箱入口放在主按钮区');
-chk(P.exe && P.labels && P.exe.primary === P.labels.reveal, '程序文件主按钮是「在文件夹中显示」', JSON.stringify(P.exe));
-chk(P.exe && P.exe.status && P.exe.status.length > 3, '程序文件有风险说明', JSON.stringify(P.exe && P.exe.status));
-chk(P.exe && P.exe.hasPreview === false, '程序文件不做文本预览');
+chk(P.exe && P.labels && P.exe.primary === P.labels.close, '程序文件只保留「关闭」按钮', JSON.stringify(P.exe));
+chk(P.exe && P.exe.foot && P.exe.foot.length === 1 && P.exe.foot[0] === P.labels.close, '程序文件没有打开、运行或定位入口', JSON.stringify(P.exe));
+chk(P.exe && P.exe.status === P.labels.dangerExec, '程序文件只说明风险', JSON.stringify(P.exe && P.exe.status));
+chk(P.exe && P.exe.introNote === P.labels.introOnly, '程序文件明确说明只做介绍', JSON.stringify(P.exe && P.exe.introNote));
+chk(P.exe && P.exe.hasPreview === false, '程序文件不挂预览区');
+chk(P.exe && P.exe.hasMore === false && P.exe.hasLegacy === false, '程序文件没有更多操作或原拖拽区');
 chk(P.script && P.labels && P.script.primary === P.labels.openInNotepad, '脚本主按钮是「用记事本打开」', JSON.stringify(P.script));
 chk(P.script && P.labels && P.script.status === P.labels.dangerScript, '脚本卡片有「不要直接运行」的风险说明', JSON.stringify(P.script));
 chk(P.image && P.image.hasImg === true && P.image.width === 1, '图片预览真的解码出 1×1', JSON.stringify(P.image));
