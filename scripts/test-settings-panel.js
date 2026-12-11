@@ -72,6 +72,11 @@ t('SP4 settingsSection 走 setter（不能只写本地副本）', () => {
    * 结果点「高危功能」跳转后仍停在「通用」。判据：赋值旁边必须调 setter。 */
   assert.ok(/settingsSectionSetter\s*\(/.test(stripped),
     'settingSection 没有调用 setter —— 分区跳转会丢失');
+  /* 锁的是：侧栏切换只写本地副本、不写 setter —— 开启高危功能触发
+   * refresh() 后 renderSettings 从 app.js 取回 'general'，用户被弹回
+   * 「通用」。这是本轮用户反馈的真实回归，不能只测「某处有 setter」。 */
+  assert.ok(/item\.addEventListener\('click'[\s\S]{0,500}settingsSectionSetter\s*\(/.test(stripped),
+    '侧栏切换只改本地副本，refresh 后会弹回通用');
 });
 
 t('SP5 三个跨域状态是 getter 注入（不是传值）', () => {

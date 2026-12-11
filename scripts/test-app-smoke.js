@@ -126,6 +126,20 @@ const runner = [
   '            }',
   '          }',
   '        } catch (e) { out.historyErr = String((e && e.message) || e); }',
+  '        try {',
+  '          [...document.querySelectorAll(".modal-mask .modal-close")].forEach((x) => x.click());',
+  '          await new Promise(r => setTimeout(r, 80));',
+  '          const dangerNav = document.querySelector(".settings-nav-item[data-sid=danger]");',
+  '          out.dangerSection = { found: !!dangerNav };',
+  '          if (dangerNav) {',
+  '            dangerNav.click();',
+  '            await new Promise(r => setTimeout(r, 350));',
+  '            out.dangerSection.before = (document.querySelector(".settings-nav-item.active") || {}).dataset ? document.querySelector(".settings-nav-item.active").dataset.sid : "";',
+  '            window.App.refresh();',
+  '            await new Promise(r => setTimeout(r, 550));',
+  '            out.dangerSection.after = (document.querySelector(".settings-nav-item.active") || {}).dataset ? document.querySelector(".settings-nav-item.active").dataset.sid : "";',
+  '          }',
+  '        } catch (e) { out.dangerErr = String((e && e.message) || e); }',
   '        out.pages = Object.keys(window.Registry ? window.Registry._all || {} : {}).length;',
   '        return out;',
   '      })()`;',
@@ -186,6 +200,10 @@ chk(P.history && P.history.items >= 40, '弹窗列出全部发行说明', JSON.s
 chk(P.history && P.history.firstVersion === 'v' + PKG_VERSION, '列表第一项是当前版本', JSON.stringify(P.history && { want: 'v' + PKG_VERSION, first: P.history.firstVersion }));
 chk(P.history && P.history.firstOpen === true && P.history.firstHasBody === true, '第一项默认展开并渲染正文', JSON.stringify(P.history && { open: P.history.firstOpen, body: P.history.firstHasBody, h1: P.history.firstHeading }));
 chk(P.history && P.history.secondHasBody === true, '展开第二项时才加载该版正文', JSON.stringify(P.history && P.history.secondHasBody));
+chk(P.dangerErr === undefined, '高危分区刷新探测能执行', P.dangerErr);
+chk(P.dangerSection && P.dangerSection.found === true, '设置侧栏能定位到高危功能');
+chk(P.dangerSection && P.dangerSection.before === 'danger', '点高危功能后分区确实切过去', JSON.stringify(P.dangerSection));
+chk(P.dangerSection && P.dangerSection.after === 'danger', 'refresh 后仍停在高危功能，不弹回通用', JSON.stringify(P.dangerSection));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}
