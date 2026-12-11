@@ -50,6 +50,16 @@
       "scripts/make-store-logo.js",
       "lib/sort-tools.js",
       "js/card-drag.js",
+      "lib/card-layout.js",
+      "js/card-grid.js",
+      "lib/keepalive-policy.js",
+      "lib/store-migrations.js",
+      "lib/store-load.js",
+      "js/vendor-loader.js",
+      "lib/fav-batch.js",
+      "lib/fav-batch-ui.js",
+      "lib/own-files.js",
+      "ipc/static-server.js",
       "ipc/file-search.js",
       "ipc/update.js",
       "ipc/scheduler.js",
@@ -132,7 +142,15 @@
       "test-query-cache.js",
       "test-store-tooling.js",
       "test-window-security-msix.js",
-      "test-smoke-test-module.js"
+      "test-smoke-test-module.js",
+      "test-fav-batch.js",
+      "test-fav-batch-ui.js",
+      "test-fav-batch-wiring.js",
+      "test-own-files.js",
+      "test-card-layout.js",
+      "test-keepalive-policy.js",
+      "test-store-migrations.js",
+      "test-store-load.js"
     ]
   },
   "ui-shell": {

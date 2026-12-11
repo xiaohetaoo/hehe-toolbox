@@ -162,6 +162,10 @@
       MERGE_PARTS: 'fs:merge-parts',
       MKDIR: 'fs:mkdir',
       OPEN_PATH: 'fs:open-path',
+      /* 只动本应用自己产出的东西（判据在 lib/own-files.js），不走高危门禁。
+       * 与 lib/channels.js 的同名键保持一致（test-channels-sync 会校验）。 */
+      OWN_DELETE: 'fs:own-delete',
+      OWN_RENAME: 'fs:own-rename',
       READ_FILE_B64: 'fs:read-file-b64',
       READ_TEXT: 'fs:read-text',
       RENAME: 'fs:rename',

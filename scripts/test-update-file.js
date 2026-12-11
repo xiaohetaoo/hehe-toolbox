@@ -53,8 +53,9 @@ t('缺失大小、错误 PE 偏移和错误摘要均拒绝',()=>fixture(async ro
 }));
 t('页面不能改写更新元数据或通过原型路径注入元数据',()=>{
   let handler; const writes=[];
-  new Function('handle','CH','storeSet','broadcastUiPrefs',segFromHandler(readSrc('main.js',{raw:true}),'store:set')+');')(
-    (ch,fn)=>{handler=fn;},require('../lib/channels').CHANNELS,(key,val)=>{writes.push([key,val]);return true;},()=>{});
+  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion',segFromHandler(readSrc('main.js',{raw:true}),'store:set')+');')(
+    (ch,fn)=>{handler=fn;},require('../lib/channels').CHANNELS,(key,val)=>{writes.push([key,val]);return true;},()=>{},
+    {assertWritable(){}}, false, 0);
   for(const key of ['updateCache','updateCache.payload','__proto__.updateCache','constructor.prototype.updateCache']) {
     assert.throws(()=>handler({},key,{assetSize:128}),/主进程/);
   }

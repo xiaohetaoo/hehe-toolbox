@@ -229,7 +229,10 @@ t('P1 writeFileAtomic 回滚失败会明确报错并给备份路径', () => {
 
 /* ---------- P1-3：分片排他创建 ---------- */
 t('P1 fs:split-file 分片用排他创建防覆盖', () => {
-  const fn = body(main, 'fs:split-file');
+  /* 【判据搬进了 splitFileImpl】分割登记成任务之后，handler 只剩一层转发
+   * （登记任务 + 调实现），排他创建与 EEXIST 处理都在实现里 —— 与 proc:kill 的
+   * killProcessChecked 同一类，按函数名取。 */
+  const fn = fnBody(main, 'splitFileImpl');
   assert.ok(fn.includes("flags: 'wx'"), '没有用排他创建');
   assert.ok(fn.includes('EEXIST'), '没有处理已存在');
 });

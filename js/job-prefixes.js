@@ -22,6 +22,10 @@
     empty: '空目录清理',
     dedupe: '重复文件查找',
     job: '哈希计算',
+    /* 文件分割 / 分片合并 / 加解密：与 lib/job-id.js 逐字一致。 */
+    split: '文件分割',
+    merge: '分片合并',
+    crypt: '文件加解密',
     /* 通用流式进程（exec:stream）。与 lib/job-id.js 逐字一致。 */
     exec: '进程流式输出',
     scanp: '端口扫描',

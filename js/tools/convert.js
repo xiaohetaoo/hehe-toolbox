@@ -184,7 +184,7 @@
       const resultEl = div('');
       resultEl.style.fontSize = '20px';
       resultEl.style.fontWeight = '600';
-      resultEl.style.color = 'var(--primary)';
+      resultEl.style.color = 'var(--primary-text)';
       resultEl.style.marginTop = '8px';
       function fillUnits() {
         const cat = CATS[catSel.value];
@@ -213,7 +213,7 @@
         if (cat.special) r = tempConvert(v, fromSel.value, toSel.value);
         else r = v * cat.units[fromSel.value] / cat.units[toSel.value];
         const nice = Math.abs(r) >= 1e10 || (Math.abs(r) < 1e-6 && r !== 0) ? r.toExponential(6) : parseFloat(r.toPrecision(12)).toString();
-        resultEl.style.color = 'var(--primary)';
+        resultEl.style.color = 'var(--primary-text)';
         resultEl.textContent = `${v} ${fromSel.value} = ${nice} ${toSel.value}`;
       }
       catSel.addEventListener('change', fillUnits);
@@ -239,7 +239,7 @@
     render(page) {
       const input = h('input', { class: 'input mono', placeholder: '输入表达式，如 sin(pi/4)+2^10*1.5', style: { flex: '1', fontSize: '15px' } });
       const result = div('');
-      result.style.cssText = 'font-size:24px;font-weight:600;color:var(--primary);margin:10px 0;min-height:34px;user-select:text';
+      result.style.cssText = 'font-size:24px;font-weight:600;color:var(--primary-text);margin:10px 0;min-height:34px;user-select:text';
       const historyEl = div('');
       const fns = [
         ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['asin', 'asin('], ['log', 'log10('], ['ln', 'ln('],
@@ -277,7 +277,7 @@
           renderHistory();
         } catch (err) {
           result.textContent = '';
-          result.style.color = 'var(--danger)';
+          result.style.color = 'var(--danger-text)';
           /* 【哪些错误原文该透出给用户】
            * 原来只放行含「不允许」的那一种（安全相关），其它一律显示
            * 「⚠ 表达式有误」—— 于是"嵌套太深"这种**能照着做**的提示也被吞了，
@@ -287,7 +287,7 @@
            * 因为 parser 的语法提示对普通用户太细（"函数 log10 后需要括号"之类）。 */
           const actionable = /不允许|嵌套太深|无法计算/.test(err.message || '');
           result.textContent = '⚠ ' + (actionable ? err.message : '表达式有误');
-          setTimeout(() => { result.style.color = 'var(--primary)'; }, 100);
+          setTimeout(() => { result.style.color = 'var(--primary-text)'; }, 100);
         }
       }
       function renderHistory() {

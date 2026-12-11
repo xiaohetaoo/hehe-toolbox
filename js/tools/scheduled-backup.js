@@ -260,7 +260,7 @@
           status.textContent = T(
             '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + incNote,
             'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + incNote);
-          status.style.color = 'var(--success, #1a7f37)';
+          status.style.color = 'var(--success-text, #046B2A)';
           toast(T('备份完成', 'Backup finished'), 'success');
           /* 【刷新历史失败不能算备份失败】这条 await 原来直接放在 try 里，
            * 主进程的复制早已成功、成功提示也弹过了，历史列表一次读取失败
@@ -272,7 +272,7 @@
           /* 【走人话层】主进程抛的是系统原文，errText 会翻成可操作的提示 */
           const msg = window.api.errText(e);
           status.textContent = '✗ ' + msg;
-          status.style.color = 'var(--danger, #c00)';
+          status.style.color = 'var(--danger-text, #C62828)';
           toast(msg, 'error', 8000);
         } finally {
           /* 【停止请求可能永远等不到 id】invoke 在进入主进程 handler 之前就失败

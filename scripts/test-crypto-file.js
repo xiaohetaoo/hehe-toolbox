@@ -36,10 +36,15 @@ function extractCryptStream() {
   /* 【必须注入 pathGuard】cryptStream 现在会先过 checkOverwritable / checkFileName
    * （输出路径闸门，见 test-crypt-guard.js 的说明），不再只有 tempNames 一个外部依赖。
    * 注入的同样是**真实现**：拒绝理由、错误码、canonical 归一都与生产一致。 */
+  /* 【必须注入 ctx / jobs / setLatestCancelable】加解密现在登记成任务
+   * （任务指示器可见、可取消），id 靠 ctx.nextJobSeq() 生成、登记进 jobs。
+   * 抽取这段代码求值时不给它们，会直接 'ctx is not defined'。 */
   return new Function('fs', 'fsp', 'path', 'crypto', 'send', 'require', 'tempNames', 'pathGuard',
+    'ctx', 'jobs', 'setLatestCancelable',
     block + '\nreturn { cryptStream };')(
     fs, fs.promises, path, require('crypto'), () => {}, requireShim,
-    require('../lib/temp-names'), require('../lib/path-guard'));
+    require('../lib/temp-names'), require('../lib/path-guard'),
+    { nextJobSeq: () => 1 }, new Map(), () => {});
 }
 
 t('1a crypto：加密 0~16 字节的文件，全部能原样解回来', async () => {

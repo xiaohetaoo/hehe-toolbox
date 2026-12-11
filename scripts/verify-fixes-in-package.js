@@ -336,7 +336,7 @@ const CHECKS_BY_VERSION = {
     ['ipc/fs-ops.js', 'G6 ZIP 回滚由深到浅 rmdir',
       (s2) => /createdDirs\.length - 1/.test(s2) && /rmdir\(createdDirs\[i\]\)/.test(s2)],
     ['css/app.css', 'G7 btn-danger hover 跟随主题',
-      (s2) => /\.btn-danger:hover:not\(:disabled\) \{ background: var\(--danger\);/.test(s2)],
+      (s2) => /\.btn-danger:hover:not\(:disabled\) \{ background: var\(--danger-solid\);/.test(s2)],
     ['js/app.js', 'G8 设置页开发环境门禁说明',
       (s2) => /danger\.envNote/.test(s2)],
   ],

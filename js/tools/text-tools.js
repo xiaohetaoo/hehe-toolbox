@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, toast, copyText, convertLayout, renderTable, fmtNum, makeButtonLike } = window.ui;
   const { invoke } = window.api;
+  const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'text';
 
   register({
@@ -56,8 +57,16 @@
        * 又回到原始输入，等于把刚清空的内容复活。 */
       let hasResult = false;
       function apply(fn) {
+        /* 【空结果不是「没输入」，别用同一句话打发】
+         * 旧实现把两种情况都判成「请先输入文本」：用户明明粘贴了文本、
+         * 点了「去空行」得到空结果，再点下一个操作时却被告知"请先输入文本" ——
+         * 界面没有说明结果已经空了，用户以为工具丢了输入，只能刷新重来。 */
+        if (hasResult) {
+          if (!out.value) return toast('结果已经是空的，没有可继续处理的内容；点「替换输入」或重新粘贴文本再试', 'warn', 4200);
+        } else if (!ta.value) {
+          return toast('请先输入文本', 'warn');
+        }
         const src = hasResult ? out.value : ta.value;
-        if (!src) return toast('请先输入文本', 'warn');
         const result = fn(src.split(/\r?\n/));
         out.value = result.join('\n');
         hasResult = true;
@@ -65,7 +74,9 @@
       }
       function updateCount() {
         const el = page.querySelector('#tb-count');
-        if (el) el.textContent = out.value ? `${out.value.split(/\r?\n/).length} 行` : '';
+        if (!el) return;
+        /* 空结果也要显示「0 行」—— 否则用户分不清"结果是空的"和"操作没执行" */
+        el.textContent = out.value ? `${out.value.split(/\r?\n/).length} 行` : (hasResult ? '0 行' : '');
       }
     }
   });
@@ -169,8 +180,17 @@
       });
       page.appendChild(box.el);
       let converter = null, mode = 's2t';
+      let engineFailed = false;
+      /* OpenCC 是 1.2 MB 的可选引擎，不在首屏同步加载；这里按需取。
+       * 转换函数是同步的，所以先让界面可用，加载完成后再 fire 一次；
+       * 加载失败则把原因显示在结果框，避免一直停在“加载中”像卡死。 */
+      function ensureEngine() {
+        if (window.OpenCC || !Vendor || engineFailed) return;
+        Vendor.ensure('opencc').then(() => { engineFailed = false; fire(); })
+          .catch(() => { engineFailed = true; fire(); });
+      }
       function convert(text) {
-        if (!window.OpenCC) return '⚠ OpenCC 库加载失败';
+        if (!window.OpenCC) return engineFailed ? '⚠ 简繁引擎加载失败，请重启应用重试' : '正在加载简繁引擎…';
         try {
           if (!converter || converter._mode !== mode) {
             /* eslint-disable-next-line no-unused-vars -- conf 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
@@ -189,6 +209,7 @@
         out.value = ta.value ? convert(ta.value) : '';
       }
       ta.addEventListener('input', fire);
+      ensureEngine();
       fire();
     }
   });
@@ -204,7 +225,7 @@
       const sepSel = h('select', { class: 'select input-sm' }, h('option', { value: ',' }, '逗号 ,'), h('option', { value: '\t' }, 'Tab'), h('option', { value: ';' }, '分号 ;'), h('option', { value: '|' }, '竖线 |'));
       /* 表头改名提示用。默认隐藏 —— 只在真的发生改名时出现，
        * 不要在正常转换时留一条空行把版面撑开。 */
-      const hint = div('field-hint', { style: { display: 'none', color: 'var(--warning)' } }, '');
+      const hint = div('field-hint', { style: { display: 'none', color: 'var(--warning-text)' } }, '');
       /* 【解析器收口到 lib/csv-table.js】这里原来有一份字符级状态机，
        * 而 CLI（cli/hehe-cli.js 的 csv 命令）另有一份逐行 split 的实现，
        * 后者在「字段里带换行」时会切错行 —— 同一份 CSV 在界面和命令行

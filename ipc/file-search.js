@@ -259,6 +259,15 @@ module.exports = function register(ctx) {
     const query = String(q || '').trim().toLowerCase();
     if (!query) return { id: null };
     const id = 'qs' + (jobSeqRef.inc());
+    /* 【root 必须是绝对路径】相对路径会被 fsp.readdir 按**主进程 cwd** 解析 ——
+     * 扫的是应用自己的安装目录，而返回的 path 又是相对的，渲染层拿去
+     * 打开/定位时对不上用户实际选的那棵树。
+     * 不建任务，但照样回一个 done+error：渲染层是「invoke 之后等 job:stream 的
+     * done 才收尾」，直接 return { id: null } 会让界面永远停在「正在扫描…」。 */
+    if (typeof root !== 'string' || !root.trim() || !path.isAbsolute(root)) {
+      send('job:stream', { id, data: JSON.stringify({ done: true, error: '请先选择要搜索的目录' }) });
+      return { id };
+    }
     const cancelRef = { canceled: false };
     const kill = () => { cancelRef.canceled = true; };
     jobs.set(id, { cancel: kill });

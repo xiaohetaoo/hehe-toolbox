@@ -174,6 +174,35 @@ t('WS3-7 appRoot 是子目录时也不能放行父目录的页面', () => {
     false, '父目录的页面被信任');
 });
 
+t('WS3-10 祖先目录里「同名结尾」的页面必须被拒（2026-12-10 收紧）', () => {
+  /* 锁的是：旧实现用「较短的是较长的后缀」双向匹配，于是
+   *   appRoot = D:\zcode\hehe  +  页面在 D:\hehe\index.html
+   *   → "zcode/hehe".endsWith("/hehe") 成立 → 误判为应用页面。
+   * 只要能让某个窗口加载到这类路径，就能调用全部 IPC（含危险操作）。 */
+  const cases = [
+    ['file:///D:/hehe/index.html', 'D:\\zcode\\hehe'],
+    ['file:///C:/app/index.html', 'C:\\Program Files\\HeHe\\app'],
+    ['file:///C:/hehe/index.html', 'C:\\Program Files\\hehe'],
+    /* 前缀形状对了（program files + 完整 root），但没有 windowsapps 段 */
+    ['file:///D:/Program%20Files/zcode/hehe/index.html', 'D:\\zcode\\hehe'],
+  ];
+  for (const [url, root] of cases) {
+    assert.strictEqual(security.isTrustedPage(url, root), false, '祖先目录被信任：' + url + ' / ' + root);
+  }
+});
+
+t('WS1-6 MSIX 的那一层前缀必须正好是 Program Files', () => {
+  /* 锁的是：只要两边都有 windowsapps 就放行 —— 换成任意前缀也能过。 */
+  const cases = [
+    'file:///C:/Users/evil/WindowsApps/' + PKG + '/app/resources/app.asar/index.html',
+    'file:///C:/WindowsApps/WindowsApps/' + PKG + '/app/resources/app.asar/index.html',
+    'file:///C:/Program%20Files/Extra/WindowsApps/' + PKG + '/app/resources/app.asar/index.html',
+  ];
+  for (const u of cases) {
+    assert.strictEqual(security.isTrustedPage(u, MSIX_ROOT), false, '非 Program Files 前缀被信任：' + u);
+  }
+});
+
 t('WS3-8 空 / 异常输入不崩', () => {
   for (const u of ['', '   ', 'not-a-url', 'file:', 'file://', null, undefined, 123, {}, []]) {
     let threw = false;

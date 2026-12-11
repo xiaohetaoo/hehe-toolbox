@@ -32,33 +32,25 @@ t('6a loadStore 行为：损坏的数据文件要先另存副本，再回退默�
     const raw = JSON.stringify(good, null, 2);
     fs.writeFileSync(fake, raw.slice(0, raw.length - 40));   // 模拟断电截断
 
-    /* 抽出 loadStore 的真实现，注入假的 storeFile / storeData。
-     * 用 ctx 对象回传：new Function 里的局部变量改完要能带出来。 */
-    const i = mainSrc.indexOf('function loadStore');
-    const j = mainSrc.indexOf('function saveStore');
-    assert.ok(i > 0 && j > i, '找不到 loadStore');
-    const body = mainSrc.slice(i, j);
-    const ctx = { data: { settings: {}, favorites: [], notes: [] }, failed: false, copy: null };
-    const run2 = new Function('fs', 'storeFile', 'ctx', 'console',
-      'let storeData = ctx.data, storeLoadFailed = ctx.failed, storeCorruptCopy = ctx.copy;' +
-      body +
-      '\nloadStore();\nctx.data = storeData; ctx.failed = storeLoadFailed; ctx.copy = storeCorruptCopy;');
-    run2(fs, () => fake, ctx, { error: () => {}, warn: () => {} });
-
-    assert.strictEqual(ctx.failed, true, '解析失败必须标记 storeLoadFailed');
-    assert.ok(ctx.copy, '必须另存一份损坏文件的副本，否则 200ms 后就被默认值覆盖了');
-    assert.ok(fs.existsSync(ctx.copy), '副本文件应真实存在：' + ctx.copy);
-    assert.strictEqual(fs.readFileSync(ctx.copy, 'utf8'), fs.readFileSync(fake, 'utf8'),
+    /* 【行为测试】读取逻辑已经搬到 lib/store-load.js；直接喂一个截断文件，
+     * 验它返回的 loadFailed / corruptCopy，不再从 main.js 里抠函数体求值。
+     * 这样拆分实现时测试不会因为函数搬走而假红。 */
+    const storeLoad = require('../lib/store-load');
+    const r = storeLoad.loadWithRecovery(fake, {
+      settings: {}, favorites: [], notes: [],
+    });
+    assert.strictEqual(r.loadFailed, true, '解析失败必须标记 loadFailed');
+    assert.ok(r.corruptCopy, '必须另存一份损坏文件的副本，否则 200ms 后就被默认值覆盖了');
+    assert.ok(fs.existsSync(r.corruptCopy), '副本文件应真实存在：' + r.corruptCopy);
+    assert.strictEqual(fs.readFileSync(r.corruptCopy, 'utf8'), fs.readFileSync(fake, 'utf8'),
       '副本内容必须与损坏的原文件逐字节相同');
 
     /* 关键后置条件：即使用户随后改了设置、原文件被覆盖，副本仍在 */
     const after = { settings: { closeToTray: false }, favorites: [], notes: [] };
     fs.writeFileSync(fake, JSON.stringify(after, null, 2));
-    assert.ok(fs.existsSync(ctx.copy), '原文件被覆盖后，副本必须仍然存在');
-  /* 锁的是：「6a loadStore 行为：损坏的数据文件要先另存副本，再回退默认值」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-    assert.ok(/笔记/.test(fs.readFileSync(ctx.copy, 'utf8')), '副本里应还留有可抢救的原始内容');
+    assert.ok(fs.existsSync(r.corruptCopy), '原文件被覆盖后，副本必须仍然存在');
+    /* 锁的是：回退默认值把可抢救内容一起丢了 —— 副本必须逐字节保留原文件。 */
+    assert.ok(/笔记/.test(fs.readFileSync(r.corruptCopy, 'utf8')), '副本里应还留有可抢救的原始内容');
   } finally { rmDir(dir); }
 });
 

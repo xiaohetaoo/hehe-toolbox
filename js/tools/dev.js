@@ -81,7 +81,7 @@
            * 也仍是上一组的颜色 —— 看起来像“输入生效了”，实际什么都没变。
            * 明确说格式不对，避免照着旧值去复制。 */
           lumEl.textContent = '格式不正确：HEX 用 #RRGGBB，RGB/HSL/HSV 用「数字, 数字, 数字」';
-          lumEl.style.color = 'var(--danger, #f53f3f)';
+          lumEl.style.color = 'var(--danger-text, #C62828)';
         }
         updating = false;
       }
@@ -668,7 +668,7 @@
         running = true;
         startBtn.disabled = true; stopBtn.disabled = false;
         if (r && r.url) {
-          statusEl.innerHTML = `<span class="status-ok">● 运行中</span> <a href="#" id="srv-link" style="color:var(--primary)">${escapeHtml(r.url)}</a>`;
+          statusEl.innerHTML = `<span class="status-ok">● 运行中</span> <a href="#" id="srv-link" style="color:var(--primary-text)">${escapeHtml(r.url)}</a>`;
           const link = statusEl.querySelector('#srv-link');
           if (link) link.addEventListener('click', (e) => { e.preventDefault(); invoke(Channels.CHANNELS.SHELL.OPEN_URL, r.url); });
         } else {

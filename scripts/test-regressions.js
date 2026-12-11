@@ -229,8 +229,12 @@ t('P3 store 解析失败时跳过孤儿图片清扫', () => {
   assert.ok(s.includes('storeLoadFailed'), '没有加载失败标记');
   const fn = s.match(/async function sweepClipImages\(\)[\s\S]*?\n\}/)[0];
   assert.ok(fn.includes('storeLoadFailed'), '清扫没有检查加载状态');
-  const load = s.match(/function loadStore\(\)[\s\S]*?\n\}/)[0];
-  assert.ok(load.includes('ENOENT'), '没有区分首次运行与解析失败');
+  /* 【行为断言】ENOENT（首次运行）不能被当成损坏：读取逻辑已拆到
+   * lib/store-load.js，直接喂一个不存在的文件比从 main.js 抠函数体可靠。 */
+  const r = require('../lib/store-load').loadWithRecovery(
+    path.join(ROOT, '.definitely-missing-store-' + process.pid), { schemaVersion: 1, favorites: [] });
+  assert.strictEqual(r.loadFailed, false, '首次运行被误判成损坏');
+  assert.strictEqual(r.corruptCopy, null, '首次运行不该生成损坏副本');
 });
 
 /* ---------- P3：fs:rename 覆盖保护 ---------- */

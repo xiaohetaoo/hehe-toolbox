@@ -98,7 +98,9 @@
           row.appendChild(box);
         }
         const unsub = on('job:progress', (d) => {
-          if (d.kind === 'hash' && d.id === p && progress.firstChild) progress.firstChild.style.width = (d.done / d.total * 100) + '%';
+          /* 【按 file 认自己的进度】主进程现在把哈希登记成任务：事件的 id 是任务 id
+           * （任务指示器 / job:kill 用），源路径改放 file 字段。 */
+          if (d.kind === 'hash' && d.file === p && progress.firstChild) progress.firstChild.style.width = (d.done / d.total * 100) + '%';
         });
         const algos = ['md5', 'sha1', 'sha256', 'sha512'];
         /* 【一次读盘】原来对同一个文件连续调用 4 次 fs:hash-file，

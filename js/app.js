@@ -7,6 +7,11 @@
   /* 卡片说明 / 隐藏模块（lib/card-menu.js）挂的两个全局。写成 any 是为了不让 tsc 新增
    * 「Window 上没有 CardMenu」的噪音（应用层基线 2438 条，一条都不能多）；toolVisible 缺失时退化成「全部可见」。 */
   const CardMenu = /** @type {any} */ (window).CardMenu, toolVisible = /** @type {any} */ (window).toolVisible || ((t) => !!t);
+  /* 卡片顺序模型：完整顺序含隐藏项，渲染时再过滤；CardLayout 缺失时保留旧路径。 */
+  const CardLayout = /** @type {any} */ (window).CardLayout || null;
+  const CardGrid = /** @type {any} */ (window).CardGrid || null;
+  const KeepAlivePolicy = /** @type {any} */ (window).KeepAlivePolicy || null;
+  const canKeepAlive = (v) => (KeepAlivePolicy ? KeepAlivePolicy.shouldKeepAlive(v) : !!(v && v.type === 'tool' && v.toolId));
   /* 取词：外壳文案统一走 i18n，工具正文保持中文。
      用简写 T 是为了让下面几百处调用不至于被 `window.i18n.t(...)` 撑得太长。 */
   const T = (k, v) => (window.i18n ? window.i18n.t(k, v) : k);
@@ -18,7 +23,6 @@
   const TN = (t) => (R.toolName ? R.toolName(t) : (t && t.name) || '');
   const TD = (t) => (R.toolDesc ? R.toolDesc(t) : (t && t.desc) || '');
   let lang = 'zh';
-
   const state = {
     favorites: [], recents: [],
     tabs: [],            // 打开的工具 id 列表
@@ -32,7 +36,6 @@
      * 空对象表示全部按默认序（中文按拼音首字母 / 英文按字母）。 */
     toolOrder: {}
   };
-
   /* ============ 高危功能 ============
      dangerousCaps: 已开启的高危能力 id 列表（来自主进程）
      toolDanger:    工具 id → { caps, enabled }，用于把高危工具卡片标红 */
@@ -622,10 +625,13 @@
     /* 主进程事件路由：截图 OCR / 托盘直达工具 / 周期任务触发 / 区域截图结果 / 托盘错误 */
     sub('snip:ocr', (filePath) => {
       /* 连按两次截图 OCR 时，第一张临时图还没被页面取走就会被覆盖；
-       * 覆盖前先回收上一张，否则它永远不会再有人删。 */
+       * 覆盖前先回收上一张，否则它永远不会再有人删。
+       * 【走 OWN_DELETE】这张图是主进程为 OCR 专门写的临时 PNG（名字在
+       * temp-names 白名单里、落在 %TEMP% 下），不是用户的东西 ——
+       * 原来走 FS.DELETE，默认配置下每次都失败，%TEMP% 里堆满全屏 PNG。 */
       const prev = window.__ocrPendingPath;
       window.__ocrPendingPath = filePath;
-      if (prev && prev !== filePath) invoke(Channels.CHANNELS.FS.DELETE, prev).catch(() => {});
+      if (prev && prev !== filePath) invoke(Channels.CHANNELS.FS.OWN_DELETE, prev).catch(() => {});
       openTool('screenshot-ocr');
     });
     sub('app:open-tool', (id) => { if (R.get(id)) openTool(id); });
@@ -1502,11 +1508,9 @@
 
   /** 把设置里的保活上限夹到合法区间并应用（超出就立刻淘汰）。 */
   function applyKeepAliveLimit(v) {
-    let n = Number(v);
-    if (!Number.isFinite(n)) n = 6;
-    n = Math.round(n);
-    if (n < KEEPALIVE_MIN) n = KEEPALIVE_MIN;
-    if (n > KEEPALIVE_MAX_LIMIT) n = KEEPALIVE_MAX_LIMIT;
+    /* 夹取规则在 lib/keepalive-policy.js，设置页与这里共用同一套区间。 */
+    const n = KeepAlivePolicy ? KeepAlivePolicy.clampLimit(v, { min: KEEPALIVE_MIN, max: KEEPALIVE_MAX_LIMIT, fallback: 6 })
+      : Math.min(KEEPALIVE_MAX_LIMIT, Math.max(KEEPALIVE_MIN, Math.round(Number(v) || 6)));
     KEEPALIVE_MAX = n;
     /* 【调小之后要立刻生效，不能等下次开新标签】
      * 用户把上限从 10 改成 3，期望是"现在就只留 3 个"。
@@ -1529,11 +1533,14 @@
    *  第一版就是照抄了"淘汰前先清理"的直觉，KA-5 当时只断言字符串
    *  `runPageCleanup()` 出现在函数体里，所以照样绿着。断言已改成锁"不许调"。 */
   function evictOne() {
-    let oldest = null, oldestKey = null;
-    for (const [k, v] of keepAlive) {
-      if (!oldest || v.stamp < oldest.stamp) { oldest = v; oldestKey = k; }
+    /* “谁最旧”是纯函数，单独可测；这里只负责执行该页的清理。 */
+    let oldestKey = KeepAlivePolicy ? KeepAlivePolicy.oldestKey(keepAlive) : null;
+    if (!KeepAlivePolicy) {
+      let oldestStamp = Infinity;
+      for (const [k, v] of keepAlive) if (oldestKey === null || v.stamp < oldestStamp) { oldestKey = k; oldestStamp = v.stamp; }
     }
     if (oldestKey === null) return;
+    const oldest = keepAlive.get(oldestKey);
     /* 【淘汰必须连带清理】被淘汰的页面既不会复用、也不会再走到
      * renderContent 的清理分支 —— 它的清理函数（若有）必须在这里执行，
      * 否则里面捕获的 timer/订阅就成了孤儿。
@@ -1655,7 +1662,7 @@
   let firstPaintDone = false;
   function renderContent() {
     const v = state.view;
-    const pageKey = v.type === 'tool' ? ('tool:' + v.toolId) : null;
+    const pageKey = canKeepAlive(v) ? ('tool:' + v.toolId) : null;
 
     /* 先把"离开当前页"该做的事做完：
      *   ① 抓现场（滚动位置；DOM 本身会被保活引用着，不会丢）
@@ -1670,7 +1677,7 @@
     const leavingEnters = pageEnterFns.slice();
     snapshotCurrentPage(prevView && prevView.type, prevView && prevView.toolId);
     runPageCleanup();
-    if (leavingView && leavingView.type === 'tool' && leavingView.toolId) {
+    if (leavingView && canKeepAlive(leavingView)) {
       const rec = keepAlive.get('tool:' + leavingView.toolId);
       if (rec) {
         rec.cleanups = leavingCleanups;
@@ -1812,7 +1819,7 @@
          * 所以让它在后台跑，异常单独兜底 —— 与这里原有的 try/catch 等价。 */
         renderToolPage(page, v.toolId).then(() => {
           /* 渲染完才登记保活：否则拿到的是空壳。 */
-          if (state.view.type === 'tool' && state.view.toolId === v.toolId) {
+          if (canKeepAlive(state.view) && state.view.toolId === v.toolId) {
             keepAlivePage(page, v.toolId);
           }
         }).catch((e) => {
@@ -1875,7 +1882,7 @@
   }
 
   /* ============ 首页 ============ */
-  function toolCard(t, { showStar = true } = {}) {
+  function toolCard(t, { showStar = true, selectMode = null } = {}) {
     const danger = isDangerTool(t.id);
     const dangerOn = isDangerEnabled(t.id);
     const card = div('tool-card' + (danger ? ' danger' : '') + (danger && !dangerOn ? ' closed' : ''));
@@ -1890,6 +1897,7 @@
     card.appendChild(info);
     /* 工具卡是首页最主要的入口，之前纯 div + click。
      * 读屏名称带上「高危/未启用」状态，否则键盘用户不知道该页需要先去设置开启。 */
+    if (selectMode) return /** @type {any} */ (window).FavBatchUI.decorateCard(card, t, TN, selectMode);
     makeButtonLike(card, TN(t) + (danger ? (dangerOn ? '（' + T('badge.danger') + '）' : '（' + T('badge.disabled') + '）') : ''));
     if (danger && !dangerOn) {
       const lock = div('tc-lock', icon('lock'));
@@ -2111,65 +2119,56 @@
 
     renderResults();
   }
+  /* 收藏批量管理：逻辑与批量态都在 lib/fav-batch-ui.js（见该文件头）。 */
   function renderFavPage(page) {
-    page.appendChild(div('tool-header', div('th-icon', iconLg('star')), div('', h('h2', null, T('nav.favorites')), h('div', { class: 'th-desc' }, T('fav.desc')), )));
-    const favs = state.favorites.map(id => R.get(id)).filter(toolVisible);
-    const card = div('card');
-    if (favs.length) { const grid = div('tool-grid', ...favs.map(t => toolCard(t))); const CD = /** @type {any} */ (window).CardDrag; card.appendChild(grid); if (CD && CD.attachFavorites) CD.attachFavorites(grid); }
-    else card.appendChild(div('empty-tip', T(state.favorites.some(id => R.get(id)) ? 'fav.emptyHidden' : 'fav.empty')));
-    page.appendChild(card);
+    const U = /** @type {any} */ (window).FavBatchUI;
+    if (U) U.renderFavPage(page, { toolCard, onRender: () => render() });
+    else page.appendChild(div('card', div('empty-tip', T('fav.empty'))));
   }
+
   /**
- * 取一个模块的工具，按「自定义序 → 默认序」排好。
- *
- * 【为什么自定义序要整组存】用户拖动过后，他不希望下次进来又变回字母序；
- * 但也不能让「只拖了一个、其它还在原处」造成"我拖了 A 到第一，
- * 怎么 B 还在前面"的困惑。所以拖动时把整组顺序快照下来。
+ * 取一个模块的工具，按「自定义序 → 默认序」排好，再过滤隐藏项。
+ * 顺序模型与合并算法在 lib/card-layout.js，DOM 接线在 js/card-grid.js。
  */
 function orderedToolsOf(moduleId) {
-  const all = R.byModule(moduleId).filter(toolVisible);
-  const S = window.SortTools;
-  if (!S) return all;
-  const opts = {
-    nameOf: (t) => (typeof TN === 'function' ? TN(t) : (t && t.name) || ''),
-    initialOf: (window.Pinyin && window.Pinyin.initialOf) || null,
-  };
-  const custom = (state.toolOrder && state.toolOrder[moduleId]) || null;
-  return S.applyCustomOrder(all, custom, opts);
+  if (CardGrid) {
+    return CardGrid.orderedTools({
+      tools: R.byModule(moduleId),
+      order: (state.toolOrder && state.toolOrder[moduleId]) || null,
+      isVisible: toolVisible,
+      cardLayout: CardLayout,
+      nameOf: (t) => (typeof TN === 'function' ? TN(t) : (t && t.name) || ''),
+      initialOf: (/** @type {any} */ (window).Pinyin && /** @type {any} */ (window).Pinyin.initialOf) || null,
+    });
+  }
+  return R.byModule(moduleId).filter(toolVisible);
 }
 
 /**
  * 给网格挂上拖拽；拖动结束后把新顺序存进 store 与 state。
+ * 具体接线（含隐藏项合并、切页清理）在 js/card-grid.js。
  */
 function attachCardDrag(grid, moduleId) {
-  if (!window.CardDrag || !grid) return null;
-  const h = window.CardDrag.attach(grid, {
-    idOf: (el) => (el && el.dataset ? el.dataset.toolId || null : null),
-    onReorder: (ids) => {
-      if (!Array.isArray(ids) || !ids.length) return;
+  if (!CardGrid) return null;
+  return CardGrid.attach({
+    grid,
+    moduleId,
+    getTools: () => R.byModule(moduleId),
+    getOrder: () => (state.toolOrder && state.toolOrder[moduleId]) || null,
+    saveOrder: (next) => {
       state.toolOrder = state.toolOrder || {};
-      state.toolOrder[moduleId] = ids;
+      state.toolOrder[moduleId] = next;
       /* 【写的键必须和启动时读的键一致】原来写的是 storeKeyOf(moduleId)（'toolOrder.text'），
        * 而 loadUserData 读的是 'toolOrder' 整个对象 —— 拖完一重启顺序就丢，看起来像没做拖拽。 */
       try {
         invoke(Channels.CHANNELS.STORE.SET, 'toolOrder', state.toolOrder).catch(() => {});
       } catch (e) { /* 持久化失败不该影响界面 */ }
     },
+    cardLayout: CardLayout,
+    nameOf: (t) => (typeof TN === 'function' ? TN(t) : (t && t.name) || ''),
+    initialOf: (/** @type {any} */ (window).Pinyin && /** @type {any} */ (window).Pinyin.initialOf) || null,
+    onCleanup: /** @type {any} */ (window).App.onCleanup,
   });
-  if (h) {
-    /* 【清理里要清掉拖拽残留】万一用户在拖动过程中切页，
-     * 被拖的卡片已经被 append 到 body 下了，不清会永久浮在那儿。 */
-    window.App.onCleanup(() => {
-      try { h.destroy(); } catch (e) {}
-      try {
-        document.querySelectorAll('.tool-card-dragging').forEach((el) => el.remove());
-        document.querySelectorAll('.tool-card-placeholder').forEach((el) => el.remove());
-        /* 拖拽中切页：body 上的"禁止选中"也必须摘掉，否则整站从此选不中文字 */
-        document.body.classList.remove('card-dragging-active');
-      } catch (e) {}
-    });
-  }
-  return h;
 }
 
 function renderModulePage(page, moduleId) {
@@ -2834,8 +2833,12 @@ function renderModulePage(page, moduleId) {
     try {
       const health = await invoke(Channels.CHANNELS.STORE.HEALTH);
       if (health && health.ok === false) {
-        toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 12000);
-        console.error('[store] 数据文件损坏。原文件副本：', health.corruptCopy || '(另存失败)', '当前数据文件：', health.file);
+        if (health.reason === 'future') {
+          toast(T('app.storeFuture', { version: health.futureVersion || '?' }), 'error', 120000);
+        } else {
+          toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 120000);
+        }
+        console.error('[store] 数据文件异常。原因：', health.reason || 'corrupt', '原文件副本：', health.corruptCopy || '(无)', '当前数据文件：', health.file);
       }
     } catch (e) { /* 老版本主进程没有这条通道，忽略 */ }
 

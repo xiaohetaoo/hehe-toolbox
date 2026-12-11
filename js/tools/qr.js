@@ -11,6 +11,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, h, toast, copyText, filePicker } = window.ui;
   const { invoke } = window.api;
+  const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'dev';
   const MAX_QR_PIXELS = 16 * 1000 * 1000;
   const T = (zh, vars) => TT('qr', zh, vars);
@@ -84,6 +85,16 @@
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0);
           const data = ctx.getImageData(0, 0, w, h0);
+          /* jsQR 不在首屏加载：识别前按需取。加载失败必须告诉用户，
+           * 不能落进「未识别到二维码」——那会把环境问题说成图片问题。 */
+          if (!window.jsQR && Vendor) {
+            try { await Vendor.ensure('jsqr'); }
+            catch (e) {
+              result.value = '';
+              toast(T('二维码识别引擎加载失败：') + window.api.errText(e), 'error');
+              return;
+            }
+          }
           const code = window.jsQR ? window.jsQR(data.data, canvas.width, canvas.height) : null;
           if (code && code.data) {
             result.value = code.data;

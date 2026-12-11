@@ -31,14 +31,14 @@ t('CD1 模块页用 orderedToolsOf 取顺序（不是直接用注册序）', () 
 });
 
 t('CD2 默认排序真的走拼音（不是只写了函数没调用）', () => {
-  /* 锁的是：orderedToolsOf 里没把 initialOf 传进去 —— 退化成不排序。 */
-  const seg = app.slice(app.indexOf('function orderedToolsOf'), app.indexOf('function orderedToolsOf') + 700);
-  assert.ok(/initialOf/.test(seg), '没传 initialOf，拼音排序不会生效');
-  assert.ok(/Pinyin\.initialOf/.test(seg), '没从 window.Pinyin 取首字母');
-  /* 锁的是：卡片排序/拖拽的接线断了一处 —— 要么顺序不生效，
-   * 要么拖到一半切页留下浮空的卡片。只能源码断言：拖拽是
-   * 指针事件流，行为测试要造真实 DOM 与 PointerEvent。 */
-  assert.ok(/entityOf|applyCustomOrder/.test(seg), '没有调用 applyCustomOrder');
+  /* 锁的是：orderedToolsOf 里没把 initialOf 交给 CardGrid —— 退化成不排序。
+   * 具体的全量排序/隐藏项合并已由 test-card-layout.js 用行为断言覆盖；
+   * 这里只锁 App 到 CardGrid 的接线，不再要求 app.js 自己调 applyCustomOrder。 */
+  assert.ok(/CardGrid\.orderedTools\(/.test(app), '模块页没有把排序交给 CardGrid');
+  /* 锁的是：拼音首字母没有从 Pinyin 传给排序插件 —— 默认排序退化成注册序。 */
+  assert.ok(/initialOf/.test(app), '没传 initialOf，拼音排序不会生效');
+  /* 锁的是：首字母来源写错 —— 传了空串，看起来有排序实际全同序。 */
+  assert.ok(/Pinyin\.initialOf/.test(app), '没从 window.Pinyin 取首字母');
 });
 
 t('CD3 每个卡片都写了 data-tool-id', () => {
@@ -69,15 +69,32 @@ t('CD5 拖拽顺序会持久化到 store，而且写的键就是启动时读的�
 });
 
 t('CD6 切页会清掉拖拽残留', () => {
-  /* 锁的是：拖到一半切页 —— 被拖的卡片已经 append 到 body 下，
-   * 不清就永久浮在屏幕上。 */
-  assert.ok(/tool-card-dragging/.test(app), '清理里没有移除 dragging 残留');
-  assert.ok(/tool-card-placeholder/.test(app), '清理里没有移除占位块');
-  /* 锁的是：卡片排序/拖拽的接线断了一处 —— 要么顺序不生效，
-   * 要么拖到一半切页留下浮空的卡片。只能源码断言：拖拽是
-   * 指针事件流，行为测试要造真实 DOM 与 PointerEvent。 */
-  assert.ok(/onCleanup/.test(app.slice(app.indexOf('function attachCardDrag'), app.indexOf('function attachCardDrag') + 1600)),
-    '没有登记 onCleanup');
+  /* 【行为测试】拖到一半切页 —— 被拖的卡片已经 append 到 body 下，
+   * 不清就永久浮在屏幕上。这里给 CardGrid 一个假 drag / 假 document，
+   * 直接验证它登记的 onCleanup 真的执行 destroy 并清理三个残留点；
+   * 不再读 js/card-grid.js 的源码字符串。 */
+  const CardGrid = require('../js/card-grid');
+  const removed = [];
+  const oldDoc = global.document;
+  global.document = {
+    querySelectorAll: (sel) => ({ forEach: (fn) => { removed.push(sel); fn({ remove() {} }); } }),
+    body: { classList: { removed: [], remove(c) { this.removed.push(c); } } },
+  };
+  let destroyed = false, cleanup = null;
+  try {
+    CardGrid.attach({
+      grid: {}, cardDrag: { attach: () => ({ destroy: () => { destroyed = true; } }) },
+      onCleanup: (fn) => { cleanup = fn; },
+    });
+    assert.ok(cleanup, '没有登记 onCleanup');
+    cleanup();
+    assert.ok(destroyed, 'onCleanup 没有调用 CardDrag 的 destroy');
+    assert.ok(removed.includes('.tool-card-dragging'), '清理里没有移除 dragging 残留');
+    assert.ok(removed.includes('.tool-card-placeholder'), '清理里没有移除占位块');
+    assert.ok(global.document.body.classList.removed.includes('card-dragging-active'), '没有摘掉 body 的禁止选中类');
+  } finally {
+    global.document = oldDoc;
+  }
 });
 
 t('CD7 拖拽用 Pointer Events（不是 HTML5 drag）', () => {
@@ -110,17 +127,22 @@ t('CD10 点收藏星星不会触发拖拽', () => {
   assert.ok(/tc-star/.test(drag), '没有排除收藏按钮');
 });
 
-t('CD11 脚本加载顺序：sort-tools 与 card-drag 都早于 app.js', () => {
-  /* 锁的是：app.js 执行时 window.SortTools / window.CardDrag 还没定义，
+t('CD11 脚本加载顺序：排序与拖拽依赖都早于 app.js', () => {
+  /* 锁的是：app.js 执行时 window.SortTools / window.CardDrag / window.CardGrid 还没定义，
    * 排序和拖拽静默失效。 */
   const iSort = html.indexOf('<script src="lib/sort-tools.js">');
   const iDrag = html.indexOf('<script src="js/card-drag.js">');
+  const iLayout = html.indexOf('<script src="lib/card-layout.js">');
+  const iGrid = html.indexOf('<script src="js/card-grid.js">');
   const iApp = html.indexOf('<script src="js/app.js">');
   assert.ok(iSort > 0, '没有加载 sort-tools.js');
   assert.ok(iDrag > 0, '没有加载 card-drag.js');
+  assert.ok(iLayout > 0, '没有加载 card-layout.js');
+  assert.ok(iGrid > 0, '没有加载 card-grid.js');
   assert.ok(iApp > 0, '找不到 app.js');
   assert.ok(iSort < iApp, 'sort-tools.js 必须早于 app.js');
   assert.ok(iDrag < iApp, 'card-drag.js 必须早于 app.js');
+  assert.ok(iLayout < iGrid && iGrid < iApp, 'card-layout.js 与 card-grid.js 必须早于 app.js');
 });
 
 t('CD12 有拖拽的样式（占位块 + 拿起态）', () => {

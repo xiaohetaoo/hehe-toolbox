@@ -140,8 +140,8 @@
           if (memHist.length > 120) memHist.shift();
           cpuNow.textContent = s.cpu.toFixed(1);
           memNow.textContent = s.memPct.toFixed(1);
-          cpuNow.style.color = s.cpu >= 80 ? 'var(--warning)' : 'var(--primary)';
-          memNow.style.color = s.memPct >= 80 ? 'var(--warning)' : 'var(--primary)';
+  cpuNow.style.color = s.cpu >= 80 ? 'var(--warning-text)' : 'var(--primary-text)';
+  memNow.style.color = s.memPct >= 80 ? 'var(--warning-text)' : 'var(--primary-text)';
           cpuChart.draw(cpuHist, {});
           memChart.draw(memHist, {});
         });
@@ -716,7 +716,7 @@
               h('div', { class: 'field-hint mono', style: { fontSize: '11px' } }, it.path),
               meta),
             it.needsAdmin ? h('span', { class: 'tag tag-orange', style: { marginLeft: 'auto' } }, '需要管理员') : null,
-            h('span', { class: 'tag tag-blue', style: { marginLeft: it.needsAdmin ? '6px' : 'auto' } }, fmtBytes(it.size)),
+            h('span', { class: 'tag tag-blue', style: { marginLeft: it.needsAdmin ? '6px' : 'auto' } }, fmtBytes(it.size) + (it.sizeTruncated ? '（未完全统计）' : '')),
             h('span', { class: 'field-hint', style: { width: '80px', textAlign: 'right' } }, it.files + ' 个文件')));
         }
       }
@@ -731,8 +731,8 @@
           const r = await invoke(Channels.CHANNELS.FS.CLEAN_JUNK, targets, true);
           /* 有失败时不能报成功：用户会以为都清掉了（主进程会拒绝不在扫描结果内的路径）。 */
           const nErr = (r.errors || []).length;
-          if (nErr) toast(`已清理 ${fmtBytes(r.bytes)}，${nErr} 项未能清理：` + r.errors.slice(0, 3).join('；'), 'warn', 6000);
-          else toast(`已清理 ${fmtBytes(r.bytes)}`, 'success');
+          if (nErr) toast(`已清理 ${fmtBytes(r.bytes)}${r.sizeTruncated ? '（实际可能更多）' : ''}，${nErr} 项未能清理：` + r.errors.slice(0, 3).join('；'), 'warn', 6000);
+          else toast(`已清理 ${fmtBytes(r.bytes)}${r.sizeTruncated ? '（实际可能更多）' : ''}`, 'success');
           cleanBtn.disabled = false; scanBtn.disabled = false; scanBtn.click();
         } catch (e) { cleanBtn.disabled = false; scanBtn.disabled = false; toast(window.api.errText(e), 'error'); }
       }, 'refresh');

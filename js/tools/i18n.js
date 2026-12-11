@@ -57,6 +57,7 @@
       '识别成功': 'Decoded successfully',
       '未识别到二维码，请确保图片清晰完整':
         'No QR code found — make sure the image is clear and complete',
+      '二维码识别引擎加载失败：': 'Failed to load the QR decoder: ',
       '图片加载失败，请确认文件是有效的图片':
         'Failed to load the image — make sure the file is a valid image',
       '图片尺寸无效，请换一张图片':
@@ -92,6 +93,8 @@
     snip: {
       '请在屏幕上拖动框选区域…（Esc 取消）': 'Drag to select a region on screen… (Esc to cancel)',
       '截图窗口已打开': 'Screenshot window opened',
+      '已有截图正在进行，请先完成或取消': 'A screenshot is already in progress — finish or cancel it first',
+      '截图未能启动': 'The screenshot could not be started',
       '截图标注': 'Snip & Annotate',
       '开始截图': 'Start snip',
       '拖动框选 → 工具条标注（矩形/箭头/画笔/文字/马赛克，可撤销）→ 复制 / 保存 / 贴图 / OCR':
@@ -445,6 +448,7 @@
       '请先提供图片': 'Provide an image first',
       '上一次识别还没结束': 'The previous OCR run is still going',
       'OCR 引擎未加载，请重启应用': 'The OCR engine did not load; please restart the app',
+      'OCR 引擎加载失败：': 'Failed to load the OCR engine: ',
 
       '图片': 'Image',
       '识别': 'OCR',

@@ -35,10 +35,10 @@ const CH = require('../lib/channels').CHANNELS;   // IPC 通道名唯一来源
 const { makeCached } = require('../lib/query-cache');
 
 /**
- * @param {{handle: Function, send: Function, runCmd: Function, ps: Function,
+ * @param {{handle: Function, runCmd: Function, ps: Function,
  *          psSoft: Function, psSingleQuote: Function, fmtErr: Function,
  *          spawnDetached: Function, pathExists: Function, isRunningAsAdmin: Function,
- *          storeGet: Function, storeSet: Function, prefsGet: Function,
+ *          storeGet: Function, storeSet: Function,
  *          dangerousEnabled: Function, dangerousDenied: Function,
  *          DANGEROUS_POWER_ACTIONS: string[]}} ctx
  *

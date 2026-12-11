@@ -44,25 +44,12 @@ t('13a split-file 失败时销毁读流并清掉分片', () => {
 });
 
 t('13b 行为：预置同名分片后调用，reject 且不残留', async () => {
-  const code = stripComments(mainSrc);
-  const i = handlerIndex(code, 'fs:split-file');
-  const open = code.indexOf('{', i);
-  let depth = 0, j = open, inS = null;
-  while (j < code.length) {
-    const c = code[j];
-    if (inS) { if (c === '\\') j++; else if (c === inS) inS = null; j++; continue; }
-    if (c === '/' && code[j + 1] === '/') { const nl = code.indexOf('\n', j); j = nl === -1 ? code.length : nl; continue; }
-    if (c === '/' && code[j + 1] === '*') { const e = code.indexOf('*/', j + 2); j = e === -1 ? code.length : e + 2; continue; }
-    if (c === "'" || c === '"' || c === '`') { inS = c; j++; continue; }
-    if (c === '{') depth++;
-    else if (c === '}') { depth--; if (depth === 0) { j++; break; } }
-    j++;
-  }
-  const body = code.slice(open, j);
-  /* 形参名是 (e, p, chunkMB, outDir)，包装层必须同名地把参数传进去，
-   * 否则 body 里引用 p 会得到 "p is not defined"（第一次跑就撞上了）。 */
-  const fn = new Function('path', 'fsp', 'fs', 'send', 'pathGuard',
-    'return async (e, p, chunkMB, outDir) => ' + body + ';')(path, fs.promises, fs, () => {}, require('../lib/path-guard'));
+  /* 【改用真实 handler】原来这条是从拼接源码里把 handler 的函数体抠出来、
+   * 用 new Function 复刻一份再跑。分割登记成任务之后，handler 只剩薄薄一层包装
+   * （真正的实现在 splitFileImpl 里），抠出来的函数体一调用就是 ReferenceError。
+   * loadFsOps() 装的是**真实实现**，测到的才是真行为（13c 一直就是这么跑的）。 */
+  const { loadFsOps } = require('./lib/fs-handlers');
+  const { CH, handlers } = loadFsOps();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-split-'));
   try {
     const src = path.join(dir, 'big.bin');
@@ -71,7 +58,7 @@ t('13b 行为：预置同名分片后调用，reject 且不残留', async () => 
     fs.mkdirSync(outDir);
     // 预置一个同名 part1 → flags:'wx' 必然 EEXIST
     fs.writeFileSync(path.join(outDir, 'big.bin.part1'), 'x');
-    await assert.rejects(() => fn({}, src, 1, outDir), /同名分片/,
+    await assert.rejects(() => handlers.get(CH.FS.SPLIT_FILE)({}, src, 1, outDir), /同名分片/,
       '预置同名分片后应当明确拒绝（而不是静默覆盖）');
     // 目录里只应剩那个我们预置的文件
     const left = fs.readdirSync(outDir);

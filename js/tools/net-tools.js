@@ -450,13 +450,13 @@
         result.style.color = 'var(--text-3)';
         try {
           const r = await invoke(Channels.CHANNELS.NET.TCP_TEST, hostIn.value.trim(), parseInt(portIn.value), 5000);
-          result.style.color = r.open ? 'var(--success)' : 'var(--danger)';
+          result.style.color = r.open ? 'var(--success-text)' : 'var(--danger-text)';
           result.textContent = r.open ? `✓ 端口开放（连接耗时 ${r.ms}ms）` : '✗ 端口不通或被拒绝';
         } catch (e) {
           /* 主进程这一路把 errno 写进了 message（connect ECONNREFUSED …），
            * 但仍是英文。统一交给 NetError 说中文。 */
           result.textContent = '✗ ' + (window.NetError ? window.NetError.text(e) : e.message);
-          result.style.color = 'var(--danger)';
+          result.style.color = 'var(--danger-text)';
         }
       }
       page.appendChild(div('card', div('card-title', '测试目标'),

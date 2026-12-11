@@ -28,6 +28,7 @@ function fresh(opts = {}) {
   const calls = [];
   const toasts = [];
   const refreshed = [];
+  let getCount = 0;
   const win = {
     Channels: { CHANNELS: { STORE: { GET: 'store:get', SET: 'store:set' } } },
     addEventListener() {},
@@ -39,6 +40,11 @@ function fresh(opts = {}) {
       invoke: (ch, key, val) => {
         calls.push({ ch, key, val });
         if (opts.reject) return Promise.reject(new Error('磁盘满了'));
+        /* rejectGetOnce：只有第一次 store:get 失败（模拟启动时读盘失败、
+         * 之后恢复正常）—— 用来验「读失败后写盘前必须重读」。 */
+        if (opts.rejectGetOnce && ch === 'store:get' && ++getCount === 1) {
+          return Promise.reject(new Error('读盘失败'));
+        }
         if (ch === 'store:get') return Promise.resolve(opts.stored === undefined ? [] : opts.stored);
         return Promise.resolve(true);
       },
@@ -87,6 +93,31 @@ t('CM3 load()：走 store:get，读到坏数据也清洗；读失败当没有隐
   const bad = fresh({ reject: true });
   assert.deepStrictEqual(await bad.mod.load(), []);
   assert.strictEqual(bad.mod.isLoaded(), true, '读失败也要标记已加载，否则会一直重试');
+});
+
+t('CM3b 读失败后写盘前必须重读，不能把磁盘上的隐藏列表覆盖掉（2026-12-10）', async () => {
+  /* 锁的是：load() 读失败时内存里的 hidden 是空的，之后用户隐藏一张卡，
+   * 直接写盘会把磁盘上真正的隐藏列表（可能 20 条）整个覆盖成只有这一条 ——
+   * 用户只是隐藏了一张卡，却悄悄丢掉了之前隐藏的所有卡。 */
+  const { mod, calls, toasts } = fresh({ rejectGetOnce: true, stored: ['x', 'y'] });
+  assert.deepStrictEqual(await mod.load(), [], '读失败应按「没有隐藏」渲染');
+  assert.strictEqual(mod.isHidden('x'), false);
+
+  assert.strictEqual(await mod.hideTool({ id: 'a' }), true, '重读成功后应当能正常隐藏');
+  const set = calls.find((c) => c.ch === 'store:set');
+  assert.deepStrictEqual(set, { ch: 'store:set', key: 'hiddenTools', val: ['x', 'y', 'a'] },
+    '写盘内容没有带上磁盘上原有的隐藏项');
+  assert.deepStrictEqual(mod.hiddenIds(), ['x', 'y', 'a']);
+  assert.strictEqual(toasts.filter((x) => x.type === 'error').length, 0);
+});
+
+t('CM3c 读失败且重读也失败 → 拒绝写盘并报错（宁可不改也不能覆盖）', async () => {
+  const { mod, calls, toasts } = fresh({ reject: true });
+  await mod.load();
+  assert.strictEqual(await mod.hideTool({ id: 'a' }), false, '读不到却仍然写了盘');
+  assert.strictEqual(calls.some((c) => c.ch === 'store:set'), false, '不该有任何写盘');
+  assert.deepStrictEqual(mod.hiddenIds(), [], '内存里不该留下隐藏项');
+  assert.ok(toasts.some((x) => x.type === 'error'), '没有报错提示');
 });
 
 t('CM4 hideTool：写盘成功才改内存，并通知监听器与界面刷新', async () => {

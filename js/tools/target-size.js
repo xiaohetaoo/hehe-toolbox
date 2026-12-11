@@ -268,12 +268,16 @@
             const dst = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, tmpDir + '/' + base + '.' + outExt);
             // rename 可能因跨卷/占用失败，此时文件还在候选名上——
             // 必须如实返回实际路径，否则界面给出一个不存在的输出文件
+            // 【走 OWN_RENAME】候选文件是本工具自己刚写的，不该被「文件删除」
+            // 高危门禁挡住（默认关闭时这里必然失败，输出名会永远带着 (tsN) 后缀）。
             let finalPath = dst;
-            try { await invoke(Channels.CHANNELS.FS.RENAME, cand, dst); }
+            try { await invoke(Channels.CHANNELS.FS.OWN_RENAME, cand, dst); }
             catch (e) { finalPath = cand; }
             return { ok: true, out: finalPath, srcSize: srcBytes, outSize: bytes, rounds: round + 1 };
           }
-          try { await invoke(Channels.CHANNELS.FS.DELETE, cand); } catch (e) {}
+          /* 没达标的候选是自己刚写的，走 OWN_DELETE（不进门禁）；
+           * 失败也无所谓 —— 下一轮会换新名字，tmpDir 在任务结束时会整体清掉。 */
+          try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
           setRow(rowIdx, { pct: ((round + 1) / 8) * 99 });
           if (verdict.done) { lastErr = verdict.reason || '未能压到目标体积'; break; }
         }

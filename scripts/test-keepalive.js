@@ -178,9 +178,10 @@ t('KA-8 保活上限必须可在 1~10 之间调整，且能立刻生效', () => 
   assert.ok(/function applyKeepAliveLimit\(/.test(SRC), '缺少 applyKeepAliveLimit');
   const i = SRC.indexOf('function applyKeepAliveLimit(');
   const seg = SRC.slice(i, i + 900);
-  /* 锁的是：夹取只做一半（只限上限不限下限，0 或负数会直接清空保活）。 */
-  assert.ok(/if \(n < KEEPALIVE_MIN\) n = KEEPALIVE_MIN;/.test(seg), '没有夹下限');
-  assert.ok(/if \(n > KEEPALIVE_MAX_LIMIT\) n = KEEPALIVE_MAX_LIMIT;/.test(seg), '没有夹上限');
+  /* 锁的是：夹取只做一半（只限上限不限下限，0 或负数会直接清空保活）。
+   * 具体 1~10 的夹取行为由 test-keepalive-policy.js 的 KP1 用输入/输出矩阵覆盖，
+   * 这里只锁 App 真的调了那份共用策略，不再复制区间判断。 */
+  assert.ok(/KeepAlivePolicy\.clampLimit\(/.test(seg), '没有调用 KeepAlivePolicy.clampLimit');
   /* 锁的是：改小后不立刻淘汰 —— 用户会以为设置没生效。 */
   assert.ok(/while \(keepAlive\.size > KEEPALIVE_MAX\) evictOne\(\)/.test(seg),
     'applyKeepAliveLimit 里没有立刻淘汰，调小上限要等下次切页才生效');

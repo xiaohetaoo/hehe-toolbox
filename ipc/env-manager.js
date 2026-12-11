@@ -136,15 +136,40 @@ module.exports = function register(ctx, deps) {
   async function exists(p) { try { await fsp.access(p); return true; } catch (e) { return false; } }
 
   /* ---------- 安全解压 ---------- */
-  function assertSafeZipEntries(zip) {
-    const entries = zip.getEntries();
-    if (entries.length > 200000) throw new Error('压缩包条目过多，已拒绝解压');
-    for (const e of entries) {
-      const n = String(e.entryName || '').replace(/\\/g, '/');
+  /* 【只做路径安全这一层，不套 archiveGuard 全套】
+   * 这里的包是**SHA-256 钉死**的官方运行时包（见 lib/env-catalog.js），
+   * 而 archiveGuard 会无条件拒绝符号链接条目 —— python-build-standalone
+   * 这类包本来就带链接，套全套会把正常安装拒掉。
+   * 所以这里只守「条目名不能指向目标目录外」这一条真正的越界风险，
+   * 三种格式（zip / 7z / tar.gz）共用同一份判据。 */
+  function assertSafeEntryNames(names) {
+    const list = Array.isArray(names) ? names : [];
+    if (list.length > 200000) throw new Error('压缩包条目过多，已拒绝解压');
+    for (const raw of list) {
+      const n = String(raw || '').replace(/\\/g, '/');
       if (!n || n.startsWith('/') || /^[A-Za-z]:/.test(n) || n.split('/').includes('..')) {
         throw new Error('压缩包包含不安全路径：' + n);
       }
     }
+  }
+  function assertSafeZipEntries(zip) {
+    assertSafeEntryNames(zip.getEntries().map((e) => e.entryName));
+  }
+  /* 7z / tar.gz 原来直接 `7za x`，完全没有条目名检查 —— 而 `-y` 又会让
+   * 7-Zip 对「危险相对路径」的询问自动答是。先列一遍目录、把条目名过一遍判据，
+   * 再解。列表失败按「无法确认安全」处理，直接拒绝。 */
+  async function assertSafeSevenEntries(archive) {
+    const sevenZa = require('7zip-bin').path7za;
+    const r = await runCmd(sevenZa, ['l', '-slt', '-ba', '-sccUTF-8', '--', archive], { timeout: 180000, allowNonZero: true });
+    if (r.code !== 0) {
+      throw new Error('无法读取压缩包目录：' + String(r.stderr || r.stdout || '').trim().split(/\r?\n/).slice(-2).join(' '));
+    }
+    const names = [];
+    for (const line of String(r.stdout || '').split(/\r?\n/)) {
+      const m = /^Path = (.+)$/.exec(line);
+      if (m) names.push(m[1]);
+    }
+    assertSafeEntryNames(names);
   }
 
   async function extractArchive(archive, staging, rt) {
@@ -157,6 +182,7 @@ module.exports = function register(ctx, deps) {
     }
     const sevenZa = require('7zip-bin').path7za;
     if (rt.archive === '7z') {
+      await assertSafeSevenEntries(archive);
       const r = await runCmd(sevenZa, ['x', archive, '-o' + staging, '-y', '-bd'], { timeout: 300000, allowNonZero: true });
       if (r.code !== 0) throw new Error('解压失败：' + String(r.stderr || r.stdout || '').trim().split(/\r?\n/).slice(-2).join(' '));
       return;
@@ -169,6 +195,8 @@ module.exports = function register(ctx, deps) {
       if (r.code !== 0) throw new Error('解压 gz 失败');
       const tarFile = (await fsp.readdir(gzOut)).find((n) => /\.tar$/i.test(n));
       if (!tarFile) throw new Error('tar.gz 里没有 tar 包');
+      /* 真正会写出文件的是第二步（解 tar），所以检查放在这一步之前。 */
+      await assertSafeSevenEntries(path.join(gzOut, tarFile));
       r = await runCmd(sevenZa, ['x', path.join(gzOut, tarFile), '-o' + staging, '-y', '-bd'], { timeout: 300000, allowNonZero: true });
       if (r.code !== 0) throw new Error('解压 tar 失败');
       await fsp.rm(gzOut, { recursive: true, force: true }).catch(() => {});

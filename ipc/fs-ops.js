@@ -43,19 +43,34 @@ handle(CH.FS.READ_TEXT, async (e, p) => {
   const st = await fsp.stat(p);
   if (st.size > TEXT_LIMIT) throw new Error('文件超过 8MB，请使用文本分批读取或文件处理工具');
   const buf = await fsp.readFile(p);
-  let content = buf.toString('utf8');
-  if (content.includes('\uFFFD')) {
-    try { content = new TextDecoder('gbk').decode(buf); } catch (err) {}
+  /* 【先认 BOM，再谈兜底】UTF-16 文件（PowerShell 5.1 的 Out-File / `>` 默认编码、
+   * .reg 导出、记事本另存）按 UTF-8 解码必然满屏 U+FFFD，接着被下面的 GBK 兜底
+   * 解成**另一种**乱码 —— 不抛错，用户只看到一屏乱码，diff/批处理结果全废。
+   * 顺带剥掉 UTF-8 BOM：留下的 U+FEFF 会让 diff 把首行判成不同、正则锚点失效。 */
+  let content, encoding = 'utf8';
+  if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+    try { content = new TextDecoder('utf-16le').decode(buf.subarray(2)); encoding = 'utf16le'; } catch (err) { content = null; }
+  } else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+    try { content = new TextDecoder('utf-16be').decode(buf.subarray(2)); encoding = 'utf16be'; } catch (err) { content = null; }
   }
-  return { content, size: st.size };
+  if (content == null) {
+    const body = (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) ? buf.subarray(3) : buf;
+    encoding = 'utf8';
+    content = body.toString('utf8');
+    if (content.includes('\uFFFD')) {
+      try { content = new TextDecoder('gbk').decode(body); encoding = 'gbk'; } catch (err) {}
+    }
+  }
+  return { content, size: st.size, encoding };
 });
 // 写文件（覆盖式）。三个风险要挡住：
 //   1) 目标是系统关键目录里的文件 -> 拒绝
 //   2) 写入中途失败会留下半截文件，破坏用户原有内容
 //   3) 替换过程中目标路径出现「空窗期」，此时任何中断都会让原文件彻底消失
-// 做法：写同目录临时文件 -> 原子改名；Windows 上 rename 不能覆盖已存在目标，
-// 就用「把原文件改名备份 -> 临时文件改名到位 -> 删备份」三段式，
-// 任何一步失败都能把原文件恢复回去。
+// 做法：写同目录临时文件 -> 原子改名。实测（Node 24 / Windows）fsp.rename 对已存在
+// 目标是**覆盖**语义（libuv 走 MoveFileExW + MOVEFILE_REPLACE_EXISTING），所以下面那句
+// rename 就是最终路径；「原文件先改名备份 -> 新文件上位 -> 删备份」的三段式只在 rename
+// 因共享冲突/权限失败时才会进入（那种情况下把原文件改名通常同样失败），保留它是兜底。
 async function writeFileAtomic(dest, data, encoding) {
   const bad = pathGuard.checkOverwritable(dest);
   if (bad) throw pathGuard.err(bad.code, bad.reason);
@@ -477,12 +492,12 @@ handle(CH.FS.DIR_CHILDREN, async (e, dir, opts = {}) => {
     for (const ent of entries) {
       if (cancelRef.canceled) break;
       const full = path.join(abs, ent.name);
-      let size = 0, n = 0, isDir = false, mtime = 0;
+      let size = 0, n = 0, isDir = false, mtime = 0, trunc = false;
       try {
         if (ent.isDirectory()) {
           isDir = true;
           const r = await dirSizeFast(full);
-          size = r.size; n = r.files;
+          size = r.size; n = r.files; trunc = !!r.truncated;
           /* 【目录也要带 mtime】定时备份页的「最近备份」按 mtime 倒序排、并显示
            * 备份时间，而这里原来只给文件取 mtime —— 目录项的 mtime 恒为 undefined，
            * 排序失真、时间列永远显示「—」。目录本来就要 walk 一遍算体积，
@@ -496,7 +511,11 @@ handle(CH.FS.DIR_CHILDREN, async (e, dir, opts = {}) => {
         }
       } catch (err) { continue; }
       files += n; totalSize += size;
-      children.push({ name: ent.name, path: full, isDir, size, files: n, mtime });
+      const child = { name: ent.name, path: full, isDir, size, files: n, mtime };
+      /* 只在真的撞到 5 万文件上限时才带这个标记：界面据此把体积显示成「≥ X（未完全统计）」，
+       * 而不是让所有行都多一个恒为 false 的字段。 */
+      if (trunc) child.sizeTruncated = true;
+      children.push(child);
       const now = Date.now();
       /* 进度事件的 kind 必须与 scan-tree 区分开：渲染层的「扫描中…」文案
        * 是按 kind='scan' 订阅的，下钻时复用同一个 kind 会把
@@ -681,17 +700,17 @@ handle(CH.FS.SCAN_JUNK, async () => {
     const extra = { defaultOff: !!c.defaultOff, needsAdmin: !!c.needsAdmin, hint: c.hint || '' };
     if (c.ownOnly) {
       // 只列本应用自己的临时产物
-      let size = 0, files = 0;
+      let size = 0, files = 0, truncated = false;
       const targets = [];
       const entries = await fsp.readdir(c.path).catch(() => []);
       for (const n of entries) {
         if (!isOwnTempName(n)) continue;   // 白名单：绝不动别人的东西
         const full = path.join(c.path, n);
         const lst = await fsp.lstat(full).catch(() => null); const r = !lst ? { size: 0, files: 0 } : lst.isSymbolicLink() ? { size: 0, files: 1 } : await dirSizeFast(full);
-        size += r.size; files += r.files;
+        size += r.size; files += r.files; if (r.truncated) truncated = true;
         targets.push(full);
       }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets }, extra));
+      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated }, extra));
       continue;
     }
     if (c.filePattern) {
@@ -715,12 +734,12 @@ handle(CH.FS.SCAN_JUNK, async () => {
       for (const t of targets) {
         try { const st = await fsp.stat(t); size += st.size; files++; } catch (err) {}
       }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets }, extra));
+      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: false }, extra));
       continue;
     }
     if (c.pattern) {
       // aggregate matching subdirs
-      let size = 0, files = 0;
+      let size = 0, files = 0, truncated = false;
       const stack = [c.path];
       const targets = [];
       while (stack.length) {
@@ -735,11 +754,11 @@ handle(CH.FS.SCAN_JUNK, async () => {
           else if (c.pattern.test(d.name)) targets.push(full);
         }
       }
-      for (const t of targets) { const r = await dirSizeFast(t); size += r.size; files += r.files; }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets }, extra));
+      for (const t of targets) { const r = await dirSizeFast(t); size += r.size; files += r.files; if (r.truncated) truncated = true; }
+      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated }, extra));
     } else {
       const r = await dirSizeFast(c.path);
-      if (r.files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size: r.size, files: r.files, targets: [c.path] }, extra));
+      if (r.files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size: r.size, files: r.files, targets: [c.path], sizeTruncated: !!r.truncated }, extra));
     }
   }
   /* 记下本轮扫描命中的全部候选路径，供 fs:clean-junk 校验来源。
@@ -750,9 +769,9 @@ handle(CH.FS.SCAN_JUNK, async () => {
   return out;
 });
 handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
-  let cleaned = 0, bytes = 0; const errors = [];
+  let cleaned = 0, bytes = 0, sizeTruncated = false; const errors = [];
   const tmpRoot = path.resolve(os.tmpdir());
-  if (!Array.isArray(targets)) return { cleaned: 0, bytes: 0, errors: ['参数必须是路径数组'] };
+  if (!Array.isArray(targets)) return { cleaned: 0, bytes: 0, errors: ['参数必须是路径数组'], sizeTruncated: false };
   for (const t of targets) {
     try {
       if (typeof t !== 'string' || !t.trim()) { errors.push(`非法参数：${String(t)}（路径必须是字符串）`); continue; }
@@ -794,13 +813,23 @@ handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
         cleaned++;
         continue;
       }
-      const before = (await dirSizeFast(abs)).size;
+      const beforeR = await dirSizeFast(abs);
+      const before = beforeR.size;
+      if (beforeR.truncated) sizeTruncated = true;
       const st = lst;
       if (st.isFile()) {
         await fsp.rm(abs, { force: true }); // 文件目标（缩略图缓存）直接删除
       } else if (keepRoot) {
         const entries = await fsp.readdir(abs);
-        for (const n of entries) await fsp.rm(path.join(abs, n), { recursive: true, force: true });
+        /* 【必须逐条容错】原来这里没有 try：一个被占用的文件就会让整个目标抛错，
+         * 而前面**已经删掉**的条目既不计入 cleaned/bytes、也不告诉用户删了什么 ——
+         * 用户只看到「清理失败」，重跑又卡在同一个文件上。失败的条目单独记进
+         * errors，其余照常删除并计数。 */
+        for (const n of entries) {
+          const child = path.join(abs, n);
+          try { await fsp.rm(child, { recursive: true, force: true }); }
+          catch (e2) { errors.push(`${child}: ${fmtErr(e2)}`); }
+        }
       } else {
         /* 【keepRoot=false 的「连根删」分支已移除】
          * 唯一调用方（js/tools/junk-clean.js）恒传 true，这个分支从来没被用过，
@@ -813,7 +842,8 @@ handle(CH.FS.CLEAN_JUNK, async (e, targets, keepRoot) => {
       cleaned++; bytes += before;
     } catch (err) { errors.push(`${t}: ${fmtErr(err)}`); }
   }
-  return { cleaned, bytes, errors };
+  /* sizeTruncated：清前的体积统计撞到 dirSizeFast 的 5 万文件上限，bytes 是下限值 */
+  return { cleaned, bytes, errors, sizeTruncated };
 });
 
 /* hash / encrypt / split / dedupe */
@@ -834,24 +864,42 @@ async function hashFileMulti(p, algos) {
   const uniq = [...new Set(list)];
   const hashers = Object.fromEntries(uniq.map((a) => [a, crypto.createHash(a)]));
   const st = await fsp.stat(p);          // 异步，不阻塞事件循环
-  return await new Promise((resolve, reject) => {
-    let done = 0, last = 0;
-    const rs = fs.createReadStream(p, { highWaterMark: 1 << 20 });
-    rs.on('data', (chunk) => {
-      for (const a of uniq) hashers[a].update(chunk);
-      done += chunk.length;
-      if (Date.now() - last > 200) {
-        last = Date.now();
-        send('job:progress', { id: p, kind: 'hash', done, total: st.size });
-      }
+  /* 【必须登记成任务】原来只发进度、不进任务表：大文件算到一半，任务指示器里看不到、
+   * job:kill 也找不到 id —— 用户只能干等或者强关窗口。id 用 'job' 前缀（哈希计算），
+   * 分级是 bg（离页继续、指示器可见）。 */
+  const id = 'job' + ctx.nextJobSeq();
+  const cancelRef = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: '哈希计算：' + path.basename(p) });
+  setLatestCancelable(() => { cancelRef.canceled = true; });
+  try {
+    return await new Promise((resolve, reject) => {
+      let done = 0, last = 0, settled = false;
+      const rs = fs.createReadStream(p, { highWaterMark: 1 << 20 });
+      const finish = (err, val) => {
+        if (settled) return;
+        settled = true;
+        try { rs.destroy(); } catch (e) {}
+        if (err) reject(err); else resolve(val);
+      };
+      rs.on('data', (chunk) => {
+        /* 取消要能打断单个大文件：每个数据块看一眼，而不是等整个文件读完。 */
+        if (cancelRef.canceled) return finish(new Error('已取消'));
+        for (const a of uniq) hashers[a].update(chunk);
+        done += chunk.length;
+        if (Date.now() - last > 200) {
+          last = Date.now();
+          /* id 是任务 id（任务指示器/取消用），file 是源路径（渲染层按它认自己的进度） */
+          send('job:progress', { id, kind: 'hash', file: p, done, total: st.size });
+        }
+      });
+      rs.on('end', () => {
+        const hex = {};
+        for (const a of uniq) hex[a] = hashers[a].digest('hex');
+        finish(null, { hex, size: st.size });
+      });
+      rs.on('error', (err) => finish(err));
     });
-    rs.on('end', () => {
-      const hex = {};
-      for (const a of uniq) hex[a] = hashers[a].digest('hex');
-      resolve({ hex, size: st.size });
-    });
-    rs.on('error', reject);
-  });
+  } finally { jobs.delete(id); }
 }
 handle(CH.FS.HASH_FILE_MULTI, async (e, p, algos) => hashFileMulti(p, algos));
 
@@ -932,6 +980,14 @@ async function cryptStream(p, outPath, password, decrypt) {
     } finally { await fh.close().catch(() => {}); }
     srcStart = 40;
   }
+  /* 【必须登记成任务】加解密是整文件流式读写：原来既不进任务表（指示器里看不到），
+   * 也杀不掉（job:kill 找不到 id），一个 10GB 的文件只能干等。id 用 'crypt' 前缀，
+   * 分级 bg。取消时销毁读流 —— pipeline 会把这个错误一路传到回调，
+   * 下面的 catch 负责清掉临时文件，目标位置的原有文件不动。 */
+  const id = 'crypt' + ctx.nextJobSeq();
+  const cancelRef = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: (decrypt ? '解密文件：' : '加密文件：') + path.basename(p) });
+  setLatestCancelable(() => { cancelRef.canceled = true; });
   const rs = srcEnd < srcStart ? require('stream').Readable.from([])
     : fs.createReadStream(p, { highWaterMark: 1 << 20, start: srcStart, end: srcEnd });
   // 先写同目录临时文件，成功后才改名到 outPath。
@@ -946,11 +1002,13 @@ async function cryptStream(p, outPath, password, decrypt) {
   let lastCryptEmit = 0;
   const total = Math.max(1, srcEnd - srcStart + 1);
   rs.on('data', (chunk) => {
+    if (cancelRef.canceled) { try { rs.destroy(new Error('已取消')); } catch (e) {} return; }
     done += chunk.length;
     const now = Date.now();
     if (now - lastCryptEmit > 200) {
       lastCryptEmit = now;
-      send('job:progress', { id: p, kind: 'crypt', done, total });
+      /* id 是任务 id（指示器/取消用），file 是源路径（渲染层按它认自己的进度） */
+      send('job:progress', { id, kind: 'crypt', file: p, done, total });
     }
   });
   try {
@@ -962,9 +1020,10 @@ async function cryptStream(p, outPath, password, decrypt) {
   } catch (err) {
     // 只清理我们自己的临时文件；目标位置的原有文件保持不动
     try { if (cryptOwned) fs.rmSync(cryptTmp, { force: true }); } catch (e) {}
+    if (cancelRef.canceled) throw new Error('已取消');
     if (decrypt && /bad decrypt|BAD_DECRYPT|wrong final block|authenticate/i.test(String(err.message))) throw new Error('解密失败：密码错误或文件已损坏');
     throw err;
-  }
+  } finally { jobs.delete(id); }
   return { outPath, size: (await fsp.stat(outPath)).size, authenticated, legacy: decrypt && !authenticated };
 }
 handle(CH.FS.ENCRYPT_FILE, async (e, p, outPath, password) => {
@@ -976,7 +1035,22 @@ handle(CH.FS.DECRYPT_FILE, async (e, p, outPath, password) => {
   return await cryptStream(p, outPath, password, true);
 });
 
+/* 【分割必须登记成任务】10GB 的文件要跑很久：原来既不进任务表（指示器里看不到），
+ * 也杀不掉（job:kill 找不到 id）。id 用 'split' 前缀，分级 bg（离页继续、可取消）。 */
 handle(CH.FS.SPLIT_FILE, async (e, p, chunkMB, outDir) => {
+  const id = 'split' + ctx.nextJobSeq();
+  const cancelRef = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: '分割文件：' + path.basename(String(p || '')) });
+  setLatestCancelable(() => { cancelRef.canceled = true; });
+  try {
+    return await splitFileImpl(p, chunkMB, outDir, id, cancelRef);
+  } finally { jobs.delete(id); }
+});
+
+/* 【分割的实现】原来的 handler 主体逐字保留，只是多收 id / cancelRef 两个参数：
+ * 这样外层能在**所有出口**（读流出错、字节数对不上、清单写失败）都清任务表，
+ * 不用在三条 return/throw 路径上各写一遍 jobs.delete。 */
+async function splitFileImpl(p, chunkMB, outDir, id, cancelRef) {
   if (typeof p !== 'string' || !p.trim()) throw new Error('源文件路径不能为空');
   if (typeof outDir !== 'string' || !outDir.trim()) throw new Error('分片输出目录不能为空');
   const outProtected = pathGuard.isProtectedForModify(outDir);
@@ -1016,7 +1090,7 @@ handle(CH.FS.SPLIT_FILE, async (e, p, chunkMB, outDir) => {
      *   - 片号与内容边界错位，靠片头/片尾做校验的工具会误判。
      * 这是竞态：本机 SSD 实测恰好每片 1048576 字节，不能证明它是对的。
      * partBytes 只在 while 里随 write 递增，与落盘进度无关，边界才是确定的。 */
-    let idx = 1, ws = null, done = 0, pausedFor = null, partBytes = 0;
+    let idx = 1, ws = null, done = 0, pausedFor = null, partBytes = 0, lastSplitEmit = 0;
     /* 【统一失败收口：读流必须销毁，否则 fd 挂到进程退出】
      * 原实现里 ws 的 error 直接 reject —— 既没 rs.destroy() 也没清半截分片。
      * 触发点很常见：默认输出目录是「源文件 + '.parts'」，同一个文件分两次
@@ -1077,7 +1151,16 @@ handle(CH.FS.SPLIT_FILE, async (e, p, chunkMB, outDir) => {
           }
         }
       }
-      done += chunk.length; send('job:progress', { id: p, kind: 'split', done, total: st.size });
+      done += chunk.length;
+      /* 【进度必须节流】原来每个 chunk（1MB 高水位）都发一次 job:progress：
+       * 10GB 的文件就是 1 万次 IPC，渲染层每次都要跑一遍监听器。hash/crypt/scan
+       * 都是 200–300ms 一发，这里统一成同一档；收尾再补一条 100%，否则进度条
+       * 会停在最后一次节流的位置（97% 之类）。 */
+      const nowSplit = Date.now();
+      if (nowSplit - lastSplitEmit > 200) { lastSplitEmit = nowSplit; send('job:progress', { id, kind: 'split', file: p, done, total: st.size }); }
+      /* 【取消要能打断单个大文件】原来只在文件之间检查；一个 10GB 的文件要整个
+       * 读完才响应「停止」。fail() 已经负责销毁两条流 + 清掉本次产出的分片。 */
+      if (cancelRef.canceled) fail(new Error('已取消'));
     });
     rs.on('end', () => { ws.end(); ws.on('finish', () => { if (!settled) { settled = true; resolve(); } }); });
     rs.on('error', (e) => fail(e));
@@ -1090,6 +1173,8 @@ handle(CH.FS.SPLIT_FILE, async (e, p, chunkMB, outDir) => {
    * 否则「读了半天、写了 N 片、最后校验失败」会把 N 个孤儿分片留在
    * 用户目录里，而它们既没清单、又会挡住下一次分割（wx 的 EEXIST）。 */
   try {
+    /* 收尾补一条 100%：节流之后最后一次进度可能停在 97%，界面会一直卡在那儿 */
+    try { send('job:progress', { id, kind: 'split', file: p, done: st.size, total: st.size }); } catch (e) {}
     /* 源文件在分割期间被追加/截断会让「清单声明」与「磁盘实际」脱节：
        清单说 3 片、磁盘却有 5 片，合并时只读前 3 片 —— 合并结果少 20MB，
        而 UI 还显示「合并完成」。这里直接核对实际字节数与起始大小。 */
@@ -1112,8 +1197,22 @@ handle(CH.FS.SPLIT_FILE, async (e, p, chunkMB, outDir) => {
     madePaths.length = 0;
     throw err;
   }
-});
+}
+/* 【合并必须登记成任务】分片多、文件大时要跑很久：原来既不进任务表（指示器里看不到），
+ * 也杀不掉。id 用 'merge' 前缀，分级 bg。 */
 handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
+  const id = 'merge' + ctx.nextJobSeq();
+  const cancelRef = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: '分片合并：' + path.basename(String(pickedPath || '')) });
+  setLatestCancelable(() => { cancelRef.canceled = true; });
+  try {
+    return await mergePartsImpl(pickedPath, outPath, id, cancelRef);
+  } finally { jobs.delete(id); }
+});
+
+/* 【合并的实现】原来的 handler 主体逐字保留，只是多收 id / cancelRef 两个参数，
+ * 外层好把所有出口的任务表清账都收在一处。 */
+async function mergePartsImpl(pickedPath, outPath, id, cancelRef) {
   let manifestPath;
   if (typeof pickedPath !== 'string' || !pickedPath.trim()) throw new Error('请选择分片文件或清单文件');
   if (pickedPath.endsWith('.manifest.hehe.json')) manifestPath = pickedPath;
@@ -1155,11 +1254,27 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
   }
   // 磁盘上实际有几个分片？少于清单声明说明中间丢片，必须明确拒绝而不是少合几片。
   const partBase = path.basename(safeName);
+  /* 【分片名不能只靠「按清单推算的补零位数」拼】
+   * 分割时补零位数取自「预期片数」，而清单里记的是「实际片数」；
+   * 两者一旦不一致（源文件在分割期间变化、清单被手改、或者分片来自别的工具/
+   * 旧版本），合并时按清单推出来的名字就与磁盘上的真实名字对不上 ——
+   * 目录里明明有那一块，却报「分片缺失」。
+   * 这里把目录里真实存在的分片按序号建索引：先认「推算出的名字」，
+   * 对不上再退到索引里同序号的任意补零写法（part1 / part01 / part001 都认）。 */
+  const partIndex = new Map();   // 序号 → 真实文件名
+  const existingNames = new Set();
   let onDisk = 0;
   try {
     const names = await fsp.readdir(dir);
     const re = new RegExp('^' + partBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.part(\\d+)$');
-    for (const n of names) if (re.test(n)) onDisk++;
+    for (const n of names) {
+      existingNames.add(n);
+      const m = re.exec(n);
+      if (!m) continue;
+      onDisk++;
+      const num = Number(m[1]);
+      if (Number.isInteger(num) && !partIndex.has(num)) partIndex.set(num, n);
+    }
   } catch (e) {}
   if (onDisk !== 0 && onDisk < parts) {
     throw new Error(`分片不完整：清单声明 ${parts} 片，目录里只有 ${onDisk} 片`);
@@ -1210,14 +1325,34 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
     await new Promise((resolve, reject) => {
       const ws = fs.createWriteStream(partTmp, { flags: 'wx' });
       ws.on('error', reject);
-      let i = 1, done = 0, failed = false;
-      const fail = (e) => { if (!failed) { failed = true; try { ws.destroy(); } catch (err) {} reject(e); } };
+      let i = 1, done = 0, failed = false, lastMergeEmit = 0, curRs = null;
+      /* curRs：取消/失败时当前这一片的读流也要销毁，否则 fd 一直挂到进程退出 */
+      const fail = (e) => {
+        if (failed) return;
+        failed = true;
+        try { if (curRs) curRs.destroy(); } catch (err) {}
+        try { ws.destroy(); } catch (err) {}
+        reject(e);
+      };
       const next = () => {
         if (failed) return;
-        if (i > parts) { ws.end(); ws.on('finish', resolve); return; }
-        const part = path.join(dir, `${path.basename(safeName)}.part${String(i).padStart(String(parts).length, '0')}`);
+        if (i > parts) { ws.end(); ws.on('finish', () => { try { send('job:progress', { id, kind: 'merge', file: finalOut, done: declSize, total: declSize }); } catch (e) {} resolve(); }); return; }
+        const computedName = `${path.basename(safeName)}.part${String(i).padStart(String(parts).length, '0')}`;
+        /* 推算名存在就用它（与分割时的写法一致）；否则退到目录里同序号的真实文件。
+         * readdir 失败时两个集合都是空的，仍然按推算名去读，报错文案与原来一致。 */
+        const realName = existingNames.has(computedName) ? computedName : (partIndex.get(i) || computedName);
+        const part = path.join(dir, realName);
         const rs = fs.createReadStream(part);
-        rs.on('data', (c) => { done += c.length; mergedBytes += c.length; send('job:progress', { id: finalOut, kind: 'merge', done, total: declSize }); });
+        curRs = rs;
+        rs.on('data', (c) => {
+          /* 【取消要能打断单个大分片】原来只能等这一片读完 */
+          if (cancelRef.canceled) return fail(new Error('已取消'));
+          done += c.length; mergedBytes += c.length;
+          /* 【进度必须节流】这里用的是默认 64KB 高水位：10GB 的合并会发 16 万次
+           * job:progress，每次都要过一次 IPC + 渲染层监听器。统一成 200ms 一发。 */
+          const nowMerge = Date.now();
+          if (nowMerge - lastMergeEmit > 200) { lastMergeEmit = nowMerge; send('job:progress', { id, kind: 'merge', file: finalOut, done, total: declSize }); }
+        });
         rs.on('end', () => { i++; next(); });
         rs.on('error', (e) => fail(new Error(`分片缺失或无法读取：${path.basename(part)}`)));
         rs.pipe(ws, { end: false });
@@ -1240,7 +1375,7 @@ handle(CH.FS.MERGE_PARTS, async (e, pickedPath, outPath) => {
   let realSize = 0;
   try { realSize = (await fsp.stat(finalOut)).size; } catch (e) {}
   return { outPath: finalOut, size: realSize, parts };
-});
+}
 
 handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
   opts = opts || {};
@@ -1273,6 +1408,17 @@ handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
     if (cancelRef.canceled) throw new Error('已取消');
     let candidates = [...byKey.values()].filter(a => a.length > 1);
     if (mode === 'content') {
+      /* 【哈希阶段必须报进度】扫描阶段每 300ms 发一条 job:progress，而快筛与全量
+       * MD5 阶段一条都不发 —— 界面停在「已检查 N 个文件」上几分钟不动，看起来像卡死
+       * （实际是在算哈希）。这里多带 phase/hashed 两个字段，渲染层据此换成
+       * 「正在比对内容…」文案；files 保持原样，不影响既有逻辑。 */
+      let hashed = 0, lastHashEmit = Date.now();
+      const emitHash = () => {
+        const now = Date.now();
+        if (now - lastHashEmit < 300) return;
+        lastHashEmit = now;
+        try { send('job:progress', { id, kind: 'dedupe', files: scanned, phase: 'hash', hashed }); } catch (err) {}
+      };
       // quick filter: head+tail hash
       const quick = new Map();
       for (const group of candidates) {
@@ -1293,9 +1439,12 @@ handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
           } catch (err) { /* 文件被删/锁定：跳过快筛 */ }
           if (!quick.has(k)) quick.set(k, []);
           quick.get(k).push(f);
+          hashed++;
+          emitHash();
         }
       }
       candidates = [...quick.values()].filter(a => a.length > 1);
+      hashed = 0;
       // full hash
       const full = new Map();
       for (const group of candidates) {
@@ -1304,9 +1453,28 @@ handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
           const h = crypto.createHash('md5');
           try {
             await new Promise((res, rej) => {
-              fs.createReadStream(f).on('data', c => h.update(c)).on('end', res).on('error', rej);
+              /* 【取消要能打断单个大文件】原来只在文件之间检查 cancelRef：
+               * 一个 10GB 的文件要整个读完才响应「停止」，流句柄也一直开着。
+               * 这里每个数据块都看一眼，取消就 destroy 掉流并拒绝。 */
+              const rs = fs.createReadStream(f);
+              let settled = false;
+              const finish = (err) => {
+                if (settled) return;
+                settled = true;
+                try { rs.destroy(); } catch (e) {}
+                if (err) rej(err); else res();
+              };
+              rs.on('data', (c) => {
+                if (cancelRef.canceled) return finish(new Error('已取消'));
+                h.update(c);
+              });
+              rs.on('end', () => finish());
+              rs.on('error', (err) => finish(err));
             });
           } catch (err) {
+            /* 取消要往外抛，不能当「这个文件读不了」跳过 —— 否则整轮查重
+             * 会在用户点了停止之后继续把剩下的文件全算完。 */
+            if (cancelRef.canceled) throw new Error('已取消');
             /* 单个文件在扫描期间被删除/锁定，不应让整轮查重失败；
              * 与上面的快筛一致，跳过这一份即可。 */
             continue;
@@ -1314,6 +1482,8 @@ handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
           const k = h.digest('hex');
           if (!full.has(k)) full.set(k, []);
           full.get(k).push(f);
+          hashed++;
+          emitHash();
         }
       }
       candidates = [...full.values()].filter(a => a.length > 1);
@@ -1376,7 +1546,11 @@ handle(CH.ZIP.COMPRESS, async (e, paths, outZip) => {
     if (typeof p !== 'string' || !p.trim()) throw new Error('压缩源路径必须是非空字符串');
     const st = await fsp.stat(p);
     if (st.isDirectory()) {
-      zip.addLocalFolder(p, uniqEntryDir(path.basename(p)));
+      /* 【必须走 Promise 版】addLocalFolder 是同步的：它把整棵树逐个 readFileSync
+       * 读进内存，期间主进程的事件循环被占死，窗口直接「未响应」（大目录要卡几十秒）。
+       * addLocalFolderPromise 产出的条目集合与同步版逐条一致（实测 docs/x.txt、
+       * docs/sub/y.txt、空目录条目都相同），同样带符号链接逃逸与环检测。 */
+      await zip.addLocalFolderPromise(p, { zipPath: uniqEntryDir(path.basename(p)) });
     } else {
       // addLocalFile 不传 zipPath 时条目名 = basename。两个不同目录下的同名文件
       // 会命中同一个条目名，adm-zip 直接覆盖前一个 —— 压缩完只剩一份，静默丢数据。
@@ -1387,7 +1561,13 @@ handle(CH.ZIP.COMPRESS, async (e, paths, outZip) => {
       const ext = path.extname(base);
       for (let i = 1; used.has(entryName.toLowerCase()); i++) entryName = `${stem}(${i})${ext}`;
       used.add(entryName.toLowerCase());
-      zip.addLocalFile(p, '', entryName);
+      await new Promise((resolve, reject) => {
+        zip.addLocalFileAsync({ localPath: p, zipPath: '', zipName: entryName }, (err, done) => {
+          if (err) return reject(err);
+          if (done === false) return reject(new Error('无法读取要压缩的文件：' + p));
+          resolve();
+        });
+      });
     }
   }
   if (!zip.getEntries().length) throw new Error('没有可压缩的文件');
@@ -1399,7 +1579,14 @@ handle(CH.ZIP.COMPRESS, async (e, paths, outZip) => {
    */
   const zipTmp = tempNames.tempPathFor(outZip, 'ziptmp');
   try {
-    zip.writeZip(zipTmp);
+    /* 【writeZip 同步、writeZipPromise 逐条目异步】同步版在主进程里做完整 deflate，
+     * 压一个大目录就是几十秒的「未响应」。Promise 版每压完一个条目就让出事件循环，
+     * 界面能正常拖动、其它 IPC 也照常响应。
+     * 注意它失败时 reject 的是**字符串**而不是 Error，直接抛会让错误序列化取不到
+     * message（界面上只剩一个 undefined），所以这里统一包成 Error。 */
+    await zip.writeZipPromise(zipTmp).catch((err) => {
+      throw err instanceof Error ? err : new Error(typeof err === 'string' ? err : '压缩失败');
+    });
     if (fs.existsSync(outZip)) throw new Error('输出文件已存在，为避免覆盖已拒绝：' + outZip);
     await fsp.rename(zipTmp, outZip);
   } catch (err) {
@@ -1523,6 +1710,9 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
    * 【抽成独立函数而不是只写在 handler 里】
    * 定时备份（main.js 的 schedFire）也要用它。如果定时那条另写一份复制逻辑，
    * 「手动备份成功、定时备份失败」会变成最难查的一类 bug。 */
+  /* 正在备份的目标（小写绝对路径）。copyTree 入口登记、两个出口释放，
+   * 用来挡住「定时备份与手动备份同时写同一个目标」—— 见函数内的说明。 */
+  const activeCopyTrees = new Set();
   /**
    * 整树复制（备份用）。
    *
@@ -1570,6 +1760,21 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
     /* 增量的写入根就是 destRoot；全量先写 tmp */
     const writeRoot = (incremental && destExists) ? destRoot : tmpDir; if (writeRoot === tmpDir && await fsp.lstat(tmpDir).catch(() => null)) throw new Error('临时备份目录已存在，请稍后重试：' + tmpDir); /* 临时目录若是旧残留/链接，mkdir recursive 会直接复用或跟进链接，必须拒绝 */
+    /* 【同一目标必须互斥】增量直接往 destRoot 里写，且临时名固定为 `<文件>.hehe-part`：
+     * 两个任务同时跑（定时备份刚好触发 + 用户手动点了一次）会互相 `rm(part)` /
+     * `rename(part)`，结果是其中一个整轮报「复制失败」并留下半截 .hehe-part。
+     * 全量有 destRoot 的 dev/ino/mtime 校验会安全中止，增量没有 —— 所以按目标加锁。
+     * 锁放在上面那句 throw 之后：此后唯一的抛错出口是 failed（已释放）与 return。
+     * **新增出口时必须同样释放，否则该目标会被永久锁死。**
+     * 【为什么用 typeof 兜底】scripts/test-backup-*.js 会把 copyTree 的函数体单独抽出来
+     * new Function 执行（只注入 fsp/path/normalizeRootForScan/pathGuard），模块级的
+     * activeCopyTrees 不在那个作用域里 —— 直接引用会 ReferenceError，12 条用例全红。
+     * typeof 对未声明标识符不抛错，测试里退化成「每次调用一把新锁」（并发保护不生效，
+     * 但那两套测试本来就串行跑），主进程里用的仍是模块级那把共享锁。 */
+    const locks = typeof activeCopyTrees !== 'undefined' ? activeCopyTrees : new Set();
+    const destKey = destRoot.toLowerCase();
+    if (locks.has(destKey)) throw new Error('该备份目标正在备份中，请等待完成或先停止当前任务：' + destRoot);
+    locks.add(destKey);
     let copied = 0, bytes = 0, skippedLinks = 0, lastEmit = 0, failed = null;
     /* 增量专有计数：跳过了多少"没变"的文件、更新了多少"变了"的文件 */
     let skippedUnchanged = 0, updated = 0;
@@ -1703,7 +1908,8 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
         await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
       }
     }
-    if (failed) throw new Error(failed);
+    if (failed) { locks.delete(destKey); throw new Error(failed); }
+    locks.delete(destKey);
     return {
       ok: true, src, dest: destRoot, copied, bytes, skippedLinks,
       incremental, skippedUnchanged, updated,

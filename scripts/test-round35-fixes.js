@@ -2292,8 +2292,10 @@ t('R172-01 图片打乱选目录失败不能静默', () => {
 
 t('R173-01 截图直达 OCR 的临时图读完要删', () => {
   const src = readSrc('js/tools/media/screenshot-ocr.js');
-  /* 锁的是：__ocrPendingPath 是主进程写的临时 PNG，读完不删会每截一次图漏一张。 */
-  assert.ok(/__ocrPendingPath[\s\S]{0,260}?handleFile\(p\)[\s\S]{0,180}?FS\.DELETE, p/.test(src),
+  /* 锁的是：__ocrPendingPath 是主进程写的临时 PNG，读完不删会每截一次图漏一张。
+   * 【2026-12-10】改走 FS.OWN_DELETE —— 原来走 FS.DELETE，默认配置
+   * （高危开关关闭）下每次都静默失败，%TEMP% 会一直堆全屏 PNG。 */
+  assert.ok(/__ocrPendingPath[\s\S]{0,400}?handleFile\(p\)[\s\S]{0,260}?FS\.OWN_DELETE, p/.test(src),
     'OCR 临时图没有回收');
 });
 
@@ -2345,8 +2347,9 @@ t('R179-01 贴图滚轮缩放要封顶且按帧合并', () => {
 
 t('R180-01 连续截图 OCR 不能覆盖上一张临时图', () => {
   const src = readSrc('js/app.js');
-  /* 锁的是：__ocrPendingPath 被新路径覆盖时，上一张就再没人删。 */
-  assert.ok(/const prev = window\.__ocrPendingPath;[\s\S]{0,160}?FS\.DELETE, prev/.test(src),
+  /* 锁的是：__ocrPendingPath 被新路径覆盖时，上一张就再没人删。
+   * 【2026-12-10】改走 FS.OWN_DELETE（同 R173-01）。 */
+  assert.ok(/const prev = window\.__ocrPendingPath;[\s\S]{0,400}?FS\.OWN_DELETE, prev/.test(src),
     '连续 OCR 会漏掉上一张临时图');
 });
 

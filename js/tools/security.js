@@ -125,10 +125,10 @@
         const pct = Math.min(100, entropy / 100 * 100);
         bar.firstChild.style.width = pct + '%';
         let lv, color;
-        if (entropy < 35) { lv = '弱'; color = 'var(--danger)'; }
-        else if (entropy < 60) { lv = '中'; color = 'var(--warning)'; }
-        else if (entropy < 90) { lv = '强'; color = 'var(--primary)'; }
-        else { lv = '极强'; color = 'var(--success)'; }
+        if (entropy < 35) { lv = '弱'; color = 'var(--danger-text)'; }
+        else if (entropy < 60) { lv = '中'; color = 'var(--warning-text)'; }
+        else if (entropy < 90) { lv = '强'; color = 'var(--primary-text)'; }
+        else { lv = '极强'; color = 'var(--success-text)'; }
         level.textContent = `${lv}（熵约 ${Math.round(entropy)} bit）`;
         level.style.color = color;
         bar.firstChild.style.background = color;

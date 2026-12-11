@@ -42,6 +42,31 @@ t('RW3 普通正则不误报', () => {
   }
 });
 
+t('RW3b 转义量词 / 字符类里的量词不算嵌套量词（2026-12-10）', () => {
+  /* 锁的是：批量重命名页拿到任何一条警告就硬拦截（那里是同步 replace，
+   * 没有 Worker 兜底），误报等于「用户写了个完全正常的正则却不能执行」。
+   *   (\+)+    —— \+ 是字面量加号，不产生回溯
+   *   ([+*])+  —— 字符类里的 + * 只是字面量
+   *   (\[)+    —— 同理 */
+  for (const p of ['(\\+)+', '(\\*)*', '([+*])+', '(\\[)+']) {
+    assert.deepStrictEqual(W.audit(p), [], p + ' 被误报成嵌套量词');
+  }
+});
+
+t('RW3c 分支只在「互为前缀」时才算重叠（2026-12-10）', () => {
+  /* 锁的是：只比首字符 —— (jpg|jpeg)+ / (\.jpg|\.png)+ 的两条分支在第一个
+   * 分歧字符处就确定走哪条，每次迭代只有一种切法，不存在指数膨胀，
+   * 却被旧实现冤枉成「重叠分支」。
+   * (a|ab)+ 才是真重叠：'a' 是 'ab' 的前缀，同一段输入有多种切法。 */
+  for (const p of ['(jpg|jpeg)+', '(\\.jpg|\\.png)+', '(\\d{2}|\\d{4})+', '(ab|cd)+']) {
+    assert.deepStrictEqual(W.audit(p), [], p + ' 被误报成重叠分支');
+  }
+  for (const p of ['(a|ab)+', '(a|a)*', '(foo|foobar)+']) {
+    assert.ok(W.audit(p).some((x) => x.kind === 'overlapping-alternation'),
+      p + ' 是真重叠却没报警');
+  }
+});
+
 t('RW4 空输入不崩', () => {
   assert.deepStrictEqual(W.audit(''), []);
   assert.deepStrictEqual(W.audit(null), []);

@@ -121,7 +121,7 @@ scripts/test-presets-wiring.js | A=1 | B=0 | exact:读的是 index.html —— H
 scripts/test-pwd-bias.js | A=1 | B=0 | legacy-source-assertion
 scripts/test-random-inputs.js | A=1 | B=0 | exact:迁移自 round15 的 11a/11b。两个 input 是否是不同元素、rangeA 是否只出现一次，属于 DOM 结构断言，要验行为得起渲染层。
 scripts/test-reentry-guard.js | A=7 | B=7 | legacy-read
-scripts/test-regressions.js | A=1 | B=45 | legacy-source-assertion
+scripts/test-regressions.js | A=1 | B=43 | legacy-source-assertion
 scripts/test-report-fixes.js | A=1 | B=32 | legacy-read
 scripts/test-round33-fixes.js | A=1 | B=0 | exact:遍历 js/ 目录读源码原文，用于按**块位置**判断某个 registerPageLifecycle 调用里有没有 onEnter。必须用原文：readSrc 会剥注释，而剥完的文本无法用括号配平定位「这一块」的边界（注释里的括号会破坏配平）。
 scripts/test-runcmd.js | A=0 | B=1 | legacy-source-assertion

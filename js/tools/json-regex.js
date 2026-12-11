@@ -42,13 +42,13 @@
           else if (typeof obj === 'object') desc = Object.keys(obj).length + ' 个顶层键';
           else desc = '标量';
           status.textContent = '✓ 校验通过 · ' + desc;
-          status.style.color = 'var(--success)';
+          status.style.color = 'var(--success-text)';
           drawTree(obj);
         } catch (e) {
           out.value = '';
           lastValid = null;
           status.textContent = '✗ ' + window.api.errText(e);
-          status.style.color = 'var(--danger)';
+          status.style.color = 'var(--danger-text)';
           treeBox.innerHTML = '';
           treeCard.style.display = 'none';
         }
@@ -71,7 +71,7 @@
         if (isObj) {
           const arrow = h('span', { style: { cursor: 'pointer', color: 'var(--primary)', display: 'inline-flex', width: '16px' } }, '▾');
           row.appendChild(arrow);
-          row.appendChild(h('span', { class: 'mono', style: { color: 'var(--primary)' } }, key));
+          row.appendChild(h('span', { class: 'mono', style: { color: 'var(--primary-text)' } }, key));
           row.appendChild(h('span', { class: `tag ${colors[typeTag]}`, style: { marginLeft: '8px' } }, typeTag === 'object' ? `{${Object.keys(value).length}}` : `[${value.length}]`));
           const children = div('');
           for (const [k, v] of Object.entries(value)) children.appendChild(buildTreeNode(k, v));
@@ -90,8 +90,8 @@
           node.appendChild(children);
         } else {
           row.appendChild(h('span', { style: { display: 'inline-flex', width: '16px' } }));
-          row.appendChild(h('span', { class: 'mono', style: { color: 'var(--primary)' } }, key));
-          row.appendChild(h('span', { class: 'mono', style: { marginLeft: '10px', color: typeTag === 'string' ? 'var(--success)' : 'var(--warning)', userSelect: 'text' } },
+          row.appendChild(h('span', { class: 'mono', style: { color: 'var(--primary-text)' } }, key));
+          row.appendChild(h('span', { class: 'mono', style: { marginLeft: '10px', color: typeTag === 'string' ? 'var(--success-text)' : 'var(--warning-text)', userSelect: 'text' } },
             typeTag === 'string' ? `"${value}"` : String(value)));
           row.appendChild(h('span', { class: `tag ${colors[typeTag]}`, style: { marginLeft: '8px' } }, typeTag));
           node.appendChild(row);
@@ -207,7 +207,7 @@
            * 否则用户会以为工具坏了。 */
           if (result.timeout) {
             status.textContent = '已中止：这个正则会灾难性回溯';
-            status.style.color = 'var(--warning)';
+            status.style.color = 'var(--warning-text)';
             matchOut.value = result.err + '\n\n'
               + '建议：去掉嵌套量词（(a+)+ → (a+)），'
               + '或给「或」的分支消除公共前缀（(a|ab)+ → a(b?)+）。';
@@ -215,7 +215,7 @@
           }
           if (!result.ok) {
             status.textContent = '正则无效：' + (result.err || '正则无效');
-            status.style.color = 'var(--danger)';
+            status.style.color = 'var(--danger-text)';
             return;
           }
       
@@ -236,19 +236,19 @@
             } catch (e) {
               replOut.value = '';
               status.textContent = '替换失败：' + window.api.errText(e);
-              status.style.color = 'var(--danger)';
+              status.style.color = 'var(--danger-text)';
               return;
             }
           }
           if (!matches.length) {
             status.textContent = '无匹配' + note
               + (warns.length ? '　注意：这个形态有回溯风险' : '');
-            status.style.color = warns.length ? 'var(--warning)' : '';
+            status.style.color = warns.length ? 'var(--warning-text)' : '';
             return;
           }
           status.textContent = `匹配 ${matches.length} 处` + note
             + (warns.length ? '　注意：这个形态有回溯风险' : '');
-          status.style.color = warns.length ? 'var(--warning)' : 'var(--success)';
+          status.style.color = warns.length ? 'var(--warning-text)' : 'var(--success-text)';
           matchOut.value = matches.map((m, i) => {
             const groups = (m.groups || [])
               .map((g, gi) => (g != null ? `  组${gi + 1}: ${g}` : '')).join('');

@@ -103,11 +103,14 @@ t('SS2 这个探针本身是有效的（能看见传输、也能看见端口冲�
   assert.strictEqual(err, 'EADDRINUSE', '探针看不到端口冲突，SS1 的结论不可信');
 });
 
-t('SS3 main.js 的注释与这个结论一致（不再写"尚未复现/待验证"）', () => {
+t('SS3 静态服务域的注释与这个结论一致（不再写"尚未复现/待验证"）', () => {
   const { readSrc } = require('./lib/harness');
   /* 【必须 raw 读】readSrc 默认剥注释，而这里要验的**就是注释** ——
-   * 用剥过注释的文本，两种断言都恒真/恒假。 */
-  const src = readSrc('main.js', { raw: true });
+   * 用剥过注释的文本，两种断言都恒真/恒假。
+   *
+   * 【2026-12-10】这一域从 main.js 搬到了 ipc/static-server.js
+   * （main.js 的巨型文件棘轮），注释跟着搬了，所以这里读新位置。 */
+  const src = readSrc('ipc/static-server.js', { raw: true });
   const i = src.indexOf('handle(CH.SERVER.STOP');
   assert.ok(i > 0, '找不到 SERVER.STOP');
   /* 只取 handler 开头往上一段（注释在 handler 内部，紧跟着 const s = ...） */

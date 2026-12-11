@@ -53,9 +53,13 @@ t('S4 文件列表：链接必须标出来，批量改名不能改链接本身',
 t('S5 文档预览：Office 转换临时目录本轮用完就删', () => {
   const s = src('js/tools/office.js');
   /* 锁的是：预览 Office 文档必须先把 PDF 落到 preview-tmp。以前固定目录
-   * 会随着预览次数一直堆；现在每次预览独立子目录，finally 里整目录删除。 */
+   * 会随着预览次数一直堆；现在每次预览独立子目录，finally 里整目录删除。
+   *
+   * 【2026-12-10】删除改走 FS.OWN_DELETE（不走高危门禁）——
+   * 原来走 FS.DELETE，默认配置（高危开关关闭）下每次都静默失败，
+   * preview-tmp 会一直堆到下次启动清扫。 */
   assert.ok(/previewTmpDir\s*=\s*tmpRoot/.test(s), '没有为每次预览建独立临时目录');
-  assert.ok(/finally\s*\{[\s\S]{0,500}FS\.DELETE,\s*previewTmpDir/.test(s), '没有清理预览临时目录');
+  assert.ok(/finally\s*\{[\s\S]{0,600}FS\.OWN_DELETE,\s*previewTmpDir/.test(s), '没有清理预览临时目录');
 });
 
 t('S6 时间戳转换：非法输入不能保留可复制的旧结果', () => {

@@ -18,7 +18,6 @@ const fsp = fs.promises;
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
-const http = require('http');
 const AdmZip = require('adm-zip');
 const solarlunar = require('solarlunar');
 const archiveGuard = require('./lib/archive-guard'); // 解压安全预检（路径穿越/ADS/设备名/限额）
@@ -41,7 +40,8 @@ const downloadLib = require('./lib/download');
  * 这里原先有一行未使用的 require，已删除 —— 留着会让「主进程也参与过滤」
  * 看起来像真的，实际两份数据源靠测试脚本手工对齐，容易长期漂移。 */
 const fsOps = require('./lib/fs-ops');               // 唯一名/临时名等文件命名纯逻辑
-const storeShape = require('./lib/store-shape');     // store 数据文件的结构规整（顶层类型兜底）
+const storeMigrations = require('./lib/store-migrations'); // store 版本号与逐版本迁移（纯函数）
+const storeLoad = require('./lib/store-load'); // store 读取 + 损坏副本恢复（纯 Node，可单测）
 const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
 /* lanScanLib 不再在 main.js 里用：它所有的调用点都随 network 域
  * 搬到了 ipc/net-lan.js（那个模块自己 require）。留在这里会让
@@ -68,6 +68,7 @@ const jobQueue = require('./lib/job-queue');
 /* 崩溃日志：打包后的 exe 没有控制台，异常只写 console 等于没记。
  * 这个模块负责脱敏、截断、轮转，主进程这边只提供目录与时机。 */
 const crashLog = require('./lib/crash-log');
+const ownFiles = require('./lib/own-files');   // 「本应用自己产出的文件」登记表
 const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源（见文件头说明）
 /* 【慢查询缓存】autostart/sys-restore/winmgr/tts 这几个通道单次就要秒级，
  * 而它们都是只读查询、结果变化慢 —— 统一用这个模块加 TTL 缓存与并发合并。 */
@@ -114,13 +115,8 @@ const jobs = new OwnerJobMap(() => {
   const s = currentSender();
   return (s && typeof s.id === 'number') ? s.id : null;
 });
-const serverMap = new Map();
-/* 静态服务的根目录与端口。服务活在主进程、跨页面存活，
- * 所以这些信息必须留在主进程，供 server:status 回填界面。 */
-let serverRoot = null, serverPort = null;
 let lastCpuSample = null;
 let lastProcSnap = null;
-
 /* ---------------- data store ---------------- */
 const storeFile = () => path.join(app.getPath('userData'), 'hehe-data.json');
 /* 崩溃日志目录。放在 userData 下，与数据文件同一个根 ——
@@ -129,60 +125,35 @@ const crashLogDir = () => path.join(app.getPath('userData'), 'logs');
 /* 上次是否异常退出。启动时读一次并清掉标记，之后固定用这个值，
  * 免得中途再打开设置页时又把它当成"本次异常"。 */
 let lastSessionCrashed = false;
-let storeData = { settings: {}, favorites: [], recents: [], quicklaunch: [], commands: [], clipHistory: [], notes: [], autostartBackup: [] };
+let storeData = { schemaVersion: storeMigrations.CURRENT_SCHEMA_VERSION, settings: {}, favorites: [], recents: [], quicklaunch: [], commands: [], clipHistory: [], notes: [], autostartBackup: [] };
 // 记录 store 是否加载成功。损坏的 hehe-data.json 会让 loadStore 静默回退默认值，
 // 此时 clipHistory 是空的——若照常跑清扫，clip-img 里的所有图片都会被当孤儿删光。
 let storeLoadFailed = false;
+/* 数据文件来自更高版本时只读打开：保留数据、阻断写盘，避免旧程序把新字段写没。 */
+let storeFutureVersion = 0;
 /* 加载失败时保存的原始损坏文件副本路径（供界面提示用户「原文件在这里」）。 */
 let storeCorruptCopy = null;
 let saveTimer = null;
 /* 写盘失败只提示一次（理由见 flushStore 的 catch） */
 let storeFailNotified = false;
+/* 损坏态下「已停写」只提示一次（理由见 flushStore 开头的写保护） */
+let storeWriteBlockedNotified = false;
 function loadStore() {
-  try {
-    /* 用 reviver 去掉 __proto__ / constructor / prototype。
-     * JSON.parse 会把 "__proto__" 建成普通 own 属性，但紧接着的
-     * Object.assign(storeData, parsed) 会触发 setter，把 storeData 的
-     * 原型换成攻击者提供的对象 —— 之后任何 storeGet('任意键') 都可能
-     * 从被污染的原型链上取值。store 文件是本地可编辑的，必须先净化。 */
-    const parsed = JSON.parse(fs.readFileSync(storeFile(), 'utf8'), (k, v) => {
-      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return undefined;
-      return v;
-    });
-    /* 【语法对 ≠ 结构对】sanitizeStoreShape 见 lib/store-shape.js：
-     * favorites/notes 等被写成非数组、settings 被写成数组时，后面的
-     * `.push()` / 键写入会直接抛 TypeError，界面整块崩掉。顶层类型一律
-     * 归到默认结构，并把「改了哪些键」打进控制台（不静默）。 */
-    const shape = storeShape.sanitizeStoreShape(parsed, storeData);
-    if (!shape.data) throw new Error('数据文件根不是对象');
-    if (shape.fixed.length) console.error('[store] 数据结构异常，已规整：' + shape.fixed.join(', '));
-    storeData = shape.data;
-  } catch (e) {
-    // 首次运行（ENOENT）是正常的；解析失败才是真问题，必须标记出来
-    if (e && e.code !== 'ENOENT') {
-      storeLoadFailed = true;
-      console.error('[store] 读取失败，本次禁用依赖 store 的清扫：', e.message);
-      /* 【关键：先留原始副本，再让内存回退默认值】
-       * loadStore 失败后 storeData 停在默认值（笔记、收藏、剪贴板历史全空）。
-       * 而 storeSet 是**任何**一次设置变更都会走的路（拨一个开关、自动记一条
-       * 剪贴板、加一条待办…），saveStore 200ms 后就把这份「空数据」原子改名
-       * 落到 hehe-data.json 上 —— 原文件当场被覆盖，且没有任何备份。
-       * 实测复现：文件尾部被截断（断电典型形态）→ 拨一下「关闭到托盘」开关
-       * → 100 篇笔记永久消失。
-       * 解析失败的 JSON 往往**大部分内容是完好的**（只是尾部截断/多了一个逗号），
-       * 用户/我们可以用编辑器手工救回来。所以这里原样复制一份带时间戳的副本，
-       * 让「救得回来」这件事至少成立；文件名也记下来，界面上能告诉用户去哪找。 */
-      try {
-        const raw = fs.readFileSync(storeFile());
-        const stamp = new Date().toISOString().replace(/[:T.]/g, '-').slice(0, 23);
-        const bak = storeFile() + '.corrupt-' + stamp + '.json';
-        fs.writeFileSync(bak, raw);
-        storeCorruptCopy = bak;
-        console.error('[store] 原文件已另存为', bak);
-      } catch (e2) {
-        console.error('[store] 另存损坏文件失败（原文件仍在原位）：', e2.message);
-      }
-    }
+  /* 【读取顺序全部收在 lib/store-load.js】reviver 防原型污染 → 版本迁移 →
+   * 结构规整 → 损坏副本。原来这段全在 main.js 里，任何一步顺序错了都可能
+   * 把用户数据覆盖成默认值。现在这里只负责把结果写回进程状态。 */
+  const r = storeLoad.loadWithRecovery(storeFile(), storeData);
+  storeData = r.data;
+  if (r.fixed.length) console.error('[store] 数据结构异常，已规整：' + r.fixed.join(', '));
+  if (r.loadFailed) {
+    storeLoadFailed = true;
+    storeFutureVersion = r.futureVersion || 0;
+    storeCorruptCopy = r.corruptCopy;
+    console.error(r.readOnly
+      ? '[store] 数据文件来自更高版本（' + r.futureVersion + '），本次只读打开，已停止写入'
+      : '[store] 读取失败，本次禁用依赖 store 的清扫：' + (r.error && r.error.message));
+    if (r.corruptCopy) console.error('[store] 原文件已另存为', r.corruptCopy);
+    else if (r.error) console.error('[store] 另存损坏文件失败（原文件仍在原位）');
   }
 }
 function saveStore() {
@@ -192,6 +163,22 @@ function saveStore() {
 function flushStore() {
   clearTimeout(saveTimer);
   saveTimer = null;
+  /* 【损坏态必须停写，否则第一次变更就把原文件换成空数据】
+   * loadStore 解析失败后 storeData 停在默认值，而 storeSet 是**任何**一次变更
+   * 都会走的路（拨开关、记一条剪贴板、加一条笔记…），200ms 后这份默认值就会
+   * 原子覆盖 hehe-data.json。上面虽然另存了 .corrupt- 副本，但当前数据文件
+   * 一旦变成空数据，用户就只剩"手工把副本改回去"这一条路，而界面提示只停 12 秒。
+   * 停写之后：用户删掉损坏的数据文件再重启即可恢复写入（ENOENT 走正常分支），
+   * 或者把副本改回原名重启 —— 两种都是"用户自己决定"，不再是程序替他决定。 */
+  if (storeLoadFailed) {
+    if (!storeWriteBlockedNotified) {
+      storeWriteBlockedNotified = true;
+      console.error(storeFutureVersion
+        ? '[store] 数据文件来自更高版本（' + storeFutureVersion + '），已停止写入；请升级程序后再修改数据'
+        : '[store] 数据文件损坏，已停止写入：删除损坏的数据文件或用副本覆盖后重启即可恢复');
+    }
+    return;
+  }
   try {
     const tmp = storeFile() + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(storeData, null, 2));
@@ -469,7 +456,19 @@ function runCmd(cmd, args, opts = {}) {
         stderr = dec.decode(stderr || Buffer.alloc(0));
       }
       const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
-      if (opts.throwOnNonZero && err) { reject(sanitizeCmdError(err, args)); return; }
+      /* 【超时不能伪装成"命令失败"】execFile 超时后 err.killed=true、err.code 可能是
+       * 字符串（'ETIMEDOUT'），落到下面就是 code=1 —— 按退出码判成败的调用方
+       * （7z 的"密码错"、reg 的"查不到项"）会把超时误报成另一种原因，用户去查
+       * 一个根本不存在的问题。单独标出来，code 也换成稳定的 CMD_TIMEOUT。 */
+      const timedOut = !!(err && (err.killed || err.signal === 'SIGTERM'));
+      if (opts.throwOnNonZero && err) {
+        /* 自定义字段要在类型上显式声明（项目约定见 writeFileAtomic 的 ROLLBACK_FAILED），
+         * 否则 checkJs 会把「给原生 Error 加字段」当成缺陷、类型错误计数会涨。 */
+        const e0 = /** @type {Error & {code?:string, timedOut?:boolean}} */ (sanitizeCmdError(err, args));
+        if (timedOut) { e0.code = 'CMD_TIMEOUT'; e0.timedOut = true; }
+        reject(e0);
+        return;
+      }
       /* 【非零退出默认 reject，但**保留 allowNonZero 的老语义**】
        * 原写法 `if (err && !stdout) reject(...); else resolve({code})`：
        * 只要进程打印过东西（哪怕只是"拒绝访问"），非零退出也会 resolve，
@@ -482,15 +481,16 @@ function runCmd(cmd, args, opts = {}) {
        * 显式传 `allowNonZero: true` 表示"我自己检查 code"。
        * 这样新代码默认安全，老代码的行为被逐一显式承认，不是静默例外。 */
       if (code !== 0 && !opts.allowNonZero) {
-        const e2 = sanitizeCmdError(err, args);
+        const e2 = /** @type {Error & {code?:string|number, stdout?:string, stderr?:string, timedOut?:boolean}} */ (sanitizeCmdError(err, args));
         /* 附上输出与退出码：排错时最需要程序自己说了什么 */
         e2.stdout = stdout || '';
         e2.stderr = stderr || '';
-        e2.code = code;
+        e2.code = timedOut ? 'CMD_TIMEOUT' : code;
+        e2.timedOut = timedOut;
         reject(e2);
         return;
       }
-      resolve({ stdout: stdout || '', stderr: stderr || '', code });
+      resolve({ stdout: stdout || '', stderr: stderr || '', code, timedOut });
     });
   });
 }
@@ -523,6 +523,19 @@ function sanitizeCmdError(err, args) {
       }
       const mPwd = /^(--pass(?:word)?=)(.+)$/i.exec(v);
       if (mPwd && mPwd[2] && s.includes(v)) s = s.split(v).join(mPwd[1] + '***');
+    }
+    /* 【分离形态：`['--password', 'my secret pass']`】值里有空格，既不匹配
+     * `--password=...`，也过不了下面那条「无空格长串」规则，而正则
+     * `\s--password[=\s]\S+` 只吃掉第一个词 —— 后半个密码会留在 message/stack 里。
+     * 当前全项目没有这种调用点（7z 走 -p<密码> 单参数），属纵深防御。
+     * 只在「值紧跟在开关后面」时替换，避免把整条报错里同名的普通词也抹掉。 */
+    const SENSITIVE_FLAGS = /^(?:-p|--pass(?:word)?|--token|--secret|--api-?key)$/i;
+    const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (let i = 0; i < (args || []).length - 1; i++) {
+      const flag = String(args[i]);
+      const val = String(args[i + 1]);
+      if (!SENSITIVE_FLAGS.test(flag) || !val) continue;
+      s = s.replace(new RegExp('(' + escRe(flag) + '\\s+)' + escRe(val), 'g'), '$1***');
     }
     s = s
       .replace(/\s-p\S+/g, ' -p***')                       // 7z 密码
@@ -615,8 +628,12 @@ async function moveFile(src, dst) {
           await fsp.rm(dst, { recursive: true, force: true }).catch(() => {});
           throw new Error('跨盘搬运失败：目录复制后目标不存在');
         }
-        await fsp.rm(src, { recursive: true, force: true }).catch(() => {});
-        return { moved: true, copied: true };
+        /* 【源删不掉不能静默当成功】原来这里 .catch(() => {}) 直接吞掉：
+         * 源被占用时调用方拿到 {moved:true}，以为已经搬走，源其实还在（双份）。
+         * 不改 moved/copied 语义（打断调用方更糟），但如实带上 srcLeftBehind。 */
+        const rmErr = await fsp.rm(src, { recursive: true, force: true }).catch((e) => e);
+        if (rmErr) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + (rmErr.code || rmErr.message) + '）');
+        return { moved: true, copied: true, srcLeftBehind: !!rmErr };
       }
       await fsp.copyFile(src, dst);
       const dstSt = await fsp.stat(dst).catch(() => null);
@@ -625,8 +642,9 @@ async function moveFile(src, dst) {
         await fsp.rm(dst, { force: true }).catch(() => {});
         throw new Error('跨盘搬运失败：复制后大小不符（源 ' + st.size + ' / 目标 ' + (dstSt ? dstSt.size : 0) + '）');
       }
-      await fsp.rm(src, { force: true }).catch(() => {});
-      return { moved: true, copied: true };
+      const rmErr2 = await fsp.rm(src, { force: true }).catch((e) => e);
+      if (rmErr2) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + (rmErr2.code || rmErr2.message) + '）');
+      return { moved: true, copied: true, srcLeftBehind: !!rmErr2 };
     }
     throw err;
   }
@@ -1218,12 +1236,17 @@ function createTray() {
       { label: trayText('pin'), click: () => { pinClipboardImage().catch((e2) => { showMainWindow(); send('tray:err', e2.message); }); } },
       { label: trayText('notes'), click: () => { showMainWindow(); send('app:open-tool', 'local-notes'); } },
       { label: trayText('ocr'), click: async () => {
-          const img = clipboard.readImage();
-          if (img.isEmpty()) { showMainWindow(); send('tray:err', trayText('noClipImg')); return; }
-          const file = snipTmp();
-          await fsp.writeFile(file, img.toPNG());
-          showMainWindow();
-          send('snip:ocr', file);
+          /* 与上面三项一样兜底：readImage / writeFile 抛错时（临时目录满、无权限、
+           * 剪贴板被占用）原来既不开窗也不提示，只留下一个未捕获的 rejection ——
+           * 用户点了托盘菜单什么都没发生。 */
+          try {
+            const img = clipboard.readImage();
+            if (img.isEmpty()) { showMainWindow(); send('tray:err', trayText('noClipImg')); return; }
+            const file = snipTmp();
+            await fsp.writeFile(file, img.toPNG());
+            showMainWindow();
+            send('snip:ocr', file);
+          } catch (e) { showMainWindow(); send('tray:err', (e && e.message) || String(e)); }
         } },
       { type: 'separator' },
       { label: trayText('quit'), click: () => { isQuitting = true; app.quit(); } }
@@ -1381,6 +1404,14 @@ handle(CH.STORE.HEALTH, () => ({
   ok: !storeLoadFailed,
   corruptCopy: storeCorruptCopy,
   file: storeFile(),
+  /* 损坏态下主进程已停写（见 flushStore 开头的写保护）：渲染层据此把提示
+   * 从「原文件已另存」升级为「已停止写入，请修复后重启」，否则用户会以为
+   * 还能继续用，只是数据空了。 */
+  writeBlocked: storeLoadFailed,
+  /* 区分「文件损坏」与「文件来自更高版本」：后者不应该建议删除数据。 */
+  reason: storeLoadFailed ? (storeFutureVersion ? 'future' : 'corrupt') : '',
+  futureVersion: storeFutureVersion || 0,
+  schemaVersion: storeMigrations.CURRENT_SCHEMA_VERSION,
 }));
 handle(CH.APP.GET_INFO, () => ({
   appVersion: app.getVersion(),
@@ -1396,6 +1427,7 @@ handle(CH.APP.GET_INFO, () => ({
 }));
 handle(CH.STORE.GET, (e, key, def) => storeGet(key, def));
 handle(CH.STORE.SET, (e, key, val) => {
+  storeLoad.assertWritable(storeLoadFailed, storeFutureVersion); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
   const parts = String(key).split('.');
   /* 这些键由主进程状态机维护，页面直接改会绕过对应的校验/确认流程：
    *   envInstalled → ENV.CLEAN/REMOVE 按其中的 dir 做删除
@@ -1403,10 +1435,11 @@ handle(CH.STORE.SET, (e, key, val) => {
    *   settings.ffmpegPath/ffprobePath → 后续 spawn 的二进制路径
    * 页面仍可通过专用通道（dangerous:set、ffmpeg:pick、env:*）修改，
    * 那里有参数校验与 UI 确认；store:set 不再作为旁路。 */
-  const MAIN_OWNED = new Set([
-    'updateCache', 'envInstalled', 'envApplied', 'envVarsBackup', 'settings.dangerousCaps',
-    'settings.ffmpegPath', 'settings.ffprobePath',
-  ]);
+  /* 本集合只比对**第一段**（`MAIN_OWNED.has(parts[0])`），所以只能放单段键；
+   * `settings.*` 的子键由下面那条第二条件负责。原来这里混进了三个带点的键
+   * （settings.dangerousCaps / ffmpegPath / ffprobePath），它们永远匹配不上 ——
+   * 行为没错，但会让人误以为"带点的键也会被这张表拦"。 */
+  const MAIN_OWNED = new Set(['updateCache', 'envInstalled', 'envApplied', 'envVarsBackup']);
   const owned = MAIN_OWNED.has(parts[0]) ||
     (parts[0] === 'settings' && ['dangerousCaps', 'ffmpegPath', 'ffprobePath'].includes(parts[1]));
   if (owned || parts.some(part => ['__proto__', 'constructor', 'prototype'].includes(part))) {
@@ -1687,8 +1720,20 @@ handle(CH.TEXT.CAN_REENCODE, async (e, text, enc) => {
  * （例如 hosts 兜底要用 writeFileAtomic、垃圾扫描要用 isOwnTempName）。
  * 与其复制一份回去让两份实现分叉，不如让模块反向导出、这里解构取用。
  */
+/* 【fs 域专用的一层：写盘成功后登记「这是本应用写的」】
+ * 判据与用途见 lib/own-files.js（fs:own-delete / fs:own-rename 只放行登记过的路径）。
+ * 只包给 fs 域，不动全局 handle 包装 —— 门禁 / ALS / 结构化错误都在那一层，
+ * 混进去会让「所有通道都依赖 fs 域的登记表」。
+ * 通道 → 路径是第几个参数。 */
+const OWN_WRITE_CHANNELS = { [CH.FS.WRITE_TEXT]: 0, [CH.FS.WRITE_FILE_B64]: 0, [CH.FS.MERGE_PARTS]: 1 };
+const handleFs = (ch, fn) => handle(ch, async (e, ...args) => {
+  const data = await fn(e, ...args);
+  const i = OWN_WRITE_CHANNELS[ch];
+  if (i != null && typeof args[i] === 'string') ownFiles.mark(args[i]);
+  return data;
+});
 const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
-  handle, send, jobs, fmtErr,
+  handle: handleFs, send, jobs, fmtErr,
   setLatestCancelable: (fn) => { latestCancelable = fn; },
   fs, fsp, path, os, crypto, shell,
   AdmZip, pathGuard, tempNames, fsOps, archiveGuard,
@@ -1696,6 +1741,17 @@ const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
 });
 /* 从模块取回被其他域共用的实现（见上面那段说明） */
 const { writeFileAtomic, dirSizeFast, walkDir, copyTree } = fsIpc;
+
+/* ================= IPC: 本应用自己产出的文件（不进门禁）================= */
+/* fs:own-delete / fs:own-rename 的判据与说明见 ipc/own-files.js 与 lib/own-files.js。 */
+require('./ipc/own-files')({
+  handle, pathGuard, ownFiles,
+  ownFileOpts: () => ({
+    tempRoots: [app.getPath('temp'), app.getPath('userData')],
+    ownDirs: [path.join(app.getPath('userData'), 'preview-tmp')],
+  }),
+});
+
 /* schedFire 里的「定时备份」用它 —— 与手动备份走同一份实现，
  * 避免「手动成功、定时失败」这种最难查的分叉。 */
 const copyTreeImpl = copyTree;
@@ -1759,140 +1815,9 @@ require('./ipc/net-lan')({
   send,
   ps,
 });
-/* static server */
-handle(CH.SERVER.START, async (e, root, port) => {
-  if (serverMap.has('s')) throw new Error('已有服务在运行，请先停止');
-  /* 端口夹取：非数字串会被 Node 当成「管道路径」，越界值 listen 直接抛 RangeError。
-   * UI 传的是 parseInt 结果，但 IPC 入口不能依赖调用方（R24-15）。 */
-  const pnum = Number(port);
-  const p = (Number.isInteger(pnum) && pnum >= 1 && pnum <= 65535) ? pnum : 8128;
-  const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
-  const srv = http.createServer(async (req, res) => {
-    try {
-      let urlPath = decodeURIComponent(req.url.split('?')[0]);
-      const absRoot = path.resolve(root);
-      let fp = path.resolve(path.join(absRoot, urlPath));
-      let realRoot;
-      try { realRoot = fs.realpathSync.native(absRoot); } catch (err) { realRoot = absRoot; }
-
-      /* 【解析"最终要读的那个文件"，并且每一跳都必须落在 root 内】
-       * 逃逸检查必须解析真实路径：只做字符串比较时，root 内若有指向外部的
-       * symlink / junction（node_modules\.bin 类目录里就有），可以读到 root
-       * 之外的文件。
-       *
-       * 【目录分支必须二次 realpath】
-       * 原实现只在第一步对请求路径做了 realpath + 包含检查，然后
-       *   fp = path.join(fp, 'index.html'); st = stat(fp)
-       * —— 只 stat、不再 realpath，也不再做包含检查。
-       * 于是 root 里放一个指向 root 外的 index.html 符号链接，
-       * 请求 / 会返回 200 并把外部文件的内容吐出去。
-       * 现在统一收进 resolveInsideRoot：无论直接命中的文件还是目录里追加的
-       * index.html，都走同一套 realpath + 大小写不敏感包含检查。
-       * 最终目标还必须是普通文件（isFile）—— 目录/设备不算。 */
-      const realpathSafe = (p0) => {
-        try { return fs.existsSync(p0) ? fs.realpathSync.native(p0) : p0; } catch (err) { return p0; }
-      };
-      /** @returns {string|null} 落在 root 内的真实文件路径；越界返回 null */
-      const resolveInsideRoot = (candidate) => {
-        const real = realpathSafe(candidate);
-        const lq = real.toLowerCase(), lr = realRoot.toLowerCase();
-        /* 根目录本身可能以分隔符结尾（例如用户把 D:\ 当站点根）。
-         * 直接拼 lr + sep 会得到 D:\\，任何子文件都不再匹配。 */
-        const prefix = lr.endsWith(path.sep) ? lr : lr + path.sep;
-        const ok = lq === lr || lq.startsWith(prefix) || lq.startsWith(lr + '/');
-        if (!ok) return null;
-        return real;
-      };
-      let realFp = resolveInsideRoot(fp);
-      if (realFp === null) { res.writeHead(403); res.end('403'); return; }
-      let st = await fsp.stat(realFp).catch(() => null);
-      if (st && st.isDirectory()) {
-        /* 目录 → 追加 index.html，**然后重新走一遍完整检查**（这一步原来漏了） */
-        const idx = path.join(realFp, 'index.html');
-        realFp = resolveInsideRoot(idx);
-        if (realFp === null) { res.writeHead(403); res.end('403'); return; }
-        st = await fsp.stat(realFp).catch(() => null);
-      }
-      /* 必须是普通文件：目录、符号链接指向的设备、FIFO 都不该被当文件吐出去 */
-      if (!st || !st.isFile()) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 Not Found');
-        send('server:log', { time: Date.now(), text: `404  ${req.method} ${urlPath}` });
-        return;
-      }
-      fp = realFp;
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size });
-      const stream = fs.createReadStream(fp);
-      /* 【客户端断开时必须销毁读流，否则 fd 泄漏】
-       * 原来只有 stream.on('error')，没有 res.on('close')。
-       * pipe 在目标端失效时只会 unpipe，**不会**销毁源流；
-       * 浏览器关标签、刷新页面、取消下载都会让 createReadStream 停在半途，
-       * 文件句柄一直开着 —— 反复刷新一个大文件页面就能把句柄耗光。
-       * 现在用 pipeline 让 Node 自己负责销毁与清理（它会在任一端结束/出错时
-       * 销毁另一端），比手写 res.on('close') 更完整。 */
-      try {
-        const { pipeline } = require('stream');
-        pipeline(stream, res, () => { /* 结束/出错都无需额外处理，资源已由 pipeline 释放 */ });
-      } catch (e) {
-        // 极端兜底：pipeline 不可用时至少保证客户端断开能销毁读流
-        res.on('close', () => { try { stream.destroy(); } catch (x) {} });
-        stream.on('error', () => { try { res.destroy(); } catch (x) {} });
-        stream.pipe(res);
-      }
-      send('server:log', { time: Date.now(), text: `200  ${req.method} ${urlPath}  ${st.size}B` });
-    } catch (err) { res.writeHead(500); res.end('500'); }
-  });
-  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(p, '127.0.0.1', () => resolve()); });
-  serverMap.set('s', srv);
-  /* 记下真实根目录与端口：server:status 要能据此回填界面（见该 handler 的说明） */
-  serverRoot = root; serverPort = p;
-  return { port: p, url: `http://127.0.0.1:${p}` };
-});
-handle(CH.SERVER.STOP, () => {
-  const s = serverMap.get('s');
-  /* 【时序问题：已实测，结论是「不成立，无 EADDRINUSE」，只留下 status 短暂的滞后】
-   * 原本担心的是：s.close() 是异步的（要等所有连接结束才真正释放端口），
-   * 而下面紧接着就 serverMap.delete('s') 并把 serverRoot/serverPort 置空。
-   * 若此刻还有 pipeline 在传大文件，理论上会 EADDRINUSE、甚至变成没人能 stop 的孤儿。
-   *
-   * 【实测：在 Windows 上不成立】
-   * 用慢速客户端 + 8MB 文件，传到一半调用 close() 并立刻同端口 listen：
-   *   · 同端口重启**成功**，没有 EADDRINUSE；
-   *   · 旧传输**自然完结**（8/8 MB 全部收完，不是被截断）；
-   *   · 唯一真实存在的现象是 status 短暂滞后：从 close() 到传输真正结束
-   *     约 170ms 内，server:status 已经返回 null，而端口还没释放。
-   * 成因是 Windows 的 socket 双绑定语义：listen 的独占性与「已建立的连接」
-   * 不是同一件事 —— 老连接继续跑，新 listen 照样能绑上同一个端口。
-   * Linux 上 close() 后立刻 listen 会 EADDRINUSE（这个差异如果哪天要跨平台，
-   * 需要重新评估，但本项目只发 Windows 包）。
-   *
-   * 【所以不改行为】改成「等 close 回调再清状态」只为消除 170ms 的显示滞后，
-   * 代价是 stop 之后按钮要等当前传输结束才恢复 —— 对用户是更糟的体验
-   * （点停止没反应）。**注意：这里不是"没验证过所以先不动"，而是验证过
-   * 之后确认原来的担心不成立**，才保持现状。
-   * scripts/test-static-server-stop.js 把这个实测结论钉住了：
-   * 它真的起服务器、真的限速传输、真的同端口重启，断言「不 EADDRINUSE
-   * + 旧传输完整」，所以将来若换平台或改 Node 版本导致行为变化，那条会先红。 */
-  if (s) { s.close(); serverMap.delete('s'); }
-  serverRoot = null; serverPort = null;
-  return true;
-});
-/* 【server:status 恢复 —— 它曾经被"没有调用方"删掉，但那个判断漏了一件事】
- *
- * 服务本身活在**主进程**的 serverMap 里，页面销毁（切页）并不会停服。
- * 而渲染层每次 render() 都是全新局部状态（let running = false、
- * stopBtn.disabled = true），没有任何地方同步主进程的真实状态。
- * 于是「启动 → 切到别的工具页 → 切回来」会变成死局：
- *   · 界面显示「未启动」；
- *   · 点启动报「已有服务在运行，请先停止」；
- *   · 停止按钮是禁用的（因为界面以为没启动）。
- * 用户只能重启程序。
- *
- * 真正的结论是：**跨页面存活的东西必须有地方问它还在不在**。
- * 只有只读、不产生副作用的查询，所以不需要门禁。 */
-handle(CH.SERVER.STATUS, () => {
-  const s = serverMap.get('s');
-  if (!s) return null;
-  return { running: true, root: serverRoot, port: serverPort, url: serverPort ? `http://127.0.0.1:${serverPort}` : null };
+/* ================= IPC: 静态文件服务（已搬到 ipc/static-server.js）================= */
+require('./ipc/static-server')({
+  handle, send,
 });
 
 /* 【跨域共享状态，必须留在 main.js 顶层】
@@ -2569,14 +2494,20 @@ handle(CH.WINMGR.PLACE, (e, hwnd, x, y, w, hgt) => {
   return winmgrRun(`[HeheWin.Util]::Place(${hwndNum(hwnd)}, ${px}, ${py}, ${pw}, ${ph})`);
 });
 
-/* ================= IPC: 文件占用解锁（Restart Manager） =================
- * 中文 Windows 上最高频的痛点之一：删不掉、提示被占用，但不知道谁占的。
- * 用系统自带的 Restart Manager（rstrtmgr.dll）查占用进程，无需 handle.exe、
- * 无需管理员权限，也不引入第三方 exe（handle.exe 常被杀软报毒）。
+/* ================= 已搬出的域（历史文档区） =================
+ * 「文件占用解锁 / 链接体检与清理 / 目录搬家 / 权限修复与取得所有权」四个域的实现
+ * 都在 ipc/dir-acl-links.js（见那边的文件头）。下面这一段是**搬出时没跟过去的
+ * JSDoc 与设计说明** —— 它们描述的函数在本文件里已经不存在了。
  *
- * 只查不杀：查询是只读操作，安全。要结束占用进程走已有的 proc:kill
- * （那条通道受 process-kill 高危门禁保护），本模块不重复提供杀进程能力。
- */
+ * 【为什么先留着，而不是直接删掉】
+ * 这些说明记的是「为什么这么写」的取舍（例如为什么重建链接不能一律用 junction、
+ * 为什么比较路径不能直接比字符串），ipc/dir-acl-links.js 里的行内注释只保留了
+ * 结论。把它们原地删掉等于把这些取舍一起删掉；要彻底清理，应该把它们逐条搬到
+ * 对应函数上方（注意有几个函数搬过去时改了名：copyTreeSkippingLinks →
+ * copyTreeExcludingLinks、absLinkTarget → linkTargetAbs、isInsideRoot → isInsideTree）。
+ *
+ * 【读代码时注意】这一段里**没有任何可执行代码**，别在这里找 handler。
+ * 下面唯一活着的是 shortErr（其它域通过 deps 注入复用它）。 */
 
 /* 【为什么必须每次重新 Add-Type】
  * ps() 每次都会启动一个**新的 powershell.exe 进程**，Add-Type 定义的
@@ -2592,11 +2523,9 @@ handle(CH.WINMGR.PLACE, (e, hwnd, x, y, w, hgt) => {
  */
 
 
-;
 
 /* 一次查多个文件时，也要能查「目录里所有被占用的文件」——
  * 删目录删不掉时最有用。这里只扫一层，避免大目录卡死。 */
-;
 
 /* 批量 PowerShell 查询的分块大小。
  *
@@ -2615,7 +2544,7 @@ handle(CH.WINMGR.PLACE, (e, hwnd, x, y, w, hgt) => {
  * Node 的 spawn 失败会把**整条命令行**塞进 message（几千字符），
  * 直接显示在界面上等于没给信息。这里保留错误码 + 前一段文字。
  *
- * @param {Error} err
+ * @param {Error & {code?: string}} err  Node 的系统错误都带 code（ENOENT / EPERM …）
  * @returns {string}
  */
 function shortErr(err) {
@@ -2638,9 +2567,7 @@ function shortErr(err) {
 /* 遍历目录树，收集所有 reparse point。不进入链接目标（避免把目标里的
  * 链接也算进来、也避免环导致的死循环）。 */
 
-;
 
-;
 
 /* 把链接集合转成「相对源根的 posix 相对路径」映射，便于目标侧重建。 */
 
@@ -2764,7 +2691,6 @@ function shortErr(err) {
  * 高危能力（dir-move），默认关闭。流程见 lib/dir-move.js 顶部注释。
  * 每一步都通过 job:progress 回报，界面上逐步显示而不是一个转圈。
  */
-;
 
 /* 【为什么需要一个模块级单飞标志】
  * 渲染层的 state.running 只在**当前页面实例**里有效：用户离开工具页再回来，
@@ -2780,7 +2706,6 @@ function shortErr(err) {
  *
  * 回报方式：通过 job:stream 逐条推送进度（界面上逐步显示，而不是转圈）。
  * 任何一步失败都会：① 执行回退 ② 把「数据现在在哪」如实告诉用户。 */
-;
 
 /* 搬家的实际流程。拆成独立函数，让上面的单飞包装保持简洁：
  * 置位/复位与业务逻辑分开，避免以后有人在流程里 return 时忘了复位。 */
@@ -2823,9 +2748,7 @@ function shortErr(err) {
  *   acl:repair 修完复核 gained 恒 false，界面永远说「复核没读到完全控制」。
  * 这是「结论必错」的 bug，所以顺序是硬的：先拿 me，再解析。 */
 
-;
 
-;
 
 
 /* 把 .bak 改回原名；成功与否都要如实回报。 */
@@ -3222,7 +3145,10 @@ handle(CH.NOTES.PDF, async (e, { title, html, outPath }) => {
   let outFile = outPath || '';
   let fromDialog = false;
   if (!outFile) {
-    const out = await dialog.showSaveDialog(win || null, { defaultPath: (title || '笔记') + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    /* 【必须归属发起调用的那个窗口】与 DIALOG.OPEN/SAVE 同一类问题（那段已修）：
+     * 独立工具窗口里导出笔记时，对话框若挂在主窗上，既不居中于发起它的窗口、
+     * 也不是它的模态子窗口，用户还能继续点独立窗、连点出好几个对话框。 */
+    const out = await dialog.showSaveDialog(senderWindow(), { defaultPath: (title || '笔记') + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     if (out.canceled || !out.filePath) return null;
     outFile = out.filePath;
     fromDialog = true;
@@ -3450,7 +3376,15 @@ async function sweepPreviewTmp(maxAgeMs = 24 * 3600 * 1000) {
     try {
       const st = await fsp.lstat(full);
       if (now - st.mtimeMs <= maxAgeMs) continue;
-      await fsp.unlink(full);
+      /* 【目录必须用 rm(recursive)，unlink 对目录恒失败】
+       * office.js 的预览是「每次一个 run-<ts>-<rand> 子目录」（见 js/tools/office.js
+       * 的 preview），正常路径在 finally 里整目录删掉；但页面被关掉/进程崩溃时
+       * 那个 finally 不会执行，残留的就是**目录**。原来这里只有 unlink，
+       * 对目录在 Windows 上抛 EPERM → 被 catch 吞掉 → 永远清不掉，
+       * 而每次预览的 PDF 可能有几十 MB。preview-tmp 是应用自己的目录，
+       * 里面只有转换产物，递归删除不会碰到用户数据。 */
+      if (st.isDirectory()) await fsp.rm(full, { recursive: true, force: true });
+      else await fsp.unlink(full);
       removed++;
     } catch (e) {}
   }
@@ -3589,7 +3523,10 @@ if (!gotLock) {
     // 启动清扫：延迟执行，不阻塞窗口首帧
     setTimeout(() => {
       Promise.all([sweepTempFiles(), sweepClipImages(), sweepPreviewTmp()])
-        .then(([n1, n2]) => { if (n1 || n2) console.log('[sweep] 清理临时文件', n1, '个，孤儿剪贴板图片', n2, '个'); })
+        /* 【三个清扫都要报数】原来只解构前两个返回值，sweepPreviewTmp 清了多少
+         * 既不进日志、也不参与「有没有清到东西」的判断 —— 预览转换产物（几十 MB
+         * 一个的 PDF）到底有没有被清掉，从日志里永远看不出来。 */
+        .then(([n1, n2, n3]) => { if (n1 || n2 || n3) console.log('[sweep] 清理临时文件', n1, '个，孤儿剪贴板图片', n2, '个，预览转换产物', n3, '个'); })
         .catch(() => {});
     }, 4000);
     applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H'));
@@ -3765,7 +3702,7 @@ function recordCrash(kind, payload) {
    * 【为什么要把它传给 crash-log 而不是让那个模块自己读】
    * lib/crash-log.js 的约定是纯逻辑、不依赖全局状态（见其文件头），
    * 否则测试要先 mock 一个 store 才能验轮转。 */
-  const ok = crashLog.append(crashLogDir(), entry, { keepMax: prefsGet('crashLogKeep') });
+    const ok = crashLog.append(crashLogDir(), entry, { keepMax: prefsGet('crashLogKeep') });
     // 写盘失败时至少退回 console —— 开发态（npm start）还看得见
     if (!ok) console.error('[crash-log]', kind, payload && payload.err);
     return ok;

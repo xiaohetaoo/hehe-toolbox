@@ -219,7 +219,7 @@
           if (!r) return;
           const done = div('', { style: { marginTop: '10px' } });
           done.appendChild(div('', {
-            style: { fontWeight: 600, fontSize: '13px', color: r.ok ? 'var(--success, #00b42a)' : 'var(--danger, #f53f3f)' },
+            style: { fontWeight: 600, fontSize: '13px', color: r.ok ? 'var(--success-text, #046B2A)' : 'var(--danger-text, #C62828)' },
           }, r.ok ? (r.gained ? '✓ 修复成功，已取得完全控制' : '命令已执行，但复核未通过') : '✗ 修复中止'));
           done.appendChild(div('field-hint', { style: { marginTop: '4px' } }, r.advice || ''));
           if (r.steps && r.steps.length) {

@@ -36,7 +36,10 @@ function extractor(runSeven) {
 }
 function zipExtractor() {
   const handlers = {};
-  require('../ipc/fs-ops')({}, { handle: (ch, fn) => { handlers[ch] = fn; }, send: () => {},
+  /* 【ctx 必须带 nextJobSeq】fs-ops 现在会把长任务（哈希/加解密/分割/合并）登记进
+   * 任务表，id 靠 ctx.nextJobSeq() 生成；空 ctx 会让注册直接抛 TypeError。 */
+  let seq = 0;
+  require('../ipc/fs-ops')({ nextJobSeq: () => ++seq }, { handle: (ch, fn) => { handlers[ch] = fn; }, send: () => {},
     jobs: new Map(), fmtErr: String, setLatestCancelable: () => {}, fs, fsp: fs.promises, path, os,
     crypto: require('crypto'), shell: {}, AdmZip, pathGuard, tempNames: require('../lib/temp-names'),
     fsOps: require('../lib/fs-ops'), archiveGuard: guard,

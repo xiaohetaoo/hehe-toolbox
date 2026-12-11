@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, progressEl } = window.ui;
   const { invoke } = window.api;
+  const Vendor = /** @type {any} */ (window).Vendor;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
   const OcrGuard = window.OcrGuard;
   const MOD = 'media';
@@ -69,6 +70,11 @@ register({
       ocrStopBtn.disabled = true;
       async function run() {
         if (!dir) return toast('请先选择文件夹', 'warn');
+        /* 同 screenshot-ocr：OCR 引擎按需加载，失败时说清是引擎问题。 */
+        if (!window.Tesseract && Vendor) {
+          try { await Vendor.ensure('tesseract'); }
+          catch (e) { return toast('OCR 引擎加载失败：' + window.api.errText(e), 'error'); }
+        }
         if (!window.Tesseract) return toast('OCR 引擎未加载，请重启应用', 'error');
         if (running) {
           status.textContent = '上一次识别仍在进行，请等它结束（或等单张超时）';

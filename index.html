@@ -26,14 +26,14 @@
   <link rel="icon" href="assets/icon32.png">
 </head>
 <body>
-  <!-- 第三方库（本地离线加载） -->
-  <script src="node_modules/jsqr/dist/jsQR.js"></script>
+  <!-- 第三方库按需加载（js/vendor-loader.js）：
+       opencc / jsQR / tesseract 不再在首屏同步解析，只有真正打开相关工具时
+       await window.Vendor.ensure(...) 才加载。加载器本身必须早于工具脚本。 -->
+  <script src="js/vendor-loader.js"></script>
   <script src="node_modules/marked/marked.min.js"></script>
   <script src="node_modules/dompurify/dist/purify.min.js"></script>
   <script src="node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
   <script src="node_modules/pdfjs-dist/build/pdf.min.js"></script>
-  <script src="node_modules/opencc-js/dist/umd/full.js"></script>
-  <script src="node_modules/tesseract.js/dist/tesseract.min.js"></script>
 
   <!-- 应用核心 -->
   <script src="js/icons.js"></script>
@@ -106,6 +106,11 @@
   <script src="lib/pinyin.js"></script>
   <!-- 工具卡片排序：中文按拼音首字母、英文按字母；用户拖拽的顺序优先。 -->
   <script src="lib/sort-tools.js"></script>
+  <!-- 卡片布局模型：完整顺序包含隐藏项，渲染时再过滤；拖拽后只合并可见项，
+       隐藏卡片恢复时不会被挤到末尾（lib/card-layout.js，纯函数可单测）。 -->
+  <script src="lib/card-layout.js"></script>
+  <!-- 保活策略：上限夹取与 LRU 选择（lib/keepalive-policy.js，纯函数可单测）。 -->
+  <script src="lib/keepalive-policy.js"></script>
   <!-- 设置页的分区表 / 偏好分组（纯数据，零闭包依赖）。
        从 js/app.js 抽出来的唯一可安全剥离部分 —— 绘制逻辑仍留在 app.js。 -->
   <script src="lib/settings-spec.js"></script>
@@ -244,7 +249,21 @@
   <script src="lib/settings-panel.js"></script>
   <!-- 正则匹配的 Worker 执行器：解决 ReDoS 卡死界面（(a+)+ 对 31 字符要 73 秒）。 -->
   <script src="lib/regex-worker.js"></script>
+  <!-- 收藏页批量管理的纯逻辑（UMD，挂 window.FavBatch）。
+       必须在 app.js 之前：renderFavPage 每次渲染都要调 pruneSelection /
+       selectionState / toggleSelectAll。模块缺失时 app.js 会降级
+       （不显示批量入口），不会崩 —— 但那样功能就等于没做。 -->
+  <script src="lib/fav-batch.js"></script>
+  <!-- 收藏页批量管理的渲染层（挂 window.FavBatchUI）。
+       【2026-12-10 补上】这个文件写好并测过（test-fav-batch-ui.js 17 条全绿），
+       但一直没被 index.html 引入 —— app.js 的降级分支把整块功能吞掉，
+       收藏页看不到「批量管理」入口，而所有测试都绿。
+       顺序要求：必须在 app.js 之前（app.js 渲染收藏页时现取 window.FavBatchUI）。 -->
+  <script src="lib/fav-batch-ui.js"></script>
   <script src="js/card-drag.js"></script>
+  <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
+       这里把两者和“切页清理/持久化”接起来，app.js 只留一行调用。 -->
+  <script src="js/card-grid.js"></script>
   <script src="js/app.js"></script>
 
   <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的

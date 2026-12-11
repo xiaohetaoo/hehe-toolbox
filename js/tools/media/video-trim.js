@@ -162,12 +162,12 @@
         if (meta && meta.duration > 0) {
           if (st >= meta.duration) {
             endShow.textContent = '起点超过视频长度（' + fmtClock(meta.duration) + '）';
-            endShow.style.color = 'var(--danger)';
+            endShow.style.color = 'var(--danger-text)';
             return;
           }
           if (st + du > meta.duration + 0.05) {
             endShow.textContent = fmtClock(st + du) + '（超出片尾，将截到视频结束）';
-            endShow.style.color = 'var(--warning)';
+            endShow.style.color = 'var(--warning-text)';
             return;
           }
         }
@@ -361,14 +361,14 @@
             const dirWord = drift > 0 ? '长了' : '短了';
             status.textContent += '（比请求的 ' + fmtClock(du) + ' ' + dirWord + ' '
               + Math.abs(drift).toFixed(2) + ' 秒，快速模式会把起点吸附到最近的关键帧）';
-            status.style.color = 'var(--warning)';
+            status.style.color = 'var(--warning-text)';
           }
           toast('裁剪完成', 'success');
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
           status.textContent = '失败：' + window.api.errText(e);
-          status.style.color = 'var(--danger)';
+          status.style.color = 'var(--danger-text)';
           toast(window.api.errText(e), 'error');
         }
         } finally {

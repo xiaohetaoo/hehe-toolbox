@@ -381,7 +381,10 @@ register({
              * 【强制转格式时例外】用户明确要 JPG/WebP，转出来变大也是他的选择 ——
              * 此时不删文件，但在界面上标出"体积变大"（橙色），不能报绿色成功。 */
             if (newSize > orig && !mustConvert) {
-              try { await invoke(Channels.CHANNELS.FS.DELETE, outPath); } catch (e) {}
+              /* 这个输出是本工具自己刚写的，走 OWN_DELETE（不进门禁）。
+               * 原来走 FS.DELETE：默认配置（高危开关关闭）下删除必然失败，
+               * 用户目录里就留下一个比原图还大的"压缩结果"，而界面报的是失败。 */
+              try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, outPath); } catch (e) {}
               throw new Error(`压缩结果（${fmtBytes(newSize)}）比原图（${fmtBytes(orig)}）更大，已放弃`);
             }
             /* 【target 模式未达目标：不能显示绿色成功】

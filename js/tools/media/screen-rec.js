@@ -241,7 +241,18 @@ register({
         const cleanup = () => { if (_cleanup) { try { _cleanup(); } catch (e2) {} _cleanup = null; } };
         if (window.App && App.onCleanup) App.onCleanup(cleanup);
         try {
-          await invoke(Channels.CHANNELS.SNIP.START, 'region');
+          const started = await invoke(Channels.CHANNELS.SNIP.START, 'region');
+          /* 【busy 必须当场处理】主进程在上一张截图还没完成时会回 { ok:false, busy:true }，
+           * 而那种情况下**不会有任何 snip:region 事件** —— 下面那个 Promise
+           * 会一直等到 120 秒超时，状态行停在「请在屏幕上框选录制区域…」。
+           * 用户只是连点了两次，看起来就像界面卡死了。 */
+          if (!started || !started.ok) {
+            status.textContent = started && started.busy
+              ? '已有截图正在进行，请先完成或取消后再试'
+              : '截图未能启动';
+            cleanup();
+            return;
+          }
           status.textContent = '请在屏幕上框选录制区域…';
           /* 【定时器与订阅都要能提前回收】
            * 主进程的 cancel 分支现在会立刻回一条 snip:region(null)（见 main.js），

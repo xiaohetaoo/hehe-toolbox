@@ -1,14 +1,14 @@
 {
-  "sourceAssertions": 755,
+  "sourceAssertions": 761,
   "unI18nTools": 33,
   "giantFiles": {
-    "main.js": 3970,
-    "js/app.js": 2850,
+    "main.js": 3747,
+    "js/app.js": 2853,
     "ipc/dir-acl-links.js": 1876,
-    "ipc/media-ffmpeg.js": 1874,
-    "ipc/fs-ops.js": 1754,
-    "js/tools/sys-tools.js": 1717,
-    "js/tools/file-tools.js": 1585,
+    "ipc/media-ffmpeg.js": 1885,
+    "ipc/fs-ops.js": 1960,
+    "js/tools/sys-tools.js": 1715,
+    "js/tools/file-tools.js": 1594,
     "js/ui.js": 1557
   }
 }

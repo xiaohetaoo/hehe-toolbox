@@ -167,8 +167,15 @@ module.exports = function register(ctx) {
       r = await runCmd(bin, args, { timeout: 600000, allowNonZero: true });
     } catch (err) {
       /* 【超时/进程被杀也会抛，而 err.message 是完整命令行】见 scrubPwd 的说明：
-       * 这里直接 runCmd（不走 runSeven），不抹一遍就会把 -p<密码> 弹到界面上。 */
-      throw new Error(scrubPwd(err, password) || '压缩失败');
+       * 这里直接 runCmd（不走 runSeven），不抹一遍就会把 -p<密码> 弹到界面上。
+       *
+       * 【code 必须带走】runCmd 的超时是带 code='CMD_TIMEOUT' 的（见 N16），
+       * 渲染层靠它区分「压缩超时」与「7z 报错」。原来 new Error() 只留了文案，
+       * code 在这一层丢了，界面只能一律显示"压缩失败"。 */
+      /** @type {any} */
+      const e = new Error(scrubPwd(err, password) || '压缩失败');
+      e.code = (err && err.code) || 'SEVEN_COMPRESS_FAILED';
+      throw e;
     }
     if (r.code !== 0) throw new Error('压缩失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
     const first = split ? out + '.001' : out;

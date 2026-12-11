@@ -85,4 +85,17 @@ t('SS9 只修顶层类型，数组元素与 settings 内部字段不动', () => 
   assert.strictEqual(data.settings.prefs.a, 1);
 });
 
+t('SS10 标量默认值（schemaVersion）不被误改成对象', () => {
+  const def = Object.assign({ schemaVersion: 1 }, DEF);
+  const ok = sanitizeStoreShape({ schemaVersion: 2 }, def);
+  assert.strictEqual(ok.data.schemaVersion, 2);
+  assert.deepStrictEqual(ok.fixed, []);
+  const bad = sanitizeStoreShape({ schemaVersion: '2' }, def);
+  assert.strictEqual(bad.data.schemaVersion, 1);
+  assert.deepStrictEqual(bad.fixed, ['schemaVersion']);
+  const missing = sanitizeStoreShape({}, def);
+  assert.strictEqual(missing.data.schemaVersion, 1);
+  assert.deepStrictEqual(missing.fixed, []);
+});
+
 done();

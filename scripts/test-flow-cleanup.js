@@ -76,8 +76,10 @@ t('SR9-3 pickRegion 收到 null 后按"未选择区域"收尾（不再等超时�
 const fso = readSrc('ipc/fs-ops.js');
 
 t('SP10-1 madePaths 提到 handler 作用域（后置失败也能访问）', () => {
-  const i = fso.indexOf('handle(CH.FS.SPLIT_FILE');
-  assert.ok(i > 0, '找不到 SPLIT_FILE');
+  /* 分割现在拆成「登记任务的 handle 包装 + splitFileImpl 实现」两段，
+   * madePaths 在实现里，所以从实现起算（包装层只有十行）。 */
+  const i = fso.indexOf('async function splitFileImpl');
+  assert.ok(i > 0, '找不到 splitFileImpl');
   const seg = fso.slice(i, i + 1000);
   /* 锁的是：madePaths 留在 Promise 内 —— 后面两处失败访问不到，
    * 留下 N 个孤儿分片。 */

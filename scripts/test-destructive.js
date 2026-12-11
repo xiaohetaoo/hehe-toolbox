@@ -520,14 +520,17 @@ t('P1 proc:kill 不能杀自己', () => {
 
 /* ================= P1：merge-parts 路径穿越与覆盖 ================= */
 t('P1 fs:merge-parts 限制清单里的 name 在目录内', () => {
-  const fn = handlerBody(readMain(), 'fs:merge-parts');
+  /* 【判据搬进了 mergePartsImpl】合并登记成任务之后，handler 只剩一层转发
+   * （登记任务 + 调实现），真正的判据都在实现里 —— 与上面 proc:kill 的
+   * killProcessChecked 同一类，按函数名取。 */
+  const fn = fnBody(readMain(), 'mergePartsImpl');
   /* 锁的是：「P1 fs:merge-parts 限制清单里的 name 在目录内」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   assert.ok(fn.includes('resolveInside'), '没有限制 man.name 的路径');
 });
 t('P1 fs:merge-parts 指定输出路径时不覆盖已有文件', () => {
-  const fn = handlerBody(readMain(), 'fs:merge-parts');
+  const fn = fnBody(readMain(), 'mergePartsImpl');
   /* 锁的是：「P1 fs:merge-parts 指定输出路径时不覆盖已有文件」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */

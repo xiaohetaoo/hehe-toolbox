@@ -96,7 +96,25 @@ const mustBlock = [
   'Invoke-CimMethod -ClassName Win32_OperatingSystem -MethodName Reboot',
   'powershell -c "(Get-WmiObject Win32_OperatingSystem).Win32Shutdown(2)"',
   'New-ScheduledTaskAction -Execute shutdown',
-  'psshutdown -s -t 0'
+  'psshutdown -s -t 0',
+
+  /* 【引号插在命令名中间 / 紧跟开关：第七轮审查实测的漏拦】
+   * 下面 5 条都在真机上验证过「确实会执行」（用 /? 与 MARKER 载荷，不触发真实关机）：
+   *   · sh"ut"down /? 与 s""hutdown /? → cmd 剥掉引号后按 shutdown 找程序，打印出它的用法
+   *   · cmd /c"echo MARKER"、cmd /k"echo MARKER" → 内层命令被执行
+   *   · powershell -c "`shutdown /?" → PowerShell 的反引号是转义符，还原成 shutdown
+   *   · conhost.exe shutdown /? → conhost 把后面的部分当命令行拉起来
+   * 旧实现里：首词正则 [^"' ]+ 在第一个引号处就停（得到 "sh"/"s"）；
+   * 壳正则要求 /c 之后有空白；反引号与 conhost 完全没被处理。 */
+  'sh"ut"down /s /t 0',
+  's""hutdown /s /t 0',
+  'cmd /c"shutdown /s /t 0"',
+  'cmd /k"shutdown /s /t 0"',
+  'cmd /d /c"shutdown /s"',
+  'powershell -NoProfile -Command "`shutdown /s"',
+  '`shutdown /s',
+  'conhost.exe shutdown /s',
+  'conhost.exe --headless shutdown /s'
 ];
 
 const mustAllow = [
@@ -831,6 +849,62 @@ t('27 Get-Command/gcm + & 调用运算符必须拦截（间接执行关机）', 
   /* 锁的是：实现里的判据被删后测试仍绿（源码断言兜底）。 */
   const code = read('lib/power-gate.js');
   assert.ok(/get-command\|gcm/.test(code), '找不到 Get-Command/gcm 判据');
+});
+
+/* ==================== 27b. 拼接命令名 + 查对象被 & 调用（第七轮审查） ==================== */
+t('27b 拼接出来的命令名 / 查到的对象被 & 调用必须拦（真机执行过）', () => {
+  /* 锁的是：整条命令里**从头到尾不出现完整危险词根**，但 PowerShell 会把
+   * 括号里算出来的东西当命令执行 —— 旧实现全部放行。
+   * 载荷一律用 -WhatIf / 只读形态，真机确认「真的执行到了动作点」：
+   *   & ('Stop-'+'Computer') -WhatIf      & ($n + "Computer") -WhatIf
+   *   & ([char]83 + "top-Computer")       & (-join @('Stop-','Computer'))
+   *   & ('{0}Computer' -f 'Stop-')        & ([string]::Concat('Stop-','Computer'))
+   *   & $(('Stop-'+'Computer'))           $a='Stop-'; $b='Computer'; & ($a+$b)
+   *   $s = 'Stop-' + 'Computer'; & $s     & $s -Force
+   *   & (Get-Item C:\...\shutdown.exe)     & (Get-ChildItem ...)  & (Resolve-Path ...)
+   * 判据：调用运算符 + 括号组里的「能拼出名字的构造」或「段内出现危险词根」，
+   * 以及调用运算符 + 带参数的裸变量 —— 一律 fail-closed（与 iex 同取舍）。 */
+  const B = String.fromCharCode(92);
+  const mustBlock = [
+    "& ('Stop-'+'Computer')",
+    '& ($n + "Computer")',
+    '& ([char]83 + "top-Computer")',
+    "& ('Restart-'+'Computer')",
+    "& (-join @('Stop-','Computer'))",
+    "& ('{0}Computer' -f 'Stop-')",
+    "& ([string]::Concat('Stop-','Computer'))",
+    "& $(('Stop-'+'Computer'))",
+    "$a='Stop-'; $b='Computer'; & ($a+$b)",
+    "$arr=@('Stop-','Computer'); & ($arr[0]+$arr[1])",
+    "$s = 'Stop-' + 'Computer'; & $s",
+    '& $s -Force',
+    '& (Get-Item C:' + B + 'Windows' + B + 'System32' + B + 'shutdown.exe)',
+    '& (Get-ChildItem C:' + B + 'Windows' + B + 'System32' + B + 'shutdown.exe)',
+    '& (Resolve-Path C:' + B + 'Windows' + B + 'System32' + B + 'shutdown.exe)',
+  ];
+  for (const c of mustBlock) {
+    assert.strictEqual(PG.isPowerCommand(c), true, '拼接/间接执行绕过了门禁：' + c);
+  }
+  /* 锁的是：fail-closed 别做过头 —— 括号里是单个引号字面量、或查的是无害对象
+   * 时不能拦（test 27 的 `& (Get-Command notepad)` 也在这里再钉一次）。 */
+  const mustAllow = [
+    '& (Get-Command notepad)',
+    "& ('notepad')",
+    '& "notepad"',
+    '& (Join-Path $env:TEMP "x.exe")',
+    'Get-Command Stop-Computer',
+    'gcm Stop-Computer',
+    '$x /c echo M',
+    'echo a & echo b',
+    'Write-Output ("a" + "b")',
+  ];
+  for (const c of mustAllow) {
+    assert.strictEqual(PG.isPowerCommand(c), false, '无害形态被误拦：' + c);
+  }
+  /* 锁的是：实现里的判据被删后测试仍绿（源码断言兜底）。 */
+  const code = read('lib/power-gate.js');
+  assert.ok(/-join\\b/.test(code) && /能拼出名字的那几种构造/.test(code),
+    '找不到「调用运算符 + 括号表达式」的拼接判据');
 });
 
 /* ==================== 28. expr-eval 取余 vs 百分比 ==================== */

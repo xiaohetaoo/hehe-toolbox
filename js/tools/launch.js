@@ -56,19 +56,17 @@
         const grid = h('div', { class: 'tool-grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' } });
         for (const it of valid) {
           const targetText = String(it.target == null ? '' : it.target);
-          const card = div('tool-card');
-          card.style.flexDirection = 'column';
-          card.style.alignItems = 'center';
-          card.style.textAlign = 'center';
-          /* 卡片本身没有点击行为，只有右下角两个按钮；不要沿用模块卡片的手型光标。 */
-          card.style.cursor = 'default';
+          /* 静态卡片变体：外观复用 .tool-card，但卡片本身不响应点击，
+           * 只有下面的「打开 / 删除」按钮可操作。布局/光标都在 CSS 变体里，
+           * 不再逐张写 inline style（否则改一次卡片布局要改两处）。 */
+          const card = div('tool-card tool-card--static');
           card.appendChild(div('tc-icon', iconFor(it.type)));
           const nameText = String(it.name == null ? '' : it.name);
           const nameEl = div('tc-name', nameText);
           nameEl.title = nameText;
           card.appendChild(nameEl);
           card.appendChild(div('tc-desc', targetText.length > 40 ? targetText.slice(0, 40) + '…' : targetText));
-          const ops = div('', { style: { display: 'flex', gap: '4px', marginTop: 'auto', paddingTop: '8px' } });
+          const ops = div('tool-card__ops');
           ops.appendChild(btn('打开', 'btn-sm btn-primary', () => open(it)));
           ops.appendChild(btn('删除', 'btn-sm btn-text', async () => {
             /* 删除类确认统一 danger：同页其它删除入口都是红色，

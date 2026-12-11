@@ -7,6 +7,7 @@
 const T = (zh, vars) => TT('screenshotocr', zh, vars);
   const { escapeHtml, div, btn, toast, copyText, filePicker, progressEl } = window.ui;
   const { invoke } = window.api;
+  const Vendor = /** @type {any} */ (window).Vendor;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
   const OcrGuard = window.OcrGuard;
   const MOD = 'media';
@@ -43,10 +44,12 @@ register({
         const p = window.__ocrPendingPath;
         window.__ocrPendingPath = null;
         /* 这张图是主进程为「截图后 OCR」专门写的临时文件，读完就该删；
-         * 否则用户每截一次图做 OCR，%TEMP% 就多一张全屏 PNG。 */
+         * 否则用户每截一次图做 OCR，%TEMP% 就多一张全屏 PNG。
+         * 【走 OWN_DELETE】它不是用户的东西，不该被「文件删除」高危门禁挡住
+         * （默认关闭时这里每次都失败，%TEMP% 会一直堆下去）。 */
         setTimeout(() => {
           handleFile(p).catch(() => {}).finally(() => {
-            invoke(Channels.CHANNELS.FS.DELETE, p).catch(() => {});
+            invoke(Channels.CHANNELS.FS.OWN_DELETE, p).catch(() => {});
           });
         }, 200);
       }
@@ -78,6 +81,12 @@ register({
       }
       async function recognize() {
         if (!currentImg) return toast(T('请先提供图片'), 'warn');
+        /* Tesseract 的 worker/core 很重，不在首屏加载；真正识别前按需取。
+         * 失败时给出“引擎加载失败”，不要误报成图片识别失败。 */
+        if (!window.Tesseract && Vendor) {
+          try { await Vendor.ensure('tesseract'); }
+          catch (e) { return toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error'); }
+        }
         if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
         /* 【防重入】识别一次要起 worker + 可能下载语言包（几十秒到几分钟）。
          * 引擎没加载完之前按钮一直可点，连点两下会各自起一个 worker，

@@ -79,7 +79,8 @@
       'app.hotkey': '全局热键已唤起',
       'app.running': '核核工具箱已经在运行，已切换到当前窗口',
       'app.windowFail': '无法打开独立窗口',
-      'app.storeCorrupt': '数据文件损坏，已从默认值启动；原文件已另存为 {name}',
+      'app.storeCorrupt': '数据文件损坏，已停止写入以免覆盖原文件；原文件已另存为 {name}。请用该副本覆盖数据文件（或删除损坏文件）后重启',
+      'app.storeFuture': '数据文件来自更新版本（v{version}），当前程序只读打开、不会写入，以免把新字段覆盖掉。请升级程序后再修改数据',
       'table.empty': '暂无数据',
       'badge.danger': '高危',
       'badge.disabled': '未启用',
@@ -122,6 +123,28 @@
       'fav.emptyHidden': '收藏的工具都被隐藏了，可在「设置 → 隐藏的卡片」里找回',
       'module.emptyHidden': '这个分类的工具都被隐藏了，可在「设置 → 隐藏的卡片」里找回',
       'fav.desc': '高频工具快速访问',
+
+      /* 收藏页批量管理。文案都写成「动作 + 对象」，与设置页「全部恢复」一致，
+       * 避免出现「批量删除」这种听起来会删掉工具本身的说法 ——
+       * 这里的移除只是取消收藏，工具仍在对应模块里。 */
+      'fav.manage': '批量管理',
+      'fav.manageDone': '退出管理',
+      'fav.selectAll': '全选',
+      'fav.selected': '已选 {n} 项',
+      'fav.selectedNone': '未选择',
+      'fav.remove': '取消收藏',
+      'fav.removeConfirm': '取消收藏 {n} 个工具？',
+      'fav.removeConfirmHint': '工具仍会保留在各自的模块里，只是不再出现在收藏页。',
+      'fav.removeDone': '已取消 {n} 个收藏',
+      'fav.removeUndo': '撤销',
+      'fav.removedToast': '已取消 {n} 个收藏',
+      'fav.selectHint': '点击卡片选择，可批量取消收藏',
+      'fav.selectNone': '请先选择要取消收藏的工具',
+      /* 读屏用的选中状态。批量管理里卡片变成「切换选中」，
+       * 键盘用户必须能听到当前是选中还是没选中 —— 光靠视觉的
+       * 边框/勾选图标对读屏无效。 */
+      'fav.checked': '已选中',
+      'fav.unchecked': '未选中',
 
       'tool.favorite': '收藏',
       'tool.favorited': '已收藏',
@@ -451,7 +474,8 @@
       'app.hotkey': 'Global hotkey activated',
       'app.running': 'HeHe Toolbox is already running; switched to the existing window',
       'app.windowFail': 'Cannot open a separate window',
-      'app.storeCorrupt': 'Data file was corrupted; started with defaults. The original was saved as {name}',
+      'app.storeCorrupt': 'Data file was corrupted; writing is blocked so the original is not overwritten. The original was saved as {name}. Restore that copy over the data file (or delete the corrupted file) and restart',
+      'app.storeFuture': 'The data file comes from a newer version (v{version}). This build opens it read-only and will not write, so newer fields are not lost. Upgrade the app before changing data',
       'table.empty': 'No data',
       'badge.danger': 'High-risk',
       'badge.disabled': 'Disabled',
@@ -494,6 +518,22 @@
       'fav.emptyHidden': 'All favorited tools are hidden. Restore them in Settings → Hidden cards.',
       'module.emptyHidden': 'All tools in this category are hidden. Restore them in Settings → Hidden cards.',
       'fav.desc': 'Quick access to frequently used tools',
+
+      'fav.manage': 'Manage',
+      'fav.manageDone': 'Done',
+      'fav.selectAll': 'Select all',
+      'fav.selected': '{n} selected',
+      'fav.selectedNone': 'None selected',
+      'fav.remove': 'Remove from favorites',
+      'fav.removeConfirm': 'Remove {n} tools from favorites?',
+      'fav.removeConfirmHint': 'The tools stay in their modules — they just stop showing on this page.',
+      'fav.removeDone': 'Removed {n} from favorites',
+      'fav.removeUndo': 'Undo',
+      'fav.removedToast': 'Removed {n} from favorites',
+      'fav.selectHint': 'Tap cards to select, then remove in bulk',
+      'fav.selectNone': 'Select at least one tool first',
+      'fav.checked': 'selected',
+      'fav.unchecked': 'not selected',
 
       'tool.favorite': 'Favorite',
       'tool.favorited': 'Favorited',

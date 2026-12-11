@@ -432,9 +432,12 @@
           toast(window.api.errText(e), 'error');
         } finally {
           /* 仅清本次转换的临时目录；删除失败（PDF 仍被 pdf.js 占用等）
-           * 也不影响预览结果，下一次预览会换新目录，不会覆盖。 */
+           * 也不影响预览结果，下一次预览会换新目录，不会覆盖。
+           * 【走 OWN_DELETE 而不是 FS.DELETE】后者被「文件删除」高危门禁管着
+           * （默认关闭），默认配置下这里每次都静默失败、userData/preview-tmp
+           * 越堆越多；OWN_DELETE 只放行本应用自己产出的东西。 */
           if (previewTmpDir) {
-            try { await invoke(Channels.CHANNELS.FS.DELETE, previewTmpDir, true); } catch (e) { /* 已离开页面或文件被占用 */ }
+            try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, previewTmpDir, true); } catch (e) { /* 已离开页面或文件被占用 */ }
           }
         }
       }

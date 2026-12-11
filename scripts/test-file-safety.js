@@ -18,7 +18,10 @@ const uniqueTarget = new Function('path', 'pathGuard', 'pathExists',
 
 function handlers(fsp = fs.promises, tempNames = require('../lib/temp-names')) {
   const out = {};
-  require('../ipc/fs-ops')({}, {
+  /* 【ctx 必须带 nextJobSeq】fs-ops 现在会把长任务（哈希/加解密/分割/合并）登记进
+   * 任务表，id 靠 ctx.nextJobSeq() 生成；空 ctx 会让注册直接抛 TypeError。 */
+  let seq = 0;
+  require('../ipc/fs-ops')({ nextJobSeq: () => ++seq }, {
     handle: (ch, fn) => { out[ch] = fn; }, send: () => {}, jobs: new Map(), fmtErr: String,
     setLatestCancelable: () => {}, fs, fsp, path, os, crypto, shell: {}, AdmZip, pathGuard,
     tempNames, fsOps: require('../lib/fs-ops'),

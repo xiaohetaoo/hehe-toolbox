@@ -135,7 +135,7 @@
          * 但『类型那列是空的』必须说清原因 —— 否则用户会以为这些链接没有类型。
          * 以前这条查询失败是全静默的（外层一个空 catch）。 */
         if (r.typeQueryError) {
-          overview.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--warning)' } },
+          overview.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--warning-text)' } },
             '⚠ 链接类型查询失败：' + r.typeQueryError + '（判定结果不受影响，只是「类型」那列会是空的）'));
         }
 

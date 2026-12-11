@@ -330,7 +330,7 @@
         const table = renderTable({
           columns: [
             { key: 'old', title: '原文件名', render: r => div('mono', { style: { fontSize: '12px' } }, r.old.split(/[\\/]/).pop()) },
-            { key: 'new', title: '新文件名', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary)' } }, r.new.split(/[\\/]/).pop()) },
+            { key: 'new', title: '新文件名', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary-text)' } }, r.new.split(/[\\/]/).pop()) },
             { key: 'size', title: '大小', width: '90px', render: r => fmtBytes(r.size) },
             { key: 'conflict', title: '状态', width: '110px', render: r => r.conflict ? h('span', { class: 'tag tag-red' }, '名称冲突') : h('span', { class: 'tag tag-green' }, '就绪') }
           ],
@@ -595,7 +595,7 @@
         previewBox.appendChild(renderTable({
           columns: [
             { key: 'path', title: '文件', render: r => div('mono', { style: { fontSize: '12px' } }, r.path) },
-            { key: 'newPath', title: '改为', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary)' } }, r.newPath) }
+            { key: 'newPath', title: '改为', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary-text)' } }, r.newPath) }
           ],
           rows: plan.slice(0, 200)
         }));
@@ -666,7 +666,9 @@
         }
         if (!out) return;
         prog.show();
-        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.id === filePath) prog.set(d.done / d.total * 100); });
+        /* 【按 file 认自己的进度】主进程现在把加解密登记成任务：事件的 id 是任务 id
+         * （任务指示器 / job:kill 用），源路径改放 file 字段。 */
+        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.file === filePath) prog.set(d.done / d.total * 100); });
         try {
           /* 通道名不再以字符串形式过一遍变量：那样等于让通道名在渲染层
            * 多存在一份副本，改常量表时这里不会跟着变。 */
@@ -752,7 +754,9 @@
             const chunkMB = Math.max(1, Math.floor(mbRaw));
             const outDir = spFile + '.parts';
             spProg.show(); spStatus.textContent = '';
-            const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.id === spFile) spProg.set(d.done / d.total * 100); });
+            /* 【按 file 认自己的进度】主进程现在把分割登记成任务：事件的 id 是任务 id
+             * （任务指示器 / job:kill 用），源路径改放 file 字段。 */
+            const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.file === spFile) spProg.set(d.done / d.total * 100); });
             try {
               const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, chunkMB, outDir);
               spStatus.innerHTML = `<span class="status-ok">✓ 分割完成</span>：${r.parts} 个分片（每片 ${chunkMB} MB），输出目录 ${escapeHtml(r.outDir)}`;
@@ -778,9 +782,9 @@
           if (!mgFile) return toast('请先选择分片', 'warn');
           mgProg.show(); mgStatus.textContent = '';
           // 只认「合并」自己的进度事件：hash/split/加密共用 job:progress，不过滤会被别的任务串扰
-          /* 只认本次合并的进度：主进程发的 merge 事件里 id 是 finalOut 路径。
-           * 原来只判 kind 不判 id —— 同时跑两次合并（或别的合并残留）会互相串。
-           * 这里在拿到结果前无法预知 finalOut，故先用「第一个 merge 事件的 id」锁定。 */
+          /* 只认本次合并的进度：主进程发的 merge 事件里 id 是**本次合并的任务 id**
+           * （登记成任务后，id 不再是 finalOut 路径；输出路径改放 file 字段）。
+           * 这里在拿到结果前无法预知 id，故先用「第一个 merge 事件的 id」锁定。 */
           let mergeId = null;
           const unsub = window.api.on('job:progress', (d) => {
             if (d.kind !== 'merge' || !d.id) return;
@@ -845,7 +849,12 @@
           if (mySeq !== dedupeSeq) return;
           if (d.kind === 'dedupe') {
             if (d.id) dedupeJobId = d.id;
-            status.textContent = `扫描中… 已检查 ${d.files || 0} 个文件`;
+            /* 【哈希阶段换文案】主进程在快筛/全量 MD5 阶段会带 phase:'hash' 与 hashed。
+             * 原来这两个阶段一条进度都不发，状态行停在「已检查 N 个文件」上几分钟不动，
+             * 看起来像卡死 —— 实际是在算哈希。 */
+            status.textContent = d.phase === 'hash'
+              ? `已扫描 ${d.files || 0} 个文件，正在比对内容… 已比对 ${d.hashed || 0} 个`
+              : `扫描中… 已检查 ${d.files || 0} 个文件`;
           }
         });
         try {

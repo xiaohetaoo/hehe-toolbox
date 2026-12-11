@@ -167,14 +167,26 @@ module.exports = function register(ctx) {
       if (!isRefire) schedFire(s); // 立即触发一次作为确认提示
     } else {
       // daily：计算下一次 hh:mm
-      const [hh, mm] = String(s.hhmm || '09:00').split(':').map(Number);
+      /* 【hhmm 坏了不能变成 1ms 死循环】这里原来是
+       *   const [hh, mm] = String(s.hhmm || '09:00').split(':').map(Number);
+       * 手改过的 hehe-data.json（或旧版本写下的别的格式）给出 'abc' 时，
+       * hh/mm 是 NaN → new Date(…, NaN, NaN) 是 Invalid Date →
+       * next.getTime() - now.getTime() 也是 NaN → setTimeout(fn, NaN) 被 Node
+       * 当成 1ms，而 schedFire 结尾又会 armSchedule(s, true) 再挂一次 ——
+       * 主进程直接进入「每秒上千次」的提醒风暴，CPU 打满、store 被反复写。
+       * loop 那条早就防了 NaN（见上面 everyMin），daily 这条漏了。
+       * 现在：格式不对就退回 09:00；算出来的延时再兜一层，非有限/非正一律 1 小时。 */
+      const hm = String(s.hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+      const hh = hm ? Math.min(23, Number(hm[1])) : 9;
+      const mm = hm ? Math.min(59, Number(hm[2])) : 0;
       const now = new Date();
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0, 0, 0);
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
       if (next <= now) next.setDate(next.getDate() + 1);
       /* 【必须 getTime()】Date 相减在 JS 里靠 valueOf 隐式转数字，
        * 但 tsc 的 checkJs 不认为 Date 可参与算术（TS2362/2363）。
        * 显式 getTime() 既让类型检查通过，也把意图写清楚了。 */
-      schedTimers.set(s.id, { timeout: setTimeout(() => schedFire(s), next.getTime() - now.getTime()) });
+      const delay = next.getTime() - now.getTime();
+      schedTimers.set(s.id, { timeout: setTimeout(() => schedFire(s), Number.isFinite(delay) && delay > 0 ? delay : 3600000) });
     }
   }
   function armAllSchedules() {

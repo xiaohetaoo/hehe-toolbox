@@ -84,19 +84,30 @@ const { concatFileLine } = require('../lib/fs-ops');
  * 旧实现直接 `Number(opts.ss)` —— 输入框占位符写的是 `00:00`，
  * 用户按提示填 `00:30` 会被判成「开始时间必须是非负数字（秒）」。
  * 这里同时兼容秒数与 ffmpeg 常用的 mm:ss / hh:mm:ss。
+ *
+ * 【2026-12-10：别把 Number() 原本接受的写法也一起挡掉】
+ * 第一版用 `/^\d+(?:\.\d+)?$/`，于是 `.5`（半秒）、`30.` 这类
+ * Number() 认的写法被判成「格式无效」—— 用户原来能填的现在填不了。
+ * 这里放宽成「数字 + 可选小数部分 / 纯小数」，但仍然拒绝
+ * `1e3` / `0x10`（那是科学计数法与十六进制，不是时间写法）。
  */
+const DECIMAL_RE = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 function parseTimeSpec(v, label) {
   const s = v == null ? '' : String(v).trim();
   if (!s) return 0;
-  if (/^\d+(?:\.\d+)?$/.test(s)) {
+  if (DECIMAL_RE.test(s)) {
     const n = Number(s);
     if (Number.isFinite(n)) return n;
   }
   const parts = s.split(':');
   if (parts.length === 2 || parts.length === 3) {
-    const nums = parts.map((p) => Number(p));
-    if (parts.every((p) => p.trim() !== '') && nums.every((n) => Number.isFinite(n) && n >= 0)) {
-      return nums.reduce((total, n) => total * 60 + n, 0);
+    /* 每一段都必须是十进制数：Number('0x10') 会得到 16，
+     * 不校验的话 `00:0x10` 会被当成 16 秒「成功」解析。 */
+    if (parts.every((p) => DECIMAL_RE.test(p.trim()))) {
+      const nums = parts.map((p) => Number(p));
+      if (nums.every((n) => Number.isFinite(n) && n >= 0)) {
+        return nums.reduce((total, n) => total * 60 + n, 0);
+      }
     }
   }
   throw new Error(label + '格式无效，请填秒数或 mm:ss（如 00:30）');
