@@ -324,6 +324,14 @@
       START: 'snip:start',
     },
 
+    /* ---- 启动快照：首帧前一次取回所有立即可用的状态 ----
+     * 之前渲染层按 keepAlive / prefs / favorites / recents / hotkeys /
+     * toolOrder / dangerous / hiddenTools 分组串行 invoke，首帧要等 9 次往返。
+     * 主进程的 store 已经整份在内存里，合成一次返回即可。 */
+    BOOT: {
+      SNAPSHOT: 'boot:snapshot',
+    },
+
     /* ---- 应用数据存储（settings/favorites/recents 等） ---- */
     STORE: {
       GET: 'store:get',

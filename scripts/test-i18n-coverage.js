@@ -29,7 +29,7 @@ function read(rel) { return fs.readFileSync(path.join(__dirname, '..', rel), 'ut
 
 const ROOT = path.join(__dirname, '..');
 /* 【设置区绘制函数分居两个文件】
- *   设置页的 9 个绘制函数 → lib/settings-panel.js
+ *   设置页的 10 个绘制函数 → lib/settings-panel.js
  *   dangerLockedCard / dangerNoticeCard（高危提示卡）→ 仍留在 js/app.js
  * 所以两个文件都要扫。只扫一个的后果是 functionBody() 找不到函数，
  * 断言变成"什么都没检查却通过"（假绿）—— 比红更危险。 */
@@ -150,7 +150,7 @@ const raws = APP_FILES.map((p) => ({ path: p, text: fs.readFileSync(p, 'utf8') }
 
 /* ---- 1. 设置区（含高危提示卡）不得有中文界面文案 ---- */
 const SETTINGS_FNS = [
-  'renderSettings', 'drawGeneral', 'drawSuperDrop', 'drawAppearance', 'drawDanger', 'drawData', 'drawAbout',
+  'renderSettings', 'drawGeneral', 'drawSuperDrop', 'drawDeps', 'drawAppearance', 'drawDanger', 'drawData', 'drawAbout',
   'dangerLockedCard', 'dangerNoticeCard',
 ];
 

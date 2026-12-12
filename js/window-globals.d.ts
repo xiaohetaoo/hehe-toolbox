@@ -24,6 +24,12 @@ interface Window {
   ArchiveTools: any;
   SuperDrop: any;
   pdfjsLib: any;
+  /* 启动快照清洗（js/boot-apply.js）：app.js 只通过它写回状态。 */
+  BootApply: any;
+  /* 偏好缓存（app.js 内定义）：启动快照落地与广播对齐都用。 */
+  Prefs: any;
+  /* 卡片右键菜单（lib/card-menu.js）：启动快照直接替换隐藏列表。 */
+  CardMenu: any;
 }
 
 /* 工具页的双语取词函数：由 js/tools/i18n.js 挂到全局。

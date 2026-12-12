@@ -121,7 +121,13 @@ t('7h subscribe：调用方已知 id 时不会被同前缀的其它任务抢走'
   env.emit('dl100', { pct: 10 });
   env.emit('dl999', { pct: 50 });
   env.emit('dl100', { pct: 80 });
-  assert.deepStrictEqual(got, ['dl999'], 'claimId 没有阻止先到先得：' + JSON.stringify(got));
+  /* 主进程发现 jobId 撞车时会把 dl999 改成 dl999.<n>（见
+   * ipc/media-ffmpeg.js 的 jobs.has(id) 分支）。预认领的是原 id，
+   * 如果不接受这个派生形态，撞车后整段下载进度都会消失。 */
+  env.emit('dl999.1', { pct: 90 });
+  env.emit('dl9999', { pct: 95 });
+  assert.deepStrictEqual(got, ['dl999', 'dl999.1'],
+    'claimId 没有阻止先到先得或漏掉撞车后的派生 id：' + JSON.stringify(got));
 });
 
 t('7g 渲染层不再有手写 job 前缀正则（全部走 subscribe）', () => {

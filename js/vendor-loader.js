@@ -2,15 +2,16 @@
 /* 可选第三方库的按需加载器。
  *
  * ============ 为什么需要 ============
- * index.html 之前一次性加载 opencc（约 1.2 MB）、jsQR（约 0.25 MB）和
- * tesseract（worker/core 另算）。首页和大多数工具根本用不到它们，却要在
- * 冷启动时解析/编译；这不是“功能坏了”，而是启动路径被可选能力拖住。
+ * index.html 之前一次性加载 opencc（约 1.2 MB）、jsQR（约 0.25 MB）、
+ * tesseract、pdf-lib（约 0.5 MB）和 pdf.js（约 0.3 MB）。首页和大多数
+ * 工具根本用不到它们，却要在冷启动时解析/编译；这不是“功能坏了”，
+ * 而是启动路径被可选能力拖住。
  *
  * 现在：
- *   · 三个库从 index.html 的同步脚本列表移除；
+ *   · 这些库从 index.html 的同步脚本列表移除；
  *   · 需要它们的工具在真正执行前 `await Vendor.ensure(name)`；
  *   · 浏览器空闲时只预取 opencc / jsQR（体积最大、纯脚本），tesseract
- *     不预取——它只在打开 OCR 工具时才值得付 worker/wasm 的代价。
+ *     与 PDF 库不预取——它们只在打开对应工具/拖入 PDF 时才值得付代价。
  *
  * 加载失败会 reject，调用点必须给用户一条可读提示，不能静默当成“没识别到”。
  * 本文件必须在所有工具脚本之前加载（挂 window.Vendor）。
@@ -20,8 +21,16 @@
     opencc: 'node_modules/opencc-js/dist/umd/full.js',
     jsqr: 'node_modules/jsqr/dist/jsQR.js',
     tesseract: 'node_modules/tesseract.js/dist/tesseract.min.js',
+    'pdf-lib': 'node_modules/pdf-lib/dist/pdf-lib.min.js',
+    pdfjs: 'node_modules/pdfjs-dist/build/pdf.min.js',
   };
-  const GLOBALS = { opencc: 'OpenCC', jsqr: 'jsQR', tesseract: 'Tesseract' };
+  const GLOBALS = {
+    opencc: 'OpenCC',
+    jsqr: 'jsQR',
+    tesseract: 'Tesseract',
+    'pdf-lib': 'PDFLib',
+    pdfjs: 'pdfjsLib',
+  };
   const loading = new Map();
 
   function globalFor(name) {

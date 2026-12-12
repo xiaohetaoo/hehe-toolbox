@@ -44,6 +44,7 @@ const storeMigrations = require('./lib/store-migrations'); // store 版本号与
 const TrayActions = require('./lib/tray-actions'); // 托盘快捷项清单（主进程/设置页共用）
 const TrayMenu = require('./lib/tray-menu'); // 托盘菜单创建（Electron 依赖由调用方注入）
 const storeLoad = require('./lib/store-load'); // store 读取 + 损坏副本恢复（纯 Node，可单测）
+const bootSnapshot = require('./lib/boot-snapshot'); // 首帧前一次取回设置/数据/高危状态
 const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
 /* lanScanLib 不再在 main.js 里用：它所有的调用点都随 network 域
  * 搬到了 ipc/net-lan.js（那个模块自己 require）。留在这里会让
@@ -1424,6 +1425,7 @@ handle(CH.APP.GET_INFO, () => ({
   username: os.userInfo().username
 }));
 handle(CH.STORE.GET, (e, key, def) => storeGet(key, def));
+handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: /** @type {Record<string, any>} */ (DANGEROUS_CAPS), isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS }));
 handle(CH.STORE.SET, (e, key, val) => {
   storeLoad.assertWritable(storeLoadFailed, storeFutureVersion); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
   const parts = String(key).split('.');

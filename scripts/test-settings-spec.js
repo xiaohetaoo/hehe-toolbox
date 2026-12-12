@@ -20,23 +20,26 @@ const t = (name, fn) => {
 
 const S = require('../lib/settings-spec');
 
-t('SS1 九个分区，id 与 app.js 的分支一一对应', () => {
+t('SS1 十个分区，id 与 app.js 的分支一一对应', () => {
   /* 锁的是：分区 id 改了没同步 renderSettings 的 else-if 链 ——
    * 点标签后 current 变成新 id，没有分支匹配它，panel 空白。
-   * 【为什么是九个】在「通用」之后新增了「托盘菜单」（tray）：用户可
+   * 【为什么是十个】在「通用」之后新增了「托盘菜单」（tray）：用户可
    * 勾选托盘右键菜单里的快捷动作；它必须与 lib/settings-panel.js 的
-   * drawBody 分支同时存在，所以这张表里多一项就意味着那里必须多一个分支。 */
+   * drawBody 分支同时存在。随后又加了「依赖安装」（deps）：集中检测/安装
+   * FFmpeg、7-Zip、LibreOffice 等外部软件。这张表里多一项就意味着那里
+   * 必须多一个分支。 */
   const ids = S._SECTIONS.map((s) => s.id);
-  assert.deepStrictEqual(ids, ['general', 'tray', 'superdrop', 'defaults', 'appearance', 'danger', 'data', 'hidden', 'about']);
+  assert.deepStrictEqual(ids, ['general', 'tray', 'superdrop', 'deps', 'defaults', 'appearance', 'danger', 'data', 'hidden', 'about']);
 });
 
 t('SS2 sections(T) 会把 nameKey 解析成当前语言的名字', () => {
   /* 锁的是：直接把 i18n key 显示出来（用户看到 "settings.general"）。 */
   const fakeT = (k) => 'T:' + k;
   const out = S.sections(fakeT);
-  assert.strictEqual(out.length, 9);
+  assert.strictEqual(out.length, 10);
   assert.strictEqual(out[0].name, 'T:settings.general');
   assert.strictEqual(out[1].name, 'T:settings.trayMenu');
+  assert.strictEqual(out[3].name, 'T:settings.deps');
   assert.ok(out.every((s) => typeof s.name === 'string' && s.name.startsWith('T:')));
 });
 
@@ -96,7 +99,7 @@ t('SS8 sections() 返回新数组，改它不污染规格', () => {
   a.push({ id: 'x', name: 'x', icon: 'x' });
   a[0].name = '改坏了';
   const b = S.sections(fakeT);
-  assert.strictEqual(b.length, 9, '长度被污染');
+  assert.strictEqual(b.length, 10, '长度被污染');
   assert.strictEqual(b[0].name, 'settings.general', '内容被污染');
 });
 

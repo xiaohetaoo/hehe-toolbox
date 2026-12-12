@@ -25,6 +25,7 @@
       "preload.js",
       "index.html",
       "lib/job-id.js",
+      "lib/boot-snapshot.js",
       "lib/job-owner.js",
       "lib/once-schedule.js",
       "lib/errors.js",
@@ -43,6 +44,7 @@
       "lib/page-lifecycle.js",
       "lib/job-queue.js",
       "js/page-lifecycle-boot.js",
+      "js/boot-apply.js",
       "js/page-hotkeys.js",
       "cli/hehe-cli.js",
       "lib/auto-update.js",
@@ -155,7 +157,8 @@
       "test-card-layout.js",
       "test-keepalive-policy.js",
       "test-store-migrations.js",
-      "test-store-load.js"
+      "test-store-load.js",
+      "test-startup-boot.js"
     ]
   },
   "ui-shell": {
@@ -456,6 +459,7 @@
       "lib/drop-route.js",
       "lib/file-kind.js",
       "lib/app-catalog.js",
+      "lib/dependency-catalog.js",
       "lib/open-check.js",
       "ipc/file-actions.js"
     ],
@@ -467,7 +471,8 @@
       "test-super-drop.js",
       "test-super-drop-e2e.js",
       "test-super-ipc.js",
-      "test-open-check.js"
+      "test-open-check.js",
+      "test-dependency-catalog.js"
     ]
   },
   "paths": {

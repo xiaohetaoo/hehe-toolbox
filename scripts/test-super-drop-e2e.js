@@ -384,6 +384,12 @@ const probe = `(async () => {
     ? ((archiveCard.querySelector('.sdg-title') || {}).textContent || '').trim() : '';
   out.settings.archiveOptions = archiveCard
     ? [...archiveCard.querySelectorAll('.sdg-app-select option')].map(o => o.value) : [];
+  /* 压缩包卡的备选软件行：7-Zip + Bandizip + 360压缩。
+   * 这里只验证设置页把三家都画出来；实际安装按钮不点（会启动 winget/浏览器）。 */
+  out.settings.archiveRows = archiveCard
+    ? archiveCard.querySelectorAll('.sdg-app-row').length : 0;
+  out.settings.archiveNames = archiveCard
+    ? [...archiveCard.querySelectorAll('.sdg-name')].map(el => (el.textContent || '').trim()) : [];
   /* 真实改一次下拉框：只验证 UI 会切换，不点下载（会启动浏览器）。 */
   const codeCard = [...document.querySelectorAll('.sdg-card')]
     .find(c => ((c.querySelector('.sdg-title') || {}).textContent || '').includes('代码'));
@@ -456,6 +462,26 @@ const probe = `(async () => {
         {});
     }
   }
+
+  /* 设置 → 依赖安装：真实走一次 SUPER.DETECT / FFMPEG.STATUS 后绘制。
+   * 只数卡片和按钮，不点安装 —— 那会真的启动 winget 或浏览器。 */
+  window.App.openSettings('deps');
+  const depDeadline = Date.now() + 8000;
+  while (Date.now() < depDeadline) {
+    await new Promise(r => setTimeout(r, 100));
+    if (document.querySelectorAll('.dep-card').length > 0) break;
+  }
+  const depSections = [...document.querySelectorAll('.dep-section')];
+  out.deps = {
+    cards: document.querySelectorAll('.dep-card').length,
+    core: depSections[0] ? depSections[0].querySelectorAll('.dep-card').length : 0,
+    optional: depSections[1] ? depSections[1].querySelectorAll('.dep-card').length : 0,
+    installButtons: document.querySelectorAll('.dep-actions button').length,
+    summary: (document.querySelector('.dep-summary') || {}).textContent || '',
+    names: [...document.querySelectorAll('.dep-name')].map(el => (el.textContent || '').trim()),
+    nav: [...document.querySelectorAll('.settings-nav-item')]
+      .some(el => (el.textContent || '').includes(tt('settings.deps', '依赖安装'))),
+  };
 
   return out;
 })()`;
@@ -607,6 +633,18 @@ chk(P.settings && P.settings.customStored && P.settings.customStored.code
   '设置页自定义程序选择真的写进了 store', JSON.stringify(P.settings && P.settings.customStored));
 chk(P.settings && P.settings.searchVisible > 0 && P.settings.searchVisible < P.settings.cards,
   '设置页搜索能过滤格式卡', JSON.stringify(P.settings));
+chk(P.settings && P.settings.archiveRows === 3
+  && P.settings.archiveNames.some(n => /Bandizip/i.test(n))
+  && P.settings.archiveNames.some(n => /360/.test(n)),
+  '压缩包设置卡列出 7-Zip、Bandizip 与 360压缩', JSON.stringify(P.settings && {
+    rows: P.settings.archiveRows, names: P.settings.archiveNames,
+  }));
+chk(P.deps && P.deps.nav === true && P.deps.cards >= 9
+  && P.deps.core >= 2 && P.deps.optional >= 5 && P.deps.installButtons > 0,
+  '设置 → 依赖安装画出核心/可选卡片与安装入口', JSON.stringify(P.deps));
+chk(P.deps && P.deps.names.some(n => /FFmpeg/i.test(n))
+  && P.deps.names.some(n => /360/.test(n)),
+  '依赖安装页包含 FFmpeg 与 360压缩', JSON.stringify(P.deps && P.deps.names));
 chk(P.settings && P.settings.hasReset === true,
   '设置页有恢复默认入口', JSON.stringify(P.settings));
 chk(P.settings && P.settings.storedPrefs && P.settings.storedPrefs.code === 'notepad',

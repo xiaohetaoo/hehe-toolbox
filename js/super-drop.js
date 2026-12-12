@@ -151,7 +151,11 @@
 
   function appStateText(app) {
     if (app && app.installed) return T('super.appFound', '已找到');
-    if (app && (app.alwaysAvailable || app.builtin)) return T('super.appBuiltin', '系统自带');
+    /* 只有 alwaysAvailable（例如 Windows 照片）才能说「系统自带」。
+     * builtin 对 Word/Excel/3D 查看器只表示「没有独立安装包、可由系统关联
+     * 打开」，并不代表机器上真的装了；把它写成系统自带会让用户误以为
+     * 拖进去一定能打开。 */
+    if (app && app.alwaysAvailable) return T('super.appBuiltin', '系统自带');
     return T('super.appMissing', '未找到');
   }
 
@@ -549,6 +553,11 @@
   }
 
   async function fillPdfPreview(wrap, info) {
+    /* pdf.js 不再随首屏加载；只有真的拖进 PDF 才拉，失败就退化成“点打开”。 */
+    try { await window.Vendor.ensure('pdfjs'); } catch (e) {
+      if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+      return;
+    }
     if (!window.pdfjsLib) {
       showPreviewMessage(wrap, T('super.previewUnsupported', '这个文件暂时不能在这里预览，点“打开”用软件查看。'));
       return;
@@ -557,6 +566,7 @@
       showPreviewMessage(wrap, T('super.previewTooLarge', '文件较大，已跳过预览。'));
       return;
     }
+    let pdf = null;
     try {
       const r = await invoke(window.Channels.CHANNELS.FS.READ_FILE_B64, info.path);
       if (!wrap.isConnected) return;
@@ -566,7 +576,7 @@
       if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
       }
-      const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+      pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
       if (!wrap.isConnected) return;
       const page = await pdf.getPage(1);
       const base = page.getViewport({ scale: 1 });
@@ -584,6 +594,13 @@
       wrap.style.display = '';
     } catch (e) {
       if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
+    } finally {
+      /* 卡片在中途关闭时上面会提前 return；PDF.js 的文档/worker 不会因为
+       * DOM 脱离文档而自动释放，连续拖入大 PDF 会积压 worker 内存。
+       * 显式 destroy，失败也不影响已经展示的预览。 */
+      if (pdf && typeof pdf.destroy === 'function') {
+        try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 已退出 */ }
+      }
     }
   }
 
@@ -1021,7 +1038,10 @@
       infoEl.appendChild(window.ui.div('sd-file-name', info.name || info.path || ''));
       let meta = info.error ? info.error : metaLine(info);
       const mainApp = appOf(info);
-      if (mainApp && !info.installed && !info.isDir) {
+      /* 压缩包的主按钮走内置 7za 解压，不依赖 7-Zip 图形界面；
+       * 多文件总览里再说「需要 7-Zip」会与单卡片的解压按钮自相矛盾。 */
+      if (mainApp && !info.installed && !info.isDir
+        && !(info.kind && info.kind.id === 'archive')) {
         meta += ' · ' + T('super.needApp', '需要 {app}', { app: appName(mainApp.id) });
       }
       infoEl.appendChild(window.ui.div('sd-file-meta', meta));

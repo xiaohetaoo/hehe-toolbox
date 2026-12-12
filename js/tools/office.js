@@ -7,6 +7,17 @@
   const { invoke } = window.api;
   const MOD = 'office';
 
+  /* PDF 两个库从首屏移出后，所有真正使用点都要先确保加载。
+   * 失败时抛出可读错误，由调用方的 try/catch 统一 toast。 */
+  async function ensurePdfLib() {
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
+    try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error('pdf-lib 加载失败：' + window.api.errText(e)); }
+  }
+  async function ensurePdfJs() {
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
+    try { await window.Vendor.ensure('pdfjs'); } catch (e) { throw new Error('pdf.js 加载失败：' + window.api.errText(e)); }
+  }
+
   /* ---------- PDF 基础处理 ---------- */
   register({
     id: 'pdf-tools', name: 'PDF 合并拆分', nameEn: 'PDF Merge & Split', module: MOD, icon: 'file-text',
@@ -53,6 +64,7 @@
       const mergeBtn = btn('合并为一个 PDF', 'btn-primary', guard(async () => {
         if (picker.count < 2) return toast('合并至少需要 2 个 PDF', 'warn');
         try {
+          await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const out = await PDFDocument.create();
           for (const f of picker.paths) {
@@ -83,6 +95,7 @@
       const extractBtn = btn('提取页面', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
         try {
+          await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
@@ -107,6 +120,7 @@
       const splitBtn = btn('拆分 PDF', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
         try {
+          await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
@@ -136,6 +150,7 @@
       const rotBtn = btn('旋转全部页面', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
         try {
+          await ensurePdfLib();
           const { PDFDocument, degrees } = window.PDFLib;
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
           const doc = await PDFDocument.load(r.b64, { ignoreEncryption: true });
@@ -218,6 +233,7 @@
       const btn2 = btn('转换为 PDF', 'btn-primary', window.ui.guard(async () => {
         if (!picker.count) return toast('请先选择图片', 'warn');
         try {
+          await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const doc = await PDFDocument.create();
           for (const f of picker.paths) {
@@ -301,6 +317,7 @@
           return;
         }
         if (!pdfPath) return toast('请先选择 PDF', 'warn');
+        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         rendering = true;
         renderBtn.disabled = true;
@@ -445,6 +462,7 @@
        * 连点会并发拉起两个 soffice 进程、预览框内容互相覆盖。 */
       const preview = window.ui.guard(previewRun);
       async function renderPdf(p, seqToken) {
+        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);

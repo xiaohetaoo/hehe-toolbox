@@ -209,6 +209,8 @@
          * 却报告"N 张图片已合成 PDF" —— 其余 N-1 张静默丢失。
          * 现在与 img2pdf 工具同一条链路：embedJpg/embedPng 逐张成页，
          * 一份文档装下全部图片。pdf-lib 只认 jpg/png，webp/bmp 先经 canvas 转 PNG。 */
+        /* pdf-lib 不再随首屏同步加载；真正要合 PDF 时才拉。 */
+        try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error('pdf-lib 加载失败：' + window.api.errText(e)); }
         const PDFLib = window.PDFLib;
         if (!PDFLib) throw new Error('pdf-lib 未加载');
         const doc = await PDFLib.PDFDocument.create();

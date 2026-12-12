@@ -26,10 +26,11 @@
  *   node scripts/run-tests.js --ui       # 只跑需要 Electron 的
  *   node scripts/run-tests.js --list     # 只列出分组，不执行
  *   node scripts/run-tests.js --fast     # 快速反馈：unit 里排除掉慢的那批
+ *   node scripts/run-tests.js --ci-env   # 在 CI 中也强制包含 test-ci-env（排查语言差异时用）
  *
  * 【--fast 是什么】不是新分组，而是从 unit 里**再筛一遍**：排除「虽然是纯 Node、
  * 但会跑很多秒」的脚本（遍历整棵源码树、生成大文件、逐条做 lint 探针的）。
- * 目的是「改一行代码后十几秒内看到结论」。
+ * 目的是「改一行代码后一两分钟内看到结论」（具体取决于机器与安全软件）。
  * 【它不是验收标准】发版前仍要跑全量 —— --fast 只做红灯预警。
  */
 const fs = require('fs');
@@ -74,6 +75,15 @@ const NEEDS_ENV = {
  * 差值恰好是这里的 1 条）。数字对不上时容易被误判成"有人删了测试"，
  * 反过来也可能掩盖真的少了一条。由 test-assertion-guard 对着两边做校验。 */
 const EXIT_ONLY_TESTS = new Set(['test-target-e2e.js']);
+
+/* 【只在本地跑的元测试】
+ * test-ci-env 的职责是：在中文开发机上强制英文界面，模拟英文 Windows 的 CI。
+ * 但 CI runner 本身就是英文 Windows，主测试已经用英文跑过同一批 UI 测试；
+ * 在 CI 里再跑一遍只是把 14 个 UI 测试重复执行（实测 173.7 秒），不增加覆盖。
+ * 因此：CI 环境默认排除，本地保留；`--ci-env` 可强制包含。 */
+const LOCAL_ONLY = new Set(['test-ci-env.js']);
+const isCI = !!process.env.CI;
+const dropLocalOnly = (list) => (isCI ? list.filter((f) => !LOCAL_ONLY.has(f)) : list);
 
 /* 功能域解析（--changed / --feature / --list-features）。
  * 映射表在 scripts/features.json，解析逻辑在 scripts/lib/features.js。 */
@@ -163,7 +173,7 @@ function main() {
     catch (e) { console.log(e.message); return 1; }
     /* 与 collect() 的分组取交集：保证跳过项（NEEDS_ENV）仍被跳过 */
     const known = new Set(groups.unit.concat(groups.ui));
-    const list = picked.filter((f) => known.has(f));
+    const list = dropLocalOnly(picked.filter((f) => known.has(f)));
     const dropped = picked.filter((f) => !known.has(f));
     console.log('功能域 ' + oneFeature + '：' + list.length + ' 个测试'
       + (dropped.length ? '（跳过 ' + dropped.length + ' 个需特殊环境的）' : ''));
@@ -193,7 +203,7 @@ function main() {
     console.log('改动 ' + changed.length + ' 个文件 → ' + plan.reason);
     console.log('涉及功能域：' + (plan.features.length ? plan.features.join(', ') : '(无)'));
     const known = new Set(groups.unit.concat(groups.ui));
-    const list = plan.tests.filter((f) => known.has(f));
+    const list = dropLocalOnly(plan.tests.filter((f) => known.has(f)));
     console.log('要跑 ' + list.length + ' 个测试' + (plan.full ? '（全量）' : ''));
     if (!list.length) { console.log('没有匹配的测试'); return 1; }
     return runList(list, groups);
@@ -202,8 +212,13 @@ function main() {
   if (args.includes('--list')) {
     /* 支持 --list --unit / --list --ui：调用方（check-assertion-count）要按分组
      * 分别取清单，否则两组都列出来会被统计两次。 */
+    const ciNote = isCI && !args.includes('--ci-env');
+    const shownUnit = ciNote
+      ? groups.unit.filter((f) => !LOCAL_ONLY.has(f))
+      : groups.unit;
     if (args.includes('--unit')) {
-      groups.unit.forEach((f) => console.log('  ' + f));
+      shownUnit.forEach((f) => console.log('  ' + f));
+      if (ciNote) console.log('# CI 环境已跳过 test-ci-env.js（本地元测试；--ci-env 可强制）');
       return 0;
     }
     if (args.includes('--ui')) {
@@ -216,13 +231,17 @@ function main() {
       fast.forEach((f) => console.log('  ' + f));
       return 0;
     }
-    console.log('=== unit（不需要 Electron，' + groups.unit.length + ' 个）===');
-    groups.unit.forEach((f) => console.log('  ' + f));
+    console.log('=== unit（不需要 Electron，' + shownUnit.length + ' 个）===');
+    shownUnit.forEach((f) => console.log('  ' + f));
     console.log('\n=== ui（需要 Electron，' + groups.ui.length + ' 个）===');
     groups.ui.forEach((f) => console.log('  ' + f));
     console.log('\n=== skipped（需特殊环境，' + groups.skipped.length + ' 个）===');
     groups.skipped.forEach((s) => console.log('  ' + s.file + '  —  ' + s.why));
-    const total = groups.unit.length + groups.ui.length;
+    if (ciNote) {
+      console.log('\n=== 本地元测试（CI 环境跳过，1 个）===');
+      console.log('  test-ci-env.js  —  CI runner 已是英文环境，避免重复跑 14 个 UI 测试');
+    }
+    const total = shownUnit.length + groups.ui.length;
     console.log('\n合计会跑 ' + total + ' 个，跳过 ' + groups.skipped.length + ' 个');
     return 0;
   }
@@ -232,6 +251,9 @@ function main() {
   else if (args.includes('--ui')) list = groups.ui;
   else if (args.includes('--fast')) list = pickFast(groups.unit);
   else list = groups.unit.concat(groups.ui);
+  /* CI runner 本身是英文环境：test-ci-env 只是本地模拟，CI 中跳过避免重复跑。
+   * 需要强制保留时显式传 --ci-env（例如排查 CI 语言差异本身）。 */
+  if (!args.includes('--ci-env')) list = dropLocalOnly(list);
 
   if (args.includes('--fast')) {
     console.log('=== --fast：只跑纯逻辑中"不会跑很久"的那批 ===');
@@ -271,6 +293,10 @@ const SLOW = new Set([
   /* 需要解包 dist */
   'test-verify-fixes.js',
   'test-package-contents.js',
+  /* 会等真实的 HTTP 超时/重试与文件系统收尾：单跑 30 秒上下 */
+  'test-download-entity.js',
+  /* 会调 PowerShell / 真实建链接，受系统环境影响，单跑 20 秒上下 */
+  'test-links.js',
 ]);
 
 function pickFast(unit) {

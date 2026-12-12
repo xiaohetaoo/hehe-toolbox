@@ -129,7 +129,13 @@
     const unsub = window.api.on('job:stream', (d) => {
       if (!d || !d.id) return;
       if (claimedId) {
-        if (d.id !== claimedId) return;
+        /* 主进程在任务号撞车时会把 dl<reqId> 改成 dl<reqId>.<n>
+         * （见 ipc/media-ffmpeg.js 的 jobs.has(id) 分支）。调用方预认领的是
+         * 原任务号，若这里只接受完全相等，撞车后的下载进度会全部被丢掉。
+         * 只接受「原任务号 + '.' 后缀」这一种派生形态，不放开成任意前缀，
+         * 避免误认领另一个同前缀任务。 */
+        if (d.id !== claimedId && !d.id.startsWith(claimedId + '.')) return;
+        claimedId = d.id;
       } else {
         if (!matches(d.id)) return;
         claimedId = d.id;

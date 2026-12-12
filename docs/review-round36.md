@@ -1,0 +1,78 @@
+# 第 36 轮深度代码审查记录（2026-12-12）
+
+## 范围与约束
+
+本轮继续按「只读代码、纯逻辑验证、不启动实机界面」的方式审查，重点覆盖启动快照、超级拖拽、依赖安装页、设置页更新历史、常见格式打开检查，以及卡片/设置页的布局一致性。未派子代理、未上传、未修改 `dist/` 与用户数据。
+
+## 发现与修复（按收益降序）
+
+### 1. 启动快照形状校验过松，坏快照会清空用户数据
+
+`js/boot-apply.js` 原先只拒绝 `snap.ok === false`。`{}`、缺 `settings`、缺 `danger` 或 `danger: {}` 都会被当成成功快照：空数组覆盖收藏/最近，空对象清空高危能力，随后不再走旧串行回退。
+
+现要求 `snap.ok === true`，并逐项要求 `settings.prefs/hotkeys` 为对象、`favorites/recents/hiddenTools` 为数组、`toolOrder` 与 `danger` 为对象、`danger.caps/enabled` 为数组、`danger.toolCaps` 为对象。形状不完整直接返回失败，由 `js/app.js` 走原有串行读取。`scripts/test-startup-boot.js` 增加缺 `ok`、缺 `settings/danger`、`danger: {}` 三类坏快照断言，并保留完整空数据快照应成功的断言。
+
+### 2. PDF 预览关闭后不释放 PDF.js 文档
+
+`js/super-drop.js` 的 `fillPdfPreview()` 在卡片中途关闭或预览被顶掉时直接 `return`，PDF.js 文档与 worker 不释放；连续拖入大 PDF 会积压内存。现改为在 `finally` 中 `await pdf.destroy()`（失败吞掉），成功预览的 canvas 不受影响。
+
+### 3. 依赖安装页空白加载、汇总不随安装更新
+
+`lib/settings-panel.js` 的 `drawDeps()` 原先在 FFmpeg/Office 检测期间清空 body，设置页会空白数秒。现先渲染 `empty-tip dep-loading` 占位，检测完成且 token 校验通过后移除。依赖汇总改为可动态更新：新增 `coreReady`、`summaryEl` 与 `updateSummary()`；FFmpeg 安装成功回调 `onReady`，软件安装成功且为必需项时递增并刷新汇总，避免「卡片已就绪、汇总仍显示缺失」的视觉不一致。
+
+`installFfmpegEngine` 增加可选 `onReady` 参数，并在安装成功且页面仍存活后调用。依赖页脚注改为「一键安装完成后状态自动更新，手动安装后点重新检测」，与新行为一致。
+
+### 4. 把 `builtin` 误报为「系统自带」
+
+`lib/settings-panel.js` 的 `stateOf()` 原先把 `app.alwaysAvailable || app.builtin` 都判为已安装。`lib/app-catalog.js` 里的 Word/Excel/PowerPoint/3D 查看器也标了 `builtin`，但它只表示「没有独立安装包、可由系统关联打开」，不代表机器上真的装了；把这类软件显示为系统自带，用户会以为拖进去一定能打开。
+
+现只有 `alwaysAvailable`（如 Windows 照片）显示「系统自带」；`builtin` 但未检测到的条目显示「未找到」。`js/super-drop.js` 的 `appStateText()` 同步修正。`scripts/test-settings-panel.js` 的 SP14 增加防回归断言，并在断言上方写明「锁的是」来源。
+
+### 5. 任务号撞车后下载进度全部丢失
+
+`js/job-prefixes.js` 的 `subscribe()` 原先在 `claimedId` 存在时只接受完全相等的 `d.id`。而 `ipc/media-ffmpeg.js` 在任务号撞车时会把 `dl<reqId>` 改成 `dl<reqId>.<n>`；渲染层预认领的是原任务号，撞车后的下载进度会被全部丢弃。
+
+现只额外接受「原任务号 + `.` 后缀」这一种派生形态，并同步把 `claimedId` 更新为实际 id；不放开为任意前缀，避免误认领同前缀的其它任务。`scripts/test-job-subscribe.js` 增加撞车后缀用例，同时确认 `dl9999` 这类不相关 id 不会被接受。
+
+### 6. 更新历史详情拒绝 `v` 前缀版本号
+
+`lib/release-notes.js` 的 `read(dir, version)` 用 `parseVersion(version)` 后仍要求 `parsed.version === String(version)`，导致 `v0.11.5`、`0.11.5.md` 这类 `parseVersion` 明明接受的写法被详情页判为「版本号格式不正确」。已去掉这条过严比较，只保留 `parseVersion` 的严格正则校验。`scripts/test-release-notes.js` 的 RH6 增加带 `v` 前缀的 `read()` 断言，RH7 的路径穿越/非法版本断言仍通过。
+
+### 7. 常见格式检查页对已删除的自定义程序误报「已就绪」
+
+`js/tools/open-check.js` 的检查页读取用户偏好后直接调用 `OpenCheck.report()`；`OpenCheck` 是纯函数、不读文件系统，因此用户之前选过的自定义 exe 即使已经被删除，检查页仍会显示「已就绪」。
+
+现先用 `FS.EXISTS` 校验 `preferred` 中 `{ type: 'custom', path }` 条目，缺失项从偏好副本中删除后再生成报告，并在异步校验后补 `page.isConnected` / `state.seq` 检查。检查页会回退到推荐/备选软件或如实显示需要安装。
+
+### 8. 多文件总览把压缩包误报为「需要 7-Zip」
+
+`js/super-drop.js` 的 `showMany()` 对所有未安装主程序的格式都追加「需要 X」，但压缩包主按钮实际走内置 7za 解压，不依赖 7-Zip 图形界面；未装 7-Zip 时，多文件列表会与单卡片的「解压到旁边文件夹」自相矛盾。现排除 `archive` 类型，只对真正需要外部程序的格式提示。
+
+### 9. 等高与设置页布局细节
+
+- `css/app.css` 的 `.dep-grid` 增加 `grid-auto-rows: 1fr`，让同一组依赖卡片等高；`.sdg-app-row .sdg-app` 增加 `flex-wrap: nowrap`，`.sdg-name` 单行省略，`.sdg-role` 不收缩，避免压缩包软件行在 230px 卡片内折成多行或截断。
+- 工具卡继续使用 `.tool-grid { grid-auto-rows: 1fr }` 与 `.tool-card { height: 100% }`，保证同一工具页卡片等高、等宽。
+- 新增 `settings.depsLoading` 中英文案，避免占位阶段出现裸 key。
+
+## 复核但未改的点
+
+其一，`installCatalogApp` 的 `alive()` 在 `stateEl` 为 `null` 时恒真，不过该函数只在依赖页/超级拖拽卡片传入真实状态节点，实际路径不会命中；保留现状避免扩大改动面。
+
+其二，`OFFICE.STATUS` 的 2.5 秒超时在 Office 装在非固定路径时仍可能显示 LibreOffice 缺失；这是「宁可显示未就绪，不把设置页卡 20 秒」的取舍，重新检测可恢复。
+
+其三，内置 `7za` 对 RAR 的支持取决于系统是否装了完整 7-Zip；未装时 `.rar` 可能解压失败，这是内置引擎的已知边界，当前界面会展示错误与备选软件入口。
+
+其四，`app.builtin` 的语义已按「系统关联能力」而非「已安装」处理；Word/Excel 等未检测到固定路径时显示「未找到」是刻意选择，避免谎报可用。
+
+## 验证
+
+- `npm run lint -- --quiet`、`npm run typecheck` 通过。
+- 单测：`test-startup-boot` 6/0、`test-settings-panel` 14/0、`test-release-notes` 9/0、`test-job-subscribe` 8/0、`test-source-assertions` 6/0、`test-i18n-coverage` 17/0、`test-super-drop-e2e` 70/0。
+- 完整测试在最终代码上重跑：296 个脚本 / 3675 条 PASS / 0 失败 / 600.2 秒，8 个环境相关脚本跳过，日志见 `reports/test-output-round36d.log`。
+- 本轮新增/修改的临时截图与测试目录已清理；未上传任何文件。
+- 本地已提交（提交信息：`fix: R222 深度审查与启动/依赖页修复`），未 push。
+
+## 残留风险
+
+- 没有启动真实 Electron 窗口逐页点击；设置页依赖安装、Office COM 探测、PDF.js 预览等仍依赖 E2E/静态契约，建议真机复核一次。
+- `dist/` 仍是旧构建，未重新打包；本轮不声明安装包已验证。

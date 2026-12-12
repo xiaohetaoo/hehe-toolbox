@@ -47,7 +47,7 @@ t('SP1 UMD 双环境导出（浏览器与 Node 都能拿到）', () => {
   assert.strictEqual(typeof api.register, 'function', 'register 没导出');
 });
 
-t('SP2 register 是函数，返回 9 个入口', () => {
+t('SP2 register 是函数，返回设置入口', () => {
   const api = load();
   assert.strictEqual(typeof api.register, 'function');
   /* 不实际调用（它需要 30+ 依赖）；只验签名 */
@@ -112,8 +112,8 @@ t('SP8 防竞态判据仍在（token !== drawToken）', () => {
   assert.ok(hits >= 5, '防竞态判据只有 ' + hits + ' 处，应有 5+ 处');
 });
 
-t('SP9 各分区绘制函数都在（含超级拖拽说明页）', () => {
-  const FNS = ['drawGeneral', 'drawTray', 'drawSuperDrop', 'drawDefaults', 'drawAppearance', 'drawDanger',
+t('SP9 各分区绘制函数都在（含超级拖拽与依赖安装）', () => {
+  const FNS = ['drawGeneral', 'drawTray', 'drawSuperDrop', 'drawDeps', 'drawDefaults', 'drawAppearance', 'drawDanger',
     'drawData', 'drawCrashSection', 'drawAbout'];
   for (const f of FNS) {
     /* 锁的是：搬家时漏掉某个分区绘制函数 —— 那个标签点开是空白。
@@ -161,6 +161,38 @@ t('SP13 托盘分区渲染勾选并调用保存通道', () => {
   assert.ok(/settings\.trayActions/.test(stripped), '没有读写 settings.trayActions');
   /* 锁的是：设置页保存后没有发 SET_TRAY_ACTIONS，托盘菜单不会即时刷新。 */
   assert.ok(/SET_TRAY_ACTIONS/.test(stripped), '保存后没有通知主进程重建托盘');
+});
+
+t('SP14 依赖安装页复用既有检测/安装通道，并为压缩包列出备选软件', () => {
+  /* 锁的是：依赖页自己另起一套安装器（参数/版本与超级拖拽分叉），
+   * 或压缩包卡又退回只显示 7-Zip、用户看不到 Bandizip / 360压缩。 */
+  /* 锁的是：依赖页整个函数被误删，导航点了只剩空白。 */
+  assert.ok(/function drawDeps\s*\(/.test(stripped), '缺 drawDeps');
+  /* 锁的是：依赖页没有读取依赖清单，卡片永远画不出来。 */
+  assert.ok(/DependencyCatalog/.test(stripped), '依赖页没有读取 DependencyCatalog');
+  /* 锁的是：依赖页另写一套 FFmpeg 下载参数，与工具页版本/源漂移。 */
+  assert.ok(/FFMPEG\.DOWNLOAD/.test(stripped), '依赖页没有复用 FFmpeg 下载通道');
+  /* 锁的是：依赖页另写一套 winget 安装器，与超级拖拽的安装结果分叉。 */
+  assert.ok(/SUPER\.INSTALL/.test(stripped), '依赖页没有复用软件安装通道');
+  /* 锁的是：压缩包卡退回只显示 7-Zip，Bandizip/360压缩 用户看不到。 */
+  assert.ok(/sdg-app-row/.test(stripped), '压缩包卡没有渲染可选软件行');
+  /* 锁的是：压缩包备选只是文字，没有接入安装按钮，未安装时用户无补救入口。 */
+  assert.ok(/appId === kind\.appId/.test(stripped) && /installCatalogApp\(/.test(stripped),
+    '压缩包备选没有接入安装按钮');
+  /* 锁的是：只按固定路径判 LibreOffice，装了 Microsoft Office 的机器被误报缺核心依赖。 */
+  assert.ok(/OFFICE\.STATUS/.test(stripped), '依赖页没有识别 Microsoft Office 替代引擎');
+  /* 锁的是：SuperDrop 检测已经找到 LibreOffice，但依赖页只看 office 对象，
+   * 结果把已安装的 LibreOffice 又报成「未就绪」。 */
+  assert.ok(/detected\.libreoffice\s*\|\|/.test(stripped), 'LibreOffice 固定路径命中时仍被判缺依赖');
+  /* 锁的是：把 app.builtin 当成「一定已安装」。Word/Excel/3D 查看器也标了
+   * builtin（表示没有独立安装包），但机器上完全可能没装；设置页若把它显示成
+   * 「系统自带」，用户会以为能打开，拖进去才发现没反应。只有 alwaysAvailable
+   * （例如 Windows 照片）才是不依赖安装路径也一定在的系统能力。 */
+  /* 锁的是：builtin 不等于已安装，不能把 Word/Excel 谎报成系统自带。 */
+  assert.ok(!/app\.alwaysAvailable\s*\|\|\s*app\.builtin/.test(stripped),
+    '设置页把 builtin 误当成已安装，会谎报 Word/Excel 等软件存在');
+  /* 锁的是：alwaysAvailable 这条系统能力判断不能被这次改动误删。 */
+  assert.ok(/app\.alwaysAvailable/.test(stripped), '设置页没有保留 alwaysAvailable 的系统能力判断');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

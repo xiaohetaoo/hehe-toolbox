@@ -45,15 +45,17 @@
    * 名字只能从 dangerous:list 拿（i18n 在主进程侧，见 main.js 的 cap 文案）。 */
   let dangerousCapInfo = {};
   let toolDanger = {};
+  function applyDangerousState(payload) {
+    const d = window.BootApply.danger(payload);
+    dangerousCaps = d.enabled; dangerousCapInfo = d.info; toolDanger = d.toolCaps;
+  }
   async function loadDangerousState() {
     if (!isDesktop) return;
     try {
       const r = await invoke(Channels.CHANNELS.DANGEROUS.LIST);
-      dangerousCaps = r.enabled || [];
-      dangerousCapInfo = {};
-      for (const c of (r.caps || [])) dangerousCapInfo[c.id] = c;
-      toolDanger = await invoke(Channels.CHANNELS.DANGEROUS.TOOL_CAPS);
-    } catch (e) { dangerousCaps = []; dangerousCapInfo = {}; toolDanger = {}; }
+      const toolCaps = await invoke(Channels.CHANNELS.DANGEROUS.TOOL_CAPS);
+      applyDangerousState(Object.assign({}, r, { toolCaps }));
+    } catch (e) { applyDangerousState(null); }
   }
   function isDangerTool(toolId) { return !!toolDanger[toolId]; }
   function isDangerEnabled(toolId) {
@@ -261,30 +263,51 @@
   }
 
   /* ============ 收藏 / 最近使用 ============ */
+  /** 把启动快照或旧串行读取的结果落到同一个内存形状；两路必须共用清洗规则。 */
+  function applyUserData(fav, rec, hotkeys, toolOrder) {
+    const u = window.BootApply.userData(fav, rec, hotkeys, toolOrder);
+    state.favorites = u.favorites; state.recents = u.recents;
+    state.hotkeys = u.hotkeys; state.toolOrder = u.toolOrder;
+  }
   async function loadUserData() {
     /* 坏 store（手改成对象/字符串/数字）不能让收藏页与首页最近直接抛。
      * R21/R23 修过 launch 的同类问题，这里是外壳自身的读取入口。 */
     const fav = await invoke(Channels.CHANNELS.STORE.GET, 'favorites', []);
     const rec = await invoke(Channels.CHANNELS.STORE.GET, 'recents', []);
-    state.favorites = (Array.isArray(fav) ? fav : []).filter(x => typeof x === 'string');
-    state.recents = (Array.isArray(rec) ? rec : []).filter(x => typeof x === 'string');
     /* 【快捷键配置】onDocKey 是热路径（每按一次键都过），不能每次都 IPC。
      * 启动读一次缓存到 state.hotkeys；设置页改完会同步更新这里。
      * 坏 store 同样兜底成空对象，让缺省值（Ctrl+K）生效。 */
+    let hotkeys = {};
     try {
       const hk = await invoke(Channels.CHANNELS.STORE.GET, 'settings.hotkeys', {});
-      state.hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
-    } catch (e) { state.hotkeys = {}; }
+      hotkeys = (hk && typeof hk === 'object' && !Array.isArray(hk)) ? hk : {};
+    } catch (e) { hotkeys = {}; }
     /* 【工具卡片顺序】一次读全部模块的（数量很少，不值得按模块懒加载）。
      * 读失败就当没有自定义顺序，退回默认排序 —— 排序坏了不该让页面打不开。
      * 【这一段原来被塞进了上面 hk 那个 try 里】两段互不相关的读取套在一起，
      * 内层 catch 的变量遮蔽外层，且 hk 的使用被挤到内层 try 之后 —— 只要
      * 以后有人把那一行挪进内层，hk 就会变成 undefined 而没人看得出来。
      * 拆成两个并列的 try，各自兜各自的默认值。 */
+    let toolOrder = {};
     try {
       const to = await invoke(Channels.CHANNELS.STORE.GET, 'toolOrder', {});
-      state.toolOrder = (to && typeof to === 'object' && !Array.isArray(to)) ? to : {};
-    } catch (e) { state.toolOrder = {}; }
+      toolOrder = (to && typeof to === 'object' && !Array.isArray(to)) ? to : {};
+    } catch (e) { toolOrder = {}; }
+    applyUserData(fav, rec, hotkeys, toolOrder);
+  }
+  /* 首帧快照落地。返回 false 时调用方走旧的串行读取，保证老主进程/通道
+   * 缺失时仍能启动，而不是白屏。清洗规则在 js/boot-apply.js。 */
+  function applyBootSnapshot(snap) {
+    return window.BootApply.snapshot(snap, {
+      keepAlive: applyKeepAliveLimit,
+      user: (u) => {
+        state.favorites = u.favorites; state.recents = u.recents;
+        state.hotkeys = u.hotkeys; state.toolOrder = u.toolOrder;
+      },
+      danger: (d) => {
+        dangerousCaps = d.enabled; dangerousCapInfo = d.info; toolDanger = d.toolCaps;
+      },
+    });
   }
   async function toggleFavorite(toolId) {
     if (!Array.isArray(state.favorites)) state.favorites = [];
@@ -2789,20 +2812,32 @@ function renderModulePage(page, moduleId) {
      * 按 Ctrl+Shift+V（Chrome 的"粘贴为纯文本"）会被我们抢走，那是越权。
      * 所以只在本应用窗口内响应，见 js/clip-actions.js 的说明。 */
     try { if (window.ClipActions && window.ClipActions.bind) window.ClipActions.bind(); } catch (e) { console.warn('clip bind', e); }
-    /* 保活上限要在第一次 render 之前读出来，否则首批打开的页会按默认 6 算。
-     * 读失败就用默认值 —— 这个设置纯属偏好，不该影响启动。 */
+    /* 首帧前先要一次启动快照：keepAlive、偏好、收藏、最近、快捷键、
+     * 卡片顺序、隐藏卡片和高危能力都在主进程内存里，合成一次 IPC 返回。
+     * 失败或通道缺失时退回下面的串行读取，保证老环境仍能启动。 */
+    let bootSnapshotOk = false;
     try {
-      const kaLimit = await invoke(Channels.CHANNELS.STORE.GET, 'settings.keepAlive', 6);
-      applyKeepAliveLimit(kaLimit);
-    } catch (e) { /* 用默认 6 */ }
-    /* 其余可调偏好（剪贴板条数、最近使用、拖拽深度…）一次性拉全量到内存。
-     * 【必须在第一次 render 之前】首页要按 recentLimit 决定显示几个，
-     * 拖拽上限也要在用户第一次拖东西时就是对的。 */
-    try { await Prefs.load(); } catch (e) { console.error('读取偏好失败，用默认值', e); }
-    await loadUserData();
-    await loadDangerousState();
-    /* 必须在第一次 render 之前读出被隐藏的卡片，否则首帧会先画出来再消失。 */
-    try { if (CardMenu) await CardMenu.load(); } catch (e) { /* 读失败按无隐藏 */ }
+      if (isDesktop && Channels.CHANNELS.BOOT && Channels.CHANNELS.BOOT.SNAPSHOT) {
+        const snap = await invoke(Channels.CHANNELS.BOOT.SNAPSHOT);
+        bootSnapshotOk = applyBootSnapshot(snap);
+      }
+    } catch (e) { bootSnapshotOk = false; }
+    if (!bootSnapshotOk) {
+      /* 保活上限要在第一次 render 之前读出来，否则首批打开的页会按默认 6 算。
+       * 读失败就用默认值 —— 这个设置纯属偏好，不该影响启动。 */
+      try {
+        const kaLimit = await invoke(Channels.CHANNELS.STORE.GET, 'settings.keepAlive', 6);
+        applyKeepAliveLimit(kaLimit);
+      } catch (e) { /* 用默认 6 */ }
+      /* 其余可调偏好（剪贴板条数、最近使用、拖拽深度…）一次性拉全量到内存。
+       * 【必须在第一次 render 之前】首页要按 recentLimit 决定显示几个，
+       * 拖拽上限也要在用户第一次拖东西时就是对的。 */
+      try { await Prefs.load(); } catch (e) { console.error('读取偏好失败，用默认值', e); }
+      await loadUserData();
+      await loadDangerousState();
+      /* 必须在第一次 render 之前读出被隐藏的卡片，否则首帧会先画出来再消失。 */
+      try { if (CardMenu) await CardMenu.load(); } catch (e) { /* 读失败按无隐藏 */ }
+    }
     /* 独立窗口直接打开指定工具。
      * 【必须在 render() 之前设好 state.view】render 会按 state.view 画内容，
      * 先 render 一次首页再切工具页的话，用户会看到一次首页闪过去

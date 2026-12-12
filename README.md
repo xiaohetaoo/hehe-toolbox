@@ -35,7 +35,7 @@ npx electron .     # 启动应用
 | **快捷启动** | 快捷启动栏（软件/文件夹/网址）、命令收藏（CMD/PowerShell）、命令面板（Ctrl+K，搜全部工具与全局动作）、工具收藏 |
 | **生活辅助** | 番茄钟/倒计时、日历与农历、便签待办、屏幕标尺 |
 
-**外部引擎说明**：FFmpeg（音视频相关工具）支持「FFmpeg 环境」工具一键下载（gyan.dev / BtbN 源）或手动导入 exe；OCR 使用 tesseract.js 本地引擎，语言包首次联网下载后永久离线可用；Office 互转自动检测 LibreOffice 与 Microsoft Office（COM）。剩余规划：音视频高级编辑（滤镜/字幕）、插件系统与 CLI 模式、PDF 加密/签名。
+**外部引擎说明**：FFmpeg（音视频相关工具）支持「FFmpeg 环境」工具一键下载（gyan.dev / BtbN 源）或手动导入 exe；OCR 使用 tesseract.js 本地引擎，语言包首次联网下载后永久离线可用；Office 互转自动检测 LibreOffice 与 Microsoft Office（COM）。设置页「依赖安装」集中检测/安装这些外部软件：核心是 FFmpeg 与 LibreOffice（装了 Microsoft Office 可替代后者），7-Zip、Bandizip、360压缩等压缩软件只影响图形界面查看压缩包，解压本身仍由内置 7za 完成。剩余规划：音视频高级编辑（滤镜/字幕）、插件系统与 CLI 模式、PDF 加密/签名。
 
 ## 架构
 
@@ -75,12 +75,16 @@ ipc/
 ## 开发与质量
 
 ```bash
-npm test           # 全部测试（209 个脚本 / 2341 条断言，约 6 分钟）
-npm run test:unit  # 纯 node 的测试（不启 Electron、不 spawn 外部进程，176 个脚本，约 1.5 分钟）
-npm run test:ui    # 启 Electron / 调外部命令的测试（33 个脚本，约 4.5 分钟）
+npm test           # 全部测试（296 个脚本 / 3675 条断言，实测约 9–10 分钟）
+npm run test:fast  # 日常快速反馈（251 个脚本 / 3015 条断言，实测约 1–2 分钟）
+npm run test:unit  # 纯 node 组（259 个脚本）
+npm run test:ui    # Electron / 外部命令组（37 个脚本）
+npm run test:ci-env # 本地强制英文界面，模拟英文 Windows CI（14 个 UI 测试，默认 2 路并发；HEHE_CI_ENV_JOBS=1 退回串行）
 npm run lint       # ESLint 静态检查（退出码 0 = 通过）
 npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0 = 通过）
 ```
+
+> `npm test` 在 `CI` 环境变量存在时会自动跳过 `test-ci-env.js`：CI runner 本身就是英文 Windows，同一批 UI 测试已经在英文下跑过，再跑一遍只是重复。本地仍会跑它；也可以随时 `npm run test:ci-env` 单独验证。
 
 > **测试环境要求（E2E 相关）**
 > 30 多个脚本要真启 Electron 验渲染层。本仓库在 `scripts/lib/electron-launch.js`
@@ -96,9 +100,9 @@ npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0
 > 断言基线 `scripts/assertions-baseline.json` 只允许往上走，改动测试后需
 > `node scripts/check-assertion-count.js --write` 重拍；重拍必须在**全量跑绿**时做。
 
-- **分道的判断标准**：脚本若 `require(electron)`、启动 electron 二进制、或 spawn
-  外部进程（powershell / cmd / mklink 等），归 `test:ui`；其余纯 node 的归 `test:unit`。
-  日常改代码跑 `npm run test:unit`（约 1.5 分钟）；只改某个功能域时用
+- **分道的判断标准**：脚本若 `require(electron)`、启动 electron 二进制，归 `test:ui`；
+  其余归 `test:unit`（个别会调 PowerShell 的脚本仍属 unit，因为不起 Electron）。
+  日常改代码跑 `npm run test:fast`（约 1–2 分钟，排除最慢的一批）；只改某个功能域时用
   `node scripts/run-tests.js --feature <id>`（0.3–15 秒，26 个域，`--list-features` 列全部）；
   提交前跑 `npm test`。
 

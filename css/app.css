@@ -1601,6 +1601,67 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .sdg-ok { color: var(--success-text); }
 .sdg-missing { color: var(--text-3); }
 .sdg-none { color: var(--text-3); }
+/* 压缩包卡的可选软件：一行一个软件 + 右侧补救入口。
+   卡片只有约 230px 宽，软件名、状态和按钮不能都堆成两行；
+   用 grid 让软件信息占剩余宽度、按钮固定右侧，行高保持在 30px 左右。 */
+.sdg-app-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.sdg-app-row .sdg-app { display: flex; align-items: baseline; flex-wrap: nowrap; width: auto; min-width: 0; overflow: hidden; }
+.sdg-app-row .sdg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdg-app-row .sdg-role { flex: none; }
+.sdg-app-actions { display: flex; justify-content: flex-end; flex-wrap: nowrap; gap: 3px; }
+.sdg-app-actions .btn { min-height: 24px; padding: 1px 6px; font-size: 11px; white-space: nowrap; }
+
+/* ============ 设置 → 依赖安装 ============ */
+.dep-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 2px 0 12px;
+}
+.dep-summary-note { color: var(--text-3); font-size: 11px; }
+.dep-section { margin-bottom: 12px; }
+.dep-section-desc { margin: 2px 0 0; }
+.dep-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(285px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.dep-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.dep-head { display: flex; align-items: flex-start; gap: 8px; }
+.dep-icon { flex: none; display: flex; color: var(--primary); }
+.dep-title { flex: 1; min-width: 0; }
+.dep-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.dep-meta { margin-top: 1px; color: var(--text-3); font-size: 10px; }
+.dep-note { flex: 1; color: var(--text-2); font-size: 11px; line-height: 1.55; }
+.dep-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dep-actions .btn { min-height: 25px; padding: 1px 7px; font-size: 11px; }
+.dep-status { min-height: 14px; color: var(--text-3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.dep-card .progress { width: 100% !important; }
+.dep-card .progress-wrap { width: 100%; }
+.dep-footnote { margin-top: 2px; }
+@media (max-width: 760px) {
+  .dep-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 760px) {
   .sdg-grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
 }

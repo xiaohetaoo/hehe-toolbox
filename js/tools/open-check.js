@@ -117,7 +117,7 @@
           if (my !== state.seq || !page.isConnected) return;
           /* 用户可能在设置页把某个格式改成了别的软件；检查页要按同一份
            * 偏好解释「超级拖拽会怎么处理」，否则两页会互相打脸。 */
-          let preferred = {};
+          let preferred = /** @type {Record<string, any>} */ ({});
           try {
             const raw = await invoke(Channels.CHANNELS.STORE.GET,
               (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps', {});
@@ -125,6 +125,22 @@
               ? window.SuperDropPrefs.normalize(raw)
               : (raw && typeof raw === 'object' ? raw : {});
           } catch (e) { preferred = {}; }
+          /* 自定义程序可能已经被卸载/删掉，但 store 里的路径还在。
+           * OpenCheck 是纯函数、不读 fs，不能自己发现这一点；这里逐个
+           * 问主进程。否则检查页会把「已就绪」写给一个根本不存在的 exe，
+           * 用户拖文件进来才发现打不开 —— 与这张表存在的目的相反。 */
+          const customEntries = Object.keys(preferred).filter((k) => {
+            const v = preferred[k];
+            return v && typeof v === 'object' && v.type === 'custom' && v.path;
+          });
+          await Promise.all(customEntries.map(async (k) => {
+            let exists = false;
+            try {
+              exists = !!(await invoke(Channels.CHANNELS.FS.EXISTS, preferred[k].path));
+            } catch (e) { exists = false; }
+            if (!exists) delete preferred[k];
+          }));
+          if (my !== state.seq || !page.isConnected) return;
           const report = window.OpenCheck.report(r && r.detected, {
             kindOf: window.FileKind.kindOf,
             appOf: window.AppCatalog.get,

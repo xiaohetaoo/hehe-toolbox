@@ -37,6 +37,17 @@
   const { invoke } = window.api;
   const MOD = 'office';
 
+  /* PDF 两个库改成按需加载：首屏不再解析它们，真正执行前先 ensure。
+   * 失败抛出可读错误，交给各操作已有的 try/catch toast。 */
+  async function ensurePdfLib() {
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
+    try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error('pdf-lib 加载失败：' + window.api.errText(e)); }
+  }
+  async function ensurePdfJs() {
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
+    try { await window.Vendor.ensure('pdfjs'); } catch (e) { throw new Error('pdf.js 加载失败：' + window.api.errText(e)); }
+  }
+
   /** Uint8Array → base64（分块，避免大文件时 String.fromCharCode 爆栈）。 */
   function arrayB64(bytes) {
     let bin = '';
@@ -173,6 +184,7 @@
         runBtn.disabled = true;
         const runToken = ++wmRunSeq;
         try {
+          await ensurePdfLib();
           const PDFLib = window.PDFLib;
           if (!PDFLib) throw new Error('pdf-lib 未加载');
           const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
@@ -407,6 +419,7 @@
       const runBtn = btn('提取文字', 'btn-primary', async () => {
         const srcPath = pdfPath;
         if (!srcPath) return toast('请先选择 PDF', 'warn');
+        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         status.textContent = '读取中…';
         runBtn.disabled = true;
@@ -594,6 +607,7 @@
         result.innerHTML = '';
         const runToken = ++slimRunSeq;
         try {
+          await ensurePdfLib();
           const PDFLib = window.PDFLib;
           if (!PDFLib) throw new Error('pdf-lib 未加载');
           const { PDFDocument } = PDFLib;

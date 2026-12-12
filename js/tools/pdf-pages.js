@@ -157,6 +157,7 @@
        * （几毫秒到几十毫秒）远低于"删错页"的代价。 */
       async function loadDoc() {
         const myLoad = ++loadSeq;
+        try { await window.Vendor.ensure('pdf-lib'); } catch (e) { /* 由下面的未加载分支统一提示 */ }
         const PDFLib = window.PDFLib;
         if (!PDFLib) {
           /* 退化路径也要清状态：否则上一次成功加载的 doc/页序还留着，
@@ -261,6 +262,7 @@
 
       /** 把 pageOrder + rotations 应用到源文件，返回新字节 */
       async function build() {
+        try { await window.Vendor.ensure('pdf-lib'); } catch (e) { /* 由下面的未加载分支统一提示 */ }
         const PDFLib = window.PDFLib;
         if (!PDFLib) throw new Error('pdf-lib 未加载');
         if (!srcB64) throw new Error('请先选择 PDF');

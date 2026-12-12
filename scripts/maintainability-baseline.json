@@ -3,12 +3,12 @@
   "unI18nTools": 33,
   "giantFiles": {
     "main.js": 3747,
-    "js/app.js": 2853,
+    "js/app.js": 2887,
     "ipc/dir-acl-links.js": 1876,
     "ipc/media-ffmpeg.js": 1885,
     "ipc/fs-ops.js": 1960,
     "js/tools/sys-tools.js": 1715,
-    "js/tools/file-tools.js": 1594,
+    "js/tools/file-tools.js": 1554,
     "js/ui.js": 1557
   }
 }

@@ -27,13 +27,12 @@
 </head>
 <body>
   <!-- 第三方库按需加载（js/vendor-loader.js）：
-       opencc / jsQR / tesseract 不再在首屏同步解析，只有真正打开相关工具时
-       await window.Vendor.ensure(...) 才加载。加载器本身必须早于工具脚本。 -->
+       opencc / jsQR / tesseract / pdf-lib / pdf.js 不再在首屏同步解析，
+       只有真正打开相关工具或拖入 PDF 时才 await window.Vendor.ensure(...) 才加载。
+       加载器本身必须早于工具脚本。 -->
   <script src="js/vendor-loader.js"></script>
   <script src="node_modules/marked/marked.min.js"></script>
   <script src="node_modules/dompurify/dist/purify.min.js"></script>
-  <script src="node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
-  <script src="node_modules/pdfjs-dist/build/pdf.min.js"></script>
 
   <!-- 应用核心 -->
   <script src="js/icons.js"></script>
@@ -163,6 +162,7 @@
        两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
   <script src="lib/file-kind.js"></script>
   <script src="lib/app-catalog.js"></script>
+  <script src="lib/dependency-catalog.js"></script>
   <!-- 超级拖拽的「每种格式用哪个软件」偏好：设置页与拖拽卡片共用同一份
        清洗规则，避免手改 store 后把任意字符串当 appId 传下去。 -->
   <script src="lib/super-drop-prefs.js"></script>
@@ -238,7 +238,8 @@
        单开一个文件而不是塞进 office.js：那里已有 4 个 PDF/Office 工具，
        再塞会让文件超 500 行；而且这三项的实现方式各不相同。 -->
   <script src="js/tools/pdf-plus.js"></script>
-  <!-- PDF 页面管理（删除/重排/旋转/提取）。依赖 window.PDFLib，与 pdf-plus 同源。 -->
+  <!-- PDF 页面管理（删除/重排/旋转/提取）。首次操作前由工具页
+       await window.Vendor.ensure('pdf-lib')，与 pdf-plus 同源。 -->
   <script src="js/tools/pdf-pages.js"></script>
   <script src="js/tools/launch.js"></script>
   <script src="js/tools/life.js"></script>
@@ -282,6 +283,9 @@
   <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
        这里把两者和“切页清理/持久化”接起来，app.js 只留一行调用。 -->
   <script src="js/card-grid.js"></script>
+  <!-- 启动快照清洗（收藏/最近/快捷键/卡片顺序/高危能力）。纯逻辑独立成文件，
+       app.js 只负责把清洗结果写回自己的闭包变量；必须早于 app.js。 -->
+  <script src="js/boot-apply.js"></script>
   <script src="js/app.js"></script>
 
   <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的

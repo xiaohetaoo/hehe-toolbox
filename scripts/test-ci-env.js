@@ -24,7 +24,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const SCRIPTS = path.join(ROOT, 'scripts');
@@ -73,29 +73,85 @@ function scan() {
   return risky.sort();
 }
 
-/** 跑一个测试，返回 { name, ok, tail } */
+/** 跑一个测试，返回 Promise<{ name, ok, tail, skipped }>。
+ *
+ * 【为什么改成异步 + 可并发】本脚本的 14 个测试各自起自己的 Electron、
+ * 各有独立的 user-data-dir / TEMP（见 scripts/lib/electron-launch.js 的
+ * __ensureScratch），彼此不共享窗口或状态。串行跑实测 174 秒；并发 2 路
+ * 实测两轮均全绿、约 83 秒。默认 2 路，低配机器可用
+ * `HEHE_CI_ENV_JOBS=1` 退回串行。
+ *
+ * 注意：这是**元测试**，它自己不会再被 test-ci-env 扫描（见 scan 排除自己），
+ * 所以并发只影响本地英文预检，不影响产品测试。
+ */
 function runOne(name) {
   const p = path.join(SCRIPTS, name);
-  try {
-    const out = execFileSync(process.execPath, [p], {
-      encoding: 'utf8', timeout: 180000, cwd: ROOT,
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [p], {
+      cwd: ROOT,
       env: Object.assign({}, process.env, {
         /* 【关键】让 Electron 以英文启动，和 CI 一致 */
         HEHE_TEST_LANG: 'en',
       }),
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const tail = out.trim().split(/\r?\n/).filter(Boolean).pop() || '';
-    /* 有 SKIP 也算通过（环境受限），但要把原因说出来 */
-    const skipped = /^SKIP/.test(out.trim()) || /环境跳过/.test(out);
-    return { name, ok: true, tail, skipped };
-  } catch (e) {
-    const out = String(e.stdout || '') + String(e.stderr || '');
-    const fails = out.split(/\r?\n/).filter((l) => /^FAIL/.test(l));
-    return { name, ok: false, tail: fails[0] || out.trim().split(/\r?\n/).pop() || '（无输出）' };
-  }
+    let out = '';
+    let settled = false;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch (e) { /* 已退出 */ }
+      finish({ name, ok: false, tail: '超时（180 秒）' });
+    }, 180000);
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('error', (e) => finish({ name, ok: false, tail: String(e && e.message || e) }));
+    child.on('close', (code) => {
+      const text = out.trim();
+      const tail = text.split(/\r?\n/).filter(Boolean).pop() || '';
+      /* 有 SKIP 也算通过（环境受限），但要把原因说出来 */
+      const skipped = /^SKIP/.test(text) || /环境跳过/.test(out);
+      const fails = out.split(/\r?\n/).filter((l) => /^FAIL/.test(l));
+      finish({
+        name,
+        ok: code === 0,
+        tail: code === 0 ? tail : (fails[0] || tail || '（无输出）'),
+        skipped: code === 0 && skipped,
+      });
+    });
+  });
 }
 
-function main() {
+/** 并发跑英文危险区；默认 2 路，`HEHE_CI_ENV_JOBS=1` 可退回串行。 */
+async function runAll(risky) {
+  const jobs = Math.max(1, Math.min(4, Number(process.env.HEHE_CI_ENV_JOBS) || 2));
+  let cursor = 0;
+  const results = [];
+  const worker = async () => {
+    while (cursor < risky.length) {
+      const n = risky[cursor++];
+      process.stdout.write('  ' + n + ' … ');
+      const r = await runOne(n);
+      results.push(r);
+      if (r.ok) {
+        if (r.skipped) console.log('SKIP（环境受限）');
+        else console.log('PASS');
+      } else {
+        console.log('FAIL');
+        console.log('      ' + String(r.tail).slice(0, 200));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(jobs, risky.length) }, worker));
+  return results;
+}
+
+async function main() {
   const wantsList = process.argv.includes('--list');
   const risky = scan();
 
@@ -117,20 +173,9 @@ function main() {
 
   if (wantsList) return 0;
 
-  let bad = 0;
-  const skipped = [];
-  for (const n of risky) {
-    process.stdout.write('  ' + n + ' … ');
-    const r = runOne(n);
-    if (r.ok) {
-      if (r.skipped) { skipped.push(n); console.log('SKIP（环境受限）'); }
-      else console.log('PASS');
-    } else {
-      bad++;
-      console.log('FAIL');
-      console.log('      ' + String(r.tail).slice(0, 200));
-    }
-  }
+  const results = await runAll(risky);
+  const skipped = results.filter((r) => r.ok && r.skipped).map((r) => r.name);
+  const bad = results.filter((r) => !r.ok).length;
 
   console.log('');
   if (skipped.length) {
@@ -148,7 +193,10 @@ function main() {
 }
 
 if (require.main === module) {
-  process.exitCode = main();
+  main().then((code) => { process.exitCode = code; }).catch((e) => {
+    console.error(e && e.stack || e);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = { scan, dependsOnUiText, runOne };

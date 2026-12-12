@@ -136,6 +136,7 @@ scripts/test-snip-temp.js | A=0 | B=3 | legacy-source-assertion
 scripts/test-sort-tools-wiring.js | A=1 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（会剥 // 注释把内容吃掉）。这里校验的是「脚本加载顺序」这种结构事实：sort-tools 与 card-drag 必须早于 app.js。
 scripts/test-source-assertions.js | A=1 | B=0 | meta-self
 scripts/test-spawn-detached.js | A=1 | B=0 | exact:那 1 处读的是**主进程树的每一个文件**（main.js + ipc/*.js，文件名在循环里动态拼出），要的是"这一批文件里还有没有裸 spawn"。readSrc/readMain 都不接受动态清单 —— readMain 只返回拼接后的一整串，行号与文件对不上；而这条断言报错时必须指出**是哪个文件**漏改（历史回归：只修 main.js、ipc/media-ffmpeg.js 的 6 处 taskkill 没动，断言却绿）。所以这里必须逐文件读，并自己 stripComments 后扫描
+scripts/test-startup-boot.js | A=1 | B=0 | exact:那 1 处 read() 同时服务 index.html（不是 JS，readSrc 无法处理）与启动接线的三段原文；断言只锁「首屏有没有 PDF 脚本 / 快照通道是否注册 / 旧回退是否还在」，无法在 Node 里启动浏览器验证，故保留源码形态检查。
 scripts/test-startup-timing.js | A=7 | B=28 | legacy-source-assertion
 scripts/test-static-server.js | A=1 | B=0 | exact:迁移自 round15 的 5a/5b。server:status 是否存在、页面是否查一次并回填，要真起服务器才能验行为；这两条锁的是「通道确实存在且被调用」。
 scripts/test-stopwatch-resume.js | A=1 | B=5 | legacy-source-assertion

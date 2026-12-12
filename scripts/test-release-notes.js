@@ -56,9 +56,13 @@ t('RH5 真实目录按版本倒序，第一项就是当前版本', () => {
 });
 
 t('RH6 读取当前版本返回 Markdown 正文', () => {
-  const one = notes.read(DIR, require('../package.json').version);
+  const cur = require('../package.json').version;
+  const one = notes.read(DIR, cur);
   assert.ok(one.markdown.length > 500, '正文太短，像是占位符');
   assert.ok(one.markdown.includes('# v'), '正文缺一级标题');
+  /* 列表里的 version 是裸版本号，但调用方/外部链接完全可能传 v0.11.5；
+   * read() 必须和 parseVersion() 的口径一致，不能只在详情页报格式错误。 */
+  assert.strictEqual(notes.read(DIR, 'v' + cur).version, cur);
 });
 
 t('RH7 路径穿越与非法版本号被拒绝', () => {
