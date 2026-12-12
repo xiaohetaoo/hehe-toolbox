@@ -40,12 +40,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'super-ipc-'));
 const video = path.join(tmp, '演示.mp4');
 const script = path.join(tmp, '安装.bat');
 const py = path.join(tmp, '演示.py');
+const php = path.join(tmp, '演示.php');
 const exe = path.join(tmp, '安装程序.exe');
 const folder = path.join(tmp, '资料');
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(video, Buffer.from([0, 0, 0, 1]));
 fs.writeFileSync(script, '@echo off\r\necho hi\r\n');
 fs.writeFileSync(py, 'print("hi")\n', 'utf8');
+fs.writeFileSync(php, '<?php echo "hi";\n', 'utf8');
 fs.writeFileSync(exe, Buffer.from([0x4d, 0x5a]));
 
 function invoke(ch, ...args) {
@@ -220,6 +222,17 @@ t('SI16 可执行代码不能走系统默认关联', async () => {
   const list = await invoke(CH.SUPER.INFO, [py], { code: '__system__' });
   assert.strictEqual(list[0].system, false, 'INFO 不能把系统默认回给 Python');
   assert.ok(list[0].primary && list[0].primary.id === 'notepad', '应回退到记事本');
+  const phpList = await invoke(CH.SUPER.INFO, [php], { code: '__system__' });
+  assert.strictEqual(phpList[0].system, false, 'INFO 不能把系统默认回给 PHP');
+  assert.ok(phpList[0].primary && phpList[0].primary.id === 'notepad', 'PHP 也应回退到记事本');
+});
+
+t('SI17 脚本的默认打开不能落到 shell 执行', async () => {
+  /* .bat/.cmd 的系统默认动作是执行脚本。即使渲染层被注入或状态错乱，
+   * 没有 appId 的 OPEN 也不能把 .bat 交给 shell.openPath。 */
+  shellOpened.length = 0;
+  await assert.rejects(() => invoke(CH.SUPER.OPEN, script), /脚本|代码/);
+  assert.deepStrictEqual(shellOpened, [], '脚本不能进入 shell.openPath');
 });
 
 process.on('exit', () => {

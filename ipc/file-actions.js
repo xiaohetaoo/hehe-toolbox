@@ -432,6 +432,11 @@ module.exports = function register(deps) {
     if (!appId && FileKind.isUnsafeDefault(p, { isDir: st.isDirectory() })) {
       throw new Error('这类代码文件不能用系统默认程序打开，请选择编辑器打开');
     }
+    /* 没有指定软件时走的是 shell.openPath；.bat/.cmd/.ps1 等脚本的
+     * 系统默认动作是执行，不是打开文本。渲染层正常情况下不会给脚本
+     * 发无 appId 的 OPEN，但 IPC 是另一条通路，这里必须和 builtin
+     * 分支使用同一道 shell 安全闸。 */
+    if (!appId) assertShellBuiltinSafe(p);
     if (appId) {
       const app = AppCatalog.get(appId);
       if (!app) throw new Error('不在推荐软件目录里的应用：' + appId);

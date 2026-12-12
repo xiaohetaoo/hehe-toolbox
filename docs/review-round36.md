@@ -163,3 +163,10 @@
 - `SUPER.OPEN` 在未指定 appId 时拒绝这类文件的 `shell.openPath`；`OpenCheck.choosePrimary` 忽略它们的 SYSTEM 偏好并回退到编辑器，超级拖拽下拉框不展示系统默认项；`SuperDropPrefs.isValidFor` 同步拒绝该偏好。补 SI16、OC5c 回归。
 - `.jse` 补入代码扩展名表。设置页补一句安全说明：即使选了系统默认，JavaScript/Python 等可执行代码也会改用编辑器，不会直接运行；打开检查页的“代码文件”行改用 `.js` 做代表扩展名，避免 `.json` 掩盖同一行的系统关联风险。定向测试：`test-open-check` 15/15、`test-super-ipc` 16/16、`test-super-drop` 17/17、`test-settings-panel` 22/22、`test-super-drop-e2e` 70/70；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性/i18n 门禁通过。
 - 完整测试重跑：297 个脚本 / 3715 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3715。已本地提交 `8a5d2a6`、`aa8fa6d`，未重新打包，`dist/` 仍为 0.11.5 旧构建。
+
+## R227：脚本默认打开与代码类型安全边界（2026-12-13 凌晨）
+
+- `SUPER.OPEN` 在没有 appId、即将走 `shell.openPath` 时补调用 `assertShellBuiltinSafe`：`.bat/.cmd/.ps1/.vbs/.reg/.inf` 等脚本的默认动作是执行，不能再因为 IPC 状态错乱而绕过渲染层的「用记事本打开」按钮。显式选择记事本或其它编辑器仍然可用；补 SI17。
+- `UNSAFE_DEFAULT_EXT` 补充 `.pl/.rb/.php`，与 `assertShellBuiltinSafe` 的解释器关联名单保持一致，避免设置页/检查页显示「系统默认」、真正拖入却回退编辑器；补 SI16 的 PHP 覆盖。
+- 定向测试：`test-super-ipc` 17/17、`test-open-check` 15/15、`test-super-drop` 17/17、`test-settings-panel` 22/22；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过。
+- 完整测试：297 个脚本 / 3716 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3716。代码待提交，未重新打包。
