@@ -95,6 +95,12 @@ t('OC5c 可执行代码不把系统默认当安全主按钮', () => {
   const c2 = OpenCheck.choosePrimary(py, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get, { code: '__system__' });
   assert.strictEqual(c2.system, false, 'Python 不能走系统默认');
   assert.strictEqual(c2.primaryId, 'vscode');
+  /* 检查页的“代码文件”行也必须用可执行代码做代表，不能拿 json 掩盖
+   * JS/Python 的系统关联风险；否则页面写“系统默认”，拖入却回退编辑器。 */
+  const report = OpenCheck.report({}, deps, { code: '__system__' });
+  const codeRow = report.rows.find((row) => row.id === 'code');
+  assert.strictEqual(codeRow.system, false, '检查页代码行不能显示系统默认');
+  assert.strictEqual(codeRow.status, 'ok', '检查页代码行应显示编辑器可直接打开');
 });
 
 t('OC6 体检结果的 summary 与行数一致，状态只会是五种之一', () => {
