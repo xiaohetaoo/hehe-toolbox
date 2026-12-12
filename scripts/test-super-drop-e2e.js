@@ -390,9 +390,26 @@ const probe = `(async () => {
     ? archiveCard.querySelectorAll('.sdg-app-row').length : 0;
   out.settings.archiveNames = archiveCard
     ? [...archiveCard.querySelectorAll('.sdg-name')].map(el => (el.textContent || '').trim()) : [];
-  /* 真实改一次下拉框：只验证 UI 会切换，不点下载（会启动浏览器）。 */
+  /* 真实改一次下拉框：只验证 UI 会切换，不点下载（会启动浏览器）。
+   *
+   * 【为什么不能写死中文「代码」】test-ci-env 会强制 HEHE_TEST_LANG=en，
+   * 那时卡片标题是 Code / Text，用 includes('代码') 找不到任何卡 ——
+   * codeCard 变 undefined，下面整个 if 块被跳过，连带 9 条断言全红。
+   * 本文件其它地方已经用 tt() 从 i18n 取真实文案（见 L64），
+   * 唯独这里漏了，2026-12-12 的 CI 就是这样挂的：
+   *
+   *     FAIL 设置页下拉框能切换并更新下载按钮状态
+   *          -> {"hasNav":true,"cards":18,"apps":15,...}
+   *
+   * 所以改成「按 code 这个 kind id 找卡」—— 卡片上有 data-kind，
+   * 与语言无关。取不到再退回中英双语标题匹配，兼容更老的渲染。 */
   const codeCard = [...document.querySelectorAll('.sdg-card')]
-    .find(c => ((c.querySelector('.sdg-title') || {}).textContent || '').includes('代码'));
+    .find(c => c.dataset && c.dataset.kind === 'code')
+    || [...document.querySelectorAll('.sdg-card')]
+      .find((c) => {
+        const t = ((c.querySelector('.sdg-title') || {}).textContent || '').trim();
+        return t === '代码' || t === 'Code' || /代码|^Code$/i.test(t);
+      });
   const codeSel = codeCard && codeCard.querySelector('.sdg-app-select');
   if (codeSel) {
     out.settings.codeOptions = [...codeSel.options].map(o => o.value);
@@ -520,7 +537,21 @@ if (!fs.existsSync(ELECTRON_EXE)) { console.log('SKIP 未找到 electron.exe'); 
 
 let raw = '';
 try {
-  raw = execFileSync(ELECTRON_EXE, ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(scratch, 'udd'), scriptPath],
+  /* 【必须把 HEHE_TEST_LANG 转成 --lang】test-ci-env 会设 HEHE_TEST_LANG=en，
+   * 但它只设环境变量 —— 而界面语言由 Electron 的 --lang 决定。
+   *
+   * 之前这里没转，后果是：
+   *   · 本机跑：界面始终中文（环境变量被忽略），测试全绿
+   *   · CI 跑：runner 本身是英文 Windows，界面是英文，测试按中文找元素 → 红
+   *
+   * 这正是 2026-12-12 那次 9 条 FAIL 的机制 ——
+   * 本地怎么跑都复现不了，因为本地根本没进入英文路径。
+   * 补上 --lang 之后，本机也能跑到英文路径，问题才暴露得出来。 */
+  const launchArgs = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
+    '--user-data-dir=' + path.join(scratch, 'udd')];
+  if (env.HEHE_TEST_LANG === 'en') launchArgs.push('--lang=en');
+  launchArgs.push(scriptPath);
+  raw = execFileSync(ELECTRON_EXE, launchArgs,
     { env, encoding: 'utf8', timeout: 180000, windowsHide: true });
 } catch (e) { raw = String(e.stdout || '') + String(e.stderr || ''); }
 
