@@ -1567,6 +1567,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   flex-direction: column;
   gap: 7px;
   min-width: 0;
+  align-self: start;
   padding: 10px;
   border: 1px solid var(--border-light);
   border-radius: 10px;
@@ -1651,10 +1652,10 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .dep-section-desc { margin: 2px 0 0; }
 .dep-grid {
   display: grid;
-  /* 260px 是能容纳「FFmpeg + 已就绪」这类最长标题的下限。
-   * 默认窗口的设置正文约 540–560px，两列需要 2×260+8=528px，正好能放下；
+  /* 210px 是能容纳「FFmpeg + 已就绪」这类最长标题的下限。
+   * 默认窗口的设置正文约 460–500px，两列需要 2×210+8=428px，可以放下；
    * 再窄（比如侧栏展开后）会自动退回单列，不需要专门断点。 */
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   grid-auto-rows: 1fr;
   gap: 8px;
   margin-top: 10px;
@@ -1681,6 +1682,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .dep-card .progress { width: 100% !important; }
 .dep-card .progress-wrap { width: 100%; }
 .dep-footnote { margin-top: 2px; }
+.field-hint.dep-detect-warn { color: var(--warning-text); }
 @media (max-width: 760px) {
   .dep-grid { grid-template-columns: 1fr; }
 }

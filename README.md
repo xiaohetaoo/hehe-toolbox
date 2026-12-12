@@ -75,7 +75,7 @@ ipc/
 ## 开发与质量
 
 ```bash
-npm test           # 全部测试（296 个脚本 / 3675 条断言，实测约 9–10 分钟）
+npm test           # 全部测试（297 个脚本 / 3702 条断言，实测约 9–10 分钟）
 npm run test:fast  # 日常快速反馈（251 个脚本 / 3015 条断言，实测约 1–2 分钟）
 npm run test:unit  # 纯 node 组（259 个脚本）
 npm run test:ui    # Electron / 外部命令组（37 个脚本）

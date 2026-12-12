@@ -238,5 +238,43 @@ t('SP17 保活上限保存失败时回滚到上一次成功值', () => {
     '保存成功后没有更新上次成功值');
 });
 
+t('SP18 全局快捷键写盘失败时回滚主进程与输入框', () => {
+  /* 锁的是：主进程已注册新快捷键、但 store 写盘失败时，只弹错误而不回滚，
+   * 用户会以为保存失败却仍能用新键，重启后又悄悄回到旧键。 */
+  assert.ok(/const previous = hotkey/.test(stripped)
+    && /APP\.SET_HOTKEY, previous/.test(stripped)
+    && /hkInput\.value = previous/.test(stripped)
+    && /settings\.hotkeySaveFail/.test(stripped),
+    '快捷键写盘失败后没有同时回滚主进程、输入框并提示');
+});
+
+t('SP19 更新历史首个版本不能在 DOM 连接前就发起读取', () => {
+  /* 锁的是：details 在 modal body 回调里才挂 DOM；同步 fill() 遇到快速
+   * IPC 返回时 content.isConnected 还是 false，结果会被丢掉，首个版本
+   * 永远停在「正在读取」。必须延后到调用栈结束。 */
+  assert.ok(/setTimeout\(fill, 0\)/.test(stripped),
+    '更新历史仍在 DOM 连接前同步读取');
+});
+
+t('SP20 清空数据时最近使用写成功、剪贴板写失败要回滚最近使用', () => {
+  /* 锁的是：recents 与 clipHistory 不是原子写入。第二个键失败时只报错，
+   * 会让用户在重启后发现最近使用已清空、剪贴板还在。 */
+  assert.ok(/const prevRecents =/.test(stripped)
+    && /STORE\.SET, 'recents', prevRecents/.test(stripped),
+    '剪贴板写失败后没有回滚最近使用');
+});
+
+t('SP21 超级拖拽设置页可重新检测，偏好读取失败时不开放重置', () => {
+  /* 锁的是：检测失败提示让用户「点右上角重新检测」，页面却没有按钮。 */
+  assert.ok(/const refreshBtn = btn\(T\('settings\.depsRefresh'\)/.test(stripped),
+    '超级拖拽设置页缺少重新检测按钮');
+  /* 锁的是：偏好读取失败时仍允许恢复默认，会把读不到的原偏好清空。 */
+  assert.ok(/if \(!prefReadOk\) resetBtn\.disabled = true/.test(stripped),
+    '偏好读取失败时仍允许恢复默认，可能覆盖原设置');
+  /* 锁的是：恢复默认是破坏性操作，没有二次确认容易被误点。 */
+  assert.ok(/confirmBox\(\{[\s\S]*?settings\.superDropReset/.test(stripped),
+    '恢复默认没有二次确认');
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

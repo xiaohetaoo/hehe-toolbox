@@ -11,10 +11,14 @@
  */
 const assert = require('assert');
 
-const { t, done } = require('./lib/harness');
+const { t, done, readSrc } = require('./lib/harness');
 const FileKind = require('../lib/file-kind.js');
 const AppCatalog = require('../lib/app-catalog.js');
 const SuperDropPrefs = require('../lib/super-drop-prefs.js');
+
+/* 同一份源码只读一次：这份测试里 4 条源码契约都锁 js/super-drop.js，
+ * 不必每次 readSrc，避免把维护性棘轮的源码读取计数抬高。 */
+const MORE_SRC = readSrc('js/super-drop.js');
 
 t('SD1 每个类型的默认软件与备选都在推荐目录里', () => {
   /* 锁的是：类型表引用了不存在的 appId。界面上会显示「安装 undefined」。 */
@@ -132,6 +136,39 @@ t('SD8 系统默认与自定义程序只接受合法形状，压缩包不开放�
     image: custom,
     bad: { type: 'custom', path: 'relative\\x.exe', name: 'x' },
   }), { video: SuperDropPrefs.SYSTEM, image: custom }, '相对路径与坏对象必须被丢掉');
+});
+
+t('SD9 多文件总览里压缩包也必须进入解压卡，不能直接交给压缩软件打开', () => {
+  const src = MORE_SRC;
+  /* 锁的是：多文件总览里压缩包已装 7-Zip/360 时，旧逻辑会直接 openWith，
+   * 绕过「解压」，与单文件卡主按钮和用户要求互相打脸。 */
+  assert.ok(/info\.kind\.id === 'archive'\s*\|\|\s*\(mainApp && !info\.installed\)/.test(src),
+    '多文件总览的 archive 分支没有先转交单文件解压卡');
+});
+
+t('SD10 自定义程序已丢失时，「更多」里不再提供用旧程序打开', () => {
+  const src = MORE_SRC;
+  /* 锁的是：自定义 exe 被删后，主按钮提示重新选择，但「更多」里仍保留
+   * 旧入口，点下去只能在状态行报错。 */
+  assert.ok(/isCustomApp\(mainApp\) && !info\.customMissing/.test(src),
+    '自定义程序丢失时仍保留旧打开入口');
+});
+
+t('SD11 压缩包的「更多」里不把资源管理器列为备选阅读器', () => {
+  const src = MORE_SRC;
+  /* 锁的是：设置页与 choosePrimary 都排除了 explorer，但「更多」漏掉，
+   * 会出现「用资源管理器打开压缩包」这种无效入口。 */
+  assert.ok(/info\.kind\.id === 'archive' && alt\.id === 'explorer'/.test(src),
+    '压缩包更多菜单仍把资源管理器当备选');
+});
+
+t('SD12 更多操作不为系统默认或自定义程序重复添加打开入口', () => {
+  const src = MORE_SRC;
+  /* 锁的是：makeMore 的普通软件分支没有排除 system/custom，系统默认会
+   * 多出一条空转的「用系统默认程序打开」，自定义程序还会拿着目录里不
+   * 存在的 __custom__ id 再开一次，点下去只报错。 */
+  assert.ok(/info\.installed\s*&&\s*!isSystemChoice\(info\)\s*&&\s*!isCustomApp\(mainApp\)/.test(src),
+    '更多操作仍会给系统默认或自定义程序添加重复/失效的打开入口');
 });
 
 done();

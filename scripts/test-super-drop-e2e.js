@@ -468,10 +468,16 @@ const probe = `(async () => {
       window.Channels.CHANNELS.STORE.GET,
       (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
       {});
-    const resetBtn = [...document.querySelectorAll('.settings-body button')]
-      .find(b => /恢复默认|Reset/.test(b.textContent || ''));
+    const resetBtn = document.querySelector('.settings-body .sdg-reset')
+      || [...document.querySelectorAll('.settings-body button')]
+        .find(b => /恢复默认|Reset/.test(b.textContent || ''));
     if (resetBtn) {
       resetBtn.click();
+      /* 「恢复默认」现在有二次确认；E2E 要把确认按钮也点掉，
+       * 否则测的是「弹窗挡住后偏好没清空」，反而把安全确认当成回归。 */
+      await new Promise(r => setTimeout(r, 50));
+      const confirmBtn = [...document.querySelectorAll('.modal-mask .btn-primary')].pop();
+      if (confirmBtn) confirmBtn.click();
       await new Promise(r => setTimeout(r, 800));
       out.settings.resetPrefs = await window.api.invoke(
         window.Channels.CHANNELS.STORE.GET,

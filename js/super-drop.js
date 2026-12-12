@@ -642,7 +642,7 @@
         try { await openDefault(info); closeActive(); }
         catch (e) { showError(statusEl, e); }
       });
-    } else if (isCustomApp(mainApp)) {
+    } else if (isCustomApp(mainApp) && !info.customMissing) {
       add(T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), 'external', async () => {
         try { await openWith(info, null, mainApp.custom.path); closeActive(); }
         catch (e) { showError(statusEl, e); }
@@ -666,16 +666,23 @@
           catch (e) { showError(statusEl, e); }
         });
       }
-    } else if (mainApp && info.installed) {
+    } else if (mainApp && info.installed
+      && !isSystemChoice(info) && !isCustomApp(mainApp)) {
+      /* 系统默认与自定义程序在上一段已经加过入口；这里再走一遍会生成
+       * 重复项（自定义程序还会带着目录里不存在的 __custom__ id 去打开，
+       * 点下去只会报错）。只给普通目录软件补「用 X 打开」。 */
       add(T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), 'external', async () => {
         try { await openWith(info, mainApp.id); closeActive(); }
         catch (e) { showError(statusEl, e); }
       });
     }
 
-    /* 备选程序：只列已安装的，避免给小白再制造选择困难。 */
+    /* 备选程序：只列已安装的，避免给小白再制造选择困难。
+     * 资源管理器不是压缩包阅读器，压缩包不再给它一个「用资源管理器打开」
+     * 的入口；这与设置页和 choosePrimary 的安全边界保持一致。 */
     for (const alt of (info.alternatives || [])) {
       if (!alt || !alt.installed || seen.has(alt.id)) continue;
+      if (info.kind.id === 'archive' && alt.id === 'explorer') continue;
       if (mainApp && alt.id === mainApp.id) continue;
       seen.add(alt.id);
       add(T('super.openWith', '用 {app} 打开', { app: appName(alt.id) }), 'external', async () => {
@@ -1069,6 +1076,7 @@
           }
           if (introOnly || info.kind.risk === 'script'
             || info.kind.risk === 'macro' || info.kind.risk === 'link'
+            || info.kind.id === 'archive'
             || (mainApp && !info.installed)) {
             closeActive();
             showSingle(info, opts);

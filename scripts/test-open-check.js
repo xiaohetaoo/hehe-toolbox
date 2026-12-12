@@ -160,6 +160,13 @@ t('OC11 用户显式选的打开方式优先，但不越过安全边界', () => 
     AppCatalog.get, { archive: 'explorer' });
   assert.strictEqual(pickedArchive.primaryId, '7zip');
   assert.strictEqual(pickedArchive.installed, false);
+
+  /* 旧配置里即使存了 360zip，也不能把压缩包主按钮改成它；
+   * 压缩包的主按钮永远是内置解压，第三方软件只作为「更多」入口。 */
+  const pickedArchiveApp = OpenCheck.choosePrimary(archive, {}, AppCatalog.get,
+    { archive: '360zip' });
+  assert.strictEqual(pickedArchiveApp.primaryId, '7zip');
+  assert.strictEqual(pickedArchiveApp.installed, false);
 });
 
 t('OC12 系统默认与自定义程序只对允许的格式生效', () => {
