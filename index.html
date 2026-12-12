@@ -162,6 +162,9 @@
        两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
   <script src="lib/file-kind.js"></script>
   <script src="lib/app-catalog.js"></script>
+  <!-- 超级拖拽的「每种格式用哪个软件」偏好：设置页与拖拽卡片共用同一份
+       清洗规则，避免手改 store 后把任意字符串当 appId 传下去。 -->
+  <script src="lib/super-drop-prefs.js"></script>
   <!-- 常见格式打开检查的纯逻辑 + 超级拖拽主按钮选择：必须在
        js/tools/open-check.js 与 ipc/file-actions.js（Node require）之前。
        放到 lib 是为了让「检查页说能打开」和「拖入后真的用哪个程序」

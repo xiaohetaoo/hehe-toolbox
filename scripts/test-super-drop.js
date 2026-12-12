@@ -14,6 +14,7 @@ const assert = require('assert');
 const { t, done } = require('./lib/harness');
 const FileKind = require('../lib/file-kind.js');
 const AppCatalog = require('../lib/app-catalog.js');
+const SuperDropPrefs = require('../lib/super-drop-prefs.js');
 
 t('SD1 每个类型的默认软件与备选都在推荐目录里', () => {
   /* 锁的是：类型表引用了不存在的 appId。界面上会显示「安装 undefined」。 */
@@ -92,6 +93,19 @@ t('SD6 SUPER 通道组已登记，安装进度是纯推送', () => {
   }
   assert.ok(ch.PUSH_ONLY.indexOf('SUPER.INSTALL_PROGRESS') >= 0,
     'SUPER.INSTALL_PROGRESS 必须登记为 PUSH_ONLY');
+});
+
+t('SD7 打开方式偏好的脏数据不会变成任意 appId', () => {
+  assert.deepStrictEqual(SuperDropPrefs.normalize(null), {});
+  assert.deepStrictEqual(SuperDropPrefs.normalize([]), {});
+  assert.deepStrictEqual(SuperDropPrefs.normalize({ code: 'notepad', bad: {}, __proto__: 'x' }),
+    { code: 'notepad' });
+  const code = FileKind.kindOf('a.py');
+  assert.deepStrictEqual(SuperDropPrefs.appIds(code), ['vscode', 'notepad']);
+  assert.strictEqual(SuperDropPrefs.isAllowed(code, 'notepad'), true);
+  assert.strictEqual(SuperDropPrefs.isAllowed(code, '7zip'), false);
+  const changed = SuperDropPrefs.set({ code: 'notepad' }, 'code', 'vscode', 'vscode');
+  assert.deepStrictEqual(changed, {}, '选回推荐项时应删除覆盖，避免以后升级推荐软件时被旧值卡住');
 });
 
 done();

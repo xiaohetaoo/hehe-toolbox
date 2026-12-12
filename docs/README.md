@@ -9,7 +9,7 @@
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（57 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（58 个文件） |
 | 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（31 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（27 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
@@ -23,6 +23,7 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.11.4 | [`v0.11.4.md`](release-notes/v0.11.4.md) |
 | 0.11.3 | [`v0.11.3.md`](release-notes/v0.11.3.md) |
 | 0.11.2 | [`v0.11.2.md`](release-notes/v0.11.2.md) |
 | 0.11.1 | [`v0.11.1.md`](release-notes/v0.11.1.md) |

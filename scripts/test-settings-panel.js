@@ -58,7 +58,8 @@ t('SP3 导出包含 openSettings 与 renderSettings（app.js 只用这两个）'
   /* 锁的是：导出名写错 → app.js 解构到 undefined → 点设置没反应。 */
   /* 只能源码断言：真要调用需 30 个依赖的桩，成本高于收益。
    * 锁的是「返回对象里有这两个名字」这一结构事实。 */
-  const ret = /return \{([\s\S]*?)\};/.exec(stripped);
+  const returns = [...stripped.matchAll(/return \{([\s\S]*?)\};/g)];
+  const ret = returns[returns.length - 1];
   assert.ok(ret, '找不到 return 语句');
   assert.ok(/openSettings/.test(ret[1]), 'return 缺 openSettings');
   /* 锁的是：导出名写错 —— app.js 解构到 undefined，点设置没反应。

@@ -1561,6 +1561,18 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   overflow-wrap: anywhere;
 }
 .sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+/* 设置页的下拉框：卡片宽度只有约 270px，选择器必须能收缩，右侧下载按钮
+   保持固定宽度；否则长软件名会把卡片撑破。 */
+.sdg-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.sdg-app-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.sdg-download { flex: none; white-space: nowrap; }
 .sdg-app {
   display: inline-flex;
   align-items: baseline;
@@ -2329,6 +2341,16 @@ body.card-dragging-active * { cursor: grabbing !important; }
 .sd-status.ok { color: var(--success-text); background: color-mix(in srgb, var(--success) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--success) 28%, var(--border-light)); }
 .sd-status.warn { color: var(--warning-text); background: color-mix(in srgb, var(--warning) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--warning) 30%, var(--border-light)); }
 .sd-status.danger { color: var(--danger-text); background: var(--danger-light); border-color: color-mix(in srgb, var(--danger) 35%, var(--border-light)); }
+/* 打开方式下拉框：放在状态行下面，用户不必展开「更多」就能换软件。
+   选择器宽度跟随卡片，右侧下载按钮只在选中项未安装时出现。 */
+.sd-open-with { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sd-open-with-label { flex: none; font-size: 12px; color: var(--text-3); }
+.sd-app-select { flex: 1 1 180px; min-width: 0; }
+.sd-app-download { flex: none; white-space: nowrap; }
+@media (max-width: 520px) {
+  .sd-open-with { flex-wrap: wrap; }
+  .sd-app-select { flex-basis: 100%; }
+}
 .sd-readonly-note {
   padding: 0 2px;
   font-size: 12px;

@@ -96,9 +96,36 @@ const probe = `(async () => {
     previewText: card && card.querySelector('.sd-preview-text') ? card.querySelector('.sd-preview-text').textContent : '',
     foot: footText(),
     primary: primary() ? (primary().textContent || '').trim() : '',
+    appSelect: !!card.querySelector('.sd-app-select'),
+    appOptions: [...(card ? card.querySelectorAll('.sd-app-select option') : [])]
+      .map(o => (o.textContent || '').trim()),
+    appSelected: card && card.querySelector('.sd-app-select') ? card.querySelector('.sd-app-select').value : '',
+    downloadVisible: !!(card && card.querySelector('.sd-app-download')
+      && card.querySelector('.sd-app-download').style.display !== 'none'),
     moreHidden: card && card.querySelector('.sd-more') ? card.querySelector('.sd-more').style.display === 'none' : null,
     aria: card ? card.getBoundingClientRect().width : 0,
   };
+  /* 下拉框必须真的能改：仅存在不算。切到一个备选，看主按钮/状态/下载
+   * 按钮是否跟着动，再切回原值，避免污染后面的用例。 */
+  const sdSel = card && card.querySelector('.sd-app-select');
+  const sdOpts = sdSel ? [...sdSel.options] : [];
+  const sdAlt = sdOpts.find(o => o.value && o.value !== out.single.appSelected)
+    || sdOpts.find(o => o.value);
+  if (sdSel && sdAlt) {
+    const before = out.single.appSelected;
+    sdSel.value = sdAlt.value;
+    sdSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 120));
+    out.single.picked = sdSel.value;
+    out.single.pickedPrimary = primary() ? (primary().textContent || '').trim() : '';
+    out.single.pickedStatus = card && card.querySelector('.sd-status')
+      ? (card.querySelector('.sd-status').textContent || '') : '';
+    if (before) {
+      sdSel.value = before;
+      sdSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
   const moreBtn = [...document.querySelectorAll('.modal-foot button')]
     .find(b => (b.textContent || '').trim() === out.labels.more);
   if (moreBtn) moreBtn.click();
@@ -290,9 +317,52 @@ const probe = `(async () => {
     hasNav: [...document.querySelectorAll('.settings-nav-item')]
       .some(el => (el.textContent || '').includes(tt('settings.superDrop', '超级拖拽'))),
     cards: document.querySelectorAll('.sdg-card').length,
-    apps: document.querySelectorAll('.sdg-app').length,
+    apps: document.querySelectorAll('.sdg-app-select').length,
+    options: document.querySelectorAll('.sdg-app-select option').length,
+    downloads: document.querySelectorAll('.sdg-download').length,
     title: (document.querySelector('.set-label') || {}).textContent || '',
   };
+  const archiveCard = [...document.querySelectorAll('.sdg-card')]
+    .find((c) => {
+      const t = ((c.querySelector('.sdg-title') || {}).textContent || '').trim();
+      return t === '压缩包' || t === 'Archive';
+    });
+  out.settings.archiveExplorerOption = !!(archiveCard
+    && [...archiveCard.querySelectorAll('.sdg-app-select option')].some(o => o.value === 'explorer'));
+  out.settings.archiveTitle = archiveCard
+    ? ((archiveCard.querySelector('.sdg-title') || {}).textContent || '').trim() : '';
+  out.settings.archiveOptions = archiveCard
+    ? [...archiveCard.querySelectorAll('.sdg-app-select option')].map(o => o.value) : [];
+  /* 真实改一次下拉框：只验证 UI 会切换，不点下载（会启动浏览器）。 */
+  const codeCard = [...document.querySelectorAll('.sdg-card')]
+    .find(c => ((c.querySelector('.sdg-title') || {}).textContent || '').includes('代码'));
+  const codeSel = codeCard && codeCard.querySelector('.sdg-app-select');
+  if (codeSel) {
+    codeSel.value = 'notepad';
+    codeSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 150));
+    out.settings.changed = codeSel.value;
+    out.settings.changedDownloadHidden = !!(codeCard.querySelector('.sdg-download')
+      && codeCard.querySelector('.sdg-download').style.display === 'none');
+    /* 选一个明确「未找到」的备选，下载按钮必须露出来；否则用户依然
+     * 只能看到「未找到」却没有任何补救入口。 */
+    const missingOpt = [...codeSel.options].find(o => o.value && /未找到|not found/i.test(o.textContent || ''));
+    if (missingOpt) {
+      codeSel.value = missingOpt.value;
+      codeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+      out.settings.missingApp = missingOpt.value;
+      out.settings.missingDownloadVisible = !!(codeCard.querySelector('.sdg-download')
+        && codeCard.querySelector('.sdg-download').style.display !== 'none');
+      codeSel.value = 'notepad';
+      codeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 120));
+    }
+    out.settings.storedPrefs = await window.api.invoke(
+      window.Channels.CHANNELS.STORE.GET,
+      (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
+      {});
+  }
 
   return out;
 })()`;
@@ -361,6 +431,12 @@ chk(P.single && P.single.desc && P.single.desc.length > 10, '卡片有一句人�
 chk(P.single && P.single.status && P.single.status.length > 3, '卡片有状态行', JSON.stringify(P.single && P.single.status));
 chk(P.single && P.single.previewText && P.single.previewText.includes('测试'), '文本预览读到内容', JSON.stringify(P.single && P.single.previewText));
 chk(P.single && P.labels && P.single.primary === P.labels.open, '文本文件主按钮是「打开」', JSON.stringify(P.single && P.single.primary));
+chk(P.single && P.single.appSelect === true && P.single.appOptions.length >= 2,
+  '超级拖拽卡片有打开方式下拉框，且列出推荐与备选', JSON.stringify(P.single && { options: P.single.appOptions, selected: P.single.appSelected }));
+chk(P.single && P.single.appSelected, '打开方式下拉框有当前选中项', JSON.stringify(P.single && P.single.appSelected));
+chk(P.single && P.single.picked && P.single.picked !== P.single.appSelected,
+  '卡片下拉框能真正切换打开方式', JSON.stringify(P.single && { before: P.single.appSelected, picked: P.single.picked, primary: P.single.pickedPrimary }));
+chk(P.single && P.single.pickedPrimary, '切换后主按钮跟着更新', JSON.stringify(P.single && P.single.pickedPrimary));
 chk(P.single && P.single.moreHidden === true, '更多操作默认收起');
 chk(P.single && P.single.moreOpen === true, '点「更多」后展开');
 chk(P.single && P.single.hasReveal === true, '更多里有「在文件夹中显示」');
@@ -402,8 +478,17 @@ chk(fs.existsSync(path.join(zipDir, '演示压缩包-extracted', 'inside.txt')),
 chk(P.archiveRoute && P.archiveRoute.hasExtractCard && P.archiveRoute.hasCompressCard
   && P.archiveRoute.extractRows === 1 && P.archiveRoute.compressRows === 0,
   '拖入 zip 到 7z 页后也进入解压槽', JSON.stringify(P.archiveRoute));
-chk(P.settings && P.settings.hasNav && P.settings.cards >= 15 && P.settings.apps > 10,
-  '设置 → 超级拖拽列出格式卡与可选软件', JSON.stringify(P.settings));
+chk(P.settings && P.settings.hasNav && P.settings.cards >= 15 && P.settings.apps > 10
+  && P.settings.options >= P.settings.apps,
+  '设置 → 超级拖拽除脚本/程序外每个格式都有打开方式下拉框与备选', JSON.stringify(P.settings));
+chk(P.settings && P.settings.changed === 'notepad' && P.settings.changedDownloadHidden === true,
+  '设置页下拉框能切换并更新下载按钮状态', JSON.stringify(P.settings));
+chk(P.settings && P.settings.storedPrefs && P.settings.storedPrefs.code === 'notepad',
+  '设置页的选择写到正确的类型键下', JSON.stringify(P.settings && P.settings.storedPrefs));
+chk(P.settings && P.settings.missingDownloadVisible === true,
+  '设置页选中未找到的备选时出现下载按钮', JSON.stringify(P.settings));
+chk(P.settings && P.settings.archiveExplorerOption === false,
+  '设置页不会把资源管理器列为压缩包的打开方式', JSON.stringify(P.settings && { archive: P.settings.archiveExplorerOption, title: P.settings.archiveTitle, options: P.settings.archiveOptions }));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}

@@ -131,4 +131,34 @@ t('OC10 图片没装 Honeyview 时用系统自带照片，不谎报“需要安�
   assert.strictEqual(image.alwaysAvailable, true, '报告要标记这是系统自带程序，文案才能写准');
 });
 
+t('OC11 用户显式选的打开方式优先，但不越过安全边界', () => {
+  const code = FileKind.kindOf('a.py');
+  /* 设置页选了记事本：即使 VSCode 没装，也应按用户选择用记事本。 */
+  const pickedNotepad = OpenCheck.choosePrimary(code, { notepad: 'C:\\Windows\\notepad.exe' },
+    AppCatalog.get, { code: 'notepad' });
+  assert.strictEqual(pickedNotepad.primaryId, 'notepad');
+  assert.strictEqual(pickedNotepad.installed, true);
+  assert.strictEqual(pickedNotepad.alternative, true);
+
+  /* 用户选了未安装的 VSCode：卡片要提示安装，而不是偷偷换成记事本。 */
+  const pickedMissing = OpenCheck.choosePrimary(code, { notepad: 'C:\\Windows\\notepad.exe' },
+    AppCatalog.get, { code: 'vscode' });
+  assert.strictEqual(pickedMissing.primaryId, 'vscode');
+  assert.strictEqual(pickedMissing.installed, false);
+
+  /* 脚本即使用户选了 VSCode，也必须保持记事本，避免主按钮变成执行脚本。 */
+  const script = FileKind.kindOf('a.bat');
+  const pickedScript = OpenCheck.choosePrimary(script, { vscode: 'C:\\Code.exe' },
+    AppCatalog.get, { script: 'vscode' });
+  assert.strictEqual(pickedScript.primaryId, 'notepad');
+  assert.strictEqual(pickedScript.installed, false);
+
+  /* 压缩包不能把资源管理器当解压软件。 */
+  const archive = FileKind.kindOf('a.zip');
+  const pickedArchive = OpenCheck.choosePrimary(archive, { explorer: 'C:\\Windows\\explorer.exe' },
+    AppCatalog.get, { archive: 'explorer' });
+  assert.strictEqual(pickedArchive.primaryId, '7zip');
+  assert.strictEqual(pickedArchive.installed, false);
+});
+
 done();

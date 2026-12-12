@@ -49,6 +49,66 @@
   /* primary 是主进程挑出的「现在就能用的软件」：默认软件没装、但备选里
    * 有已装的（例如 VLC/WPS）时，primary 会指向备选。 */
   function appOf(info) { return info.primary || info.recommended; }
+
+  /* 用户显式选择存在 store 的 settings.superDropApps；卡片和设置页共用
+   * lib/super-drop-prefs.js 的清洗规则。读失败时用空对象，不阻塞拖拽。 */
+  async function loadPreferred() {
+    try {
+      const raw = await invoke(window.Channels.CHANNELS.STORE.GET,
+        (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps', {});
+      return window.SuperDropPrefs ? window.SuperDropPrefs.normalize(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function appPool(info) {
+    const out = [];
+    const push = (app) => {
+      if (!app || !app.id) return;
+      const i = out.findIndex((x) => x.id === app.id);
+      if (i >= 0) {
+        /* alternatives 里有 installed/exePath；recommended 只是目录信息。
+         * 同一个 id 时保留带安装状态的那一份。 */
+        if (app.installed !== undefined && out[i].installed === undefined) out[i] = app;
+        return;
+      }
+      out.push(app);
+    };
+    push(info.recommended);
+    for (const app of (info.alternatives || [])) push(app);
+    return out;
+  }
+
+  function appById(info, appId) {
+    for (const app of appPool(info)) if (app.id === appId) return app;
+    return null;
+  }
+
+  /** 把卡片切到用户选的软件；只改渲染层展示，不写 store。
+   * 主进程的 SUPER.INFO 已经按同一份偏好算过 primary；这里处理用户在
+   * 卡片里临时换一个软件的情况。 */
+  function applyApp(info, appId) {
+    const app = appById(info, appId);
+    if (!app) return false;
+    info.primary = app;
+    info.installed = !!app.installed;
+    info.exePath = app.exePath || null;
+    info.selectedAppId = appId;
+    return true;
+  }
+
+  function appStateText(app) {
+    if (app && app.installed) return T('super.appFound', '已找到');
+    if (app && (app.alwaysAvailable || app.builtin)) return T('super.appBuiltin', '系统自带');
+    return T('super.appMissing', '未找到');
+  }
+
+  function appRoleText(info, app) {
+    return app && info.recommended && app.id === info.recommended.id
+      ? T('super.appRecommended', '推荐')
+      : T('super.appAlternative', '备选');
+  }
   function kindLabel(k) { return lang() === 'en' ? k.labelEn : k.labelZh; }
   function kindDesc(k) { return lang() === 'en' ? k.descEn : k.descZh; }
   function fmtSize(n) { return (window.ui && window.ui.fmtBytes) ? window.ui.fmtBytes(n) : String(n || 0); }
@@ -167,6 +227,84 @@
   function showError(statusEl, err, prefix) {
     const msg = window.api.errText ? window.api.errText(err) : String((err && err.message) || err);
     showStatus(statusEl, { kind: 'danger', text: (prefix || T('super.openFailed', '打开失败：{err}', { err: msg })) });
+  }
+
+  /* ---------- 打开方式下拉框 ----------
+   * 小白不需要知道「默认程序」；但已经知道自己想用哪个软件的人，也不该
+   * 只能去「更多」里找。下拉框同时承担三件事：
+   *   · 列出推荐 + 全部备选（未安装的也在，不再从界面上消失）；
+   *   · 选中未安装项时，右侧出现「下载」按钮；
+   *   · 选择会写进 settings.superDropApps，下次拖入同类型文件仍然生效。
+   */
+  function makeAppPicker(info, statusEl, getPrimaryBtn, onDownloaded) {
+    const pool = appPool(info).filter((app) => !(info.kind.id === 'archive' && app.id === 'explorer'));
+    if (pool.length < 2) return null;
+
+    const row = window.ui.div('sd-open-with');
+    row.appendChild(window.ui.div('sd-open-with-label',
+      T('super.openWithLabel', '打开方式')));
+
+    const select = window.ui.h('select', {
+      class: 'select sd-app-select',
+      'aria-label': T('super.openWithLabel', '打开方式'),
+    });
+    for (const app of pool) {
+      const role = appRoleText(info, app);
+      const state = appStateText(app);
+      const opt = window.ui.h('option', {
+        value: app.id,
+        title: role + ' · ' + appName(app.id) + ' · ' + state,
+      }, appName(app.id) + ' · ' + state);
+      select.appendChild(opt);
+    }
+    const selected = appOf(info);
+    if (selected) select.value = selected.id;
+    row.appendChild(select);
+
+    const download = window.ui.btn(T('super.download', '下载'), 'btn-text btn-sm sd-app-download', async () => {
+      const app = appById(info, select.value);
+      if (!app || !app.officialUrl) return;
+      try {
+        await openUrl(app.officialUrl);
+        showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+        if (typeof onDownloaded === 'function') onDownloaded();
+      } catch (e) {
+        showError(statusEl, e);
+      }
+    }, 'download');
+
+    const refreshDownload = () => {
+      const app = appById(info, select.value);
+      const show = !!(app && !app.installed && app.officialUrl);
+      download.style.display = show ? '' : 'none';
+      if (!app) return;
+      setBtnLabel(download, T('super.download', '下载'));
+      download.title = T('super.downloadApp', '打开 {app} 官网下载', { app: appName(app.id) });
+    };
+
+    select.addEventListener('change', () => {
+      if (!applyApp(info, select.value)) {
+        const fallback = appOf(info);
+        if (fallback) select.value = fallback.id;
+        return;
+      }
+      showStatus(statusEl, statusFor(info));
+      setBtnLabel(getPrimaryBtn(), primaryLabel(info));
+      refreshDownload();
+      /* 偏好写盘失败不阻塞本次打开：下次拖入会退回目录默认值。 */
+      try {
+        const P = window.SuperDropPrefs;
+        if (P) {
+          const next = P.set(info.preferred || {}, info.kind.id, select.value, info.kind.appId);
+          info.preferred = next;
+          invoke(window.Channels.CHANNELS.STORE.SET, P.KEY, next).catch(() => {});
+        }
+      } catch (e) { /* 见上 */ }
+    });
+
+    row.appendChild(download);
+    refreshDownload();
+    return row;
   }
 
   /* ---------- 预览 ---------- */
@@ -497,6 +635,13 @@
     showStatus(statusEl, status);
     body.appendChild(statusEl);
 
+    /* 主按钮和「重新检查」状态要在下拉框回调里共用，所以先声明。
+     * 下拉框只在有多个可选软件、且不是脚本/程序时出现：
+     * 脚本必须保持「用记事本打开」的安全主按钮，程序只做介绍。 */
+    let primaryBtn;
+    let recheckMode = false;
+    let appPicker = null;
+
     if (isIntroOnly(info)) {
       body.appendChild(window.ui.div(
         'sd-readonly-note',
@@ -518,6 +663,14 @@
       return;
     }
 
+    if (!info.isDir && info.kind.risk !== 'script') {
+      appPicker = makeAppPicker(info, statusEl, () => primaryBtn, () => {
+        recheckMode = true;
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+      });
+      if (appPicker) body.appendChild(appPicker);
+    }
+
     const preview = previewBox();
     body.appendChild(preview);
 
@@ -527,11 +680,9 @@
     body.appendChild(progressEl);
 
     /* 先建按钮占位，更多区里的“重新检查”和主按钮要互相改文案。 */
-    let primaryBtn;
     let more;
     /* 安装失败/回退官网后，主按钮文案会变成「重新检查」。
      * 这个标记保证下一次点击走检测，而不是又把 winget 安装跑一遍。 */
-    let recheckMode = false;
     const recheck = makeRecheck(info, statusEl, () => primaryBtn);
     more = makeMore(info, statusEl, recheck);
     body.appendChild(more);
@@ -702,14 +853,19 @@
   async function open(paths, opts) {
     const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
     if (!list.length) return false;
+    const preferred = await loadPreferred();
     let infos;
     try {
-      infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list);
+      infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list, preferred);
     } catch (e) {
       toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
       return false;
     }
     if (!Array.isArray(infos) || !infos.length) return false;
+    /* 让下拉框写回偏好时有基线；SUPER.INFO 已经按同一份偏好选过 primary。 */
+    for (const info of infos) {
+      if (info && typeof info === 'object') info.preferred = preferred;
+    }
     if (infos.length === 1 && infos[0] && infos[0].error) {
       toast(infos[0].error, 'error');
       return false;

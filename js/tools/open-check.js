@@ -115,10 +115,20 @@
         try {
           const r = await invoke(Channels.CHANNELS.SUPER.DETECT);
           if (my !== state.seq || !page.isConnected) return;
+          /* 用户可能在设置页把某个格式改成了别的软件；检查页要按同一份
+           * 偏好解释「超级拖拽会怎么处理」，否则两页会互相打脸。 */
+          let preferred = {};
+          try {
+            const raw = await invoke(Channels.CHANNELS.STORE.GET,
+              (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps', {});
+            preferred = window.SuperDropPrefs
+              ? window.SuperDropPrefs.normalize(raw)
+              : (raw && typeof raw === 'object' ? raw : {});
+          } catch (e) { preferred = {}; }
           const report = window.OpenCheck.report(r && r.detected, {
             kindOf: window.FileKind.kindOf,
             appOf: window.AppCatalog.get,
-          });
+          }, preferred);
           state.report = report;
           state.at = Date.now();
           renderReport(report);

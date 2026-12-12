@@ -33,10 +33,12 @@ register({
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'super-ipc-'));
 const video = path.join(tmp, '演示.mp4');
 const script = path.join(tmp, '安装.bat');
+const py = path.join(tmp, '演示.py');
 const folder = path.join(tmp, '资料');
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(video, Buffer.from([0, 0, 0, 1]));
 fs.writeFileSync(script, '@echo off\r\necho hi\r\n');
+fs.writeFileSync(py, 'print("hi")\n', 'utf8');
 
 function invoke(ch, ...args) {
   const fn = handlers.get(ch);
@@ -102,6 +104,18 @@ t('SI7 未安装的推荐软件不会被谎报为可打开', async () => {
   const v = list[0];
   if (v.installed) assert.ok(v.exePath && fs.existsSync(v.exePath), 'installed=true 必须有真实 exePath');
   else assert.strictEqual(v.exePath, null, 'installed=false 时 exePath 必须为 null');
+});
+
+t('SI8 INFO 接受用户的打开方式偏好，且非法值回退默认', async () => {
+  const picked = await invoke(CH.SUPER.INFO, [py], { code: 'notepad' });
+  assert.strictEqual(picked[0].primary.id, 'notepad', '用户选了记事本，INFO 的 primary 应跟着变');
+  assert.strictEqual(picked[0].installed, true);
+
+  const invalid = await invoke(CH.SUPER.INFO, [py], { code: 'not-in-catalog' });
+  assert.notStrictEqual(invalid[0].primary.id, 'not-in-catalog',
+    '非法偏好不能把一个不存在的软件变成主按钮');
+  assert.strictEqual(invalid[0].primary.id, 'notepad',
+    '非法偏好应回退到现有的默认/备选选择');
 });
 
 process.on('exit', () => {

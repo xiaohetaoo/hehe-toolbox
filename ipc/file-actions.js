@@ -23,7 +23,7 @@ const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 const AppCatalog = require('../lib/app-catalog');
 const OpenCheck = require('../lib/open-check');
-const { spawnDetached } = require('../lib/spawn-detached');
+const { spawnChecked } = require('../lib/spawn-detached');
 
 module.exports = function register(deps) {
   const { handle, send, fs, fsp, path, shell } = deps;
@@ -104,7 +104,7 @@ module.exports = function register(deps) {
 
   /* 批量取文件说明。上限 500：多文件总览够用，也防止一次拖整个盘进来
    * 把主进程的 stat 队列占满。 */
-  handle(CH.SUPER.INFO, async (e, paths) => {
+  handle(CH.SUPER.INFO, async (e, paths, preferred) => {
     const list = Array.isArray(paths) ? paths : [paths];
     if (list.length > 500) throw new Error('一次最多查看 500 个文件，请分批拖入');
     const detected = detectAll(false);
@@ -126,7 +126,7 @@ module.exports = function register(deps) {
         /* 主按钮的选择规则放在 lib/open-check.js：检查页要显示「超级拖拽
          * 会怎么处理」，必须和这里用同一份判断，否则检查页说能打开、
          * 真拖进来却提示安装。 */
-        const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id));
+        const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
         const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
         const primary = choice.primaryId ? appInfo(choice.primaryId) : null;
         const installed = choice.installed;
@@ -183,9 +183,8 @@ module.exports = function register(deps) {
         if (err) throw new Error(err);
         return { ok: true, appId, default: true };
       }
-      const child = spawnDetached(exe, [p], { detached: true, stdio: 'ignore' });
-      if (!child) throw new Error('启动失败：' + exe);
-      return { ok: true, appId, exe };
+      const child = await spawnChecked(exe, [p], { detached: true, stdio: 'ignore' });
+      return { ok: true, appId, exe, pid: child && child.pid ? child.pid : null };
     }
     const err = await shell.openPath(p);
     if (err) throw new Error(err);
@@ -195,8 +194,7 @@ module.exports = function register(deps) {
   handle(CH.SUPER.OPEN_WITH_DIALOG, async (e, p) => {
     if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('需要绝对路径');
     await fsp.stat(p);
-    const child = spawnDetached('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], { detached: true, stdio: 'ignore' });
-    if (!child) throw new Error('无法打开「选择其他应用」窗口');
+    await spawnChecked('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], { detached: true, stdio: 'ignore' });
     return true;
   });
 

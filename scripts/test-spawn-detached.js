@@ -30,6 +30,7 @@ const ROOT = path.join(__dirname, '..');
 
 /* ============ 行为面：helper 本身 ============ */
 const { spawnDetached } = require('../lib/spawn-detached');
+const { spawnChecked } = require('../lib/spawn-detached');
 
 t('SD1 同步失败（参数非法 / 文件不是可执行）返回 null，不向外抛', () => {
   /* 锁的是：helper 只挂 error 监听、没包 try/catch。
@@ -64,6 +65,36 @@ t('SD2 异步 spawn 失败（ENOENT）不升级成 uncaughtException', async () 
     process.removeListener('uncaughtException', onUncaught);
   }
   assert.strictEqual(crashed, null, 'ENOENT 被升级成了 uncaughtException：' + (crashed && crashed.message));
+});
+
+t('SD2b spawnChecked 把异步 ENOENT 交回调用方，而不是假装打开成功', async () => {
+  /* 锁的是：SUPER.OPEN 用 fire-and-forget 的 spawnDetached，exe 失效时
+   * 卡片已经 closeActive，用户看到「完全没反应」。spawnChecked 必须 reject。 */
+  await assert.rejects(
+    () => spawnChecked('hehe-no-such-exe-for-checked-xyz', []),
+    (err) => !!err && (err.code === 'ENOENT' || /ENOENT|not found/i.test(String(err.message)))
+  );
+});
+
+t('SD2c spawnChecked 正常启动时 resolve', async () => {
+  const child = await spawnChecked(process.execPath, ['-e', '0'], { detached: true, stdio: 'ignore' });
+  assert.ok(child && child.pid, '正常进程应有 pid');
+  try { child.kill(); } catch (e) { /* 可能已经退出 */ }
+});
+
+t('SD2d 打开 GUI 的 spawnChecked 不能隐藏窗口', () => {
+  /* 锁的是：spawnChecked 给 spawn 传 windowsHide: true。
+   * 真实事故：7zFM.exe 被隐藏窗口启动，进程占着文件夹，但桌面没有窗口；
+   * 用户删文件夹时只看到「文件夹正在使用」，却找不到可关闭的界面。 */
+  const src = readSrc('lib/spawn-detached.js');
+  const start = src.indexOf('function spawnChecked');
+  const checked = start >= 0 ? src.slice(start) : '';
+  assert.ok(/windowsHide:\s*false/.test(checked), 'spawnChecked 没有显式 windowsHide:false');
+  assert.ok(!/windowsHide:\s*true/.test(checked), 'spawnChecked 仍在隐藏 GUI 窗口');
+  const fa = readSrc('ipc/file-actions.js');
+  assert.ok(/spawnChecked\(exe,\s*\[p\]/.test(fa), 'SUPER.OPEN 没有走 spawnChecked');
+  assert.ok(!/spawnChecked\(exe,\s*\[p\][^)]*windowsHide:\s*true/.test(fa),
+    'SUPER.OPEN 又把 windowsHide 改回 true');
 });
 
 t('SD3 helper 会 unref（不拖住主进程退出）', () => {
