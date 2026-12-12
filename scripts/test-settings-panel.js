@@ -113,7 +113,7 @@ t('SP8 防竞态判据仍在（token !== drawToken）', () => {
 });
 
 t('SP9 各分区绘制函数都在（含超级拖拽说明页）', () => {
-  const FNS = ['drawGeneral', 'drawSuperDrop', 'drawDefaults', 'drawAppearance', 'drawDanger',
+  const FNS = ['drawGeneral', 'drawTray', 'drawSuperDrop', 'drawDefaults', 'drawAppearance', 'drawDanger',
     'drawData', 'drawCrashSection', 'drawAbout'];
   for (const f of FNS) {
     /* 锁的是：搬家时漏掉某个分区绘制函数 —— 那个标签点开是空白。
@@ -152,6 +152,15 @@ t('SP12 模块不碰 Node 专有 API（要能在浏览器里跑）', () => {
   for (const b of BAD) {
     assert.ok(!stripped.includes(b), '设置了 Node 专有 API：' + b);
   }
+});
+
+t('SP13 托盘分区渲染勾选并调用保存通道', () => {
+  /* 锁的是：设置页没有托盘分区绘制函数，点导航会空白；或保存后没有
+   * 发 SET_TRAY_ACTIONS，托盘菜单不会即时刷新。 */
+  assert.ok(/function drawTray\s*\(/.test(stripped), '缺 drawTray');
+  assert.ok(/settings\.trayActions/.test(stripped), '没有读写 settings.trayActions');
+  /* 锁的是：设置页保存后没有发 SET_TRAY_ACTIONS，托盘菜单不会即时刷新。 */
+  assert.ok(/SET_TRAY_ACTIONS/.test(stripped), '保存后没有通知主进程重建托盘');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

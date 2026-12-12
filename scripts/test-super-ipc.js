@@ -21,6 +21,7 @@ const register = require('../ipc/file-actions');
 
 const handlers = new Map();
 const sent = [];
+let storeData = { settings: {} };
 register({
   handle: (ch, fn) => handlers.set(ch, fn),
   send: (ch, data) => sent.push({ ch, data }),
@@ -28,6 +29,7 @@ register({
   fsp: fs.promises,
   path,
   shell: { openPath: async () => '' },
+  getStore: () => storeData,
 });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'super-ipc-'));
@@ -116,6 +118,59 @@ t('SI8 INFO 接受用户的打开方式偏好，且非法值回退默认', async
     '非法偏好不能把一个不存在的软件变成主按钮');
   assert.strictEqual(invalid[0].primary.id, 'notepad',
     '非法偏好应回退到现有的默认/备选选择');
+});
+
+t('SI9 系统默认偏好返回 system，不伪造 exe', async () => {
+  const list = await invoke(CH.SUPER.INFO, [video], { video: '__system__' });
+  const v = list[0];
+  assert.strictEqual(v.system, true);
+  assert.strictEqual(v.installed, true);
+  assert.strictEqual(v.exePath, null);
+  assert.ok(v.primary && v.primary.system, 'primary 应标记 system');
+});
+
+t('SI10 自定义程序：存在时可用，丢失时如实报告', async () => {
+  const where = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe');
+  assert.ok(fs.existsSync(where), '测试机缺少 where.exe');
+  storeData = {
+    settings: {
+      superDropApps: {
+        video: { type: 'custom', path: where, name: 'where' },
+      },
+    },
+  };
+  const ok = (await invoke(CH.SUPER.INFO, [video], storeData.settings.superDropApps))[0];
+  assert.ok(ok.primary && ok.primary.custom, '自定义程序应成为 primary');
+  assert.strictEqual(ok.installed, true);
+  assert.strictEqual(ok.customMissing, false);
+
+  storeData = {
+    settings: {
+      superDropApps: {
+        video: { type: 'custom', path: path.join(tmp, '没有这个程序.exe'), name: 'gone' },
+      },
+    },
+  };
+  const gone = (await invoke(CH.SUPER.INFO, [video], storeData.settings.superDropApps))[0];
+  assert.strictEqual(gone.installed, false);
+  assert.strictEqual(gone.customMissing, true);
+  assert.strictEqual(gone.exePath, null);
+});
+
+t('SI11 自定义程序只能用于保存它的那类文件', async () => {
+  const where = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe');
+  storeData = {
+    settings: {
+      superDropApps: {
+        image: { type: 'custom', path: where, name: 'where' },
+      },
+    },
+  };
+  await assert.rejects(
+    () => invoke(CH.SUPER.OPEN, video, undefined, where),
+    /还没有保存为打开方式/,
+    '把图片的自定义程序拿去打开视频必须被拒绝',
+  );
 });
 
 process.on('exit', () => {

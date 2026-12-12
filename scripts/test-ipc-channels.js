@@ -38,6 +38,11 @@ function mainProcSources() {
       if (e.isFile() && e.name.endsWith('.js')) files.push(path.join(ipcDir, e.name));
     }
   }
+  /* 托盘快捷项的行为已从 main.js 抽到 lib/tray-menu-items.js；它仍然
+   * 用 send('app:open-tool', …) 往渲染层推事件。不扫这个模块的话，
+   * app:open-tool 会被误判成「渲染层调了但主进程没注册/没推送」。 */
+  const trayItems = path.join(ROOT, 'lib', 'tray-menu-items.js');
+  if (fs.existsSync(trayItems)) files.push(trayItems);
   return files.map((f) => fs.readFileSync(f, 'utf8'));
 }
 

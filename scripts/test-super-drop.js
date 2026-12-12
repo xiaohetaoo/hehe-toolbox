@@ -78,6 +78,7 @@ t('SD5 推荐软件目录字段完整、官网只允许 http(s)', () => {
     assert.ok(a.sizeZh && a.sizeEn, id + ' 缺体积文案');
     assert.ok(/^https?:\/\//.test(a.officialUrl), id + ' 官网必须是 http(s)：' + a.officialUrl);
     assert.ok(Array.isArray(a.paths), id + ' paths 必须是数组');
+    assert.ok(Array.isArray(AppCatalog.appPathsOf(id)), id + ' appPathsOf 必须返回数组');
     if (a.wingetId) assert.ok(/^[A-Za-z0-9._-]+\.[A-Za-z0-9._-]+$/.test(a.wingetId), id + ' wingetId 形态可疑：' + a.wingetId);
   }
 });
@@ -106,6 +107,31 @@ t('SD7 打开方式偏好的脏数据不会变成任意 appId', () => {
   assert.strictEqual(SuperDropPrefs.isAllowed(code, '7zip'), false);
   const changed = SuperDropPrefs.set({ code: 'notepad' }, 'code', 'vscode', 'vscode');
   assert.deepStrictEqual(changed, {}, '选回推荐项时应删除覆盖，避免以后升级推荐软件时被旧值卡住');
+});
+
+t('SD8 系统默认与自定义程序只接受合法形状，压缩包不开放自定义主按钮', () => {
+  const video = FileKind.kindOf('a.mp4');
+  assert.strictEqual(SuperDropPrefs.canChoose(video), true);
+  assert.strictEqual(SuperDropPrefs.canChoose(FileKind.kindOf('a.zip')), false,
+    '压缩包主按钮必须是解压，不能被自定义程序替换');
+  assert.strictEqual(SuperDropPrefs.canChoose(FileKind.kindOf('a.bat')), false,
+    '脚本不能通过换程序绕过执行确认');
+  assert.strictEqual(SuperDropPrefs.canChoose(FileKind.kindOf('C:\\资料', { isDir: true })), false,
+    '文件夹固定用资源管理器打开，设置页不能保存一个卡片永远不用的偏好');
+
+  const custom = SuperDropPrefs.custom('D:\\Apps\\PotPlayerMini64.exe', 'PotPlayer');
+  assert.strictEqual(SuperDropPrefs.isCustom(custom), true);
+  const map = SuperDropPrefs.set({}, 'video', custom, 'potplayer');
+  assert.deepStrictEqual(map.video, custom);
+  assert.strictEqual(SuperDropPrefs.isValidFor(video, map.video), true);
+  assert.strictEqual(SuperDropPrefs.isValidFor(video, SuperDropPrefs.SYSTEM), true);
+  assert.strictEqual(SuperDropPrefs.isValidFor(FileKind.kindOf('a.zip'), custom), false);
+
+  assert.deepStrictEqual(SuperDropPrefs.normalize({
+    video: SuperDropPrefs.SYSTEM,
+    image: custom,
+    bad: { type: 'custom', path: 'relative\\x.exe', name: 'x' },
+  }), { video: SuperDropPrefs.SYSTEM, image: custom }, '相对路径与坏对象必须被丢掉');
 });
 
 done();

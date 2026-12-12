@@ -161,4 +161,29 @@ t('OC11 用户显式选的打开方式优先，但不越过安全边界', () => 
   assert.strictEqual(pickedArchive.installed, false);
 });
 
+t('OC12 系统默认与自定义程序只对允许的格式生效', () => {
+  const video = FileKind.kindOf('a.mp4');
+  const sys = OpenCheck.choosePrimary(video, {}, AppCatalog.get, { video: '__system__' });
+  assert.strictEqual(sys.system, true);
+  assert.strictEqual(sys.primaryId, null);
+  assert.strictEqual(sys.installed, true);
+
+  const custom = OpenCheck.choosePrimary(video, {}, AppCatalog.get, {
+    video: { type: 'custom', path: 'D:\\Apps\\vlc.exe', name: 'VLC' },
+  });
+  assert.strictEqual(custom.system, false);
+  assert.ok(custom.custom && custom.custom.path === 'D:\\Apps\\vlc.exe');
+
+  const archive = FileKind.kindOf('a.zip');
+  const archiveCustom = OpenCheck.choosePrimary(archive, {}, AppCatalog.get, {
+    archive: { type: 'custom', path: 'D:\\Apps\\7zFM.exe', name: '7-Zip' },
+  });
+  assert.strictEqual(archiveCustom.custom, null, '压缩包不能被自定义程序替换主按钮');
+  assert.strictEqual(archiveCustom.primaryId, '7zip');
+
+  const script = FileKind.kindOf('a.bat');
+  const scriptSys = OpenCheck.choosePrimary(script, {}, AppCatalog.get, { script: '__system__' });
+  assert.strictEqual(scriptSys.system, false, '脚本不能走系统默认（默认动作会执行）');
+});
+
 done();

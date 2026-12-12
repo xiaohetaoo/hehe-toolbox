@@ -182,11 +182,25 @@ module.exports = function register(ctx) {
     let size = 0; try { size = (await fsp.stat(first)).size; } catch (e) {}
     return { out: first, size };
   });
-  handle(CH.SEVEN.EXTRACT, async (e, { archive, outDir, password }) => {
+  handle(CH.SEVEN.EXTRACT, async (e, opts) => {
+    const { archive, password } = opts || {};
+    let outDir = opts && opts.outDir;
     if (typeof outDir !== 'string' || !outDir.trim()) throw new Error('解压目标目录不能为空');
     const outProtected = pathGuard.isProtectedForModify(outDir);
     if (outProtected.protected) {
       throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
+    }
+    /* 超级拖拽的「解压到旁边文件夹」默认不覆盖、也不把新内容混进
+     * 用户已有的同名目录：存在就依次找 name (1)、name (2)。旧调用方
+     * 不传这个标志，行为保持不变。 */
+    if (opts && opts.uniqueOutDir) {
+      const base = outDir;
+      let found = !fs.existsSync(outDir);
+      for (let i = 1; i <= 100 && !found; i++) {
+        outDir = base + ' (' + i + ')';
+        found = !fs.existsSync(outDir);
+      }
+      if (!found) throw new Error('无法为解压目录找到不重名的位置：' + base);
     }
     const bin = findSevenFull() || sevenZa;
     if (!bin) throw new Error('未找到 7z 引擎');

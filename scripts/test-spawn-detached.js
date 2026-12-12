@@ -89,10 +89,14 @@ t('SD2d 打开 GUI 的 spawnChecked 不能隐藏窗口', () => {
   const src = readSrc('lib/spawn-detached.js');
   const start = src.indexOf('function spawnChecked');
   const checked = start >= 0 ? src.slice(start) : '';
+  /* 锁的是：spawnChecked 启动 GUI 时必须显式关掉 windowsHide，否则窗口不出现。 */
   assert.ok(/windowsHide:\s*false/.test(checked), 'spawnChecked 没有显式 windowsHide:false');
+  /* 锁的是：spawnChecked 不能再把 windowsHide 写成 true。 */
   assert.ok(!/windowsHide:\s*true/.test(checked), 'spawnChecked 仍在隐藏 GUI 窗口');
   const fa = readSrc('ipc/file-actions.js');
+  /* 锁的是：SUPER.OPEN 必须走 spawnChecked，不能退回裸 spawn 而没有失败回传。 */
   assert.ok(/spawnChecked\(exe,\s*\[p\]/.test(fa), 'SUPER.OPEN 没有走 spawnChecked');
+  /* 锁的是：SUPER.OPEN 不能自己再传 windowsHide:true 覆盖 helper 的可见窗口。 */
   assert.ok(!/spawnChecked\(exe,\s*\[p\][^)]*windowsHide:\s*true/.test(fa),
     'SUPER.OPEN 又把 windowsHide 改回 true');
 });

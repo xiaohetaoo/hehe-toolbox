@@ -11,27 +11,32 @@
  *
  * ============ 安全边界 ============
  *   · SUPER.OPEN 的 appId 必须是 APPS 里的键；exe 路径只从检测结果里取，
- *     不接受渲染层传路径。
+ *     不接受渲染层传路径（自定义程序例外：路径必须已在设置里保存）。
  *   · SUPER.INSTALL 的 appId 同上；没有 wingetId 的软件只回官网地址。
+ *   · 检测只查目录登记的固定路径与 App Paths 注册表键，不扫全盘。
  *   · SUPER.OPEN_WITH_DIALOG 只打开 Windows 的「打开方式」对话框，不直接执行。
  *   · 不自动运行 exe/msi/bat/ps1；界面层负责二次确认。
  */
 
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 const AppCatalog = require('../lib/app-catalog');
 const OpenCheck = require('../lib/open-check');
+const SuperDropPrefs = require('../lib/super-drop-prefs');
 const { spawnChecked } = require('../lib/spawn-detached');
 
 module.exports = function register(deps) {
-  const { handle, send, fs, fsp, path, shell } = deps;
+  const { handle, send, fs, fsp, path, shell, getStore } = deps;
 
   /* 每个进程只检测一次，安装成功后 force 重探。 */
   let detectCache = { at: 0, map: null };
   const DETECT_TTL = 30 * 1000;
   const installing = new Set();
+  /* 注册表预热不阻塞启动；用户拖入文件时先用固定路径，几百毫秒后
+   * 的「重新检查 / 设置页」就能看到 App Paths 的结果。 */
+  setTimeout(() => { try { warmRegistry(); } catch (e) { /* 环境不允许时静默 */ } }, 300);
 
   function envVal(name) {
     const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase());
@@ -53,7 +58,82 @@ module.exports = function register(deps) {
     return null;
   }
 
-  /* 只查目录里登记过的路径；不扫盘、不读注册表。
+  /* 注册表 App Paths：很多程序允许装到 D 盘或自定义目录，固定 paths
+   * 检测不到并不代表没装。这里不是逐个程序查（19 个程序 × 3 个根会
+   * 让「打开检查」页首屏多等一两秒），而是对三个根各跑一次
+   * `reg query /s`，把 <exe 名> → 默认值 一次收齐。
+   *
+   * 【必须异步预热】reg.exe 在 Electron 子进程里单次可能几百毫秒；
+   * 同步跑三个根会把拖入文件时的主进程卡住。这里在模块加载后异步
+   * 预热，检测函数只读当前缓存；缓存没就绪时先按固定路径返回，
+   * 最多下一次「重新检查」就带上注册表结果。 */
+  const REG_ROOTS = [
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+    'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+    'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+  ];
+  let registryCache = { at: 0, map: null };
+  let registryWarming = false;
+  function parseRegistryOutput(out, map) {
+    let current = null;
+    for (const rawLine of String(out || '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      const keyMatch = line.match(/\\App Paths\\([^\\]+)$/i);
+      if (keyMatch) { current = keyMatch[1].toLowerCase(); continue; }
+      if (!current) continue;
+      const valueMatch = line.match(/^\(Default\)\s+REG_SZ\s+(.+)$/i);
+      if (!valueMatch) continue;
+      const p = expandPath(valueMatch[1].trim().replace(/^"(.*)"$/, '$1'));
+      if (!p || path.basename(p).toLowerCase() !== current) continue;
+      try {
+        if (fs.existsSync(p) && fs.statSync(p).isFile() && !map[current]) map[current] = p;
+      } catch (e) { /* 键存在但文件已删 */ }
+    }
+  }
+  function warmRegistry() {
+    if (process.platform !== 'win32' || registryWarming) return;
+    registryWarming = true;
+    const map = Object.create(null);
+    let pending = REG_ROOTS.length;
+    const done = () => {
+      if (--pending > 0) return;
+      registryWarming = false;
+      registryCache = { at: Date.now(), map };
+      /* 预热期间可能有 SUPER.INFO 用固定路径算过一次并缓存 30 秒；
+       * 注册表结果到达后必须让检测缓存失效，否则用户要等半分钟
+       * 才能在拖拽卡片里看到装在自定义目录的软件。 */
+      detectCache = { at: 0, map: null };
+    };
+    for (const root of REG_ROOTS) {
+      try {
+        execFile('reg.exe', ['query', root, '/s'], {
+          encoding: 'utf8', windowsHide: true, timeout: 2500,
+          maxBuffer: 8 * 1024 * 1024,
+        }, (err, stdout) => {
+          if (!err) parseRegistryOutput(stdout, map);
+          done();
+        });
+      } catch (e) {
+        done();
+      }
+    }
+  }
+  function registryAppPath(exeName) {
+    if (process.platform !== 'win32' || !exeName || !registryCache.map) return null;
+    return registryCache.map[String(exeName).toLowerCase()] || null;
+  }
+
+  function detectApp(id, app) {
+    const direct = firstExisting(app && app.paths);
+    if (direct) return direct;
+    for (const exe of ((AppCatalog.appPathsOf && AppCatalog.appPathsOf(id)) || [])) {
+      const hit = registryAppPath(exe);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /* 只查目录里登记过的路径与已预热的 App Paths 缓存，不扫盘。
    * 返回 appId → 可执行文件路径（检测不到就是 null）。 */
   function detectAll(force) {
     const now = Date.now();
@@ -61,11 +141,93 @@ module.exports = function register(deps) {
     const map = {};
     for (const id of AppCatalog.all()) {
       const app = AppCatalog.get(id);
-      map[id] = firstExisting(app && app.paths);
+      map[id] = detectApp(id, app);
     }
     detectCache = { at: now, map };
     return map;
   }
+
+  /* 用户保存过的自定义程序路径。渲染层不能随便传一个 exe 来执行；
+   * SUPER.OPEN 只接受 store 里确实存在的自定义路径。 */
+  function savedCustomPaths() {
+    let settings = null;
+    try {
+      const s = typeof getStore === 'function' ? getStore() : null;
+      settings = s && s.settings ? s.settings : null;
+    } catch (e) { settings = null; }
+    const map = settings && settings.superDropApps;
+    const values = map && typeof map === 'object' && !Array.isArray(map) ? Object.values(map) : [];
+    const out = [];
+    for (const v of values) {
+      if (v && typeof v === 'object' && v.type === 'custom' && typeof v.path === 'string') {
+        try { out.push(path.resolve(v.path).toLowerCase()); } catch (e) { /* 忽略坏路径 */ }
+      }
+    }
+    return out;
+  }
+
+  function isSavedCustomPath(exe) {
+    try {
+      const want = path.resolve(exe).toLowerCase();
+      return savedCustomPaths().indexOf(want) !== -1;
+    } catch (e) { return false; }
+  }
+
+  /* 自定义程序还必须属于目标文件的类型：用户给图片选了 Honeyview，
+   * 不能拿同一个 exe 去打开一个文档。这样即使渲染层被注入，也无法
+   * 借用某个已保存程序去启动另一类文件。 */
+  function savedCustomPathForFile(filePath) {
+    try {
+      const kind = FileKind.kindOf(filePath);
+      const store = getStore() || {};
+      const map = SuperDropPrefs.normalize(store.settings && store.settings.superDropApps);
+      const value = map[kind && kind.id];
+      return SuperDropPrefs.isCustom(value) ? path.resolve(value.path).toLowerCase() : null;
+    } catch (e) { return null; }
+  }
+
+  function customAppInfo(custom, installed) {
+    return {
+      id: SuperDropPrefs.CUSTOM,
+      nameZh: custom.name,
+      nameEn: custom.name,
+      noteZh: custom.path,
+      noteEn: custom.path,
+      sizeZh: '',
+      sizeEn: '',
+      officialUrl: '',
+      wingetId: null,
+      canInstall: false,
+      builtin: false,
+      alwaysAvailable: false,
+      discontinued: false,
+      installed: !!installed,
+      exePath: installed ? custom.path : null,
+      custom: { type: 'custom', path: custom.path, name: custom.name },
+    };
+  }
+
+  function systemAppInfo() {
+    return {
+      id: SuperDropPrefs.SYSTEM,
+      nameZh: '系统默认程序',
+      nameEn: 'System default',
+      noteZh: '由 Windows 按文件关联选择',
+      noteEn: 'Chosen by Windows file association',
+      sizeZh: '',
+      sizeEn: '',
+      officialUrl: '',
+      wingetId: null,
+      canInstall: false,
+      builtin: true,
+      alwaysAvailable: true,
+      discontinued: false,
+      installed: true,
+      exePath: null,
+      system: true,
+    };
+  }
+
 
   function appInfo(id) {
     const a = AppCatalog.get(id);
@@ -128,8 +290,22 @@ module.exports = function register(deps) {
          * 真拖进来却提示安装。 */
         const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
         const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
-        const primary = choice.primaryId ? appInfo(choice.primaryId) : null;
-        const installed = choice.installed;
+        let primary = choice.primaryId ? appInfo(choice.primaryId) : null;
+        let installed = choice.installed;
+        let customMissing = false;
+        if (choice.system) {
+          primary = systemAppInfo();
+          installed = true;
+        } else if (choice.custom) {
+          let customExists = false;
+          try {
+            const customStat = await fsp.stat(choice.custom.path);
+            customExists = customStat.isFile();
+          } catch (err) { customExists = false; }
+          primary = customAppInfo(choice.custom, customExists);
+          installed = customExists;
+          customMissing = !customExists;
+        }
         const alternatives = withAlternatives(kind, detected);
         let previewUrl = null;
         if (!isDir && (kind.preview === 'image' || kind.preview === 'video' || kind.preview === 'audio')) {
@@ -146,7 +322,13 @@ module.exports = function register(deps) {
           recommended,
           primary,
           installed,
-          exePath: installed && primary ? detected[primary.id] : null,
+          system: !!choice.system,
+          customMissing,
+          exePath: installed
+            ? (choice.custom
+              ? choice.custom.path
+              : (choice.system ? null : (primary ? (detected[primary.id] || null) : null)))
+            : null,
           alternatives,
           previewUrl,
         };
@@ -159,9 +341,26 @@ module.exports = function register(deps) {
 
   handle(CH.SUPER.DETECT, async () => ({ detected: detectAll(true) }));
 
-  handle(CH.SUPER.OPEN, async (e, p, appId) => {
+  handle(CH.SUPER.OPEN, async (e, p, appId, customExe) => {
     if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('需要绝对路径');
     await fsp.stat(p);
+    /* 用户选的是「系统默认」：appId 是哨兵值，不是推荐目录里的软件。 */
+    if (appId === SuperDropPrefs.SYSTEM) appId = null;
+    if (customExe) {
+      if (typeof customExe !== 'string' || !path.isAbsolute(customExe) || !/\.(?:exe|com)$/i.test(customExe)) {
+        throw new Error('自定义打开方式必须是绝对路径的 exe 程序');
+      }
+      const savedForKind = savedCustomPathForFile(p);
+      if (!isSavedCustomPath(customExe) || !savedForKind
+        || savedForKind !== path.resolve(customExe).toLowerCase()) {
+        throw new Error('这个程序还没有保存为打开方式，请先在设置里重新选择');
+      }
+      let exeStat = null;
+      try { exeStat = await fsp.stat(customExe); } catch (err) { exeStat = null; }
+      if (!exeStat || !exeStat.isFile()) throw new Error('自定义打开方式不存在：' + customExe);
+      const child = await spawnChecked(customExe, [p], { detached: true, stdio: 'ignore' });
+      return { ok: true, custom: true, exe: customExe, pid: child && child.pid ? child.pid : null };
+    }
     if (appId) {
       const app = AppCatalog.get(appId);
       if (!app) throw new Error('不在推荐软件目录里的应用：' + appId);

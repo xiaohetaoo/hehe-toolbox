@@ -114,6 +114,7 @@
   <!-- 设置页的分区表 / 偏好分组（纯数据，零闭包依赖）。
        从 js/app.js 抽出来的唯一可安全剥离部分 —— 绘制逻辑仍留在 app.js。 -->
   <script src="lib/settings-spec.js"></script>
+<script src="lib/tray-actions.js"></script>
   <!-- 标签拖拽的落点计算（纯函数，可单测）。
        从 js/app.js 抽出的第二块：DOM 取值留在渲染层，计算搬到这里。 -->
   <script src="lib/tab-order.js"></script>

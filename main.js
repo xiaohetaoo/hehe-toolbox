@@ -41,6 +41,8 @@ const downloadLib = require('./lib/download');
  * 看起来像真的，实际两份数据源靠测试脚本手工对齐，容易长期漂移。 */
 const fsOps = require('./lib/fs-ops');               // 唯一名/临时名等文件命名纯逻辑
 const storeMigrations = require('./lib/store-migrations'); // store 版本号与逐版本迁移（纯函数）
+const TrayActions = require('./lib/tray-actions'); // 托盘快捷项清单（主进程/设置页共用）
+const TrayMenu = require('./lib/tray-menu'); // 托盘菜单创建（Electron 依赖由调用方注入）
 const storeLoad = require('./lib/store-load'); // store 读取 + 损坏副本恢复（纯 Node，可单测）
 const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
 /* lanScanLib 不再在 main.js 里用：它所有的调用点都随 network 域
@@ -1212,11 +1214,9 @@ function showMainWindow() {
  * 切换语言时会重新建菜单 —— 否则英文用户看到的中文托盘菜单永远不跟着变。
  * 新增托盘项时请同时补两套文案，不要只写中文。 */
 const TRAY_I18N = {
-  zh: { tooltip: '核核工具箱', show: '显示主界面', snip: '✂️ 截图标注',
-        pin: '📌 贴剪贴板图片', notes: '📝 记事', ocr: '🔍 OCR 剪贴板图片',
+  zh: { tooltip: '核核工具箱', show: '显示主界面',
         quit: '退出', noClipImg: '剪贴板中没有图片' },
-  en: { tooltip: 'HeHe Toolbox', show: 'Show main window', snip: '✂️ Annotate screenshot',
-        pin: '📌 Pin clipboard image', notes: '📝 Notes', ocr: '🔍 OCR clipboard image',
+  en: { tooltip: 'HeHe Toolbox', show: 'Show main window',
         quit: 'Quit', noClipImg: 'No image in clipboard' },
 };
 let uiLang = 'zh';
@@ -1225,35 +1225,20 @@ function trayText(key) {
   return pack[key] != null ? pack[key] : TRAY_I18N.zh[key];
 }
 
+const trayError = TrayMenu.errorHandler(showMainWindow, send);
+function traySnip() { snipStart('annotate').catch((e) => { showMainWindow(); send('tray:err', e.message); }); }
+
 function createTray() {
-  try {
-    tray = new Tray(path.join(__dirname, 'assets', 'icon32.png'));
-    tray.setToolTip(trayText('tooltip'));
-    const menu = Menu.buildFromTemplate([
-      { label: trayText('show'), click: showMainWindow },
-      { type: 'separator' },
-      { label: trayText('snip'), click: () => { snipStart('annotate').catch((e) => { showMainWindow(); send('tray:err', e.message); }); } },
-      { label: trayText('pin'), click: () => { pinClipboardImage().catch((e2) => { showMainWindow(); send('tray:err', e2.message); }); } },
-      { label: trayText('notes'), click: () => { showMainWindow(); send('app:open-tool', 'local-notes'); } },
-      { label: trayText('ocr'), click: async () => {
-          /* 与上面三项一样兜底：readImage / writeFile 抛错时（临时目录满、无权限、
-           * 剪贴板被占用）原来既不开窗也不提示，只留下一个未捕获的 rejection ——
-           * 用户点了托盘菜单什么都没发生。 */
-          try {
-            const img = clipboard.readImage();
-            if (img.isEmpty()) { showMainWindow(); send('tray:err', trayText('noClipImg')); return; }
-            const file = snipTmp();
-            await fsp.writeFile(file, img.toPNG());
-            showMainWindow();
-            send('snip:ocr', file);
-          } catch (e) { showMainWindow(); send('tray:err', (e && e.message) || String(e)); }
-        } },
-      { type: 'separator' },
-      { label: trayText('quit'), click: () => { isQuitting = true; app.quit(); } }
-    ]);
-    tray.setContextMenu(menu);
-    tray.on('double-click', showMainWindow);
-  } catch (e) { console.error('tray failed', e); tray = null; }
+  tray = TrayMenu.create({
+    Tray, Menu,
+    iconPath: path.join(__dirname, 'assets', 'icon32.png'),
+    tooltip: trayText('tooltip'),
+    TrayActions, stored: storeGet('settings.trayActions', null), lang: uiLang,
+    snipStart: traySnip, pinClipboardImage, showMainWindow, send,
+    clipboard, fsp, snipTmp, noClipImg: trayText('noClipImg'), onError: trayError,
+    showLabel: trayText('show'), quitLabel: trayText('quit'),
+    quit: () => { isQuitting = true; app.quit(); },
+  });
 }
 
 /* 渲染层切换界面语言时通知主进程，让托盘菜单跟着换。
@@ -1273,6 +1258,19 @@ handle(CH.APP.SET_LANG, (e, lang) => {
   }
   broadcastUiPrefs();
   return true;
+});
+
+/* 设置页保存托盘快捷项后，主进程按同一份 TrayActions 清单重建菜单。
+ * 这里只重建托盘，不广播 UI 偏好 —— 快捷项只影响主进程自己的菜单。 */
+handle(CH.APP.SET_TRAY_ACTIONS, (e, ids) => {
+  const clean = TrayActions.normalize(ids);
+  storeSet('settings.trayActions', clean);
+  if (tray) {
+    try { tray.destroy(); } catch (err) {}
+    tray = null;
+    createTray();
+  }
+  return clean;
 });
 
 /* ---------------- global hotkey ---------------- */
@@ -1741,7 +1739,7 @@ const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
 });
 /* 从模块取回被其他域共用的实现（见上面那段说明） */
 const { writeFileAtomic, dirSizeFast, walkDir, copyTree } = fsIpc;
-/* 超级拖拽 IPC：安全边界见 ipc/file-actions.js。 */ require('./ipc/file-actions')({ handle, send, fs, fsp, path, shell });
+/* 超级拖拽 IPC：安全边界见 ipc/file-actions.js。 */ require('./ipc/file-actions')({ handle, send, fs, fsp, path, shell, getStore: () => storeData });
 /* ================= IPC: 本应用自己产出的文件（不进门禁）================= */
 /* fs:own-delete / fs:own-rename 的判据与说明见 ipc/own-files.js 与 lib/own-files.js。 */
 require('./ipc/own-files')({

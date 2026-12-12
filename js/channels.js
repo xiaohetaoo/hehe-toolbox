@@ -57,6 +57,7 @@
       SET_HOTKEY: 'app:set-hotkey',
       SET_LANG: 'app:set-lang',
       SET_THEME: 'app:set-theme',
+      SET_TRAY_ACTIONS: 'app:set-tray-actions',
       OPEN_TOOL_WINDOW: 'app:open-tool-window',
       /* 「全局界面偏好变了」的推送：语言 / 配色 / 深浅。
        * 由主进程在 SET_LANG / SET_ACCENT / SET_THEME 之后广播，已打开的

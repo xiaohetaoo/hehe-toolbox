@@ -98,4 +98,29 @@ t('SS10 标量默认值（schemaVersion）不被误改成对象', () => {
   assert.deepStrictEqual(missing.fixed, []);
 });
 
+t('SS11 settings.superDropApps 内部脏值按偏好规则收敛', () => {
+  const good = sanitizeStoreShape({
+    settings: {
+      superDropApps: {
+        video: '__system__',
+        image: { type: 'custom', path: 'D:\\Apps\\Honeyview.exe', name: 'Honeyview' },
+      },
+    },
+  }, DEF);
+  assert.strictEqual(good.data.settings.superDropApps.video, '__system__');
+  assert.strictEqual(good.data.settings.superDropApps.image.path, 'D:\\Apps\\Honeyview.exe');
+  assert.deepStrictEqual(good.fixed, []);
+
+  const bad = sanitizeStoreShape({
+    settings: {
+      superDropApps: {
+        video: { type: 'custom', path: 'relative\\x.exe', name: 'x' },
+        bad: {},
+      },
+    },
+  }, DEF);
+  assert.deepStrictEqual(bad.data.settings.superDropApps, {});
+  assert.deepStrictEqual(bad.fixed, ['settings.superDropApps']);
+});
+
 done();

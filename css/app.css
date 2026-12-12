@@ -1524,23 +1524,30 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
  * 它是正文级内容，不是占位符那种装饰性文字。 */
 .set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .set-control { margin-left: auto; }
+/* 托盘快捷项：用两列自适应网格，避免 9 项拉成一条很长的竖排。 */
+.tray-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; padding: 4px 0 8px; }
+.tray-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+.tray-item:hover { background: var(--hover-fill); }
+.tray-item-name { font-size: 13px; color: var(--text-1); }
 
 /* 设置 → 超级拖拽：按文件类型摊开格式与可选软件。
  * 用独立的 sdg- 前缀，避免和超级拖拽卡片已有的 sd-* 类名冲突。 */
 .sdg-intro { margin-top: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.sdg-tools { display: flex; gap: 8px; margin-top: 10px; }
+.sdg-search { max-width: 280px; }
 .sdg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   grid-auto-rows: 1fr;
-  gap: 10px;
+  gap: 8px;
   margin-top: 12px;
 }
 .sdg-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 12px;
+  padding: 10px;
   border: 1px solid var(--border-light);
   border-radius: 10px;
   background: var(--bg-2);
@@ -1561,7 +1568,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   overflow-wrap: anywhere;
 }
 .sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
-/* 设置页的下拉框：卡片宽度只有约 270px，选择器必须能收缩，右侧下载按钮
+/* 设置页的下拉框：卡片宽度只有约 230px，选择器必须能收缩，右侧下载按钮
    保持固定宽度；否则长软件名会把卡片撑破。 */
 .sdg-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .sdg-app-select {

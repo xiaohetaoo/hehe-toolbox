@@ -82,6 +82,8 @@ const probe = `(async () => {
     dangerScript: tt('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。'),
     openInNotepad: tt('super.openInNotepad', '用记事本打开'),
     folderStatus: tt('super.folderStatus', '这是一个文件夹，点下面的按钮打开。'),
+    extract: tt('super.extract', '解压到旁边文件夹'),
+    openExtractDir: tt('super.openExtractDir', '打开解压后的文件夹'),
     multiTitle: tt('super.multiTitle', '你拖入了 {n} 个项目'),
   };
 
@@ -125,6 +127,31 @@ const probe = `(async () => {
       sdSel.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise(r => setTimeout(r, 100));
     }
+    /* 「选择其他程序…」必须真的能选：DIALOG.OPEN 返回 filePaths 数组，
+     * 旧代码按字符串判断，会静默恢复原值。这里替换渲染层的 invoke，
+     * 模拟用户选中记事本，再选回推荐软件清掉测试偏好。 */
+    const realInvoke = window.api.invoke;
+    window.api.invoke = async (ch, ...args) => (
+      ch === window.Channels.CHANNELS.DIALOG.OPEN ? ['C:\\\\Windows\\\\notepad.exe'] : realInvoke(ch, ...args)
+    );
+    sdSel.value = '__custom__';
+    sdSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 450));
+    out.single.customSelected = sdSel.value === '__custom__';
+    out.single.customStatus = card && card.querySelector('.sd-status')
+      ? (card.querySelector('.sd-status').textContent || '') : '';
+    out.single.customStored = await window.api.invoke(
+      window.Channels.CHANNELS.STORE.GET,
+      (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
+      {});
+    window.api.invoke = realInvoke;
+    const backValue = [...sdSel.options].map(o => o.value)
+      .find(v => v && v !== '__custom__' && v !== '__system__') || before || '';
+    if (backValue) {
+      sdSel.value = backValue;
+      sdSel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 120));
+    }
   }
   const moreBtn = [...document.querySelectorAll('.modal-foot button')]
     .find(b => (b.textContent || '').trim() === out.labels.more);
@@ -148,6 +175,30 @@ const probe = `(async () => {
   if (toolboxBtn) toolboxBtn.click();
   await new Promise(r => setTimeout(r, 80));
   out.single.afterToolboxModal = !!document.querySelector('.modal-mask');
+
+  /* 压缩包主按钮必须是「解压到旁边文件夹」，不能在用户不知情时
+   * 先交给压缩软件。真点一次，验证旁边目录出现内部文件。 */
+  await open([${JSON.stringify(zip)}]);
+  await new Promise(r => setTimeout(r, 350));
+  const archiveDropCard = document.querySelector('.super-drop');
+  out.archive = {
+    primary: primary() ? (primary().textContent || '').trim() : '',
+    status: archiveDropCard ? (archiveDropCard.querySelector('.sd-status') || {}).textContent : '',
+    appSelect: !!(archiveDropCard && archiveDropCard.querySelector('.sd-app-select')),
+  };
+  if (primary()) {
+    primary().click();
+    await new Promise(r => setTimeout(r, 3000));
+    out.archive.after = primary() ? (primary().textContent || '').trim() : '';
+  }
+  /* 同一个压缩包连续解压两次不能把内容混进第一次的目录。 */
+  const uniqueBase = ${JSON.stringify(path.join(zipDir, '唯一解压'))};
+  const u1 = await window.api.invoke(window.Channels.CHANNELS.SEVEN.EXTRACT,
+    { archive: ${JSON.stringify(zip)}, outDir: uniqueBase, uniqueOutDir: true });
+  const u2 = await window.api.invoke(window.Channels.CHANNELS.SEVEN.EXTRACT,
+    { archive: ${JSON.stringify(zip)}, outDir: uniqueBase, uniqueOutDir: true });
+  out.archive.uniqueDirs = [u1 && u1.outDir, u2 && u2.outDir];
+  await closeAll();
 
   await open([${JSON.stringify(txt)}, ${JSON.stringify(txt2)}]);
   await new Promise(r => setTimeout(r, 350));
@@ -338,6 +389,20 @@ const probe = `(async () => {
     .find(c => ((c.querySelector('.sdg-title') || {}).textContent || '').includes('代码'));
   const codeSel = codeCard && codeCard.querySelector('.sdg-app-select');
   if (codeSel) {
+    out.settings.codeOptions = [...codeSel.options].map(o => o.value);
+    out.settings.hasSystemOption = out.settings.codeOptions.includes('__system__');
+    out.settings.hasCustomOption = out.settings.codeOptions.includes('__custom__');
+    out.settings.hasReset = [...document.querySelectorAll('.settings-body button')]
+      .some(b => /恢复默认|Reset/.test(b.textContent || ''));
+    const search = document.querySelector('.sdg-search');
+    if (search) {
+      search.value = 'pdf';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      out.settings.searchVisible = [...document.querySelectorAll('.sdg-card')]
+        .filter(c => c.style.display !== 'none').length;
+      search.value = '';
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     codeSel.value = 'notepad';
     codeSel.dispatchEvent(new Event('change', { bubbles: true }));
     await new Promise(r => setTimeout(r, 150));
@@ -358,10 +423,38 @@ const probe = `(async () => {
       codeSel.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise(r => setTimeout(r, 120));
     }
+    /* 设置页的「选择其他程序…」也必须接受 DIALOG.OPEN 的 filePaths 数组；
+     * 用同一套注入替换系统对话框，选记事本后立刻读 store。 */
+    const realSettingsInvoke = window.api.invoke;
+    window.api.invoke = async (ch, ...args) => (
+      ch === window.Channels.CHANNELS.DIALOG.OPEN ? ['C:\\\\Windows\\\\notepad.exe'] : realSettingsInvoke(ch, ...args)
+    );
+    codeSel.value = '__custom__';
+    codeSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 500));
+    out.settings.customSelected = codeSel.value === '__custom__';
+    out.settings.customStored = await window.api.invoke(
+      window.Channels.CHANNELS.STORE.GET,
+      (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
+      {});
+    window.api.invoke = realSettingsInvoke;
+    codeSel.value = 'notepad';
+    codeSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 120));
     out.settings.storedPrefs = await window.api.invoke(
       window.Channels.CHANNELS.STORE.GET,
       (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
       {});
+    const resetBtn = [...document.querySelectorAll('.settings-body button')]
+      .find(b => /恢复默认|Reset/.test(b.textContent || ''));
+    if (resetBtn) {
+      resetBtn.click();
+      await new Promise(r => setTimeout(r, 800));
+      out.settings.resetPrefs = await window.api.invoke(
+        window.Channels.CHANNELS.STORE.GET,
+        (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps',
+        {});
+    }
   }
 
   return out;
@@ -437,6 +530,14 @@ chk(P.single && P.single.appSelected, '打开方式下拉框有当前选中项',
 chk(P.single && P.single.picked && P.single.picked !== P.single.appSelected,
   '卡片下拉框能真正切换打开方式', JSON.stringify(P.single && { before: P.single.appSelected, picked: P.single.picked, primary: P.single.pickedPrimary }));
 chk(P.single && P.single.pickedPrimary, '切换后主按钮跟着更新', JSON.stringify(P.single && P.single.pickedPrimary));
+chk(P.single && P.single.customSelected === true,
+  '「选择其他程序…」真的接受对话框返回的文件数组', JSON.stringify(P.single && P.single.customSelected));
+chk(P.single && /notepad|记事本/i.test(P.single.customStatus || ''),
+  '自定义程序选中后状态行显示该程序', JSON.stringify(P.single && P.single.customStatus));
+chk(P.single && P.single.customStored && P.single.customStored.text
+  && P.single.customStored.text.type === 'custom'
+  && /notepad\.exe/i.test(P.single.customStored.text.path || ''),
+  '自定义程序选择真的写进了 store', JSON.stringify(P.single && P.single.customStored));
 chk(P.single && P.single.moreHidden === true, '更多操作默认收起');
 chk(P.single && P.single.moreOpen === true, '点「更多」后展开');
 chk(P.single && P.single.hasReveal === true, '更多里有「在文件夹中显示」');
@@ -447,6 +548,19 @@ chk(P.single && P.single.legacyHasToolbox === true, '折叠区保留「用核核
 chk(P.single && P.single.legacyOpen === true, '点摘要后折叠区展开');
 chk(P.single && P.single.afterToolboxModal === false, '点「用核核工具箱处理」后卡片关闭');
 chk(P.single && P.single.aria > 300, '卡片宽度正常（不是被压扁）', JSON.stringify(P.single && P.single.aria));
+chk(P.archive && P.labels && P.archive.primary === P.labels.extract,
+  '压缩包主按钮是「解压到旁边文件夹」', JSON.stringify(P.archive));
+chk(P.archive && P.archive.appSelect === false,
+  '压缩包不显示会把主按钮换成第三方软件的下拉框', JSON.stringify(P.archive));
+chk(fs.existsSync(path.join(zipDir, '演示压缩包', 'inside.txt')),
+  '压缩包主按钮真的解压到旁边文件夹', JSON.stringify(P.archive));
+chk(P.archive && P.labels && P.archive.after === P.labels.openExtractDir,
+  '解压完成后主按钮变成打开解压目录', JSON.stringify(P.archive));
+chk(P.archive && Array.isArray(P.archive.uniqueDirs)
+  && P.archive.uniqueDirs[0] !== P.archive.uniqueDirs[1]
+  && fs.existsSync(path.join(zipDir, '唯一解压', 'inside.txt'))
+  && fs.existsSync(path.join(zipDir, '唯一解压 (1)', 'inside.txt')),
+  '连续解压同名压缩包不会混进已有目录', JSON.stringify(P.archive && P.archive.uniqueDirs));
 chk(P.multi && P.multi.rows === 2, '多文件显示两行总览', JSON.stringify(P.multi));
 chk(P.multi && P.multi.hasCount === true, '多文件标题带数量', JSON.stringify(P.multi && P.multi.title));
 chk(P.multi && P.multi.hasLegacy === true, '多文件也保留原来的拖拽选择');
@@ -483,12 +597,26 @@ chk(P.settings && P.settings.hasNav && P.settings.cards >= 15 && P.settings.apps
   '设置 → 超级拖拽除脚本/程序外每个格式都有打开方式下拉框与备选', JSON.stringify(P.settings));
 chk(P.settings && P.settings.changed === 'notepad' && P.settings.changedDownloadHidden === true,
   '设置页下拉框能切换并更新下载按钮状态', JSON.stringify(P.settings));
+chk(P.settings && P.settings.hasSystemOption && P.settings.hasCustomOption,
+  '设置页提供系统默认与自定义程序选项', JSON.stringify(P.settings));
+chk(P.settings && P.settings.customSelected === true,
+  '设置页「选择其他程序…」真的接受对话框返回的文件数组', JSON.stringify(P.settings && P.settings.customSelected));
+chk(P.settings && P.settings.customStored && P.settings.customStored.code
+  && P.settings.customStored.code.type === 'custom'
+  && /notepad\.exe/i.test(P.settings.customStored.code.path || ''),
+  '设置页自定义程序选择真的写进了 store', JSON.stringify(P.settings && P.settings.customStored));
+chk(P.settings && P.settings.searchVisible > 0 && P.settings.searchVisible < P.settings.cards,
+  '设置页搜索能过滤格式卡', JSON.stringify(P.settings));
+chk(P.settings && P.settings.hasReset === true,
+  '设置页有恢复默认入口', JSON.stringify(P.settings));
 chk(P.settings && P.settings.storedPrefs && P.settings.storedPrefs.code === 'notepad',
   '设置页的选择写到正确的类型键下', JSON.stringify(P.settings && P.settings.storedPrefs));
 chk(P.settings && P.settings.missingDownloadVisible === true,
   '设置页选中未找到的备选时出现下载按钮', JSON.stringify(P.settings));
 chk(P.settings && P.settings.archiveExplorerOption === false,
   '设置页不会把资源管理器列为压缩包的打开方式', JSON.stringify(P.settings && { archive: P.settings.archiveExplorerOption, title: P.settings.archiveTitle, options: P.settings.archiveOptions }));
+chk(P.settings && P.settings.resetPrefs && Object.keys(P.settings.resetPrefs).length === 0,
+  '「恢复默认」真的清空了打开方式偏好', JSON.stringify(P.settings && P.settings.resetPrefs));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}
