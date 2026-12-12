@@ -158,7 +158,8 @@
       "test-keepalive-policy.js",
       "test-store-migrations.js",
       "test-store-load.js",
-      "test-startup-boot.js"
+      "test-startup-boot.js",
+      "test-tray-real.js"
     ]
   },
   "ui-shell": {
