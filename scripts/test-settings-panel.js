@@ -195,5 +195,48 @@ t('SP14 依赖安装页复用既有检测/安装通道，并为压缩包列出�
   assert.ok(/app\.alwaysAvailable/.test(stripped), '设置页没有保留 alwaysAvailable 的系统能力判断');
 });
 
+t('SP15 高危横幅跟随真实开关状态（不能永远写“未启用”）', () => {
+  /* 锁的是：用户开启任意高危能力后回到设置页，横幅仍显示「未启用」，
+   * 让人误以为开关没生效。横幅必须在拿到 DANGEROUS.LIST 之后按
+   * enabled 数量选择文案。 */
+  assert.ok(/const enabledCount = caps\.filter\(\(c\) => c && c\.enabled\)\.length/.test(stripped),
+    '没有统计已启用数量');
+  /* 锁的是：部分/全部启用时不能继续套用“默认关闭”的文案。 */
+  assert.ok(/danger\.partial/.test(stripped) && /danger\.allEnabled/.test(stripped),
+    '缺少部分启用/全部启用的文案分支');
+  /* 锁的是：部分启用要有自己的说明，否则横幅标题与正文互相矛盾。 */
+  assert.ok(/T\('danger\.partialText'/.test(stripped),
+    '部分启用时仍复用“默认关闭”的说明会自相矛盾');
+});
+
+t('SP16 超级拖拽搜索：支持带点后缀，并且无结果时给出提示', () => {
+  /* 锁的是两个真实使用路径：
+   *   · 用户从文件名复制 “.mp4” 粘进搜索框，原实现拿 “.mp4” 去匹配 “mp4”，
+   *     结果整个网格消失、看起来像搜索坏了；
+   *   · 搜不到时只留下空白区域，没有任何“没有匹配项”的反馈。 */
+  /* 锁的是：用户从文件名复制 “.mp4” 最自然的输入必须能搜到。 */
+  assert.ok(/replace\(\s*\/\^\[\\s\.\]\+\//.test(stripped),
+    '搜索词没有剥掉前导点');
+  /* 锁的是：搜不到时要给出明确空状态，不能只留一片空白。 */
+  assert.ok(/settings\.superDropNoMatch/.test(stripped), '缺少无匹配结果提示');
+  /* 锁的是：空状态必须随过滤结果显隐，不能一直显示。 */
+  assert.ok(/noMatch\.style\.display\s*=\s*visible\s*\?/.test(stripped),
+    '无匹配提示没有随过滤结果显隐');
+});
+
+t('SP17 保活上限保存失败时回滚到上一次成功值', () => {
+  /* 锁的是：change 事件触发时 select.value 已经是新值；若直接把它当
+   * previous，保存失败后只是把新值再赋一遍，界面和实际上限都没回滚。 */
+  assert.ok(/let kaCurrent = kaSel\.value/.test(stripped),
+    '没有单独记住上次成功应用的保活上限');
+  /* 锁的是：回滚值必须来自上一次成功值，不能读 change 里已经被浏览器
+   * 改成新值的 select.value。 */
+  assert.ok(/const previous = kaCurrent/.test(stripped),
+    '回滚值仍在 change 事件里读 select.value，拿到的是新值');
+  /* 锁的是：保存成功后要更新“上一次成功值”，否则第二次失败会退到更早的值。 */
+  assert.ok(/kaCurrent = String\(n\)/.test(stripped),
+    '保存成功后没有更新上次成功值');
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

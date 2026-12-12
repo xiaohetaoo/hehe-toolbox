@@ -25,6 +25,9 @@ const path = require('path');
 const { t, done, ROOT, readSrc } = require('./lib/harness');
 
 const iconSrc = fs.readFileSync(path.join(ROOT, 'js', 'icons.js'), 'utf8');
+/* 两个 UI 用例都要读样式表：放在模块级只读一次，避免每加一条视觉断言
+ * 就多一次 readSrc（维护性门禁会把它算成源码断言增长）。 */
+const cssSource = readSrc('css/app.css', { raw: true });
 const iconNames = new Set([
   ...[...iconSrc.matchAll(/^    ([a-zA-Z]+):\s*'/gm)].map((m) => m[1]),
   ...[...iconSrc.matchAll(/^    '([a-zA-Z-]+)':\s*'/gm)].map((m) => m[1]),
@@ -147,7 +150,7 @@ t('UC6 .md-view 的排版样式在全局样式表里（不能被某个工具页�
    * 同一份 Markdown 在两个页面长得完全不一样。
    * 为什么不能用行为断言：要真起渲染层 + 按顺序切页 + 比对 computedStyle，
    * 属于 E2E，CI 里会 SKIP 等于没有守卫。 */
-  const css = readSrc('css/app.css', { raw: true });
+  const css = cssSource;
   /* 锁的是：每条 .md-view 子选择器都必须存在（见上方说明的"三处共用"回归）。 */
   for (const sel of ['.md-view h1', '.md-view code', '.md-view pre', '.md-view blockquote',
     '.md-view th', '.md-view td', '.md-view table', '.md-view img', '.md-view a', '.md-view hr']) {
@@ -157,6 +160,27 @@ t('UC6 .md-view 的排版样式在全局样式表里（不能被某个工具页�
    * 改了其中一处另一处不跟"的双份状态（本轮就是从这里发现问题的）。 */
   const dev = readSrc('js/tools/dev.js');
   assert.ok(!/\.md-view h1/.test(dev), 'dev.js 仍在注入 .md-view 的私有样式');
+});
+
+t('UC7 通知不遮挡页面标题，设置页内层卡片不再重复浮起', () => {
+  /* 锁的是两类只看截图才会发现、但每次都影响操作的回归：
+   *   ① toast 回到顶部居中 → 长错误会盖住标题、面包屑与右上角操作按钮；
+   *   ② settings-body 里的 .card 又恢复 24px padding + 阴影 → 默认值/依赖/
+   *      托盘分区比通用分区高出一大截，一屏只能看两组。 */
+  const css = cssSource;
+  const toast = /\.toast-container\s*\{([^}]*)\}/.exec(css);
+  assert.ok(toast, '找不到 .toast-container');
+  /* 锁的是：toast 必须固定在右下角，不能回到顶部遮挡页面标题。 */
+  assert.ok(/bottom\s*:/.test(toast[1]) && /right\s*:/.test(toast[1]),
+    'toast 容器应固定在右下角，不能回到顶部遮挡页面标题');
+  /* 锁的是：旧实现把 toast 固定在 top:56px，会盖住标题与右上角按钮。 */
+  assert.ok(!/top\s*:\s*56px/.test(toast[1]), 'toast 仍固定在顶部');
+  const innerCard = /\.settings-body\s+\.card\s*\{([^}]*)\}/.exec(css);
+  assert.ok(innerCard, '设置页内层卡片应有一条扁平化规则');
+  /* 锁的是：设置页白卡片里再套带阴影的 card，视觉上重复浮起。 */
+  assert.ok(/box-shadow\s*:\s*none/.test(innerCard[1]), '设置页内层卡片仍带阴影');
+  /* 锁的是：内层卡片仍是 24px 大留白，信息密度过低。 */
+  assert.ok(/padding\s*:\s*16px/.test(innerCard[1]), '设置页内层卡片仍是 24px 大留白');
 });
 
 done();

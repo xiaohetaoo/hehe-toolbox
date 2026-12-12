@@ -1458,7 +1458,10 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 /* Toast */
 /* z-index 必须高于 cmdk 遮罩（2000）：两者同级时由 DOM 顺序决定，toast 容器先挂载，
  * 于是 cmdk 打开期间触发的 toast 会被 0.42 的遮罩压暗且点不到关闭。 */
-.toast-container { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 2100; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+/* 【位置放右下而不是顶部居中】顶部居中会压住页面标题、面包屑与工具页右侧的
+ * 收藏/操作按钮（保存失败这类长错误停留 5s，用户这段时间没法点被盖住的按钮）。
+ * 右下角是通知的常规位置，也不会遮挡主操作区；仍然保留 2100 的层级。 */
+.toast-container { position: fixed; top: auto; bottom: 44px; right: 18px; left: auto; transform: none; z-index: 2100; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .toast {
   display: flex; align-items: center; gap: 8px; padding: 8px 18px; border-radius: 6px; font-size: 13px;
   color: var(--on-primary); background: var(--primary); box-shadow: var(--shadow-modal);
@@ -1516,6 +1519,20 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   background: var(--primary); border-radius: 2px;
 }
 .settings-body { flex: 1; padding: 22px 26px; background: var(--card-bg); border-radius: 10px; box-shadow: var(--shadow-card); min-width: 0; }
+/* 【设置面板里不要再套一层“浮起来的卡片”】settings-body 本身已经是白卡片，
+ * 里面再用 .card 会得到 card 阴影 + 24px 内边距的双重留白：默认值/依赖/
+ * 托盘几个分区因此比“通用”高出一截，滚动一屏只能看两组。这里把它们降级
+ * 成扁平分组：只留 1px 边界与 16px 内边距，标题也收紧。 */
+.settings-body .card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-light);
+  box-shadow: none;
+  padding: 16px 18px;
+  margin-bottom: 12px;
+}
+.settings-body .card:last-child { margin-bottom: 0; }
+.settings-body .card-title { margin-bottom: 10px; }
+.settings-body .card > .field-hint:last-child { margin-bottom: 0; }
 .set-row { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--border-light); }
 .set-row:last-child { border-bottom: none; }
 .set-label { font-size: 14px; color: var(--text-1); }
@@ -1538,7 +1555,10 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .sdg-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  grid-auto-rows: 1fr;
+  /* 格式卡的扩展名数量差异很大（视频 3 个、图片十几个）。原来
+   * grid-auto-rows:1fr 把所有卡拉到同高，内容少的卡中间会空出一大块；
+   * 改成按内容自适应，卡片只占自己需要的高度。 */
+  align-items: start;
   gap: 8px;
   margin-top: 12px;
 }
@@ -1567,7 +1587,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   line-height: 18px;
   overflow-wrap: anywhere;
 }
-.sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+.sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; }
 /* 设置页的下拉框：卡片宽度只有约 230px，选择器必须能收缩，右侧下载按钮
    保持固定宽度；否则长软件名会把卡片撑破。 */
 .sdg-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -1631,7 +1651,10 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .dep-section-desc { margin: 2px 0 0; }
 .dep-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(285px, 1fr));
+  /* 260px 是能容纳「FFmpeg + 已就绪」这类最长标题的下限。
+   * 默认窗口的设置正文约 540–560px，两列需要 2×260+8=528px，正好能放下；
+   * 再窄（比如侧栏展开后）会自动退回单列，不需要专门断点。 */
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   grid-auto-rows: 1fr;
   gap: 8px;
   margin-top: 10px;

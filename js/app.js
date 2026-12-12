@@ -259,6 +259,8 @@
           { duration: 420, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }
         );
       }).catch(() => {});
+      /* 等 apply 跑完再返回，设置页随后要读 store 校正选中态。 */
+      await vt.updateCallbackDone.catch(() => {});
     } catch (e) { await apply(); }
   }
 
@@ -1607,15 +1609,14 @@
       if (!window.PrefsSpec) return undefined;
       const n = window.PrefsSpec.normalize(key, raw);
       if (n === undefined) return undefined;
-      this._v[key] = n;
-      /* 【只写这一个键，不要整对象覆盖】
-       * 原来写的是 STORE.SET 'settings.prefs', this._v —— 整份缓存。
-       * 多窗口下这是数据回滚：独立工具窗口的缓存若比主窗口旧，
-       * 它一保存就把主窗口刚改的其它键**全部**覆盖回旧值，而且静默。
-       * 改成写 settings.prefs.<key> 之后，各窗口只动自己改的那一个键，
-       * 永远不会互相回滚。 */
+      /* 只写这一个键，避免多窗口互相覆盖；写盘失败回滚并上报。 */
+      const prev = this._v[key]; this._v[key] = n;
       try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.prefs.' + key, n); }
-      catch (e) { /* 落盘失败不阻塞界面 */ }
+      catch (e) {
+        if (!isDesktop) return n;
+        if (prev === undefined) delete this._v[key]; else this._v[key] = prev;
+        throw e;
+      }
       return n;
     },
     /** 收到广播时把缓存对齐到 store 里的值（不写盘、不重绘）。 */

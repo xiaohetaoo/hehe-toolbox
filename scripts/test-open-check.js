@@ -89,14 +89,15 @@ t('OC6 体检结果的 summary 与行数一致，状态只会是五种之一', (
   }
 });
 
-t('OC7 空检测表下：系统自带走系统默认，其余建议安装', () => {
+t('OC7 空检测表下：系统自带走系统默认，压缩包内置解压，其余建议安装', () => {
   const r = OpenCheck.report({}, deps);
   const byId = Object.fromEntries(r.rows.map((x) => [x.id, x]));
   assert.strictEqual(byId.word.status, 'default', 'Word 没有 winget，系统自带应走默认');
   assert.strictEqual(byId.text.status, 'default', '记事本应走系统默认');
   assert.strictEqual(byId.pdf.status, 'install', 'Edge 在目录里有 wingetId，应建议安装');
   assert.strictEqual(byId.video.status, 'install', 'PotPlayer 未装应建议安装');
-  assert.strictEqual(byId.archive.status, 'install', '7-Zip 未装应建议安装');
+  assert.strictEqual(byId.archive.status, 'ok', '压缩包用内置解压，不应因未装 7-Zip 报安装');
+  assert.strictEqual(byId.archive.builtinArchive, true, '压缩包行要标记内置解压，界面才能写准文案');
 });
 
 t('OC8 装了 Edge / 7-Zip / 记事本后，对应格式变成可直接打开', () => {
@@ -184,6 +185,19 @@ t('OC12 系统默认与自定义程序只对允许的格式生效', () => {
   const script = FileKind.kindOf('a.bat');
   const scriptSys = OpenCheck.choosePrimary(script, {}, AppCatalog.get, { script: '__system__' });
   assert.strictEqual(scriptSys.system, false, '脚本不能走系统默认（默认动作会执行）');
+});
+
+t('OC13 自定义程序已丢失时报告“需重新选择”，不谎报已就绪', () => {
+  const preferred = { pdf: { type: 'custom', path: 'D:\\Apps\\gone.exe', name: '已删除的阅读器' } };
+  const r = OpenCheck.report({ edge: 'C:\\Edge\\msedge.exe' }, deps, preferred, {
+    missingCustom: { pdf: true },
+  });
+  const pdf = r.rows.find((x) => x.id === 'pdf');
+  assert.strictEqual(pdf.status, 'manual');
+  assert.strictEqual(pdf.customMissing, true);
+  assert.strictEqual(pdf.appId, null, '丢失的自定义程序不应再作为主按钮');
+  assert.strictEqual(pdf.custom && pdf.custom.path, 'D:\\Apps\\gone.exe');
+  assert.strictEqual(r.summary.manual, 1);
 });
 
 done();

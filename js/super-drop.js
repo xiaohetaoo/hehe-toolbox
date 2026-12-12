@@ -464,7 +464,12 @@
             if (btn) disabled(btn, false);
           }
         }
-      } catch (e) { /* 见上 */ }
+      } catch (e) {
+        /* 不把错误当成「打不开」：本次已经按所选方式打开；只是下次
+         * 拖入不会记住。明确告诉用户，别让他们以为设置已经保存。 */
+        toast(T('super.prefSaveFail',
+          '这个选择只在本次生效：没能保存到设置，下次拖入同类型文件会恢复默认。'), 'error');
+      }
     });
 
     row.appendChild(download);
@@ -747,10 +752,15 @@
     const app = appOf(info);
     if (!app) return;
     if (!app.canInstall) {
-      await openUrl(app.officialUrl);
-      showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
-      setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-      if (setRecheck) setRecheck(true);
+      try {
+        await openUrl(app.officialUrl);
+        showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+        if (setRecheck) setRecheck(true);
+      } catch (e) {
+        /* 官网打不开必须落到卡片状态里，不能只留一条未捕获拒绝。 */
+        showError(statusEl, e);
+      }
       return;
     }
     disabled(primaryBtn, true);

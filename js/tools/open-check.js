@@ -36,6 +36,8 @@
   }
 
   function statusTextOf(row) {
+    if (row.customMissing) return T('需重新选择');
+    if (row.builtinArchive) return T('可直接解压');
     if (row.status === 'ok') return T('已就绪');
     if (row.status === 'default') return T('系统默认');
     if (row.status === 'install') return T('建议安装');
@@ -49,6 +51,12 @@
   }
 
   function detailOf(row) {
+    if (row.customMissing) {
+      return T('之前选择的程序已经不在了，拖入后需要在「打开方式」里重新选择');
+    }
+    if (row.builtinArchive) {
+      return T('拖入后会用内置解压直接展开，不需要安装 7-Zip；需要图形界面时再考虑安装压缩软件');
+    }
     const app = appName(row);
     if (row.status === 'ok') {
       if (row.alternative && row.alwaysAvailable) {
@@ -127,24 +135,27 @@
           } catch (e) { preferred = {}; }
           /* 自定义程序可能已经被卸载/删掉，但 store 里的路径还在。
            * OpenCheck 是纯函数、不读 fs，不能自己发现这一点；这里逐个
-           * 问主进程。否则检查页会把「已就绪」写给一个根本不存在的 exe，
-           * 用户拖文件进来才发现打不开 —— 与这张表存在的目的相反。 */
+           * 问主进程，把「已丢失」作为报告中的显式状态传回去。
+           * 【不能从 preferred 里删掉】删掉会让检查页回退到推荐软件、
+           * 显示「已就绪」，而真正拖入时 SUPER.INFO 仍会读到旧 store 并
+           * 提示「程序已经不在了」—— 两个页面互相打脸。 */
           const customEntries = Object.keys(preferred).filter((k) => {
             const v = preferred[k];
             return v && typeof v === 'object' && v.type === 'custom' && v.path;
           });
+          const missingCustom = {};
           await Promise.all(customEntries.map(async (k) => {
             let exists = false;
             try {
               exists = !!(await invoke(Channels.CHANNELS.FS.EXISTS, preferred[k].path));
             } catch (e) { exists = false; }
-            if (!exists) delete preferred[k];
+            if (!exists) missingCustom[k] = true;
           }));
           if (my !== state.seq || !page.isConnected) return;
           const report = window.OpenCheck.report(r && r.detected, {
             kindOf: window.FileKind.kindOf,
             appOf: window.AppCatalog.get,
-          }, preferred);
+          }, preferred, { missingCustom });
           state.report = report;
           state.at = Date.now();
           renderReport(report);
@@ -174,7 +185,9 @@
         groupsBox.innerHTML = '';
 
         const s = report.summary;
-        const issues = s.default + s.install + s.manual + s.unknown;
+        /* 「系统默认」是 Windows 能打开的正常状态，不是待处理问题；
+         * 把它算进 issues 会在全都可用时仍报“有 1 种格式需要额外确认”。 */
+        const issues = s.install + s.manual + s.unknown;
         const verdict = issues
           ? T('有 {n} 种格式需要额外确认或安装，下面已经标出来了。', { n: issues })
           : T('全部就绪：常见格式都能直接打开。');
@@ -185,7 +198,10 @@
             stat(s.ready, T('可直接打开'), 'ok'),
             stat(s.default, T('系统默认'), 'default'),
             stat(s.install, T('建议安装'), 'install'),
-            stat(s.manual, T('需手动安装'), 'manual')),
+            /* unknown 也是要用户处理的（例如格式表缺项），合到同一格，
+             * 四格数字之和才能与格式总数对上；否则 verdict 说 1 个问题、
+             * 统计卡却全是 0，用户会以为页面算错了。 */
+            stat(s.manual + s.unknown, T('需手动处理'), 'manual')),
           div('oc-verdict', verdict),
           div('field-hint', { style: { marginTop: '6px' } },
             T('最后检查：{time}', { time: new Date(state.at).toLocaleTimeString() })));

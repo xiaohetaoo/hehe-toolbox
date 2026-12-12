@@ -505,8 +505,15 @@
       '系统默认': 'System default',
       '建议安装': 'Install suggested',
       '需手动安装': 'Manual install',
+      '需手动处理': 'Manual action',
       '已就绪': 'Ready',
       '未识别': 'Unknown',
+      '需重新选择': 'Choose again',
+      '可直接解压': 'Extracts directly',
+      '拖入后会用内置解压直接展开，不需要安装 7-Zip；需要图形界面时再考虑安装压缩软件':
+        'Dropping it extracts the archive with the built-in engine; 7-Zip is not required. Install an archive app only if you want a graphical interface',
+      '之前选择的程序已经不在了，拖入后需要在「打开方式」里重新选择':
+        'The program you chose earlier is gone. Choose another one in “Open with” when you drop the file',
       '全部就绪：常见格式都能直接打开。':
         'All set: every common format can be opened directly.',
       '有 {n} 种格式需要额外确认或安装，下面已经标出来了。':
