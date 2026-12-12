@@ -754,6 +754,35 @@ const CHECKS_BY_VERSION = {
     ['ipc/static-server.js', 'C3 静态服务的路径逃逸检查还在',
       (s2) => /path\.resolve/.test(s2) && /startsWith/.test(s2)],
   ],
+  /* v0.11.5：托盘菜单重构 + 超级拖拽的打开方式 + 启动快照加固。
+   *
+   * 挑的四条都是「改对了但打包时最容易退回去」的点：
+   *
+   *   C1 启动快照必须校验 ok === true 与完整形状
+   *      旧实现只拒 ok === false，`{}` 会被当成成功快照 ——
+   *      收藏/最近被空数组覆盖、高危能力被清空，而且不再走串行回退。
+   *      这是**会静默清空用户数据**的一条，必须锁死。
+   *
+   *   C2 托盘快捷项清单集中在 lib/tray-actions.js
+   *      主进程与设置页共用同一份表。如果被打回 main.js 里写死，
+   *      就会出现「设置里能勾、菜单里没有」的分叉。
+   *
+   *   C3 「选择其他程序…」必须按数组取 filePaths
+   *      系统文件对话框返回的是 filePaths 数组，旧代码按字符串判断，
+   *      选中后总是恢复原值 —— 表现为「点了没反应」。
+   *
+   *   C4 自定义程序只在保存它的那类文件上生效
+   *      这条是安全边界：不能让一个 exe 变成所有格式的打开方式。 */
+  '0.11.5': [
+    ['js/boot-apply.js', 'C1 启动快照要求 ok===true 且逐项校验形状',
+      (s2) => /snap\.ok !== true/.test(s2) && /snap\.danger\.caps/.test(s2)],
+    ['lib/tray-actions.js', 'C2 托盘快捷项清单在共享模块里（不是 main.js 写死）',
+      (s2) => /module\.exports = api/.test(s2) && /defaultOn/.test(s2)],
+    ['js/super-drop.js', 'C3 「选择其他程序」按 filePaths 数组取结果（不是按字符串）',
+      (s2) => /filePaths/.test(s2)],
+    ['lib/super-drop-prefs.js', 'C4 打开方式偏好按格式收敛（自定义程序只对它那类生效）',
+      (s2) => /function normalize\(/.test(s2) && /function set\(/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
