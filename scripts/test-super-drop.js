@@ -171,4 +171,59 @@ t('SD12 更多操作不为系统默认或自定义程序重复添加打开入口
     '更多操作仍会给系统默认或自定义程序添加重复/失效的打开入口');
 });
 
+t('SD13 系统默认时已安装的推荐软件仍应出现在更多里', () => {
+  const src = MORE_SRC;
+  /* 锁的是：备选循环无条件跳过 mainApp.id。mainApp 在系统默认分支
+   * 回退成推荐软件，但它并没有被第一个分支加过入口；跳过它会让
+   * 已经装了 7-Zip / VS Code 的用户在「更多」里反而看不到这个推荐项。 */
+  assert.ok(/seen\.add\(mainApp\.id\)/.test(src),
+    '普通软件分支没有把已经添加的主软件记入去重集合');
+  /* 锁的是：备选循环又退回无条件跳过 mainApp，系统默认分支会吞掉推荐软件。 */
+  assert.ok(!/if \(mainApp && alt\.id === mainApp\.id\) continue;/.test(src),
+    '备选循环仍无条件跳过 mainApp，系统默认时会吞掉推荐软件入口');
+});
+
+t('SD14 系统默认时压缩包更多不能给未安装的推荐软件加入口', () => {
+  /* 锁的是：归档分支用 info.installed（系统默认时为 true）判断，而不是
+   * mainApp.installed。用户选了系统默认、推荐 7-Zip 没装时，「更多」仍会
+   * 出现「用 7-Zip 打开压缩包」，点下去只报未安装。 */
+  assert.ok(/mainApp && mainApp\.installed && mainApp\.id !== '7zip'/.test(MORE_SRC),
+    '归档「更多」仍按系统是否可用而不是推荐软件是否安装来放入口');
+});
+
+t('SD15 切换打开方式后要清掉上一次的重新检查模式', () => {
+  /* 锁的是：安装失败后 recheckMode=true，用户再从下拉框选另一个未安装
+   * 软件时，主按钮仍是「重新检查」，点下去只重新探测、不会安装。
+   * makeAppPicker 的成功回调必须把 recheckMode 复位。 */
+  assert.ok(/if \(typeof onSelected === 'function'\) onSelected\(\);/.test(MORE_SRC),
+    '下拉框切换后没有通知调用方清除重新检查模式');
+  /* 锁的是：切换打开方式后 recheckMode 必须复位，否则主按钮会继续
+   * 走重新检查而不是安装。 */
+  assert.ok(/\(\) => \{ recheckMode = false; \}/.test(MORE_SRC),
+    '调用方没有在切换后把 recheckMode 复位');
+});
+
+t('SD16 自定义程序偏好写盘失败要回退卡片与下拉框', () => {
+  /* 锁的是：自定义程序必须等 store 写成后才能被 SUPER.OPEN 接受。
+   * 如果只弹 toast 不回退，卡片会显示“将用 X 打开”，点下去却报未保存。 */
+  assert.ok(/P\.isCustom\(stored\)/.test(MORE_SRC),
+    '没有识别自定义程序写盘失败的分支');
+  /* 锁的是：自定义程序写盘失败必须回退卡片状态，不能只显示成功。 */
+  assert.ok(/Object\.assign\(info, beforeInfo\)/.test(MORE_SRC),
+    '自定义程序写盘失败后没有回退卡片状态');
+  /* 锁的是：写盘失败必须给用户明确提示，不能静默回到旧状态。 */
+  assert.ok(/super\.customSaveFail/.test(MORE_SRC),
+    '自定义程序写盘失败没有给用户明确提示');
+});
+
+t('SD17 winget 成功但未找到路径时不能谎报安装失败', () => {
+  /* 锁的是：SUPER.INSTALL 返回 {ok:true,needsCheck:true} 时，旧逻辑落到
+   * “安装失败”，用户会以为白装了；应提示重新检查并复位按钮。 */
+  assert.ok(/r\.ok && r\.needsCheck/.test(MORE_SRC),
+    'installApp 没有处理 needsCheck');
+  /* 锁的是：winget 成功但路径未命中时必须本地化提示，不能谎报失败。 */
+  assert.ok(/super\.installNeedsCheck/.test(MORE_SRC),
+    'needsCheck 没有本地化提示');
+});
+
 done();

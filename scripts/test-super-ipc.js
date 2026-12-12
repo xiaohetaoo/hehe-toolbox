@@ -8,7 +8,8 @@
  *   ③ 脚本/程序没带风险标记 —— 卡片主按钮会变成直接运行；
  *   ④ 一次拖 501 个文件不拒绝 —— stat 队列被打满，窗口像卡死。
  *
- * 不真的启动外部程序：OPEN 只测拒绝分支；INSTALL 只测未知 appId 拒绝。
+ * 不真的启动外部程序：OPEN 只测拒绝分支（另测资源管理器走 shell 的成功
+ * 分支）；INSTALL 只测未知 appId 拒绝。
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -21,6 +22,7 @@ const register = require('../ipc/file-actions');
 
 const handlers = new Map();
 const sent = [];
+const shellOpened = [];
 let storeData = { settings: {} };
 register({
   handle: (ch, fn) => handlers.set(ch, fn),
@@ -28,7 +30,9 @@ register({
   fs,
   fsp: fs.promises,
   path,
-  shell: { openPath: async () => '' },
+  shell: {
+    openPath: async (p) => { shellOpened.push(p); return ''; },
+  },
   getStore: () => storeData,
 });
 
@@ -36,11 +40,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'super-ipc-'));
 const video = path.join(tmp, '演示.mp4');
 const script = path.join(tmp, '安装.bat');
 const py = path.join(tmp, '演示.py');
+const exe = path.join(tmp, '安装程序.exe');
 const folder = path.join(tmp, '资料');
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(video, Buffer.from([0, 0, 0, 1]));
 fs.writeFileSync(script, '@echo off\r\necho hi\r\n');
 fs.writeFileSync(py, 'print("hi")\n', 'utf8');
+fs.writeFileSync(exe, Buffer.from([0x4d, 0x5a]));
 
 function invoke(ch, ...args) {
   const fn = handlers.get(ch);
@@ -171,6 +177,49 @@ t('SI11 自定义程序只能用于保存它的那类文件', async () => {
     /还没有保存为打开方式/,
     '把图片的自定义程序拿去打开视频必须被拒绝',
   );
+});
+
+t('SI12 INFO 对已不存在的文件返回 error，而不是画成可打开的卡', async () => {
+  const missing = path.join(tmp, '拖入后就被删掉.mp4');
+  const list = await invoke(CH.SUPER.INFO, [missing]);
+  assert.strictEqual(list.length, 1);
+  assert.ok(list[0].error, '文件不存在时必须返回 error 字段');
+  assert.ok(!list[0].kind, '文件不存在时不应继续判类型');
+});
+
+t('SI13 OPEN 资源管理器走 shell.openPath，而不是 spawn explorer.exe', async () => {
+  shellOpened.length = 0;
+  const r = await invoke(CH.SUPER.OPEN, folder, 'explorer');
+  assert.deepStrictEqual(shellOpened, [folder], '资源管理器应把路径交给 shell.openPath');
+  assert.strictEqual(r.default, true);
+});
+
+t('SI14 程序/安装包只做介绍：IPC 也不能绕过运行', async () => {
+  /* 锁的是：渲染层虽然隐藏了 exe 的打开按钮，但 IPC 仍可被直接调用。
+   * 主进程必须自己拒绝，否则 shell.openPath 会把 exe 跑起来。 */
+  await assert.rejects(() => invoke(CH.SUPER.OPEN, exe), /只做介绍/);
+  await assert.rejects(() => invoke(CH.SUPER.OPEN_WITH_DIALOG, exe), /只做介绍/);
+  const list = await invoke(CH.SUPER.INFO, [exe]);
+  assert.strictEqual(list[0].kind.risk, 'executable');
+});
+
+t('SI15 资源管理器只打开文件夹/磁盘镜像；扩展名像 exe 的文件夹仍可打开', async () => {
+  await assert.rejects(() => invoke(CH.SUPER.OPEN, video, 'explorer'), /只能打开文件夹或磁盘镜像/);
+  const fakeFolder = path.join(tmp, '看起来像程序.exe');
+  fs.mkdirSync(fakeFolder, { recursive: true });
+  shellOpened.length = 0;
+  const r = await invoke(CH.SUPER.OPEN, fakeFolder, 'explorer');
+  assert.deepStrictEqual(shellOpened, [fakeFolder]);
+  assert.strictEqual(r.default, true);
+});
+
+t('SI16 可执行代码不能走系统默认关联', async () => {
+  /* .py 在 Windows 上可能关联到 python.exe；没有编辑器 appId 时不能
+   * 把默认打开交给 shell.openPath，否则点「打开」就会执行脚本。 */
+  await assert.rejects(() => invoke(CH.SUPER.OPEN, py), /编辑器/);
+  const list = await invoke(CH.SUPER.INFO, [py], { code: '__system__' });
+  assert.strictEqual(list[0].system, false, 'INFO 不能把系统默认回给 Python');
+  assert.ok(list[0].primary && list[0].primary.id === 'notepad', '应回退到记事本');
 });
 
 process.on('exit', () => {

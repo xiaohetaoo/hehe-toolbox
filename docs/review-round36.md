@@ -146,3 +146,20 @@
 - 未在每个真实 Electron 页面上逐项点击；设置写盘失败路径主要靠源码契约与定向测试，仍需真机模拟磁盘失败复核。
 - 新增刷新按钮与恢复默认确认后，本轮只做了 E2E 点击验证，没有重新截 `settings:superdrop` 截图；按钮增高后的换行与间距建议在真机上再看一眼。
 - `dist/` 仍是 0.11.5 旧构建；本轮未升版本、未重新打包。
+
+## R225：超级拖拽安全边界、类型与设置页收口（2026-12-13 凌晨）
+
+- 超级拖拽连续拖入增加 `openSeq`：旧 `SUPER.INFO` 晚到不会覆盖新卡片；`closeActive()` 会作废在途请求。安装进度订阅改为归属发起安装的卡片，旧卡关闭后不会误退订新卡、也不会泄漏旧监听。
+- `SUPER.OPEN` 主进程补类型边界：内置应用经 `shell.openPath` 前拒绝脚本/程序扩展名；非内置 appId 必须属于该文件类型的推荐/备选（更早的 `SUPER.INFO` 已完成同一套检测）；资源管理器仍只允许文件夹与磁盘镜像。文件类型表补宏 Office、`.inf/.scf/.msc` 等 275 个扩展名。
+- 注册表预热 Promise 化：`SUPER.DETECT` 等待 App Paths 查询后再返回，`SUPER.INSTALL` 在 winget 成功但固定路径未命中时等待预热再复检；删除 WPS/360 的 `D:\Program Files...` 硬编码兜底，改走环境变量与 App Paths。
+- 设置页超级拖拽：格式卡只正面展示前 12 个扩展名，余量以 `+N` 收起并保留完整 `title`/搜索索引；自定义程序保存成功/失败都同步下拉框文案；搜索、下载、重检、恢复默认在窄窗口下保持同一套状态。关于分区新增“更新历史”入口，按版本展开完整发行说明。
+- 修正应用层 48 处 `h` 未定义、数字输入滚轮守卫的类型错误；打开检查复制失败补 toast 与英文词条；`assertions-baseline.json` 重拍为 3713，应用类型基线收紧到 1664。
+
+验证：`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过；超级拖拽、IPC、打开检查、设置页、i18n、E2E 定向测试全部通过；最终完整测试 297 个脚本 / 3713 条 PASS / 0 失败（8 个环境跳过项不变）。代码未提交、未重新打包，`dist/` 仍为 0.11.5 旧构建。
+
+## R226：可执行代码的默认打开安全边界（2026-12-13 凌晨）
+
+- 在 `lib/file-kind.js` 增加 `unsafeDefault` 标记：`.js/.mjs/.cjs/.jse/.py/.pyw/.ipynb` 仍属于可编辑的代码类型，但 Windows 默认关联可能直接交给 WSH/Python 执行，不能走「系统默认程序」。
+- `SUPER.OPEN` 在未指定 appId 时拒绝这类文件的 `shell.openPath`；`OpenCheck.choosePrimary` 忽略它们的 SYSTEM 偏好并回退到编辑器，超级拖拽下拉框不展示系统默认项；`SuperDropPrefs.isValidFor` 同步拒绝该偏好。补 SI16、OC5c 回归。
+- `.jse` 补入代码扩展名表。设置页补一句安全说明：即使选了系统默认，JavaScript/Python 等可执行代码也会改用编辑器，不会直接运行。定向测试：`test-open-check` 15/15、`test-super-ipc` 16/16、`test-super-drop` 17/17、`test-settings-panel` 22/22、`test-super-drop-e2e` 70/70；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性/i18n 门禁通过。
+- 完整测试重跑：297 个脚本 / 3715 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3715。代码未提交、未重新打包，`dist/` 仍为 0.11.5 旧构建。

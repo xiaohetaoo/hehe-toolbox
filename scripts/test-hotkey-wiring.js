@@ -66,16 +66,16 @@ t('H5 保存前走 validate 校验（三类非法组合都被拦）', () => {
   /* 锁的是：直接存下去 —— 用户会设出"按了没反应"的组合。 */
   const seg = app.slice(app.indexOf('HKEY_ACTIONS'), app.indexOf('HKEY_ACTIONS') + 6000);
   assert.ok(/Hotkey\.validate|HK\.validate/.test(seg), '没有校验');
-  /* 三类理由都要有对应提示 */
+  /* 三类理由都要有对应提示。
+   * 文案集中在 hotkeyErrorText，位置在 HKEY_ACTIONS 之前，所以按整份源码
+   * 查词条，而不是只查 6000 字符的动作段。 */
+  assert.ok(/hotkeyReserved/.test(app), '缺保留键提示');
   /* 锁的是：下面这条描述的那个回归 —— 源码里应该有（或不该有）这个写法。
    * 只能源码断言：真实触发要跑 Electron 并模拟完整交互时序。 */
-  assert.ok(/hotkeyReserved/.test(seg), '缺保留键提示');
+  assert.ok(/hotkeyNeedMod/.test(app), '缺"必须有修饰键"提示');
   /* 锁的是：下面这条描述的那个回归 —— 源码里应该有（或不该有）这个写法。
    * 只能源码断言：真实触发要跑 Electron 并模拟完整交互时序。 */
-  assert.ok(/hotkeyNeedMod/.test(seg), '缺"必须有修饰键"提示');
-  /* 锁的是：下面这条描述的那个回归 —— 源码里应该有（或不该有）这个写法。
-   * 只能源码断言：真实触发要跑 Electron 并模拟完整交互时序。 */
-  assert.ok(/hotkeyDup/.test(seg), '缺冲突提示');
+  assert.ok(/hotkeyDup/.test(app), '缺冲突提示');
 });
 
 t('H6 配置存到主进程 store（跨重启保留），不是 localStorage', () => {

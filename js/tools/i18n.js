@@ -498,6 +498,7 @@
       '正在检查这台电脑上的常见软件…': 'Checking the common apps on this PC…',
       '检查完成。': 'Check complete.',
       '检查失败：{e}': 'Check failed: {e}',
+      '复制失败：{e}': 'Copy failed: {e}',
       '重新检查': 'Check again',
       '复制报告': 'Copy report',
       '检查结果': 'Results',

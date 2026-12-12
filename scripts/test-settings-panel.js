@@ -246,6 +246,16 @@ t('SP18 全局快捷键写盘失败时回滚主进程与输入框', () => {
     && /hkInput\.value = previous/.test(stripped)
     && /settings\.hotkeySaveFail/.test(stripped),
     '快捷键写盘失败后没有同时回滚主进程、输入框并提示');
+  /* 锁的是：主进程返回 ok=false 或 IPC 直接抛错时，输入框还停在未生效的
+   * 新组合键上，用户会以为已经换键。两条失败路径都要回滚。 */
+  assert.ok((stripped.match(/hkInput\.value = previous/g) || []).length >= 2,
+    '快捷键注册失败时输入框没有回滚');
+  /* 锁的是：校验时必须把所有动作按“自定义值或默认值”补全，漏掉默认项
+   * 会把“另一个动作占用默认键”的冲突放过去。 */
+  assert.ok(/for \(const a of HKEY_ACTIONS\)[\s\S]{0,120}hkMap\[a\.id\] \|\| a\.def/.test(stripped)
+    && /win\.Hotkey\.validate\(trial\)/.test(stripped)
+    && /hotkeyErrorText\(vh\.errors\)/.test(stripped),
+    '快捷键保存/恢复默认前没有补全全部默认键做撞键校验');
 });
 
 t('SP19 更新历史首个版本不能在 DOM 连接前就发起读取', () => {
@@ -274,6 +284,21 @@ t('SP21 超级拖拽设置页可重新检测，偏好读取失败时不开放重
   /* 锁的是：恢复默认是破坏性操作，没有二次确认容易被误点。 */
   assert.ok(/confirmBox\(\{[\s\S]*?settings\.superDropReset/.test(stripped),
     '恢复默认没有二次确认');
+});
+
+t('SP22 关于分区的全局订阅在设置内部切换时也要退订', () => {
+  /* 锁的是：App.onCleanup 只在整页离开时执行，设置页分区切换不触发它。
+   * 每次重画「关于」都新订阅 update:state / job:stream，来回切几次就会
+   * 累积监听并更新已经脱离文档的旧节点。 */
+  assert.ok(/function cleanupAboutSection\s*\(/.test(stripped),
+    '缺少关于分区的独立清理函数');
+  /* 锁的是：drawBody 清空 body 之前没有退订，旧订阅会继续更新已脱离文档的节点。 */
+  assert.ok(/cleanupAboutSection\(\);\s*body\.innerHTML/.test(stripped),
+    'drawBody 重画前没有清理上一份关于订阅');
+  /* 锁的是：页面级 onCleanup 只登记一次 wrapper，内部必须调用最新一份关于清理。 */
+  assert.ok(/aboutCleanupLive = cleanupAbout/.test(stripped)
+    && /aboutCleanupRegistered/.test(stripped),
+    '页面级清理没有复用最新一份订阅，重画仍会累积 onCleanup 闭包');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

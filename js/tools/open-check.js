@@ -147,7 +147,11 @@
           await Promise.all(customEntries.map(async (k) => {
             let exists = false;
             try {
-              exists = !!(await invoke(Channels.CHANNELS.FS.EXISTS, preferred[k].path));
+              /* 不用 FS.EXISTS：它只做 access，目录也会返回 true。自定义的
+               * 是一个 exe，目录同名时 SUPER.INFO 会按“不是文件”报丢失，
+               * 检查页不能报“已就绪”。 */
+              const st = await invoke(Channels.CHANNELS.FS.STAT, preferred[k].path);
+              exists = !!(st && !st.isDir);
             } catch (e) { exists = false; }
             if (!exists) missingCustom[k] = true;
           }));
@@ -256,7 +260,13 @@
             + (en ? ' (' : '（') + row.exts.join('/').toUpperCase() + (en ? ')' : '）');
           lines.push(name + (en ? ': ' : '：') + statusTextOf(row) + ' — ' + detailOf(row));
         }
-        await copyText(lines.join('\n'));
+        try {
+          await copyText(lines.join('\n'));
+        } catch (e) {
+          if (window.ui && window.ui.toast) {
+            toast(T('复制失败：{e}', { e: window.api.errText ? window.api.errText(e) : String((e && e.message) || e) }), 'error');
+          }
+        }
       }
 
       refresh();

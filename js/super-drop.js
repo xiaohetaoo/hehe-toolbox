@@ -30,6 +30,9 @@
   const invoke = window.api.invoke;
   const on = window.api.on;
   let active = null; // { m, offProgress }
+  /* 连续拖入两次时，INFO 请求可能乱序返回。没有令牌的话，先拖入的
+   * 慢请求会覆盖后拖入的卡片（用户看到的是上一个文件）。 */
+  let openSeq = 0;
 
   function T(key, fallback, vars) {
     try {
@@ -68,6 +71,15 @@
     return window.SuperDropPrefs
       ? window.SuperDropPrefs.custom(pathValue, name)
       : { type: 'custom', path: pathValue, name: name || '程序' };
+  }
+
+  /* 文件对话框的过滤器不是安全边界：用户可以把过滤器切到“所有文件”，
+   * 或在文件名框里直接粘贴别的路径。只接受目录模块认可的绝对 exe/com，
+   * 否则 applyCustom 会先把状态改成“将用某程序打开”，保存时却被丢掉。 */
+  function validCustomPref(pathValue, name) {
+    const pref = customPref(pathValue, name);
+    if (window.SuperDropPrefs && !window.SuperDropPrefs.isCustom(pref)) return null;
+    return pref;
   }
 
   /* 用户显式选择存在 store 的 settings.superDropApps；卡片和设置页共用
@@ -182,6 +194,9 @@
   }
 
   function closeActive() {
+    /* 关掉当前卡片也会作废仍在路上的拖入请求，避免用户关窗后旧请求
+     * 又把新卡片弹出来。 */
+    openSeq += 1;
     if (!active) return;
     const a = active;
     active = null;
@@ -348,9 +363,12 @@
    *   · 选中未安装项时，右侧出现「下载」按钮；
    *   · 选择会写进 settings.superDropApps，下次拖入同类型文件仍然生效。
    */
-  function makeAppPicker(info, statusEl, getPrimaryBtn, onDownloaded) {
+  function makeAppPicker(info, statusEl, getPrimaryBtn, onDownloaded, onSelected) {
     const P = window.SuperDropPrefs;
-    if (info.kind.id === 'archive' || info.kind.risk === 'script' || info.kind.risk === 'executable') return null;
+    /* 以 SuperDropPrefs.canChoose 为唯一判据：压缩包、文件夹、脚本、
+     * 程序都不该出现“打开方式”下拉框。旧代码手写条件时漏了文件夹，
+     * 用户能给文件夹选一个 exe，保存后点打开才报错。 */
+    if (!P || !P.canChoose || !P.canChoose(info.kind)) return null;
     const pool = appPool(info);
     const row = window.ui.div('sd-open-with');
     row.appendChild(window.ui.div('sd-open-with-label',
@@ -371,12 +389,20 @@
     }
     const systemOpt = window.ui.h('option', { value: P ? P.SYSTEM : '__system__' },
       T('super.systemDefault', '系统默认程序'));
-    const customOpt = window.ui.h('option', { value: P ? P.CUSTOM : '__custom__' },
+    let customOpt = window.ui.h('option', { value: P ? P.CUSTOM : '__custom__' },
       T('super.chooseOther', '选择其他程序…'));
-    select.appendChild(systemOpt);
+    /* .js/.py 的系统关联可能是解释器，选择「系统默认」会绕过编辑器的
+     * 安全路径；这类格式不展示该系统选项，但保留目录软件与自定义程序。 */
+    if (!info.kind.unsafeDefault) select.appendChild(systemOpt);
     select.appendChild(customOpt);
     const current = appOf(info);
-    if (isSystemChoice(info)) select.value = P ? P.SYSTEM : '__system__';
+    if (P) {
+      const preferredForKind = info.preferred && info.preferred[info.kind.id];
+      if (P.isCustom(preferredForKind)) {
+        customOpt.textContent = T('super.customSaved', { app: preferredForKind.name });
+      }
+    }
+    if (isSystemChoice(info) && !info.kind.unsafeDefault) select.value = P ? P.SYSTEM : '__system__';
     else if (isCustomApp(current)) select.value = P ? P.CUSTOM : '__custom__';
     else if (current) select.value = current.id;
     row.appendChild(select);
@@ -416,7 +442,12 @@
          * 当字符串判断会让「选择其他程序…」永远静默失败。 */
         const file = Array.isArray(picked) ? picked[0] : picked;
         if (!file || typeof file !== 'string') return null;
-        return customPref(file);
+        const pref = validCustomPref(file);
+        if (!pref) {
+          toast(T('super.customInvalid', '请选择 .exe 或 .com 程序。'), 'error');
+          return null;
+        }
+        return pref;
       } catch (e) {
         showError(statusEl, e);
         return null;
@@ -427,6 +458,18 @@
       const before = lastValue || info.selectedAppId
         || (isSystemChoice(info) ? (P ? P.SYSTEM : '__system__')
           : (isCustomApp(current) ? (P ? P.CUSTOM : '__custom__') : (current && current.id)));
+      /* 自定义程序必须等写盘成功才能真的被 SUPER.OPEN 接受。写盘失败时
+       * 要把整个展示状态一起回退，不能只弹 toast —— 否则卡片显示“将用
+       * 某程序打开”，点下去主进程却以“尚未保存”拒绝。 */
+      const beforeInfo = {
+        primary: info.primary,
+        installed: info.installed,
+        exePath: info.exePath,
+        system: info.system,
+        selectedAppId: info.selectedAppId,
+        customMissing: info.customMissing,
+        preferred: info.preferred,
+      };
       const value = select.value;
       let stored = value;
       if (value === (P ? P.SYSTEM : '__system__')) {
@@ -439,6 +482,7 @@
         }
         applyCustom(info, picked);
         stored = picked;
+        customOpt.textContent = T('super.customSaved', { app: picked.name || T('super.chooseOther', '选择其他程序…') });
       } else if (!applyApp(info, value)) {
         select.value = before || '';
         return;
@@ -447,6 +491,10 @@
       showStatus(statusEl, statusFor(info));
       setBtnLabel(getPrimaryBtn(), primaryLabel(info));
       refreshDownload();
+      /* 用户换了一个打开方式，之前「安装失败后改成了重新检查」的状态
+       * 必须作废；否则选到一个同样未安装的新软件后，主按钮会去重新探测
+       * 而不是安装，用户会看到按钮点了没反应。 */
+      if (typeof onSelected === 'function') onSelected();
       /* 偏好写盘失败不阻塞本次打开：下次拖入会退回目录默认值。
        * 这里 await 一下，避免用户刚选完自定义程序、立刻点打开时主进程
        * 还没看到保存路径而提示「尚未保存」。 */
@@ -465,8 +513,25 @@
           }
         }
       } catch (e) {
-        /* 不把错误当成「打不开」：本次已经按所选方式打开；只是下次
-         * 拖入不会记住。明确告诉用户，别让他们以为设置已经保存。 */
+        /* 自定义程序不能像普通 appId 一样“只在本卡生效”：打开时主进程
+         * 会校验 store 里的已保存路径。写盘失败必须把卡的状态、下拉框和
+         * 文案一起回退，否则用户看到“将用 X 打开”，点下去却报未保存。 */
+        if (P && P.isCustom(stored)) {
+          Object.assign(info, beforeInfo);
+          select.value = before || '';
+          lastValue = before || '';
+          const oldPref = beforeInfo.preferred && beforeInfo.preferred[info.kind.id];
+          customOpt.textContent = P && P.isCustom(oldPref)
+            ? T('super.customSaved', { app: oldPref.name })
+            : T('super.chooseOther', '选择其他程序…');
+          showStatus(statusEl, statusFor(info));
+          setBtnLabel(getPrimaryBtn(), primaryLabel(info));
+          refreshDownload();
+          toast(T('super.customSaveFail',
+            '没能保存这个自定义程序，已恢复原来的打开方式。'), 'error');
+          return;
+        }
+        /* 普通 appId / 系统默认不阻塞本次打开：只是下次拖入会退回默认。 */
         toast(T('super.prefSaveFail',
           '这个选择只在本次生效：没能保存到设置，下次拖入同类型文件会恢复默认。'), 'error');
       }
@@ -474,7 +539,23 @@
 
     row.appendChild(download);
     refreshDownload();
-    return row;
+
+    /* 重新检测后，下拉框里的「已找到 / 未找到」和下载按钮都要跟着变。
+     * 以前 makeRecheck 只改状态行和主按钮，选项仍写着“未找到”，
+     * 用户会以为检测没生效。 */
+    function refreshOptions() {
+      const poolNow = appPool(info);
+      for (const opt of Array.from(select.options)) {
+        const app = poolNow.find((item) => item.id === opt.value);
+        if (!app) continue;
+        const role = appRoleText(info, app);
+        const state = appStateText(app);
+        opt.textContent = appDisplayName(app) + ' · ' + state;
+        opt.title = role + ' · ' + appDisplayName(app) + ' · ' + state;
+      }
+      refreshDownload();
+    }
+    return { row, refreshOptions };
   }
 
   /* ---------- 预览 ---------- */
@@ -659,7 +740,7 @@
           try { await openWith(info, '7zip'); closeActive(); }
           catch (e) { showError(statusEl, e); }
         });
-      } else if (mainApp && info.installed && mainApp.id !== '7zip') {
+      } else if (mainApp && mainApp.installed && mainApp.id !== '7zip') {
         seen.add(mainApp.id);
         add(T('super.openArchiveApp', '用 {app} 打开压缩包', { app: appDisplayName(mainApp) }), 'external', async () => {
           try { await openWith(info, mainApp.id); closeActive(); }
@@ -671,6 +752,7 @@
       /* 系统默认与自定义程序在上一段已经加过入口；这里再走一遍会生成
        * 重复项（自定义程序还会带着目录里不存在的 __custom__ id 去打开，
        * 点下去只会报错）。只给普通目录软件补「用 X 打开」。 */
+      seen.add(mainApp.id);
       add(T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), 'external', async () => {
         try { await openWith(info, mainApp.id); closeActive(); }
         catch (e) { showError(statusEl, e); }
@@ -679,11 +761,13 @@
 
     /* 备选程序：只列已安装的，避免给小白再制造选择困难。
      * 资源管理器不是压缩包阅读器，压缩包不再给它一个「用资源管理器打开」
-     * 的入口；这与设置页和 choosePrimary 的安全边界保持一致。 */
+     * 的入口；这与设置页和 choosePrimary 的安全边界保持一致。
+     * 去重统一用 seen：系统默认分支没有加 mainApp，此时推荐软件仍在
+     * 备选里，应该继续出现在「更多」中；旧逻辑无条件跳过 mainApp.id，
+     * 会让选了系统默认的用户少一个已安装的推荐入口。 */
     for (const alt of (info.alternatives || [])) {
       if (!alt || !alt.installed || seen.has(alt.id)) continue;
       if (info.kind.id === 'archive' && alt.id === 'explorer') continue;
-      if (mainApp && alt.id === mainApp.id) continue;
       seen.add(alt.id);
       add(T('super.openWith', '用 {app} 打开', { app: appName(alt.id) }), 'external', async () => {
         try { await openWith(info, alt.id); closeActive(); }
@@ -758,6 +842,10 @@
   async function installApp(info, statusEl, primaryBtn, progressEl, setRecheck, isOpen) {
     const app = appOf(info);
     if (!app) return;
+    /* 安装期间用户可能关掉旧卡片、又拖入新文件；进度监听只能挂在
+     * 发起安装的那张卡上，不能覆盖新卡的 offProgress（否则新卡关闭时
+     * 会误退订旧安装，旧安装的进度条则永远留在内存里）。 */
+    const ownerCard = active;
     if (!app.canInstall) {
       try {
         await openUrl(app.officialUrl);
@@ -781,9 +869,10 @@
         const fill = progressEl.querySelector('.sd-progress-fill');
         if (fill) fill.style.width = Math.max(0, Math.min(100, d.percent)) + '%';
       }
-      if (d.message) setText(statusEl, d.message);
+      /* 主进程的 d.message 是中文兜底文案；界面已经用 T('super.installing')
+       * 显示了同一条状态，不能再把它覆盖成中文（英文界面会闪中文）。 */
     });
-    if (active) active.offProgress = off;
+    if (ownerCard && active === ownerCard) ownerCard.offProgress = off;
     try {
       const r = await invoke(window.Channels.CHANNELS.SUPER.INSTALL, app.id);
       /* 用户可能等不及把卡片关了；安装是主进程的事，但“装完自动打开”
@@ -796,14 +885,41 @@
         setBtnLabel(primaryBtn, T('super.open', '打开'));
         disabled(primaryBtn, false);
         try { await openWith(info, app.id); closeActive(); return; } catch (e) { showError(statusEl, e); }
+      } else if (r && r.ok && r.needsCheck) {
+        /* winget 成功但固定路径没找到：可能装到了别的盘。不能报“安装失败”，
+         * 也不能直接打开（没有 exePath）；让用户重新检测一次。 */
+        showStatus(statusEl, {
+          kind: 'warn',
+          text: T('super.installNeedsCheck', '安装已完成，但没有找到程序路径。请点“重新检查”。'),
+        });
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+        disabled(primaryBtn, false);
+        if (setRecheck) setRecheck(true);
+      } else if (r && r.busy) {
+        /* 另一个窗口正在装同一个软件。主进程的 r.error 是中文兜底，
+         * 英文界面不能直接显示；用本地化文案并让用户稍后重新检查。 */
+        showStatus(statusEl, { kind: 'warn', text: T('super.installBusy', '这个软件正在安装，请稍候。') });
+        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+        disabled(primaryBtn, false);
+        if (setRecheck) setRecheck(true);
       } else if (r && r.fallback) {
-        showStatus(statusEl, { kind: 'warn', text: (r.error || '') + ' ' + T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+        /* r.error 里是主进程的具体原因（winget 缺失等）。中文界面可以
+         * 带上；英文界面只显示本地化结论，避免中英混排。 */
+        const reason = lang() === 'zh' && r.error ? r.error + ' ' : '';
+        showStatus(statusEl, {
+          kind: 'warn',
+          text: reason + T('super.installFallback', '无法自动安装，请从官网下载后重试。')
+            + ' ' + T('super.downloadHint', '下载安装后，回到这里点“重新检查”。'),
+        });
         setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
         disabled(primaryBtn, false);
         if (setRecheck) setRecheck(true);
         if (r.officialUrl) openUrl(r.officialUrl).catch(() => {});
       } else {
-        showStatus(statusEl, { kind: 'danger', text: (r && r.error) || T('super.installFailed', '安装失败') });
+        const msg = lang() === 'zh' && r && r.error
+          ? T('super.installFailed', '安装失败：{err}', { err: r.error })
+          : T('super.installFailedShort', '安装失败');
+        showStatus(statusEl, { kind: 'danger', text: msg });
         setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
         disabled(primaryBtn, false);
         if (setRecheck) setRecheck(true);
@@ -819,10 +935,13 @@
       try { off(); } catch (e) { /* ignore */ }
       if (active && active.offProgress === off) active.offProgress = null;
       progressEl.classList.remove('indeterminate');
+      /* 安装结束（成功/失败/回退官网）都不再需要进度条。以前只在开头
+       * 显示、从不收起，失败后卡片会永久留一条空进度条，像还在安装。 */
+      progressEl.style.display = 'none';
     }
   }
 
-  function makeRecheck(info, statusEl, getPrimaryBtn) {
+  function makeRecheck(info, statusEl, getPrimaryBtn, onDetected) {
     return async () => {
       if (isSystemChoice(info)) {
         showStatus(statusEl, { kind: 'ok', text: T('super.systemStatus', '将交给 Windows 的默认关联程序打开。') });
@@ -846,6 +965,7 @@
         const available = !!(app && (detected[app.id] || app.alwaysAvailable));
         info.installed = available;
         info.exePath = available && detected[app.id] ? detected[app.id] : null;
+        if (typeof onDetected === 'function') onDetected(detected);
         if (info.installed) {
           showStatus(statusEl, { kind: 'ok', text: T('super.installed', '已经找到 {app}，可以直接打开。', { app: appName(app.id) }) });
           setBtnLabel(getPrimaryBtn(), T('super.open', '打开'));
@@ -914,8 +1034,8 @@
       appPicker = makeAppPicker(info, statusEl, () => primaryBtn, () => {
         recheckMode = true;
         setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-      });
-      if (appPicker) body.appendChild(appPicker);
+      }, () => { recheckMode = false; });
+      if (appPicker) body.appendChild(appPicker.row);
     }
 
     const preview = previewBox();
@@ -930,7 +1050,14 @@
     let more;
     /* 安装失败/回退官网后，主按钮文案会变成「重新检查」。
      * 这个标记保证下一次点击走检测，而不是又把 winget 安装跑一遍。 */
-    const recheck = makeRecheck(info, statusEl, () => primaryBtn);
+    const recheck = makeRecheck(info, statusEl, () => primaryBtn, (detected) => {
+      if (!appPicker) return;
+      for (const app of appPool(info)) {
+        app.installed = !!(detected[app.id] || app.alwaysAvailable);
+        app.exePath = detected[app.id] || null;
+      }
+      appPicker.refreshOptions();
+    });
     more = makeMore(info, statusEl, info.kind.id === 'archive' ? null : recheck);
     body.appendChild(more);
     const legacy = makeLegacy(opts);
@@ -965,7 +1092,7 @@
       if (isCustomApp(appOf(info))) {
         if (info.customMissing) {
           showStatus(statusEl, statusFor(info));
-          const sel = appPicker && appPicker.querySelector('.sd-app-select');
+          const sel = appPicker && appPicker.row.querySelector('.sd-app-select');
           if (sel) sel.focus();
           return;
         }
@@ -1131,14 +1258,19 @@
   async function open(paths, opts) {
     const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
     if (!list.length) return false;
+    const seq = ++openSeq;
     const preferred = await loadPreferred();
+    if (seq !== openSeq) return false;
     let infos;
     try {
       infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list, preferred);
     } catch (e) {
-      toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
+      if (seq === openSeq) {
+        toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
+      }
       return false;
     }
+    if (seq !== openSeq) return false;
     if (!Array.isArray(infos) || !infos.length) return false;
     /* 让下拉框写回偏好时有基线；SUPER.INFO 已经按同一份偏好选过 primary。 */
     for (const info of infos) {

@@ -65,13 +65,36 @@ t('OC5 脚本装了 VS Code 也不换掉记事本；程序没有推荐软件', (
   const script = FileKind.kindOf('a.bat');
   const c1 = OpenCheck.choosePrimary(script, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get);
   assert.strictEqual(c1.primaryId, 'notepad');
-  assert.strictEqual(c1.installed, false);
+  /* 记事本是 Windows 固定能力，不能因为固定 exe 路径没命中就报“未安装”；
+   * 主进程对 notepad 走 spawn notepad.exe，不会把 .bat 交给关联程序执行。 */
+  assert.strictEqual(c1.installed, true, '记事本应被视为系统可用');
   assert.strictEqual(c1.alternative, false);
 
   const exe = FileKind.kindOf('a.exe');
   const c2 = OpenCheck.choosePrimary(exe, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get);
   assert.strictEqual(c2.primaryId, null);
   assert.strictEqual(c2.installed, false);
+});
+
+t('OC5b Python 代码在没有 VS Code 时回退到记事本，而不是建议安装', () => {
+  const code = FileKind.kindOf('a.py');
+  const choice = OpenCheck.choosePrimary(code, {}, AppCatalog.get);
+  assert.strictEqual(choice.primaryId, 'notepad');
+  assert.strictEqual(choice.installed, true);
+  assert.strictEqual(choice.alternative, true);
+});
+
+t('OC5c 可执行代码不把系统默认当安全主按钮', () => {
+  /* .js/.py 的 Windows 关联可能是 WSH/Python；设置里即使存了系统默认，
+   * 主按钮也必须回退到编辑器，不能把解释器执行包装成「打开」。 */
+  const js = FileKind.kindOf('a.js');
+  const c1 = OpenCheck.choosePrimary(js, {}, AppCatalog.get, { code: '__system__' });
+  assert.strictEqual(c1.system, false, 'JavaScript 不能走系统默认');
+  assert.strictEqual(c1.primaryId, 'notepad');
+  const py = FileKind.kindOf('a.py');
+  const c2 = OpenCheck.choosePrimary(py, { vscode: 'C:\\VS Code\\Code.exe' }, AppCatalog.get, { code: '__system__' });
+  assert.strictEqual(c2.system, false, 'Python 不能走系统默认');
+  assert.strictEqual(c2.primaryId, 'vscode');
 });
 
 t('OC6 体检结果的 summary 与行数一致，状态只会是五种之一', () => {
@@ -93,7 +116,8 @@ t('OC7 空检测表下：系统自带走系统默认，压缩包内置解压，�
   const r = OpenCheck.report({}, deps);
   const byId = Object.fromEntries(r.rows.map((x) => [x.id, x]));
   assert.strictEqual(byId.word.status, 'default', 'Word 没有 winget，系统自带应走默认');
-  assert.strictEqual(byId.text.status, 'default', '记事本应走系统默认');
+  assert.strictEqual(byId.text.status, 'ok', '记事本是 Windows 固定能力，应显示可直接打开');
+  assert.strictEqual(byId.code.status, 'ok', 'Python/代码在没有 VS Code 时应回退到记事本');
   assert.strictEqual(byId.pdf.status, 'install', 'Edge 在目录里有 wingetId，应建议安装');
   assert.strictEqual(byId.video.status, 'install', 'PotPlayer 未装应建议安装');
   assert.strictEqual(byId.archive.status, 'ok', '压缩包用内置解压，不应因未装 7-Zip 报安装');
@@ -152,7 +176,7 @@ t('OC11 用户显式选的打开方式优先，但不越过安全边界', () => 
   const pickedScript = OpenCheck.choosePrimary(script, { vscode: 'C:\\Code.exe' },
     AppCatalog.get, { script: 'vscode' });
   assert.strictEqual(pickedScript.primaryId, 'notepad');
-  assert.strictEqual(pickedScript.installed, false);
+  assert.strictEqual(pickedScript.installed, true, '记事本是系统固定能力');
 
   /* 压缩包不能把资源管理器当解压软件。 */
   const archive = FileKind.kindOf('a.zip');

@@ -1,7 +1,7 @@
 /* 应用外壳：导航、标签页、搜索、首页、状态栏、设置 */
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
-  const { div, icon, iconLg, toast, confirmBox, switchEl, fmtBytes, btn, makeButtonLike, focusable } = window.ui;
+  const { h, div, icon, iconLg, toast, confirmBox, switchEl, fmtBytes, btn, makeButtonLike, focusable } = window.ui;
   const { invoke, on, isDesktop } = window.api;
   const R = window.Registry;
   /* 卡片说明 / 隐藏模块（lib/card-menu.js）挂的两个全局。写成 any 是为了不让 tsc 新增
@@ -409,7 +409,7 @@
   function installNumberWheelGuard() {
     document.addEventListener('wheel', (e) => {
       const el = e.target;
-      if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return;
+      if (!(el instanceof window.HTMLInputElement) || el.type !== 'number') return;
       if (document.activeElement === el) return; // 已聚焦：用户明确在操作它
       e.preventDefault();
     }, { passive: false });

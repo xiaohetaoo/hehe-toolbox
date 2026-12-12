@@ -1588,6 +1588,8 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+/* 扩展名太多时只展示前 12 个，其余收进 +N；悬停可看全量。 */
+.sdg-ext-more { background: transparent; color: var(--text-3); border-style: dashed; cursor: help; }
 .sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; }
 /* 设置页的下拉框：卡片宽度只有约 230px，选择器必须能收缩，右侧下载按钮
    保持固定宽度；否则长软件名会把卡片撑破。 */
