@@ -169,4 +169,4 @@
 - `SUPER.OPEN` 在没有 appId、即将走 `shell.openPath` 时补调用 `assertShellBuiltinSafe`：`.bat/.cmd/.ps1/.vbs/.reg/.inf` 等脚本的默认动作是执行，不能再因为 IPC 状态错乱而绕过渲染层的「用记事本打开」按钮。显式选择记事本或其它编辑器仍然可用；补 SI17。
 - `UNSAFE_DEFAULT_EXT` 补充 `.pl/.rb/.php`，与 `assertShellBuiltinSafe` 的解释器关联名单保持一致，避免设置页/检查页显示「系统默认」、真正拖入却回退编辑器；补 SI16 的 PHP 覆盖。
 - 定向测试：`test-super-ipc` 17/17、`test-open-check` 15/15、`test-super-drop` 17/17、`test-settings-panel` 22/22；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过。
-- 完整测试：297 个脚本 / 3716 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3716。代码待提交，未重新打包。
+- 完整测试：297 个脚本 / 3716 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3716。已本地提交 `cbdfe63`，未重新打包。
