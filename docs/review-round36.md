@@ -155,11 +155,11 @@
 - 设置页超级拖拽：格式卡只正面展示前 12 个扩展名，余量以 `+N` 收起并保留完整 `title`/搜索索引；自定义程序保存成功/失败都同步下拉框文案；搜索、下载、重检、恢复默认在窄窗口下保持同一套状态。关于分区新增“更新历史”入口，按版本展开完整发行说明。
 - 修正应用层 48 处 `h` 未定义、数字输入滚轮守卫的类型错误；打开检查复制失败补 toast 与英文词条；`assertions-baseline.json` 重拍为 3713，应用类型基线收紧到 1664。
 
-验证：`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过；超级拖拽、IPC、打开检查、设置页、i18n、E2E 定向测试全部通过；最终完整测试 297 个脚本 / 3713 条 PASS / 0 失败（8 个环境跳过项不变）。代码未提交、未重新打包，`dist/` 仍为 0.11.5 旧构建。
+验证：`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过；超级拖拽、IPC、打开检查、设置页、i18n、E2E 定向测试全部通过；最终完整测试 297 个脚本 / 3713 条 PASS / 0 失败（8 个环境跳过项不变）。代码当时未提交，后随 R226 一起提交，未重新打包，`dist/` 仍为 0.11.5 旧构建。
 
 ## R226：可执行代码的默认打开安全边界（2026-12-13 凌晨）
 
 - 在 `lib/file-kind.js` 增加 `unsafeDefault` 标记：`.js/.mjs/.cjs/.jse/.py/.pyw/.ipynb` 仍属于可编辑的代码类型，但 Windows 默认关联可能直接交给 WSH/Python 执行，不能走「系统默认程序」。
 - `SUPER.OPEN` 在未指定 appId 时拒绝这类文件的 `shell.openPath`；`OpenCheck.choosePrimary` 忽略它们的 SYSTEM 偏好并回退到编辑器，超级拖拽下拉框不展示系统默认项；`SuperDropPrefs.isValidFor` 同步拒绝该偏好。补 SI16、OC5c 回归。
 - `.jse` 补入代码扩展名表。设置页补一句安全说明：即使选了系统默认，JavaScript/Python 等可执行代码也会改用编辑器，不会直接运行；打开检查页的“代码文件”行改用 `.js` 做代表扩展名，避免 `.json` 掩盖同一行的系统关联风险。定向测试：`test-open-check` 15/15、`test-super-ipc` 16/16、`test-super-drop` 17/17、`test-settings-panel` 22/22、`test-super-drop-e2e` 70/70；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性/i18n 门禁通过。
-- 完整测试重跑：297 个脚本 / 3715 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3715。代码未提交、未重新打包，`dist/` 仍为 0.11.5 旧构建。
+- 完整测试重跑：297 个脚本 / 3715 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3715。已本地提交 `8a5d2a6`、`aa8fa6d`，未重新打包，`dist/` 仍为 0.11.5 旧构建。
