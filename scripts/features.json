@@ -472,6 +472,7 @@
       "test-super-drop.js",
       "test-super-drop-e2e.js",
       "test-super-ipc.js",
+      "test-fs-open-path.js",
       "test-open-check.js",
       "test-dependency-catalog.js"
     ]

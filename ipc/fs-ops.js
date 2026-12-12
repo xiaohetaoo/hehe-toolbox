@@ -27,6 +27,7 @@
  */
 
 const CH = require('../lib/channels').CHANNELS;
+const FileKind = require('../lib/file-kind');
 
 module.exports = function register(ctx, deps) {
   const {
@@ -337,7 +338,28 @@ handle(CH.FS.DELETE, async (e, p, recursive) => {
   await fsp.rm(p, { recursive: !!recursive, force: true });
   return true;
 });
-handle(CH.FS.OPEN_PATH, async (e, p) => { const err = await shell.openPath(p); if (err) throw new Error(err); return true; });
+handle(CH.FS.OPEN_PATH, async (e, p, opts) => {
+  if (typeof p !== 'string' || !p.trim() || !path.isAbsolute(p)) throw new Error('需要绝对路径');
+  /* 【通用“打开”也守代码/脚本这条线】
+   * 超级拖拽的 SUPER.OPEN 已经在 R227 收紧了默认分支，但文件搜索、快捷启动
+   * 等入口仍走这条更通用的 FS.OPEN_PATH。用户在搜索结果里点一下 .py/.bat，
+   * Windows 的默认关联可能直接交给解释器执行，而不是打开编辑器。
+   * 这里只拦「代码默认关联可能执行」与「脚本」两类；程序/安装包仍是用户
+   * 明确选择后的行为，快捷启动与系统面板则通过 allowUnsafe 明确放行。
+   * 这不是替代路径守卫：p 仍必须来自绝对路径，shell.openPath 的错误照常上抛。 */
+  const allowUnsafe = !!(opts && opts.allowUnsafe === true);
+  if (!allowUnsafe) {
+    let isDir = false;
+    try { isDir = (await fsp.lstat(p)).isDirectory(); } catch (err) { /* 不存在时交给 shell 给出更具体的错误 */ }
+    const kind = FileKind.kindOf(p, { isDir });
+    if (kind.unsafeDefault || kind.risk === 'script') {
+      throw new Error('这是代码或脚本文件，系统默认打开可能直接执行；请用编辑器或「快捷启动」明确打开');
+    }
+  }
+  const err = await shell.openPath(p);
+  if (err) throw new Error(err);
+  return true;
+});
 handle(CH.FS.SHOW_ITEM, (e, p) => { shell.showItemInFolder(p); return true; });
 // 只允许 http/https：shell.openExternal 会把任意协议交给系统处理，
 // file:// 能直接打开本地文件，smb:// / ms-msdt: 等还能被系统协议处理器放大成提权或 RCE 链。

@@ -170,3 +170,10 @@
 - `UNSAFE_DEFAULT_EXT` 补充 `.pl/.rb/.php`，与 `assertShellBuiltinSafe` 的解释器关联名单保持一致，避免设置页/检查页显示「系统默认」、真正拖入却回退编辑器；补 SI16 的 PHP 覆盖。
 - 定向测试：`test-super-ipc` 17/17、`test-open-check` 15/15、`test-super-drop` 17/17、`test-settings-panel` 22/22；`npm run lint -- --quiet`、`npm run typecheck`、类型/维护性基线通过。
 - 完整测试：297 个脚本 / 3716 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3716。已本地提交 `cbdfe63`，未重新打包。
+
+## R228：通用打开路径的代码/脚本安全边界（2026-12-13 凌晨）
+
+- `FS.OPEN_PATH` 原来是一条没有任何类型判断的通用 `shell.openPath` 通道；搜索结果的「打开」、快捷启动、系统面板都走它。`SUPER.OPEN` 在 R227 已挡住代码/脚本，但搜索结果里点开 `.py/.bat` 仍可能交给 Windows 关联直接执行。
+- 现在通用打开先做绝对路径校验，再按 `FileKind` 判断：代码类 `unsafeDefault` 与 `risk === 'script'` 默认拒绝并提示用编辑器/快捷启动；文件夹即使名字像 `.exe` 仍按文件夹处理。快捷启动与系统面板属于用户明确入口，显式传 `allowUnsafe: true` 放行；普通文本、图片、PDF 等行为不变。
+- 新增 `scripts/test-fs-open-path.js`：覆盖相对路径拒绝、`.py/.bat` 拒绝且不进入 `shell.openPath`、普通文本放行、显式放行、伪扩展名文件夹放行。定向测试 5/5，lint 与 typecheck 通过。
+- 完整测试重跑：298 个脚本 / 3721 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3721；`test-features-map` 已登记新测试，维护性基线为 `ipc/fs-ops.js` 1982 行。`dist/` 仍未重新打包。

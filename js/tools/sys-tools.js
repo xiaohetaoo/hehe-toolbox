@@ -404,7 +404,7 @@
          * 与本页其它 OPEN_PATH 调用点保持一致：失败就 toast 出来。 */
         const openPanel = (p) => {
           if (!p) { toast('系统没有提供这个入口', 'warn'); return; }
-          invoke(Channels.CHANNELS.FS.OPEN_PATH, p).catch((e) => toast(window.api.errText(e), 'error'));
+          invoke(Channels.CHANNELS.FS.OPEN_PATH, p, { allowUnsafe: true }).catch((e) => toast(window.api.errText(e), 'error'));
         };
         const head = div('card', div('card-title', '其他自启来源（只读）'),
           div('field-hint', '这三类同样会开机自动运行，但改动需要系统工具或管理员权限 —— 本工具只做展示，不代改。'));

@@ -98,7 +98,7 @@
       async function open(it) {
         try {
           if (it.type === 'url') await invoke(Channels.CHANNELS.SHELL.OPEN_URL, it.target);
-          else await invoke(Channels.CHANNELS.FS.OPEN_PATH, it.target);
+          else await invoke(Channels.CHANNELS.FS.OPEN_PATH, it.target, { allowUnsafe: true });
           toast('已打开：' + it.name, 'success', 1200);
         } catch (e) { toast(window.api.errText(e), 'error'); }
       }
