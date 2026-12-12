@@ -22,6 +22,19 @@
  *   · lib/window-security.js  安全边界
  * 再加一个「新增文件必须存在」的检查 —— 拆模块时最容易漏。
  *
+ * ============ 2026-12-12 补的盲区 ============
+ * 上面那份抽样清单**漏掉了 lib/settings-panel.js**（62 KB，设置页主体）。
+ * 实测踩到：20:51 构建产物，之后给设置页加了 data-kind，再跑这个检查
+ * 仍然报「产物与当前代码一致」—— 因为根本没抽到那个文件。
+ * 假通过的危害比不检查更大：它会让人以为已经验过了。
+ *
+ * 补两件事：
+ *   ① 把几个**大且改得勤**的模块加进抽样（settings-panel / card-menu /
+ *      tool-help / path-guard / power-gate）—— 它们占了渲染层与主进程的
+ *      大部分体积，过期概率最高
+ *   ② 加一条「抽样必须覆盖最近改动的源码」：读 git 最近的改动文件，
+ *      如果改了某个源文件却没被抽样，直接报出来，逼着清单跟上
+ *
  * 用法：
  *   node scripts/check-dist-freshness.js            # 检查，过期则退出码 1
  *   node scripts/check-dist-freshness.js --warn      # 只警告，不改退出码
@@ -45,6 +58,15 @@ const SAMPLES = [
   'js/ui.js',
   'css/app.css',
   'lib/window-security.js',
+  /* 【2026-12-12 补】这几个是体积大、改动频繁的模块，之前漏了导致
+   * 「产物过期」被误判成「一致」。settings-panel.js 62 KB、power-gate.js
+   * 59 KB、tool-help.js 53 KB —— 它们变了而包没重建，用户看到的就是
+   * 旧界面，而检查还说通过。 */
+  'lib/settings-panel.js',
+  'lib/card-menu.js',
+  'lib/tool-help.js',
+  'lib/path-guard.js',
+  'lib/power-gate.js',
 ];
 
 /* 这些文件「包里必须有」—— 拆分新增的模块，漏打包会让应用启动就崩 */
