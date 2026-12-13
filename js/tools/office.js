@@ -17,6 +17,21 @@
     if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
     try { await window.Vendor.ensure('pdfjs'); } catch (e) { throw new Error('pdf.js 加载失败：' + window.api.errText(e)); }
   }
+  /* 把文件读成字节。r.b64 缺失或为空时必须当场说清原因 ——
+   * `atob(undefined)` 只会抛 "InvalidCharacterError"，用户看到的是一句
+   * 与「这个文件读不出来」毫无关系的英文，猜不到真正的问题在哪。
+   * 顺带把 atob 之后的转换写成定长循环（Uint8Array.from 对十兆级的
+   * base64 每字符一次函数调用，批量转换时明显更慢）。 */
+  async function readBytes(p, maxBytes) {
+    const r = maxBytes
+      ? await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p, maxBytes)
+      : await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
+    if (!r || typeof r.b64 !== 'string' || !r.b64) throw new Error('读取文件失败（内容为空或不可读）：' + p);
+    const bin = atob(r.b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
 
   /* ---------- PDF 基础处理 ---------- */
   register({
@@ -68,8 +83,7 @@
           const { PDFDocument } = window.PDFLib;
           const out = await PDFDocument.create();
           for (const f of picker.paths) {
-            const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, f);
-            const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+            const src = await PDFDocument.load(await readBytes(f), { ignoreEncryption: true });
             /* 加密的那一份要中止整次合并，并点名是哪个文件 ——
              * 否则用户只看到「合并失败」，不知道要先去解哪一份。 */
             try { rejectEncrypted(src); } catch (err) {
@@ -97,8 +111,7 @@
         try {
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
-          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
-          const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          const src = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
           rejectEncrypted(src);
           const total = src.getPageCount();
           const parsed = parseRanges(pageIn.value, total);
@@ -122,8 +135,7 @@
         try {
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
-          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
-          const src = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          const src = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
           rejectEncrypted(src);
           const n = src.getPageCount();
           const per = Math.max(1, parseInt(splitEvery.value) || 1);
@@ -152,8 +164,7 @@
         try {
           await ensurePdfLib();
           const { PDFDocument, degrees } = window.PDFLib;
-          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, picker.paths[0]);
-          const doc = await PDFDocument.load(r.b64, { ignoreEncryption: true });
+          const doc = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
           rejectEncrypted(doc);
           const angle = parseInt(rotSel.value);
           doc.getPages().forEach(pg => pg.setRotation(degrees((pg.getRotation().angle + angle) % 360)));
@@ -238,8 +249,7 @@
           const doc = await PDFDocument.create();
           for (const f of picker.paths) {
             const ext = f.split('.').pop().toLowerCase();
-            const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, f);
-            const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
+            const bytes = await readBytes(f);
             const img = ext === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             const page = doc.addPage([img.width, img.height]);
@@ -328,8 +338,7 @@
          * 连续转几个大 PDF 会一路堆到内存告警，离开页面也不释放。 */
         let pdf = null;
         try {
-          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pdfPath);
-          const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
+          const bytes = await readBytes(pdfPath);
           pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
           // 输出目录带时间戳：固定目录名 + 固定 page-NNN.png 会让第二次渲染
           // 静默覆盖上一次的结果，不同 PDF 的输出还会混进同一目录。
@@ -465,9 +474,8 @@
         try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-        const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
+        const bytes = await readBytes(p);
         if (seqToken != null && seqToken !== previewSeq) return;
-        const bytes = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
         /* pdf.js 的 document 自带 worker 与页面缓存；预览换文件、离开页面
          * 或渲染中途被新预览顶掉时都必须 destroy，否则每预览一次留一份。 */
         let pdf = null;
@@ -495,18 +503,19 @@
       }
       async function renderText(p, isMd, seqToken) {
         const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p);
+        if (!r || typeof r.content !== 'string') throw new Error('读取文件失败：' + p);
         if (seqToken != null && seqToken !== previewSeq) return;
         if (isMd && window.marked) {
           const box = div('md-view');
           /* 【无 sanitizer 时退化为纯文本，不是原样渲染】
-   * marked 默认不过滤脚本；DOMPurify 缺失意味着环境异常，
-   * 此时应"降级为纯文本预览"而不是把未过滤 HTML 写进 innerHTML ——
-   * 打开一个含脚本的 .md 文件就执行脚本，是真实的 XSS 路径。 */
-  if (window.DOMPurify) {
-    box.innerHTML = DOMPurify.sanitize(window.marked.parse(r.content));
-  } else {
-    box.textContent = r.content;
-  }
+           * marked 默认不过滤脚本；DOMPurify 缺失意味着环境异常，
+           * 此时应"降级为纯文本预览"而不是把未过滤 HTML 写进 innerHTML ——
+           * 打开一个含脚本的 .md 文件就执行脚本，是真实的 XSS 路径。 */
+          if (window.DOMPurify) {
+            box.innerHTML = DOMPurify.sanitize(window.marked.parse(r.content));
+          } else {
+            box.textContent = r.content;
+          }
           box.style.cssText = 'max-width:800px;margin:0 auto;line-height:1.7';
           view.appendChild(box);
         } else {
@@ -613,6 +622,9 @@
       const listBox = div('');
       const status = h('div', { class: 'field-hint' }, '');
       invoke(Channels.CHANNELS.OFFICE.STATUS).then(r => {
+        /* r 缺失时原来会 TypeError 被下面的 .catch 吞掉，engineEl 就永远空着 ——
+         * 用户看到的是「有没有引擎」这行字都没有，而不是「不知道」。 */
+        if (!r) { engineEl.textContent = '无法读取引擎状态'; return; }
         if (r.soffice) engineEl.innerHTML = '✓ 检测到 LibreOffice 引擎';
         else if (r.office) engineEl.innerHTML = '✓ 检测到 Microsoft Office 引擎（COM）';
         else engineEl.innerHTML = '<span class="status-warn">⚠ 未检测到 LibreOffice 或 Microsoft Office，请先安装其中之一</span>';

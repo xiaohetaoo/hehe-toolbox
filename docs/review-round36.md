@@ -709,3 +709,72 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
 - `settings-panel` 其余二十余处 `e.message`：已被第 1 条的 toast 兜底覆盖，
   逐个改只会放大 diff。
 
+## R237
+
+### 审查面
+
+- `lib/crash-log.js` 276 行全读：`redact()` 按路径段替换用户名、`describe()`
+  堆栈截 20 行、`rotate()` 用 rename 覆盖（Node 在 Windows 走
+  `MOVEFILE_REPLACE_EXISTING`，能覆盖目标）、`tail()` 的
+  `decodeFromByteBoundary` 跳过 UTF-8 续字节防首行乱码 —— 无缺陷。
+- `lib/mojibake.js` 的 `analyzeMojibake`（386–499）与 `acceptable`（516 起）：
+  含 U+FFFD 时整族字符串再编码链一律不跑；latin1 视角有四道护栏
+  （无 ASCII / 含 FFFD / 超 U+00FF 都跳过）；`Math.max(...)` 已改 reduce ——
+  高度打磨，无缺陷。
+- `js/tools/file-tools.js` 批量重命名（`newName` / `ensureExifTimes` /
+  `applyBtn` 两阶段改名段）：`<input type="number">` 对非法输入 `value`
+  返回空串，`|| '1'` 已兜底；临时名形态匹配 `lib/temp-names.js` 白名单；
+  `applyBtn.disabled` 防重入；`detectConflicts` 执行前重算。主进程
+  `CH.FS.RENAME` 已做盘符相对路径拒绝、`path.resolve` 前看原始串、父目录
+  不同一律拒绝、默认拒绝覆盖 —— 路径穿越被堵死。
+- `ipc/media-ffmpeg.js` 取消链路：`killProc` 先同步 `proc.kill()` 再
+  `taskkill /t /f`（两者都做是刻意冗余）、`jobs.set` 与
+  `setLatestCancelable` 成对、各批量循环在 `if (state.cancel) break`、
+  取消时删半成品输出 —— 语义完整。
+- `lib/acl-repair.js`：只构造 `args` 数组交给 `execFile`（无 shell），
+  `grantSpec` 由 `os.userInfo().username` 拼，Windows 用户名不含括号，
+  无参数注入面。
+- `scripts/run-tests.js` 的重试白名单 `RETRY_ONCE` 只有
+  `test-download-entity.js` 一项，第二次仍失败按失败上报 —— 不会掩盖真实回归。
+- `js/tools/office.js` 全文 696 行逐段读（PDF 合并/拆分/提取/旋转、
+  PDF 转图片、Office 转 PDF、翻译）。
+- 机械核对：`Math.max(...arr)` 全仓 11 处（生产代码三处都已 reduce，其余在
+  `scripts/`）、`js/**` 的 `parseInt` 全带 radix（0 命中）、
+  `atob(r.b64)` 与 `PDFDocument.load(r.b64` 的同型分布共 7 个文件。
+
+### 修改
+
+1. `js/tools/office.js` 新增 `readBytes(p, maxBytes)`：`r.b64` 缺失/为空时
+   抛「读取文件失败（内容为空或不可读）」——`atob(undefined)` 只会抛
+   `InvalidCharacterError`，用户看到的是一句与「文件读不出来」无关的英文；
+   顺带把 `Uint8Array.from(atob(...), charCodeAt)` 改成定长循环（十兆级
+   base64 时每字符一次函数调用明显更慢）。七处调用点（`PDFDocument.load`
+   四处 + `atob` 三处）全部改走它。
+2. `office.js` 的 `renderText` 补 `r.content` 判空：`READ_TEXT` 返回空对象时
+   原来会在 `r.content.length` 处 TypeError，错误信息对不上「文件读不出来」。
+   同一段里被前几轮编辑压坏的缩进（`if (window.DOMPurify)` 整块顶格）一并
+   归位。
+3. `office.js` 的 `OFFICE.STATUS` 回调补 `if (!r)`：原来 `r.soffice` 抛
+   TypeError 被 `.catch(() => {})` 吞掉，`engineEl` 永远空着 —— 用户连
+   「有没有引擎」这行字都看不到。
+
+### 验证
+
+- `eslint .` exit 0、`tsc -p jsconfig.json` exit 0。
+- `test-maintainability-ratchets` 4/0（`js/tools/office.js` 不在 GIANT
+  名单，可增长）、`test-source-assertions` 6/0。
+- 全量快测：254 脚本 / 3069 PASS / 0 失败（73.4 秒）。
+
+### 未改（留档）
+
+- 其余 7 个文件的同型 `atob(r.b64)` / `PDFDocument.load(r.b64)` 无判空
+  （`chain.js`、`pdf-plus.js` 两处、`exif-view.js`、`screenshot-ocr.js`、
+  `super-drop.js` 已用 `r.b64 || ''`）：主进程 handler 失败一律 reject、
+  成功一律返回对象，`r.b64` 为空只在 handler 逻辑错误时出现，逐处改
+  只会放大 diff 而不增加实际防护。
+- `lib/crash-log.js` 的 `rotate()` 在 `keepMax=1` 时实际留 2 份：边界语义
+  瑕疵，不影响正确性。
+- 批量重命名不预校验 Windows 非法字符（`*?:"<>|`）：会在执行时以可见
+  失败呈现，预览里也能看到目标名，改造成本大于收益。
+
+
