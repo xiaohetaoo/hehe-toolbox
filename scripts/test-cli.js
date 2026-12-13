@@ -131,6 +131,17 @@ t('CL12 job 输出的档位与 lib/job-queue 一致', () => {
   }
 });
 
+t('CL12b job 最长前缀匹配：dlg123 不会被 dl 吃掉', () => {
+  /* 锁的是：JOB_PREFIXES 里 `dl`（FFmpeg 安装包下载）是 `dlg`（通用下载器）
+   * 的真前缀且声明在前。用 Object.keys 的声明顺序 find，`dlg123` 会先命中
+   * `dl`，把「通用下载器」的任务报成「FFmpeg 安装包下载」。改成按前缀长度
+   * 降序排序后才对。 */
+  const r = run(['job', 'dlg123']);
+  assert.strictEqual(r.code, 0);
+  assert.ok(/前缀：dlg/.test(r.out), 'dlg123 的前缀应是 dlg：' + r.out);
+  assert.ok(!/前缀：dl\b/.test(r.out), '不应被短前缀 dl 命中：' + r.out);
+});
+
 /* ---- 6. csv ---- */
 t('CL13 csv 能解析带引号与逗号的字段', () => {
   const fs = require('fs');

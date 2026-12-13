@@ -634,3 +634,75 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
 验证：`test-maintainability-ratchets` 4/0、`test-temp-names` 10/0、
 全量快测 254 脚本 / 3067 PASS / 0 失败（70.7 秒）、`eslint` 0、`tsc` 0。
 
+
+## R236：通用组件与重流程文件的第二轮全量核对
+
+用户接着说「再查查其他可能有问题的地方」，于是把 R235 没逐行读的几块补齐，
+并按「用户可见文案一致性」校准了三处兜底。
+
+### 审查面（逐行读过、确认无缺陷的部分）
+
+- `js/super-drop.js`：`open()` 的 `openSeq` 竞态防护（await 前后各判一次）、
+  `installApp` 的 `finally` 退订与 `ownerCard` 归属、`extractArchive` 的
+  `uniqueOutDir` 交给主进程、`fillPdfPreview` 的 `pdf.destroy()` 与
+  `wrap.isConnected` 守卫，均成立。
+- `js/ui.js`：`h()` 的属性分支（`on*` 只接函数、`html` 由调用方转义、
+  `Node` 优先于 style 对象）；`modal()` 的 `closed` 幂等、`openOverlays`
+  Set 顺序、Tab 循环、焦点归还；`renderTable()` 的排序列语义与空态。
+- `lib/settings-panel.js`：依赖安装卡（`installFfmpegEngine` 与
+  `installCatalogApp` 都有完整 try/catch/finally 与 `alive()` 守卫）、
+  高危开关（二次确认 + 滚动位置保持 + `focusDangerCap` 只消费一次）、
+  恢复出厂、更新页的分段 catch。
+- `lib/download.js`：整段 TOCTOU（destSig 四项、让位后再验 bak 身份、
+  回滚失败时明确报出 `.hehe-dlbak-*` 路径）。
+- `ipc/dir-acl-links.js` 的链接重建：junction 在 `lstat` 里 `isSymbolicLink()`
+  为真，走 `unlink`，`rmSync(recursive)` 只在真目录时触发 —— 不会跟着链接删目标。
+- `js/auxwin/snip-2.js`：撤销栈存的是矢量形状对象而非位图快照，无上限也不
+  膨胀；`getSourceData` 的 64px 封顶 + 复用离屏画布 + `willReadFrequently`。
+- `js/app.js`：`applyLangLabels()` 的清理链（`shellCleanup` → `themeListeners`
+  → `keepAlive.clear()` → 重建）；`installNumberWheelGuard` 只在启动时挂一次；
+  标签溢出监听用元素标记做幂等。
+- `preload.js`：`isDev` 的两条失败分支都按生产态收（不在包里留测试钩子）；
+  通道无白名单，但 `main.js` 的 `handle()` 已统一做 `isTrustedSender` + 能力门禁。
+- 机械核对：全仓 23 处 `setInterval` 都有对应 `clearInterval`；52 处
+  `document/window.addEventListener` 中挂在长生命周期对象上的都做了幂等或
+  `shellCleanup` 退订。
+
+### 修改（按收益降序）
+
+1. **toast 收到非字符串会显示 "undefined" 或 "[object Object]"** ——
+   全站有一批 `catch (e) { toast(e.message, 'error') }`。走 `invoke` 的
+   `{ok:false}` 分支时抛的是干净 Error，但 handler 崩溃、抛字符串、抛普通
+   对象时 `e.message` 就是 undefined。在 `js/ui.js` 里加一个 `toastText()`
+   归一化：字符串原样、Error 取 message、数字/布尔 `String()`、纯对象交给
+   新加的 `common.opFailed`（中英各一条）兜底。`toast()` 只用一行调用它，
+   一处改动覆盖全部调用点。首次实现写成嵌套三元的单表达式，撞了 M4 的
+   复杂度棘轮（`toast` 从 3 涨到 4 个超阈值函数），拆成独立箭头函数后
+   两边都过。
+2. **更新页两处错误文案可能渲染成 "undefined"** ——
+   `settings-panel.js` 的 `update.applyFail` / `update.checkFail` 直接插
+   `e.message`，改成 `(e && e.message) || String(e)`。
+3. **两条回归测试** —— `test-win-layout.js` 加 WL13（`render()` 必须调用
+   `loadWindows()`，锁 R235b 的「窗口卡只有三个按钮」事故）；
+   `test-cli.js` 加 CL12b（`job dlg123` 的前缀必须是 `dlg`，锁 R235b 的
+   短前缀误报）。
+
+### 验证
+
+- `eslint .` exit 0；`tsc -p jsconfig.json` exit 0。
+- `test-maintainability-ratchets` 4/0（M3：`js/ui.js` 1555 行，低于基线 1557；
+  `ipc/media-ffmpeg.js` 1867，低于基线 1875）、`test-source-assertions` 6/0、
+  `test-features-map` 9/0、`test-test-map` 6/0。
+- 新增断言后：`test-win-layout` 13/0、`test-cli` 18/0、`test-settings-panel` 23/0、
+  `test-i18n-dict` 3/0、`test-ui-consistency` 7/0、`test-click-sweep` 全通过。
+- 全量快测：254 脚本 / 3069 PASS / 0 失败（70.4 秒）。
+
+### 未改（留档）
+
+- `preload.invoke` 无通道白名单：主进程侧已有 `isTrustedSender` + 能力门禁，
+  渲染层又是本地文件 + 严格 CSP，再加白名单只增加维护成本。
+- `js/tools/*` 里十余处 `JSON.parse(d.data)` 无局部 try：主进程发的是自己
+  `JSON.stringify` 的串，坏帧只可能来自内存损坏；真要加也是全站批量，单点改反而更不一致。
+- `settings-panel` 其余二十余处 `e.message`：已被第 1 条的 toast 兜底覆盖，
+  逐个改只会放大 diff。
+

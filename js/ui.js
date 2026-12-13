@@ -169,12 +169,11 @@
 
   /* ---------- Toast ---------- */
   let toastBox = null;
+  /* 非字符串输入（Error / 抛出的字符串 / 普通对象）统一成可读文本；全空时落到 common.opFailed */
+  const toastText = (m) => (typeof m === 'string' && m) || (m && m.message) || (m != null && typeof m !== 'object' && String(m)) || TT('common.opFailed', '操作失败');
   function toast(msg, type = 'info', ms = 2000) {
-    /* 容器可能已经不在文档里：切换界面语言时 applyLangLabels() 会
-     * `document.body.innerHTML = ''` 整壳重建，而 toastBox 缓存在这里。
-     * 重建后旧容器成了游离节点，之后 appendChild 进去界面上什么都看不到，
-     * 控制台也不报错 —— 这正是「切语言后所有提示消失」的原因。
-     * 所以每次用之前都要确认它仍然挂在文档上，不在就重挂一份。 */
+    const text = toastText(msg);
+    /* 切语言会 body.innerHTML='' 整壳重建，缓存的 toastBox 成游离节点、提示不显示；每次用前确认仍在文档上 */
     if (!toastBox || !toastBox.isConnected) {
       toastBox = div('toast-container');
       toastBox.setAttribute('role', 'status');
@@ -183,7 +182,7 @@
       document.body.appendChild(toastBox);
     }
     const iconName = type === 'success' ? 'check' : type === 'error' ? 'x' : type === 'warn' ? 'alert' : 'info';
-    const t = div(`toast toast-${type}`, icon(iconName), h('span', null, msg));
+    const t = div(`toast toast-${type}`, icon(iconName), h('span', null, text));
     /* 错误用 alert 立即播报，其余走容器的 polite（R24-39）。 */
     t.setAttribute('role', type === 'error' ? 'alert' : 'status');
     toastBox.appendChild(t);
