@@ -51,6 +51,8 @@
       CRASH_REVEAL: 'app:crash-reveal',
       GET_AUTOSTART: 'app:get-autostart',
       GET_INFO: 'app:get-info',
+      /* 设置 → 数据与隐私 → 恢复出厂设置（主进程专用通道） */
+      FACTORY_RESET: 'app:factory-reset',
       UPDATE_HISTORY: 'app:update-history',
       SET_ACCENT: 'app:set-accent',
       SET_AUTOSTART: 'app:set-autostart',

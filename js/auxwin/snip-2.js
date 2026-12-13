@@ -15,6 +15,9 @@
     let selecting = false, dragStart = null;
     let tool = 'rect', color = '#FF4D4F', size = 3;
     let shapes = [];          // {type, x1,y1,x2,y2, color, size, text, pts}
+    /* 撤销后把图形暂存到这里，点「取消撤销」按后进先出恢复。
+     * 这里不是完整编辑器，但有这一层之后「手滑撤销」不会把刚画好的标注永久丢掉。 */
+    let redoShapes = [];
     let drawing = null;
 
     /* 【画布尺寸与源图的映射：必须 1:1 物理像素对齐，不能拉伸】
@@ -296,7 +299,7 @@
         if (drawing.type === 'text') keep = false;
         else if (drawing.pts) keep = drawing.pts.length > 0;
         else keep = Math.abs(drawing.x2 - drawing.x1) + Math.abs(drawing.y2 - drawing.y1) > 3;
-        if (keep) shapes.push(drawing);
+        if (keep) pushShape(drawing);
         drawing = null; render();
       }
     });
@@ -321,6 +324,10 @@
       mosaic: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
       undo: '<polyline points="9 14 4 9 9 4"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>',
       redo: '<polyline points="15 14 20 9 15 4"/><path d="M20 9H9a5 5 0 0 0 0 10h4"/>',
+      /* 「重选」不是撤销的反向操作，不能继续借用 redo 箭头。
+       * 四角框 + 中间虚线选择框表达「重新框一块区域」，与撤销的弧线箭头
+       * 在轮廓上就能分开，不靠文字也能认出来。 */
+      reselect: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="9" width="6" height="6" rx="1" stroke-dasharray="2 2"/>',
       copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
       save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
       pin: '<path d="M21 10c0 7-9 12-9 12s-9-5-9-12a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
@@ -353,6 +360,48 @@
     /* 线宽范围：1~12。原来只有细/中/粗三档（2/3/5），
      * 画细箭头和涂粗马赛克需要的粗细跨度远比这三档大。 */
     const SIZE_MIN = 1, SIZE_MAX = 12;
+    /* 【撤销/重做的唯一入口】
+     * 原来工具条、Ctrl+Z、文字提交、测试钩子各自 shapes.push/pop，
+     * 新增「取消撤销」后如果继续分散写，必然出现某条路径没有清空 redo 栈，
+     * 用户会遇到「撤销后画了新图形，再点取消撤销却把旧图形叠回来」。
+     * 所有变更都从这里走：新增图形清空 redo，撤销把图形移到 redo，
+     * 取消撤销再移回 shapes。 */
+    function pushShape(s) {
+      shapes.push(s);
+      redoShapes = [];
+      /* 新图形会让撤销按钮从置灰变成可用。这里同步一次，不能等下一次
+       * 点颜色/线宽触发 syncBar —— 用户画完立刻就会看撤销按钮。 */
+      syncHistoryButtons();
+    }
+    function undoShape() {
+      if (!shapes.length) return;
+      redoShapes.push(shapes.pop());
+      render();
+      syncHistoryButtons();
+    }
+    function redoShape() {
+      if (!redoShapes.length) return;
+      shapes.push(redoShapes.pop());
+      render();
+      syncHistoryButtons();
+    }
+    function reselect() {
+      sel = null;
+      shapes = [];
+      redoShapes = [];
+      bar.style.display = 'none';
+      render();
+    }
+    function syncHistoryButtons() {
+      const u = bar.querySelector('[data-history="undo"]');
+      const r = bar.querySelector('[data-history="redo"]');
+      const s = bar.querySelector('[data-history="reselect"]');
+      /* 没有可撤销/可恢复的图形时按钮置灰，用户不用先点一下才知道是空的。
+       * 「重选」始终可用：它清空的是当前选区，不依赖历史栈。 */
+      if (u) u.disabled = !shapes.length;
+      if (r) r.disabled = !redoShapes.length;
+      if (s) s.disabled = false;
+    }
     function showBar() {
       bar.innerHTML = '';
       for (const [id, iconName, zh, en] of TOOLS) {
@@ -461,8 +510,18 @@
       bar.appendChild(szWrap);
       bar.appendChild(sep());
 
-      bar.appendChild(mkBtn(EN ? 'Undo' : '撤销', 'tbtn texty', () => { shapes.pop(); render(); }, 'undo'));
-      bar.appendChild(mkBtn(EN ? 'Reselect' : '重选', 'tbtn texty', () => { sel = null; shapes = []; bar.style.display = 'none'; render(); }, 'redo'));
+      const undoBtn = mkBtn(EN ? 'Undo' : '撤销', 'tbtn texty', undoShape, 'undo');
+      undoBtn.dataset.history = 'undo';
+      bar.appendChild(undoBtn);
+      /* 用户截图里的右侧按钮：图标是 redo 箭头，文字却写「重选」，
+       * 点下去还会把整张标注清空 —— 图标、文字、行为三件事互相矛盾。
+       * 现在把 redo 箭头还给真正的「取消撤销」，重选另起一个按钮。 */
+      const redoBtn = mkBtn(EN ? 'Redo' : '取消撤销', 'tbtn texty', redoShape, 'redo');
+      redoBtn.dataset.history = 'redo';
+      bar.appendChild(redoBtn);
+      const reselectBtn = mkBtn(EN ? 'Reselect' : '重选', 'tbtn texty', reselect, 'reselect');
+      reselectBtn.dataset.history = 'reselect';
+      bar.appendChild(reselectBtn);
       bar.appendChild(sep());
       bar.appendChild(mkBtn(EN ? 'Copy' : '复制', 'tbtn act texty', () => finish('copy'), 'copy'));
       bar.appendChild(mkBtn(EN ? 'Save' : '保存', 'tbtn act texty', () => finish('save'), 'save'));
@@ -507,6 +566,7 @@
         /* 与 oninput 保持一致：重建后数值的粗细也要跟上当前线宽 */
         num.style.fontWeight = String(300 + Math.min(9, size) * 70);
       }
+      syncHistoryButtons();
     }
 
     /* 【工具条定位：独立成函数，滑杆拖动/颜色切换时也能重新贴边】
@@ -573,7 +633,7 @@
         textInput.style.display = 'none';
         textInput.onkeydown = null;
         if (textInput.value.trim()) {
-          shapes.push({ type: 'text', x1: p.x, y1: p.y, color, size, text: textInput.value });
+          pushShape({ type: 'text', x1: p.x, y1: p.y, color, size, text: textInput.value });
           render();
         }
         textInput.removeEventListener('blur', commit);
@@ -650,15 +710,24 @@
       try { window.close(); } catch (e) {}
     }
     window.addEventListener('keydown', (e) => {
+      /* 文字工具正在输入时，Ctrl+Z / Ctrl+Y 属于输入框自己的撤销栈；
+       * 不能把用户刚画的标注当成「上一步」撤掉。 */
+      const editing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
+      if (editing && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) return;
       /* 原来写的是 `finish(sel ? 'cancel' : 'cancel')` —— 三元两边一样，
        * 读起来像"有选区才取消"，实际无条件取消。直接写清楚。 */
       if (e.key === 'Escape') finish('cancel');
       if (e.key === 'Enter' && sel && MODE !== 'region') finish('copy');
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z') { shapes.pop(); render(); }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        /* Shift/Ctrl+Y 是 Windows 上与 Ctrl+Z 成对的恢复快捷键；
+         * 统一走 undoShape/redoShape，避免键盘和按钮的历史栈分叉。 */
+        if (e.shiftKey) redoShape(); else undoShape();
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) redoShape();
     });
     window.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (sel) { shapes = []; sel = null; bar.style.display = 'none'; render(); } // 右键重选
+      if (sel) reselect(); // 右键重选
     });
     render();
 
@@ -678,9 +747,12 @@
       window.__snipTest = {
         select(x, y, w, h) { sel = { x, y, w, h }; if (MODE !== 'region') showBar(); render(); },
         setTool(t) { tool = t; },
-        addShape(s) { shapes.push(s); render(); },
+        addShape(s) { pushShape(s); render(); },
+        undo: undoShape,
+        redo: redoShape,
+        reselect,
         finish,
-        getSel: () => sel, getShapes: () => shapes
+        getSel: () => sel, getShapes: () => shapes, getRedo: () => redoShapes
       };
     }
   

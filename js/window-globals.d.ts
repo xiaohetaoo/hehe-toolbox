@@ -30,7 +30,22 @@ interface Window {
   Prefs: any;
   /* 卡片右键菜单（lib/card-menu.js）：启动快照直接替换隐藏列表。 */
   CardMenu: any;
+  /* 任务指示器（js/job-indicator.js）：app.js 只调用它的公开方法。 */
+  JobIndicator: any;
+  /* 截图 OCR 的跨窗口临时状态（js/tools/media/screenshot-ocr.js）：
+   * 由截屏辅助窗口写入，app.js 在主窗口恢复时读取。 */
+  __ocrPendingPath?: string | null;
+  /* 录屏区域选择结果：同样是跨窗口临时状态。 */
+  __recRegion?: any;
+  /* 页面内快捷键表（js/page-hotkeys.js）与全局快捷键/命令面板桥。 */
+  PageHotkeys: any;
+  Hotkey: any;
+  CmdPalette: any;
 }
+
+/* 回车提交判定（js/ui.js 挂到全局）：必须识别输入法组词，不能把选词回车
+ * 当成提交。app.js 与多个工具页直接调用。 */
+declare function isEnterCommit(e: KeyboardEvent): boolean;
 
 /* 工具页的双语取词函数：由 js/tools/i18n.js 挂到全局。
  * 这里声明成函数，工具页里直接写 TT('opencheck', '中文原文') 才有类型；

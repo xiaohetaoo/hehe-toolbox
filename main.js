@@ -10,7 +10,7 @@ function bootMark(name) {
   try { require('fs').appendFileSync(BOOT_FILE, name + '\t' + (Date.now() - BOOT_T0) + '\n'); } catch (e) {}
 }
 bootMark('main-start');
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer, session } = require('electron');
 bootMark('electron-loaded');
 const path = require('path');
 const fs = require('fs');
@@ -136,7 +136,7 @@ let storeLoadFailed = false;
 let storeFutureVersion = 0;
 /* 加载失败时保存的原始损坏文件副本路径（供界面提示用户「原文件在这里」）。 */
 let storeCorruptCopy = null;
-let saveTimer = null;
+let saveTimer = null, factoryResetPending = false;
 /* 写盘失败只提示一次（理由见 flushStore 的 catch） */
 let storeFailNotified = false;
 /* 损坏态下「已停写」只提示一次（理由见 flushStore 开头的写保护） */
@@ -165,7 +165,7 @@ function saveStore() {
 }
 function flushStore() {
   clearTimeout(saveTimer);
-  saveTimer = null;
+  saveTimer = null; if (factoryResetPending) return;
   /* 【损坏态必须停写，否则第一次变更就把原文件换成空数据】
    * loadStore 解析失败后 storeData 停在默认值，而 storeSet 是**任何**一次变更
    * 都会走的路（拨开关、记一条剪贴板、加一条笔记…），200ms 后这份默认值就会
@@ -1709,7 +1709,7 @@ handle(CH.TEXT.CAN_REENCODE, async (e, text, enc) => {
           '但目前不提供「另存为该编码」'),
   };
 });
-
+require('./ipc/app-reset')({ handle, app, session, beginReset: () => { clearTimeout(saveTimer); saveTimer = null; flushStore(); factoryResetPending = true; }, endReset: () => { factoryResetPending = false; } });
 /* ================= IPC: fs / hash / crypt / split / dedupe / zip =================
  * 28 个通道全部搬到了 ipc/fs-ops.js（任务 7）。
  * 搬运方式：整段照抄，只有 ++jobSeq → ctx.nextJobSeq()、latestCancelable = X →

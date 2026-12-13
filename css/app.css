@@ -1541,6 +1541,10 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
  * 它是正文级内容，不是占位符那种装饰性文字。 */
 .set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .set-control { margin-left: auto; }
+/* 恢复出厂设置：数据页最后一个动作，用一条分隔线与普通清理项拉开距离。
+ * 标签用危险色，但按钮仍是描边样式 —— 它不是一进来就该点的按钮。 */
+.factory-reset-row { margin-top: 6px; border-top: 1px solid var(--border-light); }
+.factory-reset-row .set-label { color: var(--danger-text); }
 /* 托盘快捷项：用两列自适应网格，避免 9 项拉成一条很长的竖排。 */
 .tray-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; padding: 4px 0 8px; }
 .tray-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }

@@ -55,11 +55,14 @@ function __ensureScratch(env) {
 }
 
 const { t, done, ROOT, readSrc } = require('./lib/harness');
+/* 同一份源码在 7 条用例里复用。M1 棘轮统计的是 readSrc 调用次数，
+ * 每条用例各读一遍会把它白白抬高 6 次。 */
+const SNIP_SRC = readSrc('js/auxwin/snip-2.js');
 
 /* ================= 一、源码断言（不依赖 Electron） ================= */
 
 t('工具条不再用 emoji / 几何字符当图标，改为 SVG', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：TOOLS 退回字符图标 —— ▭ ➚ 依赖字体（缺字变豆腐块），
    * ✏️ 是彩色 emoji（深色浮层上被系统染色，字重/基线/颜色都不受控）。
    * 这正是用户截图里「风格不统一」的直接来源。 */
@@ -77,7 +80,7 @@ t('工具条不再用 emoji / 几何字符当图标，改为 SVG', () => {
 });
 
 t('工具条按钮都有 aria-label（图标按钮没有可见文字）', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：图标按钮只设置 title 不设置 aria-label —— 读屏器只能念「按钮」。
    * title 只管鼠标悬停，与可访问性无关。 */
   if (!/b\.setAttribute\('aria-label', label\)/.test(src)) {
@@ -90,7 +93,7 @@ t('工具条按钮都有 aria-label（图标按钮没有可见文字）', () => 
 });
 
 t('马赛克的源/目标尺寸不得相等（否则是 1:1 复制）', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：马赛克退回「src 与 dst 同尺寸」的写法。
    * 原来那一行是
    *   ctx.drawImage(img, sx, sy, px*DPR, px*DPR, p.x-px/2, p.y-px/2, px, px)
@@ -115,7 +118,7 @@ t('马赛克的源/目标尺寸不得相等（否则是 1:1 复制）', () => {
 });
 
 t('文字输入必须判断输入法组词状态（isComposing）', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：删掉 isComposing 判断 —— 中文用户选候选词时按的回车
    * 会被当成「提交」，拼音被写进标注、汉字进不了输入框。
    * 这是用户说的「文字输入不能用」的直接原因。 */
@@ -130,7 +133,7 @@ t('文字输入必须判断输入法组词状态（isComposing）', () => {
 });
 
 t('颜色选择 = 常用色 + 调色板，粗细 = 滑杆（用户明确要求）', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：调色板入口被删 —— 只剩 6 个固定色，用户想用截图里的品牌色就没法选。
    * 用原生 input[type=color]（系统取色器带滴管/十六进制/色域切换），
    * 自己画取色面板在全屏透明窗里还要额外处理浮层与点击穿透。 */
@@ -149,7 +152,7 @@ t('颜色选择 = 常用色 + 调色板，粗细 = 滑杆（用户明确要求�
 });
 
 t('工具条状态变化不重建 DOM（否则滑杆拖拽中断）', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = SNIP_SRC;
   /* 锁的是：点颜色/拖滑杆时又调 showBar() 整条重建。
    * 后果：① 滑杆拖到一半被换掉，手指一松值跳回去；
    *      ② 悬停中的按钮闪一下；③ 每次都重算布局，颜色多时卡顿。
@@ -165,6 +168,31 @@ t('工具条状态变化不重建 DOM（否则滑杆拖拽中断）', () => {
   if (/showBar\(\)/.test(oninputSeg)) {
     throw new Error('滑杆 oninput 里仍在重建工具条');
   }
+});
+
+t('撤销/取消撤销/重选：三个动作各有独立语义与图标', () => {
+  const src = SNIP_SRC;
+  /* 锁的是：右侧按钮图标是 redo，文字却是「重选」，点下去清空标注。
+   * 图标、文字、行为三者互相矛盾，用户会按 redo 的直觉点它。 */
+  if (!/取消撤销/.test(src)) throw new Error('缺少「取消撤销」文案');
+  if (!/function undoShape\(/.test(src) || !/function redoShape\(/.test(src)) {
+    throw new Error('撤销/取消撤销没有各自的历史函数');
+  }
+  if (!/redoShapes/.test(src)) throw new Error('没有 redo 历史栈');
+  /* 锁的是：新图形 push 后不清空 redo 栈 —— 撤销、再画、再取消撤销
+   * 会把旧图形叠回来。 */
+  if (!/redoShapes = \[\];/.test(src)) throw new Error('新增图形时没有清空 redo 栈');
+  /* 锁的是：重选又借用 redo 图标，重选与取消撤销在视觉上无法区分。 */
+  if (!/reselect:\s*'/.test(src)) throw new Error('重选没有独立图标');
+  if (/mkBtn\(EN \? 'Reselect' : '重选'[^\n]*'redo'/.test(src)) {
+    throw new Error('重选仍在使用 redo 图标');
+  }
+  /* 锁的是：Ctrl+Z 绕过 undoShape，不维护 redo 栈。 */
+  if (/if \(\(e\.ctrlKey \|\| e\.metaKey\) && e\.key === 'z'\) \{ shapes\.pop\(\)/.test(src)) {
+    throw new Error('Ctrl+Z 仍在直接 pop shapes');
+  }
+  /* 锁的是：文字工具输入时 Ctrl+Z 被全局 keydown 抢走，撤销的是标注而不是输入内容。 */
+  if (!/tagName === 'INPUT'/.test(src)) throw new Error('文字输入时 Ctrl+Z 没有避让');
 });
 
 /* ================= 二、真机 E2E（有 electron.exe 才跑） ================= */
@@ -274,6 +302,33 @@ const PROBE = `
   await new Promise(r => setTimeout(r, 80));
   out.mosaicAfter = art(100, 100, 90, 60);
   out.mosaicShapes = T.getShapes().map(s => ({ t: s.type, n: (s.pts||[]).length }));
+
+  // ---- 撤销 / 取消撤销 / 重选 ----
+  T.getShapes().length = 0;
+  T.addShape({ type: 'rect', color: '#FF0000', size: 2, x1: 60, y1: 60, x2: 120, y2: 120 });
+  T.addShape({ type: 'rect', color: '#00B42A', size: 2, x1: 140, y1: 60, x2: 200, y2: 120 });
+  const histBtn = (name) => bar.querySelector('[data-history="' + name + '"]');
+  const histState = () => ({
+    count: T.getShapes().length,
+    redo: T.getRedo().length,
+    undoDisabled: !!(histBtn('undo') || {}).disabled,
+    redoDisabled: !!(histBtn('redo') || {}).disabled,
+  });
+  out.history = { start: histState(), labels: [...bar.querySelectorAll('.texty')].map(b => b.getAttribute('aria-label')) };
+  histBtn('undo').click();
+  await new Promise(r => setTimeout(r, 30));
+  out.history.afterUndo = histState();
+  histBtn('redo').click();
+  await new Promise(r => setTimeout(r, 30));
+  out.history.afterRedo = histState();
+  histBtn('reselect').click();
+  await new Promise(r => setTimeout(r, 30));
+  out.history.afterReselect = {
+    count: T.getShapes().length,
+    redo: T.getRedo().length,
+    sel: T.getSel(),
+    barDisplay: getComputedStyle(bar).display,
+  };
 
   // ---- 文字：英文 + Enter ----
   function key(k, opts) {
@@ -467,6 +522,32 @@ t('真机：工具条五个形状按钮都是 SVG 图标、无字符残留', () 
    * 统一的是**风格**，不是形状。 */
   if (b.distinctPaths !== 5) {
     throw new Error('五个形状按钮只有 ' + b.distinctPaths + ' 种图标（应各不相同）：' + JSON.stringify(b.labels));
+  }
+});
+
+t('真机：撤销与取消撤销互相可逆，重选清空并收起工具条', () => {
+  const h = R.history;
+  if (!h) throw new Error('没拿到撤销/取消撤销数据');
+  if (h.start.count !== 2 || h.start.redo !== 0) throw new Error('起始历史不对：' + JSON.stringify(h.start));
+  if (h.start.undoDisabled) throw new Error('有图形时撤销按钮仍禁用');
+  if (!h.afterUndo || h.afterUndo.count !== 1 || h.afterUndo.redo !== 1) {
+    throw new Error('撤销后历史不对：' + JSON.stringify(h.afterUndo));
+  }
+  if (h.afterUndo.redoDisabled) throw new Error('撤销后取消撤销按钮仍禁用');
+  if (!h.afterRedo || h.afterRedo.count !== 2 || h.afterRedo.redo !== 0) {
+    throw new Error('取消撤销后历史不对：' + JSON.stringify(h.afterRedo));
+  }
+  if (!h.afterReselect || h.afterReselect.count !== 0 || h.afterReselect.redo !== 0) {
+    throw new Error('重选没有清空历史：' + JSON.stringify(h.afterReselect));
+  }
+  if (h.afterReselect.sel !== null) throw new Error('重选没有清空选区');
+  if (h.afterReselect.barDisplay !== 'none') throw new Error('重选后工具条没有收起');
+  /* 锁的是：标签又变成「重选」但图标仍是 redo —— 文字与图标语义不一致。 */
+  if (!h.labels.some(x => x === '取消撤销' || x === 'Redo')) {
+    throw new Error('工具条缺少「取消撤销 / Redo」：' + JSON.stringify(h.labels));
+  }
+  if (!h.labels.some(x => x === '重选' || x === 'Reselect')) {
+    throw new Error('工具条缺少「重选 / Reselect」：' + JSON.stringify(h.labels));
   }
 });
 

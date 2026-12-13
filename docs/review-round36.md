@@ -177,3 +177,36 @@
 - 现在通用打开先做绝对路径校验，再按 `FileKind` 判断：代码类 `unsafeDefault` 与 `risk === 'script'` 默认拒绝并提示用编辑器/快捷启动；文件夹即使名字像 `.exe` 仍按文件夹处理。快捷启动与系统面板属于用户明确入口，显式传 `allowUnsafe: true` 放行；普通文本、图片、PDF 等行为不变。
 - 新增 `scripts/test-fs-open-path.js`：覆盖相对路径拒绝、`.py/.bat` 拒绝且不进入 `shell.openPath`、普通文本放行、显式放行、伪扩展名文件夹放行。定向测试 5/5，lint 与 typecheck 通过。
 - 完整测试重跑：298 个脚本 / 3721 条 PASS / 0 失败（8 个环境跳过项不变），`scripts/assertions-baseline.json` 已重拍为 3721；`test-features-map` 已登记新测试，维护性基线为 `ipc/fs-ops.js` 1982 行。`dist/` 仍未重新打包。
+
+## R229：恢复出厂设置与截图标注历史（2026-12-13 上午）
+
+### 目标
+
+- 在「设置 → 数据与隐私」增加恢复出厂设置，要求清空应用自己的设置、收藏、快捷项、历史、笔记和缓存，同时不删除个人文件、不卸载外部软件。
+- 修复截图标注工具条「重选」文字、redo 图标与实际清空行为三者不一致的问题；右侧改为「取消撤销」，为「重选」单独绘制图标。
+- 不派子代理，不对真实用户数据目录做恢复实测；所有文件层验证使用临时目录。
+
+### 实施
+
+1. **恢复范围**：`lib/factory-reset.js` 把 `hehe-data.json`、`hehe-data.json.corrupt-*`、`notes/`、`clip-img/` 视为用户数据，先复制到 `userData/factory-reset-backup-*`；`logs/`、`preview-tmp/`、`update/` 作为缓存清掉；`bin/`、`hosts-backup/`、`shots/` 保留（外部依赖、系统备份和可能含屏幕内容的诊断截图不能因重置丢失）。
+2. **重置方式**：不手写一份默认 JSON，而是备份成功后删除 `hehe-data.json`，让下次启动走全新安装分支。这样以后新增顶层键不会因为这里复制了一份旧默认结构而漏掉。`defaultStore()` 只作为默认结构的测试基线，不参与实际写盘。
+3. **写盘顺序**：主进程新增 `APP.FACTORY_RESET` 专用通道；`beginReset` 先取消待写盘定时器并同步 `flushStore()`，把内存里最后 200ms 的变更落盘，再封锁后续 flush；之后才备份。备份失败不删原文件，调用 `endReset()` 恢复写盘并继续使用旧数据。
+4. **失败边界**：`app.exit` 抛错时解除写盘封锁并允许重试，避免停在「数据文件已删、但应用永远不重启」的状态；`rmSync` 对日志、笔记、剪贴板图片和更新包增加 3 次重试，减少 Windows 文件占用导致的半清理。
+5. **界面**：数据页崩溃日志之后新增独立分隔的 `factory-reset-row`，按钮使用描边危险样式；点击先 `confirmBox` 二次确认，执行期间禁用并显示「正在重置…」，失败恢复按钮；浏览器模式禁用并解释原因。中英文案与专用通道同步补齐。
+6. **截图工具条**：`js/auxwin/snip-2.js` 拆成三个独立动作——`undoShape()` 撤销最后一个图形、`redoShape()` 取消撤销、`reselect()` 清空选区与历史并收起工具条。redo 箭头归「取消撤销」；「重选」使用新的四角框 + 虚线选择框图标。新增图形统一走 `pushShape()` 清空 redo 栈，避免「撤销 → 画新图 → 取消撤销」把旧图形叠回来。文字输入框内的 Ctrl+Z / Ctrl+Y 不再被全局 keydown 抢走。
+7. **类型收口**：`js/window-globals.d.ts` 补 `JobIndicator`、`PageHotkeys`、`Hotkey`、`CmdPalette`、`__ocrPendingPath`、`__recRegion` 与全局 `isEnterCommit` 声明，应用层类型错误基线从 1664 收紧到 1642。
+
+### 验证
+
+- `npm run typecheck`、`npm run lint -- --quiet` 通过；`test-maintainability-ratchets` 3/0（`main.js` 3746 行，低于基线 3747）；`test-app-type-ratchet` 通过，基线 1642。
+- 定向测试：`test-factory-reset` 8/0、`test-settings-panel` 23/0、`test-snip-toolbar-ui` 15/0、`test-channels-sync` 8/0、`test-ui-consistency` 7/0、`test-features-map` 9/0、`test-test-map` 6/0、`test-source-assertions` 6/0。
+- 完整测试：299 个脚本 / 3732 条 PASS / 0 失败 / 约 571 秒；8 个环境相关脚本跳过（无第二块磁盘、无 8.3 短名、Restart Manager 不可用等，与上轮相同）。`scripts/assertions-baseline.json` 已按 3732 重拍，日志见 `reports/test-output.log`。
+- 本轮未升版本、未重新打包；`dist/` 仍是 0.11.5 旧构建。
+
+### 残留风险
+
+- 没有在真实用户目录上执行恢复出厂设置；真实执行会删除 `hehe-data.json` 并重启应用。文件层与 IPC 编排均由临时目录覆盖，但真实磁盘占用、杀软锁文件等仍需一次人工验收。
+- 备份包含 `clip-img/` 与 `notes/`，大目录复制期间只有按钮忙碌态，没有进度条；重置后旧备份不会自动清理，方便找回，但会在数据目录累积。
+- 不撤销开发环境写入用户 PATH 的条目，也不删除 `bin/`、`hosts-backup/`、`shots/`；这是有意的安全保留，与「完全抹掉所有系统痕迹」不同。
+- 截图工具条的撤销/取消撤销有真机 E2E；Ctrl+Z 输入框避让只有源码契约，未在真实中文输入法下逐键验证。
+

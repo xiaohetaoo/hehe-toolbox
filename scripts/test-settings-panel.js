@@ -301,5 +301,20 @@ t('SP22 关于分区的全局订阅在设置内部切换时也要退订', () => 
     '页面级清理没有复用最新一份订阅，重画仍会累积 onCleanup 闭包');
 });
 
+t('SP23 恢复出厂设置需二次确认，且只走专用 IPC 通道', () => {
+  /* 锁的是：把重置做成一个点了就执行的按钮。它清空收藏、笔记、快捷项，
+   * 没有确认框等于让误点直接造成不可逆损失。 */
+  assert.ok(/data\.factoryConfirm/.test(stripped), '恢复出厂设置缺少二次确认文案');
+  /* 锁的是：渲染层自己删文件/清 localStorage —— 它不知道 userData 下
+   * 哪些目录是应用数据、哪些是用户文件。必须交给主进程专用通道。 */
+  assert.ok(/APP\.FACTORY_RESET,\s*'RESET'/.test(stripped), '没有调用 APP.FACTORY_RESET');
+  assert.ok(/factory-reset-row/.test(stripped), '恢复出厂设置没有独立的分隔样式');
+  /* 锁的是：点击后不锁按钮，慢磁盘上可能连点两次、生成两份备份。 */
+  assert.ok(/resetBtn\.disabled = true/.test(stripped), '执行期间没有禁用按钮');
+  /* 锁的是：失败后按钮永远停在「正在重置…」，用户无法重试。 */
+  assert.ok(/resetBtn\.disabled = false[\s\S]{0,120}data\.factoryBtn/.test(stripped),
+    '失败后没有恢复按钮');
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
