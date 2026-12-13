@@ -1,0 +1,91 @@
+'use strict';
+/* 系统基础查询：屏幕光标/截屏、剪贴板读写、农历换算、二维码生成。
+ *
+ * 从 main.js 搬出的原因：这些都是无状态的小查询，和窗口创建、托盘、
+ * 更新等主进程生命周期无关。搬出后 main.js 只注入 Electron 对象。
+ *
+ * 注意：QRCode 仍在本模块内按需 require（qrcode 首次加载不便宜，
+ * 只有用户真的生成二维码时才付这个代价）。
+ */
+const CH = require('../lib/channels').CHANNELS;
+
+module.exports = function register(deps) {
+  const { handle, screen, desktopCapturer, clipboard, nativeImage, solarlunar } = deps;
+
+/* screen */
+handle(CH.SCREEN.CURSOR, () => {
+  const pt = screen.getCursorScreenPoint();
+  const d = screen.getDisplayNearestPoint(pt);
+  return { x: pt.x, y: pt.y, display: { bounds: d.bounds, scaleFactor: d.scaleFactor } };
+});
+handle(CH.SCREEN.CAPTURE, async () => {
+  const pt = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(pt);
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
+  });
+  /* 与 ipc/snip.js 同一口径：拿不到 display_id 时不能无条件取第一路画面，
+   * 否则副屏上截到的是主屏内容（拖出标签的跟手预览会显示错的窗口）。
+   * 只有一块屏、或者截的本来就是主屏时才允许兜底。 */
+  let src = sources.find(s => s.display_id === String(display.id));
+  if (!src) {
+    const primary = screen.getPrimaryDisplay();
+    if (sources.length === 1 || String(primary.id) === String(display.id)) src = sources[0];
+  }
+  if (!src) throw new Error('无法定位当前显示器的画面（多屏时 display_id 不匹配）');
+  return {
+    dataUrl: src.thumbnail.toDataURL(),
+    display: { bounds: display.bounds, scaleFactor: display.scaleFactor, size: display.size },
+    cursor: { x: pt.x, y: pt.y }
+  };
+});
+
+/* clipboard */
+handle(CH.CLIP.WRITE_TEXT, (e, text) => { clipboard.writeText(text); return true; });
+handle(CH.CLIP.READ_TEXT, () => clipboard.readText());
+handle(CH.CLIP.WRITE_IMAGE, (e, dataUrl) => { clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; });
+handle(CH.CLIP.READ_IMAGE, () => {
+  const img = clipboard.readImage();
+  if (img.isEmpty()) return null;
+  return img.toDataURL();
+});
+
+/* lunar */
+handle(CH.LUNAR.S2L, (e, y, m, d) => solarlunar.solar2lunar(y, m, d));
+/* 【整月一次返回】日历页要点一次翻月就渲染 28~31 格，原来逐日 await
+ * 31 次串行 IPC。农历换算是纯计算，一次算完整月没有任何额外代价，
+ * 却把 31 次往返压成 1 次。
+ * 返回数组下标记为「日 - 1」（第 1 天在 [0]），空位由调用方按星期补。
+ * 单日算失败时该位置为 null 而不是整体抛错 —— 一个月里某天出问题
+ * 不该让整张日历变空白。 */
+handle(CH.LUNAR.MONTH, (e, y, m) => {
+  const yy = Number(y), mm = Number(m);
+  if (!Number.isInteger(yy) || !Number.isInteger(mm) || mm < 1 || mm > 12) {
+    throw new Error('月份参数不合法');
+  }
+  /* 该月有多少天：下个月第 0 天 = 本月最后一天 */
+  const days = new Date(yy, mm, 0).getDate();
+  const out = [];
+  for (let d = 1; d <= days; d++) {
+    try { out.push(solarlunar.solar2lunar(yy, mm, d)); } catch (err) { out.push(null); }
+  }
+  return { year: yy, month: mm, days, items: out };
+});
+handle(CH.LUNAR.L2S, (e, y, m, d, leap) => solarlunar.lunar2solar(y, m, d, !!leap));
+
+/* qrcode (main side, lib is CJS) */
+handle(CH.QR.GENERATE, async (e, text, opts = {}) => {
+  const QRCode = require('qrcode');
+  const buf = await QRCode.toBuffer(text, {
+    type: 'png', width: opts.size || 320, margin: opts.margin != null ? opts.margin : 2,
+    errorCorrectionLevel: opts.level || 'M',
+    color: { dark: opts.dark || '#1D2129', light: opts.light || '#FFFFFF' }
+  });
+  return { b64: buf.toString('base64') };
+});
+/* qr:save 已移除：全项目无调用方，前端早已改用 fs:write-file-b64 自己落盘。
+ * 这条通道曾经是「参数直接来自渲染层、却没有覆盖保护」的任意路径写文件入口，
+ * 后来又补了闸门；但既无人调用，最干净的做法是删掉，
+ * 少一个入口就少一处将来被人重新接上去的风险。 */
+};

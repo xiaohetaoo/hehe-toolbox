@@ -1709,7 +1709,22 @@ handle(CH.TEXT.CAN_REENCODE, async (e, text, enc) => {
           '但目前不提供「另存为该编码」'),
   };
 });
-require('./ipc/app-reset')({ handle, app, session, beginReset: () => { clearTimeout(saveTimer); saveTimer = null; flushStore(); factoryResetPending = true; }, endReset: () => { factoryResetPending = false; } });
+/* 恢复出厂设置：先停掉待写盘的定时器并同步 flush，再封锁后续写盘。
+ * 这段顺序是安全边界的一部分，抽成具名函数，避免注册行变成一行难读的长句。 */
+function beginFactoryReset() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  flushStore();
+  factoryResetPending = true;
+}
+function endFactoryReset() {
+  factoryResetPending = false;
+}
+require('./ipc/app-reset')({
+  handle, app, session,
+  beginReset: beginFactoryReset,
+  endReset: endFactoryReset,
+});
 /* ================= IPC: fs / hash / crypt / split / dedupe / zip =================
  * 28 个通道全部搬到了 ipc/fs-ops.js（任务 7）。
  * 搬运方式：整段照抄，只有 ++jobSeq → ctx.nextJobSeq()、latestCancelable = X →
@@ -1980,83 +1995,8 @@ handle(CH.WIN.RULER_RESIZE, (e, w, h, anchor) => {
   return true;
 });
 
-/* screen */
-handle(CH.SCREEN.CURSOR, () => {
-  const pt = screen.getCursorScreenPoint();
-  const d = screen.getDisplayNearestPoint(pt);
-  return { x: pt.x, y: pt.y, display: { bounds: d.bounds, scaleFactor: d.scaleFactor } };
-});
-handle(CH.SCREEN.CAPTURE, async () => {
-  const pt = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(pt);
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
-  });
-  /* 与 ipc/snip.js 同一口径：拿不到 display_id 时不能无条件取第一路画面，
-   * 否则副屏上截到的是主屏内容（拖出标签的跟手预览会显示错的窗口）。
-   * 只有一块屏、或者截的本来就是主屏时才允许兜底。 */
-  let src = sources.find(s => s.display_id === String(display.id));
-  if (!src) {
-    const primary = screen.getPrimaryDisplay();
-    if (sources.length === 1 || String(primary.id) === String(display.id)) src = sources[0];
-  }
-  if (!src) throw new Error('无法定位当前显示器的画面（多屏时 display_id 不匹配）');
-  return {
-    dataUrl: src.thumbnail.toDataURL(),
-    display: { bounds: display.bounds, scaleFactor: display.scaleFactor, size: display.size },
-    cursor: { x: pt.x, y: pt.y }
-  };
-});
-
-/* clipboard */
-handle(CH.CLIP.WRITE_TEXT, (e, text) => { clipboard.writeText(text); return true; });
-handle(CH.CLIP.READ_TEXT, () => clipboard.readText());
-handle(CH.CLIP.WRITE_IMAGE, (e, dataUrl) => { clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; });
-handle(CH.CLIP.READ_IMAGE, () => {
-  const img = clipboard.readImage();
-  if (img.isEmpty()) return null;
-  return img.toDataURL();
-});
-
-/* lunar */
-handle(CH.LUNAR.S2L, (e, y, m, d) => solarlunar.solar2lunar(y, m, d));
-/* 【整月一次返回】日历页要点一次翻月就渲染 28~31 格，原来逐日 await
- * 31 次串行 IPC。农历换算是纯计算，一次算完整月没有任何额外代价，
- * 却把 31 次往返压成 1 次。
- * 返回数组下标记为「日 - 1」（第 1 天在 [0]），空位由调用方按星期补。
- * 单日算失败时该位置为 null 而不是整体抛错 —— 一个月里某天出问题
- * 不该让整张日历变空白。 */
-handle(CH.LUNAR.MONTH, (e, y, m) => {
-  const yy = Number(y), mm = Number(m);
-  if (!Number.isInteger(yy) || !Number.isInteger(mm) || mm < 1 || mm > 12) {
-    throw new Error('月份参数不合法');
-  }
-  /* 该月有多少天：下个月第 0 天 = 本月最后一天 */
-  const days = new Date(yy, mm, 0).getDate();
-  const out = [];
-  for (let d = 1; d <= days; d++) {
-    try { out.push(solarlunar.solar2lunar(yy, mm, d)); } catch (err) { out.push(null); }
-  }
-  return { year: yy, month: mm, days, items: out };
-});
-handle(CH.LUNAR.L2S, (e, y, m, d, leap) => solarlunar.lunar2solar(y, m, d, !!leap));
-
-/* qrcode (main side, lib is CJS) */
-handle(CH.QR.GENERATE, async (e, text, opts = {}) => {
-  const QRCode = require('qrcode');
-  const buf = await QRCode.toBuffer(text, {
-    type: 'png', width: opts.size || 320, margin: opts.margin != null ? opts.margin : 2,
-    errorCorrectionLevel: opts.level || 'M',
-    color: { dark: opts.dark || '#1D2129', light: opts.light || '#FFFFFF' }
-  });
-  return { b64: buf.toString('base64') };
-});
-/* qr:save 已移除：全项目无调用方，前端早已改用 fs:write-file-b64 自己落盘。
- * 这条通道曾经是「参数直接来自渲染层、却没有覆盖保护」的任意路径写文件入口，
- * 后来又补了闸门；但既无人调用，最干净的做法是删掉，
- * 少一个入口就少一处将来被人重新接上去的风险。 */
-
+/* 屏幕/剪贴板/农历/二维码已拆到 ipc/system-basics.js。 */
+require('./ipc/system-basics')({ handle, screen, desktopCapturer, clipboard, nativeImage, solarlunar });
 /* ================= IPC: ffmpeg 环境与音视频处理 + 屏幕录制 =================
  * ffmpeg:* / target:* / rec:* 三个域的实现都在 ipc/media-ffmpeg.js（任务 6）。
  * 本文件只保留下面这一次 register(ctx, deps) 调用。
@@ -2112,70 +2052,8 @@ require('./ipc/office-convert')({
   tempNames, uniqueTarget, moveFile,
 });
 
-/* ================= IPC: 右键菜单管理 ================= */
-const CTX_ROOTS = [
-  ['HKCR\\*\\shell', '文件 · 自定义菜单'],
-  ['HKCR\\*\\shellex\\ContextMenuHandlers', '文件 · 扩展处理器'],
-  ['HKCR\\Directory\\shell', '文件夹 · 自定义菜单'],
-  ['HKCR\\Directory\\shellex\\ContextMenuHandlers', '文件夹 · 扩展处理器'],
-  ['HKCR\\Folder\\shell', '所有对象 · 自定义菜单'],
-  ['HKCR\\AllFilesystemObjects\\shellex\\ContextMenuHandlers', '全部对象 · 扩展处理器']
-];
-handle(CH.CTXMENU.LIST, async () => {
-  const groups = [];
-  for (const [key, label] of CTX_ROOTS) {
-    const items = [];
-    try {
-      const r = await runCmd('reg', ['query', key, '/s'], { timeout: 20000, encoding: 'gbk', allowNonZero: true });
-      let cur = null, inCommandKey = false; // 进入 Xxx\command 子键后，默认值归属 cur.command 而非 display
-      for (const raw of r.stdout.split(/\r?\n/)) {
-        const line = raw.replace(/\s+$/, '');
-        if (/^HKEY_CLASSES_ROOT/i.test(line)) {
-          // reg 输出使用全称 HKEY_CLASSES_ROOT\...，而 CTX_ROOTS 里是 HKCR 短名；按全称前缀截取
-          const rootFull = key.replace(/^HKCR/i, 'HKEY_CLASSES_ROOT');
-          const sub = line.slice(rootFull.length).replace(/^\\/, '');
-          if (sub && !sub.includes('\\')) {
-            cur = { key, keyPath: line, name: sub, display: '', command: '', disabled: false, hasCommand: false };
-            items.push(cur);
-            inCommandKey = false;
-          } else if (cur && sub === cur.name + '\\command') { cur.hasCommand = true; inCommandKey = true; }
-          else inCommandKey = false;
-          continue;
-        }
-        const m = line.match(/^\s{4}(.+?)\s{2,4}REG_(\S+)\s*(.*)$/);
-        if (!m || !cur) continue;
-        const vn = m[1].replace(/^\(默认\)$|^\(Default\)$/i, '');
-        const vd = m[3].trim();
-        if (vn === '' && inCommandKey) cur.command = vd;
-        else if (vn === '') cur.display = vd;
-        else if (vn === 'LegacyDisable') cur.disabled = true;
-        else if (vn === 'Command' && !cur.command) cur.command = vd;
-      }
-    } catch (err) { /* 键不存在或无权限读取 */ }
-    groups.push({ key, label, items });
-  }
-  return groups;
-});
-handle(CH.CTXMENU.TOGGLE, async (e, item, disable) => {
-  // keyPath 是「从 reg query 输出里正则解析出来的字符串」，再拼进 reg add/delete。
-  // 必须限制在 CTX_ROOTS 这些允许的根之下，否则解析出畸形路径就能写任意注册表位置。
-  const FULL_ROOTS = CTX_ROOTS.map(([k]) => k.replace(/^HKCR/i, 'HKEY_CLASSES_ROOT'));
-  const kp = String((item && item.keyPath) || '');
-  const upper = kp.toUpperCase();
-  const allowed = FULL_ROOTS.some(root => upper === root.toUpperCase() || upper.startsWith(root.toUpperCase() + '\\'));
-  if (!allowed) throw new Error('非法的注册表路径，已拒绝：' + kp);
-  // 只允许两级以内的子项（根\项名 或 根\项名\command），防止深层改写
-  const root = FULL_ROOTS.find(r => upper === r.toUpperCase() || upper.startsWith(r.toUpperCase() + '\\'));
-  const depth = kp.slice(root.length).split('\\').filter(Boolean).length;
-  if (depth > 2) throw new Error('注册表路径层级过深，已拒绝：' + kp);
-  if (disable) {
-    await runCmd('reg', ['add', kp, '/v', 'LegacyDisable', '/t', 'REG_SZ', '/d', '', '/f'], { timeout: 10000 });
-  } else {
-    await runCmd('reg', ['delete', kp, '/v', 'LegacyDisable', '/f'], { timeout: 10000 });
-  }
-  return true;
-});
-
+/* 右键菜单管理已拆到 ipc/context-menu.js；注册表路径白名单也在该模块内。 */
+require('./ipc/context-menu')({ handle, runCmd });
 /* ================= IPC: 电池健康度 ================= */
 handle(CH.SYS.BATTERY_DETAIL, async () => {
   try {
@@ -2217,128 +2095,13 @@ const fileSearchIpc = require('./ipc/file-search')({
  * 录完转 GIF 都调 findFfmpeg / runCmd）—— 理由见该文件头部。
  */
 
-/* ================= IPC: 文件内容搜索（流式） ================= */
-handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
-  if (typeof q !== 'string' || !q.trim()) throw new Error('请输入搜索内容');
-  const id = 'cs' + (++jobSeq);
-  const cancelRef = { canceled: false };
-  const kill = () => { cancelRef.canceled = true; };
-  jobs.set(id, { cancel: kill });
-  latestCancelable = kill;
-  (async () => {
-    const t0 = Date.now();
-    /* 【正则模式必须离开主进程执行】
-     * 原来这里是 `re.test(line)`，跑在主进程上：用户输入 `(a+)+` 这类表达式、
-     * 配 30 个字符就能让 V8 回溯几十秒，而**同步正则一旦开始就无法中断** ——
-     * 主进程卡死等于所有窗口一起冻结，"停止"按钮都点不动，只能强杀进程。
-     * 20MB 的长度闸门对此完全无效（30 个字符就够）。
-     * 现在正则匹配交给 lib/regex-worker（worker_threads + 超时 terminate，
-     * 与「正则测试」页同一份实现）；纯文本模式是转义后的字面量匹配，
-     * 不可能回溯，留在主进程逐行 indexOf 级处理。
-     * 预校验放在起任务之前：语法错误当场回报，不留一个空转的 worker。 */
-    let re = null;
-    if (useRegex) {
-      /* 这里的 g 只是语法预校验，与下面的实际执行保持一致（同样要带 g） */
-      try { new RegExp(q, ci ? 'gi' : 'g'); }
-      catch (err) { send('job:stream', { id, data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
-    } else {
-      re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
-    }
-    const REGEX_TIMEOUT_MS = 3000;
-    const extSet = new Set(String(exts || '').split(/[,\s]+/).map(x => x.toLowerCase().replace(/^\./, '')).filter(Boolean));
-    const limitRaw = Number(limit);
-    const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
-    let matched = 0, scanned = 0, lastSend = 0, slowTimedOut = false, batch = [];
-    const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
-    /* 【正则模式分批喂 worker】每条都起一个 worker 要 24ms 左右（实测），
-     * 大目录下几千个文件白等多分钟。攒到 40 个文件或 8MB 就整批复用同一个
-     * worker；命中顺序仍是遍历顺序，输出与逐文件处理完全一致。 */
-    const RX_BATCH_FILES = 40;
-    const RX_BATCH_BYTES = 8 * 1024 * 1024;
-    let rxPending = [], rxBytes = 0;
-    const flushRegex = async () => {
-      if (!rxPending.length) return;
-      const items = rxPending;
-      rxPending = []; rxBytes = 0;
-      const r = await RegexWorker.runMany(q, ci ? 'gi' : 'g', items.map(x => x.text), { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
-      if (typeof r.timedOutAt === 'number') { slowTimedOut = true; cancelRef.canceled = true; return; }
-      for (let k = 0; k < items.length; k++) {
-        const res = r.results[k];
-        if (!res || !res.ok) continue;
-        for (const h of searchLines.hitsByLine(items[k].text, res.matches, 300)) {
-          matched++;
-          batch.push({ path: items[k].path, line: h.line, text: h.text });
-          if (batch.length >= 30) sendBatch();
-          if (matched >= cap) break;
-        }
-        if (matched >= cap) break;
-      }
-    };
-    try {
-      await walkDir(root, { _cancelRef: cancelRef }, async (item) => {
-        if (cancelRef.canceled || item.type !== 'file') return;
-        scanned++;
-        if (extSet.size && !extSet.has(path.extname(item.path).slice(1).toLowerCase())) return;
-        try {
-          /* item.size 是 walkDir 已经 stat 过的结果，不必再 stat 一次 */
-          if (item.size > 20 * 1024 * 1024) return;
-          const buf = await fsp.readFile(item.path);
-          if (buf.includes(0)) return; // 跳过二进制
-          let text = buf.toString('utf8');
-          if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
-          if (useRegex) {
-            /* 只入队，攒够一批再交给 worker。
-             * 【必须带 g】exec() 对非 global 正则忽略 lastIndex，每次都返回
-             * 同一个匹配 —— 回传的是同一偏移重复 N 次，hitsByLine 按行去重后
-             * 一个文件只报第一行命中，后面的行全被吞掉。 */
-            rxPending.push({ path: item.path, text });
-            rxBytes += item.size || text.length;
-            /* 【首个超时就整趟停，不能"每个文件各等 3 秒"】
-             * 灾难性回溯是表达式本身的性质，换一个文件照样超时。原来这里是
-             * slowFiles++ 然后接着扫下一个：一个 200 个文本文件的目录要空转
-             * 10 分钟，进度条一直在动、命中一直是 0，用户只会以为"搜得慢"。
-             * 现在立刻中止并说清原因。 */
-            if (rxPending.length >= RX_BATCH_FILES || rxBytes >= RX_BATCH_BYTES) await flushRegex();
-          } else {
-            const lines = text.split(/\r?\n/);
-            for (let ln = 0; ln < lines.length; ln++) {
-              if (re.test(lines[ln])) {
-                matched++;
-                batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
-                if (batch.length >= 30) sendBatch();
-                if (matched >= cap) break;
-              }
-            }
-          }
-          const now = Date.now();
-          if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched }) }); }
-        } catch (err) {}
-        if (matched >= cap) cancelRef.canceled = true;
-      });
-      /* 末尾不足一批的也要跑完（walkDir 结束后不会再有 flush 机会） */
-      await flushRegex();
-      sendBatch();
-      /* 【首个超时就把整趟判死】这时若只报「完成：命中 0 行」，用户会以为
-       * 是搜不到，而真相是表达式根本跑不完 —— 必须说出来，并指明下一步。 */
-      const slowHint = slowTimedOut
-        ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
-          + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
-        : null;
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, error: slowHint }) });
-    } catch (err) {
-      /* 【任务必须自己收尾】walkDir 在根目录不存在/无权读取时会抛，
-       * 原实现没有 catch/finally：job 永远留在 jobs 里，界面收不到 done，
-       * 一直停在「正在搜索」。搜索根是用户选的目录，盘符拔出、网络盘
-       * 断线、权限被改都能触发，不是理论路径。 */
-      sendBatch();
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, error: err.message || String(err), ms: Date.now() - t0 }) });
-    } finally {
-      jobs.delete(id);
-    }
-  })();
-  return { id };
+/* 文件内容搜索（流式）已拆到 ipc/content-search.js；这里只注入任务表、
+ * 发送器、目录遍历和正则 worker。 */
+require('./ipc/content-search')({
+  handle, jobs, send, walkDir, fsp, RegexWorker, searchLines,
+  nextJobSeq: () => ++jobSeq,
+  setLatestCancelable: (fn) => { latestCancelable = fn; },
 });
-
 /* ================= IPC: 贴图置顶窗口 ================= */
 /* 【Map 键必须是**字符串**，且读写两侧都要归一】
  * 原来写的是 `pinWins.set(bw.id, bw)` —— bw.id 是数字。但窗口 URL 里传的是
@@ -2415,138 +2178,11 @@ handle(CH.WIN.PIN_CLOSE, (e, id) => {
   return true;
 });
 
-/* ================= IPC: 窗口管理（置顶/透明度/置底） ================= */
-const WINMGR_CS = `
-using System;using System.Text;using System.Runtime.InteropServices;using System.Diagnostics;
-namespace HeheWin{public class Util{
-[DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr l);
-delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
-[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-[DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-[DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-[DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x,int y,int cx,int cy,uint flags);
-[DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int i,int v);
-[DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint cr, byte alpha, uint flags);
-[DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-public static void List(){ EnumWindows(delegate(IntPtr h, IntPtr l){ if(!IsWindowVisible(h)) return true; var sb=new StringBuilder(512); if(GetWindowText(h,sb,512)==0) return true; uint pid; GetWindowThreadProcessId(h,out pid); string pn=""; try{pn=Process.GetProcessById((int)pid).ProcessName;}catch{} int ex=GetWindowLong(h,-20); Console.WriteLine(h.ToInt64()+"\\t"+pid+"\\t"+(((ex&0x8)!=0)?1:0)+"\\t"+pn+"\\t"+sb.ToString().Replace("\\t"," ")); return true;}, IntPtr.Zero); }
-public static string Topmost(long h, bool on){ SetWindowPos((IntPtr)h, on?new IntPtr(-1):new IntPtr(-2),0,0,0,0,0x3); return "OK"; }
-public static string Bottom(long h){ SetWindowPos((IntPtr)h, new IntPtr(1),0,0,0,0,0x3); return "OK"; }
-public static string Opacity(long h, int alpha){ var p=(IntPtr)h; int ex=GetWindowLong(p,-20); if(alpha>=255){ SetWindowLong(p,-20,ex & ~0x80000); } else { if((ex&0x80000)==0) SetWindowLong(p,-20,ex|0x80000); SetLayeredWindowAttributes(p,0,(byte)alpha,2);} return "OK"; }
-/* 摆位置。三件事缺一不可：
- *   1) ShowWindow(SW_RESTORE)：最大化/最小化的窗口直接 SetWindowPos
- *      不会按预期移动（Win32 的既定行为，不是 bug）；
- *   2) SetWindowPos 用 SWP_NOZORDER | SWP_NOACTIVATE：不动 Z 序、不抢焦点
- *      —— 一次摆四个窗口时若每个都激活，最后焦点会落在最后一个上；
- *   3) 返回 "OK" 让调用方能区分「成功」与「静默没动」。 */
-public static string Place(long h, int x, int y, int w, int hgt){
-  var p=(IntPtr)h;
-  ShowWindow(p, 9);
-  SetWindowPos(p, IntPtr.Zero, x, y, w, hgt, 0x4 | 0x10);
-  return "OK";
-}
-}}
-`;
-async function winmgrRun(method) {
-  const r = await ps('Add-Type -TypeDefinition @\'\n' + WINMGR_CS + '\n\'@\n' + method, 25000);
-  return r.stdout;
-}
-/* 窗口句柄必须是正的安全整数：+hwnd 对 'abc'/NaN 会拼成 NaN 交给 C#，
- * 报错信息只剩解析失败。四个窗口操作共用这一处校验（R24-16）。 */
-function hwndNum(v) {
-  const n = Number(v);
-  if (!Number.isSafeInteger(n) || n <= 0) throw new Error('窗口句柄不合法：' + String(v));
-  return n;
-}
-/* 【慢查询加缓存】实测单次 winmgr:list 在本机要数秒，
- * 而它只是只读查询、结果变化慢。缓存 30 秒，
- * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
-const cWinmgrList = makeCached(async () => {
-  const out = await winmgrRun('[HeheWin.Util]::List()');
-  const rows = [];
-  for (const line of out.split(/\r?\n/)) {
-    const p = line.split('\t');
-    if (p.length >= 5 && /^\d+$/.test(p[0])) rows.push({ hwnd: p[0], pid: +p[1], topmost: p[2] === '1', proc: p[3], title: p.slice(4).join('\t') });
-  }
-  return rows;
-}, { ttlMs: 30000, name: 'winmgr:list' });
-handle(CH.WINMGR.LIST, (e, p) => cWinmgrList.get(!!(p && p.force)));
-handle(CH.WINMGR.TOPMOST, (e, hwnd, on) => winmgrRun(`[HeheWin.Util]::Topmost(${hwndNum(hwnd)}, ${on ? '$true' : '$false'})`));
-handle(CH.WINMGR.BOTTOM, (e, hwnd) => winmgrRun(`[HeheWin.Util]::Bottom(${hwndNum(hwnd)})`));
-handle(CH.WINMGR.OPACITY, (e, hwnd, alpha) => winmgrRun(`[HeheWin.Util]::Opacity(${hwndNum(hwnd)}, ${Math.max(20, Math.min(255, alpha | 0))})`));
-/* 把窗口摆到指定矩形（窗口布局工具）。
- *
- * 【参数全部强制取整并夹取】坐标来自渲染层的布局计算，理论上已经是整数，
- * 但 IPC 是信任边界之外 —— 传进来 NaN/负数会让 SetWindowPos 把窗口
- * 挪到屏幕外甚至出现诡异尺寸，而用户看不到任何报错。
- * 这里统一 (x|0) 再夹到合理范围。 */
-handle(CH.WINMGR.PLACE, (e, hwnd, x, y, w, hgt) => {
-  const num = (v, lo, hi, def) => {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return def;
-    return Math.max(lo, Math.min(hi, Math.round(n)));
-  };
-  const px = num(x, -30000, 30000, 0);
-  const py = num(y, -30000, 30000, 0);
-  /* 最小 100×80：再小就不是"窗口"了，而且有些应用会在极小时崩溃 */
-  const pw = num(w, 100, 20000, 800);
-  const ph = num(hgt, 80, 20000, 600);
-  return winmgrRun(`[HeheWin.Util]::Place(${hwndNum(hwnd)}, ${px}, ${py}, ${pw}, ${ph})`);
-});
+/* 窗口管理（置顶/置底/透明度/摆放）已拆到 ipc/window-manager.js；
+ * 这里只注入 PowerShell 执行器与列表缓存工厂。 */
+const windowManagerIpc = require('./ipc/window-manager')({ handle, ps, makeCached });
+/* 已搬出的文件占用/链接/目录搬家/ACL 设计说明存档在 docs/legacy-main-notes.md；main.js 不再保留无对应实现的死注释。 */
 
-/* ================= 已搬出的域（历史文档区） =================
- * 「文件占用解锁 / 链接体检与清理 / 目录搬家 / 权限修复与取得所有权」四个域的实现
- * 都在 ipc/dir-acl-links.js（见那边的文件头）。下面这一段是**搬出时没跟过去的
- * JSDoc 与设计说明** —— 它们描述的函数在本文件里已经不存在了。
- *
- * 【为什么先留着，而不是直接删掉】
- * 这些说明记的是「为什么这么写」的取舍（例如为什么重建链接不能一律用 junction、
- * 为什么比较路径不能直接比字符串），ipc/dir-acl-links.js 里的行内注释只保留了
- * 结论。把它们原地删掉等于把这些取舍一起删掉；要彻底清理，应该把它们逐条搬到
- * 对应函数上方（注意有几个函数搬过去时改了名：copyTreeSkippingLinks →
- * copyTreeExcludingLinks、absLinkTarget → linkTargetAbs、isInsideRoot → isInsideTree）。
- *
- * 【读代码时注意】这一段里**没有任何可执行代码**，别在这里找 handler。
- * 下面唯一活着的是 shortErr（其它域通过 deps 注入复用它）。 */
-
-/* 【为什么必须每次重新 Add-Type】
- * ps() 每次都会启动一个**新的 powershell.exe 进程**，Add-Type 定义的
- * 类型只存在于那一个进程里，进程退出就没了。
- * 早期这里用一个进程内布尔标志做「已编译就跳过 Add-Type」的缓存，
- * 结果第二次调用必然报「找不到类型 [HeheFiles.Util]」——
- * 缓存的是「本 Node 进程编译过」，而真正需要类型的 PowerShell 进程早换了。
- *
- * 代价是每次多 0.4~1.2 秒的编译时间。这个代价值得付：
- * 想省掉它就得维持一个常驻 PowerShell runspace 或落盘一个 C# 程序集，
- * 两者都会引入生命周期管理与清理问题，为一个只读查询不值得。
- * 后人不要把它改回缓存 —— 改了就是必现的功能失效。
- */
-
-
-
-/* 一次查多个文件时，也要能查「目录里所有被占用的文件」——
- * 删目录删不掉时最有用。这里只扫一层，避免大目录卡死。 */
-
-/* 批量 PowerShell 查询的分块大小。
- *
- * 【为什么必须分块】把几百个路径拼成一个数组字面量一次传进去会撞上
- * Windows 命令行上限（约 32767 字符），Node 直接抛 spawn ENAMETOOLONG，
- * PowerShell 根本没启动。实测：单路径 91 字符时，500 个就超限。
- * 每块 60 个路径：即便单个路径 200 字符也只占 1.2 万字符，留足余量。
- *
- * 【位置说明】这个常量最早定义在文件靠后处，而 link:scan / linkNatures /
- * rmQueryLockers 都在它之前就用到它。虽然 handler 是启动后才调用的（那时
- * const 早已初始化），但依赖「声明顺序」的代码一旦被提到模块顶层就会 TDZ 崩，
- * 所以现在统一放在文件靠前的公共常量区（见前面 PS_PATH_BATCH 的定义）。 */
-
-/**
- * 把错误压成一句人话。
- * Node 的 spawn 失败会把**整条命令行**塞进 message（几千字符），
- * 直接显示在界面上等于没给信息。这里保留错误码 + 前一段文字。
- *
- * @param {Error & {code?: string}} err  Node 的系统错误都带 code（ENOENT / EPERM …）
- * @returns {string}
- */
 function shortErr(err) {
   const code = String((err && err.code) || '').trim();
   const msg = String((err && err.message) || err || '').replace(/\s+/g, ' ').trim();
@@ -2554,239 +2190,6 @@ function shortErr(err) {
   return code && msg.indexOf(code) === -1 ? code + ' ' + head : head;
 }
 
-/* ================= IPC: 链接体检与清理（reparse point） =================
- * 只读为主：枚举 reparse point、逐个判定，僵尸链接可批量清理，
- * 其余类型只提示不动手。
- *
- * 【清理的硬约束】删链接必须用 links.removeLinkOnly()，
- * 它内部复核「这确实是链接本身」并拒绝任何解析后的目标路径。
- * 实测：对 realpath 结果做 recursive 删除会删光真实数据（连 junction 也没了）。
- * 所以本模块**不允许**自己写 fs.rm —— 所有删除都经那一层。
- */
-
-/* 遍历目录树，收集所有 reparse point。不进入链接目标（避免把目标里的
- * 链接也算进来、也避免环导致的死循环）。 */
-
-
-
-/* 把链接集合转成「相对源根的 posix 相对路径」映射，便于目标侧重建。 */
-
-/* 判断某个路径是否落在「被排除的链接」列表里。
- * 用规范化后的相对路径做精确比较，避免前缀误伤
- * （/a/link 不应把 /a/link2 也算进去）。 */
-
-/**
- * 复制目录树，但**跳过**给定的链接路径（不跟随、不重建）。
- *
- * 为什么不用 fs.cp：它没有 exclude 参数，且遇到 reparse point 会尝试
- * symlink() 而失败（见调用处的实测）。这里自己 walk：
- *   - 目录：mkdir + 递归
- *   - 普通文件：copyFile
- *   - 链接：完全跳过（交给 restoreLinksIntoTarget 重建）
- *
- * @param {string} srcAbs
- * @param {string} dstAbs
- * @param {string[]} linkList 源侧链接的绝对路径
- * @returns {Promise<{files:number, dirs:number, skippedDisappeared:number, disappeared:string[]}>}
- */
-
-/**
- * 在目标侧按相对路径重建源目录树里的链接。
- *
- * 【按链接的性质重建，不能一律用 junction】
- * 目录链接用 'junction'：Windows 上创建 junction **不需要**
- * SeCreateSymbolicLinkPrivilege（这正是它能在非管理员下工作的原因）。
- * 文件链接必须用符号链接：junction 只能指向目录，把文件链接重建为 junction
- * 会得到一个打不开的坏链接，而创建本身**不报错** —— 搬家说成功、
- * 用户却发现那个链接成了死链。这类失败现在就如实报出来（走 failed 中止流程）。
- *
- * 目标解析不到（例如指向另一个盘、该盘现在不在）时：目录链接仍能建出来
- * （Windows 允许悬空 junction），文件链接则要特权、失败即上报。
- *
- * @param {string} srcAbs
- * @param {string} dstAbs
- * @param {string[]} linkList
- * @param {Map<string,string>} [natures] linkNatures 的结果（缺省时当场判定）
- * @returns {Promise<{created:number, failed:Array, fileLinks:number}>}
- */
-
-/**
- * 链接声明的目标，绝对化。
- *
- * 【相对目标必须按链接所在目录解析】path.resolve(target) 是按**当前工作目录**
- * 解析的 —— 对一个目标写成相对路径的符号链接，算出来的位置和它真正的指向
- * 可以完全无关（进程 cwd 是什么就是什么）。这里显式用链接所在目录。
- *
- * @param {string} linkPath 链接自身路径
- * @returns {string} 绝对目标路径
- */
-
-/**
- * 供比较用的路径归一：把 8.3 短名、subst 虚拟盘、经由符号链接父目录写出的
- * 路径都解析成同一种字面量，再比较。
- *
- * 【为什么不能直接比字符串】fs.readlinkSync 返回的是链接**声明的原始字符串**。
- * 它可能是：
- *   - 8.3 短名：C:\...\VERYLO~1\sub（实测本机 Temp 下必然出现）
- *   - subst 出来的虚拟盘：X:\sub
- *   - 经由符号链接父目录写出的路径
- * 这些写法都不是源目录字面量的「扩展」，path.relative 判不出来 ——
- * 于是「目标在源树内部」的链接被照抄，源改名后变成死链。
- * 实测：源 C:\...\VeryLongSourceDirectoryName，用短名建的 junction
- * readlink 返回 ...\VERYLO~1\sub，纯字符串比较判成 false。
- *
- * 解析失败（悬空链接、无权限）时退回 path.resolve —— 保持原来的字面比较行为，
- * 不能因为解析不了就把「悬空内链」漏判掉。
- *
- * @param {string} p
- * @returns {string} 归一后的绝对路径
- */
-
-/**
- * 目标是否落在源目录树内部（含源目录自身）。
- * 两侧都先过 normalizeForComparePath，再交给 path.relative 判前缀关系
- * （Windows 上大小写不敏感，且不会被「同前缀」骗过：C:\a\b 与
- *  C:\a\bc 是两回事）。
- *
- * @param {string} absPath
- * @param {string} rootAbs
- * @returns {boolean}
- */
-
-/* 收集「可以安全注册给 Restart Manager」的探测路径。
- *
- * 【为什么只收普通文件】实测二分：注册普通文件 -> 正常返回占用进程；
- * 注册目录（哪怕只是父目录）-> ERR list 5；注册 junction/符号链接 -> ERR list 5；
- * 混合注册 -> 整批 ERR 5。
- * 这类条目会让**整个查询**失败，而不是「这一项没查到」。
- * 用 readdir 的 withFileTypes 判断，不额外 stat，也不跟随链接。
- *
- * @param {string} dir 源目录
- * @returns {Promise<{files:string[], error:string|null}>}
- */
-
-/**
- * 判断一个链接指向的是**目录还是文件**（dir / file / unknown）。
- *
- * 【为什么必须区分】重建时一律用 junction 是错的：junction 只能指向目录，
- * 把一个「文件符号链接」重建为 junction，得到的是一个打不开的坏链接，
- * 而创建本身不报错 —— 搬家显示成功、用户却发现某个链接变成了死链。
- * 判据用 statSync（跟随链接）拿到目标类型；目标不在（悬空链接）或没权限时
- * 返回 unknown，由调用方再用 PowerShell 的 Attributes 兜底（见 linkNatures）。
- *
- * @param {string} p 链接自身路径
- * @returns {'dir'|'file'|'unknown'}
- */
-
-/**
- * 批量判定链接性质。先走 statSync 这条零成本的路，剩下的（悬空/无权限）
- * 用**一次** Get-Item 批量取 Attributes —— 即使目标不存在，
- * reparse point 自身带的 FILE_ATTRIBUTE_DIRECTORY 仍能告诉我们它是目录链接。
- *
- * @param {string[]} list 链接绝对路径
- * @returns {Promise<Map<string,string>>} 小写路径 → 'dir' | 'file'
- */
-
-/* ================= IPC: 目录搬家（建链接替身） =================
- * 高危能力（dir-move），默认关闭。流程见 lib/dir-move.js 顶部注释。
- * 每一步都通过 job:progress 回报，界面上逐步显示而不是一个转圈。
- */
-
-/* 【为什么需要一个模块级单飞标志】
- * 渲染层的 state.running 只在**当前页面实例**里有效：用户离开工具页再回来，
- * 会拿到全新的 state（running=false），于是能对同一对路径再发起一次搬家，
- * 与主进程里仍在跑的那次重叠 —— cp 与 rename 交叉，结果不可预测。
- * 所以互斥必须放在主进程。
- *
- * 不用 jobs map 的 cancel 机制：这条流程不支持中途取消（复制/改名/建链接
- * 做到一半被 cancel 会留下危险中间态），所以这里只拒绝、不取消。 */
-
-/* 实际执行搬家。**严格按 dir-move.js 的状态机走**，每一步失败都按
- * rollbackPlan 给的 actions 回退，不许临时发挥。
- *
- * 回报方式：通过 job:stream 逐条推送进度（界面上逐步显示，而不是转圈）。
- * 任何一步失败都会：① 执行回退 ② 把「数据现在在哪」如实告诉用户。 */
-
-/* 搬家的实际流程。拆成独立函数，让上面的单飞包装保持简洁：
- * 置位/复位与业务逻辑分开，避免以后有人在流程里 return 时忘了复位。 */
-
-/* 把 .bak 改回原名；成功与否都要如实回报。 */
-/* ================= IPC: 权限修复与取得所有权 =================
- * 「文件删不掉」的另一半原因（另一半是占用，见 file:who-locks）。
- *
- * 【分寸】只处理用户**显式选中的那一个**路径：
- *   - 不枚举、不全盘扫描、不批量套用（这是刻意的，见 lib/acl-repair.js 注释）；
- *   - 执行前必须把「会影响多少子项」算出来，界面上大字提示；
- *   - 递归必须是用户自己勾的，不默认递归。
- *
- * 复用 path-guard：它本来就是所有删除的必经闸门。它拒绝时，
- * 除了报「拒绝操作」，还把「可以提权修复」作为可选下一步递出去
- * （系统关键目录除外 —— 那些不该引导用户去改权限）。
- */
-
-/* 是否以管理员身份运行。用 PowerShell 查 WindowsPrincipal，比 fs 探测可靠。
- *
- * 【返回三态：true / false / null（未知）】
- * 原实现 catch 里写死 `_isAdminCache = false`，而 _isAdminCache 是模块级变量、
- * 永不失效 —— 首次调用时 PowerShell 只要出一次瞬时问题（超时、被杀软拦、
- * 组策略覆盖了 ExecutionPolicy），这个进程余下的整个生命周期都认定
- * 「不是管理员」，于是 acl:repair 一直报「修复权限需要管理员权限」，
- * 直到用户重启应用。用户明明是管理员却被告知不是，没有任何办法自证。
- *
- * 这与本文件反复强调的原则（读不到就说读不到，不要编造）正好相反。
- * 现在：只有**真的拿到了明确的 '0'/'1'** 才缓存；查询失败返回 null 且不缓存，
- * 下次调用会重新尝试。调用方把 null 当作「未知」处理（不要当成 false 去拦人）。 */
-
-/* 读当前所有者与 ACL 摘要。读不到就如实返回 null，不编造。
- *
- * 【为什么先取当前用户名，再解析 icacls】
- * parseIcacls 的第二个参数 userName 决定每条 ACE 的 mine 归属，而
- * hasFull 的语义是「当前用户自己有没有完全控制」（见 lib/acl-repair.js 里
- * 那段说明）。早期这里把取用户名的 ps 放在解析**之后**，解析时 userName
- * 恒为 undefined —— 于是 hasFull 恒 false，两条判据连带着全错：
- *   acl:diagnose 对权限正常的文件也报「缺少写入权限」；
- *   acl:repair 修完复核 gained 恒 false，界面永远说「复核没读到完全控制」。
- * 这是「结论必错」的 bug，所以顺序是硬的：先拿 me，再解析。 */
-
-
-
-
-/* 把 .bak 改回原名；成功与否都要如实回报。 */
-
-/* 逐文件校验：每个文件比大小；再抽样若干做 SHA-256。 */
-
-
-/* 验证「链接可读」：真的从原路径读一遍文件，而不是只看链接存不存在。
- * 这一步能抓住「链接建立了但指向空/指向错地方」的情况。 */
-/**
- * 抽验目标树里的链接是不是都能打开。
- *
- * 【为什么需要它】verifyLinkReadable 只看「原路径那个链接」，
- * 而搬家搬的是一整棵树，树里可能还嵌着别的链接。这些链接在复制阶段
- * 是跳过、在 restoreLinksIntoTarget 里重建的 —— 一旦重建时目标算错
- * （例如照抄了源侧的旧绝对路径，而源目录随后改名成 .hehe-bak），
- * 它们就会指向一个已经不存在的位置。此时流程其余步骤全都看不出问题：
- * verifyCopy 跳过链接、verifyLinkReadable 只看顶层，界面最后显示「搬家完成」。
- *
- * 调用时机必须是**源目录改名之后**（否则旧路径仍然有效，坏链看不出来）。
- *
- * 【只要求「源侧本来就可读」的那些】
- * 源侧本来就悬空的链接（目标盘没插、目标已被删）在搬家前就是坏的，
- * 搬家把它原样保留，不该因此判这次搬家失败。哪些链接源侧可读，
- * 由 restoreLinksIntoTarget 在重建时逐个探好并回传，这里直接用。
- *
- * @param {string} dstRoot 目标根目录（源已改名，这里只剩新位置）
- * @param {string[]} srcReadableLinks 源侧可读的链接（源侧路径，用来在目标侧定位与报错）
- * @returns {Promise<{ok:boolean, reason:string, sampled:number, checked:number}>}
- */
-
-
-/* 打开文件、读前 n 个字节就关掉。返回实际读到的字节数（0 也算成功：
- * 空文件通过链接读得到 0 字节，这恰恰说明链接是通的）。 */
-
-/* ================= 7z 压缩包（7za  系统 7-Zip） ================= */
-/* 本域已搬到 ipc/seven-zip.js。
- */
 const sevenIpc = require('./ipc/seven-zip')({
   handle,
   runCmd,
@@ -2794,192 +2197,14 @@ const sevenIpc = require('./ipc/seven-zip')({
 /* 取回被其他域共用的实现（见模块头注释） */
 const { sevenPwdArg, findSevenFull, sevenZa } = sevenIpc;
 
-/* ================= IPC: WiFi 密码查看 ================= */
-handle(CH.WIFI.PROFILES, async () => {
-  const r = await runCmd('netsh', ['wlan', 'show', 'profiles'], { timeout: 15000, encoding: 'gbk', allowNonZero: true });
-  const names = [];
-  for (const line of r.stdout.split(/\r?\n/)) {
-    const m = line.match(/(?:所有用户配置文件|All User Profile)\s*:\s*(.+)$/);
-    if (m) names.push(m[1].trim());
-  }
-  if (!names.length) throw new Error('未找到已保存的 WiFi 配置文件（可能没有无线网卡或未连接过 WiFi）');
-  return { names };
-});
-handle(CH.WIFI.KEY, async (e, name) => {
-  const r = await runCmd('netsh', ['wlan', 'show', 'profile', 'name=' + name, 'key=clear'], { timeout: 15000, encoding: 'gbk' });
-  const out = r.stdout;
-  /* 【必须逐行取，不能对整段跑 /...$/】
-   * netsh 的输出是**多行**文本（配置信息 / 连接性设置 / 安全设置 / 安全密钥 几节）。
-   * 没有 /m 标志时，`$` 只匹配整个字符串的末尾，而 stdout 结尾是换行符 ——
-   * 于是 `关键内容 : P@ssw0rd123` 永远匹配不上，key 恒为 undefined。
-   * 渲染层拿到空字符串后显示「（开放网络无密码）」，也就是**所有加密 WiFi
-   * 都会被报成开放网络**：不是报错，而是一个确定的错误结论。
-   * 同文件的 wifi:profiles 就是按行 split 的，两处写法不一致印证这是遗漏。
-   * 用逐行 + 冒号（中英文）取值，比加 /m 更稳：还能避开行尾 \r。 */
-  const kvOf = (re) => {
-    const line = String(out || '').split(/\r?\n/).find((l) => re.test(l)) || '';
-    const m = line.match(/[:：]\s*(.*)$/);
-    return m ? m[1].trim() : '';
-  };
-  const key = kvOf(/关键内容|Key Content/i);
-  const auth = kvOf(/身份验证|Authentication/i);
-  return { key, auth, raw: out };
+/* ================= IPC: WiFi / TTS / 服务与电源（已搬到 ipc/system-tools.js） ================= */
+const systemToolsIpc = require('./ipc/system-tools')({
+  handle, ps, runCmd, jobs, send, spawn, spawnDetached,
+  nextJobSeq: () => ++jobSeq,
+  path, fsp, crypto, pathGuard, tempNames, writeFileAtomic, pathExists, makeCached,
+  dangerousEnabled, dangerousDenied,
 });
 
-/* ================= IPC: 文本朗读（System.Speech 本地 TTS） ================= */
-/* 【慢查询加缓存】实测单次 tts:voices 在本机要数秒，
- * 而它只是只读查询、结果变化慢。缓存 300 秒，
- * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
-const cTtsVoices = makeCached(async () => {
-  const r = await ps(`Add-Type -AssemblyName System.Speech; $p=New-Object System.Speech.Synthesis.SpeechSynthesizer; @($p.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }) | ConvertTo-Json -Compress`, 25000);
-  let arr; try { arr = JSON.parse(r.stdout || '[]'); } catch (e) { arr = []; }
-  if (!Array.isArray(arr)) arr = [arr];
-  return { voices: arr.filter(Boolean) };
-}, { ttlMs: 300000, name: 'tts:voices' });
-handle(CH.TTS.VOICES, (e, p) => cTtsVoices.get(!!(p && p.force)));
-function ttsEsc(s) { return String(s == null ? '' : s).replace(/'/g, "''"); }
-/** 把界面传来的数值夹到合法范围；非数字回落到默认值。
- * 旧写法直接 `[int]${Math.max(..., volume)}`，volume 是 "abc" 时会生成
- * `[int]NaN` —— PowerShell 抛错，用户只看到一句看不懂的异常。 */
-function ttsInt(v, min, max, def) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return def;
-  return Math.max(min, Math.min(max, Math.round(n)));
-}
-handle(CH.TTS.SPEAK, (e, { text, voice, rate, volume }) => {
-  const id = 'tts' + (++jobSeq);
-  /* 渲染层已经拦 5000 字，但 IPC 不能只靠界面：整段一次性 Speak 会把
-   * 主进程锁在语音引擎里，停止按钮也要等它自己结束。 */
-  if (String(text == null ? '' : text).length > 5000) throw new Error('文本过长（>5000 字），请分段朗读');
-  const safeRate = ttsInt(rate, -10, 10, 0);
-  const safeVolume = ttsInt(volume, 0, 100, 100);
-  const script = `Add-Type -AssemblyName System.Speech; $p=New-Object System.Speech.Synthesis.SpeechSynthesizer;` +
-    (voice ? `try{$p.SelectVoice('${ttsEsc(voice)}')}catch{};` : '') +
-    `$p.Rate=[int]${safeRate};$p.Volume=[int]${safeVolume};$p.Speak('${ttsEsc(text)}')|Out-Null`;
-  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true });
-  const kill = () => { try { spawnDetached('taskkill', ['/pid', String(proc.pid), '/t', '/f']); } catch (e) {} };
-  jobs.set(id, { cancel: kill });
-  /* 【必须挂 error 监听】powershell.exe 起不来时（被安全软件拦住、PATH 被改）
-   * 这个 spawn 会 emit 'error'，而这里原来只有 'exit' ——
-   * 没有 error 监听时它会升级成 uncaughtException，用户点「朗读」
-   * 换来的是整个程序崩掉 + 下次启动标「上次异常退出」。
-   * 与 exit 同样要销账并回一个 done:true，否则渲染层的朗读按钮永远处于
-   * 「正在朗读」状态（它靠 done:true 复位）。 */
-  proc.on('error', () => { jobs.delete(id); send('job:stream', { id, data: JSON.stringify({ done: true }) }); });
-  proc.on('exit', () => { jobs.delete(id); send('job:stream', { id, data: JSON.stringify({ done: true }) }); });
-  return { id };
-});
-handle(CH.TTS.WAV, async (e, { text, out, voice, rate, volume }) => {
-  if (!out || typeof out !== 'string') throw new Error('导出路径无效');
-  /* 导出会先在目标同目录写 .hehe-w-* 临时 WAV，再原子替换。临时文件
-   * 也属于「往这个目录写」，所以覆盖闸门必须在 mkdir/合成**之前**：
-   * 原实现只靠最后的 writeFileAtomic 兜底，保护目录里仍会被创建临时文件
-   * （甚至先白白合成整段语音）。 */
-  const outBad = pathGuard.checkOverwritable(out);
-  if (outBad) throw pathGuard.err(outBad.code, outBad.reason, '请换一个导出路径（不要指向系统目录或盘符根）');
-  if (String(text == null ? '' : text).length > 5000) throw new Error('文本过长（>5000 字），请分段导出');
-  /* 【先写临时文件，成功后再原子替换】SetOutputToWaveFile 是直接创建/截断
-   * 目标文件的：语音合成到一半失败（音色不可用、磁盘满、进程被杀）时，
-   * 用户原有的同名 WAV 已经被截断成半截。旧实现还直接用 out 作为
-   * PowerShell 的输出路径，连覆盖闸门都没过。 */
-  const tag = process.pid + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex');
-  const tmp = tempNames.writeTmp(out, tag) + '.wav';
-  await fsp.mkdir(path.dirname(tmp), { recursive: true });
-  const safeRate = ttsInt(rate, -10, 10, 0);
-  /* 【导出要跟试听一致】旧实现只传 rate，界面上的音量滑杆对导出的 WAV
-   * 完全无效：用户把音量调到 20 导出，文件仍是 100。这里补 Volume。 */
-  const safeVolume = ttsInt(volume, 0, 100, 100);
-  const script = `Add-Type -AssemblyName System.Speech; $p=New-Object System.Speech.Synthesis.SpeechSynthesizer;` +
-    (voice ? `try{$p.SelectVoice('${ttsEsc(voice)}')}catch{};` : '') +
-    `$p.Rate=[int]${safeRate};$p.Volume=[int]${safeVolume};$p.SetOutputToWaveFile('${ttsEsc(tmp)}');$p.Speak('${ttsEsc(text)}');$p.Dispose();Write-Output OK`;
-  try {
-    const r = await ps(script, 300000);
-    if (!(await pathExists(tmp))) throw new Error('导出失败' + (r.stderr ? '：' + r.stderr.slice(0, 200) : ''));
-    /* writeFileAtomic 自带覆盖闸门（关键目录 / 其他用户目录），并在
-     * Windows rename 失败时走「备份 → 就位 → 删备份」的可回滚流程。 */
-    const buf = await fsp.readFile(tmp);
-    await writeFileAtomic(out, buf);
-    return { out, size: buf.length };
-  } finally {
-    try { await fsp.rm(tmp, { force: true }); } catch (err) {}
-  }
-});
-
-/* ================= IPC: 服务与电源计划 ================= */
-// ServiceControllerStatus 枚举：1=Stopped 2=StartPending 3=StopPending 4=Running 5=ContinuePending 6=PausePending 7=Paused
-// ConvertTo-Json 会把枚举序列化成数字，直接传给渲染端会与字符串 'Running' 比对不上，
-// 导致所有服务都显示成「已停止」、「停止」按钮永远不出现。这里统一转成字符串。
-const SVC_STATUS = { 1: 'Stopped', 2: 'StartPending', 3: 'StopPending', 4: 'Running', 5: 'ContinuePending', 6: 'PausePending', 7: 'Paused' };
-handle(CH.SVC.LIST, async () => {
-  const r = await ps(`@(Get-Service | Select-Object Name,DisplayName,Status,StartType | ConvertTo-Json -Compress)`, 30000);
-  let arr; try { arr = JSON.parse(r.stdout || '[]'); } catch (e) { arr = []; }
-  if (!Array.isArray(arr)) arr = [arr];
-  return arr.map(s => ({
-    Name: s.Name,
-    DisplayName: s.DisplayName || s.Name,
-    Status: typeof s.Status === 'number' ? (SVC_STATUS[s.Status] || String(s.Status)) : String(s.Status || ''),
-    StartType: s.StartType
-  }));
-});
-/* 关键服务黑名单：停掉它们会造成难以察觉的长期系统损坏
- *   rpcss/dcomlaunch -> RPC 与 COM 基础，停掉大量程序立即失效
- *   eventsystem/eventlog -> 事件日志，丢了就查不到故障记录
- *   bits -> 后台传输，停掉 Windows Update / 商店更新全挂
- *   windefend -> Defender，停掉等于裸奔
- *   schedule -> 任务计划，所有计划任务失效
- *   plugplay / power -> 设备即插即用与电源管理
- *   cryptsvc -> 加密服务，证书/HTTPS 相关全线异常
- *   wuauserv -> Windows Update
- *   msiserver -> Windows Installer，装/卸软件会失败 */
-const PROTECTED_SVCS = new Set([
-  'rpcss', 'dcomlaunch', 'eventsystem', 'eventlog', 'bits', 'windefend',
-  'schedule', 'plugplay', 'power', 'cryptsvc', 'wuauserv', 'msiserver',
-  'lsm', 'samss', 'winmgmt', 'themes', 'audiosrv', 'dhcp', 'dnscache',
-  'lanmanworkstation', 'nsi'
-]);
-handle(CH.SVC.ACTION, async (e, name, action) => {
-  if (!['start', 'stop'].includes(action)) throw new Error('不支持的操作');
-  // 启动服务是无害的恢复操作；停止服务会让依赖它的程序异常退出，才需要高危授权
-  if (action === 'stop' && !dangerousEnabled('service-stop')) throw new Error(dangerousDenied('service-stop'));
-  if (action === 'stop' && PROTECTED_SVCS.has(String(name || '').toLowerCase())) {
-    throw new Error(`拒绝停止系统关键服务：${name}。停止它会导致系统功能异常（网络/DNS/更新/安全组件等），且难以察觉。`);
-  }
-  const r = await runCmd('sc.exe', [action, name], { timeout: 30000, encoding: 'gbk', allowNonZero: true });
-  /* 【sc.exe 的失败信息会走 stdout，不能只看 stderr】
-   * `sc.exe stop X` 出错时打印的是
-   *   [SC] OpenService 失败 5:
-   *   拒绝访问。
-   * 而这类文本在 Windows 上常常出现在 **stdout** 里。原实现写的是
-   * `(r.stderr || r.stdout)` —— stderr 非空时**只取 stderr**，stdout 里的
-   * 真正原因被丢掉，用户看到一句不相干的话（或「操作失败」）。
-   * 另外 sc.exe 对「服务尚未启动」等情况会给出非零码 + 明确文案，
-   * 直接把两路合并再取最后几行，比猜哪一路有内容可靠。 */
-  const text = [String(r.stdout || ''), String(r.stderr || '')].filter((s) => s.trim()).join('\n');
-  if (r.code !== 0) {
-    const tail = text.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(' ');
-    throw new Error(tail || '操作失败（启动/停止服务通常需要管理员权限）');
-  }
-  /* 退出码为 0 但输出里带「失败」的情形（少见但确实有过）也算失败，
-   * 否则界面会 toast「已停止」而服务其实没动。 */
-  if (/失败\s*\d+|FAILED\s+\d+/i.test(text)) {
-    const tail = text.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(' ');
-    throw new Error(tail);
-  }
-  return true;
-});
-handle(CH.POWER.LIST, async () => {
-  const r = await runCmd('powercfg', ['/list'], { timeout: 15000, encoding: 'gbk', allowNonZero: true });
-  const plans = [];
-  for (const line of r.stdout.split(/\r?\n/)) {
-    const m = line.match(/([0-9a-fA-F-]{36})\s+(.+?)\s*(\*)?\s*$/);
-    if (m) plans.push({ guid: m[1], name: m[2].trim(), active: !!m[3] });
-  }
-  return plans;
-});
-handle(CH.POWER.SET, async (e, guid) => {
-  await runCmd('powercfg', ['/setactive', guid], { timeout: 15000, encoding: 'gbk' });
-  return true;
-});
 
 /* 断点续传下载器（共享基础设施）。
  * 它同时被 net:download（通用文件下载）与 ipc/media-ffmpeg.js 的
@@ -3112,174 +2337,12 @@ handle(CH.SEVEN.LIST, async (e, { archive, password }) => {
  * ③ 原始 html 直接拼进 data: URL 等于让任意脚本进入这个文档。
  *    净化放在主进程：剥掉 <script>、事件属性、javascript: 协议。
  *    不能假设上游（渲染层）一定净化过 —— 那是另一个进程的承诺。 */
-function sanitizeNoteHtml(html) {
-  let s = String(html == null ? '' : html);
-  /* 剥 script/style 整块（style 里可能有 expression() 之类的老 IE 手法，
-   * 现代 Chromium 不认，但剥掉更省心；保留 style 的属性写法不影响排版）。 */
-  s = s.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
-  s = s.replace(/<script\b[^>]*\/?>/gi, '');
-  s = s.replace(/<iframe\b[\s\S]*?<\/iframe\s*>/gi, '');
-  s = s.replace(/<object\b[\s\S]*?<\/object\s*>/gi, '');
-  s = s.replace(/<embed\b[^>]*\/?>/gi, '');
-  /* 事件属性：onclick / onerror / onload …（引号可以是单/双/无） */
-  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  /* javascript: / vbscript: / data:text/html 协议。
-   * 【回调必须按 (whole, attr, offset, str) 取值，不要取 val】
-   * 上面那条正则只有 **两个捕获组**：(href|src|action) 与……没有第二个 ——
-   * 引号部分写的是 `"[^"]*"|'[^']*'|[^\s>]+` 的**交替**，整体在外层非捕获
-   * 结构里。于是回调的第三个参数是 match offset（一个数字），
-   * 不是属性值 —— 之前误当成 val 来判，`v` 恒为 "3"，永远不命中，
-   * javascript: 就一路放行（实测抓到的）。
-   * 现在统一从 whole 里再切一次值，不依赖回调参数个数。 */
-  s = s.replace(/\b(href|src|action)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, function (whole, attr) {
-    const eq = whole.indexOf('=');
-    const raw = eq >= 0 ? whole.slice(eq + 1) : '';
-    const v = raw.replace(/^["']|["']$/g, '').trim().toLowerCase();
-    if (/^(?:javascript|vbscript)\s*:/.test(v) || /^data\s*:\s*text\/html/.test(v)) return attr + '="#"';
-    return whole;
-  });
-  return s;
-}
-
-handle(CH.NOTES.PDF, async (e, { title, html, outPath }) => {
-  let outFile = outPath || '';
-  let fromDialog = false;
-  if (!outFile) {
-    /* 【必须归属发起调用的那个窗口】与 DIALOG.OPEN/SAVE 同一类问题（那段已修）：
-     * 独立工具窗口里导出笔记时，对话框若挂在主窗上，既不居中于发起它的窗口、
-     * 也不是它的模态子窗口，用户还能继续点独立窗、连点出好几个对话框。 */
-    const out = await dialog.showSaveDialog(senderWindow(), { defaultPath: (title || '笔记') + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-    if (out.canceled || !out.filePath) return null;
-    outFile = out.filePath;
-    fromDialog = true;
-  }
-  /* 正常路径由保存对话框负责覆盖确认；但 IPC 通道本身可被直接调用，
-   * 不能让 notes:pdf 变成一个「把任意目标文件改写成 PDF」的写入原语。
-   * 受保护位置一律拒绝；绕过对话框直接传的已有文件也拒绝。 */
-  if (typeof outFile !== 'string' || !outFile.trim()) throw new Error('PDF 输出路径无效');
-  const pdfBad = pathGuard.checkOverwritable(outFile);
-  if (pdfBad) throw pathGuard.err(pdfBad.code, pdfBad.reason, '请换一个保存路径');
-  if (!fromDialog && fs.existsSync(outFile)) throw new Error('目标文件已存在，为避免覆盖已拒绝：' + outFile);
-  /* sandbox:true + javascript:false + 无 preload —— 这个窗口只是排版器，
-   * 不需要任何脚本能力。加上之后即使净化漏掉一处，也没有执行面。 */
-  const bw = hardenWindow(new BrowserWindow({
-    show: false,
-    webPreferences: { offscreen: true, javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false }
-  }));
-  try {
-    const safeHtml = sanitizeNoteHtml(html);
-    const safeTitle = String(title || '').replace(/[<>]/g, '');
-    await bw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-      `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safeTitle}</title></head>` +
-      `<body style="max-width:720px;margin:32px auto;font-family:'Microsoft YaHei',sans-serif;line-height:1.75;font-size:14px;color:#222">` +
-      `${safeHtml}</body></html>`));
-    /* 【等图片解码完，不要睡 300ms】
-     * javascript:false 之后 executeJavaScript 还能不能用？
-     * 能 —— 关的是页面自己的脚本，主进程通过调试协议注入仍然有效。
-     * 这里注入的是一段"等所有图 decode() 完成"的 Promise，最多等 8 秒；
-     * 失败/超时都不阻断导出（宁可少一张图，也不要整次导出失败）。 */
-    await bw.webContents.executeJavaScript(
-      `Promise.race([
-        Promise.all(Array.from(document.images).map(function (i) {
-          return i.decode ? i.decode().catch(function () {}) : Promise.resolve();
-        })),
-        new Promise(function (r) { setTimeout(r, 8000); })
-      ]).then(function () { return true; })`
-    ).catch(() => {});
-    /* 再等一帧让布局稳定（比固定 300ms 短得多，而且有确定依据） */
-    await new Promise(r => setTimeout(r, 80));
-    const buf = await bw.webContents.printToPDF({ printBackground: true, margins: { marginType: 'default' } });
-    // 用原子写：writeFileSync 是 O_TRUNC 覆盖，导出中途磁盘满/进程被杀
-    // 会把用户原有的那份 PDF 截断成半截甚至空文件。
-    await writeFileAtomic(outFile, buf);
-    return { out: outFile, size: buf.length };
-  } finally { bw.destroy(); }
+/* ================= 笔记 PDF / 剪贴板图片 / Win11 右键菜单（已搬到 ipc/system-extra.js） ================= */
+require('./ipc/system-extra')({
+  handle, app, BrowserWindow, dialog, hardenWindow, senderWindow,
+  pathGuard, fs, fsp, path, writeFileAtomic, runCmd, spawnDetached,
 });
 
-/* ================= IPC: 剪贴板图片转文件（防 store JSON 膨胀） ================= */
-handle(CH.CLIP.SAVE_IMAGE, async (e, dataUrl) => {
-  /* dataUrl 来自渲染层剪贴板，旧实现只 split(',')[1]，畸形/超大内容会直接
-   * 落盘成不可读的 .png 并撑爆内存（R24-17）。 */
-  const m = (typeof dataUrl === 'string')
-    ? /^data:image\/(?:png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim())
-    : null;
-  if (!m) throw new Error('剪贴板图片格式不合法（仅支持 png/jpeg/webp/gif 的 data URL）');
-  const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
-  if (!buf.length || buf.length > 32 * 1024 * 1024) throw new Error('剪贴板图片为空或超过 32MB');
-  const dir = path.join(app.getPath('userData'), 'clip-img');
-  await fsp.mkdir(dir, { recursive: true });
-  const name = 'clip-' + Date.now() + '-' + (++clipImgSeq) + '.png';
-  await fsp.writeFile(path.join(dir, name), buf);
-  return { path: path.join(dir, name) };
-});
-let clipImgSeq = 0;
-// 删除剪贴板历史图片文件。只允许删 clip-img 目录内的文件，防止越权删除任意路径
-const clipImgDir = () => path.join(app.getPath('userData'), 'clip-img');
-function isClipImgPath(p) {
-  try {
-    const abs = path.resolve(p).toLowerCase(), dir = path.resolve(clipImgDir()).toLowerCase(); // Windows 路径不区分大小写，前缀比较不能因大小写误判越权
-    return abs.startsWith(dir + path.sep) && /\.png$/i.test(abs);
-  } catch (e) { return false; }
-}
-handle(CH.CLIP.REMOVE_IMAGES, async (e, files) => {
-  let removed = 0, failed = 0;
-  for (const f of (Array.isArray(files) ? files : [files])) {
-    if (!f || !isClipImgPath(f)) { failed++; continue; }
-    try { await fsp.unlink(f); removed++; } catch (err) { if (err.code !== 'ENOENT') failed++; }
-  }
-  return { removed, failed };
-});
-// 孤儿图片清扫：store 里已无引用的 clip-img 文件（崩溃/旧版本遗留）
-/* clip:gc-images 通道已移除：全项目无调用方 —— 孤图清扫在启动时由
- * sweepClipImages()（lifecycle 里调用）执行，那条路径有同样的两道保护，
- * 没必要再对外保留一个「删剪贴板图片」的可达入口。 */
-
-/* ================= IPC: Win11 经典右键菜单切换 ================= */
-// Win11 的右键菜单由 CLSID {86ca1aa0-34aa-4e8b-a509-50c905bae2a2} 这个 COM 处理器负责。
-// 在 HKCU 里为它建一个空的 InprocServer32 子键（默认值留空），COM 激活时找不到实现，
-// 资源管理器就回落到 Win10 经典菜单。这是社区验证过的唯一有效做法。
-// 早前写成 \InnoServerSetup —— 那个子键名不存在于任何已知做法，对 COM 激活毫无影响，
-// 于是写了个废键、UI 却报“已切换”，状态检测又只查父键是否存在，三处全是假阳性。
-// reg.exe **支持** HKCU\ 简写（实测 add/query/delete 都正常），
-// 这里用全称只是为了输出可读、与 HKCR 那套解析保持一致。
-// 曾经误判成「reg 不认简写」—— 那是因为当时查的键正好不存在，
-// 把 "系统找不到指定的注册表项" 误读成了 "Invalid key name"。
-const WIN11_CTX_KEY = 'HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}';
-const WIN11_CTX_HANDLER = WIN11_CTX_KEY + '\\InprocServer32';
-handle(CH.CTXMENU.CLASSIC, async (e, on, restart) => {
-  if (on) {
-    // /ve /d "" /f：建 InprocServer32 并把默认值显式置为空字符串（不置空则可能继承旧值）
-    await runCmd('reg', ['add', WIN11_CTX_HANDLER, '/ve', '/t', 'REG_SZ', '/d', '', '/f'], { timeout: 10000 });
-  } else {
-    // 只删我们建的处理器子键，保留系统原始的 CLSID 键
-    await runCmd('reg', ['delete', WIN11_CTX_HANDLER, '/f'], { timeout: 10000 }).catch(() => {});
-  }
-  if (restart) {
-    spawnDetached('taskkill', ['/f', '/im', 'explorer.exe']);
-    /* 【不能只靠 try/catch】explorer.exe 找不到时 spawn 是**异步** emit 'error'，
-     * 外面这层 try/catch 接不到 —— 一次「恢复右键菜单」的收尾动作会把主进程带崩。
-     * opts 里的 detached 保留（explorer 要脱离本进程存活）。 */
-    setTimeout(() => { spawnDetached('explorer.exe', [], { detached: true }); }, 800);
-  }
-  return { on: await ctxClassicState() };
-});
-// 真正的判据是 InprocServer32 存在且默认值为空——只看父键存在会把
-// 系统自带的那个 CLSID 也算成“经典模式”，永远显示已开启。
-//
-// 解码注意：reg.exe 按系统 ANSI 代码页输出，中文环境下 (默认) 那一行必须按 gbk 解，
-// 用 utf8 解会得到乱码（但 REG_SZ 关键字仍可匹配，容易让人以为没问题）。
-async function ctxClassicState() {
-  try {
-    const r = await runCmd('reg', ['query', WIN11_CTX_HANDLER, '/ve'], { timeout: 8000, encoding: 'gbk', allowNonZero: true });
-    if (r.code !== 0) return false;
-    // 输出形如：    (默认)    REG_SZ    <值>
-    // 值为空时该行末尾没有内容，视为“已禁用 COM 处理器” = 经典菜单
-    const line = String(r.stdout || '').split(/\r?\n/).find(l => /REG_SZ/i.test(l));
-    if (!line) return false;
-    return line.replace(/.*REG_SZ\s*/i, '').trim() === '';
-  } catch (e) { return false; }
-}
-handle(CH.CTXMENU.CLASSIC_STATUS, async () => ({ on: await ctxClassicState() }));
 
 /* ============ 目录搬家 + 权限/链接 两个域（任务 5 搬到 ipc/dir-acl-links.js）============
  * dir:move 的实现也在那个模块里（历史原因见该文件头部）。
@@ -3434,8 +2497,8 @@ function warmUpNow() {
   const tasks = [];
   if (sysInfoIpc && sysInfoIpc.warm) tasks.push({ name: 'sys-info', warm: sysInfoIpc.warm });
   if (fileSearchIpc && fileSearchIpc.warm) tasks.push({ name: 'file-search', warm: fileSearchIpc.warm });
-  if (cWinmgrList) tasks.push({ name: 'winmgr', warm: () => cWinmgrList.get().catch(() => {}) });
-  if (cTtsVoices) tasks.push({ name: 'tts', warm: () => cTtsVoices.get().catch(() => {}) });
+  if (windowManagerIpc && windowManagerIpc.warm) tasks.push({ name: 'winmgr', warm: windowManagerIpc.warm });
+  if (systemToolsIpc && systemToolsIpc.warm) tasks.push({ name: 'tts', warm: systemToolsIpc.warm });
   if (!tasks.length) return;
   warmUp(tasks, { startDelayMs: 3000, gapMs: 400, onDone: (r) => {
     console.log('[warmup] 完成 ' + r.done.length + '/' + tasks.length

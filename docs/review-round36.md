@@ -210,3 +210,38 @@
 - 不撤销开发环境写入用户 PATH 的条目，也不删除 `bin/`、`hosts-backup/`、`shots/`；这是有意的安全保留，与「完全抹掉所有系统痕迹」不同。
 - 截图工具条的撤销/取消撤销有真机 E2E；Ctrl+Z 输入框避让只有源码契约，未在真实中文输入法下逐键验证。
 
+## R230：内生质量历史账清理（2026-12-13 下午）
+
+### 目标
+
+用户要求「按建议全部完成」，范围是四批历史账：应用层类型底账、巨型主进程文件、源码断言与高风险 E2E、全量门禁与打包。约束仍是中文记录、不派子代理、临时文件每轮清理、改动攒够再提交。
+
+### 实施
+
+1. **类型底账**：`npx tsc -p jsconfig.app.json` 原始 1642 条应用错误中，953 条是 `TS2304`，其中 894 条来自未声明的全局 `h()`。在 `js/window-globals.d.ts` 补 `HeheBridge`、`AppBridge`、`Window.hehe`、`Window.App`、基于 `HTMLElementTagNameMap` 的 `h()` 泛型重载与全局桥声明后，应用错误降到 146 条（25 个文件），另有 9 条来自 `node_modules/solarlunar` 的 UMD 噪音。`scripts/test-app-type-ratchet.js` 从全仓总数改为「总数 + 分文件」双基线，`scripts/app-type-baseline.json` 记录 146 条 / 25 个文件；修掉一个文件不能抵消另一个文件新增。
+2. **类型清理抓到的真实缺陷**：`js/tools/text-codec.js` 缺 `div` 解构、`js/tools/dir-move.js` 缺 `fmtBytes`、`js/ui.js` 的拖拽区误用裸 `api.getPathForFile`、`js/tools/net-tools.js` 缺 `progressEl`，均在本轮修复。
+3. **主进程拆分**：`main.js` 从 3747 行降到 2810 行（可执行代码约 1592 行），`ipc/fs-ops.js` 从 1981 行降到 1738 行。新增 `ipc/system-tools.js`（WiFi/TTS/服务/电源）、`ipc/system-extra.js`（笔记 PDF/剪贴板图片/经典右键菜单）、`ipc/fs-backup.js`（`FS.COPY_TREE` 与 `copyTree`）、`ipc/window-manager.js`（窗口列表/置顶/透明度/摆放）、`ipc/content-search.js`（流式内容搜索）、`ipc/context-menu.js`（右键菜单管理）、`ipc/system-basics.js`（屏幕/剪贴板/农历/二维码）。所有模块通过依赖注入拿主进程能力，不反向 `require('main.js')`；`copyTree` 仍只有一份实现，手动备份与定时备份共用。`main.js` 的恢复出厂设置接线抽成具名 `beginFactoryReset()`/`endFactoryReset()`，死注释移到 `docs/legacy-main-notes.md`。
+4. **高风险 E2E 与真实缺陷**：新增 `scripts/test-factory-reset-e2e.js`，真实 Electron + 真实 preload + 真实设置页按钮，临时 `userData` 写入数据文件、笔记、剪贴板图片，点击重置并确认，产品走真实 `app.exit(0)`，父进程在退出后断言文件消失、备份存在、`relaunch` 被调用。测试最初失败：在 Electron 主进程里对任意新建文件调 `fs.unlinkSync` 或 `fs.rmSync`，函数不抛错但 `existsSync` 仍为 true，而 `fs.renameSync` 正常——本机安全软件拦截了删除却吞掉错误。修复在 `lib/factory-reset.js`：新增 `TRASH_MARK`、`moveToTrash()`、`removePath()`，删除后复查路径，仍在就改名移走；`cleanupTrash()` 只清白名单内的残留；`pruneBackups()` 只保留最近三份并保护本次备份。`ipc/app-reset.js` 支持注入 `relaunch`/`exit`，备份前清 trash、备份后 prune。
+5. **历史测试迁移**：全量测试第一轮 300 个脚本 / 3722 条 PASS / 9 个失败，失败几乎都是历史源码断言仍在 `main.js` 找已经搬走的代码。逐一改为读取新模块：`test-round26-fixes` 扩 `SPLIT_SRC`、`test-regressions` 扩 `readMainPlusFs`、`test-round-fixes` 新增 `readMainAll`、`test-destructive` 的 notes:pdf 改读 `system-extra`、`test-round20-fixes` 的 TTS 改读 `system-tools`、`test-round35-fixes` 的备份/内容搜索改读 `fs-backup`/`content-search`、`test-source-assertions` 的 E2E 改用 `require(JSON)` 避开裸 `readFileSync`。`test-ipc-split` 的行数上限从 7000 收紧到 3000，顶层函数下限从 30 收紧到 50，防止拆分成果被悄悄搬回来。
+6. **门禁与打包**：完整测试第二轮 300 个脚本 / 3740 条 PASS / 0 失败；恢复出厂设置补充 FR10（本次备份不被 mtime 回拨误删）与 FR11（cleanupTrash 不碰用户同名文件）后为 3742 条。版本从 0.11.5 升到 0.11.6，README、发行说明与 docs 索引同步。
+
+### 验证
+
+- `npm run lint -- --quiet`、`npm run typecheck`、`node scripts/test-app-type-ratchet.js`、`node scripts/test-maintainability-ratchets.js`、`node scripts/test-features-map.js`、`node scripts/test-test-map.js` 全部通过。
+- 定向：`test-factory-reset` 11/0、`test-factory-reset-e2e` 7/0、`test-destructive` 56/0、`test-round20-fixes` 14/0、`test-round35-fixes` 213/0、`test-source-assertions` 6/0、`test-ipc-split` 10/0。
+- 完整测试最终结果、断言基线与打包产物见下一节；本轮不把「代码写完」当成「包已验证」。
+
+### 最终数据与打包
+
+- 最终完整测试：300 个脚本、3742 条 PASS、0 失败、530.5s；8 个环境跳过项与上一版相同（无第二块磁盘、无交互桌面、Restart Manager 不可用、8.3 短名不可用等）。断言基线用 `check-assertion-count --no-run --write` 按同一份日志重拍为 3742。
+- 应用类型错误最终 146 条 / 25 个文件（另有 9 条来自 `node_modules/solarlunar`）；`test-app-type-ratchet` 双基线通过。剩余集中在 `js/auxwin/snip-2.js` 46 条、`js/auxwin/ruler-2.js` 16 条等辅助窗口脚本，主要是多个独立 HTML 脚本被 tsc 当成同一全局作用域后的重名（`TS2451`）与 `getElementById` 返回 `HTMLElement` 后直接访问 `value/canvas`。这类债务已由分文件棘轮钉住，接下来要么给辅助窗口脚本加 IIFE/独立 tsconfig，要么逐处 JSDoc 窄化，不能靠改总数糊过去。
+- `dist/` 已生成 `hehe-toolbox-Portable-0.11.6.exe`、`hehe-toolbox-0.11.6-win-x64.zip`、`核核工具箱 0.11.6.appx`；`check-dist-freshness`、`test-packaged-assets`、`verify:appx`、`dist:verify` 全部通过。`dist:verify` 新增 0.11.6 的 7 条检查（备份域独立、系统域进包、删除兜底、trash/prune、main 注册、保活类型水位）。
+- `dist:installer` 两次失败在同一个点：electron-builder 生成 NSIS 中间安装器后要执行它导出卸载器，进程被本机安全软件拦截（`ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`，退出码 null）。195 KB 的不完整 Setup 已删除；Portable/zip/appx 不受影响。安装包需要 CI 或关闭拦截的机器重打。
+
+### 残留风险
+
+- 应用层仍有 146 条类型错误，集中在全局脚本跨文件重名与 DOM 窄化；分文件棘轮已钉住，但距离「零错误」还有明确的存量。
+- `main.js` 仍有约 1590 行可执行代码；`js/app.js` 2887 行、`js/ui.js` 1557 行尚未继续拆。一次拆太多会让行为回归与测试迁移混在一起，本轮止步于主进程和备份域。
+- 源码断言 `readSrc()` 计数仍为 762，未达到此前讨论的 600/450 目标；历史测试的行为化改造是独立工程，不能靠改基线伪装完成。
+- 恢复出厂设置的真实用户目录仍未执行，删除兜底是在本机安全软件拦截环境下验证的；不同杀软/文件系统组合仍需人工验收。
+

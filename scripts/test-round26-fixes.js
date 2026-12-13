@@ -15,7 +15,9 @@ const { t, done, readSrc } = require('./lib/harness');
  * 裸读保留注释会让 indexOf 定位与 slice 长度对不上（踩过两次）。 */
 const SPLIT_SRC = (() => {
   const parts = [];
-  for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"]) {
+  for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js",
+    "ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js",
+    "ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"]) {
     try { parts.push(readSrc(p)); } catch (e) {}
   }
   return parts.join('\n');
@@ -37,7 +39,7 @@ const SYS_INFO_SRC = (() => {
 /* 【同理：搜索域已搬到 ipc/file-search.js】SEARCH.QUERY / QUICK / ES 现在都在
  * 那个模块里，只读 main.js 会直接断言失败（报「找不到 handler」）。合并进去
  * 再搜，断言的内容不变 —— 它锁的是「四条搜索入口都先归一 limit」，与代码住在
- * 哪个文件无关。CONTENT.SEARCH 还在 main.js，两个来源拼一起正好都覆盖。 */
+ * 哪个文件无关。CONTENT.SEARCH 已搬到 ipc/content-search.js，SPLIT_SRC 覆盖。 */
 const FILE_SEARCH_SRC = (() => {
   try { return readSrc('ipc/file-search.js'); }
   catch (e) { return ''; }

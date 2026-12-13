@@ -228,7 +228,7 @@ t('R35-12 errText 的兜底建议文案要分中英', () => {
 /* ---------------- 8. 第二轮深审新增（R35 续） ---------------- */
 
 t('R35-13 全量备份不能"先删旧目录再改名"（失败会两份都没）', () => {
-  const src = readSrc('ipc/fs-ops.js');
+  const src = readSrc('ipc/fs-backup.js');
   /* 锁的是：`rm(destRoot) → rename(tmpDir, destRoot)` 这个顺序 —— rm 失败被
    * `.catch(() => {})` 吞掉后 rename 必然因目标非空而失败，随后 catch 又把
    * 刚复制好的 tmpDir 删掉：旧备份删残、新备份也没了。 */
@@ -1129,7 +1129,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
     assert.ok(/d\.kind !== 'backup'/.test(s), '没有按 kind 过滤');
     /* 锁的是：首个事件必须认领 id 存进 curJobId —— 否则停止/离页都杀不掉主进程的复制。 */
     assert.ok(/if \(!curJobId\) curJobId = d\.id;/.test(s), 'curJobId 没有被赋值');
-    const m = readSrc('ipc/fs-ops.js');
+    const m = readSrc('ipc/fs-backup.js');
     /* 锁的是：开跑前补发一条 0 进度，扫描期（首个真实进度到来前）也能被认领与取消。 */
     assert.ok(/kind: 'backup', files: 0, size: 0/.test(m), '主进程没有补发初始进度');
   });
@@ -1335,7 +1335,7 @@ t('R86-02 win-layout 与磁盘用量也走强制刷新', () => {
 });
 
 t('R87-01 内容搜索遇到灾难性回溯：首个超时就整趟停，并说清原因', () => {
-  const s = readSrc('main.js');
+  const s = readSrc('ipc/content-search.js');
   /* 锁的是：正则超时只跳过当个文件、继续扫下一个 —— 灾难性回溯是表达式本身
    * 的性质，200 个文本文件的目录要空转 10 分钟（每个 3 秒），进度条一直在动、
    * 命中一直是 0，用户会以为只是"搜得慢"。 */
@@ -1349,7 +1349,7 @@ t('R87-01 内容搜索遇到灾难性回溯：首个超时就整趟停，并说�
 });
 
 t('R88-01 内容搜索的正则改为按批复用同一个 worker（不再每文件起一个）', () => {
-  const m = readSrc('main.js');
+  const m = readSrc('ipc/content-search.js');
   const w = readSrc('lib/regex-worker.js');
   /* 锁的是：每文件调一次 run()，实测单次 24ms 里 23ms 是 worker 启动——
    * 50 个文件 1100ms，批量后 29ms，差 38 倍。 */

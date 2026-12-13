@@ -19,9 +19,9 @@ const ta = async (name, fn) => {
 const ROOT = path.resolve(__dirname, '..');
 const BASE = path.join(ROOT, '.tmp-backup-test-' + process.pid);
 
-/* 把 fs-ops 的 copyTree 抽出来单独测：它不依赖 Electron，
+/* 把 fs-backup 的 copyTree 抽出来单独测：它不依赖 Electron，
  * 只需要 fsp/path/normalizeRootForScan 这几个纯依赖。 */
-const SRC = fs.readFileSync(path.join(ROOT, 'ipc', 'fs-ops.js'), 'utf8');
+const SRC = fs.readFileSync(path.join(ROOT, 'ipc', 'fs-backup.js'), 'utf8');
 const start = SRC.indexOf('async function copyTree(');
 const end = SRC.indexOf('handle(CH.FS.COPY_TREE');
 if (start < 0 || end < 0) { console.log('FAIL  找不到 copyTree 实现'); process.exit(1); }

@@ -31,6 +31,11 @@ module.exports = function register(deps) {
     endReset,
     log = console.error,
   } = deps;
+  /* 重启/退出允许注入：真实主进程用 Electron 的 app.relaunch/app.exit；
+   * 端到端测试注入桩，才能在不真的退出测试进程的前提下验证「删除后确实
+   * 请求了重启」。默认路径与搬出前完全一致。 */
+  const relaunchApp = typeof deps.relaunch === 'function' ? deps.relaunch : () => app.relaunch();
+  const exitApp = typeof deps.exit === 'function' ? deps.exit : (code) => app.exit(code);
 
   let resetting = false;
 
@@ -66,7 +71,17 @@ module.exports = function register(deps) {
        * 必须在备份之前调用：备份读的是磁盘文件，晚到的 flush 会让备份和
        * 随后删除的文件不是同一版。 */
       beginReset();
+      /* 上次重置若因安全软件拦截删除而留下 .factory-reset-trash-*，
+       * 这次先试着清掉；清不掉只记日志，不阻挡本次重置。 */
+      const trashClean = factoryReset.cleanupTrash(userData);
+      if (trashClean.failed.length) log('[factory-reset] 旧 trash 残留未能清理：' + trashClean.failed.join(', '));
       backup = factoryReset.backupUserData(userData);
+      /* 只保留最近三份备份。清理失败不影响重置本身，但要留下日志：
+       * 备份目录可能很大，用户至少能知道旧备份没清掉。 */
+      if (backup) {
+        const pruned = factoryReset.pruneBackups(userData, 3, backup.dir);
+        if (pruned.failed.length) log('[factory-reset] 旧备份未能清理：' + pruned.failed.join(', '));
+      }
       factoryReset.removeStoreFile(userData);
       const corruptFailed = factoryReset.removeCorruptCopies(userData);
       if (corruptFailed.length) log('[factory-reset] 损坏副本未能清理：' + corruptFailed.join(', '));
@@ -93,9 +108,9 @@ module.exports = function register(deps) {
        * 如果连 exit 都抛错（例如主进程已进入不可退出的状态），至少解除
        * 写盘封锁，避免应用卡在「数据已删、但永远不重启」的死状态。 */
       setTimeout(() => {
-        try { app.relaunch(); } catch (err) { log('[factory-reset] 重启失败：' + ((err && err.message) || err)); }
+        try { relaunchApp(); } catch (err) { log('[factory-reset] 重启失败：' + ((err && err.message) || err)); }
         let exited = false;
-        try { app.exit(0); exited = true; } catch (err) { log('[factory-reset] 退出失败：' + ((err && err.message) || err)); }
+        try { exitApp(0); exited = true; } catch (err) { log('[factory-reset] 退出失败：' + ((err && err.message) || err)); }
         if (!exited && typeof endReset === 'function') { endReset(); resetting = false; }
       }, 250);
 

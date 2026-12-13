@@ -2,7 +2,7 @@
 (function () {
   const { register } = window.Registry;
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
-  const { convertLayout, copyText, toast } = window.ui;
+  const { convertLayout, copyText, toast, div } = window.ui;
   const MOD = 'text';
   /* 文案取词（与 qr / hash / exif / snip 同一套约定）：中文原文作键，
    * 中文模式直接返回调用点字面量、不查表，所以中文界面零行为改动。 */

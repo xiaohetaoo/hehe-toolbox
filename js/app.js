@@ -1524,7 +1524,7 @@
   const KEEPALIVE_MIN = 1;
   const KEEPALIVE_MAX_LIMIT = 10;
   let KEEPALIVE_MAX = 6;
-  /** @type {Map<string, {el: Element, scrollTop: number, stamp: number}>} */
+  /** @type {Map<string, {el: Element, scrollTop: number, stamp: number, cleanups: Function[], enters: Function[]}>} */
   const keepAlive = new Map();
   let keepAliveSeq = 0;
   /* 上一个视图：showView 在切换前留一份，供 snapshotCurrentPage 用。

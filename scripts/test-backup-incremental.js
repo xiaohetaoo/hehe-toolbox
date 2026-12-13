@@ -20,9 +20,9 @@ const readSrcOf = (rel) => {
 
 const ROOT = path.resolve(__dirname, '..');
 
-/* 把 fs-ops 的 copyTree 抽出来单独测（与 test-backup-copy.js 同一手法）：
+/* 把 fs-backup 的 copyTree 抽出来单独测（与 test-backup-copy.js 同一手法）：
  * 它不依赖 Electron，只需要 fsp/path/normalizeRootForScan。 */
-const SRC = readSrcOf('ipc/fs-ops.js');
+const SRC = readSrcOf('ipc/fs-backup.js');
 const start = SRC.indexOf('async function copyTree(');
 const end = SRC.indexOf('handle(CH.FS.COPY_TREE');
 if (start < 0 || end < 0) { console.log('FAIL  找不到 copyTree 实现'); process.exit(1); }

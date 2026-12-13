@@ -783,6 +783,34 @@ const CHECKS_BY_VERSION = {
     ['lib/super-drop-prefs.js', 'C4 打开方式偏好按格式收敛（自定义程序只对它那类生效）',
       (s2) => /function normalize\(/.test(s2) && /function set\(/.test(s2)],
   ],
+  /* v0.11.6：历史账清理。检查项只锁「拆出去后仍然在包里、且关键兜底没被
+   * 打回旧写法」的点 —— 拆模块最容易出现的不是功能写错，而是 main.js 忘了
+   * require、或某个域被复制成两份。 */
+  '0.11.6': [
+    ['ipc/fs-backup.js', 'C1 备份域独立进包，且 copyTree 只有一份实现',
+      (s2) => /function copyTree\(/.test(s2) && /CH\.FS\.COPY_TREE/.test(s2)
+        && /activeCopyTrees/.test(s2)],
+    ['ipc/system-tools.js', 'C2 WiFi/TTS/服务/电源域进包',
+      (s2) => /CH\.TTS\.SPEAK/.test(s2) && /CH\.WIFI/.test(s2)
+        && /CH\.POWER/.test(s2)],
+    ['ipc/system-extra.js', 'C3 笔记 PDF/剪贴板图片/经典右键菜单域进包',
+      (s2) => /CH\.NOTES\.PDF/.test(s2) && /CH\.CLIP\.SAVE_IMAGE/.test(s2)],
+    ['lib/factory-reset.js', 'C4 删除失败必须改名兜底，且只留最近三份备份',
+      (s2) => /function removePath\(/.test(s2) && /function moveToTrash\(/.test(s2)
+        && /function pruneBackups\(/.test(s2) && /TRASH_MARK/.test(s2)],
+    ['ipc/app-reset.js', 'C5 重置前清 trash、备份后 prune，退出可注入',
+      (s2) => /cleanupTrash/.test(s2) && /pruneBackups/.test(s2)
+        && /deps\.exit/.test(s2) && /deps\.relaunch/.test(s2)],
+    ['main.js', 'C6 main.js 仍注册拆出去的域（含 fs-backup 的调用方）',
+      (s2) => /require\('\.\/ipc\/system-tools'\)/.test(s2)
+        && /require\('\.\/ipc\/system-extra'\)/.test(s2)
+        && /require\('\.\/ipc\/system-basics'\)/.test(s2)
+        && /require\('\.\/ipc\/window-manager'\)/.test(s2)
+        && /require\('\.\/ipc\/content-search'\)/.test(s2)
+        && /require\('\.\/ipc\/context-menu'\)/.test(s2)],
+    ['js/app.js', 'C7 保活记录的清理/入场数组有类型水位（不会被静默丢弃）',
+      (s2) => /cleanups: Function\[\], enters: Function\[\]/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

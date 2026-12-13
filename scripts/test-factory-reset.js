@@ -186,6 +186,60 @@ t('FR8 退出失败时解除写盘封锁，避免卡在数据已删却不重启'
   assert.strictEqual(calls.end, 1, 'exit 抛错后必须解除写盘封锁');
 });
 
+t('FR9 只保留最近 N 份备份，旧备份不会无限堆积', () => {
+  const root = tmp();
+  const names = [];
+  for (let i = 1; i <= 4; i++) {
+    const name = factoryReset.BACKUP_PREFIX + '2026010' + i + '-010203';
+    const dir = path.join(root, name);
+    mkdir(dir);
+    fs.writeFileSync(path.join(dir, 'marker.txt'), String(i));
+    const when = new Date(2026, 0, i, 1, 2, 3);
+    fs.utimesSync(dir, when, when);
+    names.push(name);
+  }
+  const r = factoryReset.pruneBackups(root, 2);
+  assert.strictEqual(r.removed.length, 2, '应清掉两份旧备份');
+  assert.deepStrictEqual(r.failed, []);
+  assert.ok(!fs.existsSync(path.join(root, names[0])), '最旧的备份应删除');
+  assert.ok(!fs.existsSync(path.join(root, names[1])), '第二旧的备份应删除');
+  assert.ok(fs.existsSync(path.join(root, names[2])), '最近两份必须保留');
+  assert.ok(fs.existsSync(path.join(root, names[3])), '最近两份必须保留');
+});
+
+t('FR10 本次备份即使 mtime 最旧也不能被 prune 误删', () => {
+  const root = tmp();
+  const names = [];
+  for (let i = 1; i <= 4; i++) {
+    const name = factoryReset.BACKUP_PREFIX + '2026010' + i + '-010203';
+    mkdir(path.join(root, name));
+    const when = new Date(2026, 0, i, 1, 2, 3);
+    fs.utimesSync(path.join(root, name), when, when);
+    names.push(name);
+  }
+  /* 模拟系统时间被回拨：本次备份 mtime 比历史三份都旧。 */
+  const current = names[0];
+  fs.utimesSync(path.join(root, current), new Date(2020, 0, 1), new Date(2020, 0, 1));
+  const r = factoryReset.pruneBackups(root, 3, path.join(root, current));
+  assert.strictEqual(r.removed.length, 1, '保留 3 份时只应清掉 1 份');
+  assert.ok(fs.existsSync(path.join(root, current)), '本次备份必须保留');
+  assert.ok(fs.existsSync(path.join(root, names[2])), '最新的一份历史备份也应保留');
+  assert.ok(!fs.existsSync(path.join(root, names[1])), '除本次备份外最旧的一份应清掉');
+});
+
+t('FR11 cleanupTrash 只清本应用产生的 trash 名，不碰用户同名文件', () => {
+  const root = tmp();
+  const own = path.join(root, 'notes' + factoryReset.TRASH_MARK + '1-abcd');
+  const user = path.join(root, 'my' + factoryReset.TRASH_MARK + 'notes.txt');
+  mkdir(own);
+  fs.writeFileSync(path.join(own, 'n.txt'), 'x');
+  fs.writeFileSync(user, 'keep');
+  const r = factoryReset.cleanupTrash(root);
+  assert.strictEqual(r.failed.length, 0);
+  assert.ok(!fs.existsSync(own), '本应用的 trash 残留应清掉');
+  assert.ok(fs.existsSync(user), '用户自己创建的同名文件不能删');
+});
+
 for (const d of tmpRoots) {
   try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) {}
 }

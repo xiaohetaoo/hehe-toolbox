@@ -8,8 +8,39 @@
  * 这里只声明实际存在的桥接对象，不用 `[key: string]: any` 一把抓，
  * 这样拼错属性名仍然能暴露出来。
  */
+/* IPC 桥（preload.js 通过 contextBridge 暴露为 window.hehe）。
+ * 只声明渲染层实际会调用到的成员，不用 `[key: string]: any` 一把抓。 */
+interface HeheBridge {
+  invoke(channel: string, ...args: any[]): Promise<any>;
+  on(event: string, cb: (data: any) => void): () => void;
+  getPathForFile(file: File): string;
+  platform: string;
+  isDev: boolean;
+  evalExpr(expr: string): { ok: boolean; value?: any; error?: string };
+  versions: { electron: string; node: string; chrome: string };
+}
+
+/* window.App 的公开面（js/app.js 末尾挂载）。工具页只通过这些方法
+ * 参与页面生命周期，不直接改 app.js 内部状态。 */
+interface AppBridge {
+  openTool(id: string): void;
+  showView(view: string): void;
+  toggleFavorite(id: string): void;
+  setStatus(text: string): void;
+  state: any;
+  refresh(): void;
+  onCleanup(fn: () => void): void;
+  onEnter(fn: () => void): void;
+  applyLang(lang: string): string;
+  openSettings(section?: string, capId?: string | null): void;
+  toggleTheme(): Promise<void>;
+  toggleLang(): Promise<void>;
+}
+
 interface Window {
   api: any;
+  hehe: HeheBridge;
+  App: AppBridge;
   ui: any;
   i18n: any;
   Channels: any;
@@ -41,11 +72,96 @@ interface Window {
   PageHotkeys: any;
   Hotkey: any;
   CmdPalette: any;
+  /* 页面生命周期与任务归属（js/page-lifecycle*.js、js/job-indicator.js）。 */
+  registerPageLifecycle: any;
+  shouldKillJob: any;
+  PageLifecycle: any;
+  JobPrefix: any;
+  JobQueue: any;
+  /* 超级拖拽 / 剪贴板 / 路径文本等共享桥。 */
+  SuperDropPrefs: any;
+  Vendor: any;
+  PrefsSpec: any;
+  MediaShared: any;
+  ClipActions: any;
+  ClipAnalyze: any;
+  Presets: any;
+  RegexWorker: any;
+  SafeName: any;
+  PathText: any;
+  ImgPick: any;
+  SettingsPanel: any;
+  TimeStamp: any;
+  marked: any;
+  Tesseract: any;
+  jsQR: any;
+  __pendingDrop?: any;
+  __pendingClip?: any;
+  __dropOpenBound?: any;
+  __renderingTool?: any;
+  __heheTest?: any;
+  __picker?: any;
+  __bound?: any;
+  __fl?: any;
+  __clipActionsBound?: any;
+  __drawn?: any;
+  __snipTest?: any;
+  TabOrder: any;
+  DropRoute: any;
+  Pinyin: any;
+  ChainEngine: any;
+  Diff3Align: any;
+  ExifLib: any;
+  RunToken: any;
+  FailText: any;
+  OcrGuard: any;
+  NetError: any;
+  CsvTable: any;
+  OpenCC: any;
+  LayoutCalc: any;
+  PdfPages: any;
+  PDFLib: any;
+  Sensitive: any;
+  iconSvg: any;
+  iconSvgLg: any;
+  t: any;
+  DOMPurify: any;
+}
+
+/* 工具页把待处理文件的入口挂在 picker DOM 上（app.js 保活复用时要取回）。 */
+interface Element {
+  __picker?: any;
 }
 
 /* 回车提交判定（js/ui.js 挂到全局）：必须识别输入法组词，不能把选词回车
  * 当成提交。app.js 与多个工具页直接调用。 */
 declare function isEnterCommit(e: KeyboardEvent): boolean;
+
+/* 全局 DOM 构建函数（js/ui.js 末尾 `window.h = h`）。
+ * 工具页大量直接写 h('div', ...)，这是项目约定，不是漏写 window.ui.h。
+ * 用标签名映射返回具体元素类型，h('input').value / h('canvas').getContext
+ * 才有类型；自定义标签退回 HTMLElement。 */
+declare function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs?: Record<string, any> | null,
+  ...children: any[]
+): HTMLElementTagNameMap[K];
+declare function h(tag: string, attrs?: Record<string, any> | null, ...children: any[]): HTMLElement;
+
+/* 同上：js/app.js 末尾 `window.App = {...}`。部分工具页在
+ * `window.App && App.onCleanup` 的守卫里直接引用裸标识符；
+ * 浏览器里全局属性可解析，tsc 需要显式声明。 */
+declare const App: AppBridge;
+
+/* preload.js 的桥接对象。工具页偶尔在守卫后直接写 hehe.invoke(...)。 */
+declare const hehe: HeheBridge;
+
+/* DOMPurify 由 vendor 脚本加载，不参与模块解析。 */
+declare const DOMPurify: any;
+
+/* UMD 包（solarlunar）在 Node 下探测 AMD 时会引用 define。
+ * 只为让 tsc 不把第三方 UMD 探针报成应用错误。 */
+declare const define: any;
 
 /* 工具页的双语取词函数：由 js/tools/i18n.js 挂到全局。
  * 这里声明成函数，工具页里直接写 TT('opencheck', '中文原文') 才有类型；

@@ -41,7 +41,14 @@ const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('i
   + String.fromCharCode(10) + read('ipc/sys-info.js')
   + String.fromCharCode(10) + read('ipc/exec-process.js')
   + String.fromCharCode(10) + read('ipc/office-convert.js')
-  + String.fromCharCode(10) + read('ipc/file-search.js');
+  + String.fromCharCode(10) + read('ipc/file-search.js')
+  + String.fromCharCode(10) + read('ipc/system-tools.js')
+  + String.fromCharCode(10) + read('ipc/system-extra.js')
+  + String.fromCharCode(10) + read('ipc/system-basics.js')
+  + String.fromCharCode(10) + read('ipc/fs-backup.js')
+  + String.fromCharCode(10) + read('ipc/content-search.js')
+  + String.fromCharCode(10) + read('ipc/context-menu.js')
+  + String.fromCharCode(10) + read('ipc/window-manager.js');
 /* 任务 9 把 media.js 拆成了 js/tools/media/*.js，媒体相关的源码断言
  * 一律改读整棵树 —— 断言的语义是「媒体工具里有这个实现」，
  * 与它被拆成几个文件无关。 */
@@ -885,7 +892,7 @@ t('P2 音频剪辑输出名唯一化', () => {
 
 /* P2-10 notes:pdf 原子写 */
 t('P2 notes:pdf 用原子写', () => {
-  const s = read('main.js');
+  const s = readMainPlusFs();
   const i = handlerIndex(s, 'notes:pdf');
   /* 【按 handler 边界切片，不要按固定字符数】
    * 原来是 s.slice(i, i + 1200) —— 而这条 handler 之后长到了 2000+ 字符

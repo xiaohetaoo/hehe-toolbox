@@ -781,7 +781,7 @@
       e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover');
       const files = [...e.dataTransfer.files];
       if (!files.length) return;
-      const paths = files.map(f => api.getPathForFile(f)).filter(Boolean);
+      const paths = files.map(f => window.api.getPathForFile(f)).filter(Boolean);
       if (!paths.length) { onFiles([], files); return; }
       /* 拖进来的是目录就递归展开（见 expandDroppedPaths 的说明）。
        * 展开期间给个视觉反馈：扫几千个文件可能要几秒，

@@ -28,7 +28,14 @@ const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('i
   + String.fromCharCode(10) + read('ipc/sys-info.js')
   + String.fromCharCode(10) + read('ipc/exec-process.js')
   + String.fromCharCode(10) + read('ipc/office-convert.js')
-  + String.fromCharCode(10) + read('ipc/file-search.js');
+  + String.fromCharCode(10) + read('ipc/file-search.js')
+  + String.fromCharCode(10) + read('ipc/system-tools.js')
+  + String.fromCharCode(10) + read('ipc/system-extra.js')
+  + String.fromCharCode(10) + read('ipc/system-basics.js')
+  + String.fromCharCode(10) + read('ipc/fs-backup.js')
+  + String.fromCharCode(10) + read('ipc/content-search.js')
+  + String.fromCharCode(10) + read('ipc/context-menu.js')
+  + String.fromCharCode(10) + read('ipc/window-manager.js');
 
 /* ---------- P0：snip.html 标注渲染 ----------
  * accentPrimary 曾落在 </script> 之后，被 HTML 解析器当正文：

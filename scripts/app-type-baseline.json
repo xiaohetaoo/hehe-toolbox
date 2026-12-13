@@ -1,3 +1,30 @@
 {
-  "errors": 1642
+  "errors": 146,
+  "files": {
+    "js/auxwin/pin-2.js": 7,
+    "js/auxwin/ruler-2.js": 16,
+    "js/auxwin/snip-2.js": 46,
+    "js/card-drag.js": 7,
+    "js/cmdk.js": 2,
+    "js/drop-open.js": 5,
+    "js/job-indicator.js": 2,
+    "js/page-hotkeys.js": 3,
+    "js/page-lifecycle-boot.js": 1,
+    "js/tools/convert.js": 1,
+    "js/tools/dev.js": 2,
+    "js/tools/file-tools.js": 13,
+    "js/tools/media/audio-cut.js": 1,
+    "js/tools/media/av-info.js": 1,
+    "js/tools/media/ffmpeg-setup.js": 1,
+    "js/tools/media/img-compress.js": 1,
+    "js/tools/media/screen-rec.js": 4,
+    "js/tools/media/video-press.js": 1,
+    "js/tools/media/video-trim.js": 1,
+    "js/tools/sys-tools.js": 1,
+    "js/tools/target-size.js": 8,
+    "js/tools/text-codec.js": 1,
+    "js/tools/text-tools.js": 1,
+    "js/ui.js": 13,
+    "main.js": 7
+  }
 }

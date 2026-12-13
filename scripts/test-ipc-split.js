@@ -20,7 +20,7 @@ const strip = (s) => require(path.join(ROOT, 'lib', 'src-scan')).stripComments(s
 /* ---- 1. 行数下降（任务的硬指标） ---- */
 t('main.js 行数确实下降了（拆分前 7722 行）', () => {
   const n = read(MAIN).split('\n').length;
-  assert.ok(n < 7000, 'main.js 仍是 ' + n + ' 行 —— 拆分没生效，或搬出去的东西又被搬回来了');
+  assert.ok(n < 3000, 'main.js 仍是 ' + n + ' 行 —— 拆分没生效，或搬出去的东西又被搬回来了');
   /* 【下限不能用硬编码的绝对行数】
    * 原实现是 `assert.ok(n > 5000, '…疑似误删…')`。这个下限离当时的 6213 行
    * 只有 1200 行余量，而这个文件自身的目的就是「main.js 瘦身」：
@@ -38,6 +38,10 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    *   11 个顶层函数）后：实测 handlers 85、topFns 79。
    *   后续又搬走 sys-info / exec-process / file-search / update / scheduler /
    *   office-convert / seven-zip / snip 八个域后：实测 handlers 71、topFns 57。
+   *   本轮再搬走 system-tools / system-extra / system-basics / window-manager /
+   *   content-search / context-menu / fs-backup 后：实测 handlers 38、topFns 54。
+   *   阈值随之下调到「略低于实测值」，只用于发现整域误删；新增或再拆分时应
+   *   同步调整，而不是把上限当成增长空间。
    *
    * 【下调阈值不是"为了让测试变绿"】判据的含义没变 —— 仍然是「还有一大堆
    * handler 与顶层函数留在 main.js」，只是分母从 156 降到 71/57。
@@ -55,10 +59,10 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   const topFns = (src.match(/^(?:async\s+)?function\s+\w+/gm) || []).length;
-  assert.ok(handlers >= 65,
-    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（搬迁后实测 71 个）');
+  assert.ok(handlers >= 35,
+    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（本轮继续拆 system-basics/content/ctxmenu/winmgr 后实测 38 个）');
   assert.ok(topFns >= 50,
-    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（搬迁后实测 57 个）');
+    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（本轮实测 54 个）');
 });
 
 /* ---- 2. 搬走的代码不再留在 main.js（否则是两份实现，必然分叉） ---- */

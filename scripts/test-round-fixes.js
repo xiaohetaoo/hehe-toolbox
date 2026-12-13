@@ -7,6 +7,9 @@
  */
 const assert = require('assert');
 const { t, done, readSrc } = require('./lib/harness');
+/* 笔记导出 PDF / Win11 右键菜单已搬到 ipc/system-extra.js。这些断言的语义是
+ * 「主进程里有这个实现」，与它住在哪个文件无关；只读 main.js 会永久假红。 */
+const readMainAll = () => readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/system-extra.js');
 
 /* ============ 系统通知必须收口，不能抛进状态机 ============ */
 t('NT1 番茄钟的通知经过 try/catch 收口', () => {
@@ -184,11 +187,11 @@ t('SC5 拿不到打包参数时按生产态处理（不挂测试钩子）', () =
 t('PDF1 笔记导出的 HTML 被净化（剥 script / 事件属性 / javascript:）', () => {
   /* 锁的是：把渲染层传来的 html 原样拼进 data: URL。
    * 那是让任意脚本进入离屏文档；不能假设上游一定净化过（另一个进程的承诺）。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
+  const s = readMainAll();   /* sanitizeNoteHtml 在 ipc/system-extra.js */
   assert.ok(/function sanitizeNoteHtml\(/.test(s), '没有 sanitizeNoteHtml');
   /* 锁的是：笔记导出未净化 HTML —— 任意脚本进入离屏文档 */
-  /* 【sanitizeNoteHtml 仍在 main.js 本体】（笔记导出 PDF 域未拆分） */
-  const fnSrc = (() => { const m = /function sanitizeNoteHtml[\s\S]*?\n\}/.exec(readSrc('main.js')); return m ? [m[0]] : null; })();
+  /* 【sanitizeNoteHtml 已搬到 ipc/system-extra.js】（笔记导出 PDF 域已拆分） */
+  const fnSrc = (() => { const m = /function sanitizeNoteHtml[\s\S]*?\n\}/.exec(readMainAll()); return m ? [m[0]] : null; })();
   assert.ok(fnSrc, '找不到 sanitizeNoteHtml 函数体');
   const fn = new Function(fnSrc[0] + '; return sanitizeNoteHtml;')();
   /* 锁的是：笔记导出未净化 HTML —— 任意脚本进入离屏文档 */
@@ -206,7 +209,7 @@ t('PDF1 笔记导出的 HTML 被净化（剥 script / 事件属性 / javascript:
 t('PDF2 导出等图片解码而不是睡固定时长', () => {
   /* 锁的是：`await new Promise(r => setTimeout(r, 300))` 之后立刻 printToPDF。
    * 笔记里带本地图片时 300ms 内图片可能还没解码完，导出的 PDF 里图片是空白。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
+  const s = readMainAll();   /* notes:pdf 在 ipc/system-extra.js */
   const i = s.indexOf("handle(CH.NOTES.PDF");
   assert.ok(i > 0, '找不到 notes:pdf handler');
   const seg = s.slice(i, i + 2600);
