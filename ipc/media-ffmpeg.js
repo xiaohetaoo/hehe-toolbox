@@ -527,25 +527,20 @@ handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
          * 冒到 handler 的 catch，而 fs.rmSync(tmp) 写在成功路径末尾 ——
          * 几十 MB 的 .gz 永远留在 %TEMP%。现在用 try/finally 收口。 */
         try {
-          const gz = fs.readFileSync(tmp);
-          const out = zlib.gunzipSync(gz);
-          /* 【先写临时名再改名，不能直接覆盖 bin 里的 exe】
-           * 直接 writeFileSync 到 bin/ffmpeg.exe 时，写到一半失败（磁盘满、
-           * 杀软拦截）会把原来能用的 ffmpeg 变成半截文件，而 findFfmpeg 只看
-           * 「文件存在」就认它 —— 之后所有转码都失败，用户不知道是这一步造成的。
-           * 同目录临时名 + rename 保证要么是旧的、要么是完整的新文件。 */
+          /* 同步读写 30MB gz（解出 ~80MB）会冻住主进程几百毫秒：改异步读 + 线程池解压 + 异步写 */
+          const gz = await fsp.readFile(tmp);
+          const out = await new Promise((res, rej) => zlib.gunzip(gz, (e, d) => (e ? rej(e) : res(d))));
+          /* 先写同目录临时名再改名：半截 exe 会被 findFfmpeg 认成可用；rename 只动元数据，保持同步 */
           const dest = path.join(binDir(), exeName);
           const wtmp = tempNames.writeTmp(dest, 'ffdl' + process.pid + '-' + Date.now());
           try {
-            fs.writeFileSync(wtmp, out);
+            await fsp.writeFile(wtmp, out);
             fs.renameSync(wtmp, dest);
           } catch (e) {
             try { fs.rmSync(wtmp, { force: true }); } catch (e2) {}
             throw e;
           }
-        } finally {
-          fs.rmSync(tmp, { force: true });
-        }
+        } finally { fs.rmSync(tmp, { force: true }); }
       }
       const ffmpeg = findFfmpeg();
       send('job:stream', { id, data: JSON.stringify({ stage: 'done' }) });

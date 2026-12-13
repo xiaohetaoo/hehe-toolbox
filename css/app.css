@@ -1929,7 +1929,12 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-family: Consolas, monospace; color: var(--text-2); }
 
 /* 数字大字展示 */
-.stat-num { font-size: 26px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+/* 【必须 inline-block，否则单位换行压到图表上】监控页把数字与单位放在
+ * 同一个行容器里（`<div class="stat-num">36.9</div><span class="stat-unit">%</span>`），
+ * 而 div 默认是 block —— 「%」被挤到数字下方，正好压在 canvas 顶部的
+ * y 轴「100」刻度标签上，读数区看起来像两行字叠在一起。
+ * inline-block 让单位紧跟数字同一基线，其他只放数字的页面不受影响。 */
+.stat-num { display: inline-block; font-size: 26px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
 /* 【统计数字的单位用 --text-2】单位（「%」「MB」）虽小，但它是读数的组成部分 ——
  * 少了单位数字就没意义。2px 的视觉弱化足够，不需要降到 3.24:1。 */
 .stat-unit { font-size: 12px; color: var(--text-2); margin-left: 4px; }

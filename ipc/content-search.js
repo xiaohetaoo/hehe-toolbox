@@ -148,7 +148,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
     } finally {
       jobs.delete(id);
     }
-  })();
+  })().catch(() => { /* 收尾 send 在窗口关闭后会抛；任务已从 jobs 表删除，吞掉即可 */ });
   return { id };
 });
 };

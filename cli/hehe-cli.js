@@ -224,7 +224,11 @@ function cmdJob(args) {
     console.log('任务：' + id);
     console.log('档位：无法判断（' + (e && e.message) + '）');
   }
-  const prefixes = Object.keys(J.JOB_PREFIXES || {});
+  /* 【必须按「最长前缀」匹配】`dl` 是 `dlg` 的真前缀：id `dlg123` 用
+   * Object.keys 的声明顺序 find，会先命中 `dl`（FFmpeg 安装包下载），
+   * 而它其实是通用下载器。排序后长前缀优先，与 lib/job-id.js 里
+   * 「dl 与 dlg 用改名规避真前缀冲突」是同一个问题的另一半。 */
+  const prefixes = Object.keys(J.JOB_PREFIXES || {}).sort((a, b) => b.length - a.length);
   const hit = prefixes.find((p) => id.startsWith(p));
   if (hit) console.log('前缀：' + hit + ' → ' + J.JOB_PREFIXES[hit]);
 }

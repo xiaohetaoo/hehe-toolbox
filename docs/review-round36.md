@@ -557,3 +557,80 @@ R234 的视觉第 1 条（「多媒体页 4 张卡是浅蓝方块底白图标、
 - `reports/ui-audit/sheets/sheet-02..12.png` 仍未逐张目视（上轮 UI 审查的尾巴）。
 - 本轮未 bump 版本、未重建 `dist/`。
 
+## R235b：继续深查与实机目视收尾
+
+用户接着说「再查查其他可能有问题的地方」，于是把 R235 留下的两块补齐：
+`sheet-02..12` 十一张联系表逐张目视，以及 R235 只修了一半的同类缺陷。
+
+### 修复（按收益降序）
+
+1. **窗口布局页进页面永远没有窗口列表** —— `js/tools/win-layout.js` 的 `render()`
+   从不调用 `loadWindows()`，而「还没有枚举窗口，点上面的『刷新』」这句空状态
+   文案写在 `renderList()` 里 —— 没被调用就永远不出现。实际表现是「窗口」卡里
+   只有三个按钮和一条横线，用户不知道要先点刷新。改成 `render()` 末尾直接枚举一次。
+2. **监控页的百分号压在图表刻度上** —— `.stat-num` 是 `div`（block），单位
+   `<span class="stat-unit">%</span>` 被换行挤到数字下方，正好叠在 canvas 顶部
+   的 y 轴「100」标签上。截图里能看到 `%` 和 `100` 挤成两行字。改成
+   `display: inline-block` 让单位紧跟数字同一基线。
+3. **安装 FFmpeg 时主进程连续阻塞几百毫秒** —— `ipc/media-ffmpeg.js` 的安装段用
+   `readFileSync` + `gunzipSync` + `writeFileSync` 处理 30MB 的 .gz（解出 ~80MB）。
+   这期间所有窗口的 IPC 都停住，进度条与取消按钮一起冻。改成 `await fsp.readFile`
+   + 异步 `zlib.gunzip`（跑在 libuv 线程池）+ `await fsp.writeFile`；临时名 + rename
+   的不变式原样保留。
+4. **`content-search` 的浮空 IIFE 仍无兜底** —— R235 只给 `file-search` 的快扫加了
+   `.catch`，同型的 `ipc/content-search.js` 尾部 `sendBatch/send` 在窗口关闭后会抛，
+   浮空 promise 变 unhandledRejection。补同样的 `.catch`。
+5. **CLI 的任务前缀会认错** —— `hehe-cli job dlg123` 用 `Object.keys().find(startsWith)`
+   匹配，`dl` 是 `dlg` 的真前缀且声明在前，于是把「通用下载器」报成「FFmpeg 安装包下载」。
+   改成按前缀长度降序后再 find。
+6. **数据迁移的死循环防护** —— `lib/store-migrations.js` 的 `while (to < CURRENT)` 靠
+   `migrateOne` 必须前进；将来把版本加到 2 而忘了补 `from === 1` 分支时，`step.to === to`
+   会让启动阶段陷入 100% CPU 的循环。加「没有前进就补当前版本号收尾」的兜底。
+
+### 实机目视：sheet-02..12 逐张过完
+
+十一张联系表全部目视（到此 136 张截图全部看过）。期间纠正了五条缩略图误判，
+逐条放大原图确认后都不成立，不改代码：
+
+- `310-tool-calendar-lunar` 缩略图看着像「2024 年 10 月」，原图是 **2026 年 12 月**，
+  13 号高亮正确（截图当天）。
+- `256-tool-wifi-password` 缩略图看着像「顶部说已连接、下方说未找到」自相矛盾，
+  原图只有一条红色「未找到已保存的 WiFi 配置文件」及原因说明，没有「已连接」字样。
+- `263-tool-disk-analyze` 缩略图里的「大小算的界限」实际是「下钻按层统计」，
+  文案通顺。
+- `216-tool-calculator` 缩略图看着像数字键盘排错，原图是科学计算器的函数/常量按钮组。
+- `224-tool-dedupe` 缩略图里的红色按钮不是「清空结果」，而是高危锁定页的
+  「前往设置 → 高危功能」。
+
+真正成立的视觉问题只有上面修复 1、2 两条（窗口列表空状态、百分号重叠）。
+另有两类**设计层观察**（不改，留档）：
+
+- 单页「输入 → 结果」型工具（进制转换、单位换算、端口检测等）在 1920×1200 下
+  内容只占上半屏，下方大片空白；这是全站统一的「顶部对齐」布局，不是缺陷，
+  但若以后要提升填充感，可在结果卡上加 `min-height`。
+- `227-archive-7z` 与 `229-zip-tool` 功能相邻（多格式压缩 vs zip 专用），
+  是否合并属产品决定。
+
+### 验证
+
+- `eslint .` exit 0；`tsc -p jsconfig.json` exit 0。
+- `test-cli` 17/0、`test-media-ffmpeg` 19/0、`test-channels-sync` 8/0、
+  `test-ipc-channels` 9/0（209 注册 / 232 引用 / 0 死通道 / 0 死推送）。
+- 全量快测：R235b 改完先撞了两个棘轮（见下节 R235c），修回后 254 脚本 /
+  3067 PASS / 0 失败（70.7 秒）。
+
+## R235c：门禁回归修复
+
+R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
+
+1. **M3 巨型文件棘轮** —— `ipc/media-ffmpeg.js` 从 1875 增到 1880 行，超基线。
+   把新加的块注释压成两行单行注释、`gunzip` 的 Promise 收成一行、`finally` 合行，
+   文件回到 1867 行（低于基线）。
+2. **`test-temp-names` 17 号：裸 rename** —— 异步化时把 `fs.renameSync` 写成
+   `await fsp.rename(wtmp, dest)`，静态扫描把它判成「可能跨卷的裸 rename」。
+   这里 `wtmp` 由 `tempNames.writeTmp(dest, ...)` 生成，与 `dest` 同目录，
+   rename 只动元数据（微秒级），改回 `fs.renameSync` 既保留不变式也过扫描。
+
+验证：`test-maintainability-ratchets` 4/0、`test-temp-names` 10/0、
+全量快测 254 脚本 / 3067 PASS / 0 失败（70.7 秒）、`eslint` 0、`tsc` 0。
+
