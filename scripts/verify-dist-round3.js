@@ -90,7 +90,13 @@ chk(!/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(main.replace(/\r
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
 chk(mainAll.includes('copyFile(tmp, HOSTS_PATH)'), 'hosts 兜底会先用 tmp 补回（ipc/sys-info.js）');
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
-chk(main.indexOf('copyFile(tmp, HOSTS_PATH)') < main.indexOf("rm(tmp, { force: true })", main.indexOf('copyFile(tmp, HOSTS_PATH)')),
+/* 【判据要跟着实现走】这段兜底已搬到 ipc/sys-info.js。旧断言在 main.js 里
+ * 找 `copyFile(tmp, HOSTS_PATH)`，拆分后两个 indexOf 都是 -1，`-1 < -1`
+ * 永远为 false —— 看起来像「顺序错了」，其实只是位置变了。 */
+const hostsSrc = sysInfoSrc || main;
+const hostsCopyAt = hostsSrc.indexOf('copyFile(tmp, HOSTS_PATH)');
+const hostsRmAt = hostsSrc.indexOf('rm(tmp, { force: true })', Math.max(0, hostsCopyAt));
+chk(hostsCopyAt >= 0 && hostsRmAt > hostsCopyAt,
   'hosts 兜底顺序正确（先补再删）');
   /* 锁的是「垃圾扫描列出别人的文件」—— ownOnly 是唯一那道闸门。
    * 真跑要往 %TEMP% 里放别人的文件，会污染真实环境。 */

@@ -245,3 +245,8 @@
 - 源码断言 `readSrc()` 计数仍为 762，未达到此前讨论的 600/450 目标；历史测试的行为化改造是独立工程，不能靠改基线伪装完成。
 - 恢复出厂设置的真实用户目录仍未执行，删除兜底是在本机安全软件拦截环境下验证的；不同杀软/文件系统组合仍需人工验收。
 
+### 复核补记（R230 收口）
+
+- `release:check` 最后一项假红已修：`scripts/verify-dist-round3.js` 的「hosts 兜底顺序正确（先补再删）」仍在 `main.js` 里找 `copyFile(tmp, HOSTS_PATH)`，而实现已搬到 `ipc/sys-info.js`，两个 `indexOf` 都是 -1。断言改为在 `sysInfoSrc` 中定位，并明确要求 `rm` 位于 `copyFile` 之后。这是断言跟随实现位置，不改产品代码。
+- 重新执行 `node scripts/verify-dist-round3.js`：35 通过 / 0 失败；`npm run release:check`：11 / 11 项通过，可推送并打 tag。安装包仍受本机安全软件拦截，Portable/zip/appx 不受影响。
+
