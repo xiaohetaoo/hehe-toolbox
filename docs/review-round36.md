@@ -777,4 +777,63 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
 - 批量重命名不预校验 Windows 非法字符（`*?:"<>|`）：会在执行时以可见
   失败呈现，预览里也能看到目标名，改造成本大于收益。
 
+## R238
+
+### 审查面
+
+- `lib/regex-worker.js` 400 行全读：Worker 里 `exec` 循环对空匹配
+  `lastIndex++` 防死循环、非 g/y 只取一次、`MAX_MATCHES` 截断；Node 后端
+  `worker_threads` 语义一致、超时 `terminate()` 是唯一能中断正则的办法；
+  `runMany` 单 worker 循环喂入、逐条计时、超时就 `timedOutAt`。无缺陷。
+- `ipc/exec-process.js` 的 `killProcessChecked`：`Number.isInteger` +
+  `>0`、不能杀自己、关键进程名单 17 项（`lsass`/`csrss`/`smss`/
+  `wininit`/`services`/`winlogon`/`svchost`/`explorer`/`dwm`/`msmpeng` 等）、
+  低 PID 区（≤1000）一律拒绝、**进程查询本身失败时视为"没能确认"并拒绝**
+  而不是放行。无缺陷。
+- `lib/clip-analyze.js` 412 行全读：11 类判定的优先级与边界（JSON 要能
+  parse 且首字符 `{`/`[`、Base64 图必须验魔数、颜色 rgb 越界退回文本、
+  时间戳夹在 2000–2100、乱码阈值 0.25）；`b64Decode` 走 `globalThis` 取
+  `atob`，Node 侧用 `Buffer`。
+- `lib/sensitive.js` 头部与判据取舍（宁可漏判不可错判）。
+
+### 程序化核验（本轮新增的检查手段）
+
+- `ACTIONS` 里 16 个 `tool` id ↔ `js/tools/**` 实际 `register({ id })`：
+  **全部存在，0 死链**。
+- 8 个 `tool: null` 的"面板自己处理"动作 ↔ `js/clip-actions.js` 的
+  `if (actionId === ...)` 分支：**8 个全部有 handler**。
+- `ACTIONS` 的 22 个 `icon` ↔ `js/icons.js` 的 key：**全部存在**。
+- `js/i18n.js` 562 个 key：每个**恰好出现 2 次**（zh 一份、en 一份），
+  无重复键、无单例键。
+- 全仓注释块缩进（`/*` 的列 vs 后续 `*` 行的列，后者应恰为前者 +1）：
+  扫出 **17 处错乱**，全部归位后复扫为 0。
+
+### 修改
+
+1. `lib/clip-analyze.js`、`lib/sensitive.js` 各删一处**重复的
+   `'use strict';`**（同一个 IIFE 顶部写了两遍，第二句是空操作）。
+2. 17 处注释缩进错乱归位：`js/i18n.js`（2）、`js/tools/convert.js`（2）、
+   `js/tools/hash.js`（2）、`js/tools/launch.js`（2）、
+   `js/tools/target-size.js`（2）、`js/app.js`（2）、
+   `js/tools/media/img-scramble.js`（2）、`ipc/net-lan.js`（2）、
+   `ipc/dir-acl-links.js`（5）。其中三处是注释被挤在代码行中间
+   （`convert.js` 的 `];      /* …`、`net-lan.js` 的
+   `return { … /* … */`、`hash.js` 的 `*/` 后面紧跟错位的 `if`），
+   已把注释提到语句之前。全部为纯缩进调整，无语义变化、行数不变
+   （`convert.js` 与 `net-lan.js` 各 +1 行，两文件都不在 GIANT 名单）。
+
+### 验证
+
+- `eslint` exit 0（12 个被改文件逐个体检）、缩进扫描复扫 0 处。
+- `tsc -p jsconfig.json` exit 0。
+- 全量快测：254 脚本 / 3069 PASS / 0 失败（72.1 秒）。
+
+### 未改（留档）
+
+- `lib/clip-analyze.js` 的 `detectBase64Image` 用两字节 `BM` 判 BMP：
+  20 字符以上、首两字节恰好 `BM` 的纯字母文本会判成 BMP 图。彻底修要
+  完整校验 14 字节文件头（`bfSize`/`bfOffBits` 合理性），收益与成本
+  不匹配，且剪贴板里真出现 BMP base64 的场景极少。
+
+
 

@@ -411,8 +411,9 @@ handle(CH.NET.HTTP, async (e, opts) => {
     } else {
       text = buf.toString('utf8');
     }
-    return { status: r.status, statusText: r.statusText, /* Headers 在旧版 lib.dom 类型里没有 entries()；用 forEach 累加，
-   * 运行时行为完全一致，且不受类型定义版本影响。 */
+    /* Headers 在旧版 lib.dom 类型里没有 entries()；用 forEach 累加，
+     * 运行时行为完全一致，且不受类型定义版本影响。 */
+    return { status: r.status, statusText: r.statusText,
       headers: (function () { const h = {}; r.headers.forEach((val, key) => { h[key] = val; }); return h; })(), body: text, bytes: buf.length, ms: Date.now() - start };
   } finally { clearTimeout(timer); }
 });

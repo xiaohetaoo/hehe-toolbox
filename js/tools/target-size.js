@@ -116,8 +116,8 @@
       const cancelBtn = btn('停止', 'btn-danger-plain', () => {
         canceled = true;
         /* 分级：目标体积反复试压属 bg 档，离页后继续跑完。 */
-            /* 【用户点停止 → 无条件杀】分级只用于「离页」（被动离开）；
-        * 点停止是明确意图，留后台跑会让用户以为停了、其实还在写盘。 */
+        /* 【用户点停止 → 无条件杀】分级只用于「离页」（被动离开）；
+         * 点停止是明确意图，留后台跑会让用户以为停了、其实还在写盘。 */
         if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
       }, 'square');
       cancelBtn.disabled = true;

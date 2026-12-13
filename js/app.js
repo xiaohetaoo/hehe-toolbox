@@ -2149,10 +2149,10 @@
   }
 
   /**
- * 取一个模块的工具，按「自定义序 → 默认序」排好，再过滤隐藏项。
- * 顺序模型与合并算法在 lib/card-layout.js，DOM 接线在 js/card-grid.js。
- */
-function orderedToolsOf(moduleId) {
+   * 取一个模块的工具，按「自定义序 → 默认序」排好，再过滤隐藏项。
+   * 顺序模型与合并算法在 lib/card-layout.js，DOM 接线在 js/card-grid.js。
+   */
+  function orderedToolsOf(moduleId) {
   if (CardGrid) {
     return CardGrid.orderedTools({
       tools: R.byModule(moduleId),

@@ -244,7 +244,8 @@
       const fns = [
         ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['asin', 'asin('], ['log', 'log10('], ['ln', 'ln('],
         ['sqrt', 'sqrt('], ['abs', 'abs('], ['π', 'pi'], ['e', 'e'], ['^', '^'], ['(', '('], [')', ')']
-      ];      /* 求值交给 lib/expr-eval.js（递归下降解析器，不执行任何代码）。
+      ];
+      /* 求值交给 lib/expr-eval.js（递归下降解析器，不执行任何代码）。
        * 原实现是 Function('return (...)')()，为此整站 CSP 必须开 unsafe-eval；
        * 现在可以彻底关掉。lib 通过 preload 的 evalExpr 暴露（contextIsolation 限制）。 */
       function evaluate(expr) {

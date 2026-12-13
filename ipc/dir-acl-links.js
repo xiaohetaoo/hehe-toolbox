@@ -726,10 +726,10 @@ async function dirMoveRun(opts) {
   emit('check', { ok: true });
 
   /* 【cpStats 必须在两个 try 之外声明】
-  * 它在「1) 复制」的 try 里被赋值，却要在「2) 校验」的 try 里读取
-  * （合并两阶段的"消失"计数）。写在第一个 try 内的话，第二个 try
-  * 根本访问不到它 —— 正是 js/app.js 里 finally 读 try 内 let 那类
-  * 块级作用域错误（那里每次必抛 ReferenceError）。这里提前声明。 */
+   * 它在「1) 复制」的 try 里被赋值，却要在「2) 校验」的 try 里读取
+   * （合并两阶段的"消失"计数）。写在第一个 try 内的话，第二个 try
+   * 根本访问不到它 —— 正是 js/app.js 里 finally 读 try 内 let 那类
+   * 块级作用域错误（那里每次必抛 ReferenceError）。这里提前声明。 */
   let cpStats = null;
 
   /* ---------- 1) 复制到目标 ---------- */
