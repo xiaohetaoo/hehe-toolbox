@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **156 个文件**（含本索引）。
+> 本目录共 **157 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（61 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（32 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（33 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（28 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -38,10 +38,8 @@
 | 0.10.4 | [`v0.10.4.md`](release-notes/v0.10.4.md) |
 | 0.10.3 | [`v0.10.3.md`](release-notes/v0.10.3.md) |
 | 0.10.2 | [`v0.10.2.md`](release-notes/v0.10.2.md) |
-| 0.10.1 | [`v0.10.1.md`](release-notes/v0.10.1.md) |
-| 0.10.0 | [`v0.10.0.md`](release-notes/v0.10.0.md) |
 
-（更早的 44 个文件见目录）
+（更早的 46 个文件见目录）
 
 ## 设计决策（decisions/）
 
@@ -72,6 +70,7 @@
 | [`store-resubmit-prompt.md`](decisions/store-resubmit-prompt.md) | 【任务】把「核核工具箱」重新提交到微软应用商店，通过认证。 |
 | [`store-submit-0.11.3-prompt.md`](decisions/store-submit-0.11.3-prompt.md) | | 版本 | 核心内容 | |
 | [`store-submit-0.11.5-prompt.md`](decisions/store-submit-0.11.5-prompt.md) | 与上一次（0.11.3）不同，这次不需要改任何文案。 |
+| [`store-submit-0.11.7-prompt.md`](decisions/store-submit-0.11.7-prompt.md) | 已安装版本     0.11.5.0 |
 | [`store-trailer-upload.md`](decisions/store-trailer-upload.md) | 微软商店的预告片需要三样，缺一不可： |
 | [`store-upload-0.10.5-prompt.md`](decisions/store-upload-0.10.5-prompt.md) | 从微软商店下载的 0.10.4，进入「设置 → 关于」会显示： |
 | [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
@@ -125,6 +124,7 @@
 | [`encryption-format.md`](encryption-format.md) | 新文件使用 HEHEENC2，采用 AES-256-GCM。密码通过 scrypt 派生 32 字节密钥，参数为 N=16384、r=8、p |
 | [`eslint-disable-audit.md`](eslint-disable-audit.md) | 「真·指令」= 注释起头 + eslint-disable-next-line + 真实规则名。 |
 | [`known-issues.md`](known-issues.md) | 本文件是审查记录里“暂时不改、但必须记住”的问题清单。新增条目前先确认它真的需要产品决策或真机验证；能用代码修掉的，不要往这里放。 |
+| [`legacy-main-notes.md`](legacy-main-notes.md) | 这些说明描述的函数已搬到 ipc/dir-acl-links.js 等模块，保留在此供追溯；main.js 不再保留整段死注释。 |
 | [`maintainability.md`](maintainability.md) | 这些护栏不是“建议”，是 npm test 会跑的测试。只允许指标变好，变差会红。 |
 | [`manual-verification.md`](manual-verification.md) | 用于 scripts/run-tests.js 因环境跳过的项目。每次发版前至少完成与本次改动相关的一组；结果写“通过 / 不通过 / 未执 |
 | [`store-automation-setup.md`](store-automation-setup.md) | 你打 tag v0.10.5 |
