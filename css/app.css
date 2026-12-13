@@ -1540,7 +1540,19 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
  * 是用户判断「这个开关是干什么的」的唯一依据，12px + 3.24:1 读起来吃力。
  * 它是正文级内容，不是占位符那种装饰性文字。 */
 .set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+/* 设置项内的探测状态（「检测中… / 未检测到 xx」）与次级解释（「为什么体积不一样」）：
+ * 都跟在 .set-desc 后面，用 4px 顶开，读起来是「标题 / 说明 / 状态」三层。
+ * 两者共用 --text-2，不再往 --text-3（3.5:1）退 —— 它们是正文级内容。 */
+.set-status, .set-why { margin-top: 4px; }
+/* 警告色只给「需要用户动手」的状态（没装 FFmpeg / 没检测到可用编码器），
+ * 「可用: NVIDIA NVENC」这种中性信息仍然留灰字 —— 全染黄会让整页都在告警。 */
+.set-status-warn { color: var(--warning-text); }
 .set-control { margin-left: auto; }
+/* 【设置页右侧控件要有共同的下限宽度】语言选择（"简体中文"≈96px）和
+ * 标签页保留数量（"6 个"≈72px）都靠内容自适应，右边界虽然对齐，
+ * 左边界却参差不齐，一列看下来像没对齐的表。select 统一压到 120px 起，
+ * 更长的选项仍然可以自己撑开。 */
+.settings-body .set-control > select { min-width: 120px; }
 /* 恢复出厂设置：数据页最后一个动作，用一条分隔线与普通清理项拉开距离。
  * 标签用危险色，但按钮仍是描边样式 —— 它不是一进来就该点的按钮。 */
 .factory-reset-row { margin-top: 6px; border-top: 1px solid var(--border-light); }

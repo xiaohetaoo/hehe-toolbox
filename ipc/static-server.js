@@ -42,8 +42,19 @@ module.exports = function register(ctx) {
        * .webmanifest / .map / .csv / .xml / .yaml 同理会影响 PWA 与 sourcemap 调试。 */
       '.wasm': 'application/wasm', '.avif': 'image/avif', '.webmanifest': 'application/manifest+json', '.map': 'application/json', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml', '.yaml': 'text/yaml; charset=utf-8', '.yml': 'text/yaml; charset=utf-8', '.otf': 'font/otf', '.m4a': 'audio/mp4', '.webm': 'video/webm', '.ogg': 'audio/ogg' };
     const srv = http.createServer(async (req, res) => {
+      /* 【畸形百分号回 400，不要回 500】`/%zz` 这类请求是客户端写错了，
+       * 不是服务器崩了。原来 decodeURIComponent 抛 URIError 时和读文件失败、
+       * 越界拒绝共用一个 500 兜底，日志里全是 500，排查时会把用户带偏。
+       * 这里只单独拦解码失败，其它错误仍走下面的 500。 */
+      let urlPath;
       try {
-        let urlPath = decodeURIComponent(req.url.split('?')[0]);
+        urlPath = decodeURIComponent(req.url.split('?')[0]);
+      } catch (err) {
+        try { send('server:log', { time: Date.now(), text: `400  ${req.method} ${req.url}  畸形URL` }); } catch (e) {}
+        res.writeHead(400); res.end('400');
+        return;
+      }
+      try {
         const absRoot = path.resolve(root);
         let fp = path.resolve(path.join(absRoot, urlPath));
         let realRoot;

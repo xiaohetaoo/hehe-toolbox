@@ -349,3 +349,17 @@ We collect nothing. No account, no telemetry, no ads. See the privacy policy lin
 - 坑：① `click` 的坐标是 0–1000 归一化，不是像素，传像素会报「Coordinates must be a relative [x, y] pair」；② 页面跳转后无障碍树先返回骨架（约 190 行、按钮 disabled），等 8–12 秒再读才完整；③ 概述页的六项状态在虚拟列表里，需下滚 3–4 页才全部渲染；④ 长文本框仍是字面 `\n`，只能用 typeText 逐行写；⑤ 截图偶发 `native image upload timed out`，动作通常已生效，先读状态再决定是否重试。
 - 未做：未点「提交进行认证」，按惯例留给开发者本人；英文新增功能里的半角连字符与 `no emoji` 措辞沿用提示词原文。
 - 12-12 23:30 补记：应开发者要求，已点「提交进行认证」。页面转入「正在认证更新」，认证状态显示「提交 ✓ → 预处理（进行中）→ 认证 → 发布」，发布方式为「通过认证后立即开始发布」，无取消动作。
+
+### 2026-12-13（第九轮：Submission 7 只换包 0.11.7，商店列表一个字都没动）
+
+- 线上基线：storeedgefd 显示 LastUpdateDateUtc 2026-12-12 15:43:29、语言「中文(简体), 英语(美国)」、Trailers 1 条，即 0.11.5 已发布生效。
+- 本地核包：`dist\核核工具箱 0.11.7.appx`，172,668,135 字节（164.67 MB），LastWriteTime 2026-12-13 21:27:42；清单 Identity `0E3B96CF.609877AA4824A` / Publisher `CN=0E67E93B-4CC4-43FA-B144-173855F4BBFC` / Version `0.11.7.0` / x64 / zh-Hans + en-US，与提示词逐项一致。
+- 建提交：Submission 7 由开发者本人先在概述页点「开始更新」建立（本轮页面上已带「正在草拟更新」徽标），助手未重复建提交；该提交的完整 id 页面地址栏被截断，未取到，后续可在包页地址栏补齐。
+- 程序包：包页原仅 `核核工具箱-0.11.5.appx`；经「browse your files」→ 文件对话框（已记住 `D:\zcode\hehe\dist`）点 `核核工具箱 0.11.7.appx` 行再点「打开(O)」上传，进度条显示 164.67 MB；上传完成后出现红字「Click Save to confirm removal of the indicated package(s)」，即高版本自动顶掉 0.11.5。
+- 保存前核对：表内 0.11.7 为 v0.11.7.0 / X64 / Windows.Desktop min 10.0.17763.0，0.11.5 标「保存后移除」；仅「runFullTrust 受限能力需审批」一条黄色警告（Electron 预期）；渐进式推出、必要更新均未勾选。
+- 保存：点「Save」，页面自动跳回概述页，属落库成功判据。
+- 概述状态：定价和可用性 未更改 / 属性 未更改 / 年龄分级 完成 / 包 已更新 / Store 一览 **未更改** / 提交选项 未更改——与「商店列表一个字都不改」的要求一致。
+- 未填「此版本的新增功能」：提示词允许留空，且一旦填写会把「Store 一览」变成已更新，与上述要求冲突，故整体留空。
+- 提交：应开发者要求（原话「我要睡觉了，帮我点进行认证」）点「提交进行认证」。页面转入「正在认证更新」，认证流水线 提交 ✓ → 预处理（进行中）→ 认证 → 发布，发布方式「通过认证后立即开始发布」；提交后的满意度弹窗点右上角 X 关闭，未作答。
+- 坑（续，本轮新增）：① 一次 `Escape` 会被 CU 判为「Desktop control was cancelled by Escape」，此后所有调用（连裸 `print` 探测）都直接 `start_failed`，恢复办法是重新发一次 `switch_desktop('main')` 并在 Windows 密码授权弹窗点确认；② 真正拉起主桌面授权的是 `cu.switch_desktop('main')`，`interaction_request_action(pipControl)` 在本机反复报「豆包虚拟桌面接管窗口打开失败」，不是有效通道；③ 该页 `cu.scroll` 无效，翻页要用 `ctrl+end`、`PageUp`、`PageDown`；④ 文件对话框已记住上次目录，直接点文件行再点「打开(O)」比填文件名稳。
+- 未做：未改任何商店文案与素材，未设渐进式推出与必要更新。

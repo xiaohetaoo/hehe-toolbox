@@ -1,5 +1,5 @@
 'use strict';
-/* 微软商店截图生成器（13 张，1920×1080）。
+/* 微软商店截图生成器（10 张，1920×1200）。
  *
  * ============ 为什么要以 main.js 为入口 ============
  * 第一版是「裸开一个 BrowserWindow 加载 index.html」—— 完全失败：
@@ -10,11 +10,11 @@
  * 再拿它的主窗口截图。这与 scripts/test-app-smoke.js 的做法一致。
  *
  * ============ 为什么每张图一个全新进程 ============
- * 同一个窗口连续切 13 次实测有三类问题：
+ * 同一个窗口连续切十几次实测有三类问题：
  *   ① capturePage 偶尔抛 UnknownVizError（合成器没释放）；
  *   ② 切换时 IPC 异步回填会重绘，拍到中间态；
  *   ③ 有些页会停在上一页（showView 生效但重绘没落地）。
- * 13 张图不是高频操作，用「每张约 4 秒 × 13」换确定性是划算的。
+ * 10 张图不是高频操作，用「每张约 4 秒 × 10」换确定性是划算的。
  *
  * ============ 用法 ============
  *   node scripts/capture-store-screenshots.js
@@ -70,15 +70,23 @@ function readModules() {
   return out;
 }
 
-/** 13 张的清单：首页 / 收藏 / 设置 + 10 个模块页 */
+/** 10 张的清单：首页 + 9 个有代表性的模块页 */
 function buildShotList() {
   const mods = readModules();
+  /* 【商店只有 10 个截图位】后台上传页提示"最多 30"，实测加到第 10 张那个「+」
+   * 位就消失了，多出来的根本传不上去（test-store-config 的 SP7 锁的就是这条）。
+   * 所以只出 1 张首页 + 9 个模块页。刻意不出的三张：
+   *   · 收藏页 —— 用户没收藏时只有一行空态文字，没有说服力；
+   *   · 设置页 —— 表单信息密度低，不如工具网格直观；
+   *   · 快捷启动 —— 只有 2 张卡；生活辅助偏个人向，代表性弱于前面九项。 */
+  const KEEP = ['system', 'file', 'text', 'net', 'dev', 'media', 'office', 'security', 'life'];
   const shots = [
     { file: '01-home.png', label: '首页', view: { type: 'home' }, crumb: '首页' },
-    { file: '02-favorites.png', label: '我的收藏', view: { type: 'fav' }, crumb: '收藏' },
-    { file: '03-settings.png', label: '设置', view: { type: 'settings' }, crumb: '设置' },
   ];
-  mods.forEach((m, i) => {
+  /* 序号从 04 起（02/03 空着，留给将来真要补的收藏/设置） */
+  KEEP.forEach((id, i) => {
+    const m = mods.find((x) => x.id === id);
+    if (!m) return;
     shots.push({
       file: String(i + 4).padStart(2, '0') + '-module-' + m.id + '.png',
       label: '模块：' + m.name,

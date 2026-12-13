@@ -33,19 +33,31 @@ t('17a 根路径归一：尾随分隔符不影响统计口径', () => {
 });
 
 t('17b 聚合用的是路径比较，不是字符串长度', () => {
-  const code = stripComments(mainSrc);
-  const i = handlerIndex(code, 'fs:scan-tree');
-  const seg = code.slice(i, i + 2400);
-  /* 锁的是：「17b 聚合用的是路径比较，不是字符串长度」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/cur\.length >= root\.length/.test(seg),
-    '仍在用字符串长度做包含判断（root 带尾斜杠时循环一次都不进，根统计恒为 0）');
-  /* 锁的是：「17b 聚合用的是路径比较，不是字符串长度」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/cur === scanRoot/.test(seg) && /startsWith\(scanRoot \+ path\.sep\)/.test(seg),
-    '没有改成 cur === root || cur.startsWith(root + sep) 的判定');
+  /* 锁的是 17b 这条历史回归：早期用 `cur.length >= root.length` 判断「是否在根下」，
+   * root 带尾斜杠时循环一次都不进、根统计恒为 0。聚合实现现在搬到
+   * lib/scan-tree-agg.js，这里直接调真实实现验两件事：
+   *   1) 盘符根 "D:\" 不会被拼成双分隔符 "D:\\"；
+   *   2) 文件体积能真的累加到各级祖先与根。
+   * 用行为断言而不是源码正则，是因为它本来就是纯逻辑，不需要 Electron 也能跑。 */
+  const { sepPrefixOf, addFileSizeToAncestors } = require('../lib/scan-tree-agg');
+  const B = String.fromCharCode(92);                  // 反斜杠（直接写转义太容易看错）
+  assert.strictEqual(sepPrefixOf('D:' + B), 'D:' + B,
+    '盘符根的前缀被多拼了一个分隔符（"D:\\" 匹配不上 "D:\Windows"）');
+  assert.strictEqual(sepPrefixOf('D:' + B + 'foo'), 'D:' + B + 'foo' + B);
+  /* 行为：D:\Windows\System32\a.dll 的 100 字节要落到 System32、Windows、D:\ 三处 */
+  const dirSize = new Map([
+    ['D:' + B, 0],
+    ['D:' + B + 'Windows', 0],
+    ['D:' + B + 'Windows' + B + 'System32', 0],
+  ]);
+  addFileSizeToAncestors(dirSize, 'D:' + B, 'D:' + B + 'Windows' + B + 'System32' + B + 'a.dll', 100);
+  assert.strictEqual(dirSize.get('D:' + B + 'Windows' + B + 'System32'), 100, 'System32 没累加到');
+  assert.strictEqual(dirSize.get('D:' + B + 'Windows'), 100, 'Windows 没累加到');
+  assert.strictEqual(dirSize.get('D:' + B), 100, '盘符根没累加到（topDirs 全 0 B 的那个 bug）');
+  /* 扫描根之外的文件不能被算进聚合，否则统计口径会跟着目录树外的文件漂移 */
+  const outside = new Map([['D:' + B + 'other', 0]]);
+  addFileSizeToAncestors(outside, 'D:' + B + 'scan', 'D:' + B + 'other' + B + 'x.bin', 7);
+  assert.strictEqual(outside.get('D:' + B + 'other'), 0, '扫描根之外的文件被算进了聚合');
 });
 
 t('17c 行为：带/不带尾斜杠扫描同一个目录，根统计一致', async () => {

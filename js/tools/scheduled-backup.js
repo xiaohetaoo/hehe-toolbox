@@ -250,6 +250,12 @@
           prog.set(100);
           const skipped = r && r.skippedLinks ? T('，跳过 ' + r.skippedLinks + ' 个链接',
             ', skipped ' + r.skippedLinks + ' links') : '';
+          /* 【非普通文件单独说】主进程把设备/其它非文件从 skippedLinks 里拆出去了，
+           * 这里必须跟着显示，否则那部分会被静默忽略。 */
+          const specials = r && r.skippedSpecial ? T('，跳过 ' + r.skippedSpecial + ' 个特殊文件',
+            ', skipped ' + r.skippedSpecial + ' special files') : '';
+          const oldNote = r && r.oldDirLeft ? T('。旧备份未能删除，已保留在 ' + r.oldDirLeft + '（下次备份开始时会重试）',
+            '. Old snapshot could not be removed and was kept at ' + r.oldDirLeft + ' (will retry on the next backup)') : '';
           /* 增量执行时如实说「跳过多少个没变的」，否则用户会疑惑为什么这么快 */
           const incNote = (runIncremental && r.skippedUnchanged)
             ? T('，其中 ' + r.skippedUnchanged + ' 个未变已跳过', ', ' + r.skippedUnchanged + ' unchanged skipped')
@@ -258,8 +264,8 @@
            * 增量备份"跳过了多少没变的"这条说明会整句消失 —— 用户看到的还是
            * "Done: N files"，与中文界面不同。两边结构必须一致。 */
           status.textContent = T(
-            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + incNote,
-            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + incNote);
+            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote,
+            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote);
           status.style.color = 'var(--success-text, #046B2A)';
           toast(T('备份完成', 'Backup finished'), 'success');
           /* 【刷新历史失败不能算备份失败】这条 await 原来直接放在 try 里，
@@ -331,6 +337,12 @@
                 try { await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id); toast(T('已删除', 'Deleted'), 'success'); loadSchedules(); }
                 catch (e) { toast(window.api.errText(e), 'error'); }
               }, 'trash')));
+            /* 【挂载失败要可见】主进程 armAllSchedules 会把坏任务的原因写进
+             * lastArmError（类型非法、源目录不可用、目标受保护等）；这里跟着
+             * 列表一起显示，用户才知道「为什么这条备份从来没跑」。 */
+            if (s.lastArmError) {
+              schedList.appendChild(div('field-err', '✗ ' + T('这条计划当前无效：', 'This plan is invalid: ') + s.lastArmError));
+            }
           }
         } catch (e) {
           schedList.innerHTML = '';

@@ -130,7 +130,10 @@ module.exports = function register(ctx) {
         const r = await copyTreeImpl(s.srcDir, backupTargetOf(s));
         send('sched:fire', {
           id: s.id, type: s.type,
-          message: `定时备份完成：${r.copied} 个文件，${Math.round((r.bytes || 0) / 1048576)} MB${r.skippedLinks ? `，跳过 ${r.skippedLinks} 个链接` : ''}`,
+          message: `定时备份完成：${r.copied} 个文件，${Math.round((r.bytes || 0) / 1048576)} MB`
+            + (r.skippedLinks ? `，跳过 ${r.skippedLinks} 个链接` : '')
+            + (r.skippedSpecial ? `，跳过 ${r.skippedSpecial} 个特殊文件` : '')
+            + (r.oldDirLeft ? `；旧备份未能删除，已保留在 ${r.oldDirLeft}（下次备份开始时会重试）` : ''),
         });
       } catch (err) {
         send('sched:fire', { id: s.id, type: s.type, message: '定时备份失败：' + fmtErr(err) });
@@ -165,8 +168,8 @@ module.exports = function register(ctx) {
         : 30 * 60000;
       schedTimers.set(s.id, { interval: setInterval(() => schedFire(s), ms) });
       if (!isRefire) schedFire(s); // 立即触发一次作为确认提示
-    } else {
-      // daily：计算下一次 hh:mm
+    } else if (s.type === 'daily' || s.type === 'clean' || s.type === 'backup') {
+      // 非 loop 的三类都按 hh:mm 计算下一次
       /* 【hhmm 坏了不能变成 1ms 死循环】这里原来是
        *   const [hh, mm] = String(s.hhmm || '09:00').split(':').map(Number);
        * 手改过的 hehe-data.json（或旧版本写下的别的格式）给出 'abc' 时，
@@ -187,7 +190,41 @@ module.exports = function register(ctx) {
        * 显式 getTime() 既让类型检查通过，也把意图写清楚了。 */
       const delay = next.getTime() - now.getTime();
       schedTimers.set(s.id, { timeout: setTimeout(() => schedFire(s), Number.isFinite(delay) && delay > 0 ? delay : 3600000) });
+    } else {
+      /* 【未知类型不挂、也不假装成提醒】store 被手改或旧版本写入时 type 可能是
+       * "foo"，落到这里会按 daily 09:00 每天弹一条提醒，用户完全看不懂。
+       * 直接判无效并写回原因，界面按「配置无效」显示。 */
+      markScheduleError(s.id, '任务类型无效：' + s.type);
     }
+  }
+  /* 【挂载失败必须落到任务本体】原来这里只 console.warn 后跳过：
+   * 任务仍留在 store、界面照旧显示这条计划，但永远不会执行，用户只会觉得
+   * 「备份怎么没跑」。把原因写回任务（lastArmError / lastArmErrorAt），
+   * 渲染层才能把「配置无效」显示出来。成功挂载时清掉这两个字段。 */
+  function markScheduleError(id, msg) {
+    try {
+      const list = storeGet('settings.schedules', []);
+      if (!Array.isArray(list)) return;
+      const idx = list.findIndex((x) => x && x.id === id);
+      if (idx < 0) return;
+      list[idx] = Object.assign({}, list[idx], {
+        lastArmError: String(msg || '挂载失败').slice(0, 300),
+        lastArmErrorAt: Date.now(),
+      });
+      storeSet('settings.schedules', list);
+    } catch (e) { console.warn('[sched] 记录挂载失败时出错：', fmtErr(e)); }
+  }
+  function clearScheduleError(id) {
+    try {
+      const list = storeGet('settings.schedules', []);
+      if (!Array.isArray(list)) return;
+      const idx = list.findIndex((x) => x && x.id === id);
+      if (idx < 0 || !list[idx] || !list[idx].lastArmError) return;
+      const next = Object.assign({}, list[idx]);
+      delete next.lastArmError; delete next.lastArmErrorAt;
+      list[idx] = next;
+      storeSet('settings.schedules', list);
+    } catch (e) { /* 清错误标记失败不影响调度 */ }
   }
   function armAllSchedules() {
     const list = storeGet('settings.schedules', []);
@@ -199,14 +236,23 @@ module.exports = function register(ctx) {
     for (const s of list) {
       if (!s || typeof s !== 'object' || !s.id) continue;
       try {
+        /* 【白名单必须在这里也走一遍】normSchedule 只在 ADD 时校验；
+         * store 被手改（或旧版本写入）后 type 可能是任意字符串，
+         * armSchedule 的 else 分支会把它当成 daily 09:00 的提醒挂上去。
+         * 启动恢复是最后一道闸，类型非法就直接判无效，不要假装能跑。 */
+        if (!SCHED_TYPES.includes(s.type)) throw new Error('任务类型无效：' + s.type);
         /* 旧版本可能把“目标在源里面”的备份任务写进了 store；ADD 时的校验
-         * 管不到重启恢复。这里再走一遍同一份路径校验，坏任务跳过并留下日志，
+         * 管不到重启恢复。这里再走一遍同一份路径校验，坏任务跳过并留下原因，
          * 不能等它到点开始无限递归。 */
         const clean = s.type === 'backup'
           ? Object.assign({}, s, backupDirsOf(s))
           : s;
         armSchedule(clean, false);
-      } catch (e) { console.warn('[sched] 挂载周期任务失败：', fmtErr(e)); }
+        if (s.lastArmError) clearScheduleError(s.id);
+      } catch (e) {
+        console.warn('[sched] 挂载周期任务失败：', fmtErr(e));
+        markScheduleError(s.id, fmtErr(e));
+      }
     }
   }
   handle(CH.SCHED.LIST, () => storeGet('settings.schedules', []));

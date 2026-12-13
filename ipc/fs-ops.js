@@ -28,6 +28,8 @@
 
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
+/* 祖先体积聚合独立成文件：见 lib/scan-tree-agg.js 头部说明（M3 巨型文件棘轮）。 */
+const { addFileSizeToAncestors } = require('../lib/scan-tree-agg');
 
 module.exports = function register(ctx, deps) {
   const {
@@ -463,16 +465,8 @@ handle(CH.FS.SCAN_TREE, async (e, root, opts = {}) => {
         files++; totalSize += item.size;
         topFiles.push({ path: item.path, size: item.size });
         if (topFiles.length > 400) { topFiles.sort((a, b) => b.size - a.size); topFiles.length = 200; }
-        // aggregate to ancestors
-        let cur = path.dirname(item.path);
-        while (cur === scanRoot || cur.startsWith(scanRoot + path.sep)
-               || cur === path.parse(cur).root) {
-          if (dirSize.has(cur)) dirSize.set(cur, dirSize.get(cur) + item.size);
-          if (cur === path.parse(cur).root || cur === scanRoot) break;
-          const parent = path.dirname(cur);
-          if (parent === cur) break;
-          cur = parent;
-        }
+        // aggregate to ancestors（盘符根的尾分隔符归一在 lib/scan-tree-agg.js 里）
+        addFileSizeToAncestors(dirSize, scanRoot, item.path, item.size);
       }
       if (onProgressTick(item)) emitProgress();
     });

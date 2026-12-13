@@ -73,7 +73,10 @@ module.exports = function register(deps) {
       try { const d = await fsp.lstat(destRoot); destExists = d.isDirectory() && !d.isSymbolicLink(); } catch (e) { destExists = false; }
     }
 
-    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17) + '-' + Math.random().toString(36).slice(2, 7); /* 残留/并发同毫秒不撞名 */
+    /* 【随机段必须补齐 5 位】Math.random().toString(36).slice(2, 7) 在极小概率下
+     * 只有 1–4 位（如 0.5 → "i"），而 lib/temp-names.js 的白名单要求恰好 5 位，
+     * 于是这种残留永远匹配不上「清理临时文件」。补零后形态恒定。 */
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17) + '-' + (Math.random().toString(36) + '00000').slice(2, 7); /* 残留/并发同毫秒不撞名 */
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
     /* 增量的写入根就是 destRoot；全量先写 tmp */
     const writeRoot = (incremental && destExists) ? destRoot : tmpDir; if (writeRoot === tmpDir && await fsp.lstat(tmpDir).catch(() => null)) throw new Error('临时备份目录已存在，请稍后重试：' + tmpDir); /* 临时目录若是旧残留/链接，mkdir recursive 会直接复用或跟进链接，必须拒绝 */
@@ -92,7 +95,40 @@ module.exports = function register(deps) {
     const destKey = destRoot.toLowerCase();
     if (locks.has(destKey)) throw new Error('该备份目标正在备份中，请等待完成或先停止当前任务：' + destRoot);
     locks.add(destKey);
-    let copied = 0, bytes = 0, skippedLinks = 0, lastEmit = 0, failed = null;
+    let copied = 0, bytes = 0, skippedLinks = 0, skippedSpecial = 0, lastEmit = 0, failed = null, oldDirLeft = null;
+    /* 【底层 errno 要翻成中文】界面直接收到 "EPERM: operation not permitted,
+     * mkdir 'D:\Backup\照片'" 时用户不知道该怎么办。只翻译已知码，未知码保留原文
+     * （原文里至少有 code，便于排查）。定义在函数体内，与 copyTree 一起被
+     * scripts/test-backup-*.js 的 new Function 抽取执行。 */
+    function fsErrText(err) {
+      const code = err && err.code;
+      if (code === 'EACCES' || code === 'EPERM') return '没有权限写入';
+      if (code === 'ENOSPC') return '磁盘空间不足';
+      if (code === 'ENOENT') return '路径不存在';
+      if (code === 'EBUSY') return '文件被占用';
+      if (code === 'EROFS') return '目标磁盘是只读的';
+      if (code === 'EISDIR') return '目标是一个目录';
+      if (code === 'ENOTDIR') return '路径中有一段不是目录';
+      if (code === 'EEXIST') return '同名文件已存在';
+      if (code === 'EMFILE' || code === 'ENFILE') return '文件句柄不足，请稍后重试';
+      return code || (err && err.message) || String(err);
+    }
+    /* 【旧快照残留在下次备份开始时自愈】三步换位成功后删旧目录失败会被保留下来
+     * （见函数末尾的 oldDirLeft），名字是 <dest>.hehe-old-<ts>。这里在复制前
+     * 按同一前缀清一遍：只删「本目标自己的」残留，形态固定，不碰用户同名目录。
+     * 清理失败不影响本次备份（占用中的文件下次还会再试）。 */
+    async function sweepOldSnapshots() {
+      try {
+        const parent = path.dirname(destRoot);
+        const base = path.basename(destRoot);
+        const ents = await fsp.readdir(parent, { withFileTypes: true });
+        for (const e of ents) {
+          if (!e.name.startsWith(base + '.hehe-old-')) continue;
+          await fsp.rm(path.join(parent, e.name), { recursive: true, force: true }).catch(() => {});
+        }
+      } catch (e) { /* 上级目录不可读：跳过，不影响本次备份 */ }
+    }
+    await sweepOldSnapshots();
     /* 增量专有计数：跳过了多少"没变"的文件、更新了多少"变了"的文件 */
     let skippedUnchanged = 0, updated = 0;
 
@@ -131,10 +167,12 @@ module.exports = function register(deps) {
     }
 
     async function walk(from, to) {
-      const toLst = await fsp.lstat(to).catch(() => null); if (toLst && (toLst.isSymbolicLink() || !toLst.isDirectory())) throw new Error('备份目标路径已被占用：' + to); await fsp.mkdir(to, { recursive: true });
+      const toLst = await fsp.lstat(to).catch(() => null); if (toLst && (toLst.isSymbolicLink() || !toLst.isDirectory())) throw new Error('备份目标路径已被占用：' + to);
+      try { await fsp.mkdir(to, { recursive: true }); }
+      catch (err) { throw new Error('无法创建备份目录：' + to + '（' + fsErrText(err) + '）'); }
       let entries;
       try { entries = await fsp.readdir(from, { withFileTypes: true }); }
-      catch (err) { throw new Error('无法读取目录：' + from + '（' + (err.code || err.message) + '）'); }
+      catch (err) { throw new Error('无法读取目录：' + from + '（' + fsErrText(err) + '）'); }
       for (const ent of entries) {
         if (typeof hk.cancel === 'function' && hk.cancel()) throw new Error('已取消');
         const f = path.join(from, ent.name);
@@ -143,10 +181,13 @@ module.exports = function register(deps) {
          * 不相干的东西；跳过并如实报告"有 N 个链接没备"，比静默跟随安全。 */
         if (ent.isSymbolicLink()) { skippedLinks++; continue; }
         if (ent.isDirectory()) { await walk(f, t); continue; }
-        if (!ent.isFile()) { skippedLinks++; continue; }
+        /* 【非普通文件单独计数】原来和符号链接共用 skippedLinks，结果界面写
+         * 「跳过 3 个链接」而实际是两个设备文件 + 一个链接，用户按文案去排查
+         * 会找错方向。 */
+        if (!ent.isFile()) { skippedSpecial++; continue; }
 
         const srcStat = await fsp.lstat(f).catch(() => null);
-        if (!srcStat || !srcStat.isFile()) { skippedLinks++; continue; }
+        if (!srcStat || !srcStat.isFile()) { skippedSpecial++; continue; }
 
         /* 增量：没变就跳过 */
         if (incremental && await isUnchanged(f, t, srcStat)) {
@@ -172,7 +213,7 @@ module.exports = function register(deps) {
         } catch (err) {
           /* 【单个文件失败就整体失败】备份的意义是"完整"，少一个文件就不该
            * 报告成功。 */
-          throw new Error('复制失败：' + f + '（' + (err.code || err.message) + '）');
+          throw new Error('复制失败：' + f + '（' + fsErrText(err) + '）');
         }
         const now = Date.now();
         if (now - lastEmit > 300) {
@@ -214,7 +255,21 @@ module.exports = function register(deps) {
           if (hadDest) await fsp.rename(oldDir, destRoot).catch(() => {});
           throw err;
         }
-        if (hadDest) { const oldLst = await fsp.lstat(oldDir).catch(() => null); if (oldLst && oldLst.isSymbolicLink()) await fsp.unlink(oldDir).catch(() => {}); else await fsp.rm(oldDir, { recursive: true, force: true }).catch(() => {}); } /* 旧目录是链接时只删链接，不递归目标 */
+        if (hadDest) {
+          const oldLst = await fsp.lstat(oldDir).catch(() => null);
+          /* 【删不掉要留证据，不能静默吞掉】原来这里是 .catch(() => {})：
+           * 旧快照（用户的整份旧备份）删不掉时留下 <dest>.hehe-old-<ts>，
+           * 磁盘空间缓慢泄漏，用户完全不知道。现在记 oldDirLeft 随结果返回，
+           * 界面提示「旧备份未能删除」，下次备份开始时会重试（sweepOldSnapshots）。 */
+          try {
+            if (oldLst && oldLst.isSymbolicLink()) await fsp.unlink(oldDir); /* 旧目录是链接时只删链接，不递归目标 */
+            else await fsp.rm(oldDir, { recursive: true, force: true });
+          } catch (err) {
+            oldDirLeft = oldDir;
+            console.warn('[backup] 旧快照未能删除，已保留（下次备份开始时会重试）：'
+              + oldDir + '（' + fsErrText(err) + '）');
+          }
+        }
       }
       /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {
@@ -228,8 +283,8 @@ module.exports = function register(deps) {
     if (failed) { locks.delete(destKey); throw new Error(failed); }
     locks.delete(destKey);
     return {
-      ok: true, src, dest: destRoot, copied, bytes, skippedLinks,
-      incremental, skippedUnchanged, updated,
+      ok: true, src, dest: destRoot, copied, bytes, skippedLinks, skippedSpecial,
+      incremental, skippedUnchanged, updated, oldDirLeft,
     };
   }
 

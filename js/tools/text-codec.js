@@ -167,7 +167,6 @@
            * 解码失败（裸 %、非法 UTF-8 序列）时输出框直接清空，没有任何提示。
            * base64 半边对同类问题有三类中文归因（decodeErrHint），
            * URL 半边也复用它 —— 同一文件两套标准是明显的不一致。 */
-          out.value = '';
           const hint = decodeErrHint(e);
           out.value = T('注意：') + hint;
         }

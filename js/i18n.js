@@ -15,7 +15,10 @@
   const DICT = {
     zh: {
       'app.name': '核核工具箱',
-      'app.tagline': '{n} 个工具，本地运行，不联网也能用',
+      /* 【不能写成"不联网也能用"】测速、HTTP 请求、下载、检查更新、局域网扫描
+   * 这五类工具本来就要联网；一句绝对化的承诺会让用户第一次点开测速就发现被骗。
+   * 它们只占少数，其余一百多个确实是纯本地计算，所以限定成"多数"。 */
+  'app.tagline': '{n} 个工具，本地运行，多数不联网也能用',
       'nav.home': '首页',
       'nav.modules': '功能模块',
       'nav.favorites': '我的收藏',
@@ -620,7 +623,7 @@
     },
     en: {
       'app.name': 'HeHe Toolbox',
-      'app.tagline': '{n} tools · runs locally · works offline',
+      'app.tagline': '{n} tools · runs locally · most work offline',
       'nav.home': 'Home',
       'nav.modules': 'Modules',
       'nav.favorites': 'Favorites',

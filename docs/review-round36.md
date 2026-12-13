@@ -339,3 +339,134 @@ R232 收口时对“防退化机制的分布”做了一次体检，结论是：
 - `lib/settings-panel.js` 2183 行、最高复杂度 75，仍是全仓最差的一项。它的绘制函数共享 43 个闭包依赖，硬拆会把“可独立修改”的收益抵消掉，本轮刻意没动 —— 要做，应该先给这些依赖建一个显式的上下文对象，而不是直接切文件。
 - 复杂度与覆盖率的数字都依赖手写 AST 遍历/偏移映射，属于“对 V8 与 acorn 行为的实现”，一旦上游语义变化（比如 acorn 换 AST 形态）需要重新校准；`--reuse` 模式下不会重跑测试，报告可能与当前源码不对应，看报告时注意顶部标注的原始数据时间。
 
+
+## R234：只读深度审查（盘符根聚合、备份与调度的静默失败、模块页视觉）（2026-12-13 深夜）
+
+### 本轮性质
+
+用户明确要求「只审查、不修改」，本节记录的全部是**未修复的结论**，本轮没有任何产品代码改动。
+
+### 确认的缺陷（按收益降序）
+
+1. **扫描盘符根时「目录占用排行」全部为 0（高）**：`ipc/fs-ops.js:468` 的祖先聚合用字符串前缀判断 `cur.startsWith(scanRoot + path.sep)`。`normalizeRootForScan` 对盘符根刻意保留尾分隔符（`D:\`），于是 `scanRoot + path.sep` 得到 `D:\\`（双分隔符），`D:\Windows` 永远匹配不上；第二个判据 `cur === path.parse(cur).root` 对子目录也不成立。Node 24 探针实测 `root='D:\\' / cur='D:\\Windows'` 三个判据全 false，循环一次都不进，`dirSize` 有键无值。后果是文件总数与总大小正确、但 `topDirs` 全为 0 B，「磁盘空间分析」输入 `D:\`（首页宣传的典型用法）时排行整块失真。修复方向：`const prefix = scanRoot.endsWith(path.sep) ? scanRoot : scanRoot + path.sep;`，已实证修复后 `D:\Windows` 命中。
+2. **定时备份配置损坏时静默跳过（中高）**：`ipc/scheduler.js:205-209` 对 `backupDirsOf` 抛错的任务只 `console.warn` 后 `continue`；任务仍留在 store、界面照旧显示这条计划，但永不执行、无任何提示。
+3. **备份旧快照删除失败被完全吞掉（中）**：`ipc/fs-backup.js:217` 的 `fsp.rm(oldDir, ...).catch(() => {})`。三步换位成功后旧目录删不掉会留下 `.hehe-old-<stamp>`，空间缓慢泄漏且无感知。
+4. **备份建目录失败的报错未本地化（中）**：`ipc/fs-backup.js:134` 的 `fsp.mkdir` 及其后续抛错把 Node 英文原文（`EPERM: operation not permitted, mkdir '...'`）直接送到界面。
+5. **内容搜索的扩展名只比单段（中低）**：`ipc/content-search.js:47` 的 `extSet` 用 `path.extname` 只取最后一段，用户填 `tar.gz` 永远 0 命中，填 `.gz` 才能中。
+6. **「已扫描」把未读文件也算进去（低中）**：`ipc/content-search.js:79` 的 `scanned++` 在扩展名过滤与读取之前累加，进度数字与实际处理量不符。
+7. **「跳过 N 个链接」文案与统计不符（低）**：`ipc/fs-backup.js:149` 的 `skippedLinks` 同时统计符号链接与非文件/设备条目。
+8. **未知 type 被当成每日提醒（低）**：`ipc/scheduler.js` 的 `armSchedule` else 分支对 store 里被改成非法 type 的任务按 daily 09:00 挂起；`normSchedule` 白名单只在 ADD 时生效。
+9. **文本编解码 catch 里的死写（极低）**：`js/tools/text-codec.js:170` 的 `out.value = ''` 紧接被 `out.value = T('注意：') + hint` 覆盖。
+10. **重复的 `'use strict'`（极低）**：`lib/drop-route.js:29-30` 连续两条。
+11. **畸形 URL 的响应码不精确（极低）**：`ipc/static-server.js:116` 统一 500，可给 400。
+
+### 视觉巡检（13 张商店截图实拍，抽检 01/03/04/09）
+
+1. **模块页图标两套风格混排（中）**：`多媒体处理` 页 17 张卡里，`Ffmpeg 环境`、`屏幕录制`、`视频压缩`、`音视频格式转…` 四张是「浅蓝圆角方块底 + 白色图标」，其余是纯线框图标。**【R234b 更正：误判】** 实测整页图标规格统一，那四张只是 `film` 图标线条较密，见文末 R234b「复核后更正的两条误判」。
+2. **红色图标与危险状态脱钩（中）**：`系统与硬件` 页 `空目录清理` 用浅红底红文件夹图标却是普通白卡（无锁、无「未启用」），而同类删除工具 `垃圾清理`/`系统还原点` 是红描边 + 锁 + 未启用。功能上 `empty-dir-clean` 未登记 `danger` 是正确的（只 `rmdir` 空目录且过 `checkDeletable`），但视觉上让用户无法区分危险度。**【R234b 更正：误判】** 实拍中它是红描边 + 锁 + 「未启用」，原判断把相邻卡片看串了。
+3. **设置页「检测中…」孤立成行（中低）**：`硬件加速视频编码` 行下的加载态文案单独占一行，上下留白不均；若检测失败或超时没有终态文案，该行会永久停在「检测中…」。
+4. **首页副标题与联网工具矛盾（低）**：`113 个工具，本地运行，不联网也能用`，而测速、HTTP 请求、下载、检查更新依赖网络。
+5. **设置页右侧控件宽度参差（低）**：语言下拉约 130px、热键输入约 200px 加应用按钮、标签页数量下拉约 90px。
+6. **卡片标题过早截断（低）**：模块页标题在 8 个字符左右就省略（`音视频信息查…`、`音视频格式转…`），同网格长短差异明显。
+
+### 明确排除（复核为非缺陷，勿改）
+
+全仓 `catch (e) {}` 是 `eslint.config.js` 里写明的清理路径约定；`decodeURIComponent` 四处（`ipc/static-server.js:46`、`js/tools/text-codec.js:161`、`lib/safe-name.js:53`、`scripts/coverage-report.js:100`）都有 try 或回退；`js/app.js:363` 的正则高亮 token 已经过 `escapeRe` 转义；`openWith(info,'explorer')` 走主进程专用分支，普通文件会被挡下；`lib/archive-guard.js` 七类路径判据、`ipc/seven-zip.js` 的预检/暂存/回滚、`lib/safe-name.js`、两份 `parseRange`、`ipc/content-search.js` 的正则 worker 超时与 job 收尾逐段复核未发现缺陷；35 个 CSS 类名候选全部误报；16 条硬编码颜色全是阴影、遮罩与终端配色。
+
+### 验证
+
+- 静态门禁保持上一轮状态：`npm run lint -- --quiet` exit 0、`test-maintainability-ratchets` 4/0、`test-features-map` 9/0。
+- 运行时实证：Node 24 的 `path` 判据探针，复现并验证缺陷 1 的修复条件。
+- 实拍：`scripts/capture-store-screenshots.js` 生成 13 张 1920×1200 截图（`store-assets/screenshots/`），日志 `reports/shots-run.log`。
+
+### 残留风险
+
+- 本轮未修任何产品代码，缺陷 1–11 与视觉 1–6 全部仍在。收益最高的是缺陷 1，改动只有一行判定，但会改变 `fs:scan-tree` 的返回，需要补一条盘符根的行为测试（现有 `test-disk-analyze*` 只覆盖普通目录）。
+- 覆盖率仍是主进程口径 55.2%；缺陷 2–4、7、8 所在的 `ipc/fs-backup.js`（7.7%）与 `ipc/scheduler.js`（11.5%）是低覆盖区，修复时应同时补测试。
+- 商店截图脚本会真实显示窗口（每张约 4 秒），不适合高频重跑。
+
+## R234b：实机逐页审查 + 直接修复
+
+用户先要「实机审查所有 UI 界面」，随后补了一句「我说错了，直接修，不用写 AI 提示词」。
+这一轮的性质因此从「只审查」改为「审查 + 直接改代码」，R234 那 15 条提示词不再是交付物。
+
+### 审查口径
+
+以 `main.js` 为唯一入口（裸开 `index.html` 时渲染层的每个 IPC 都返回 No handler，
+应用初始化会卡住），单进程逐页 `showView` / `openTool` 后 `capturePage`：
+首页、收藏、命令面板、10 个模块页、10 个设置分区、113 个工具页，共 136 张，
+全部成功、0 空白（`reports/ui-audit/result.json`）。文件名前缀
+`00/01/02/10..19/40..49/200..312` 保证字典序稳定，另生成 12 张 4×3 联系表
+（`reports/ui-audit/sheets/sheet-01..12.png`）。
+
+### 修复（按收益降序）
+
+1. **`fs:scan-tree` 扫盘符根时 topDirs 全 0 B（高）** —— `normalizeRootForScan` 对
+   `D:\` 刻意保留尾分隔符，而聚合循环里又把 `scanRoot + path.sep` 拼成 `D:\\`，
+   `D:\Windows` 永远匹配不上：文件总数与总体积正常、目录排行整块是 0。
+   把聚合抽到 `lib/scan-tree-agg.js`，前缀改成「已经以分隔符结尾就不再追加」。
+2. **定时备份挂载失败后无任何痕迹（中高）** —— `armSchedule` 的 `else` 只覆盖
+   `daily/clean/backup` 之外的未知 type 时静默返回；新增 `markScheduleError`
+   把 `lastArmError` 写回 store，渲染层在计划项后面直接显示「✗ 这条计划当前无效」。
+3. **备份复制的 errno 全变英文、旧快照会残留（中）** —— `copyFile` 失败时把
+   `EACCES` 之类的原始 errno 抛给用户；改为函数内的 `fsErrText` 映射成中文。
+   复制前 `sweepOldSnapshots()` 清掉本目标的历史残留（此前只有 `.catch(()=>{})`），
+   `skippedLinks` 拆出 `skippedSpecial`，通知里能分辨「链接」与「非普通文件」。
+4. **内容搜索的扩展名与计数口径（中）** —— `extSet` 只认最后一段后缀，
+   `tar.gz` 之类永远匹配不到；改成 `basename.endsWith('.后缀')`。
+   进度事件里的 `scanned` 原来在进回调就 +1（把目录与二进制文件也算成「已搜索」），
+   现在 `scanned` 只统计真正 readFile 成功的，另加 `walked` 表示遍历过的条目。
+5. **设置页「检测中…」悬在两条分隔线之间（视觉，中低）** —— 状态与「为什么体积不一样」
+   原本是第二条 `set-row`，两条各自带 `border-bottom`，加载态就孤立成一行。
+   两者并入开关那一行的左侧；状态再分色：没装 FFmpeg / 没可用编码器用警告色，
+   「可用: NVIDIA NVENC」仍是灰字。
+6. **首页副标题的绝对化承诺（视觉，低）** —— 「不联网也能用」与测速、HTTP 请求、
+   下载、检查更新、局域网扫描五类工具矛盾，改为「多数不联网也能用」。
+7. **设置页右侧控件宽度参差（视觉，低）** —— 语言下拉 96px、标签页下拉 72px，
+   左边界一列看下来不齐；`.set-control > select` 统一 `min-width: 120px`。
+8. **商店截图 13 张超过商店上限 10 张（发版阻塞，中高）** —— `test-store-config`
+   的 SP7 实测失败：后台上传页提示「最多 30」，但加到第 10 张那个「+」位就消失。
+   `capture-store-screenshots.js` 改为只出 1 张首页 + 9 个模块页（不出收藏空态、
+   设置表单、只有 2 张卡的快捷启动），磁盘上同步裁剪到 10 张。
+9. **巨型文件棘轮（M3）** —— `ipc/fs-ops.js` 1738 行已到上限，新增判断会直接判红；
+   祖先聚合搬去 `lib/scan-tree-agg.js` 后降到 1731 行。
+10. **三处极低** —— `lib/drop-route.js` 重复的第二条 `'use strict'`；`text-codec`
+    catch 里的死写 `out.value = ''`；`static-server` 把 `decodeURIComponent` 单独前置，
+    畸形 URL 返回 400 而不是 500。
+
+### 复核后更正的两条误判
+
+R234 的视觉第 1 条（「多媒体页 4 张卡是浅蓝方块底白图标、其余线框」）与第 2 条
+（「空目录清理用红图标却是普通白卡」）在实机图上都不成立，属于缩略图判读错误：
+
+- 图标只有一套：`.tc-icon` 统一是 38px 浅蓝圆角底 + 20px 线性图标，
+  `.icon` 的 `fill:none; stroke:currentColor` 对所有工具一致。多媒体页那四张用的是
+  同一个 `film` 图标，20px 下线条密集，缩略后才显得像实心块 —— 整页风格是统一的。
+- `empty-dir-clean` 在 `TOOL_DANGEROUS_CAPS` 里登记了 `file-delete`，实拍中它确实是
+  红描边 + 右上角锁 + 「未启用」，与 `垃圾清理` 一致；原判断把相邻卡片看串了。
+
+这两条不改代码，只更正记录。另外「卡片高度跨页不同」经查是
+`grid-auto-rows: 1fr` 的等行高行为（同页内等高、不同页因最高卡不同而不同），
+属预期，同样不改。
+
+### 验证
+
+- 静态门禁：`eslint .` exit 0；`tsc -p jsconfig.json` exit 0；
+  `test-maintainability-ratchets` 4/0；`test-source-assertions` 6/0；
+  `test-features-map` 9/0；`test-settings-spec` 12/0；
+  `test-all-tools-render` 113 个工具全部可打开；`test-store-config` 9/0。
+- 相关单测：`test-scan-tree` 5/0（17b 改成直接调 `lib/scan-tree-agg` 的行为断言，
+  含 `D:\Windows\System32` 逐级累加到 `D:\` 与「根外文件不得计入」）、
+  `test-fs-ops` 16/0、`test-backup-copy` 19/0、`test-backup-incremental` 10/0、
+  `test-schedule` 10/0、`test-once-schedule` 7/0、`test-temp-names` 10/0、
+  `test-static-server` 2/0、`test-static-server-stop` 3/0、`test-text-codec-unicode` 7/0。
+- 实机复核：改动后的设置页重新截图（`reports/ui-audit/after2-settings-general.png`），
+  探针确认状态节点 `inSetRow: true`、`className` 含 `set-status-warn`、
+  颜色 `rgb(138,67,0)`、两个下拉都是 120px。
+
+### 残留
+
+- 136 张里只逐张过了 sheet-01（首页/收藏/命令面板/10–18 模块页），sheet-02..12
+  尚未逐张目视；工具页内部的排版问题（长路径溢出、表格列宽）不在本轮结论内。
+- 所有改动未 bump 版本、未重建 `dist/` 四个产物。
+

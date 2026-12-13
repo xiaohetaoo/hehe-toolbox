@@ -1336,10 +1336,10 @@
           try {
             const j = JSON.parse(d.data);
             if (j.rows) { n += j.rows.length; appendRows(j.rows); }
-            if (j.scanned != null && !j.done) status.textContent = `已扫描 ${j.scanned.toLocaleString()} 个文件 · 命中 ${n} 行…`;
+            if (j.scanned != null && !j.done) status.textContent = `已遍历 ${(j.walked || 0).toLocaleString()} 个，已搜索 ${j.scanned.toLocaleString()} 个 · 命中 ${n} 行…`;
             if (j.done) {
               startBtn.disabled = false; stopBtn.disabled = true; jobId = null;
-              status.textContent = j.error ? ('✗ ' + j.error) : `完成：命中 ${j.matched} 行 · 扫描 ${j.scanned.toLocaleString()} 文件 · ${j.ms}ms`;
+              status.textContent = j.error ? ('✗ ' + j.error) : `完成：命中 ${j.matched} 行 · 搜索 ${j.scanned.toLocaleString()} 个文件（遍历 ${(j.walked || 0).toLocaleString()} 个）· ${j.ms}ms`;
             }
           } catch (e) {}
         });

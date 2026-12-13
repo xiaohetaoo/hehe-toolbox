@@ -44,10 +44,23 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
       re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
     }
     const REGEX_TIMEOUT_MS = 3000;
+    /* 【扩展名按「文件名结尾」匹配，不比对 path.extname】用户填 tar.gz 时，
+     * extname 只给 "gz"，与 extSet 里的 "tar.gz" 永远不相等 —— 明明有文件却
+     * 0 命中。这里统一成 basename.endsWith('.后缀')，同时兼容带点/不带点、
+     * 大小写，以及逗号/空格混填。 */
     const extSet = new Set(String(exts || '').split(/[,\s]+/).map(x => x.toLowerCase().replace(/^\./, '')).filter(Boolean));
+    const hasExt = (p) => {
+      if (!extSet.size) return true;
+      const base = path.basename(p).toLowerCase();
+      for (const e of extSet) { if (base.endsWith('.' + e)) return true; }
+      return false;
+    };
     const limitRaw = Number(limit);
     const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
-    let matched = 0, scanned = 0, lastSend = 0, slowTimedOut = false, batch = [];
+    /* walked 是「走过的文件」，scanned 是「真正读取并参与匹配的文件」。
+     * 两者必须分开报：原来只要进回调就 scanned++，扩展名过滤、超大文件、
+     * 二进制与读失败全被算进「已搜索」，进度条数字比实际处理量大一大截。 */
+    let matched = 0, scanned = 0, walked = 0, lastSend = 0, slowTimedOut = false, batch = [];
     const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
     /* 【正则模式分批喂 worker】每条都起一个 worker 要 24ms 左右（实测），
      * 大目录下几千个文件白等多分钟。攒到 40 个文件或 8MB 就整批复用同一个
@@ -76,13 +89,14 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
     try {
       await walkDir(root, { _cancelRef: cancelRef }, async (item) => {
         if (cancelRef.canceled || item.type !== 'file') return;
-        scanned++;
-        if (extSet.size && !extSet.has(path.extname(item.path).slice(1).toLowerCase())) return;
+        walked++;
+        if (!hasExt(item.path)) return;
         try {
           /* item.size 是 walkDir 已经 stat 过的结果，不必再 stat 一次 */
           if (item.size > 20 * 1024 * 1024) return;
           const buf = await fsp.readFile(item.path);
           if (buf.includes(0)) return; // 跳过二进制
+          scanned++;
           let text = buf.toString('utf8');
           if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
           if (useRegex) {
@@ -110,7 +124,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
             }
           }
           const now = Date.now();
-          if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched }) }); }
+          if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched, walked }) }); }
         } catch (err) {}
         if (matched >= cap) cancelRef.canceled = true;
       });
@@ -123,14 +137,14 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
           + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
         : null;
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, error: slowHint }) });
+      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, walked, ms: Date.now() - t0, error: slowHint }) });
     } catch (err) {
       /* 【任务必须自己收尾】walkDir 在根目录不存在/无权读取时会抛，
        * 原实现没有 catch/finally：job 永远留在 jobs 里，界面收不到 done，
        * 一直停在「正在搜索」。搜索根是用户选的目录，盘符拔出、网络盘
        * 断线、权限被改都能触发，不是理论路径。 */
       sendBatch();
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, error: err.message || String(err), ms: Date.now() - t0 }) });
+      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, walked, error: err.message || String(err), ms: Date.now() - t0 }) });
     } finally {
       jobs.delete(id);
     }
