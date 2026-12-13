@@ -79,7 +79,7 @@
    */
   function registerPageLifecycle(name, opts) {
     const lc = bootstrapPageLifecycle(name, opts);
-    const App = root.App;
+    const App = /** @type {any} */ (root).App;
     if (App && typeof App.onCleanup === 'function') {
       App.onCleanup(() => lc.leave());
     }

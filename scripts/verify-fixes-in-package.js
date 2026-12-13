@@ -811,6 +811,26 @@ const CHECKS_BY_VERSION = {
     ['js/app.js', 'C7 保活记录的清理/入场数组有类型水位（不会被静默丢弃）',
       (s2) => /cleanups: Function\[\], enters: Function\[\]/.test(s2)],
   ],
+  '0.11.7': [
+    ['js/auxwin/snip-2.js', 'D1 截图窗口包进 IIFE，且缺 src 不抛错',
+      (s2) => /本文件由独立 HTML 页面加载/.test(s2) && /^\(function \(\) \{/m.test(s2)
+        && /const srcParam = params\.get\('src'\)/.test(s2) && /if \(srcParam\)/.test(s2)],
+    ['js/auxwin/ruler-2.js', 'D2 标尺窗口同样包进 IIFE',
+      (s2) => /本文件由独立 HTML 页面加载/.test(s2) && /^\(function \(\) \{/m.test(s2)],
+    ['js/auxwin/pin-2.js', 'D2b 贴图窗缺 src 时显示提示而不是抛错',
+      (s2) => /if \(src\) \{/.test(s2) && /没有可显示的图片/.test(s2)],
+    ['js/tools/media/audio-cut.js', 'D3 媒体页 T() 会把占位变量传给 TT',
+      (s2) => /const T = \(zh, vars\) => TT\('audiocut', zh, vars\)/.test(s2)],
+    ['js/tools/media/av-info.js', 'D4 媒体信息页 T() 同样转发变量',
+      (s2) => /const T = \(zh, vars\) => TT\('avinfo', zh, vars\)/.test(s2)],
+    ['js/tools/media/ffmpeg-setup.js', 'D5 FFmpeg 页 T() 同样转发变量',
+      (s2) => /const T = \(zh, vars\) => TT\('ffmpegsetup', zh, vars\)/.test(s2)],
+    ['js/tools/file-tools.js', 'D6 改名登记表初始化 done 字段（类型与运行时一致）',
+      (s2) => /seq: i \+ 1, done: false/.test(s2)],
+    ['js/ui.js', 'D7 弹窗/文件列表/折线图参数有明确类型',
+      (s2) => /function modal\(\{ title, body, foot, width, onClose \}\)/.test(s2)
+        && /function fileList\(\{ onChange, beforeRemove/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

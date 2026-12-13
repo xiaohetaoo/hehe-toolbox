@@ -17,33 +17,37 @@ const { invokeIndex } = require('./lib/seg-from-handler');
  */
 const fs = require('fs');
 const path = require('path');
+const { readSrc } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const showSrc = fs.readFileSync(path.join(ROOT, 'lib', 'window-show.js'), 'utf8');
 const splashSrc = fs.readFileSync(path.join(ROOT, 'splash.html'), 'utf8');
 const genSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'gen-splash.py'), 'utf8');
 
 let fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; };
 
-/* ---- 1. 取出 showWindowAfterSplash 的函数体，按顺序校验 ---- */
-const fnStart = mainSrc.indexOf('function showWindowAfterSplash');
+/* ---- 1. 取出 showWindowAfterSplash 的函数体，按顺序校验 ----
+ * 该函数已搬到 lib/window-show.js（主窗显示策略，纯 Node 可测），
+ * 这里跟着实现位置扫；只在 main.js 找会变成永久假红。 */
+const fnStart = showSrc.indexOf('return function showWindowAfterSplash');
 if (fnStart < 0) { chk(false, '找不到 showWindowAfterSplash'); }
 else {
   let depth = 0, end = -1;
-  for (let i = mainSrc.indexOf('{', fnStart); i < mainSrc.length; i++) {
-    if (mainSrc[i] === '{') depth++;
-    else if (mainSrc[i] === '}') { depth--; if (depth === 0) { end = i; break; } }
+  for (let i = showSrc.indexOf('{', fnStart); i < showSrc.length; i++) {
+    if (showSrc[i] === '{') depth++;
+    else if (showSrc[i] === '}') { depth--; if (depth === 0) { end = i; break; } }
   }
-  const body = mainSrc.slice(fnStart, end + 1);
+  const body = showSrc.slice(fnStart, end + 1);
 
   const iShow = body.indexOf('win.show()');
-  const iDone = body.indexOf("splashSend('splash:done'");
+  const iDone = body.indexOf("deps.splashSend('splash:done'");
   /* destroySplash 第一次出现是在函数开头的空值兜底分支里
-     （`if (!win || win.isDestroyed()) { destroySplash(); return; }`），
+     （`if (!win || win.isDestroyed()) { deps.destroySplash(); return; }`），
      那一步在 win.show() 之前是正确的。要比较的是**主路径**上的销毁，
      也就是 splash:done 之后那次，所以从 iDone 之后开始找。 */
-  const iDestroy = iDone >= 0 ? body.indexOf('destroySplash', iDone) : -1;
+  const iDestroy = iDone >= 0 ? body.indexOf('deps.destroySplash', iDone) : -1;
 
   chk(iShow >= 0, '函数里有 win.show()');
   chk(iDone >= 0, '函数里有 splash:done 通知');
@@ -54,11 +58,11 @@ else {
       '主窗 show() 在启动窗淡出/销毁之前（否则中间会有空白桌面）');
 
   // 没有「显示过」时不该空等
-  chk(/if \(!splashVisible[\s\S]{0,120}\{ destroySplash\(\); return; \}/.test(body),
+  chk(/if \(!deps\.isSplashVisible\(\)[\s\S]{0,220}\{[\s\S]{0,80}deps\.destroySplash\(\);[\s\S]{0,30}return;/.test(body),
       '启动窗未显示过时直接销毁，不空等动画');
 
   // 淡出等待要短（用户感觉不到空档），且不能是「先等等再显示」
-  const m = body.match(/setTimeout\(destroySplash, (\d+)\)/);
+  const m = body.match(/setTimeout\(deps\.destroySplash, (\d+)\)/);
   chk(m && Number(m[1]) <= 260,
       '淡出等待不超过 260ms（实际 ' + (m && m[1]) + 'ms）');
 
@@ -69,11 +73,11 @@ else {
 
 /* ---- 2. 兜底超时仍在（渲染层崩溃时启动窗不能永远盖着） ---- */
 chk(/setTimeout\(\(\) => \{[\s\S]{0,200}mainShown = true[\s\S]{0,120\}win\.show\(\)/.test(mainSrc)
-    || /30000/.test(mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function showWindowAfterSplash'))),
+    || /30000/.test(mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function createWindow'))),
     '启动窗有兜底超时（不会永远盖住主窗）');
 
 /* ---- 3. 启动窗基类：alwaysOnTop 才保证淡出时盖在已显示的主窗上面 ---- */
-const cs = mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function showWindowAfterSplash'));
+const cs = mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function createWindow'));
 chk(/alwaysOnTop: true/.test(cs), '启动窗创建时 alwaysOnTop: true');
 chk(/setAlwaysOnTop\(true, 'screen-saver'\)/.test(cs), '启动窗提升到 screen-saver 层级');
 
@@ -119,7 +123,7 @@ chk(/prefers-reduced-motion/.test(splashSrc), '启动窗动画尊重 prefers-red
 /* ---- 7. 主界面首帧入场（方案 C）----
  * 必须「整个进程只播一次」：每次切页面都重放会显得多余。
  * 用 page-enter 标记 + 独立 keyframes，避免和已有的 fadeIn 相互覆盖。 */
-const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
+const appSrc = readSrc('js/app.js');
 const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
 chk(/page-enter/.test(appSrc) && /firstPaintDone/.test(appSrc),
     '主界面首帧入场有「只播一次」的标记');
@@ -130,7 +134,6 @@ chk(!/\.page\s*\{[\s\S]{0,80}pageEnter/.test(cssSrc.replace(/\.page\.page-enter/
     '首帧动画没有和切页用的 fadeIn 混在一起');
 
 /* ============ 首帧语言（原 test-round8-fixes.js ④c） ============ */
-const appSrcText = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
 /* ^ 首帧语言、applyLang、readLangSync 都在渲染层外壳里，不在主进程 */
 /*
  * 锁的是：启动时先 await store:get('settings.lang') 再 buildShell()，
@@ -138,19 +141,19 @@ const appSrcText = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
  * 然后闪一下变成英文。改成同步读 localStorage 再建壳，首帧就是对的。
  * 另一条锁的是"同步读"这件事必须被写进缓存：只读不写的话，
  * 用户第一次切语言之后仍然要等一次 store 往返。 */
-if (!/applyLang\(readLangSync\(\)\)/.test(appSrcText)) {
+if (!/applyLang\(readLangSync\(\)\)/.test(appSrc)) {
   chk(false, '首帧语言没有走同步读取（应 applyLang(readLangSync())）');
 } else {
   chk(true, '首帧语言走同步读取（applyLang(readLangSync())）');
 }
 
-chk(/function readLangSync/.test(appSrcText), '渲染层有 readLangSync 定义（同步读缓存的入口）');
+chk(/function readLangSync/.test(appSrc), '渲染层有 readLangSync 定义（同步读缓存的入口）');
 
 /* buildShell 必须排在 store:get 之前 —— 否则首帧仍会闪中文 */
-const domStart = appSrcText.indexOf("document.addEventListener('DOMContentLoaded'");
+const domStart = appSrc.indexOf("document.addEventListener('DOMContentLoaded'");
 chk(domStart > 0, '能找到 DOMContentLoaded 处理器');
 if (domStart > 0) {
-  const dom = appSrcText.slice(domStart);
+  const dom = appSrc.slice(domStart);
   const buildIdx = dom.indexOf('buildShell()');
   const storeIdx = invokeIndex(dom, 'store:get', 'settings.lang');
   chk(buildIdx > 0 && storeIdx > 0, '能找到 buildShell() 与 store:get 调用');
@@ -160,13 +163,13 @@ if (domStart > 0) {
 
 /* applyLang 要把语言同步写进 localStorage（readLangSync 才能读到） */
 const langBody = (() => {
-  const s = appSrcText.indexOf('function applyLang(v)');
+  const s = appSrc.indexOf('function applyLang(v)');
   if (s < 0) return '';
-  const e = appSrcText.indexOf('\n  }', s);
-  return appSrcText.slice(s, e);
+  const e = appSrc.indexOf('\n  }', s);
+  return appSrc.slice(s, e);
 })();
 chk(/localStorage\.setItem\('hehe-lang'/.test(langBody), 'applyLang 把语言写进了本地缓存');
-chk(/localStorage\.getItem\('hehe-lang'/.test(appSrcText), 'readLangSync 从本地缓存读语言');
+chk(/localStorage\.getItem\('hehe-lang'/.test(appSrc), 'readLangSync 从本地缓存读语言');
 
 console.log('\n结果: ' + (fail === 0 ? '全部通过' : fail + ' 项失败'));
 process.exit(fail === 0 ? 0 : 1);

@@ -250,3 +250,92 @@
 - `release:check` 最后一项假红已修：`scripts/verify-dist-round3.js` 的「hosts 兜底顺序正确（先补再删）」仍在 `main.js` 里找 `copyFile(tmp, HOSTS_PATH)`，而实现已搬到 `ipc/sys-info.js`，两个 `indexOf` 都是 -1。断言改为在 `sysInfoSrc` 中定位，并明确要求 `rm` 位于 `copyFile` 之后。这是断言跟随实现位置，不改产品代码。
 - 重新执行 `node scripts/verify-dist-round3.js`：35 通过 / 0 失败；`npm run release:check`：11 / 11 项通过，可推送并打 tag。安装包仍受本机安全软件拦截，Portable/zip/appx 不受影响。
 
+## R231：类型清零、辅助窗口兜底与本地 NSIS（2026-12-13 傍晚）
+
+### 做了什么
+
+1. **应用层类型错误清零**：从 146 条降到 0 条，`scripts/app-type-baseline.json` 重拍为 `{errors:0, files:{}}`。剩下 9 条全部来自 `node_modules/solarlunar/lib/solarlunar.min.js`，不是应用代码。清理手段包括：`jsconfig.app.json` 加 `DOM.Iterable`；`js/window-globals.d.ts` 给 `getElementById` 加 `canvas`/`img`/`textarea` 等 ID 重载，并把 `AppBridge.showView` 改成接收对象；`snip-2.js`、`pin-2.js`、`ruler-2.js` 包 IIFE，解决三个独立 HTML 被 tsc 当成同一全局作用域后的顶层变量重名；`ui.js`、`file-tools.js`、`card-drag.js`、`target-size.js` 等补 JSDoc 与 DOM 窄化。
+2. **类型清理抓到的真实缺陷**：`audio-cut.js`、`av-info.js`、`ffmpeg-setup.js` 的 `T()` 只转发第一个参数，`TT(domain, zh, vars)` 的变量被丢掉，英文/中文带占位符的文案会原样显示 `{a}`、`{b}`；改为 `T(zh, vars)` 后恢复替换。
+3. **打包态冒烟抓到第二个真实缺陷**：`snip-2.js` 与 `pin-2.js` 在缺少 `src` 查询参数时直接 `params.get('src').replace(...)`，加载即抛 `TypeError`，后续拖动/缩放/标注脚本全部中断。现在缺 `src` 时截图页保持空白、贴图页显示“没有可显示的图片”，正常带图路径不变；`test-snip-e2e` 9/0、`test-snip-toolbar-ui` 15/0、`test-snip-dpi-map` 11/0。
+4. **本地 NSIS 兜底**：新增 `installer/installer.nsi` 与 `scripts/build-nsis-local.js`，`npm run dist:installer:local` 直接调 makensis，绕过 electron-builder “执行中间安装器导出卸载器”被安全软件拦截的步骤。per-user 安装到 `%LOCALAPPDATA%\Programs\HeheToolbox`，只写 HKCU；卸载器由 `WriteUninstaller` 生成；卸载保留 `%APPDATA%` 用户数据。编译参数必须带 `/INPUTCHARSET UTF8`，否则 UTF-8 无 BOM 的 `.nsi` 报 `Bad text encoding`。
+5. **Appx 校验器修 PATH 依赖**：`verify-appx-icons.js` 原来直接 `execFileSync('powershell')`，在只带 node 的运行环境里报 `spawnSync powershell ENOENT`。改为优先用 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`，找不到才回退 PATH。
+
+### 验证
+
+- `npx tsc -p jsconfig.app.json`：应用层 0 条，仅 9 条 vendor 噪音；`node scripts/test-app-type-ratchet.js`：`PASS M4（0 / 基线 0，0 个文件）`。
+- 完整测试：300 个脚本 / 3742 条 PASS / 0 失败 / 570.1s；日志 `reports/test-output.log`。8 个环境跳过项与上一版相同。
+- `npm run lint -- --quiet`：exit 0；`test-maintainability-ratchets` 3/0；`test-source-assertions` 6/0；`test-features-map` 9/0；`test-test-map` 6/0。
+- 打包态冒烟（`HEHE_SMOKE=1`，真实 `dist/win-unpacked`，加 `--no-sandbox --disable-gpu`）：exit 0，`pages=113 cssRules=742 PASS`，`snip/pin/ruler` 三个辅助页 `scripts=3, csp=on`；修复后只剩一条预期的“缺少 src”提示，无 `TypeError`。
+- `npm run dist:verify`：8 / 0（新增 0.11.7 的 IIFE、缺 src 兜底、`T()` 变量转发、`stagedReg.done`、`ui.js` 参数类型检查）。
+- `npm run verify:appx`：全部通过（19 个图标、四个必需尺寸、5 处引用、Identity 0.11.7.0、resources.pri 齐全）；`npm run check:store`：0 失败 / 0 警告。
+- `npm run release:check`：11 / 11 项通过。
+- 0.11.7 产物：`hehe-toolbox-Portable-0.11.7.exe`、`hehe-toolbox-0.11.7-win-x64.zip`、`核核工具箱 0.11.7.appx`、`hehe-toolbox-Setup-0.11.7.exe`；Setup 版本资源为 ProductVersion/FileVersion `0.11.7`、Company `小核桃`、Description `核核工具箱 安装程序`。
+
+### R231 残留风险
+
+- Setup 能编译、能读出正确版本资源，但本机 360 会拦截安装器的自动执行：`Start-Process ... /S /D=...` 不返回、目标目录不生成、进程列表里看不到安装器。没有完成真实双击安装、快捷方式、卸载注册表和启动验收；需要在关闭拦截或 CI 环境人工跑一遍。
+- `npm run dist:installer`（electron-builder）仍会在“执行中间安装器”处被拦截；本地脚本是兜底，不是替代 CI 的签名链路。
+- `main.js` 2810 行、`js/app.js` 2887 行、`js/ui.js` 1556 行仍未继续拆；源码断言 `readSrc()` 仍 762 条，距 450 目标未完成。
+- `docs/release-notes/v0.11.6.md` 保留的是当时事实（146 条类型错误、安装包不可用），没有再改写；0.11.7 的记录以本文件和 `v0.11.7.md` 为准。
+
+## R232：测试后台化、PowerShell 绝对路径与设置图标（2026-12-13 晚）
+
+### 做了什么
+
+1. **测试不再抢桌面**：`scripts/run-tests.js` 注入 `HEHE_TEST_HIDDEN=1`；主窗/启动窗的显示顺序抽到 `lib/window-show.js`，`showWindowAfterSplash`、`showMainWindow`、独立工具窗 `ready-to-show` 都按该变量跳过 `show()`。测试脚本自己创建的 `BrowserWindow({show:true})` 改成 `show: process.env.HEHE_TEST_HIDDEN !== '1'`。全量跑完桌面没有出现主窗口，也没有焦点跳转。
+2. **PowerShell 绝对路径**：新增 `lib/ps-path.js`（`psExe` / `isPowerShell` / `normalizePowerShell`）。`main.js` 的 `runCmd`、`ipc/file-search.js` 的 USN 搜索、`ipc/system-tools.js` 的 TTS、`ipc/exec-process.js` 的流式命令统一解析到系统 `powershell.exe`；`run-tests` 把 `WindowsPowerShell/v1.0`、`System32`、`Windows` 前置到 PATH。修复了全 PATH 下 `spawn powershell.exe/cmd.exe/icacls ENOENT` 造成的 7 个测试失败。
+3. **设置图标去重**：`lib/settings-spec.js` 的「工具默认值」由 `sliders` 改为 `grid`，与「通用」的 `settings` 明确区分；`test-settings-spec` 新增 SS3b（图标名唯一）与 SS3c（实际执行 `js/icons.js`，比对渲染出的 SVG 形状，防止“名字不同、图形相同”或拼错键被 info 兜底）。垂直导航实拍 `reports/settings-nav.png` 已确认两枚图标一眼可分。
+4. **main.js 继续缩短**：显示逻辑搬出后从 2824 行降到 2805 行，低于维护性基线 2810；`lib/window-show.js` 有 4 条纯 Node 行为测试（WS-1–WS-4），`test-runcmd` 补 11c 锁 PowerShell 绝对路径。
+
+### 验证
+
+- 全量测试：301 个脚本、3776 条 PASS、0 失败、470.9s；7 个环境跳过项（`test-packaged-assets` 本轮已不跳过），日志 `reports/test-output.log`。
+- `npx tsc -p jsconfig.app.json`：应用层 0 条；`npm run lint -- --quiet`：exit 0；`test-maintainability-ratchets`、`test-source-assertions`、`test-test-map`、`test-settings-spec` 全过。
+- `test-settings-spec` 12/0（含 SS3c 渲染形状去重），`test-window-show` 4/0，`test-runcmd` 3/0，`test-single-instance` 15/0，`test-startup-timing` 全过。
+- 设置导航垂直布局实拍 `reports/settings-nav.png`：通用为三横线加圆点、工具默认值为四宫格；同时在包内 `dist/win-unpacked/resources/app.asar` 解出 `lib/settings-spec.js`，确认 `defaults` 已是 `grid`。
+- Setup 已用 19:17 的 `dist/win-unpacked` 重新编译为 `dist/hehe-toolbox-Setup-0.11.7.exe`（106,099,731 B，19:24:09），安装包内已带本轮图标修复。
+
+### 残留风险
+
+- 全量测试的“无窗口”依赖测试进程继承 `HEHE_TEST_HIDDEN`；直接单独跑某个 E2E 且手动设 `HEHE_TEST_HIDDEN=0` 时仍会显示窗口，这是保留的调试逃生口。
+- 安装器仍未完成真实双击安装/卸载验收；本机 360 对自动执行安装器的拦截没有变化。
+- `main.js` 仍有约 2805 行；`js/app.js` 2886 行、`js/ui.js` 1556 行、`js/tools/file-tools.js` 1553 行仍在维护性水位内，但没有继续拆。
+
+## R233：复杂度棘轮、Lint 扩围与覆盖率首次度量（2026-12-13 晚）
+
+### 为什么是这些
+
+R232 收口时对“防退化机制的分布”做了一次体检，结论是：仓库**防退化**（不许退回旧形态）的机制很密 —— 断言基线、巨型文件检查、应用层类型棘轮、i18n 覆盖率、工具映射表都在；但**防复杂化**（不许把函数越写越绕）的机制基本没有。三个巨型 IPC 文件里超阈值的函数合计 93 处，没有任何东西拦着它继续涨。这一轮补的就是这个缺口，另加一个此前完全空白的度量：覆盖率。
+
+### 做了什么
+
+1. **ffprobe 时长探测去重**：`ipc/media-ffmpeg.js` 里四处几乎逐字相同的 duration 探测（视频转码、视频压缩、视频截取回读、音频淡出），抽成模块内 `probeDurationSec(input)`（放在 `findFfprobe()` 之后）。1884 → 1874 行。这是本轮唯一确认的“真代码重复”（全仓扫出的 115 个连续 8 行相同块里，绝大多数是重复 JSDoc）。
+2. **M4 复杂度棘轮**：`scripts/test-maintainability-ratchets.js` 从三类扩到四类，新增“巨型文件里过于复杂的函数只减不增”。用 `acorn.parse` 加手写 AST 遍历（`acorn-walk` 没装，不为这个装依赖），口径对齐 ESLint `complexity`：1 + if/三元/逻辑运算/循环/case(default 不算)/catch/默认参数，子函数剪枝但保留其参数默认值。阈值定 15 —— 按 ESLint 默认 10 会一次命中 300+ 处，那个数字没人能处理，棘轮会立刻变成噪声。
+3. **GIANT 名单补口**：`lib/settings-panel.js` 加入巨型文件名单。它是此前唯一“可以无限增长而没有任何检查”的大文件（2183 行），补上的理由写进了代码注释。
+4. **lint 从 8 条扩到 17 条**：`BASE_RULES` 增加 `no-prototype-builtins` / `no-fallthrough` / `no-self-assign` / `no-useless-catch` / `no-unmodified-loop-condition` / `no-dupe-else-if` / `no-unsafe-negation` / `no-sequences` / `no-extra-boolean-cast`。先全仓 `--rule` 探测再开：命中 2 处并修掉 —— `media-ffmpeg` 音频剪辑 handler 里 `try{...}catch(err){throw err}` 的无意义包装（顺带把内部 `bad` 改名 `badOut` 防作用域冲突），`scripts/lib/electron-launch.js` 的 `env.USERPROFILE = env.USERPROFILE` 自赋值（改成注释说明“刻意保持原样”）。刻意不加两条：`no-useless-escape`（纯审美，且转义与正则字面量语法纠缠）、`require-atomic-updates`（全仓 167 处假阳性）。
+5. **113 个工具页渲染巡检**：新 `scripts/test-all-tools-render.js`。清单从运行期 `window.Registry.all` 取（不维护第二份），主进程按 `lib/channels.js` 叶子值全量注册兜底桩（避免 “No handler registered” 刷屏），判据只认两类硬失败：抛 `ReferenceError`/暂时性死区、`.content` 子元素为 0（`TypeError` 等归 SOFT 不判红）。首跑暴露一个真问题：单页 1000ms 且越跑越慢 —— `openTool` 把页面放进 keepAlive、只有 `closeTab` 才释放，连开 113 个等于堆 113 份 DOM；改成每轮点 `.tab-close` 后单页回到 150ms、总耗时 113s → 22.3s，同时 `calendar-lunar` 节点数从 41 恢复到 152（证明 140ms 等待是必要的，异步补渲染还没走完）。加 `TOOL_FLOOR = 113` 守卫，只许增不许减。
+6. **picker 清单与注册表交叉核对**：`test-picker-sweep` 里 24 个“先攒文件再处理”的工具是硬编码的，工具改名后会变成“永远打不开”的假失败。探针顺手回传 `Registry.all` 的 id，主脚本先确认清单本身还是活的，再看渲染结果。
+7. **覆盖率度量（零依赖）**：新增 `scripts/coverage-report.js`，用 Node 内置的 `NODE_V8_COVERAGE` 跑 `--unit`，再把 V8 的字节偏移区间映射回行号 —— 同一次运行内取最内层 `count`（外层 `count=1`、内层 `count=0` 时这一行算没执行），跨多次运行取“任一次命中”，分母剔除空行与纯注释行。首版算法把父区间的 1 留在累加集合里，跑出“100% 全绿”的假象，修正后是真实数字：
+
+   | 口径 | 数字 |
+   | --- | --- |
+   | 整体行覆盖 | 55.2%（13,144 / 23,832 行） |
+   | 统计文件 | 128 个主进程文件（无 0% 文件） |
+   | 最低 | `lib/settings-panel.js` 0.5%（8/1675）、`lib/smoke-test.js` 2.5%、`ipc/content-search.js` 7.2%、`ipc/fs-backup.js` 7.7% |
+
+   `settings-panel` 这么低是口径决定的：它是渲染层绘制逻辑，`--unit` 段只在 Node 侧求值模块顶层，摸不到 `drawXxx` 函数体。这个结论本身就是有用的 —— 说明设置页的分区绘制在主进程测试里是**零保护**的，只有 `test-settings-spec` 那类纯数据断言在撑着。
+
+### 验证
+
+- 全量测试：302 个脚本、3865 条 PASS、0 失败、550.3s；8 个环境跳过项（`test-packaged-assets` 因“产物比源码旧”跳过，本轮重建产物后恢复）。日志 `reports/test-output.log`。
+- `npm run lint -- --quiet` exit 0；`npm run typecheck:app` 应用层 0 / 基线 0；`test-maintainability-ratchets` 4/0；`test-source-assertions` 6/0（`coverage-report.js` 的 2 处裸读按规则登记进基线并写明理由：一处读 V8 产物、一处需要原文做偏移映射）；`test-features-map` 9/0；`test-all-tools-render` 113/113；`test-picker-sweep` 25 条全过。
+- M4 反向验证两次：把 `fs-ops` 的 over 与 `ui.js` 的 max 各降 1，分别报“从 9 增到 10 个”和“最高复杂度从 26 升到 27”，确认断言不是死代码，随后还原。
+- 复杂度实测（acorn 口径，阈值 15）：`main.js` 4 个超阈值/最高 19、`js/app.js` 7/39、`dir-acl-links` 10/62、`media-ffmpeg` 10/55、`fs-ops` 10/44、`sys-tools` 4/44、`file-tools` 2/29、`ui.js` 3/27、`settings-panel` 7/75（最高）。
+
+### 残留风险
+
+- 覆盖率只覆盖主进程。渲染层（`js/app.js`、`js/tools/*.js`）在 Electron 的浏览器进程里执行，`NODE_V8_COVERAGE` 抓不到；`js/ui.js` 出现在分母里是少数 unit 测试用 `vm` 求值的结果，不代表渲染层真的跑过。
+- M4 阈值 15 是按当前存量定的，它只防增长、不推动存量下降；要压到 10 得先拆那 93 处里的多数，属于另一个量级的工程。
+- `lib/settings-panel.js` 2183 行、最高复杂度 75，仍是全仓最差的一项。它的绘制函数共享 43 个闭包依赖，硬拆会把“可独立修改”的收益抵消掉，本轮刻意没动 —— 要做，应该先给这些依赖建一个显式的上下文对象，而不是直接切文件。
+- 复杂度与覆盖率的数字都依赖手写 AST 遍历/偏移映射，属于“对 V8 与 acorn 行为的实现”，一旦上游语义变化（比如 acorn 换 AST 形态）需要重新校准；`--reuse` 模式下不会重跑测试，报告可能与当前源码不对应，看报告时注意顶部标注的原始数据时间。
+

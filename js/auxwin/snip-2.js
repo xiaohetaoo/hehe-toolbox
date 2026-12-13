@@ -1,3 +1,5 @@
+/* 本文件由独立 HTML 页面加载，包进 IIFE 避免与其他辅助窗口的同名顶层变量在 tsc 全局作用域里冲突。 */
+(function () {
     const params = new URLSearchParams(location.search);
     const MODE = params.get('mode') === 'region' ? 'region' : 'annotate';
     const DX = +params.get('dx') || 0, DY = +params.get('dy') || 0, SCALE = +params.get('scale') || 1;
@@ -72,7 +74,15 @@
     /* 逻辑像素 → 画布物理像素。鼠标事件（clientX/Y）与 sel 全程是逻辑像素，
      * 只有落到画布上时才换算，这样"选区几何"与"鼠标手感"仍是同一套数。 */
     function toPhysical(v) { return v * DPR; }
-    img.src = 'file:///' + encodeURI(params.get('src').replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    /* 冒烟测试与误开页面可能没有 src。以前这里直接 params.get('src').replace，
+     * 缺参数就抛 TypeError，整个标注页的后续脚本全部中断。没有图时保持空白即可，
+     * 真正的截图窗口一定会带 src。 */
+    const srcParam = params.get('src');
+    if (srcParam) {
+      img.src = 'file:///' + encodeURI(srcParam.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    } else {
+      console.warn('[snip] 缺少 src 参数，画布保持空白');
+    }
 
     function render() {
       /* 用物理像素清屏（画布坐标 = 物理像素） */
@@ -393,9 +403,9 @@
       render();
     }
     function syncHistoryButtons() {
-      const u = bar.querySelector('[data-history="undo"]');
-      const r = bar.querySelector('[data-history="redo"]');
-      const s = bar.querySelector('[data-history="reselect"]');
+      const u = /** @type {HTMLButtonElement|null} */ (bar.querySelector('[data-history="undo"]'));
+      const r = /** @type {HTMLButtonElement|null} */ (bar.querySelector('[data-history="redo"]'));
+      const s = /** @type {HTMLButtonElement|null} */ (bar.querySelector('[data-history="reselect"]'));
       /* 没有可撤销/可恢复的图形时按钮置灰，用户不用先点一下才知道是空的。
        * 「重选」始终可用：它清空的是当前选区，不依赖历史栈。 */
       if (u) u.disabled = !shapes.length;
@@ -539,11 +549,12 @@
      *   ③ 每次都重新算布局，颜色多起来后有明显卡顿。
      * 现在 DOM 只建一次，状态变化只改 class / 属性。 */
     function syncBar() {
-      const btns = [...bar.querySelectorAll('.tbtn')];
+      const btns = /** @type {HTMLButtonElement[]} */ ([...bar.querySelectorAll('.tbtn')]);
       TOOLS.forEach(([id], i) => {
         if (btns[i]) btns[i].classList.toggle('on', tool === id);
       });
-      for (const s of bar.querySelectorAll('.sw')) {
+      const swatches = /** @type {HTMLElement[]} */ ([...bar.querySelectorAll('.sw')]);
+      for (const s of swatches) {
         if (s.classList.contains('sw-custom')) {
           s.classList.toggle('on', COLORS.indexOf(color) === -1);
           if (COLORS.indexOf(color) === -1) s.style.background = color;
@@ -551,16 +562,16 @@
           s.classList.toggle('on', s.dataset.color === color);
         }
       }
-      const picker = bar.querySelector('#colorPicker');
+      const picker = /** @type {HTMLInputElement|null} */ (bar.querySelector('#colorPicker'));
       if (picker && COLORS.indexOf(color) === -1) picker.value = color;
-      const slider = bar.querySelector('#sizeSlider');
+      const slider = /** @type {HTMLInputElement|null} */ (bar.querySelector('#sizeSlider'));
       if (slider && Number(slider.value) !== size) slider.value = String(size);
       /* 初始也要把已填充轨道比例算出来，否则重建后滑杆右侧是空轨道 */
       if (slider) {
         const fill = ((size - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)) * 100;
         slider.style.setProperty('--fill', fill.toFixed(1) + '%');
       }
-      const num = bar.querySelector('#sizeNum');
+      const num = /** @type {HTMLElement|null} */ (bar.querySelector('#sizeNum'));
       if (num) {
         num.textContent = String(size);
         /* 与 oninput 保持一致：重建后数值的粗细也要跟上当前线宽 */
@@ -712,7 +723,8 @@
     window.addEventListener('keydown', (e) => {
       /* 文字工具正在输入时，Ctrl+Z / Ctrl+Y 属于输入框自己的撤销栈；
        * 不能把用户刚画的标注当成「上一步」撤掉。 */
-      const editing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable);
+      const target = /** @type {HTMLElement|null} */ (e.target);
+      const editing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if (editing && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) return;
       /* 原来写的是 `finish(sel ? 'cancel' : 'cancel')` —— 三元两边一样，
        * 读起来像"有选区才取消"，实际无条件取消。直接写清楚。 */
@@ -756,3 +768,5 @@
       };
     }
   
+
+})();

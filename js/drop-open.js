@@ -323,11 +323,13 @@
       }
     }
     body.addEventListener('click', (e) => {
-      const row = e.target.closest && e.target.closest('.drop-pick-row');
+      const target = /** @type {Element|null} */ (e.target);
+      const row = /** @type {HTMLElement|null} */ (target && target.closest && target.closest('.drop-pick-row'));
       if (row) { selected = row.dataset.toolId; refreshSel(); }
     });
     body.addEventListener('dblclick', (e) => {
-      const row = e.target.closest && e.target.closest('.drop-pick-row');
+      const target = /** @type {Element|null} */ (e.target);
+      const row = /** @type {HTMLElement|null} */ (target && target.closest && target.closest('.drop-pick-row'));
       if (row) { selected = row.dataset.toolId; confirm(); }
     });
     /* 方向键上下切换，回车确认 —— 不用鼠标即可完成 */

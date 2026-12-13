@@ -392,7 +392,7 @@ register({
         div('form-row', presetSelBox, ' ', applyPresetBtn, ' ', presetNameIn, ' ', savePresetBtn, ' ', delPresetBtn)));
       loadPresets();
       // 测试钩子：只在开发态挂载（同上）
-      if (window.api.isDev) (window.__heheTest = window.__heheTest || {}).videoPress = {
+      if (window.api.isDev) (/** @type {any} */ (window.__heheTest = window.__heheTest || {})).videoPress = {
         setFiles: (arr) => { picker.clear(); picker.add(arr); },
         setOpts: (o) => {
           if (o.preset) { presetSel.value = o.preset; presetSel.dispatchEvent(new Event('change')); }

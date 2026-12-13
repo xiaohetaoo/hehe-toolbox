@@ -124,7 +124,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('dangerous:list', () => ({ ok: true, data: { enabled: [] } }));
   ipcMain.handle('dangerous:tool-caps', () => ({ ok: true, data: {} }));
   const w = new BrowserWindow({
-    width: 1100, height: 820, show: true, x: 30, y: 30,
+    width: 1100, height: 820, show: process.env.HEHE_TEST_HIDDEN !== '1', x: 30, y: 30,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: false }
   });
   await w.loadFile(path.join(ROOT, 'index.html'));

@@ -1,3 +1,5 @@
+/* 本文件由独立 HTML 页面加载，包进 IIFE 避免与其他辅助窗口的同名顶层变量在 tsc 全局作用域里冲突。 */
+(function () {
     const params = new URLSearchParams(location.search);
     let EN = document.documentElement.lang === 'en';
     function applyLang() {
@@ -95,12 +97,13 @@
       });
     }
     window.addEventListener('mousedown', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#ctrl')) return;
+      const target = /** @type {Element|null} */ (e.target);
+      if (target && target.closest && target.closest('#ctrl')) return;
       /* 【把手优先于拖动窗口】
        * 两条 6px 的边压在 #bar 上面，mousedown 会冒泡到这里。
        * 不先拦下来，拖边缘就变成了「移动整个标尺」—— 那正好是
        * 用户反馈「不能伸长缩短」的观感来源。 */
-      const rz = e.target && e.target.closest && e.target.closest('.rz');
+      const rz = target && target.closest && target.closest('.rz');
       if (rz) {
         resizing = {
           edge: rz.id === 'rzStart' ? 'start' : 'end',
@@ -163,3 +166,5 @@
     window.addEventListener('resize', draw);
     draw();
   
+
+})();

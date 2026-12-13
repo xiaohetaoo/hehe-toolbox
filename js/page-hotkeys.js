@@ -120,7 +120,7 @@
      * Ctrl+S（浏览器默认保存）之类不该被页面动作劫持。
      * 只放行带 Ctrl/Alt/Meta 的组合 —— 那是明确的命令意图，
      * 而不是输入行为。Shift 单独不算（Shift+方向键是选词）。 */
-    const t = e.target;
+    const t = /** @type {HTMLElement|null} */ (e.target);
     const inField = t && (
       t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
       (t.isContentEditable === true)

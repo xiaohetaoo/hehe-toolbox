@@ -1,10 +1,18 @@
 'use strict';
 /* 维护性棘轮：只允许变好，不允许悄悄变差。
  *
- * 三类指标：
+ * 四类指标：
  *   · 测试里的源码正则断言总量 —— 防止继续用「匹配源码文本」代替行为测试；
  *   · 未标 i18n 的工具页数量 —— 只允许减少；
- *   · 八个巨型文件的行数上限 —— 只允许拆分后下降，不允许继续长胖。
+ *   · 巨型文件的行数上限 —— 只允许拆分后下降，不允许继续长胖；
+ *   · 巨型文件里「过于复杂的函数」数量与最高复杂度 —— 只允许降。
+ *
+ * 【为什么第四条要和行数分开】
+ * 行数只回答「文件多长」，回答不了「里面的函数有多难读」。实测
+ * ipc/media-ffmpeg.js 1884 行里有 10 个函数复杂度超过 15、
+ * ipc/fs-ops.js 1737 行里同样是 10 个 —— 行数棘轮对它们是绿的，
+ * 但真正让改动变危险的是这些函数，不是总行数。两条一起钉住，
+ * 才既不许「横向变长」也不许「纵向变绕」。
  *
  * 跑 `node scripts/test-maintainability-ratchets.js --write` 重拍基线。
  * 重拍必须出现在 diff 里，评审能看见是哪一个指标被放宽。
@@ -12,6 +20,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const acorn = require('acorn');
 const { readSrc } = require('./lib/harness');
 
 const ROOT = path.join(__dirname, '..');
@@ -19,7 +28,84 @@ const BASE = path.join(__dirname, 'maintainability-baseline.json');
 const GIANT = [
   'main.js', 'js/app.js', 'ipc/dir-acl-links.js', 'ipc/media-ffmpeg.js',
   'ipc/fs-ops.js', 'js/tools/sys-tools.js', 'js/tools/file-tools.js', 'js/ui.js',
+  /* 【lib/settings-panel.js 是补进来的第九个】它 2182 行，是 lib 里最长的一个，
+   * 此前不在名单里 —— 于是「设置页的绘制逻辑」是唯一可以无限增长而无人拦的
+   * 大文件。设置页恰恰是最容易被追加开关的地方，漏掉它等于漏掉最常用的一条。 */
+  'lib/settings-panel.js',
 ];
+
+/* 复杂度阈值与计数口径
+ *
+ * 【为什么是 15】ESLint 的 complexity 默认阈值就是 10（"超过 10 就提示拆"），
+ * 但按 10 计，本仓库一次性会有 300 多个函数超标 —— 那不叫棘轮，叫一次性
+ * 灾难。15 是「确实绕，但还没到非改不可」的分界；把这个数字钉住、只许降，
+ * 就能在不动老代码的前提下拦住新增的复杂函数。
+ *
+ * 【口径与 ESLint 的 complexity 对齐】1 + 分支点数量，分支点包括
+ * if / 三元 / && || ?? / for / for-in / for-of / while / do-while /
+ * case（default 不算）/ catch / 默认参数。嵌套函数的复杂度单独计，
+ * 不计入外层 —— 否则一个包了十个回调的函数会被误判成极复杂。 */
+const COMPLEXITY_LIMIT = 15;
+
+/** 通用 AST 遍历：不依赖 acorn-walk，凡是有 type 字段的对象都当节点访问。 */
+function walkAst(node, visit, parent) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const child of node) walkAst(child, visit, parent);
+    return;
+  }
+  if (typeof node.type === 'string') visit(node, parent);
+  for (const key of Object.keys(node)) {
+    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
+    walkAst(node[key], visit, node);
+  }
+}
+
+const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+const BRANCH_TYPES = new Set([
+  'IfStatement', 'ConditionalExpression', 'LogicalExpression',
+  'ForStatement', 'ForInStatement', 'ForOfStatement',
+  'WhileStatement', 'DoWhileStatement', 'CatchClause', 'AssignmentPattern',
+]);
+
+/** 算一个源文件的函数复杂度清单：[{ name, line, complexity }]。 */
+function functionComplexities(src, filename) {
+  const ast = acorn.parse(src, { ecmaVersion: 2022, sourceType: 'module', locations: true, allowHashBang: true });
+  const out = [];
+  /* 收集所有函数节点，然后对每个函数单独数它「自己的」分支点：
+   * 遍历它的子树时，遇到函数节点就剪枝（那个函数的分支算它自己的）。 */
+  walkAst(ast, (node) => {
+    if (!FUNCTION_TYPES.has(node.type)) return;
+    let complexity = 1;
+    const visit = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { for (const c of n) visit(c); return; }
+      if (typeof n.type === 'string') {
+        /* 子函数剪枝；但它的参数默认值仍属于本函数，不能一起剪掉。 */
+        if (FUNCTION_TYPES.has(n.type) && n !== node) {
+          for (const p of n.params || []) visit(p);
+          return;
+        }
+        if (BRANCH_TYPES.has(n.type)) complexity++;
+        /* switch 的每个 case 加一次，default 不加（与 ESLint 一致）。 */
+        if (n.type === 'SwitchCase' && n.test) complexity++;
+      }
+      for (const key of Object.keys(n)) {
+        if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
+        visit(n[key]);
+      }
+    };
+    /* 参数默认值先算（AssignmentPattern 在 params 里），再算函数体。 */
+    for (const p of node.params || []) visit(p);
+    visit(node.body);
+    const name = node.id && node.id.name
+      ? node.id.name
+      : (node.parentName || '(匿名)');
+    out.push({ name, line: node.loc ? node.loc.start.line : 0, complexity });
+  });
+  if (!out.length) out.push({ name: '(无函数)', line: 1, complexity: 1 });
+  return out;
+}
 
 function walk(dir, out) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -48,8 +134,17 @@ function measure() {
   }
 
   const files = {};
-  for (const rel of GIANT) files[rel] = readSrc(rel, { raw: true }).split(/\r?\n/).length;
-  return { sourceAssertions, unI18nTools: unI18n, giantFiles: files };
+  const complexity = {};
+  for (const rel of GIANT) {
+    const src = readSrc(rel, { raw: true });
+    files[rel] = src.split(/\r?\n/).length;
+    const list = functionComplexities(src, rel);
+    complexity[rel] = {
+      over: list.filter((f) => f.complexity > COMPLEXITY_LIMIT).length,
+      max: list.reduce((m, f) => Math.max(m, f.complexity), 0),
+    };
+  }
+  return { sourceAssertions, unI18nTools: unI18n, giantFiles: files, complexity };
 }
 
 function main() {
@@ -81,12 +176,28 @@ function main() {
         `${rel} 从 ${max} 行增到 ${now.giantFiles[rel]} 行；请先拆分再继续加功能`);
     }
   });
+  t('M4 巨型文件里过于复杂的函数只减不增', () => {
+    /* 锁的是：在巨型文件里新写一个复杂度 20 的函数。行数棘轮拦不住
+     * （少写几行注释就抵掉了），而真正让下次改动出事故的就是这种函数。
+     * 两条子指标：超阈值函数个数、该文件最高复杂度 —— 后者防「数量没变
+     * 但单个变得更绕」。 */
+    const cmp = base.complexity || {};
+    for (const rel of GIANT) {
+      const b = cmp[rel];
+      if (!b) continue;                 // 老基线没有这一项时跳过，便于分批引入
+      const n = now.complexity[rel];
+      assert.ok(n.over <= b.over,
+        `${rel} 复杂度 >${COMPLEXITY_LIMIT} 的函数从 ${b.over} 个增到 ${n.over} 个；请拆函数而不是继续加分支`);
+      assert.ok(n.max <= b.max,
+        `${rel} 最高复杂度从 ${b.max} 升到 ${n.max}；请拆函数而不是继续加分支`);
+    }
+  });
 
   if (failed) {
     console.log(`结果: ${failed} 失败`);
     process.exit(1);
   }
-  console.log('结果: 3 通过 / 0 失败');
+  console.log('结果: 4 通过 / 0 失败');
 }
 
 main();

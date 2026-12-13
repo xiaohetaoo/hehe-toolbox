@@ -150,7 +150,7 @@ const runner = [
   "    while (fs.existsSync(cand)) { const d = path.dirname(p), b = path.basename(p); const ext = path.extname(b); cand = path.join(d, b.slice(0, b.length - ext.length) + \'(\' + (i++) + \')\' + ext); }",
   '    return { ok: true, data: cand };',
   '  });',
-  "  const w = new BrowserWindow({ width: 1100, height: 820, show: true, x: 40, y: 40,",
+  "  const w = new BrowserWindow({ width: 1100, height: 820, show: process.env.HEHE_TEST_HIDDEN !== '1', x: 40, y: 40,",
   "    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: false } });",
   "  await w.loadFile(path.join(ROOT, 'index.html'));",
   '  await new Promise(r => setTimeout(r, 1500));',

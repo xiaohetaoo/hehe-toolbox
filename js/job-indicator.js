@@ -183,8 +183,9 @@
     wrapEl.addEventListener('click', openPanel);
     host.appendChild(wrapEl);
     /* 窗口重新可见时立刻刷一次 —— 用户切回来最想知道当前状态 */
-    if (!mount._bound) {
-      mount._bound = true;
+    const mountAny = /** @type {any} */ (mount);
+    if (!mountAny._bound) {
+      mountAny._bound = true;
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) refresh();
       });

@@ -1,8 +1,11 @@
 'use strict';
 const assert = require('assert');
+const path = require('path');
+const fs = require('fs');
 const { t, done, readMain } = require('./lib/harness');
 const { handlerIndex } = require('./lib/seg-from-handler');
 const { scanBrace } = require('../lib/src-scan');
+const psPath = require('../lib/ps-path');
 const mainSrc = readMain({ raw: true });
 
 /* runCmd 退出码语义的行为测试（原 test-round13 的 11a / 11b）。
@@ -70,9 +73,9 @@ t('11a runCmd：非零退出码默认必须抛（防"假成功"），allowNonZer
    * 本用例锁的正是这两条新契约。 */
   const build = () => {
     const sanitize = loadSanitize();
-    return new Function('execFile', 'sanitizeCmdError', 'TextDecoder', 'Buffer',
+    return new Function('execFile', 'sanitizeCmdError', 'TextDecoder', 'Buffer', 'normalizePowerShell',
       segFromFn('function runCmd(', 'runCmd') + '\nreturn runCmd;')(
-      require('child_process').execFile, sanitize, TextDecoder, Buffer);
+      require('child_process').execFile, sanitize, TextDecoder, Buffer, psPath.normalizePowerShell);
   };
   const runCmd = build();
 
@@ -109,6 +112,24 @@ t('11b office:status 必须用 throwOnNonZero，否则恒返回 office:true', ()
   const seg = mainSrc.slice(handlerIndex(mainSrc, 'office:status'), handlerIndex(mainSrc, 'office:convert'));
   assert.ok(/throwOnNonZero:\s*true/.test(seg),
     'office:status 没打开 throwOnNonZero —— PowerShell 里 catch{exit 1} 完全不起作用，没装 Office 也报「可用」');
+});
+
+t('11c PowerShell 命令统一解析成系统绝对路径', () => {
+  /* 【锁的是】打包机/安全软件把 PATH 里的 WindowsPowerShell 裁掉后，
+   * 裸 spawn('powershell.exe') 直接 ENOENT，磁盘健康/文件占用/环境变量
+   * 整块不可用。psExe 必须优先返回系统绝对路径。 */
+  const exe = psPath.psExe();
+  assert.ok(path.isAbsolute(exe) || exe === 'powershell.exe', 'psExe 既不是绝对路径也不是回退名：' + exe);
+  if (path.isAbsolute(exe)) {
+    assert.ok(fs.existsSync(exe), 'psExe 返回了不存在的路径：' + exe);
+    assert.ok(String(exe).toLowerCase().endsWith('powershell.exe'), 'psExe 指向的不是 powershell.exe：' + exe);
+  }
+  for (const name of ['powershell', 'powershell.exe', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']) {
+    assert.ok(psPath.isPowerShell(name), '应识别为 PowerShell：' + name);
+  }
+  assert.ok(!psPath.isPowerShell('C:\\tools\\powershell-wrapper.cmd'), '包装脚本不能当成系统 PowerShell');
+  assert.strictEqual(psPath.normalizePowerShell('cmd.exe'), 'cmd.exe', '非 PowerShell 命令不应被改写');
+  assert.strictEqual(psPath.normalizePowerShell('powershell.exe'), exe, 'powershell.exe 应换成绝对路径');
 });
 
 done();

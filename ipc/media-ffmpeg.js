@@ -369,6 +369,24 @@ function findFfprobe() {
   } catch (e) {}
   return null;
 }
+/* 读容器的总时长（秒）；取不到就返回 0，调用方一律把它当「未知」。
+ *
+ * 【为什么抽出来】视频转码、视频压缩、视频截取回读、音频淡出共四处
+ * 各写过一遍同样的 8 行：findFfprobe → runCmd(-show_entries format=duration)
+ * → parseFloat(...duration)。四处里只要有一处改探测参数（超时、字段名、
+ * JSON 兜底），另外三处就悄悄分叉了 —— 而分叉不会报错，只会让某个工具
+ * 的「实际时长」突然变成 0。 */
+async function probeDurationSec(input) {
+  try {
+    const ffprobe = findFfprobe();
+    if (!ffprobe) return 0;
+    const r = await runCmd(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', input], { timeout: 15000 });
+    return parseFloat((JSON.parse(r.stdout).format || {}).duration) || 0;
+  } catch (err) {
+    return 0;
+  }
+}
+
 handle(CH.FFMPEG.STATUS, async () => {
   const ffmpeg = findFfmpeg(), ffprobe = findFfprobe();
   let version = null;
@@ -846,14 +864,7 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
       const ext = extMap[opts.format] || 'mp4';
       let out = path.join(outDir, `${base}.${ext}`);
       for (let k = 1; await pathExists(out); k++) out = path.join(outDir, `${base}(${k}).${ext}`);
-      let dur = 0;
-      try {
-        const ffprobe = findFfprobe();
-        if (ffprobe) {
-          const r = await runCmd(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', input], { timeout: 15000 });
-          dur = parseFloat((JSON.parse(r.stdout).format || {}).duration) || 0;
-        }
-      } catch (err) {}
+      const dur = await probeDurationSec(input);
       const args = ['-hide_banner', '-y', '-nostats'];
       if (opts.ss) args.push('-ss', String(opts.ss));
       args.push('-i', input);
@@ -970,14 +981,7 @@ handle(CH.FFMPEG.PRESS, async (e, { items, outDir, opts }) => {
       const base = path.basename(input).replace(/\.[^.]+$/, '');
       let out = path.join(outDir, `${base}_pressed.mp4`);
       for (let k = 1; await pathExists(out); k++) out = path.join(outDir, `${base}_pressed(${k}).mp4`);
-      let dur = 0;
-      try {
-        const ffprobe = findFfprobe();
-        if (ffprobe) {
-          const r = await runCmd(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', input], { timeout: 15000 });
-          dur = parseFloat((JSON.parse(r.stdout).format || {}).duration) || 0;
-        }
-      } catch (err) {}
+      const dur = await probeDurationSec(input);
       /* 【CPU / 硬件两条路径由 videoEncodeArgs 统一决定】
        * 这里原来写死 `libx264|libx265 + -crf + -preset`。改走统一入口后
        * 硬件模式的参数（-cq/-global_quality 等）由 lib/hw-encode.js 产出，
@@ -1339,15 +1343,9 @@ handle(CH.FFMPEG.TRIM, async (e, { input, out, start, duration, mode }) => {
      * 【为什么值得多跑一次 ffprobe】copy 模式下实际时长会与请求的不同
      * （关键帧吸附），界面必须显示**实际**值 —— 否则用户看着"2.00 秒"
      * 却拿到 3.08 秒的文件，下次就不敢信这个工具了。 */
-    let outDur = 0, size = 0;
+    let size = 0;
     try { size = (await fsp.stat(out)).size; } catch (err) {}
-    const ffprobe = findFfprobe();
-    if (ffprobe) {
-      try {
-        const pr = await runCmd(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', out], { timeout: 15000 });
-        outDur = parseFloat((JSON.parse(pr.stdout).format || {}).duration) || 0;
-      } catch (err) {}
-    }
+    const outDur = await probeDurationSec(out);
     send('job:stream', { id, data: JSON.stringify({ pct: 100, done: true }) });
     return { out, size, duration: outDur, mode: encode ? 'encode' : 'copy' };
   } finally {
@@ -1360,15 +1358,13 @@ handle(CH.FFMPEG.AUDIO_CUT, async (e, { input, out, ss, dur, fadeIn, fadeOut, ga
   const ffmpeg = findFfmpeg();
   if (!ffmpeg) throw new Error('未找到 ffmpeg，请先在「FFmpeg 环境」中安装');
   // 输出路径不允许等于输入路径（否则会把源文件覆盖成剪辑结果）
-  try {
-    if (path.resolve(String(out)) === path.resolve(String(input))) throw new Error('输出文件不能与源文件相同');
-    /* 同 TRIM：字符串相等不够，链接/短名/大小写变体也可能指向源文件。 */
-    let sameCanon = false;
-    try { sameCanon = pathGuard.canonical(input) === pathGuard.canonical(out); } catch (err) {}
-    if (sameCanon) throw new Error('输出文件不能与源文件相同（指向同一文件）');
-    const bad = pathGuard.checkOverwritable(out);
-    if (bad) throw pathGuard.err(bad.code, bad.reason);
-  } catch (err) { throw err; }
+  if (path.resolve(String(out)) === path.resolve(String(input))) throw new Error('输出文件不能与源文件相同');
+  /* 同 TRIM：字符串相等不够，链接/短名/大小写变体也可能指向源文件。 */
+  let sameCanon = false;
+  try { sameCanon = pathGuard.canonical(input) === pathGuard.canonical(out); } catch (err) {}
+  if (sameCanon) throw new Error('输出文件不能与源文件相同（指向同一文件）');
+  const badOut = pathGuard.checkOverwritable(out);
+  if (badOut) throw pathGuard.err(badOut.code, badOut.reason);
   const ac = format === 'mp3' ? 'libmp3lame' : format === 'wav' ? 'pcm_s16le' : format === 'flac' ? 'flac' : 'aac';
   /* 三个时间参数都来自渲染层。旧实现只靠 `if (ss)` / `dur > 0` 的真值比较，
    * 字符串/对象可以绕过数值判断；虽然最终只是一个 argv，不会拆成额外参数，
@@ -1388,15 +1384,7 @@ handle(CH.FFMPEG.AUDIO_CUT, async (e, { input, out, ss, dur, fadeIn, fadeOut, ga
   if (fadeInNum > 0) filters.push(`afade=t=in:st=0:d=${fadeInNum}`);
   if (fadeOutNum > 0) {    // 淡出起点取「截取时长」或源时长减淡出长度
     let total = durNum > 0 ? durNum : 0;
-    if (total <= 0) {
-      try {
-        const ffprobe = findFfprobe();
-        if (ffprobe) {
-          const rp = await runCmd(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', input], { timeout: 15000 });
-          total = parseFloat((JSON.parse(rp.stdout).format || {}).duration) || 0;
-        }
-      } catch (err) {}
-    }
+    if (total <= 0) total = await probeDurationSec(input);
     const st = Math.max(0, total - fadeOutNum);
     filters.push(`afade=t=out:st=${st.toFixed(2)}:d=${fadeOutNum}`);
   }

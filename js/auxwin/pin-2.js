@@ -1,3 +1,5 @@
+/* 本文件由独立 HTML 页面加载，包进 IIFE 避免与其他辅助窗口的同名顶层变量在 tsc 全局作用域里冲突。 */
+(function () {
     const params = new URLSearchParams(location.search);
     const winId = params.get('id');
     const src = params.get('src');
@@ -11,7 +13,14 @@
     applyHintLang();
     /* 贴图窗可能一直开着；主窗切语言后只改 <html lang> 不够，提示文字也要跟着换。 */
     window.addEventListener('hehe-lang', applyHintLang);
-    img.src = 'file:///' + encodeURI(src.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    /* 缺 src 时不要直接 replace（会抛 TypeError，把拖动/缩放脚本一起中断）。
+     * 冒烟测试和误开页面走这条分支，显示一句提示即可。 */
+    if (src) {
+      img.src = 'file:///' + encodeURI(src.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    } else {
+      hint.textContent = document.documentElement.lang === 'en' ? 'No image to display' : '没有可显示的图片';
+      hint.classList.add('show');
+    }
     img.onload = () => { hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), 2600); };
 
     // 手动拖动（与标尺一致：app-region 会吞事件，改走 IPC）
@@ -60,3 +69,5 @@
     window.addEventListener('dblclick', closePin);
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePin(); });
   
+
+})();

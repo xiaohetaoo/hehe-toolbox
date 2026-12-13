@@ -202,7 +202,8 @@
       "test-module-intro.js",
       "test-markdown-sanitize.js",
       "test-tool-help.js",
-      "test-card-menu.js"
+      "test-card-menu.js",
+      "test-all-tools-render.js"
     ]
   },
   "i18n": {

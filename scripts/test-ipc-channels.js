@@ -43,6 +43,10 @@ function mainProcSources() {
    * app:open-tool 会被误判成「渲染层调了但主进程没注册/没推送」。 */
   const trayItems = path.join(ROOT, 'lib', 'tray-menu-items.js');
   if (fs.existsSync(trayItems)) files.push(trayItems);
+  /* 启动窗淡出事件 splash:done 已随显示顺序搬到 lib/window-show.js；
+   * 不扫这个模块会把它误判成「渲染层在用但主进程没推送」。 */
+  const windowShow = path.join(ROOT, 'lib', 'window-show.js');
+  if (fs.existsSync(windowShow)) files.push(windowShow);
   return files.map((f) => fs.readFileSync(f, 'utf8'));
 }
 

@@ -4,7 +4,7 @@
   const { register } = window.Registry;
 /* 【文案已迁到双语】用户可见文字走 T('中文原文')，英文表在 js/tools/i18n.js。
  * 中文模式下 TT 直接返回字面量、不查表 ——「中文零行为改动」是结构上保证的。 */
-const T = (zh) => TT('audiocut', zh);
+const T = (zh, vars) => TT('audiocut', zh, vars);
   const { div, btn, toast, filePicker, fmtBytes } = window.ui;
   const { invoke } = window.api;
   const MOD = 'media';

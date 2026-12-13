@@ -45,6 +45,7 @@ const TrayActions = require('./lib/tray-actions'); // 托盘快捷项清单（�
 const TrayMenu = require('./lib/tray-menu'); // 托盘菜单创建（Electron 依赖由调用方注入）
 const storeLoad = require('./lib/store-load'); // store 读取 + 损坏副本恢复（纯 Node，可单测）
 const bootSnapshot = require('./lib/boot-snapshot'); // 首帧前一次取回设置/数据/高危状态
+const WindowShow = require('./lib/window-show');      // 主窗/启动窗显示顺序与测试隐藏策略
 const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
 /* lanScanLib 不再在 main.js 里用：它所有的调用点都随 network 域
  * 搬到了 ipc/net-lan.js（那个模块自己 require）。留在这里会让
@@ -448,15 +449,19 @@ const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...args) => {
  * 搬到 lib/ 之后两边 require 同一份，断言也能按整棵主进程树来写。
  * 这里保留同名绑定，避免动几十处调用点（行为不变）。 */
 const { spawnDetached } = require('./lib/spawn-detached');
+const { normalizePowerShell } = require('./lib/ps-path');
 
 function runCmd(cmd, args, opts = {}) {
+  /* PATH 可能缺 WindowsPowerShell（打包机、被安全软件改过的环境）：
+   * 统一把 powershell / powershell.exe 换成绝对路径，其它命令不动。 */
+  cmd = normalizePowerShell(cmd);
   const enc = opts.encoding || 'utf8';
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { windowsHide: true, timeout: opts.timeout || 30000, maxBuffer: 32 * 1024 * 1024, cwd: opts.cwd, encoding: enc === 'gbk' ? 'buffer' : enc }, (err, stdout, stderr) => {
       if (enc === 'gbk') {
         const dec = new TextDecoder('gbk');
-        stdout = dec.decode(stdout || Buffer.alloc(0));
-        stderr = dec.decode(stderr || Buffer.alloc(0));
+        stdout = /** @type {any} */ (dec.decode(stdout || Buffer.alloc(0)));
+        stderr = /** @type {any} */ (dec.decode(stderr || Buffer.alloc(0)));
       }
       const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
       /* 【超时不能伪装成"命令失败"】execFile 超时后 err.killed=true、err.code 可能是
@@ -486,8 +491,8 @@ function runCmd(cmd, args, opts = {}) {
       if (code !== 0 && !opts.allowNonZero) {
         const e2 = /** @type {Error & {code?:string|number, stdout?:string, stderr?:string, timedOut?:boolean}} */ (sanitizeCmdError(err, args));
         /* 附上输出与退出码：排错时最需要程序自己说了什么 */
-        e2.stdout = stdout || '';
-        e2.stderr = stderr || '';
+        e2.stdout = /** @type {any} */ (stdout) || '';
+        e2.stderr = /** @type {any} */ (stderr) || '';
         e2.code = timedOut ? 'CMD_TIMEOUT' : code;
         e2.timedOut = timedOut;
         reject(e2);
@@ -554,7 +559,7 @@ function sanitizeCmdError(err, args) {
     return s;
   };
   const clean = mask(msg);
-  const e = new Error(clean);
+  const e = /** @type {Error & {code?: string|number}} */ (new Error(clean));
   e.code = (err && err.code) || 'CMD_FAILED';
   if (err && err.stack) e.stack = mask(err.stack);
   return e;
@@ -906,6 +911,7 @@ function splashEnabled() {
   if (process.env.HEHE_SPLASH) return true;  // 调试：强制显示
   return !!process.env.PORTABLE_EXECUTABLE_FILE; // 只有单文件便携版慢到值得弹
 }
+/* 自动化测试不把窗口弹到用户桌面：策略在 lib/window-show.js，run-tests 统一注入 HEHE_TEST_HIDDEN=1。 */
 
 function splashSend(ev, data) {
   if (ev === 'splash:step' && data) splashStage = data;
@@ -1007,22 +1013,16 @@ function createSplash() {
  * 3) 淡出结束销毁启动窗 —— 此时它底下已经是完整的主界面。
  * 这样启动窗消失的那一帧，主界面必然已经就位，不存在空白。
  */
-function showWindowAfterSplash() {
-  if (mainShown) return;
-  mainShown = true;
-  if (!win || win.isDestroyed()) { destroySplash(); return; }
-
-  try { win.show(); } catch (e) {}
-  bootMark('window-shown');
-
-  // 启动窗根本没显示过（启动太快）→ 没有淡出动画要等，直接销毁
-  if (!splashVisible || !splashWin || splashWin.isDestroyed()) { destroySplash(); return; }
-
-  splashSend('splash:done', {});
-  // splash.html 的淡出是 0.18s（transition），等它彻底透明再销毁；
-  // 主窗此时已经在下面画好，所以这一帧切换是无缝的。
-  setTimeout(destroySplash, 200);
-}
+const showWindowAfterSplash = WindowShow.createShowWindowAfterSplash({
+  isMainShown: () => mainShown,
+  setMainShown: (v) => { mainShown = v; },
+  getWin: () => win,
+  isSplashVisible: () => splashVisible,
+  getSplashWin: () => splashWin,
+  destroySplash,
+  splashSend,
+  bootMark,
+});
 
 /* ============================================================
  * 窗口安全加固：每个 BrowserWindow 建好后都必须走一遍
@@ -1202,11 +1202,7 @@ function createWindow() {
   });
 }
 
-function showMainWindow() {
-  if (!win) { createWindow(); return; }
-  if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
-}
+const showMainWindow = () => WindowShow.showMainWindow(win, createWindow);
 
 /* ---------------- tray ---------------- */
 /* 主进程侧没有 i18n 体系（渲染层的 js/i18n.js 只在窗口里跑）。
@@ -1508,14 +1504,14 @@ function openToolWindow(toolId) {
     }
   });
   hardenWindow(w);
-  w.__heheToolId = toolId;
+  /** @type {any} */ (w).__heheToolId = toolId;
   /* 【窗口的 webContents id 要在创建时记下来】'closed' 触发时 webContents
    * 已经销毁，那时 getWebContents() 拿不到 id —— 而没有它就无法判断
    * 「哪些任务是这个窗口发起的」。 */
   let wcId = null;
   try { wcId = w.webContents.id; } catch (e) { wcId = null; }
   w.loadFile('index.html', { query: { tool: toolId, standalone: '1' } });
-  w.once('ready-to-show', () => { try { w.show(); } catch (e) {} });
+  WindowShow.showWhenReady(w);
   w.on('closed', () => {
     toolWindows = toolWindows.filter((x) => x !== w);
     /* 【关窗必须连带取消它启动的任务，否则任务变孤儿、事件漏到主窗口】

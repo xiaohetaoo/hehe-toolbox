@@ -59,7 +59,12 @@ try {
   const ps = `Add-Type -AssemblyName System.IO.Compression.FileSystem; `
     + `[System.IO.Compression.ZipFile]::ExtractToDirectory('${pkg.replace(/'/g, "''")}', `
     + `'${OUT.replace(/'/g, "''")}')`;
-  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps],
+  /* PATH 里不一定有 powershell：打包/校验进程可能从只带 node 的运行时启动，
+   * 直接写 'powershell' 会报 spawnSync ENOENT。优先用系统绝对路径。 */
+  const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+  const psExe = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  execFileSync(fs.existsSync(psExe) ? psExe : 'powershell',
+    ['-NoProfile', '-NonInteractive', '-Command', ps],
     { stdio: 'pipe', timeout: 300000 });
 } catch (e) {
   console.log('✗ 解包失败: ' + String(e.stderr || e.message).slice(0, 200));

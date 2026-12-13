@@ -1,14 +1,53 @@
 {
-  "sourceAssertions": 762,
+  "sourceAssertions": 758,
   "unI18nTools": 33,
   "giantFiles": {
-    "main.js": 2810,
+    "main.js": 2806,
     "js/app.js": 2887,
     "ipc/dir-acl-links.js": 1876,
-    "ipc/media-ffmpeg.js": 1885,
+    "ipc/media-ffmpeg.js": 1875,
     "ipc/fs-ops.js": 1738,
     "js/tools/sys-tools.js": 1715,
     "js/tools/file-tools.js": 1554,
-    "js/ui.js": 1557
+    "js/ui.js": 1557,
+    "lib/settings-panel.js": 2183
+  },
+  "complexity": {
+    "main.js": {
+      "over": 4,
+      "max": 19
+    },
+    "js/app.js": {
+      "over": 7,
+      "max": 39
+    },
+    "ipc/dir-acl-links.js": {
+      "over": 10,
+      "max": 62
+    },
+    "ipc/media-ffmpeg.js": {
+      "over": 10,
+      "max": 55
+    },
+    "ipc/fs-ops.js": {
+      "over": 10,
+      "max": 44
+    },
+    "js/tools/sys-tools.js": {
+      "over": 4,
+      "max": 44
+    },
+    "js/tools/file-tools.js": {
+      "over": 2,
+      "max": 29
+    },
+    "js/ui.js": {
+      "over": 3,
+      "max": 27
+    },
+    "lib/settings-panel.js": {
+      "over": 7,
+      "max": 75
+    }
   }
 }

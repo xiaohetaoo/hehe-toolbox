@@ -150,7 +150,7 @@
         onConvert: (t) => full ? [...utf8ToBytes(t)].map(b => '%' + b.toString(16).toUpperCase().padStart(2, '0')).join('') : encodeURIComponent(t)
       });
       const chk = h('label', { class: 'field-hint' }, h('input', { type: 'checkbox', class: 'checkbox' }), T(' 全量编码（含 : / ? 等保留字符）'));
-      chk.querySelector('input').addEventListener('change', (e) => { full = e.target.checked; fire2(); });
+      chk.querySelector('input').addEventListener('change', (e) => { full = /** @type {HTMLInputElement} */ (e.target).checked; fire2(); });
       page.appendChild(div('form-row', chk));
       page.appendChild(box.el);
       const ta = box.input, out = box.output;

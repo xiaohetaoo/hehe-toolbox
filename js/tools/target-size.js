@@ -187,6 +187,10 @@
         files = picker.paths;
       }
 
+      /**
+       * @param {number} i
+       * @param {{tagText?: any, tagClass?: any, pct?: any, rowText?: any}} row
+       */
       function setRow(i, { tagText, tagClass, pct, rowText }) {
         const row = picker.list.rowAt(i);
         if (!row) return;

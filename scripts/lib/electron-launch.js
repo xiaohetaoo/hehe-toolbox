@@ -113,7 +113,10 @@ function prepareScratch(o) {
   const env = cleanEnv(opts.env);
   env.TEMP = dir;
   env.TMP = dir;
-  env.USERPROFILE = env.USERPROFILE;   // 不覆盖用户目录（有些探针要读 realpath）
+  /* 【USERPROFILE 刻意保持原样，不切到临时目录】
+   * 有些探针要读 realpath；把用户目录改掉会让它们取到不存在的路径。
+   * 原先这里是一行 `env.USERPROFILE = env.USERPROFILE`（自赋值、零操作），
+   * 现在只留说明 —— 自赋值既会被 lint 判为噪音，也容易让人以为漏了赋值。 */
   const flags = ['--user-data-dir=' + path.join(dir, 'udd'), ...REQUIRED_FLAGS, ...langFlags(), ...(opts.extraFlags || [])];
   return { dir, env, flags };
 }

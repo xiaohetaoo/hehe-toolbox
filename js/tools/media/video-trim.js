@@ -412,7 +412,7 @@
       /* 测试钩子（只在开发态挂载，与其它媒体工具一致）。
        * 有了它，e2e 才能在不选文件对话框的前提下跑到真实裁剪路径。 */
       if (window.api.isDev) {
-        (window.__heheTest = window.__heheTest || {}).videoTrim = {
+        (/** @type {any} */ (window.__heheTest = window.__heheTest || {})).videoTrim = {
           setFile: (p) => { picker.clear(); picker.add(p); return loadVideo(p); },
           setRange: (s, d) => { startIn.value = s; durIn.value = d; updateEnd(); renderPreview(); },
           setMode: (m) => { modeSel.value = m; },

@@ -14,6 +14,7 @@ const fsp = require('fs/promises');
 const { spawn } = require('child_process');
 const CH = require('../lib/channels').CHANNELS;
 const { makeCached } = require('../lib/query-cache');
+const { psExe } = require('../lib/ps-path');
 
 /**
  * 【JSDoc 的对象类型要写成双花括号】
@@ -91,7 +92,7 @@ module.exports = function register(ctx) {
     const drive = String(driveLetter || '').toUpperCase();
     if (!/^[A-Z]:$/.test(drive)) throw new Error('无效的盘符');
     const id = 'usn' + (jobSeqRef.inc());
-    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    const proc = spawn(psExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
       `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; ` +
       `$src = @'
   using System;

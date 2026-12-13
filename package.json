@@ -1,7 +1,7 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.11.6",
+  "version": "0.11.7",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
@@ -11,6 +11,7 @@
     "test": "node scripts/run-tests.js",
     "dist": "electron-builder --win portable && node scripts/pack-zip.js",
     "dist:installer": "node scripts/check-installer-name.js && electron-builder --win nsis",
+    "dist:installer:local": "node scripts/check-installer-name.js && node scripts/build-nsis-local.js",
     "dist:retry": "bash scripts/build-portable.sh D:/zcode/hehe/dist 3",
     "version:check": "node scripts/version.js",
     "version:bump": "node scripts/version.js --next",

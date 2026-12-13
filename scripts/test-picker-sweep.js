@@ -90,8 +90,12 @@ const PROBE = `
     }
     out.push(rec);
   }
-  return out;
-})()
+  /* 【顺手把注册表里的工具 id 带回来】清单是硬编码的 24 个，删除或改名
+   * 工具后清单会残留一个"打不开的 id"，探针只会报"没有渲染出 .picker"，
+   * 看起来像产品坏了，实际是测试过期。回传 regIds 让主脚本能区分这两件事。 */
+  const regIds = (window.Registry && window.Registry.all) ? window.Registry.all.map((t) => t.id) : [];
+  return { rows: out, regIds };
+})();
 `;
 
 const runner = [
@@ -103,7 +107,7 @@ const runner = [
   'app.whenReady().then(async () => {',
   "  ipcMain.handle('store:get', (e, k, d) => ({ ok: true, data: d }));",
   "  ipcMain.handle('fs:stat', () => ({ ok: true, data: { size: 1, mtime: 0, isDir: false } }));",
-  "  const w = new BrowserWindow({ width: 1100, height: 800, show: true, x: 40, y: 40,",
+  "  const w = new BrowserWindow({ width: 1100, height: 800, show: process.env.HEHE_TEST_HIDDEN !== '1', x: 40, y: 40,",
   "    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: false } });",
   "  await w.loadFile(path.join(ROOT, 'index.html'));",
   '  await new Promise(r => setTimeout(r, 1500));',
@@ -141,10 +145,22 @@ if (!line) {
       console.log(String(raw).slice(-3000));
       process.exit(0);
     }
-const rows = JSON.parse(line.slice('SWEEP '.length));
+const parsed = JSON.parse(line.slice('SWEEP '.length));
+/* 【兼容旧的数组返回】老版本探针直接返回 row 数组；新版本返回 { rows, regIds }。
+ * 保留两种形状的判断，避免回滚单个文件时这里连带炸掉。 */
+const rows = Array.isArray(parsed) ? parsed : (parsed.rows || []);
+const regIds = (!Array.isArray(parsed) && Array.isArray(parsed.regIds)) ? parsed.regIds : null;
 
 let fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; };
+
+/* 【清单与注册表交叉核对】上面的 24 个 id 是手写的，工具改名后会变成
+ * "永远打不开"的假失败。先确认清单本身是活的，再看渲染结果。 */
+if (regIds && regIds.length) {
+  const missing = TOOLS.filter((id) => !regIds.includes(id));
+  chk(missing.length === 0, '清单里 ' + TOOLS.length + ' 个工具都仍在注册表'
+    + (missing.length ? ' [已不存在: ' + missing.join(', ') + ']' : ''));
+}
 
 for (const r of rows) {
   if (!r.ok) {

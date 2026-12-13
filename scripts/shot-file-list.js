@@ -75,7 +75,7 @@ const runner = [
   "    try { const st = fs.statSync(p); return { ok: true, data: { size: st.size, mtime: st.mtimeMs, isDir: st.isDirectory() } }; }",
   "    catch (err) { return { ok: false, error: err.message }; }",
   '  });',
-  "  const w = new BrowserWindow({ width: 1040, height: 760, show: true, x: 40, y: 40,",
+  "  const w = new BrowserWindow({ width: 1040, height: 760, show: process.env.HEHE_TEST_HIDDEN !== '1', x: 40, y: 40,",
   "    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: false } });",
   "  await w.loadFile(path.join(ROOT, 'index.html'));",
   '  await new Promise(r => setTimeout(r, 1600));',

@@ -59,7 +59,7 @@
               if (bat && bat.designCap) {
                 batRows.push(['设计容量', bat.designCap + ' mWh']);
                 batRows.push(['当前满充容量', bat.fullCap + ' mWh']);
-                batRows.push(['电池健康度', h('span', { class: bat.health >= 80 ? 'status-ok' : bat.health >= 60 ? 'status-warn' : 'status-err' }, String(bat.health) + '%')]);
+                batRows.push(['电池健康度', h('span', { class: bat.health >= 80 ? 'status-ok' : bat.health >= 60 ? 'status-warn' : 'status-err' }, String(bat.health) + '%').outerHTML]);
               }
             } catch (e) {}
             body.appendChild(sectionCard('电池', batRows));

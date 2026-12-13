@@ -52,10 +52,21 @@ chk(/(?:on|sub)\('app:already-running'/.test(appJs), '渲染层订阅了 app:alr
 chk(/toast\(\s*(?:T\('app\.running'\)|'[^']*已经在运行)/.test(appJs),
   '渲染层弹出「已经在运行」的 toast（中文或 T(app.running)）');
 
-/* ---- 4. 最小化场景要能恢复 ---- */
-const showFn = main.slice(main.indexOf('function showMainWindow'), main.indexOf('function showMainWindow') + 200);
-chk(/isMinimized\(\)/.test(showFn) && /restore\(\)/.test(showFn), 'showMainWindow 能从最小化状态恢复');
-chk(/focus\(\)/.test(showFn), 'showMainWindow 会 focus 到前台');
+/* ---- 4. 最小化场景要能恢复（行为验证，不再从 main.js 截字符串） ---- */
+const WindowShow = require('../lib/window-show');
+const oldHidden = process.env.HEHE_TEST_HIDDEN;
+process.env.HEHE_TEST_HIDDEN = '0';
+let restored = 0, focused = 0, shown = 0;
+WindowShow.showMainWindow({
+  isMinimized: () => true,
+  restore: () => { restored++; },
+  show: () => { shown++; },
+  focus: () => { focused++; },
+}, () => {});
+chk(restored === 1, 'showMainWindow 能从最小化状态恢复');
+chk(focused === 1 && shown === 1, 'showMainWindow 会 focus 到前台');
+if (oldHidden === undefined) delete process.env.HEHE_TEST_HIDDEN;
+else process.env.HEHE_TEST_HIDDEN = oldHidden;
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail === 0 ? 0 : 1);

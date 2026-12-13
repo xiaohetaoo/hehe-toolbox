@@ -52,6 +52,44 @@ const BASE_RULES = {
   'no-async-promise-executor': 'error',
   eqeqeq: ['error', 'smart'],
   'no-misleading-character-class': 'error',
+
+  /* ---- 第二批：同样「每条对应一次真实故障形态」，且实测全仓 0 命中 ----
+   *
+   * 【为什么第二批可以 0 命中也能进】前八条是「已经踩过坑才加」；这九条是
+   * 「代价为零的前置拦截」—— 加之前用 `--rule` 全仓跑了一遍，命中数为 0
+   * （唯一两条命中已顺手修掉：media-ffmpeg 的无意义 try/catch、
+   * electron-launch 的 `env.USERPROFILE = env.USERPROFILE`）。它们现在不
+   * 报任何东西，唯一作用是让**下一次**写出这些形态时立刻红。
+   *
+   *   no-prototype-builtins      obj.hasOwnProperty(k) —— 对象无原型或原型被
+   *                              污染时会抛 TypeError；应走 Object.prototype 调用。
+   *   no-fallthrough             switch 某分支漏 break，静默串到下一个分支。
+   *   no-self-assign             自己赋给自己（零操作，通常意味着本意要赋别的变量）。
+   *   no-useless-catch           try/catch 里只 throw 同一个错误，等于没包。
+   *   no-unmodified-loop-condition  循环条件里的变量在循环体内从不变化 ——
+   *                              要么死循环，要么条件写错。
+   *   no-dupe-else-if            if/else-if 链里重复的相同条件，后一个永不可达。
+   *   no-unsafe-negation         !x in y / !x instanceof y —— 取反优先级写错，
+   *                              实际等价于 (!x) in y。
+   *   no-sequences               逗号表达式当语句用（`a = 1, b = 2`）易漏赋值。
+   *   no-extra-boolean-cast      在已经是布尔上下文的地方再 !!/Boolean()。
+   *
+   * 【刻意不加的两条】
+   *   no-useless-escape —— 纯审美，且本项目多处 `\/` `\]` 的转义与正则字面量
+   *                        语法相关（去掉可能直接让字面量提前结束），改错代价
+   *                        高于收益。
+   *   require-atomic-updates —— 全仓 167 处命中，其中绝大多数是 IPC handler
+   *                        里「await 之后重新赋值局部变量」的正常写法；开了只能
+   *                        换来一片 disable。 */
+  'no-prototype-builtins': 'error',
+  'no-fallthrough': 'error',
+  'no-self-assign': 'error',
+  'no-useless-catch': 'error',
+  'no-unmodified-loop-condition': 'error',
+  'no-dupe-else-if': 'error',
+  'no-unsafe-negation': 'error',
+  'no-sequences': 'error',
+  'no-extra-boolean-cast': 'error',
 };
 
 module.exports = [
@@ -296,6 +334,26 @@ module.exports = [
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }],
       'no-dupe-keys': 'error',
       'no-unreachable': 'error',
+      /* 【这四条在测试脚本里是合理写法，显式关掉】
+       * no-useless-catch：测试里 `catch (e) { throw e; }` 有时是为了在中间
+       *   插入一行日志再抛，删掉会丢排查信息。
+       * no-unmodified-loop-condition：测试里等条件的轮询循环（等窗口 ready、
+       *   等文件出现）天然是「条件依赖外部状态」，这条规则必然误报。
+       * no-sequences：测试里把两三个准备动作写成一行是常见压缩写法。
+       * no-extra-boolean-cast：断言消息里刻意写 !! 来强调布尔语义。
+       * 其余五条（no-prototype-builtins / no-fallthrough / no-self-assign /
+       * no-dupe-else-if / no-unsafe-negation）在测试代码里同样是真形态，
+       * 一律保留。 */
+      'no-useless-catch': 'off',
+      'no-unmodified-loop-condition': 'off',
+      'no-sequences': 'off',
+      'no-extra-boolean-cast': 'off',
+      /* 【这五条在测试代码里同样是真形态，所以显式保留】 */
+      'no-prototype-builtins': 'error',
+      'no-fallthrough': 'error',
+      'no-self-assign': 'error',
+      'no-dupe-else-if': 'error',
+      'no-unsafe-negation': 'error',
       /* 【显式关掉从主 config 继承来的规则】
        * 主 config 里开着 no-shadow（历史证据是 app.js 的 `let dlId` 遮蔽），
        * 但它在测试脚本里几乎全是假阳性：`rename: async (s, t) => …`、

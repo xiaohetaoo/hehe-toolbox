@@ -8,6 +8,19 @@
  * 这里只声明实际存在的桥接对象，不用 `[key: string]: any` 一把抓，
  * 这样拼错属性名仍然能暴露出来。
  */
+/* 辅助窗口是独立的 HTML 页面，同一个 id 在不同页面里类型固定。
+ * 这些重载只补 tsc 的静态窄化，不改变运行时的 getElementById。 */
+interface Document {
+  getElementById(elementId: 'c'): HTMLCanvasElement;
+  getElementById(elementId: 'pic'): HTMLImageElement;
+  getElementById(elementId: 'textInput'): HTMLTextAreaElement;
+  getElementById(elementId: 'bar'): HTMLElement;
+  getElementById(elementId: 'stage'): HTMLElement;
+  getElementById(elementId: 'tip'): HTMLElement;
+  getElementById(elementId: 'sizeTip'): HTMLElement;
+  getElementById(elementId: 'hint'): HTMLElement;
+}
+
 /* IPC 桥（preload.js 通过 contextBridge 暴露为 window.hehe）。
  * 只声明渲染层实际会调用到的成员，不用 `[key: string]: any` 一把抓。 */
 interface HeheBridge {
@@ -24,7 +37,7 @@ interface HeheBridge {
  * 参与页面生命周期，不直接改 app.js 内部状态。 */
 interface AppBridge {
   openTool(id: string): void;
-  showView(view: string): void;
+  showView(view: any): void;
   toggleFavorite(id: string): void;
   setStatus(text: string): void;
   state: any;

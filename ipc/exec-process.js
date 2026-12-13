@@ -17,13 +17,15 @@ const { spawn } = require('child_process');
 const powerGate = require('../lib/power-gate');
 const netParse = require('../lib/net-parse');
 const CH = require('../lib/channels').CHANNELS;
+const { normalizePowerShell } = require('../lib/ps-path');
 
 /**
  * @param {{handle: Function, send: Function, runCmd: Function, ps: Function,
- *          fmtErr: Function, spawnDetached: Function,
- *          dangerousEnabled: Function, dangerousDenied: Function,
+ *          fmtErr: Function, spawnDetached: Function, capText: Function,
+ *          dangerousEnabled: Function, dangerousDenied: Function, GATE_TEXT: any,
  *          isWin: boolean, cpuCoreCount: () => number,
- *          als: any, jobQueue: any,
+ *          als: any, jobQueue: any, OwnerJobMap: any,
+ *          flushStore: Function,
  *          jobs: any, jobSeqRef: {get:()=>number, inc:()=>number},
  *          lastProcSnapRef: {get:()=>any, set:(v:any)=>void}}} ctx
  *
@@ -116,7 +118,7 @@ module.exports = function register(ctx) {
      * 显示成"哈希计算"，分级也走哈希那条（bg，离页继续跑）——
      * 而持续 ping 恰恰应该跟着页面走。用独立的 'exec' 前缀区分开。 */
     const id = 'exec' + nextJobSeq();
-    const proc = spawn(command, args || [], { windowsHide: true, cwd });
+    const proc = spawn(normalizePowerShell(command), args || [], { windowsHide: true, cwd });
     jobs.set(id, {
       /* proc.pid 在 spawn 失败（ENOENT）时是 undefined，`String(undefined)` 会让
        * taskkill 报「找不到进程 undefined」并被空 catch 吞掉 —— 用户以为取消了，

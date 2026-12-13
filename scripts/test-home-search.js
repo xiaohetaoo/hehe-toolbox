@@ -234,7 +234,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('store:set', () => ({ ok: true, data: true }));
   ipcMain.handle('store:remove', () => ({ ok: true, data: true }));
   const w = new BrowserWindow({
-    width: 1180, height: 860, show: true, x: 30, y: 30,
+    width: 1180, height: 860, show: process.env.HEHE_TEST_HIDDEN !== '1', x: 30, y: 30,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: false }
   });
   const consoleErrs = [];

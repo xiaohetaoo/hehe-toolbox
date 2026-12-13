@@ -316,7 +316,7 @@
        * 那时 applyBtn 还处在暂时性死区 —— 直接引用会抛
        * "Cannot access 'applyBtn' before initialization"。
        * 让 applyBtn 创建后把自己的同步函数注册进来，buildPreview 只调回调。 */
-      let syncApplyState = () => {};
+      /** @type {(n: number) => void} */ let syncApplyState = () => {};
       function setConflictCount(n) { try { syncApplyState(n); } catch (e) {} }
       async function buildPreview() {
         previewBox.innerHTML = '';
@@ -404,7 +404,7 @@
          * 临时名下且无法自愈（没有进程在跑回滚）。执行前把「暂存名 → 原名」
          * 清单写进 store；全部成功后清空。下次启动批量重命名页渲染时若发现
          * 登记表非空，提示用户一键恢复（见 renderRenameRecovery）。 */
-        const stagedReg = plan.map((x, i) => ({ tmp: '', from: x.from, to: x.to, seq: i + 1 }));
+        const stagedReg = plan.map((x, i) => ({ tmp: '', from: x.from, to: x.to, seq: i + 1, done: false }));
         await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg);
         /* 【执行期间禁用按钮，配合 guard 堵住重入】
          * 两阶段改名把源文件挪到临时名，如果再点一次「执行」，第二次会拿着
@@ -980,7 +980,7 @@
       const statsLine = h('span', { class: 'field-hint' }, '');
       const listBox = div('');
       const quickBtn = btn('快速扫描（无需管理员）', 'btn-secondary btn-sm', startQuick, 'folder');
-      let env = null, builtInfo = {}, searchTimer = 0, quickJob = null, quickUnsub = null, seq = 0;
+      let env = null, builtInfo = {}, searchTimer = /** @type {any} */ (0), quickJob = null, quickUnsub = null, seq = 0;
       /* 快扫的 per-run 序号（见 startQuick 里的说明）。每次开跑 +1，
        * 离开页面与复用回来也各 +1 —— 保证任何旧请求的 token 都落后于当前值。 */
       let quickRunSeq = 0;
@@ -1236,7 +1236,7 @@
        * 等 start 就绪后用 replaceChild 换成真按钮 —— 见下面 start 之后那段。
        * startImpl 内部对 startBtn.disabled 的读写都在点击之后才发生，
        * 那时占位早已替换成真按钮，不存在 null 解引用。 */
-      let startBtn = h('span');
+      /** @type {HTMLButtonElement} */ let startBtn = /** @type {HTMLButtonElement} */ (h('span'));
       /* 【停止必须"立刻生效"，不能等 jobId】见 doStop 的说明。 */
       function doStop() {
         /* 【序号先递增】这是"取消"的唯一硬手段：

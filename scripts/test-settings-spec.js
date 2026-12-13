@@ -51,6 +51,34 @@ t('SS3 每个分区都有 icon，且不是 emoji', () => {
   }
 });
 
+t('SS3b 设置导航图标不重复', () => {
+  /* 锁的是：两个分区用同一个图标名（或两个图标在 16px 下几乎一样），
+   * 用户只能靠文字分辨。这里先拦机械重复；视觉相近由设计评审兜底。 */
+  const icons = S._SECTIONS.map((s) => s.icon);
+  const dup = icons.filter((x, i) => icons.indexOf(x) !== i);
+  assert.deepStrictEqual([...new Set(dup)], [], '这些图标被多个设置分区共用：' + dup.join(', '));
+});
+
+t('SS3c 设置导航图标渲染出的形状也互不相同', () => {
+  /* 【为什么名字唯一还不够】图标名可以是两个不同的键，但指向同一段
+   * SVG（或者其中一个键拼错、被 iconSvg 兜底成 info），用户看到的仍是
+   * 两个一模一样的图标。SS3b 只查名字，查不出这种情况；这里真的执行
+   * js/icons.js，取每个图标渲染后的 path 部分逐个比对。 */
+  const vm = require('vm');
+  const sandbox = { console };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(require('./lib/harness').readSrc('js/icons.js'), sandbox, { filename: 'icons.js' });
+  const shapes = S._SECTIONS.map((s) => {
+    const svg = sandbox.iconSvg(s.icon, 'nav');
+    assert.ok(/viewBox="0 0 24 24"/.test(svg), s.id + ' 的图标没有渲染成 SVG');
+    return svg.replace(/^[\s\S]*aria-hidden="true">/, '').replace(/<\/svg>$/, '');
+  });
+  const dup = shapes.filter((x, i) => shapes.indexOf(x) !== i);
+  assert.deepStrictEqual([...new Set(dup)], [], '这些设置分区渲染出了相同的图标形状：' + dup.join(' | '));
+});
+
 t('SS4 偏好分组的键都存在于 lib/prefs-spec.js 的 SPECS 里', () => {
   /* 锁的是：分组表里写了一个 SPECS 没有的键 —— 渲染时被静默跳过，
    * 用户以为"设置项没了"，而且没有任何报错提示。 */

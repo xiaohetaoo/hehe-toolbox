@@ -76,7 +76,7 @@
       unitSel.addEventListener('change', () => { unit = unitSel.value; fireTs(); fireDate(); });
       const dateIn = h('input', { type: 'datetime-local', class: 'input', step: '1' });
       const tzChk = h('label', { class: 'field-hint' }, h('input', { type: 'checkbox', class: 'checkbox' }), ' 使用 UTC 时区');
-      tzChk.querySelector('input').addEventListener('change', (e) => { useUTC = e.target.checked; fireTs(); fireDate(); });
+      tzChk.querySelector('input').addEventListener('change', (e) => { useUTC = /** @type {HTMLInputElement} */ (e.target).checked; fireTs(); fireDate(); });
 
       const outGrid = div('');
       const tsOut = h('input', { class: 'input mono', readonly: true, style: { flex: '1' } });

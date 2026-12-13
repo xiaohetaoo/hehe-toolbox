@@ -149,6 +149,7 @@
     render(page) {
       const ta = h('textarea', { class: 'pane-ta', placeholder: '输入文本…', style: { minHeight: '120px' } });
       const out = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '120px' } });
+      /** @type {Array<[string, (s: string) => string]>} */
       const ops = [
         ['UPPER 全大写', s => s.toUpperCase()],
         ['lower 全小写', s => s.toLowerCase()],

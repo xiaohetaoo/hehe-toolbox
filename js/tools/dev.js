@@ -471,9 +471,9 @@
             try {
               const r = await invoke(Channels.CHANNELS.SCREEN.CURSOR);
               if (my !== timerSeq) return;
-              xEl.textContent = r.x; yEl.textContent = r.y;
-              pxEl.textContent = Math.round((r.x - r.display.bounds.x) * r.display.scaleFactor);
-              pyEl.textContent = Math.round((r.y - r.display.bounds.y) * r.display.scaleFactor);
+              xEl.textContent = String(r.x); yEl.textContent = String(r.y);
+              pxEl.textContent = String(Math.round((r.x - r.display.bounds.x) * r.display.scaleFactor));
+              pyEl.textContent = String(Math.round((r.y - r.display.bounds.y) * r.display.scaleFactor));
             } catch (e) {}
           }, 100);
         } else stopTimer();

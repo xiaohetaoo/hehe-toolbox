@@ -75,6 +75,10 @@
    * @param {(el:HTMLElement)=>string|null} opts.idOf 从元素取工具 id
    * @returns {{destroy:Function}}
    */
+  /**
+   * @param {HTMLElement} gridEl
+   * @param {{idOf?: Function, onReorder?: Function, getOrder?: Function}} [opts]
+   */
   function attach(gridEl, opts) {
     if (!gridEl || typeof gridEl.addEventListener !== 'function') {
       return { destroy() {} };
@@ -86,7 +90,7 @@
 
     /** 网格里所有可拖的卡片（顺序与 DOM 一致） */
     function cards() {
-      return Array.from(gridEl.querySelectorAll('.tool-card'));
+      return /** @type {HTMLElement[]} */ (Array.from(gridEl.querySelectorAll('.tool-card')));
     }
 
     function idOfEl(el) {
@@ -376,7 +380,7 @@
    * @returns {{destroy:Function}|null}
    */
   function attachFavorites(gridEl) {
-    const App = root && root.App;
+    const App = root && /** @type {any} */ (root).App;
     if (!App || !App.state) return null;
     const h = attach(gridEl, {
       idOf: (el) => (el && el.dataset ? el.dataset.toolId || null : null),

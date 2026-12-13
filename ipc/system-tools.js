@@ -6,6 +6,7 @@
  * 高危门禁仍由 main.js 包装后的 handle 负责，这里不重复实现。
  */
 const CH = require('../lib/channels').CHANNELS;
+const { psExe } = require('../lib/ps-path');
 
 module.exports = function register(deps) {
   const {
@@ -77,7 +78,7 @@ handle(CH.TTS.SPEAK, (e, { text, voice, rate, volume }) => {
   const script = `Add-Type -AssemblyName System.Speech; $p=New-Object System.Speech.Synthesis.SpeechSynthesizer;` +
     (voice ? `try{$p.SelectVoice('${ttsEsc(voice)}')}catch{};` : '') +
     `$p.Rate=[int]${safeRate};$p.Volume=[int]${safeVolume};$p.Speak('${ttsEsc(text)}')|Out-Null`;
-  const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true });
+  const proc = spawn(psExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true });
   const kill = () => { try { spawnDetached('taskkill', ['/pid', String(proc.pid), '/t', '/f']); } catch (e) {} };
   jobs.set(id, { cancel: kill });
   /* 【必须挂 error 监听】powershell.exe 起不来时（被安全软件拦住、PATH 被改）

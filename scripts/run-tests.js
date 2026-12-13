@@ -58,6 +58,25 @@ if (fs.existsSync(TEST_TMP)) {
   process.on('exit', () => { try { fs.rmSync(TEST_TMP, { recursive: true, force: true }); } catch (e) {} });
 }
 
+/* 【PATH 里可能没有 WindowsPowerShell】测试进程由编辑器/CI/安全软件拉起时，
+ * PATH 可能被裁成只剩 node。很多测试直接 spawn('powershell')，结果整组报
+ * `spawn powershell ENOENT`，看起来像产品坏了。这里把系统 PowerShell 目录
+ * 补到 PATH 最前面；没有这个目录的机器保持原样，让失败如实暴露。 */
+const PS_DIR = path.join(process.env.SystemRoot || 'C:\\Windows',
+  'System32', 'WindowsPowerShell', 'v1.0');
+if (fs.existsSync(path.join(PS_DIR, 'powershell.exe'))) {
+  /* 同时把 System32 / Windows 放最前：部分机器的 PATH 里有一个同名
+   * cmd.exe 残条目，execFileSync 解析到它会报 ENOENT，链接/ACL 测试全红。 */
+  const SYS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+  const SYSROOT = process.env.SystemRoot || 'C:\\Windows';
+  process.env.PATH = [PS_DIR, SYS32, SYSROOT, process.env.PATH || ''].join(';');
+}
+
+/* 【测试不要抢用户桌面】E2E 会反复启动真实 main.js，默认会 show() 主窗，
+ * 一轮下来焦点被抢几十次。这里统一注入隐藏标记；main.js 仍然创建窗口、
+ * 渲染页面、跑 IPC，只是不调用 show()。需要看界面的调试可手动设 0。 */
+if (process.env.HEHE_TEST_HIDDEN !== '0') process.env.HEHE_TEST_HIDDEN = '1';
+
 /* 【必须单独列出的文件】
  * 不是"懒得自动判断"，而是这些文件的运行条件确实特殊，
  * 自动判断看不出来（它们语法上就是普通 Node 脚本）。 */

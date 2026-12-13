@@ -484,7 +484,7 @@ register({
       registerHotkeys();
       // 测试钩子：**只在开发态挂载**（打包版默认不挂，避免留下可注入的调试后门）。
       // 打包态跑 E2E 时用环境变量 HEHE_TEST_HOOKS=1 临时开启。
-      if (window.api.isDev) (window.__heheTest = window.__heheTest || {}).imgCompress = {
+      if (window.api.isDev) (/** @type {any} */ (window.__heheTest = window.__heheTest || {})).imgCompress = {
         setPaths: (arr) => { picker.clear(); picker.add(arr); },
         setOpts: (o) => {
           if (o.mode) { modeSel.value = o.mode; modeSel.dispatchEvent(new Event('change')); }

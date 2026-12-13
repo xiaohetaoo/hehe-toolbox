@@ -231,7 +231,7 @@
    * 它曾经是个空分支（`if (danger) { // 主按钮标红由调用方构造 }`），
    * 什么都不做却让读者以为漏了实现。真正决定按钮样式的是 confirmBox
    * 自己（它给 ok 按钮加 btn-danger），modal 不需要知道危险与否。 */
-  function modal({ title, body, foot, width, onClose }) {
+  /** @param {{title?: any, body?: any, foot?: any, width?: any, onClose?: Function}} opts */ function modal({ title, body, foot, width, onClose }) {
     const mask = div('modal-mask');
     const m = div('modal');
     if (width) m.style.width = typeof width === 'number' ? width + 'px' : width;
@@ -245,7 +245,7 @@
     m.setAttribute('role', 'dialog');
     m.setAttribute('aria-modal', 'true');
     m.setAttribute('aria-labelledby', titleId);
-    const opener = document.activeElement;
+    const opener = /** @type {HTMLElement|null} */ (document.activeElement);
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -664,7 +664,7 @@
     return parts.join('；') + TT('expand.footer', '可在「设置 → 工具默认值」里调大上限。');
   }
 
-  function dropzone({ text = TT('dropzone.default', '点击选择或拖拽文件到此处'), sub = '', multiple = true, accept, onFiles, pickProps, directory = false, filters }) {
+  /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any}} opts */ function dropzone({ text = TT('dropzone.default', '点击选择或拖拽文件到此处'), sub = '', multiple = true, accept, onFiles, pickProps, directory = false, filters }) {
     const dz = div('dropzone');
     /* 键盘入口：原来只有 click，纯键盘用户无法打开文件对话框。 */
     dz.tabIndex = 0;
@@ -853,7 +853,7 @@
    * 现在默认内容（序号 / 文件名 / 路径 / 体积 / ×）永远渲染，
    * 扩展只能往两头插，谁也不会不小心把文件名挤掉。
    */
-  function fileList({ onChange, beforeRemove, rowStart, rowEnd, emptyText = '还没有添加文件', single = false } = {}) {
+  /** @param {{onChange?: Function, beforeRemove?: Function, rowStart?: Function, rowEnd?: Function, emptyText?: string, single?: boolean}} [opts] */ function fileList({ onChange, beforeRemove, rowStart, rowEnd, emptyText = '还没有添加文件', single = false } = {}) {
     const items = [];
     const el = div('file-list');
     const head = h('div', { class: 'fl-head' });
@@ -1262,7 +1262,7 @@
   }
 
   /* ---------- 迷你折线图 ---------- */
-  function lineChart(canvas, { max = 100, fill = true, color } = {}) {
+  /** @param {HTMLCanvasElement} canvas @param {{max?: number, fill?: boolean, color?: string}} [opts] */ function lineChart(canvas, { max = 100, fill = true, color } = {}) {
     const ctx = canvas.getContext('2d');
     function draw(data, opts = {}) {
       const dpr = window.devicePixelRatio || 1;
