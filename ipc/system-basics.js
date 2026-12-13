@@ -44,7 +44,16 @@ handle(CH.SCREEN.CAPTURE, async () => {
 /* clipboard */
 handle(CH.CLIP.WRITE_TEXT, (e, text) => { clipboard.writeText(text); return true; });
 handle(CH.CLIP.READ_TEXT, () => clipboard.readText());
-handle(CH.CLIP.WRITE_IMAGE, (e, dataUrl) => { clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)); return true; });
+/* 【空图不能静默清空剪贴板】nativeImage.createFromDataURL 遇到坏 dataUrl
+ * （非 base64、剪贴板被别的程序写坏、渲染层截图为空）返回空图，
+ * 而 clipboard.writeImage(空图) 的结果是**把用户原来的剪贴板清掉** ——
+ * 调用方还会收到 true，界面以为复制成功。这里先判空再写。 */
+handle(CH.CLIP.WRITE_IMAGE, (e, dataUrl) => {
+  const img = nativeImage.createFromDataURL(typeof dataUrl === 'string' ? dataUrl : '');
+  if (img.isEmpty()) throw new Error('图片数据无效，未写入剪贴板');
+  clipboard.writeImage(img);
+  return true;
+});
 handle(CH.CLIP.READ_IMAGE, () => {
   const img = clipboard.readImage();
   if (img.isEmpty()) return null;

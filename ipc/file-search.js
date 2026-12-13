@@ -302,7 +302,7 @@ module.exports = function register(ctx) {
       sendBatch();
       send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, canceled: cancelRef.canceled }) });
       jobs.delete(id);
-    })();
+    })().catch(() => { /* 最后几行 send 在窗口关闭后会抛；任务已清理，吞掉即可 */ });
     return { id };
   });
 

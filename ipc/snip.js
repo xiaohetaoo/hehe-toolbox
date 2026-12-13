@@ -215,7 +215,11 @@ module.exports = function register(ctx) {
     }
     if (!dataUrl) return { ok: false };
     if (action === 'copy') {
-      clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));
+      /* 与 CLIP.WRITE_IMAGE 同一条边界：坏 dataUrl 解析成空图，
+       * writeImage(空图) 会清掉用户原来的剪贴板却仍报 ok。 */
+      const img = nativeImage.createFromDataURL(String(dataUrl));
+      if (img.isEmpty()) throw new Error('截图数据无效，未能复制到剪贴板');
+      clipboard.writeImage(img);
       return { ok: true };
     }
     const file = snipTmp();
@@ -240,7 +244,7 @@ module.exports = function register(ctx) {
       const p = await dialog.showSaveDialog(winRef.get() || null, { defaultPath: '截图-' + Date.now() + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
       try {
         if (!p.canceled && p.filePath) {
-          fs.copyFileSync(file, p.filePath);
+          await fsp.copyFile(file, p.filePath);
           return { ok: true, path: p.filePath };
         }
         return { ok: false };

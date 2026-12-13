@@ -83,6 +83,13 @@ module.exports = function register(ctx) {
     await fsp.mkdir(outDir, { recursive: true });
     if (soffice) {
       for (const f of files) {
+        /* 【单条文件路径也要过一遍】files 是渲染层传来的数组，元素类型
+         * 与形状没人保证。runCmd 虽然不走 shell，但 soffice 自己会把
+         * `--xxx` 开头的参数当成选项解析（例如伪造 `--outdir` 改写输出位置）。
+         * 正常 Windows 绝对路径不可能以 `-` 开头，这里拒掉既不改行为，
+         * 也堵住「借文件参数注入 soffice 选项」这一条。 */
+        if (typeof f !== 'string' || !f.trim()) throw new Error('文件路径不合法：' + String(f));
+        if (f.trim().startsWith('-')) throw new Error('文件名不能以短横线开头：' + f);
         // soffice 的输出名由它自己按「源基名.目标扩展名」决定，无法直接指定文件名。
         // 如果直接 --outdir 到用户选的目录，而同名文件已存在，就会静默覆盖
         // （「输出目录留空=源文件目录」时尤其常见：合同.docx 转 pdf 会盖掉已有的合同.pdf）。

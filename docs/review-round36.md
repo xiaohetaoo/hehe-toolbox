@@ -470,3 +470,90 @@ R234 的视觉第 1 条（「多媒体页 4 张卡是浅蓝方块底白图标、
   尚未逐张目视；工具页内部的排版问题（长路径溢出、表格列宽）不在本轮结论内。
 - 所有改动未 bump 版本、未重建 `dist/` 四个产物。
 
+## R235：代码层面全量审查
+
+用户要求「代码层面要全量审查」，并延续上一轮「直接修、不用写提示词」的口径。
+196 文件 / 68,995 行不可能逐字读完，按三层推进：
+
+1. **机械扫描（覆盖 100% 源码）**：危险模式、空 catch、动态正则、浮空 promise、
+   TODO 标记、`shell:true`、`fs.watch`、`chokidar`、`setInterval` 与
+   `clearInterval` 配比、`addEventListener` 与 `removeEventListener` 配比、
+   `innerHTML` 拼接点、PowerShell 模板插值点（17 处全部核对转义/校验）、
+   IPC 解构参数（17 处）、job id 前缀表与 `lib/job-id.js` 的完整性。
+2. **低覆盖小文件逐行读**：`ipc/system-basics`、`system-extra`、`snip`、
+   `office-convert`、`exec-process`、`file-search`、`update`、`app-reset`，
+   `lib/factory-reset`、`lib/job-id`、`lib/path-guard`（安全判定段）、
+   `js/api`（假心跳）、`js/ui`（`h()` 构造器）。
+3. **大文件定点审查**：`js/app.js` 的搜索高亮与 XSS 面、
+   `ipc/media-ffmpeg` 的进度解析与时间格式、`ipc/fs-ops` 的 `writeFileAtomic`、
+   `ipc/dir-acl-links` 的 PowerShell 插值、`index.html` 的 CSP。
+
+### 修复（按收益降序）
+
+1. **剪贴板写入空图会静默清空用户剪贴板** —— `ipc/system-basics.js` 的
+   `CLIP.WRITE_IMAGE` 与 `ipc/snip.js` 的 `SNIP.FINISH` copy 分支都是
+   `clipboard.writeImage(nativeImage.createFromDataURL(dataUrl))`。坏 dataUrl
+   （非 base64、渲染层截图为空、别的程序写坏剪贴板）解析出空图，
+   `writeImage(空图)` 的结果是清掉原剪贴板，而 handler 仍返回 `true`，
+   界面报「已复制」。两处都改成先 `isEmpty()` 再写，失败抛中文错误。
+2. **截图另存为阻塞主进程** —— `ipc/snip.js` 的 save 分支用 `fs.copyFileSync`，
+   与上方「用异步写避免几十到上百毫秒的主进程阻塞」的注释自相矛盾。
+   改成 `await fsp.copyFile`，与同文件另外两处异步写一致。
+3. **全局快扫的浮空 IIFE 无兜底** —— `ipc/file-search.js` 的 `SEARCH.QUICK`
+   末尾 `send('job:stream', …done…)` 在窗口关闭后会抛，浮空 promise 变成
+   unhandledRejection。补 `.catch()`（任务此时已从 jobs 表删除，吞掉即可）。
+4. **office 转换的文件参数未校验** —— `ipc/office-convert.js` 的 `files` 元素
+   直接进 soffice 参数表。soffice 会把 `--xxx` 当选项解析（可伪造 `--outdir`
+   改写输出位置）。加「必须是字符串、非空、不以 `-` 开头」三道校验；
+   正常 Windows 绝对路径不可能以 `-` 开头，不改行为。
+5. **恢复出厂设置的入参防御** —— `lib/factory-reset.js` 的 `paths()` 遇空串时
+   `path.resolve('')` 得到当前工作目录（正好是项目根，里面有同名 `reports/logs`），
+   遇盘符根时 `C:\logs`、`C:\notes` 在少数机器上真实存在。两条都改成抛错，
+   正常调用（`app.getPath('userData')`）完全不受影响。
+
+### 确认无缺陷的关键面
+
+- **任务 id 体系**：`lib/job-id.js` 的 30 个前缀与各域生成点逐一核对，
+  `fs-ops` 的 `job`（哈希）、`media-ffmpeg` 的 `tgt/avc/prs/vtr`、`system-tools`
+  的 `tts`、`net-lan` 的 `lanscan/scanp/speed` 全部有登记；`belongsTo` 的
+  `^前缀\d+$` 严格匹配防串号；`dl` 与 `dlg` 的前缀真前缀冲突已用改名规避。
+- **渲染层 XSS**：45 处拼接型 `innerHTML` 全数核对，用户数据一律走
+  `escapeHtml`（`highlightHit` 是「先 escapeHtml 再 escapeRe」，正则替换串
+  只含已转义的文本）；`h()` 的 `on*` 只接受函数、不接受字符串，`href`
+  受 CSP `script-src 'self'` 限制，`javascript:` URI 无法执行。
+- **CSP**：`connect-src` 已从 `https: http:` 收成三个实测必需的域名；
+  `script-src` 无 `unsafe-inline`/`unsafe-eval`。
+- **`writeFileAtomic`**：TOCTOU 检查覆盖 dev/ino/size/mtime 四项，目录目标
+  在写前拒绝，Windows 覆盖走「备份交换」不先删原文件。
+- **`path-guard`**：`\\?\` 前缀剥离、尾点尾空格归一、junction 逐段 realpath、
+  盘符根前缀拼接、同名段前缀切片，均为历史审查加固后的形态。
+- **恢复出厂设置的写盘封锁链**：`beginFactoryReset` 先 `flushStore` 再置
+  `factoryResetPending`，后续 `flushStore` 直接 return，不会把内存旧数据写回。
+- **`parseTimeSpec`**：`1e3`/`0x10` 被拒，`mm:ss` 按 60 进制累加，`.5`/`30.`
+  这类 `Number()` 原生写法保留。
+
+### 未改候选（低收益或设计取舍，留档）
+
+- `lib/expr-eval.js`：`1e+` 被解析成 `1 + e`、`50%%` 得 0.005，两者都静默误算；
+  模块高度调优且有独立测试，改边界会动到词法层，收益低于风险。
+- `ipc/file-search.js`：USN 索引 `Map` 无容量上限（多盘索引可达数百 MB）。
+  加限制会改变「搜不全」的语义，属产品决定。
+- `preload.invoke` 无通道白名单：XSS 面由 `dangerousEnabled` 与
+  `will-navigate` 拦截兜底，属设计取舍。
+- 17 处 IPC handler 的对象参数解构没有 `= {}` 默认值：调用方都按契约传参，
+  缺失时抛 TypeError 只影响文案友好度。
+- `ipc/update.js` 网络失败分支的注释写「降级返回缓存」，实际是 throw；
+  但错误文案已带「当前已知最新 vX」，行为与用户感知一致，只算注释债。
+
+### 验证
+
+- `eslint .` exit 0；`tsc -p jsconfig.json` exit 0。
+- 全量快测 `run-tests.js --fast`：254 脚本 / 3067 PASS / 0 失败 / 73.7s。
+- 针对性单测：`test-factory-reset` 11/0、`test-snip-temp` 2/0、
+  `test-snip-dpi-map` 11/0。
+
+### 残留
+
+- `reports/ui-audit/sheets/sheet-02..12.png` 仍未逐张目视（上轮 UI 审查的尾巴）。
+- 本轮未 bump 版本、未重建 `dist/`。
+
