@@ -835,5 +835,56 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
   完整校验 14 字节文件头（`bfSize`/`bfOffBits` 合理性），收益与成本
   不匹配，且剪贴板里真出现 BMP base64 的场景极少。
 
+## R239
+
+### 审查面
+
+- 垃圾清理全链路（本轮最高风险点）：`ipc/fs-ops.js` 的 `SCAN_JUNK`
+  （693–795）与 `CLEAN_JUNK`（796–872）。扫描侧 `ownOnly` 分支只认
+  `isOwnTempName` 白名单、`lstat` 判链接、链接只计 1 个文件；Downloads
+  安装包分支限深 2 层、跳过符号链接、只收文件；Chrome/Edge 缓存分支
+  跳过 junction（防顺着链接扫到别的卷）。清理侧七道闸：参数必须是
+  非空字符串 → 必须在本轮扫描缓存里（`junkScanCache`）→ 扫描结果
+  30 分钟内有效 → `%TEMP%` 前缀比较（大小写不敏感）后仍要求
+  `isOwnTempName` → `pathGuard.checkDeletable` → `lstat` 看穿链接
+  （链接只 `unlink`）→ 本应用临时文件 24 小时 mtime 保护。
+  `keepRoot=false` 的「连根删」分支已被删除（唯一调用方恒传 `true`），
+  该能力范围外的入口不再存在。
+- 工具注册 id 唯一性：`js/tools/**` 共 133 处 `id: '…'` 字面量，
+  其中 2 处是 `PageHotkeys.register()` 的页内快捷键 id（`start`/`stop`，
+  作用域分别为 `scheduled-backup` 与 `img-compress` 两页，不冲突），
+  其余 131 个工具 id **全部唯一**。
+- 全仓 `TODO/FIXME/XXX/HACK` 标记 32 处：逐条看完全部是注释里的
+  示例文本（`xxx.xxx.xxx` 网段、`C:\Users\xxx\...` 路径样例、
+  `TODO` 作为历史说明的一部分），**没有真正的待办事项**。
+- `js/tools/scheduled-backup.js` 的运行态语义：`runIncremental` 与
+  `incremental` 分开（停止文案不读运行中被切换的新值）、
+  `stopPending` 处理「停止点得比首个进度事件还早」、`keptJobId` /
+  `keptTimer` 处理离页后台任务（回来先轮询任务表再放开按钮）、
+  增量走 `.hehe-part` 再改名（停在中途也不留半截文件）。
+- `lib/regex-worker.js` 已在上轮读完，本轮复核 `runMany` 的单 worker
+  复用、逐条计时与 `timedOutAt` 语义：正确。
+
+### 修改
+
+本轮**未改动任何代码**：上述链路逐段读完，未发现需要修的缺陷。
+
+### 验证
+
+- `eslint .` exit 0、`tsc -p jsconfig.json` exit 0（未改代码，跑一遍
+  确认工作区干净）。
+- 全量快测：254 脚本 / 3069 PASS / 0 失败。
+
+### 未改（留档）
+
+- `junkScanCache` 是模块级单例，被 `SCAN_JUNK` 覆盖写：主窗口与独立
+  工具窗口如果先后各扫一次，先扫的那个窗口再点清理会被拒（「不在本次
+  扫描结果内」）。要修得按窗口分键（`e.sender.id`），而垃圾清理页实际
+  极少同时开两个窗口，改造收益低于复杂度。
+- `SCAN_JUNK` 的缓存目录匹配 `pattern: /Cache|Code Cache|GPUCache/`
+  无锚定，`CachedData`、扩展的 `CacheStorage` 这类名字也会命中 ——
+  命中的都是缓存类目录（书签、密码、登录数据不在其列），可接受。
+
+
 
 
