@@ -696,6 +696,9 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
 - 新增断言后：`test-win-layout` 13/0、`test-cli` 18/0、`test-settings-panel` 23/0、
   `test-i18n-dict` 3/0、`test-ui-consistency` 7/0、`test-click-sweep` 全通过。
 - 全量快测：254 脚本 / 3069 PASS / 0 失败（70.4 秒）。
+- 完整模式（302 脚本）跑断言统计时，`test-download-entity.js` 两条报
+  `fetch failed`（62.6 秒，本地 HTTP 服务超时），单跑 14/0 —— 属完整模式下
+  端口/并发偶发，非代码缺陷；断言基线保持 3865 不调大。
 
 ### 未改（留档）
 
