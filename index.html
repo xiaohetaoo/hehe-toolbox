@@ -177,6 +177,17 @@
   <!-- 敏感内容识别（纯函数）：剪贴板历史的「敏感内容自动清理」用它判定。
        抽到 lib 是为了能在 Node 里单测 —— 写在工具页里就只能靠 E2E。 -->
   <script src="lib/sensitive.js"></script>
+  <!-- R240 的四个纯逻辑模块（都是 UMD，Node 里可直接 require 单测）：
+       holidays    节日表 + 「今天是什么日子」判定 + 纪念日倒数
+       app-groups  软件库的分组（六个组，覆盖 app-catalog 的全部软件）
+       diag-report 反馈诊断文本的拼装（含路径脱敏）
+       onboarding-state 首次引导「该不该弹」的判定
+       必须在对应界面文件之前：js/holiday-banner.js 与三个工具页都会在
+       定义时就解构这些全局。 -->
+  <script src="lib/holidays.js"></script>
+  <script src="lib/app-groups.js"></script>
+  <script src="lib/diag-report.js"></script>
+  <script src="lib/onboarding-state.js"></script>
 
   <!-- 工具模块 -->
   <script src="js/tools/text-codec.js"></script>
@@ -203,6 +214,10 @@
   <script src="js/tools/net-tools.js"></script>
   <script src="js/tools/lan-scan.js"></script>
   <script src="js/tools/sys-tools.js"></script>
+  <!-- 软件库与反馈：两个只读/安装型页面，不碰高危能力，所以按普通工具加载。
+       app-library 复用设置页的 installCatalogApp（window.AppSettings）。 -->
+  <script src="js/tools/app-library.js"></script>
+  <script src="js/tools/feedback.js"></script>
   <!-- 定时备份：按计划把目录完整复制到备份位置。与「定时任务」分开成独立页，
        因为它的逻辑（选源/选目标/进度/历史/中止回滚）比一行提醒复杂得多。 -->
   <script src="js/tools/scheduled-backup.js"></script>
@@ -243,6 +258,8 @@
   <script src="js/tools/pdf-pages.js"></script>
   <script src="js/tools/launch.js"></script>
   <script src="js/tools/life.js"></script>
+  <!-- 节日与纪念日：判定逻辑在 lib/holidays.js，这一页只负责画与写盘。 -->
+  <script src="js/tools/festival.js"></script>
 
   <!-- 全局拖拽：把文件拖到窗口任意位置 → 路由到能处理的工具。
        排在 app.js 之前（它要用 App.openTool / ui.modal，这些在运行时才有，
@@ -286,7 +303,16 @@
   <!-- 启动快照清洗（收藏/最近/快捷键/卡片顺序/高危能力）。纯逻辑独立成文件，
        app.js 只负责把清洗结果写回自己的闭包变量；必须早于 app.js。 -->
   <script src="js/boot-apply.js"></script>
+  <!-- 首页顶部的「今天是什么日子」横幅。app.js 的 renderHome 会调
+       HolidayBanner.mount(page)；模块缺席时那行是空操作（有 typeof 守卫），
+       所以这个文件加载失败只会少一条横幅，不会让首页白屏。 -->
+  <script src="js/holiday-banner.js"></script>
   <script src="js/app.js"></script>
+
+  <!-- 首次使用引导（三步，可跳过）。必须排在 app.js 之后：
+       它在 DOMContentLoaded 里先等 [data-nav="home"] 出现（外壳建好），
+       再决定弹不弹；排在前面也能跑，但会多绕几帧的轮询。 -->
+  <script src="js/onboarding.js"></script>
 
   <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的
        开关动作（主题/语言/设置/首页），并复用 Registry.search 做排序。 -->

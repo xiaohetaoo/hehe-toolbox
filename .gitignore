@@ -3,7 +3,11 @@ dist/
 dist-build/
 shot-*.png
 *.log
+# 诊断转储（根目录/临时目录里的 diag-*）。必须放开 lib/diag-*：
+# 那是「反馈与诊断」页真正要加载的源码模块 lib/diag-report.js，
+# 一起忽略会让它在打包/克隆时消失，反馈页只剩「诊断模块没有加载成功」。
 diag-*
+!/lib/diag-*
 _seg*
 # asar extract-file 会把文件解到当前目录，防止误提交
 /app.js

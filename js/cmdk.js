@@ -52,7 +52,74 @@
       keywords: ['语言', 'language', '中文', 'english', '英文', 'i18n'],
       run: () => window.App.toggleLang && window.App.toggleLang(),
     },
+    /* 【R240：设置分区也能直达】
+     * 之前只能先「打开设置」再在左侧找分区。五个分区各给一条命令之后，
+     * 「关掉高危开关」这类动作从三次点击变成一次搜索。
+     * openSettings(section) 是 app.js 已有的入口，这里不新写跳转逻辑 ——
+     * 直接写 showView({type:'settings'}) 会绕过 settingsSection 的 setter，
+     * 表现为「跳过去仍停在通用」。 */
+    {
+      id: '@set-general', name: '设置：通用', nameEn: 'Settings: General', icon: 'sliders',
+      keywords: ['设置', '通用', 'general', '开机', '启动', '语言'],
+      run: () => window.App.openSettings('general'),
+    },
+    {
+      id: '@set-appearance', name: '设置：外观', nameEn: 'Settings: Appearance', icon: 'palette',
+      keywords: ['设置', '外观', 'appearance', '主题', '强调色', '字体', '密度'],
+      run: () => window.App.openSettings('appearance'),
+    },
+    {
+      id: '@set-danger', name: '设置：高危功能', nameEn: 'Settings: High-risk actions', icon: 'shield',
+      keywords: ['设置', '高危', 'danger', '开关', '删除', '权限', '门禁'],
+      run: () => window.App.openSettings('danger'),
+    },
+    {
+      id: '@set-data', name: '设置：数据与隐私', nameEn: 'Settings: Data & privacy', icon: 'harddrive',
+      keywords: ['设置', '数据', '隐私', 'data', '备份', '恢复', '崩溃日志', '依赖'],
+      run: () => window.App.openSettings('data'),
+    },
+    {
+      id: '@set-about', name: '设置：关于', nameEn: 'Settings: About', icon: 'info',
+      keywords: ['设置', '关于', 'about', '版本', '更新', '开源', '许可'],
+      run: () => window.App.openSettings('about'),
+    },
+    /* 【新手引导重看】引导只弹一次（存 onboard.guide），所以必须留一个
+     * 随时能回来的入口；否则用户跳过之后就再也找不到那三步说明。 */
+    {
+      id: '@guide', name: '新手引导', nameEn: 'Getting started', icon: 'help',
+      keywords: ['引导', '新手', '教程', '上手', 'guide', 'onboarding', '帮助'],
+      run: () => { if (window.Onboarding) window.Onboarding.show(); },
+    },
   ];
+
+  /* 【R240：软件库条目进搜索】
+   * 用户记得「PotPlayer」却记不住它在「软件库」的哪一组里 —— 搜索框是最短的路径。
+   * 这些条目不直接调 winget 安装（静默安装不该是一个回车就能触发的事），
+   * 而是打开软件库页，让用户看到「装没装 / 有多大 / 走官网还是 winget」再决定。 */
+  function appCommands() {
+    const C = window.AppCatalog;
+    if (!C || typeof C.all !== 'function') return [];
+    const out = [];
+    for (const id of C.all()) {
+      const app = C.get(id);
+      if (!app) continue;
+      const zh = app.nameZh || id;
+      /* 变量名不能叫 en：模块里 en() 是「当前是不是英文界面」的判定函数，
+       * 同名会把这个 string 遮住，下面 sub: en() 就变成「调用一个字符串」，
+       * 整个命令面板只要输入两个字符就抛 TypeError。 */
+      const enName = app.nameEn || zh;
+      out.push({
+        id: '@app:' + id,
+        name: zh,
+        nameEn: enName,
+        icon: 'store',
+        keywords: ['软件', '安装', 'app', 'download', id],
+        sub: en() ? 'App library · install or open the vendor page' : '软件库 · 安装或跳官网',
+        run: () => window.App.openTool('app-library'),
+      });
+    }
+    return out;
+  }
 
   /* 面板状态。做成模块级单例 —— 面板是「除了正在编辑的输入框，
    * 全局只有一个」的 UI，不需要每个页面一份。 */
@@ -81,6 +148,9 @@
     return toolLabel(cmd);
   }
   function subLabel(cmd) {
+    /* 少数命令自带副标题（软件库条目要说清「点下去会发生什么」：
+     * 是安装还是打开页面）。有就直接用，不再拼模块名 + 描述。 */
+    if (cmd.sub) return cmd.sub;
     if (cmd.id && cmd.id.startsWith('@')) return en() ? '' : (cmd.nameEn || '');
     /* 【cmd.module 是字符串 id，modName 要的是模块对象】直接传 id 进去，
      * modName 读 m.name/m.nameEn 全是 undefined —— 模块名静默丢失，
@@ -96,19 +166,28 @@
    * 用户敲 "设置" 时应该先看到「打开设置」而不是名字里含"设置"的工具。 */
   function query(raw) {
     const q = String(raw || '').trim();
+    const ql = q.toLowerCase();
     const actionHits = q
-      ? ACTIONS.filter((a) => haystack(a).includes(q.toLowerCase()))
+      ? ACTIONS.filter((a) => haystack(a).includes(ql))
       : ACTIONS.slice(0, 3);
+    /* 软件库条目只在输入 2 个字符以上时参与：一个字母会把 22 个软件全带出来，
+     * 把真正想找的工具挤到看不见的地方。最多取 6 条 —— 再多也点不过来，
+     * 去软件库页里筛更合适。 */
+    const appHits = q.length >= 2
+      ? appCommands().filter((a) => haystack(a).includes(ql)).slice(0, 6)
+      : [];
     const toolHits = q ? window.Registry.search(q) : window.Registry.all.slice(0, 7);
 
     /* 精确名（中文名或英文名完全等于输入）的动作提到最前 */
-    const ql = q.toLowerCase();
     actionHits.sort((a, b) => {
       const ea = (a.name === q || (a.nameEn || '').toLowerCase() === ql) ? 0 : 1;
       const eb = (b.name === q || (b.nameEn || '').toLowerCase() === ql) ? 0 : 1;
       return ea - eb;
     });
-    return actionHits.concat(toolHits).slice(0, 12);
+    /* 顺序：命令 → 软件库 → 工具。工具放最后不是因为它不重要，而是
+     * Registry.search 已经按拼音/精确加成排过序，插在中间会打乱它；
+     * 而用户敲「设置」「引导」这类词时，本来要的就是命令。 */
+    return actionHits.concat(appHits, toolHits).slice(0, 12);
   }
 
   function paint(raw) {

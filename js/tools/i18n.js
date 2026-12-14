@@ -539,6 +539,96 @@
       '电子书': 'E-books',
     },
 
+    /* ---- 软件库（js/tools/app-library.js）----
+     * 这一页大量复用设置页的措辞（已就绪 / 未安装 / 一键安装），
+     * 但英文不能照抄 settings.* —— 那边是「依赖」，这边是「软件」，
+     * 文案上要能自己站住，所以单独一份域。 */
+    applib: {
+      '软件目录没有加载成功，请重启后再试。': 'The app catalogue failed to load. Please restart and try again.',
+      '正在检测…': 'Checking…',
+      '重新检测': 'Check again',
+      '搜索软件名…': 'Search apps…',
+      '搜索软件名': 'Search apps',
+      '软件库': 'App Library',
+      '常用软件的安装状态一览。检测只查已知安装路径与注册表，不遍历磁盘；装在自定义目录里的软件可能显示为未安装。':
+        'Installation status for everyday apps. Detection only checks known install paths and the registry — it does not scan disks, so apps installed in custom folders may show as missing.',
+      '检测中': 'Checking',
+      '已就绪': 'Ready',
+      '未安装': 'Not installed',
+      '官方已停止更新': 'No longer updated by the vendor',
+      '一键安装': 'Install',
+      '安装通道没有就绪，请到设置 → 依赖安装里操作。':
+        'The installer is not available on this page. Use Settings → Dependencies instead.',
+      '官网': 'Website',
+      '去官网下载': 'Download from vendor',
+      '正在检测已安装的软件…': 'Checking installed apps…',
+      '没有符合条件的软件。': 'No apps match this filter.',
+      '已安装 {ready} / {total}': '{ready} of {total} installed',
+      '检测失败：': 'Detection failed: ',
+    },
+
+    /* ---- 节日与纪念日（js/tools/festival.js）----
+     * 节日名与祝福语不在这里 —— 它们是数据，跟节日表一起放在
+     * lib/holidays.js（中英并排），否则加一个节日要改两个文件。 */
+    festival: {
+      '节日模块没有加载成功，请重启后再试。': 'The festivals module failed to load. Please restart and try again.',
+      '保存失败：{e}': 'Could not save: {e}',
+      '今天': 'Today',
+      '未来 30 天': 'Next 30 days',
+      '我的纪念日': 'My dates',
+      '例如：妈妈的生日': "e.g. Mum's birthday",
+      '{m} 月': 'Month {m}',
+      '{d} 日': 'Day {d}',
+      '添加': 'Add',
+      '先给这个日子起个名字': 'Give this date a name first',
+      '这一条已经在列表里了': 'That one is already in the list',
+      '最多只能保存 40 条纪念日': 'You can save up to 40 dates',
+      '已添加：{name}': 'Added: {name}',
+      '名称': 'Name',
+      '日期': 'Date',
+      '纪念日按「每年这一天」重复，不需要写年份；2 月 29 日在平年按 3 月 1 日算。':
+        'Dates repeat every year, so no year is needed; 29 February falls on 1 March in common years.',
+      '显示': 'Display',
+      '在首页顶部显示「今天是什么日子」': 'Show "what day is it" at the top of the home page',
+      '首页横幅': 'Home banner',
+      '只在今天确实是节日、或 7 天内有过纪念日时出现；也可以当天点「×」收起。':
+        'Only appears when today is a festival or a date is within 7 days; you can also dismiss it for the day with ×.',
+      '农历{m}{d}': 'Lunar {m}{d}',
+      '今天不是节日。下面是最近会遇到的几个。': 'No festival today. Here is what comes next.',
+      '未来 30 天没有节日，也没有纪念日。': 'No festivals or dates in the next 30 days.',
+      '明天': 'Tomorrow',
+      '还有 {n} 天': 'In {n} days',
+      '还没有添加纪念日。上面填个名字和日期就能加。': 'No dates yet. Fill in a name and a date above.',
+      '删除': 'Delete',
+      '已删除': 'Deleted',
+      '正在读取农历…': 'Reading the lunar calendar…',
+      '读取失败：{e}': 'Could not read: {e}',
+    },
+
+    /* ---- 反馈与诊断（js/tools/feedback.js）----
+     * 诊断正文的字段名在 lib/diag-report.js 里（那里要按语言整段拼装），
+     * 这里只有界面上的短句 —— 两处不重复。 */
+    feedback: {
+      '诊断模块没有加载成功，请重启后再试。': 'The diagnostics module failed to load. Please restart and try again.',
+      '发生了什么？例如：点了「开始压缩」没反应，界面也没报错。':
+        'What happened? e.g. I clicked Start and nothing happened, with no error shown.',
+      '正在收集诊断信息…': 'Collecting diagnostics…',
+      '复制诊断文本': 'Copy report',
+      '另存为 .txt': 'Save as .txt',
+      '已保存：{p}': 'Saved: {p}',
+      '重新采集': 'Collect again',
+      '在反馈里附带诊断信息': 'Include diagnostics in the report',
+      '反馈与诊断': 'Feedback & Diagnostics',
+      '先说清楚遇到了什么，再把下面这段诊断一起发出来 —— 有版本和引擎状态，才能判断是不是环境问题。':
+        'Describe what happened first, then send the report below — version and engine state decide whether this is an environment problem.',
+      '类型': 'Type',
+      '诊断信息': 'Diagnostics',
+      '附带诊断': 'Include diagnostics',
+      '这段文字里不含用户名与主机名；路径中的账户名会被替换成 %USER%。':
+        'This text contains no user or host name; account names in paths become %USER%.',
+      '（未填写描述）': '(no description)',
+    },
+
   };
 
   /**

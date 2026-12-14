@@ -121,6 +121,10 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/open-check.js',
   /* 第十六轮把 img-watermark 整页接进双语（此前和 img-stitch 同批拆出来却漏了翻译） */
   'js/tools/media/img-watermark.js',
+  /* R240 新增三页：软件库 / 节日与纪念日 / 反馈与诊断 */
+  'js/tools/app-library.js',
+  'js/tools/festival.js',
+  'js/tools/feedback.js',
 ];
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，

@@ -2699,3 +2699,134 @@ body.card-dragging-active * { cursor: grabbing !important; }
   line-height: 1.55;
   color: var(--text-3);
 }
+
+/* ==========================================================================
+   R240：首页节日横幅 / 首次引导 / 软件库 / 节日与纪念日 / 反馈与诊断
+   --------------------------------------------------------------------------
+   【配色只用 --fb-tint 一个变量，不做整页换肤】
+   横幅底色 = 事件色 rgb(--fb-tint) 的 14% → 4% 渐变叠在卡片底上，
+   浅色主题下约 #FDF3F3 一类的淡色，深色主题下是同一层色罩压深色底 ——
+   正文仍然是 --text-1 / --text-2，对比度不受主题影响。
+   ========================================================================== */
+
+.festival-slot { margin: 0 0 12px; }
+/* 默认底色：JS 每次挂载都会覆盖 --fb-tint，但 CSS 里必须有兜底值。
+   没有默认值时，一旦 JS 还没跑（或 setProperty 抛错），color-mix 与
+   渐变里的 var() 全部失效 —— 边框和底色会一起消失，界面上只剩一行孤立文字。 */
+.festival-banner { --fb-tint: 120, 140, 200; }
+.festival-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, rgb(var(--fb-tint)) 26%, var(--border-light));
+  border-radius: 10px;
+  background-color: var(--card-bg);
+  background-image: linear-gradient(135deg, rgba(var(--fb-tint), 0.14), rgba(var(--fb-tint), 0.04));
+}
+.fb-icon { flex: none; display: flex; padding-top: 1px; color: rgb(var(--fb-tint)); }
+.fb-body { flex: 1; min-width: 0; }
+.fb-title { font-size: 13px; font-weight: 600; color: var(--text-1); overflow-wrap: anywhere; }
+.fb-sub { margin-top: 2px; font-size: 12px; line-height: 1.55; color: var(--text-2); }
+.fb-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.fb-close {
+  width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-3);
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.fb-close:hover { background: var(--border-light); color: var(--text-1); }
+.fb-close:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@media (max-width: 560px) {
+  .festival-banner { flex-wrap: wrap; }
+  .fb-actions { margin-left: auto; }
+}
+
+/* ---- 首次使用引导（js/onboarding.js 画在 ui.modal 里） ---- */
+.onboard { display: flex; flex-direction: column; gap: 12px; }
+.onboard-dots { display: flex; gap: 6px; }
+.onboard-dot { width: 18px; height: 4px; border-radius: 2px; background: var(--border); }
+.onboard-dot.on { background: var(--primary); }
+.onboard-stage { display: flex; flex-direction: column; gap: 7px; min-height: 132px; }
+.onboard-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.onboard-count { font-size: 11px; color: var(--text-3); }
+.onboard-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-1); }
+.onboard-body { margin: 0; font-size: 13px; line-height: 1.7; color: var(--text-2); }
+.onboard-kbd kbd {
+  display: inline-block; padding: 2px 8px;
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px;
+  background: var(--bg-2); color: var(--text-1);
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+}
+.onboard-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.onboard-grow { flex: 1; }
+/* 跳过按钮淡一档：它每一步都在，但不能抢「下一步」的主视线 */
+.onboard-skip { color: var(--text-2); }
+.onboard-skip:hover { color: var(--text-1); }
+
+/* ---- 软件库页（js/tools/app-library.js）
+   卡片骨架直接复用 .dep-card / .dep-grid（与设置→依赖安装同一套版式），
+   这里只补工具栏与「说明至少两行」—— 两行能对齐一列里的卡片高度。 ---- */
+.lib-head { margin-bottom: 12px; }
+.lib-title-tag { margin-left: 8px; }
+.lib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.lib-search { max-width: 240px; }
+.lib-chips { display: flex; gap: 6px; }
+.lib-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--border-light); border-radius: 999px;
+  background: var(--bg-2); color: var(--text-2);
+  font-size: 12px; cursor: pointer;
+}
+.lib-chip:hover { color: var(--text-1); }
+.lib-chip.on { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.lib-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.lib-card .dep-note { min-height: 2.6em; }
+@media (max-width: 560px) {
+  .lib-search { max-width: none; flex: 1 1 100%; }
+}
+
+/* ---- 节日与纪念日页（js/tools/festival.js） ---- */
+.fest-today { display: flex; flex-direction: column; gap: 5px; }
+.fest-date { font-size: 12px; color: var(--text-3); }
+.fest-name { font-size: 18px; font-weight: 600; color: var(--text-1); }
+.fest-greet { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.fest-upcoming { display: flex; flex-direction: column; }
+.fest-row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.fest-row:last-child { border-bottom: 0; }
+.fest-row-when { flex: none; width: 78px; font-size: 12px; color: var(--primary); }
+.fest-row-date { flex: none; width: 86px; font-size: 12px; color: var(--text-3); }
+.fest-row-name { min-width: 0; font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
+.fest-row-name.anniv { font-weight: 500; }
+.anniv-list { display: flex; flex-direction: column; margin-top: 8px; }
+.anniv-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.anniv-row:last-child { border-bottom: 0; }
+.anniv-name { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.anniv-date { flex: none; font-size: 12px; color: var(--text-3); }
+.anniv-days { flex: none; width: 84px; text-align: right; font-size: 12px; color: var(--text-2); }
+@media (max-width: 560px) {
+  .fest-row-date { display: none; }
+  .anniv-days { width: auto; }
+}
+
+/* ---- 反馈与诊断页（js/tools/feedback.js） ----
+   诊断正文用等宽字体：里面的字段是「键: 值」对齐的，比例字体会让冒号错位。
+   white-space: pre-wrap + max-height：保留换行，又不让一屏被 300 行撑爆。 */
+.diag-pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light); border-radius: 8px;
+  background: var(--bg-2); color: var(--text-1);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 320px; overflow: auto;
+}

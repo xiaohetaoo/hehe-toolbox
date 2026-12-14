@@ -104,6 +104,19 @@ interface Window {
   PathText: any;
   ImgPick: any;
   SettingsPanel: any;
+  /* R240 新增的五项功能，各自是一个全局对象：
+   *   · SettingsPanel.installCatalogApp 被软件库页复用 → AppSettings 是
+   *     app.js 里 settings 面板实例的同名出口（软件库通过它调安装）；
+   *   · Holidays / AppGroups / DiagReport 是 lib 下三个纯逻辑模块；
+   *   · HolidayBanner / Onboarding 是首页横幅与首次引导的入口；
+   *   · OnboardingState 只被 onboarding.js 用来读写「看过没有」。 */
+  AppSettings: any;
+  Holidays: any;
+  AppGroups: any;
+  DiagReport: any;
+  HolidayBanner: any;
+  Onboarding: any;
+  OnboardingState: any;
   TimeStamp: any;
   marked: any;
   Tesseract: any;

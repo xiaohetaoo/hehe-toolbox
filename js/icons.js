@@ -106,7 +106,17 @@
     /* 档案盒：定时备份工具的图标。此前 scheduled-backup 写了 icon:'archive'
      * 但这里没有对应键，iconSvg 的 `I[name] || I.info` 兜底让它显示成
      * 一个"信息"圆圈 —— 用户看不出那是备份，且与其它工具的语义图标不一致。 */
-    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/>'
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/>',
+    /* 【R240 新增三个：软件库 / 节日 / 反馈】
+     * 上一轮用户明确要求「图标不要重复」，而这三个新页面想用的现成图标
+     * （box / calendar / info）都已被别的工具占用 —— 四个工具长得一样，
+     * 用户在网格里认不出谁是谁。所以各补一个专用图标：
+     *   store   店铺遮阳棚 + 门面，用于「软件库」
+     *   gift    礼物盒 + 缎带，用于「节日与纪念日」
+     *   message 对话气泡 + 三行字，用于「反馈与诊断」 */
+    store: '<path d="M3 9h18l-1.2-4.2A1 1 0 0 0 18.8 4H5.2a1 1 0 0 0-1 .8L3 9z"/><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 20v-6h6v6"/>',
+    gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8"/><path d="M12 8v13"/><path d="M12 8S10.5 3 8 3a2.5 2.5 0 0 0 0 5z"/><path d="M12 8s1.5-5 4-5a2.5 2.5 0 0 1 0 5z"/>',
+    message: '<path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6.5A8 8 0 0 1 11 4h2a8 8 0 0 1 8 8z"/><path d="M8.5 11h7M8.5 14.5h4"/>'
   };
   window.iconSvg = function (name, cls) {
     const body = I[name] || I.info;

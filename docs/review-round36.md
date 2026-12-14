@@ -885,6 +885,109 @@ R235b 的 media-ffmpeg 异步化撞了两个棘轮，收口时才暴露：
   无锚定，`CachedData`、扩展的 `CacheStorage` 这类名字也会命中 ——
   命中的都是缓存类目录（书签、密码、登录数据不在其列），可接受。
 
+## R240
+
+### 审查面
+
+- 参考项目 `c1201y/ClassSoftwareHub`（GPL-3.0）与核核（MIT）许可证不兼容，
+  **一行代码都没有抄**，只借了五个产品思路：软件库/装机必备页、节日与
+  纪念日皮肤、首次使用引导、统一反馈入口、搜索扩展。它的「71 个手维护
+  JSON + 爬虫」「按 hex 长度猜哈希算法」都比核核现状退步，未采纳。
+- 五项功能落地后逐文件复审：`lib/holidays.js`、`lib/app-groups.js`、
+  `lib/diag-report.js`、`lib/onboarding-state.js`、`js/holiday-banner.js`、
+  `js/onboarding.js`、`js/tools/app-library.js`、`js/tools/festival.js`、
+  `js/tools/feedback.js`，以及 `js/cmdk.js` 的搜索合并顺序、`index.html`
+  的加载顺序、`css/app.css` 新增段与既有变量的关系。
+
+### 修改
+
+其一，四个纯逻辑模块（UMD，Node 可直接 require，全部有单测）：
+`lib/holidays.js`（23 条节日：10 公历 + 9 农历 + 清明节气；`detect`
+容忍 solarlunar 越界返回 `-1`；闰月不算节日；`anniversaryDays` 用
+`Date.UTC` 天序号做差绕开夏令时）、`lib/app-groups.js`（六组 22 个
+appId，`diff()` 与 `app-catalog` 双向对账）、`lib/diag-report.js`
+（`redactPath` 把 `C:\Users\<name>` 换成 `%USER%`，刻意不接收用户名与
+主机名）、`lib/onboarding-state.js`（`GUIDE_VERSION`，跳过与走过都算
+结束，独立窗口不弹）。
+
+其二，`js/holiday-banner.js` 只加一条窄卡片，不做整页换肤（深色主题下
+整页换背景会把正文对比度压到 3:1 以下）；`js/onboarding.js` 三步引导，
+「跳过」每一步都可见，×/Esc/点遮罩都按跳过记；`js/tools/app-library.js`
+复用 `SettingsPanel.installCatalogApp`，不写第二套安装流程；
+`js/tools/festival.js` 农历按整月取（最多两次 IPC，不是 30 次）；
+`js/tools/feedback.js` 的 Office 探测加 2.5 秒竞速超时。
+
+其三，接线：`index.html` 加 4 个 lib、3 个工具页、横幅与引导；
+`js/registry.js` 的 ORDER 加 3 个 id；`lib/tool-help.js` 加 3 条中英说明
+（count 116）；`js/icons.js` 加 `store/gift/message`；`js/i18n.js` 中英
+各 22 键；`js/tools/i18n.js` 加三个域 64 条；`css/app.css` 末尾约 190 行。
+
+其四，棘轮（M3）两处「零余量」文件用等价行替换：`lib/settings-panel.js`
+把 `installCatalogApp` 并进 `register()` 的 return 一行、压缩 4 行注释为
+3 行（净 0，2183 顶格）；`js/app.js` 用同一行补 `window.AppSettings`、
+`renderHome` 加 1 行挂横幅并压缩注释（净 −2，2884）。
+
+### 本轮复审抓出并修掉的缺陷
+
+1. **命令面板输入两个字符就崩**（收益最高）：`js/cmdk.js` 的
+   `appCommands()` 里写了 `const en = app.nameEn || zh`，把模块级
+   `en()`（判断是否英文界面）遮成字符串，下一行 `sub: en()` 变成
+   「调用一个字符串」→ TypeError，整个面板空白。改名 `enName`，并加
+   CM14 源码断言锁住这个写法。
+2. **首页横幅挂到了页面底部**：`mount()` 用 `appendChild`，而
+   `renderHome` 是先挂横幅再挂 hero/browse，结果横幅排在分类卡片下面；
+   `.festival-slot` 的 `margin: 0 0 12px` 也说明它本该在上方。改
+   `insertBefore(slot, page.firstChild)`。
+3. **节气日吞掉农历节日**：`detect()` 在 `lunar.isTerm` 为真但不匹配
+   清明时直接 `return null`，端午撞芒种、中秋撞白露那天节日会凭空消失
+   （一年只错一次，肉眼发现不了）。改为继续比对农历日期，补 HL11。
+4. **软件库标题旁的小标签贴住标题**：`updateSummary()` 整串赋值
+   `summary.className = 'tag …'`，把 `lib-title-tag` 的 8px 间距抹掉。
+   改为保留该类。
+5. **`--fb-tint` 没有 CSS 兜底**：只在 JS 里 `setProperty`，一旦横幅
+   在 JS 之前渲染或 setProperty 抛错，`color-mix` 与渐变全部失效，
+   边框底色一起消失。补 `.festival-banner { --fb-tint: 120,140,200 }`。
+6. **半像素字号**：`.diag-pre` 用了 `font-size: 11.5px`，不同缩放下
+   落在亚像素边界，同一行字粗细不一。改 12px。
+7. **三个新工具没有窗口标题**：`lib/tool-names.js` 缺 `app-library`/
+   `festival`/`feedback`，独立窗口标题会退化成兜底名。补三条。
+8. **应用层类型底账新增 12 条错误**：`js/window-globals.d.ts` 没声明
+   `Holidays/HolidayBanner/Onboarding/OnboardingState/AppGroups/
+   DiagReport/AppSettings`，`jsconfig.app.json` 下 6 个文件报 TS2339。
+   补声明后 `typecheck:app` 回到 0/0。
+9. **四个新测试没归入功能域**：`scripts/features.json` 补进 life /
+   ui-shell / sys，并把这批新源文件登记到对应域的 src（否则改节日表
+   不会触发节日测试）。
+10. **`lib/diag-report.js` 被 .gitignore 吞掉**（最危险的一条）：`.gitignore`
+    里有一条 `diag-*`，本意是忽略根目录的诊断转储，但它按文件名匹配任意
+    层级，把这个**源码模块**一起忽略了 —— `git status` 里看不到它，提交
+    时不会带上，别人克隆/CI 构建出来的包里反馈页只剩「诊断模块没有加载
+    成功」。已加 `!/lib/diag-*` 并附注释，扫全仓 `lib/js/css` 确认没有
+    第二个被误忽略的源文件。
+11. 文档性修正：`lib/app-groups.js` 头部写「21 个软件」，实际已是 22。
+
+### 验证
+
+- `eslint .` exit 0（含新文件；期间修掉 `lib/holidays.js` 两处
+  `no-shadow`——`anniversaryDays/upcoming` 的形参 `today` 与模块内
+  `today()` 同名，改名 `base` 并同步 JSDoc）。
+- `tsc -p jsconfig.json` exit 0；`node scripts/test-app-type-ratchet.js`
+  0 条 / 基线 0。
+- 全量快测：258 脚本 / 3096 PASS / 0 失败（68.3 秒，2 个环境相关脚本
+  照例跳过）。首轮跑出的 4 个红全部是真问题，已在上表 5/6/7/8 修掉。
+- `npm run release:verify` 全绿：lint + typecheck + source-assertions
+  （SA-4 因 CM14 补「锁的是」后通过）+ maintainability 4/0 +
+  features-map 9/0 + test-map 6/0。
+
+### 未改（留档）
+
+- `lib/diag-report.js` 的 `arch` 字段永远为空：`APP.GET_INFO` 不返回
+  架构，报告里「系统」只有平台名。补 arch 要动主进程返回结构与
+  `test-ipc-channels` 的快照，收益低。
+- 引导弹窗与横幅的实机观感（深色主题下的横幅底色、560px 宽度下的
+  引导排版）本轮只做了静态审查与门禁，没有重新跑会弹窗口的截图脚本
+  （用户明确要求测试不要弹到前台）。
+
 
 
 

@@ -183,7 +183,9 @@
       "css/app.css",
       "js/i18n.js",
       "lib/tool-help.js",
-      "lib/card-menu.js"
+      "lib/card-menu.js",
+      "js/onboarding.js",
+      "lib/onboarding-state.js"
     ],
     "tests": [
       "test-home-search.js",
@@ -203,7 +205,8 @@
       "test-markdown-sanitize.js",
       "test-tool-help.js",
       "test-card-menu.js",
-      "test-all-tools-render.js"
+      "test-all-tools-render.js",
+      "test-onboarding-state.js"
     ]
   },
   "i18n": {
@@ -352,7 +355,11 @@
       "lib/startup-inventory.js",
       "lib/restore-point.js",
       "ipc/ctx.js",
-      "js/tools/win-layout.js"
+      "js/tools/win-layout.js",
+      "lib/app-groups.js",
+      "lib/diag-report.js",
+      "js/tools/app-library.js",
+      "js/tools/feedback.js"
     ],
     "tests": [
       "test-disk-health.js",
@@ -363,7 +370,9 @@
       "test-job-ownership.js",
       "test-win-layout.js",
       "test-startup-inventory.js",
-      "test-restore-point.js"
+      "test-restore-point.js",
+      "test-app-groups.js",
+      "test-diag-report.js"
     ]
   },
   "text": {
@@ -446,11 +455,15 @@
   "life": {
     "label": "生活辅助（番茄钟/日历/便签/朗读）",
     "src": [
-      "js/tools/life.js"
+      "js/tools/life.js",
+      "lib/holidays.js",
+      "js/tools/festival.js",
+      "js/holiday-banner.js"
     ],
     "tests": [
       "test-pomodoro*",
-      "test-stopwatch-resume.js"
+      "test-stopwatch-resume.js",
+      "test-holidays.js"
     ]
   },
   "chain": {

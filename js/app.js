@@ -1944,13 +1944,10 @@
     return card;
   }
   function renderHome(page) {
-    /* 首页布局：搜索是主入口，模块卡片退居其后。
-     *
-     * 之前是「大标题 + 10 个分类卡片」，搜索框只在标题栏里占 440px。
-     * 但 93 个工具摊在 10 个分类下，用户记住模块归属的成本远高于直接打两个字，
-     * 实际路径是「搜索 → 直达」。所以把搜索提到视觉第一层，
+    /* 首页布局：搜索是主入口，模块卡片退居其后。把搜索提到视觉第一层，
      * 分类卡片保留（浏览/发现仍然需要它），但降为次要区块。
-     */
+     * 顶部那条「今天是什么日子」由 js/holiday-banner.js 自己挂，见下面一行。 */
+    if (window.HolidayBanner) window.HolidayBanner.mount(page);
     const hero = div('home-hero');
     const heroTop = div('home-hero-top');
     heroTop.appendChild(h('h1', null, T('app.name')));
@@ -2665,7 +2662,7 @@ function renderModulePage(page, moduleId) {
     settingsSectionSetter: (v) => { settingsSection = v; },
     currentAccentGetter: () => currentAccent,
     langGetter: () => lang,
-  }) || {};
+  }) || {}; window.AppSettings = settings; /* 软件库页复用 installCatalogApp（见 js/tools/app-library.js） */
   /* 只取两个入口：drawXxx 是设置页内部的调度目标（renderSettings 按分区名
    * 派发），app.js 从不直接调用它们 —— 多解构会触发 no-unused-vars。 */
   const { openSettings, renderSettings } = settings;

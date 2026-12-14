@@ -120,7 +120,11 @@
       // 右键菜单：两个同类
       'ctxmenu-manage', 'win-classic-menu',
       // 剩下的单项
-      'autostart', 'window-manager', 'win-layout'
+      'autostart', 'window-manager', 'win-layout',
+      /* 软件库与反馈都排在末尾：它们是「想找的时候去一趟」的页面，
+       * 不是日常高频操作，占首屏只会挤掉任务管理器与磁盘分析。
+       * 装机/求助的场景用 Ctrl+K 搜「软件」「反馈」直达（cmdk 已收录）。 */
+      'app-library', 'feedback'
     ],
     file: [
       // 「删不掉、提示被占用，但不知道谁占的」是中文 Windows 上最高频的痛点，
@@ -221,7 +225,7 @@
     life: [
       // 计时与待办同属「专注」
       'pomodoro', 'notes',
-      'calendar-lunar', 'screen-ruler'
+      'calendar-lunar', 'festival', 'screen-ruler'
     ]
   };
 
