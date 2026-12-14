@@ -36,7 +36,7 @@ module.exports = function register(ctx, deps) {
     handle, send, jobs, fmtErr, setLatestCancelable,
     fs, fsp, path, os, crypto, shell,
     AdmZip, pathGuard, tempNames, fsOps, archiveGuard,
-    uniqueTarget, isOwnTempName,
+    uniqueTarget, isOwnTempName, zipLarge,
   } = deps;
 
   /* 定时备份独立成模块；这里只负责把共享能力注入并取回 copyTree。 */
@@ -1550,6 +1550,11 @@ handle(CH.ZIP.COMPRESS, async (e, paths, outZip) => {
   const outNameBad = pathGuard.checkFileName(path.basename(outZip));
   if (outNameBad) throw pathGuard.err(outNameBad.code, outNameBad.reason);
   if (fs.existsSync(outZip)) throw new Error('输出文件已存在，为避免覆盖已拒绝：' + outZip);
+  /* 单目录 > 1GB 走 7za：adm-zip 会把整棵树读进内存（见 lib/zip-large.js）。
+   * zipLarge 由 deps 注入：测试会把 handler 体抽出来单独执行，
+   * 那一份上下文里没有 require。 */
+  const largeZip = await zipLarge.compressIfLarge({ paths, outZip, fsp, path, tempNames });
+  if (largeZip) return largeZip;
   const zip = new AdmZip();
   /* 【目录也要做重名编号，不能只给文件编号】
    * 早期目录直接用 `zip.addLocalFolder(p, path.basename(p))`：把

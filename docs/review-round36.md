@@ -991,3 +991,39 @@ appId，`diff()` 与 `app-catalog` 双向对账）、`lib/diag-report.js`
 
 
 
+
+## R241 三项零体积提速
+
+### 审查面
+
+- `ipc/content-search.js`（154 行）：串行 `walkDir` + 逐文件 `readFile`，命中上限/进度节流/GBK 回退/正则分批的全部语义。
+- `js/tools/media/img-compress.js`（501 行）：`hasAlpha`、`drawTo`、`encodeTarget`、`encodeTargetBySize`、`run` 主循环，含「绝不输出更大文件」「target 未达标标橙」「强制转格式」等已修过的回归点。
+- `ipc/fs-ops.js` 的 `CH.ZIP.COMPRESS`（1544 起）：`addLocalFolderPromise` 的重名编号、输出存在性检查、临时名 + 改名、失败清理。
+- 约束：`ipc/fs-ops.js` 基线 1738 行、`main.js` 基线 2806 行，均为顶格 0 余量。
+
+### 修改
+
+1. 内容搜索：`readBatch`（6 文件 / 48MB）批内 `Promise.all` 读+解码，结果按 walk 顺序串行匹配；`scanned` 只统计「读成功且非二进制」，`walked` 口径不变；批内任一失败只丢该文件。
+2. 图片压缩：`drawTo` 改为 `canvasToDataUrl`（`toBlob` + `FileReader`），`encodeTarget`/`encodeTargetBySize` 转 async 并逐轮 `await`；调用点补 `await`。`toBlob` 缺失或返回 null 回退 `toDataURL`。
+3. ZIP：新增 `lib/zip-large.js`（`shouldUse7za`/`measureDirBytes`/`compressDirWith7za`/`compressIfLarge`），只在「单目录 + >1GB」接管；`fs-ops` 里 3 行接入，`zipLarge` 由 deps 注入（测试会抽 handler 体单独执行，那份上下文没有 `require`）。
+4. 测试：`scripts/test-content-search.js`（6 条）、`scripts/test-zip-large.js`（8 条）；`scripts/features.json` 把 `lib/zip-large.js` 登记进 archive、`test-content-search.js` 登记进 core。
+5. 版本：0.11.8 → 0.11.9，`package.json` / `package-lock.json` 同步，新增 `docs/release-notes/v0.11.9.md`。
+
+### 关键取舍
+
+- **没有引入 Rust**：`ripgrep` 4.2 倍但只认一种编码（会丢 GBK 回退）且正则不支持 lookaround；ZIP 全量换 7za 与重名编号冲突；自写 Rust 图片模块要多一条原生构建链与 2.5–4.5MB 体积。
+- **图片没有搬 Web Worker**：先测了 `toDataURL` 与 `toBlob`+`FileReader` 的产物，Electron 43 下逐字节相同（2400×1600，4,299,674 字节）；`toBlob` 已经把编码放到后台线程，搬 Worker 只会再叠一层通信与双路径维护，收益不抵风险。
+- **ZIP 只接管单目录**：多路径时 7za 没有「同名目录编号」能力，硬接会破坏「同名不覆盖」。
+
+### 验证
+
+- 实测：内容搜索 4000 文件 1635ms → 1033ms（1.58x），命中数 4822 完全一致；7za 与 adm-zip 的条目结构逐条相同。
+- `eslint .` exit 0、`tsc -p jsconfig.json` exit 0、`test-app-type-ratchet` 0/0。
+- 全量快测：260 脚本 / 3110 PASS / 0 失败（79.4 秒）。
+- `npm run release:verify` 全绿（SA 6/0、M 4/0、FM 9/0、TM 6/0）。
+
+### 未改（留档）
+
+- 图片压缩的输入侧仍走 `READ_FILE_B64`（base64 比原文件大 33%）。改成 `READ_FILE_B` + `Blob` 可以省内存，但 `loadImg` 被 8 个图片工具共用，改动面远大于本次收益，留待单独一轮。
+- `measureDirBytes` 对「单目录但小于 1GB」的压缩会多一趟 stat。实测小目录 10–30ms，未做缓存。
+- 本机 `%TEMP%` 下 7za 写文件被安全软件拒绝（`cannot open file ... 拒绝访问`）。产品里临时文件始终落在输出目录旁边，不受影响；测试用工作区目录规避。

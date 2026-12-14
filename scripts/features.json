@@ -155,6 +155,7 @@
       "test-tray-actions.js",
       "test-release-notes.js",
       "test-regex-worker.js",
+      "test-content-search.js",
       "test-query-cache.js",
       "test-store-tooling.js",
       "test-window-security-msix.js",
@@ -320,6 +321,7 @@
     "src": [
       "lib/archive-guard.js",
       "lib/archive-process.js",
+      "lib/zip-large.js",
       "js/tools/archive*"
     ],
     "tests": [

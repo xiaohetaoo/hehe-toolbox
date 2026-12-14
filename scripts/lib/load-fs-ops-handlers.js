@@ -62,6 +62,7 @@ function loadFsOpsHandlers() {
     archiveGuard: {},
     uniqueTarget: notNeeded('uniqueTarget'),
     isOwnTempName: notNeeded('isOwnTempName'),
+    zipLarge: require('../../lib/zip-large'),
   };
   org({ nextJobSeq: () => ++seq, jobs: deps.jobs }, deps);
   return handlers;

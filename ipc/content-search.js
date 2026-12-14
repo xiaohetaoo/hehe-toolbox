@@ -86,49 +86,86 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         if (matched >= cap) break;
       }
     };
+    /* 【并发读取】walkDir 是串行 DFS：一次只读一个文件，磁盘等待与 UTF-8 解码
+     * 全部叠在时间线上。实测 12478 个文件的内容搜索要 9.0 秒，占大头的是
+     * 「等 readFile + 解码」而不是匹配本身。
+     * 改成「攒一小批 → 批内并发读、并发解码 → 按遍历顺序串行匹配」：
+     *   · 顺序不变：行号、命中顺序、命中上限的截断位置都与串行版一致；
+     *   · 内存可控：一批最多 6 个文件、累计 48MB（单文件上限仍是 20MB）；
+     *   · 语义不变：二进制跳过、GBK 回退、扩展名过滤、walked/scanned 计数
+     *     沿用原判定，只把 I/O 从串行换成批内并发。 */
+    const READ_BATCH_FILES = 6;
+    const READ_BATCH_BYTES = 48 * 1024 * 1024;
+    const READ_MAX_BYTES = 20 * 1024 * 1024;
+    let readBatch = [], readBatchBytes = 0;
+
+    const readOne = async (p) => {
+      try {
+        const buf = await fsp.readFile(p);
+        if (buf.includes(0)) return null; // 跳过二进制
+        let text = buf.toString('utf8');
+        if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
+        return text;
+      } catch (err) { return null; }
+    };
+
+    const flushReads = async () => {
+      if (!readBatch.length) return;
+      const items = readBatch;
+      readBatch = []; readBatchBytes = 0;
+      /* readOne 自己吞掉「读失败」和「二进制」，返回 null 表示这条不参与匹配 */
+      const texts = await Promise.all(items.map((it) => readOne(it.path)));
+      for (let k = 0; k < items.length; k++) {
+        /* 用户在等待期间点了停止：不再匹配，也不再发进度 */
+        if (cancelRef.canceled) return;
+        const text = texts[k];
+        if (text === null) continue;
+        scanned++;
+        const item = items[k];
+        if (useRegex) {
+          /* 只入队，攒够一批再交给 worker。
+           * 【必须带 g】exec() 对非 global 正则忽略 lastIndex，每次都返回
+           * 同一个匹配 —— 回传的是同一偏移重复 N 次，hitsByLine 按行去重后
+           * 一个文件只报第一行命中，后面的行全被吞掉。 */
+          rxPending.push({ path: item.path, text });
+          rxBytes += item.size || text.length;
+          /* 【首个超时就整趟停，不能"每个文件各等 3 秒"】
+           * 灾难性回溯是表达式本身的性质，换一个文件照样超时。原来这里是
+           * slowFiles++ 然后接着扫下一个：一个 200 个文本文件的目录要空转
+           * 10 分钟，进度条一直在动、命中一直是 0，用户只会以为"搜得慢"。
+           * 现在立刻中止并说清原因。 */
+          if (rxPending.length >= RX_BATCH_FILES || rxBytes >= RX_BATCH_BYTES) await flushRegex();
+        } else {
+          const lines = text.split(/\r?\n/);
+          for (let ln = 0; ln < lines.length; ln++) {
+            if (re.test(lines[ln])) {
+              matched++;
+              batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
+              if (batch.length >= 30) sendBatch();
+              if (matched >= cap) break;
+            }
+          }
+        }
+        const now = Date.now();
+        if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched, walked }) }); }
+        if (matched >= cap) { cancelRef.canceled = true; return; }
+      }
+    };
+
     try {
       await walkDir(root, { _cancelRef: cancelRef }, async (item) => {
         if (cancelRef.canceled || item.type !== 'file') return;
         walked++;
         if (!hasExt(item.path)) return;
-        try {
-          /* item.size 是 walkDir 已经 stat 过的结果，不必再 stat 一次 */
-          if (item.size > 20 * 1024 * 1024) return;
-          const buf = await fsp.readFile(item.path);
-          if (buf.includes(0)) return; // 跳过二进制
-          scanned++;
-          let text = buf.toString('utf8');
-          if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (err) {} }
-          if (useRegex) {
-            /* 只入队，攒够一批再交给 worker。
-             * 【必须带 g】exec() 对非 global 正则忽略 lastIndex，每次都返回
-             * 同一个匹配 —— 回传的是同一偏移重复 N 次，hitsByLine 按行去重后
-             * 一个文件只报第一行命中，后面的行全被吞掉。 */
-            rxPending.push({ path: item.path, text });
-            rxBytes += item.size || text.length;
-            /* 【首个超时就整趟停，不能"每个文件各等 3 秒"】
-             * 灾难性回溯是表达式本身的性质，换一个文件照样超时。原来这里是
-             * slowFiles++ 然后接着扫下一个：一个 200 个文本文件的目录要空转
-             * 10 分钟，进度条一直在动、命中一直是 0，用户只会以为"搜得慢"。
-             * 现在立刻中止并说清原因。 */
-            if (rxPending.length >= RX_BATCH_FILES || rxBytes >= RX_BATCH_BYTES) await flushRegex();
-          } else {
-            const lines = text.split(/\r?\n/);
-            for (let ln = 0; ln < lines.length; ln++) {
-              if (re.test(lines[ln])) {
-                matched++;
-                batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
-                if (batch.length >= 30) sendBatch();
-                if (matched >= cap) break;
-              }
-            }
-          }
-          const now = Date.now();
-          if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched, walked }) }); }
-        } catch (err) {}
+        /* item.size 是 walkDir 已经 stat 过的结果，不必再 stat 一次 */
+        if (item.size > READ_MAX_BYTES) return;
+        readBatch.push({ path: item.path, size: item.size || 0 });
+        readBatchBytes += item.size || 0;
+        if (readBatch.length >= READ_BATCH_FILES || readBatchBytes >= READ_BATCH_BYTES) await flushReads();
         if (matched >= cap) cancelRef.canceled = true;
       });
       /* 末尾不足一批的也要跑完（walkDir 结束后不会再有 flush 机会） */
+      await flushReads();
       await flushRegex();
       sendBatch();
       /* 【首个超时就把整趟判死】这时若只报「完成：命中 0 行」，用户会以为

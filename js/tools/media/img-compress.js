@@ -174,6 +174,31 @@ register({
         return false;
       }
       function dataUrlBytes(du) { return Math.floor(du.length * 3 / 4); }
+      /* 【编码必须异步】toDataURL 是**同步**编码：一张 1200 万像素的 PNG
+       * 要 200~400ms，target 模式一轮最多重编码 6 次，整批几十张时界面
+       * 会连续卡住好几秒（进度条不动、停止按钮点不动）。
+       * toBlob 把编码交给 Chromium 的后台线程，主线程只等回调；
+       * 再用 FileReader 转回 data URL，下游的体积判定与写盘逻辑一行不用改
+       * （data URL 长度与 toDataURL 同源同算法，字节数一致）。
+       * toBlob 不可用或返回 null 时回退同步 toDataURL，保证功能不丢。 */
+      function canvasToDataUrl(canvas, mime, q) {
+        return new Promise((resolve, reject) => {
+          if (typeof canvas.toBlob !== 'function') {
+            try { resolve(canvas.toDataURL(mime, q)); } catch (e) { reject(e); }
+            return;
+          }
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              try { resolve(canvas.toDataURL(mime, q)); } catch (e) { reject(e); }
+              return;
+            }
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = () => reject(new Error('编码结果读取失败'));
+            fr.readAsDataURL(blob);
+          }, mime, q);
+        });
+      }
       function drawTo(img, mime, q, dimScale) {
         /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
          * `parseInt(...) || 0` 会把 -100 当有效宽度，w/h2 被算成负数后再夹到
@@ -191,9 +216,9 @@ register({
         const ctx = canvas.getContext('2d');
         if (mime === 'image/jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h2); }
         ctx.drawImage(img, 0, 0, w, h2);
-        return canvas.toDataURL(mime, q);
+        return canvasToDataUrl(canvas, mime, q);
       }
-      function encodeTarget(img, mime, targetKB) {
+      async function encodeTarget(img, mime, targetKB) {
         const target = Math.max(5, targetKB) * 1024;
 
         /* PNG 是无损格式：canvas.toDataURL('image/png', q) 的 quality 参数**会被忽略**，
@@ -209,7 +234,7 @@ register({
           let lo = 5, hi = 95, best = null, bestSize = Infinity;
           while (lo <= hi) {
             const q = Math.round((lo + hi) / 2);
-            const du = drawTo(img, mime, q / 100, dimScale);
+            const du = await drawTo(img, mime, q / 100, dimScale);
             const size = dataUrlBytes(du);
             if (size <= target) { if (best === null || size > bestSize) { best = du; bestSize = size; } lo = q + 1; }
             else hi = q - 1;
@@ -222,7 +247,7 @@ register({
 
       /* 按尺寸逼近体积：体积近似正比于像素数（无损格式下尤其成立）。
        * 先算理论缩放，再二分微调，最多 6 轮。 */
-      function encodeTargetBySize(img, mime, target) {
+      async function encodeTargetBySize(img, mime, target) {
         const w0 = img.naturalWidth || img.width;
         const h0 = img.naturalHeight || img.height;
         let scale = 1;
@@ -231,7 +256,7 @@ register({
         for (let round = 0; round < 6; round++) {
           const w = Math.max(1, Math.round(w0 * scale));
           const h = Math.max(1, Math.round(h0 * scale));
-          const du = drawTo(img, mime, 1, scale);
+          const du = await drawTo(img, mime, 1, scale);
           const size = dataUrlBytes(du);
           if (size <= target) {
             // 达标：记录当前结果，然后尝试**放大**一点以更贴近上限（画质更好）
@@ -303,16 +328,16 @@ register({
             else mime = fmtSel.value;
             let du;
             if (modeSel.value === 'target') {
-              du = encodeTarget(img, mime, parseInt(targetIn.value) || 200);
+              du = await encodeTarget(img, mime, parseInt(targetIn.value) || 200);
             } else if (modeSel.value === 'smart') {
-              const du80 = drawTo(img, mime, 0.8, 1);
+              const du80 = await drawTo(img, mime, 0.8, 1);
               if (dataUrlBytes(du80) < orig * 0.92) du = du80;
               else {
-                const du60 = drawTo(img, mime, 0.6, 1);
+                const du60 = await drawTo(img, mime, 0.6, 1);
                 du = dataUrlBytes(du60) < dataUrlBytes(du80) ? du60 : du80;
               }
             } else {
-              du = drawTo(img, mime, Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100, 1);
+              du = await drawTo(img, mime, Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100, 1);
             }
             /* 【绝不能输出比原图更大的文件】
              * target 模式：源图本来就 ≤ 目标时，encodeTarget 会去找

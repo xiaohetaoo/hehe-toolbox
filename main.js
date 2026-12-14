@@ -1748,7 +1748,7 @@ const fsIpc = require('./ipc/fs-ops')(ipcCtx, {
   setLatestCancelable: (fn) => { latestCancelable = fn; },
   fs, fsp, path, os, crypto, shell,
   AdmZip, pathGuard, tempNames, fsOps, archiveGuard,
-  uniqueTarget, isOwnTempName,
+  uniqueTarget, isOwnTempName, zipLarge: require('./lib/zip-large'),
 });
 /* 从模块取回被其他域共用的实现（见上面那段说明） */
 const { writeFileAtomic, dirSizeFast, walkDir, copyTree } = fsIpc;
