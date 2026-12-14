@@ -58,6 +58,26 @@ if (fs.existsSync(TEST_TMP)) {
   process.on('exit', () => { try { fs.rmSync(TEST_TMP, { recursive: true, force: true }); } catch (e) {} });
 }
 
+/* 【清扫上次被强杀的残留】
+ * TEST_TMP 与 electron-launch 的 .tmp-e2e-* 都只在 process.on('exit') 清理；
+ * 测试超时被 kill、Electron 探针崩溃时不会走 exit，目录就永久留在项目根。
+ * 只删 2 小时前的同前缀目录：并发跑的另一轮（刚建，mtime 新）不会被误删，
+ * 用户自己的同名目录也不匹配这个前缀。删不掉（被占用）就留给下次。 */
+function sweepStaleTestTmp() {
+  const cutoff = Date.now() - 2 * 3600 * 1000;
+  let names = [];
+  try { names = fs.readdirSync(ROOT); } catch (e) { return; }
+  for (const name of names) {
+    if (!/^\.tmp-(?:testrun|e2e)-/.test(name)) continue;
+    const p = path.join(ROOT, name);
+    if (p === TEST_TMP) continue;
+    try {
+      if (fs.lstatSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
+    } catch (e) { /* 被占用/已消失：不影响本轮 */ }
+  }
+}
+sweepStaleTestTmp();
+
 /* 【PATH 里可能没有 WindowsPowerShell】测试进程由编辑器/CI/安全软件拉起时，
  * PATH 可能被裁成只剩 node。很多测试直接 spawn('powershell')，结果整组报
  * `spawn powershell ENOENT`，看起来像产品坏了。这里把系统 PowerShell 目录

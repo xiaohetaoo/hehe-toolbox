@@ -8,7 +8,7 @@ const mainSrc = readMain({ raw: true });
  * 重点覆盖：门禁绕过、系统进程保护、密码脱敏、字段缺失守卫。
  */
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { readSrc, readTree } = require('./lib/harness');
 
 
 /* 取某个通道的 handle 体。
@@ -71,7 +71,7 @@ const stripComments = require('../lib/src-scan').stripComments;
 
 /* 任务 5 把搬家/权限两个域搬到 ipc/dir-acl-links.js：这里读「主进程全部源码」
  * （main.js + ipc/），断言的语义是「主进程里有这个实现」，与文件无关。 */
-const main = readMain();
+const main = readMain() + '\n/* ---- 原子写实现 ---- */\n' + readTree('lib');
 
 /* ---------- P0-1：exec:run 绕过 system-power 门禁 ---------- */
 t('P0 exec:run 对关机/重启命令要求 system-power 授权', () => {

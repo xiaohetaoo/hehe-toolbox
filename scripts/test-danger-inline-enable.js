@@ -85,6 +85,15 @@ const PROBE_CODE = `
   const out = { steps: [] };
   const log = (k, v) => out.steps.push({ k: k, v: v });
 
+  /* 【先关首次引导】全新 userData 下 onboard modal 会先占着 .modal-mask，
+   * 后面点开关弹出的二次确认就会被它顶掉：探针读到的 modalText 是“三步上手”，
+   * 找不到“开启”按钮，于是三条断言连带失败 —— 看起来像高危开关坏了。 */
+  const onboardSkip = document.querySelector('.onboard-skip');
+  if (onboardSkip) {
+    onboardSkip.click();
+    await waitFor(() => !document.querySelector('.modal-mask'), 3000);
+  }
+
   // 确保是关闭状态
   try { await window.api.invoke('dangerous:set', 'dir-move', false); } catch (e) {}
   window.App.openTool('dir-move');

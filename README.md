@@ -1,6 +1,6 @@
 # 核核工具箱 (HeHe Toolbox)
 
-> Windows 桌面效率工具箱 · 113 个工具 · 全部本地运行
+> Windows 桌面效率工具箱 · 116 个工具 · 绝大多数工具本地运行
 
 ![tech](https://img.shields.io/badge/Electron-43-165DFF)
 
@@ -14,12 +14,12 @@ npx electron .     # 启动应用
 > 若首次安装后提示 "Electron failed to install correctly"，执行：
 > `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
 
-## 功能总览（10 大模块 · 113 个工具）
+## 功能总览（10 大模块 · 116 个工具）
 
 > 这个数字不是手写的估计值，而是数出来的：`grep -rh "^    id: '" js/tools | wc -l`
-> 得到的就是 `register()` 的工具总数（当前 **113**）。注意要**递归**数：
+> 得到的就是 `register()` 的工具总数（当前 **116**）。注意要**递归**数：
 > 只写 `js/tools/*.js` 会漏掉 `js/tools/media/` 下 18 个媒体工具。
-> `js/registry.js` 的 `ORDER` 表同样有 113 项，`scripts/test-tool-order.js` 会校验两者一致。
+> `js/registry.js` 的 `ORDER` 表同样有 116 项，`scripts/test-tool-order.js` 会校验两者一致。
 > 增减工具时请一并更新这个数字。
 
 | 模块 | 工具 |

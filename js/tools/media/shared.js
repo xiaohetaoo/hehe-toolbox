@@ -18,8 +18,10 @@
   const IMG_FILTER = { name: '图片', extensions: IMG_EXT };
 
   function loadImg(path, blob) {
-    /* eslint-disable-next-line no-async-promise-executor -- 历史写法：async 作 Promise executor。改成非 async 会变更异常传播路径，属行为改动，本轮不动 */
-    return new Promise(async (resolve, reject) => {
+    /* 【不要用 async 作 Promise executor】async executor 抛出的异常不会 reject
+     * 外层 Promise，只会变成一个没人接的 rejection；调用方会永远等下去。
+     * 这里所有异步分支都显式 reject。 */
+    return new Promise((resolve, reject) => {
       const img = new Image();
       /* blob 的 objectURL 在加载完成/失败后立即释放：
        * 图片解码后数据已在 img 元素里，URL 再活着只是让 Blob 无法回收。
@@ -27,13 +29,20 @@
       let url = null;
       const done = () => { if (url) { URL.revokeObjectURL(url); url = null; } };
       img.onload = () => { done(); resolve(img); };
-      img.onerror = () => { done(); reject(new Error('图片无法解码'));
-      };
-      if (blob) { url = URL.createObjectURL(blob); img.src = url; }
-      else {
-        try { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path); img.src = 'data:image;base64,' + r.b64; }
-        catch (e) { reject(e); }
+      img.onerror = () => { done(); reject(new Error('图片无法解码')); };
+      if (blob) {
+        try {
+          url = URL.createObjectURL(blob);
+          img.src = url;
+        } catch (e) {
+          done();
+          reject(e);
+        }
+        return;
       }
+      invoke(Channels.CHANNELS.FS.READ_FILE_B64, path)
+        .then((r) => { img.src = 'data:image;base64,' + r.b64; })
+        .catch((e) => { done(); reject(e); });
     });
   }
   /* 判断两个路径是否指向同一个文件。

@@ -26,15 +26,15 @@
   const isAv = (p) => AV_EXT.includes(extOf(p));
 
   function loadImg(path) {
-    /* eslint-disable-next-line no-async-promise-executor -- 历史写法：async 作 Promise executor。改成非 async 会变更异常传播路径，属行为改动，本轮不动 */
-    return new Promise(async (resolve, reject) => {
+    /* 同 media/shared.js：async 作 Promise executor 会吞掉 executor 内的异常，
+     * 导致 Promise 永不 settle。这里显式串起 IPC 与图片加载两条异步路径。 */
+    return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('图片解码失败'));
-      try {
-        const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
-        img.src = 'data:image;base64,' + r.b64;
-      } catch (e) { reject(e); }
+      invoke(Channels.CHANNELS.FS.READ_FILE_B64, path)
+        .then((r) => { img.src = 'data:image;base64,' + r.b64; })
+        .catch((e) => reject(e));
     });
   }
 

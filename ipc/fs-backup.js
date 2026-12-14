@@ -121,9 +121,17 @@ module.exports = function register(deps) {
       try {
         const parent = path.dirname(destRoot);
         const base = path.basename(destRoot);
+        const prefix = base + '.hehe-old-';
         const ents = await fsp.readdir(parent, { withFileTypes: true });
         for (const e of ents) {
-          if (!e.name.startsWith(base + '.hehe-old-')) continue;
+          if (!e.name.startsWith(prefix)) continue;
+          /* 【不能只按前缀删】用户完全可能在备份目录旁边放一个
+           * 「照片.hehe-old-personal」这样的目录；旧实现会把它当成
+           * 本程序的残留递归删掉。只有本程序生成的时间戳+随机段形态
+           * （17 位数字-5 位 base36）且确实是目录（不是链接）才允许清。 */
+          const suffix = e.name.slice(prefix.length);
+          if (!/^\d{17}-[a-z0-9]{5}$/.test(suffix)) continue;
+          if (!e.isDirectory() || e.isSymbolicLink()) continue;
           await fsp.rm(path.join(parent, e.name), { recursive: true, force: true }).catch(() => {});
         }
       } catch (e) { /* 上级目录不可读：跳过，不影响本次备份 */ }
@@ -186,7 +194,13 @@ module.exports = function register(deps) {
          * 会找错方向。 */
         if (!ent.isFile()) { skippedSpecial++; continue; }
 
-        const srcStat = await fsp.lstat(f).catch(() => null);
+        const srcStat = await fsp.lstat(f).catch((err) => {
+          /* 源文件在 readdir 之后消失：按跳过处理（文件已经不在了）。
+           * 权限/占用/IO 错误不能跟着算「特殊文件」静默跳过 —— 那会产出一份
+           * 看起来成功、实际少了文件的备份。 */
+          if (err && err.code === 'ENOENT') return null;
+          throw new Error('无法读取文件：' + f + '（' + fsErrText(err) + '）');
+        });
         if (!srcStat || !srcStat.isFile()) { skippedSpecial++; continue; }
 
         /* 增量：没变就跳过 */
@@ -251,8 +265,21 @@ module.exports = function register(deps) {
         try {
           await fsp.rename(tmpDir, destRoot);
         } catch (err) {
-          /* 新目录没上位：把旧目录改回原名，保证"看到的还是原来那份" */
-          if (hadDest) await fsp.rename(oldDir, destRoot).catch(() => {});
+          /* 新目录没上位：把旧目录改回原名，保证"看到的还是原来那份"。
+           * 回滚也可能失败（旧目录被杀软/索引器占用），此时旧备份仍在
+           * .hehe-old-* 下，但按原路径看不到。不能只把 rename 的原始错误
+           * 抛给用户 —— 必须给出 oldDir，否则用户会以为旧备份已经没了。 */
+          if (hadDest) {
+            try {
+              await fsp.rename(oldDir, destRoot);
+            } catch (e3) {
+              const e = /** @type {Error & {code?:string}} */ (new Error(
+                '新备份未能就位，且旧备份无法改回原名。旧备份已保全在：'
+                + oldDir + '（请手动改回原名；原始错误：' + (err && err.message || err) + '）'));
+              e.code = 'BACKUP_ROLLBACK_FAILED';
+              throw e;
+            }
+          }
           throw err;
         }
         if (hadDest) {

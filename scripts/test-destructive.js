@@ -33,6 +33,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
  * 与它住在哪个文件无关 —— 只读 main.js 会让它们永久假红，
  * 而假红到最后就是整段被忽略。需要「只有 main.js」的地方仍用 read('main.js')。 */
 const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js')
+  + String.fromCharCode(10) + read('lib/atomic-write.js')
   /* 【已拆出去的域也拼进来】update 域的升级脚本（const ps = [...]）、
    * scheduler 的补执行策略、sys-info 的还原点/自启、exec-process 的进程判据，
    * 都在 ipc/ 下。断言语义一直是「主进程里有没有这个实现」，与住在哪个文件无关。 */

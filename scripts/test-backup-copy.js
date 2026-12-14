@@ -246,6 +246,26 @@ function mkTree(root, spec) {
   });
 
   console.log('\n=== 全量替换：旧备份必须能回退 ===');
+  await ta('B7b 源文件 lstat 因权限失败 → 整份备份必须失败，不能静默少文件', async () => {
+    const src = path.join(BASE, 'src7b');
+    const dst = path.join(BASE, 'dst7b');
+    mkTree(src, { 'ok.txt': 'OK', 'locked.txt': 'SECRET' });
+    const altFsp = Object.assign({}, fsp, {
+      lstat: async (p) => {
+        if (String(p).endsWith('locked.txt')) {
+          const e = new Error('EACCES: fake');
+          e.code = 'EACCES';
+          throw e;
+        }
+        return fsp.lstat(p);
+      },
+    });
+    const altCopyTree = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(altFsp, path, normalizeRootForScan, stubPathGuard);
+    await assert.rejects(() => altCopyTree(src, dst), /无法读取文件.*locked\.txt/);
+    assert.ok(!fs.existsSync(dst), '失败后不能留下目标目录');
+  });
+
   await ta('B10 全量覆盖已有备份：整体替换，不留 .hehe-old-* 残留', async () => {
     const src = path.join(BASE, 'src10');
     const dst = path.join(BASE, 'dst10');
@@ -256,6 +276,19 @@ function mkTree(root, spec) {
     assert.strictEqual(fs.readFileSync(path.join(dst, 'new.txt'), 'utf8'), 'NEW');
     const olds = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-old-'));
     assert.deepStrictEqual(olds, [], '留下了让位目录：' + olds.join(','));
+  });
+
+  await ta('B10c 清理旧快照只认本程序生成的名称，不能删用户同名目录', async () => {
+    const src = path.join(BASE, 'src10c');
+    const dst = path.join(BASE, 'dst10c');
+    const personal = dst + '.hehe-old-personal';
+    mkTree(src, { 'new.txt': 'NEW' });
+    mkTree(dst, { 'old.txt': 'OLD' });
+    mkTree(personal, { 'keep.txt': 'USER' });
+    await copyTree(src, dst);
+    assert.ok(fs.existsSync(personal), '用户自己的 .hehe-old-personal 目录被删了');
+    assert.strictEqual(fs.readFileSync(path.join(personal, 'keep.txt'), 'utf8'), 'USER');
+    fs.rmSync(personal, { recursive: true, force: true });
   });
 
   await ta('B10b 让位时才被换掉 → 恢复用户新目录，不删旧备份', async () => {
@@ -307,6 +340,33 @@ function mkTree(root, spec) {
     assert.strictEqual(fs.readFileSync(path.join(dst, 'keep.txt'), 'utf8'), 'OLD', '旧备份内容被破坏');
     const leftovers = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-bak-') || f.includes('.hehe-old-'));
     assert.deepStrictEqual(leftovers, [], '留下了临时/让位目录：' + leftovers.join(','));
+  });
+
+  await ta('B11b 新目录上位失败且旧目录改不回 → 错误里必须给出 oldDir', async () => {
+    const src = path.join(BASE, 'src11b');
+    const dst = path.join(BASE, 'dst11b');
+    mkTree(src, { 'a.txt': 'NEW' });
+    mkTree(dst, { 'keep.txt': 'OLD' });
+    const realRename = fsp.rename;
+    let rc = 0;
+    const brokenFsp = Object.assign({}, fsp, {
+      rename: async (...args) => {
+        rc++;
+        /* 1=旧目录让位；2=新目录上位失败；3=旧目录改回原名也失败 */
+        if (rc === 2 || rc === 3) throw Object.assign(new Error('模拟改名失败'), { code: 'EPERM' });
+        return realRename.apply(fsp, args);
+      },
+    });
+    const brokenCopy = new Function('fsp', 'path', 'normalizeRootForScan', 'pathGuard',
+      body + '\nreturn copyTree;')(brokenFsp, path, normalizeRootForScan, stubPathGuard);
+    let err = null;
+    try { await brokenCopy(src, dst); } catch (e) { err = e; }
+    assert.ok(err, '必须抛错，不能假装备份成功');
+    assert.ok(/旧备份已保全在|备份回滚失败/.test(String(err.message)), '错误没有告诉用户旧备份在哪：' + err.message);
+    const olds = fs.readdirSync(BASE).filter((f) => f.includes('.hehe-old-'));
+    assert.strictEqual(olds.length, 1, '应保留一份让位后的旧备份');
+    assert.strictEqual(fs.readFileSync(path.join(BASE, olds[0], 'keep.txt'), 'utf8'), 'OLD', 'oldDir 里必须是旧备份内容');
+    fs.rmSync(path.join(BASE, olds[0]), { recursive: true, force: true });
   });
 
   console.log('\n=== 边界 ===');  await ta('B8 空目录能正常备份', async () => {

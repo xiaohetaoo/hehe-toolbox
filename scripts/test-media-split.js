@@ -31,7 +31,7 @@ const EXPECTED = [
   'video-frames', 'batch-ocr', 'audio-cut', 'img-dedup',
 ];
 /* 拆分之后陆续新增的媒体工具。单独一张表，让"丢没丢"与"加了什么"分开看。 */
-const ADDED_AFTER_SPLIT = ['img-scramble'];
+const ADDED_AFTER_SPLIT = ['img-scramble', 'video-trim'];
 
 function mediaFiles() {
   return fs.readdirSync(MEDIA_DIR).filter((n) => n.endsWith('.js')).sort();

@@ -267,6 +267,12 @@ app.whenReady().then(async () => {
       if (query) await w.loadFile(path.join(ROOT, 'index.html'), { query });
       else await w.loadFile(path.join(ROOT, 'index.html'));
       await new Promise(r => setTimeout(r, 1800));
+      /* 【关掉首次引导再测鼠标】全新 userData 下 onboard modal 会盖在标签栏上，
+       * CDP 的真实鼠标事件全打在遮罩上：标签 class 不变、也没有缩略预览，
+       * 看起来像拖拽功能坏了。先点“跳过”再做真实鼠标手势。 */
+      await w.webContents.executeJavaScript(
+        "(function(){var b=document.querySelector('.onboard-skip'); if(b){b.click(); return true;} return false;})()", true);
+      await new Promise(r => setTimeout(r, 150));
       return w;
     };
 

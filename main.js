@@ -40,6 +40,7 @@ const downloadLib = require('./lib/download');
  * 这里原先有一行未使用的 require，已删除 —— 留着会让「主进程也参与过滤」
  * 看起来像真的，实际两份数据源靠测试脚本手工对齐，容易长期漂移。 */
 const fsOps = require('./lib/fs-ops');               // 唯一名/临时名等文件命名纯逻辑
+const fsExists = require('./lib/fs-exists');           // 存在性判定（严格区分不存在与无权访问）
 const storeMigrations = require('./lib/store-migrations'); // store 版本号与逐版本迁移（纯函数）
 const TrayActions = require('./lib/tray-actions'); // 托盘快捷项清单（主进程/设置页共用）
 const TrayMenu = require('./lib/tray-menu'); // 托盘菜单创建（Electron 依赖由调用方注入）
@@ -582,10 +583,8 @@ async function psSoft(script, timeout = 30000) {
     return { stdout: '', stderr: '', code: -1, failed: true, error: String((err && err.message) || err) };
   }
 }
-// 异步存在性判断：批量文件操作里替代 fs.existsSync，避免阻塞主进程
-async function pathExists(p) {
-  try { await fsp.lstat(p); return true; } catch (e) { return false; }
-}
+// 异步存在性判断：只有 ENOENT/ENOTDIR 算不存在，权限/占用错误必须抛出。
+async function pathExists(p) { return fsExists.lstatExists(fsp, p); }
 
 /* 生成不覆盖的目标路径：已存在则自动加序号。
  * 借鉴 YourCatFileAssistant「已存在的文件不覆盖，按序号生成新名称」的做法，

@@ -173,8 +173,13 @@ const probe = `(async () => {
   const toolboxBtn = legacy ? [...legacy.querySelectorAll('button')]
     .find(b => (b.textContent || '').includes(out.labels.useToolbox)) : null;
   if (toolboxBtn) toolboxBtn.click();
-  await new Promise(r => setTimeout(r, 80));
-  out.single.afterToolboxModal = !!document.querySelector('.modal-mask');
+  await new Promise(r => setTimeout(r, 120));
+  /* 【这里只能断言“超级拖拽卡关了”，不能断言“没有 modal”】
+   * .txt 在 DropRoute 里对应多个工具，onToolbox 会走到 showPicker
+   * 弹出工具选择面板 —— 那是设计行为，不是拖拽卡没关。
+   * 原来的 afterToolboxModal===false 把两者混为一谈，必然误报。 */
+  out.single.afterToolboxCardClosed = !document.querySelector('.super-drop');
+  out.single.afterToolboxPicker = !!document.querySelector('.modal-mask');
 
   /* 压缩包主按钮必须是「解压到旁边文件夹」，不能在用户不知情时
    * 先交给压缩软件。真点一次，验证旁边目录出现内部文件。 */
@@ -609,7 +614,8 @@ chk(P.single && P.single.legacyHidden === true, '原来的拖拽选择默认折�
 chk(P.single && P.single.legacyHasHint === true, '折叠区有「按文件类型交给工具」的说明');
 chk(P.single && P.single.legacyHasToolbox === true, '折叠区保留「用核核工具箱处理」');
 chk(P.single && P.single.legacyOpen === true, '点摘要后折叠区展开');
-chk(P.single && P.single.afterToolboxModal === false, '点「用核核工具箱处理」后卡片关闭');
+chk(P.single && P.single.afterToolboxCardClosed === true,
+  '点「用核核工具箱处理」后超级拖拽卡关闭');
 chk(P.single && P.single.aria > 300, '卡片宽度正常（不是被压扁）', JSON.stringify(P.single && P.single.aria));
 chk(P.archive && P.labels && P.archive.primary === P.labels.extract,
   '压缩包主按钮是「解压到旁边文件夹」', JSON.stringify(P.archive));

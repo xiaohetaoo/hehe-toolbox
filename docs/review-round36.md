@@ -1104,3 +1104,39 @@ appId，`diff()` 与 `app-catalog` 双向对账）、`lib/diag-report.js`
 
 - `collectLinks` 的串行 stat 仍未并发化：`ipc/dir-acl-links.js` 正好 1876 行顶在棘轮上，先拆分再改。
 - 设置页极窄窗没有改成下拉选择器：当前横向滚动可用，改成下拉会动设置页信息架构，收益不足。
+
+## R244 代码健康：原子写回滚与数据安全
+
+### 审查面
+
+- 用 AST/正则扫描 135k 行 JS：空 catch、`innerHTML`、`eval`、TODO、复杂函数与巨型文件。
+- 逐条复核 `fs-ops`、`fs-backup`、`download`、`store-load`、`text-tools`、`media/shared`、`target-size` 的失败路径与生命周期。
+- 依赖树、锁文件、安全配置、测试基线、功能映射与源码断言基线一并检查；实机渲染 116 个工具页。
+
+### 修改
+
+1. **原子写回滚路径（最高收益）**：`writeFileAtomic` 原先把「改名成功 → 校验 bak → 回滚」整段放在 `try` 里，外层空 `catch` 会吞掉「目标已被修改」与 `ROLLBACK_FAILED`；随后 `rename(tmp, dest)` 会覆盖刚还原的原文件，或删除唯一的 bak。现在校验/回滚移出该 `catch`，失败立即中止并保留 bak 路径；初始 `lstat` 遇到 EACCES/EBUSY 等错误也立即中止，不再当成「文件不存在」。实现抽到 `lib/atomic-write.js`，新增 `test-atomic-write.js` 的 AW1/AW2/AW3。
+2. **备份替换回滚提示**：`ipc/fs-backup.js` 在新目录没上位、旧目录又改不回原名时，原来只抛原始 `rename` 错误；现在抛 `BACKUP_ROLLBACK_FAILED`，错误里包含 `.hehe-old-*` 路径，B11b 验证旧备份仍在且内容为 OLD。
+3. **FS.EXISTS 语义与笔记保存**：`lib/fs-exists.js` 只在 ENOENT/ENOTDIR 返回 false，其余错误抛出；`text-tools` 在无法确认同名笔记时中止保存，自动保存只更新状态。新增 `test-fs-exists.js` FE1–FE5。
+4. **损坏 store 副本上限**：`lib/store-load.js` 新增 `pruneCorruptBackups(file, 3)`，每次写损坏副本后按 mtime 只留最近 3 份；`test-store-load` 新增 SL7。
+5. **下载清理不覆盖真实错误**：`lib/download.js` 的 `finally` 改为吞掉 cleanup 失败，保留网络/磁盘/取消原因；目标探测新增 `lstatIfExists`，只有 ENOENT/ENOTDIR 视为不存在，EACCES/EBUSY 等直接中止，避免把读不到目标误判成可覆盖；`test-download.js` 补行为断言。
+6. **图片加载 Promise 永不 settle**：`js/tools/media/shared.js`、`target-size.js` 去掉 async executor，所有分支显式 reject，blob URL 创建失败也会 reject。
+7. **测试卫生**：`run-tests` 清扫超过 2 小时的测试临时目录；首次引导遮挡导致的 home-search / danger / tab-detach 假失败修复；SuperDrop 测试改为断言工具选择面板出现；工具总数统一为 116。
+8. **版本与基线**：0.12.1 → 0.12.2，同步 `package-lock.json` 与 `docs/release-notes/v0.12.2.md`；断言基线更新到 3940 条。
+9. **通用 pathExists 的权限盲区**：`main.js` 原先把 `lstat` 的所有错误都吞成 false，`uniqueTarget` 因此在读不到目标时把它当空位，后续 `copyFile` / 输出流程可能覆盖同名文件。现在委托 `lib/fs-exists.lstatExists`，只有 ENOENT/ENOTDIR 返回 false；新增 FE6–FE8 覆盖 lstat 语义。
+10. **备份旧快照清理误删用户目录**：`sweepOldSnapshots` 原来只按 `*.hehe-old-` 前缀递归删除，用户自己的 `照片.hehe-old-personal` 会被当成残留删掉。现在只接受本程序生成的 17 位时间戳 + 5 位随机段，且必须是真实目录（不是链接），新增 B10c；同时源文件 lstat 权限错误不再静默跳过，新增 B7b。
+
+### 验证
+
+- `eslint .` exit 0；`tsc -p jsconfig.json` exit 0；`npm run release:verify` 全绿（SA 6/0、M 4/0、FM 9/0、TM 6/0）。
+- 全量测试：311 脚本 / 3940 PASS / 0 失败；8 个脚本因本机环境跳过（跨盘、8.3 短名、真实注册表、过期 dist、ACL、辅助 CSP、Restart Manager、DPI 真机序列）。
+- `test-all-tools-render`：116 个工具全部可打开，0 失败；`test-click-sweep` 13/0。
+- `npm ls --depth=0` 无缺失/多余；`npm audit` 在 npmmirror 与官方 quick 端点均不可用，未得到可引用的漏洞审计结果。
+- 打包：`release:build` 生成 `核核工具箱 0.12.2.appx`（164.7 MB）、`hehe-toolbox-Portable-0.12.2.exe`、`hehe-toolbox-0.12.2-win-x64.zip`；`check-dist-freshness` 抽查 10 个核心文件一致，结论“可以上传商店”。安装版因 electron-builder 执行中间安装器被本机安全软件拦截，改用 `dist:installer:local` 走 makensis 直接编译，生成 `hehe-toolbox-Setup-0.12.2.exe`（106.1 MB）。
+- `test-packaged-assets` 对 0.12.2 zip 全过：1385 个 asar 条目，OCR / pdf.js / opencc / pdf-lib、5 个页面脚本与 splash 注入均正常。
+
+### 未改（留档）
+
+- `preload` 暴露通用 invoke/on 仍是结构性风险，当前靠 CSP、转义与来源校验兜底；要彻底收口需要按工具拆白名单，属于跨层改造。
+- 约 230 个函数超过 ESLint complexity 15，已由维护性棘轮记录；本轮优先修数据安全，没有为降复杂度做大范围重写。
+- `dist` 仍保留 0.11.7 的旧 portable/setup/zip/appx；当前版本产物已齐全，旧包未删除，便于回滚。

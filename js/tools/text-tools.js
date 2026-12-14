@@ -486,7 +486,19 @@
         const curKey = curName ? String(curName).toLowerCase() : null;
         if (key !== curKey) {
           let exists = false;
-          try { exists = await invoke(Channels.CHANNELS.FS.EXISTS, notesDir + '/' + name); } catch (e) {}
+          try {
+            exists = await invoke(Channels.CHANNELS.FS.EXISTS, notesDir + '/' + name);
+          } catch (e) {
+            /* 【「查不到」不是「不存在」】FS.EXISTS 只在 ENOENT/ENOTDIR 时返回
+             * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
+             * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
+            if (auto) {
+              status.textContent = '自动保存已跳过：无法确认同名笔记是否存在';
+              return;
+            }
+            if (!quiet) toast('无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e), 'error', 5000);
+            return;
+          }
           if (exists) {
             if (auto) {
               status.textContent = '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖';

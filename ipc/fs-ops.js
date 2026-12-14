@@ -32,6 +32,7 @@ const FileKind = require('../lib/file-kind');
 const { addFileSizeToAncestors } = require('../lib/scan-tree-agg');
 const { statSizes, statEach } = require('../lib/stat-batch');
 const { buildDirEntries } = require('../lib/dir-entries');
+const fsExists = require('../lib/fs-exists');
 
 module.exports = function register(ctx, deps) {
   const {
@@ -77,91 +78,10 @@ handle(CH.FS.READ_TEXT, async (e, p) => {
   }
   return { content, size: st.size, encoding };
 });
-// 写文件（覆盖式）。三个风险要挡住：
-//   1) 目标是系统关键目录里的文件 -> 拒绝
-//   2) 写入中途失败会留下半截文件，破坏用户原有内容
-//   3) 替换过程中目标路径出现「空窗期」，此时任何中断都会让原文件彻底消失
-// 做法：写同目录临时文件 -> 原子改名。实测（Node 24 / Windows）fsp.rename 对已存在
-// 目标是**覆盖**语义（libuv 走 MoveFileExW + MOVEFILE_REPLACE_EXISTING），所以下面那句
-// rename 就是最终路径；「原文件先改名备份 -> 新文件上位 -> 删备份」的三段式只在 rename
-// 因共享冲突/权限失败时才会进入（那种情况下把原文件改名通常同样失败），保留它是兜底。
-async function writeFileAtomic(dest, data, encoding) {
-  const bad = pathGuard.checkOverwritable(dest);
-  if (bad) throw pathGuard.err(bad.code, bad.reason);
-  // 目标文件名本身也要过一遍：挡住 NTFS ADS（file.txt:stream）等写进去
-  // 却看不见的形态。目前所有调用点传的都是我们自己的文件名，属于纵深防御。
-  const nameBad = pathGuard.checkFileName(path.basename(String(dest || '')));
-  if (nameBad) throw pathGuard.err(nameBad.code, nameBad.reason);
-  const dir = path.dirname(dest);
-  await fsp.mkdir(dir, { recursive: true });
-  /* 【目标是目录时必须在写之前拒绝】
-   * 第四轮审查（纯函数+实测复现）：dest 若是已存在的目录，
-   *   fsp.rename(tmp, dest)        → EPERM（文件不能覆盖目录）
-   *   fsp.rename(dest, bak)        → **成功**（把用户的目录改成 .hehe-bak-*）
-   *   fsp.rename(tmp, dest)        → 成功（原位置多出一个文本文件）
-   *   fsp.rm(bak,{force:true})     → EISDIR 失败，被 .catch 吞掉
-   * 最后 handler 返回成功 —— 用户的目录被藏成备份、原路径变文件，界面却报成功。
-   * 不能把不变式（失败可回滚）建立在调用方的自觉上。 */
-  let dstStat = null;
-  try {
-    dstStat = await fsp.lstat(dest);
-    if (dstStat.isDirectory()) {
-      throw pathGuard.err('DEST_IS_DIR', '目标是目录，不能写入文件：' + dest, '请换一个文件名');
-    }
-  } catch (e) {
-    if (e && e.code === 'DEST_IS_DIR') throw e;
-    /* ENOENT 与 EPERM 都继续走原流程：rename 会给出更准确的错误。 */
-  }
-  const tag = process.pid + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex');
-  const tmp = tempNames.writeTmp(dest, tag);
-  try {
-    if (encoding) await fsp.writeFile(tmp, data, encoding);
-    else await fsp.writeFile(tmp, data);
-  } catch (err) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw err; }
-  try {
-    const now = await fsp.lstat(dest).catch(() => null); if (!dstStat ? !!now : (!now || now.isDirectory() || now.dev !== dstStat.dev || now.ino !== dstStat.ino || now.size !== dstStat.size || now.mtimeMs !== dstStat.mtimeMs)) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标位置出现了新文件/目录或被替换，已中止，未覆盖：' + dest); }
-    await fsp.rename(tmp, dest);   // POSIX 语义：直接覆盖
-    return dest;
-  } catch (err) {
-    if (!dstStat) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw err; }
-    const cur = await fsp.lstat(dest).catch(() => null); if (cur && (cur.isDirectory() || cur.dev !== dstStat.dev || cur.ino !== dstStat.ino || cur.size !== dstStat.size || cur.mtimeMs !== dstStat.mtimeMs)) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标文件被替换或修改，已中止，未覆盖：' + dest); }
-    // Windows：目标已存在时 rename 失败。绝不能「先 rm(dest) 再 rename」——
-    // 那样中途失败会留下空目录项，原文件永久丢失。
-    // 改为把原文件挪到备份名，新文件就位后再删备份。
-    const bak = tempNames.writeBak(dest, tag);
-    let moved = false;
-    try {
-      await fsp.rename(dest, bak);
-      moved = true;
-      const m = await fsp.lstat(bak).catch(() => null); if (!m || m.isDirectory() || m.dev !== dstStat.dev || m.ino !== dstStat.ino || m.size !== dstStat.size || m.mtimeMs !== dstStat.mtimeMs) { try { await fsp.rename(bak, dest); } catch (e4) { await fsp.rm(tmp, { force: true }).catch(() => {}); const e = /** @type {Error & {code?:string}} */ (new Error('写入失败且原文件回滚失败。原文件已保全在：' + bak + '（请手动改回原名）')); e.code = 'ROLLBACK_FAILED'; throw e; } await fsp.rm(tmp, { force: true }).catch(() => {}); throw new Error('写入期间目标文件被替换或修改，已中止，未覆盖：' + dest); }
-    } catch (e2) { /* 目标不存在或无法改名，直接尝试下一步 */ }
-    try {
-      await fsp.rename(tmp, dest);
-      if (moved) await fsp.rm(bak, { force: true }).catch(() => {});
-      return dest;
-    } catch (err2) {
-      // 新文件没能就位：把原文件搬回去。若搬回**也失败**，绝不能静默吞掉 ——
-      // 原文件还躺在 .hehe-bak-* 隐藏文件里，按原路径找不到，等同于丢失。
-      // 必须把备份路径明确告诉用户。
-      if (moved) {
-        try {
-          await fsp.rename(bak, dest);
-        } catch (e3) {
-          await fsp.rm(tmp, { force: true }).catch(() => {});
-          /* code 是本项目 IPC 错误载荷的约定（见 lib/errors.js 的 toPayload），
-           * 所以它挂在 Error 上；类型上要显式声明，否则 checkJs 会把
-           * 「给原生 Error 加自定义字段」当成缺陷。 */
-          const e = /** @type {Error & {code?:string}} */ (
-            new Error('写入失败且原文件回滚失败。原文件已保全在：' + bak + '（请手动改回原名）'));
-          e.code = 'ROLLBACK_FAILED';
-          throw e;
-        }
-      }
-      await fsp.rm(tmp, { force: true }).catch(() => {});
-      throw err2;
-    }
-  }
-}
+// 写文件（覆盖式）的原子替换实现见 lib/atomic-write.js。
+// 这里只负责把注入的 fsp/pathGuard/tempNames 交给它，避免巨型文件继续变长。
+const createAtomicWrite = require('../lib/atomic-write');
+const writeFileAtomic = createAtomicWrite({ fsp, path, crypto, pathGuard, tempNames });
 handle(CH.FS.WRITE_TEXT, async (e, p, content) => { await writeFileAtomic(p, content, 'utf8'); return true; });
 /* 读文件 → base64。
  *
@@ -255,7 +175,7 @@ handle(CH.FS.STAT_MULTI, async (e, paths) => {
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length || 1) }, worker));
   return out;
 });
-handle(CH.FS.EXISTS, async (e, p) => { try { await fsp.access(p); return true; } catch (err) { return false; } });
+handle(CH.FS.EXISTS, async (e, p) => fsExists.exists(fsp, p));
 handle(CH.FS.LIST, async (e, p) => {
   const names = await fsp.readdir(p, { withFileTypes: true });
   /* 【逐条 stat 改有界并发】目录浏览、拖拽展开都走这条通道：C:\Windows\System32

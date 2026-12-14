@@ -2599,9 +2599,9 @@ t('R194-19 uniqueTarget 把符号链接视为已存在', () => {
   const src = readMain();
   /* 锁的是：pathExists 用 access 会跟随链接，输出位置若是断链/指向别处的
    * 链接会被当成“不存在”，随后 copyFile 沿链接覆盖目标；必须用 lstat
-   * 判断条目本身是否存在。 */
-  assert.ok(/async function pathExists\(p\)[\s\S]{0,100}?fsp\.lstat\(p\)/.test(src),
-    'uniqueTarget 的存在性判断仍会跟随符号链接');
+   * 判断条目本身是否存在。现在 delegate 到 lib/fs-exists.lstatExists。 */
+  assert.ok(/async function pathExists\(p\)[\s\S]{0,120}?fsExists\.lstatExists\(fsp, p\)/.test(src),
+    'uniqueTarget 的存在性判断没有走 lstatExists');
 });
 
 done();

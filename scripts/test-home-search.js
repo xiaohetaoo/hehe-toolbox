@@ -75,6 +75,17 @@ const PROBE = `
   window.addEventListener('error', (e) => out.errors.push(String(e.message || e)));
   window.addEventListener('unhandledrejection', (e) => out.errors.push(String((e.reason && e.reason.message) || e.reason)));
 
+  /* 【先关掉首次引导】全新 userData 下 boot() 会自动弹 onboard modal。
+   * 它的 Escape 监听挂在 document 捕获阶段：按 Esc 会先被它吃掉去关引导，
+   * 搜索框的 keydown 根本收不到 —— 后面的「Esc 清空」就会假失败。
+   * 这是测试隔离问题，不是搜索框坏了：真实用户关掉引导后 Esc 正常。 */
+  const mask0 = document.querySelector('.modal-mask');
+  if (mask0) {
+    const dismiss = mask0.querySelector('.onboard-skip') || mask0.querySelector('.modal-close');
+    if (dismiss) dismiss.click();
+    await tick(150);
+  }
+
   // ---- 1. 首页就该有一个大搜索框 ----
   window.App.showView({ type: 'home' });
   await tick(200);
@@ -345,10 +356,10 @@ if (R.fatal) {
       '无匹配时给出空状态文案: ' + (by['no-match'] && by['no-match'].text));
 
   chk(by['escape-clears'] && by['escape-clears'].value === '',
-      'Esc 清空输入');
+      'Esc 清空输入（实际 ' + JSON.stringify(by['escape-clears']) + '）');
   chk(by['escape-clears'] && by['escape-clears'].resultsShown === false
       && by['escape-clears'].browseVisible === true,
-      'Esc 后回到浏览态（结果区收起、分类区复位）');
+      'Esc 后回到浏览态（结果区收起、分类区复位；实际 ' + JSON.stringify(by['escape-clears']) + '）');
 
   chk(by.categories && by.categories.count === 10,
       '分类卡片保留（' + (by.categories && by.categories.count) + ' 个）: '

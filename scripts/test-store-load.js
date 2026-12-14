@@ -83,4 +83,23 @@ t('SL6 只读态写入：损坏/未来版本都拒绝，正常态放行', () => 
   assert.throws(() => assertWritable(true, 99), /更高版本|只读/);
 });
 
+t('SL7 损坏副本只保留最近 3 份，避免反复损坏堆满用户目录', () => {
+  const x = tempFile();
+  try {
+    /* 先铺 5 份旧副本，mtime 从旧到新；loadWithRecovery 再写第 6 份。 */
+    for (let i = 0; i < 5; i++) {
+      const p = x.file + '.corrupt-20260101-00000' + i + '.json';
+      fs.writeFileSync(p, '{"old":' + i + '}', 'utf8');
+      const when = Date.now() - (10 - i) * 1000;
+      fs.utimesSync(p, new Date(when), new Date(when));
+    }
+    fs.writeFileSync(x.file, '{"broken":', 'utf8');
+    const r = loadWithRecovery(x.file, DEFAULTS);
+    assert.ok(r.corruptCopy && fs.existsSync(r.corruptCopy), '本次损坏副本必须保留');
+    const left = fs.readdirSync(x.dir).filter((n) => n.startsWith('hehe-data.json.corrupt-'));
+    assert.strictEqual(left.length, 3, '损坏副本应被裁剪到 3 份，实际 ' + left.length);
+    assert.ok(fs.existsSync(r.corruptCopy), '最新一份不能在被裁掉的三份之外');
+  } finally { cleanup(x); }
+});
+
 done();

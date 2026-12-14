@@ -228,7 +228,9 @@
     "src": [
       "ipc/fs-ops.js",
       "ipc/fs-backup.js",
+      "lib/atomic-write.js",
       "lib/fs-ops.js",
+      "lib/fs-exists.js",
       "lib/path-guard.js",
       "lib/links.js",
       "lib/rm-lockers.js",
@@ -247,7 +249,9 @@
       "test-split*",
       "test-destructive*",
       "test-picker-*",
-      "test-stat-batch.js"
+      "test-stat-batch.js",
+      "test-fs-exists.js",
+      "test-atomic-write.js"
     ]
   },
   "acl": {
