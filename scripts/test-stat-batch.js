@@ -112,7 +112,7 @@ t('DS1 目标是文件时直接返回它的大小', async () => {
   assert.deepStrictEqual(r, { size: 123, files: 1, truncated: false });
 });
 
-t('DS2 目录累加、跳过符号链接、读不到的仍计数按 0', async () => {
+t('DS2 目录累加、跳过符号链接、读不到的文件跳过不计', async () => {
   const tree = {
     'C:\\r': [dirent('a.txt', 'file'), dirent('bad.txt', 'file'), dirent('link', 'link'), dirent('sub', 'dir')],
     'C:\\r\\sub': [dirent('b.txt', 'file')],
@@ -124,9 +124,22 @@ t('DS2 目录累加、跳过符号链接、读不到的仍计数按 0', async ()
   };
   const { fsp } = makeTreeFsp(tree, stats);
   const r = await makeDirSize({ fsp, path })('C:\\r', 50000);
-  assert.strictEqual(r.size, 15, '10 + 5，坏文件按 0');
-  assert.strictEqual(r.files, 3, '坏文件也要计数；符号链接不计数');
+  assert.strictEqual(r.size, 15, '10 + 5；读不到的坏文件不贡献体积');
+  assert.strictEqual(r.files, 2, '读不到的文件不计数；符号链接也不计数');
   assert.strictEqual(r.truncated, false);
+});
+
+t('DS5 读不到的文件不占 maxFiles 名额（与串行版一致）', async () => {
+  const tree = { 'C:\\u': [dirent('bad.bin', 'file'), dirent('ok.bin', 'file')] };
+  const stats = {
+    'C:\\u': { size: 0, isFile: () => false },
+    'C:\\u\\ok.bin': { size: 8, isFile: () => true },
+  };
+  const { fsp } = makeTreeFsp(tree, stats);
+  const r = await makeDirSize({ fsp, path })('C:\\u', 1);
+  assert.strictEqual(r.files, 1, '坏文件不该把 files 顶过上限');
+  assert.strictEqual(r.size, 8);
+  assert.strictEqual(r.truncated, false, '只有 1 个可读文件，没超过 maxFiles=1');
 });
 
 t('DS3 超过 maxFiles 立即截断，files 停在 maxFiles+1', async () => {
@@ -148,6 +161,17 @@ t('DS4 根不存在时返回零值而不是抛错', async () => {
   const { fsp } = makeTreeFsp({}, {});
   const r = await makeDirSize({ fsp, path })('C:\\nope');
   assert.deepStrictEqual(r, { size: 0, files: 0, truncated: false });
+});
+
+t('SB6 shouldStop 每批检查一次：取消后不再启动新批次', async () => {
+  const map = {};
+  const paths = [];
+  for (let i = 0; i < 40; i++) { const p = 's' + i; paths.push(p); map[p] = statOf(i); }
+  const { fsp, gauge } = makeFakeFsp(map);
+  const r = await statSizes(fsp, paths, 4, () => gauge.calls >= 8);
+  assert.strictEqual(gauge.calls, 8, '第 3 批开头检测到取消就不该再 stat');
+  assert.strictEqual(r.size, 8, '已完成的前两批要原样返回');
+  assert.deepStrictEqual([...r.keys()], paths.slice(0, 8));
 });
 
 t('DE1 目录条目拼装：顺序不变、类型取 dirent、读不到记 0', () => {

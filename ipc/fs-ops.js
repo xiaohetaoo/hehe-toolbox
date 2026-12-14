@@ -406,7 +406,7 @@ async function walkDir(root, opts, onItem) {
     try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch (err) { return; }
     /* 先把这一层的普通文件体积并发取回来：stat 只读元数据，16 路并发安全，
      * 顺序仍按 entries 原序发射（下方遍历没有变），只是把等待叠起来。 */
-    const sizes = await statSizes(fsp, entries.filter((d) => !d.isSymbolicLink() && d.isFile()).map((d) => path.join(dir, d.name)));
+    const sizes = await statSizes(fsp, entries.filter((d) => !d.isSymbolicLink() && d.isFile()).map((d) => path.join(dir, d.name)), undefined, canceled);
     if (canceled()) return;
     for (const d of entries) {
       if (canceled()) return;

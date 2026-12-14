@@ -788,7 +788,7 @@ body {
   background: var(--card-bg); border-radius: 8px; box-shadow: var(--shadow-card);
   padding: 24px; margin-bottom: 14px;
 }
-.card-title { font-size: 14px; font-weight: 500; color: var(--text-1); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+.card-title { font-size: 14px; font-weight: 500; color: var(--text-1); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card-title .icon { color: var(--primary); }
 /* 【卡片等高】grid 默认只会让「同一行」等高（stretch），不同行仍然各高各的，
    截图里左列两行描述、右列一行描述，一行行参差不齐。
@@ -1146,13 +1146,17 @@ body {
 .empty-tip { text-align: center; color: var(--text-2); padding: 20px 0; font-size: 13px; }
 
 /* ============ 工具页通用 ============ */
-.tool-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+/* 【窄窗要能换行】标题 + 说明 + 收藏按钮原来是一条不许折的 flex 行：
+ * 内容区只剩 220px（200% 缩放下最小窗口就是这个宽度）时，收藏按钮被挤到
+ * 视口外而且点不到，长说明也被压成一条竖线。允许换行并让文字块可收缩。 */
+.tool-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.tool-header > div:not(.th-icon):not(.th-star) { min-width: 0; flex: 1 1 160px; }
 .tool-header .th-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--primary-light); color: var(--primary); display: flex; align-items: center; justify-content: center; }
-.tool-header h2 { font-size: 16px; font-weight: 500; }
+.tool-header h2 { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
 /* 【工具页副标题用 --text-2】这是每个工具页标题下的一句话说明
  * （「硬件信息、进程管理、磁盘分析、系统维护」），属于正文级内容 ——
  * 用户读它来确认「这个工具是不是我要的」。12px + --text-3（3.5:1）不达标。 */
-.tool-header .th-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.tool-header .th-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
 .tool-header .th-star { margin-left: auto; }
 /* 英文模式下的「正文未翻译」提示。
    用信息色（不是警告色）：这是已知的、预期的边界，不是出错。
@@ -2261,14 +2265,14 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 
 /* ============ 窗口布局 ============ */
 .wl-layouts {
-  display: grid; grid-template-columns: repeat(6, minmax(96px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   /* 卡片等高：布局名有长有短（"四宫格" vs "三分（左大右两小）"），
      不压齐时后者换行会把那张卡撑高，六张参差不齐。 */
   grid-auto-rows: 1fr;
   gap: 10px; margin-bottom: 12px;
 }
 @media (max-width: 900px) {
-  .wl-layouts { grid-template-columns: repeat(3, minmax(96px, 1fr)); }
+  .wl-layouts { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 }
 /* 每张卡是「示意图 + 名称」竖排：图在上、字在下。
    卡片自身有边框，选中时边框与底色同时变化 —— 只换边框的话，
@@ -2352,6 +2356,18 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 /* 560px 工具窗的 24px 左右留白占比过大；窄窗统一收到 16px。 */
 @media (max-width: 680px) {
   .content { padding: 14px 16px 18px; }
+}
+
+/* 【极窄内容区允许按钮文字换行】
+ * 200% 缩放下主窗最小宽度对应内容区只有 ~220px，而 .btn 是 nowrap：
+ * 「粘贴截图（Win+Shift+S 后点这里）」这类长按钮会整块伸出视口，
+ * 右边一半点不到（实机巡检：screenshot-ocr / pomodoro 等）。
+ * 560px 以下放开换行；宽屏仍保持单行，避免按钮高度忽高忽低。 */
+@media (max-width: 560px) {
+  /* 高度原来锁死 32px，文字换行后会被裁掉上半截，所以同时改成 min-height。 */
+  .btn { white-space: normal; height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; line-height: 1.35; }
+  .btn-sm { white-space: normal; min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
+  .btn .btn-label { white-space: normal; }
 }
 
 /* 【PDF 页面管理：列表行】
