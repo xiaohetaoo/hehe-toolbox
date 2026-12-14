@@ -232,6 +232,10 @@
       "lib/path-guard.js",
       "lib/links.js",
       "lib/rm-lockers.js",
+      "lib/stat-batch.js",
+      "lib/dir-size.js",
+      "lib/dir-entries.js",
+      "lib/scan-tree-agg.js",
       "js/tools/file-tools.js",
       "js/tools/hash.js",
       "js/tools/text-codec.js"
@@ -242,7 +246,8 @@
       "test-crypt-*",
       "test-split*",
       "test-destructive*",
-      "test-picker-*"
+      "test-picker-*",
+      "test-stat-batch.js"
     ]
   },
   "acl": {

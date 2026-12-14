@@ -41,8 +41,15 @@ t('S3 翻译结果：HTML 实体必须一次完整解码', () => {
 });
 
 t('S4 文件列表：链接必须标出来，批量改名不能改链接本身', () => {
-  const fsOps = src('ipc/fs-ops.js');
-  assert.ok(/isLink:\s*d\.isSymbolicLink\(\)/.test(fsOps), 'FS.LIST 没有暴露 isLink');
+  /* FS.LIST 的条目拼装已抽到 lib/dir-entries.js（R242 并发 stat 改造），
+   * 改用行为断言：Dirent 说是链接，返回行必须带 isLink。 */
+  const { buildDirEntries } = require('../lib/dir-entries');
+  const rows = buildDirEntries(
+    [{ name: 'x', isDirectory: () => false, isSymbolicLink: () => true }],
+    ['C:\\x'],
+    new Map([['C:\\x', { size: 1, mtimeMs: 2 }]])
+  );
+  assert.strictEqual(rows[0].isLink, true, 'FS.LIST 没有暴露 isLink');
   const ft = src('js/tools/file-tools.js');
   assert.ok(/!x\.isDir\s*&&\s*!x\.isLink/.test(ft), '批量重命名目录加载没有排除链接');
   assert.ok(/if \(item\.isLink\) continue;/.test(ft), '批量改后缀没有跳过链接');

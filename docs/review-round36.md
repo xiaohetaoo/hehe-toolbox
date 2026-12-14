@@ -1027,3 +1027,44 @@ appId，`diff()` 与 `app-catalog` 双向对账）、`lib/diag-report.js`
 - 图片压缩的输入侧仍走 `READ_FILE_B64`（base64 比原文件大 33%）。改成 `READ_FILE_B` + `Blob` 可以省内存，但 `loadImg` 被 8 个图片工具共用，改动面远大于本次收益，留待单独一轮。
 - `measureDirBytes` 对「单目录但小于 1GB」的压缩会多一趟 stat。实测小目录 10–30ms，未做缓存。
 - 本机 `%TEMP%` 下 7za 写文件被安全软件拒绝（`cannot open file ... 拒绝访问`）。产品里临时文件始终落在输出目录旁边，不受影响；测试用工作区目录规避。
+
+## R242 低风险性能优化（批量 stat）
+
+### 审查面
+
+- 启动路径：`main.js` 的 `bootMark` 打点（deps-loaded / app-ready / store-loaded / window-created / ready-to-show / renderer-loaded），逐个确认 `qrcode`、`pdf-lib`、`pdfjs`、`tesseract`、`adm-zip` 是否在启动期被 require。
+- 主进程热路径：`ipc/fs-ops.js` 的 `walkDir`、`dirSizeFast`、`fs:list`、`fs:stat-multi`、`FS.DEDUPE`、`DIR_CHILDREN`；`ipc/file-search.js` 三引擎；`ipc/dir-acl-links.js` 的 `collectLinks`；`ipc/content-search.js`。
+- 渲染层：`js/ui.js` 的 `expandDroppedPaths`、`flushSizes`，以及各媒体工具逐文件 `FS.STAT` 的调用点。
+- 约束：`ipc/fs-ops.js` 基线 1738 行（改后 1727）、M4 复杂度 >15 的函数不得超过 10 个、`scripts/features.json` 需登记新源文件与测试。
+
+### 修改
+
+1. 新增 `lib/stat-batch.js`：`statEach`（返回完整 Stat，失败 null）与 `statSizes`（只取 size，失败 0），16 路并发、并发参数夹在 1..64。
+2. `walkDir`：每层先 `readdir`，把该层普通文件交给 `statSizes` 并发取体积，再按 entries 原序发射回调；取消点、深度上限、链接不跟随、计数语义不变。
+3. `dirSizeFast` 抽到 `lib/dir-size.js`，改用 `statSizes`；`ipc/fs-ops.js` 通过 `makeDirSize` 引用。文件目标、链接跳过、`maxFiles` 截断、失败计数四条语义逐条保留。
+4. `fs:list`：`readdir` 后用 `statEach` 并发取 size/mtime，条目拼装抽到 `lib/dir-entries.js`（同时压掉 handler 的复杂度）；排序改用 `(b.isDir ? 1 : 0) - (a.isDir ? 1 : 0)`（布尔相减 tsc 报 TS2362）。
+5. `FS.DEDUPE` 收尾：名称模式几千个候选的体积统计改 `statSizes`。
+6. `walkDir` 里三处 `cancel && cancel.canceled` 收成 `canceled()`，把 `rec` 的复杂度从 16 压回 15 以内（M4 棘轮）。
+7. 测试：新增 `scripts/test-stat-batch.js`（10 条）；`test-round22-fixes` 的 S4 由「正则匹配 fs-ops 里的 `isLink:`」改为直接调用 `buildDirEntries` 的行为断言。
+8. `scripts/features.json` 把 `lib/stat-batch.js`、`lib/dir-size.js`、`lib/dir-entries.js`、`lib/scan-tree-agg.js` 登记进 fs.src，`test-stat-batch.js` 登记进 fs.tests。
+9. 版本：0.11.9 → 0.12.0（末位 9+1 进位），`package.json` / `package-lock.json` 同步，新增 `docs/release-notes/v0.12.0.md`。
+
+### 关键取舍
+
+- **查重的快筛与全量 MD5 仍串行**：并发哈希在机械盘上会因寻道互相拖慢，且取消/进度语义要重写，收益不确定。
+- **启动首帧的 120 个同步 `<script>` 没动**：这是 ready-to-show 的主要开销，但打包/延迟加载会动到所有工具页的加载顺序，风险远高于收益；`qrcode`/`pdf-lib` 等重依赖已确认不在启动路径上。
+- **目录下钻的兄弟目录仍逐个统计**：并发化会让机械盘上多路 stat 互抢磁头，取消延迟也会变长。
+- **`collectLinks` 的串行 stat 没改**：`ipc/dir-acl-links.js` 正好顶在 1876 行棘轮上，改动至少净增 2 行，留待拆分后处理。
+
+### 验证
+
+- 实测 stat：`node_modules` 12,478 个文件，串行 353/367ms → 并发 60/67ms；scan-tree 整趟约 970ms → 750–850ms。
+- 实测 `fs:list`：`System32`（4,802 项）串行 711ms（冷）/443ms（热）→ 259ms（冷）/72ms（热），新旧输出 JSON 全等；`node_modules` 294 项 10ms → 2ms。
+- `eslint .` exit 0、`tsc -p jsconfig.json` exit 0、`test-app-type-ratchet` 0/0、`test-maintainability-ratchets` 4/0。
+- 全量快测：261 脚本 / 3120 PASS / 0 失败（69.5 秒，2 个环境相关脚本跳过）。
+- `npm run release:verify` 全绿（见本轮提交前日志）。
+
+### 未改（留档）
+
+- `walkDir` 每层多一次 `entries.filter(...).map(...)` 的数组分配。10 万文件量级实测占比很小（整趟 800ms 里不到 10ms），不值得为此增加状态机复杂度。
+- 图片工具仍逐文件 `FS.STAT`（`img-compress`/`img-batch`/`target-size`）。每次 1–2ms，相对图片解码/编码可忽略；真正的省法是 `READ_FILE_BYTES` + `Blob`，牵涉 8 个共用 `loadImg` 的工具，留待单独一轮。

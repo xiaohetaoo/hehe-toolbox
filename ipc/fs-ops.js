@@ -30,6 +30,8 @@ const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 /* 祖先体积聚合独立成文件：见 lib/scan-tree-agg.js 头部说明（M3 巨型文件棘轮）。 */
 const { addFileSizeToAncestors } = require('../lib/scan-tree-agg');
+const { statSizes, statEach } = require('../lib/stat-batch');
+const { buildDirEntries } = require('../lib/dir-entries');
 
 module.exports = function register(ctx, deps) {
   const {
@@ -256,15 +258,14 @@ handle(CH.FS.STAT_MULTI, async (e, paths) => {
 handle(CH.FS.EXISTS, async (e, p) => { try { await fsp.access(p); return true; } catch (err) { return false; } });
 handle(CH.FS.LIST, async (e, p) => {
   const names = await fsp.readdir(p, { withFileTypes: true });
-  const out = [];
-  for (const d of names) {
-    const full = path.join(p, d.name);
-    try {
-      const st = await fsp.stat(full);
-      out.push({ name: d.name, path: full, isDir: d.isDirectory(), isLink: d.isSymbolicLink(), size: st.size, mtime: st.mtimeMs });
-    } catch (err) { out.push({ name: d.name, path: full, isDir: d.isDirectory(), isLink: d.isSymbolicLink(), size: 0, mtime: 0 }); }
-  }
-  out.sort((a, b) => (b.isDir - a.isDir) || a.name.localeCompare(b.name, 'zh'));
+  /* 【逐条 stat 改有界并发】目录浏览、拖拽展开都走这条通道：C:\Windows\System32
+   * 这种 4800 项的目录串行 stat 实测 711ms，16 路并发 259ms。条目顺序仍按
+   * readdir 原序发射，isDir/isLink 取 dirent（lstat 语义，与改动前一致），
+   * 只有 size/mtime 来自并发 stat；读不到的条目照旧记 0。拼装逻辑见
+   * lib/dir-entries.js（M4 复杂度棘轮：本 handler 不再夹两个三元）。 */
+  const fulls = names.map((d) => path.join(p, d.name));
+  const out = buildDirEntries(names, fulls, await statEach(fsp, fulls));
+  out.sort((a, b) => ((b.isDir ? 1 : 0) - (a.isDir ? 1 : 0)) || a.name.localeCompare(b.name, 'zh'));
   return out;
 });
 handle(CH.FS.MKDIR, async (e, p) => {
@@ -394,13 +395,21 @@ async function walkDir(root, opts, onItem) {
   const maxDepthRaw = Number(opts && opts.maxDepth);
   const maxDepth = Number.isFinite(maxDepthRaw) ? Math.max(0, Math.floor(maxDepthRaw)) : 64;
   let dirs = 0, files = 0, total = 0;
+  /* 【取消判断抽成一行】rec 里原来三处写 `cancel && cancel.canceled`，
+   * 每个 && 都算一个分支点 —— M4 复杂度棘轮因此把 rec 顶到 16（上限 15）。
+   * 语义完全不变，只是把三处短路合并成一个入口。 */
+  const canceled = () => (cancel ? cancel.canceled : false);
   async function rec(dir, depth) {
-    if (cancel && cancel.canceled) return;
+    if (canceled()) return;
     if (depth > maxDepth) return;
     let entries;
     try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch (err) { return; }
+    /* 先把这一层的普通文件体积并发取回来：stat 只读元数据，16 路并发安全，
+     * 顺序仍按 entries 原序发射（下方遍历没有变），只是把等待叠起来。 */
+    const sizes = await statSizes(fsp, entries.filter((d) => !d.isSymbolicLink() && d.isFile()).map((d) => path.join(dir, d.name)));
+    if (canceled()) return;
     for (const d of entries) {
-      if (cancel && cancel.canceled) return;
+      if (canceled()) return;
       const full = path.join(dir, d.name);
       /* 链接一律不跟随：junction 指向祖先会形成无限循环，也会把目标卷的
        * 内容重复计入本树。Dirent 的 isSymbolicLink 对 junction 同样为 true，
@@ -411,8 +420,7 @@ async function walkDir(root, opts, onItem) {
         if (onItem) await onItem({ type: 'dir', path: full, depth });
         await rec(full, depth + 1);
       } else if (d.isFile()) {
-        let size = 0;
-        try { size = (await fsp.stat(full)).size; } catch (err) {}
+        const size = sizes.get(full) || 0;
         files++; total += size;
         if (onItem) await onItem({ type: 'file', path: full, size, depth });
       }
@@ -655,26 +663,8 @@ handle(CH.FS.DELETE_EMPTY, async (e, dirs) => {
   return { deleted, errors };
 });
 
-/* junk scan */
-async function dirSizeFast(p, maxFiles = 50000) {
-  let size = 0, files = 0;
-  // 目标本身是文件时直接返回其大小（如缩略图缓存 .db 文件）
-  try { const st = await fsp.stat(p); if (st.isFile()) return { size: st.size, files: 1, truncated: false }; } catch (err) { return { size: 0, files: 0, truncated: false }; }
-  const stack = [p];
-  while (stack.length) {
-    const cur = stack.pop();
-    let entries;
-    try { entries = await fsp.readdir(cur, { withFileTypes: true }); } catch (err) { continue; }
-    for (const d of entries) {
-      const full = path.join(cur, d.name);
-      if (d.isSymbolicLink()) continue;   // 链接不跟随：防 junction 环与跨卷重复计数
-      if (d.isDirectory()) stack.push(full);
-      else { try { size += (await fsp.stat(full)).size; files++; } catch (err) {} }
-      if (files > maxFiles) return { size, files, truncated: true };
-    }
-  }
-  return { size, files, truncated: false };
-}
+/* junk scan：目录体积统计已抽到 lib/dir-size.js（同一套口径 + 同层并发 stat）。 */
+const dirSizeFast = require('../lib/dir-size').makeDirSize({ fsp, path });
 /* 【扫描结果要留下来，clean-junk 只认这一份】
  * 清扫通道的语义是「清临时文件 / 浏览器缓存 / 缩略图缓存」，能力范围很窄。
  * 但早期 renderer 直接把 targets 传回来，主进程只做了三道检查
@@ -731,7 +721,7 @@ handle(CH.FS.SCAN_JUNK, async () => {
       for (const n of entries) {
         if (!isOwnTempName(n)) continue;   // 白名单：绝不动别人的东西
         const full = path.join(c.path, n);
-        const lst = await fsp.lstat(full).catch(() => null); const r = !lst ? { size: 0, files: 0 } : lst.isSymbolicLink() ? { size: 0, files: 1 } : await dirSizeFast(full);
+        const lst = await fsp.lstat(full).catch(() => null); const r = !lst ? { size: 0, files: 0, truncated: false } : lst.isSymbolicLink() ? { size: 0, files: 1, truncated: false } : await dirSizeFast(full);
         size += r.size; files += r.files; if (r.truncated) truncated = true;
         targets.push(full);
       }
@@ -1517,11 +1507,10 @@ handle(CH.FS.DEDUPE, async (e, root, opts = {}) => {
     for (const files of candidates) {
       // 按名称分组时组内各文件大小可以不同，必须逐个统计，否则「可省空间」会失真。
       // 保守估计：删掉除「最大一份」外的其余文件，因此可省 = 组内总和 - 最大文件大小。
-      const sizes = [];
-      for (const f of files) {
-        const st = await fsp.stat(f).catch(() => null);
-        sizes.push(st ? st.size : 0);
-      }
+      // 【批量 stat】名称模式下候选可能有几千个文件，串行 stat 是纯等待；statSizes
+      // 16 路并发、失败按 0 计，与原来的 catch→0 语义一致。
+      const sizeMap = await statSizes(fsp, files);
+      const sizes = files.map((f) => sizeMap.get(f) || 0);
       const groupSize = sizes.reduce((a, b) => a + b, 0);
       /* 【不能用 Math.max(...sizes)】sizes 收的是整棵树的文件大小，
        * 查重一个大目录很容易过十万项。实测
