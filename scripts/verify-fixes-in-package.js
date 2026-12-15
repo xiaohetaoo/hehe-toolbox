@@ -246,7 +246,9 @@ const CHECKS_BY_VERSION = {
       }],
     ['lib/fs-ops.js', 'P15 排他占位改名（placeUnique）',
       (s2) => /async function placeUnique/.test(s2) && /open\(cand, 'wx'\)/.test(s2)],
-    ['ipc/fs-ops.js', 'P16 原子写拒绝目录目标',
+    /* 【位置跟着实现走】原子写在 0.12.2 从 ipc/fs-ops.js 抽到 lib/atomic-write.js
+     * （fs-ops 顶到巨型文件棘轮 + 抽出去能单测回滚分支）。查旧位置会永久假红。 */
+    ['lib/atomic-write.js', 'P16 原子写拒绝目录目标',
       (s2) => /DEST_IS_DIR/.test(s2)],
     ['lib/path-guard.js', 'P17/P18 盘符相对 + \\\\?\\ 前缀',
       (s2) => /DRIVE_RELATIVE/.test(s2) && s2.indexOf('{2}[?.]') >= 0],
@@ -830,6 +832,17 @@ const CHECKS_BY_VERSION = {
     ['js/ui.js', 'D7 弹窗/文件列表/折线图参数有明确类型',
       (s2) => /function modal\(\{ title, body, foot, width, onClose \}\)/.test(s2)
         && /function fileList\(\{ onChange, beforeRemove/.test(s2)],
+  ],
+  /* v0.12.3：本轮修的三件事里，最容易在打包时丢掉的两件（另一件「引导不自动
+   * 弹」是行为变更，包内只要 onboarding.js 在就够了，由包内资产检查覆盖）。 */
+  '0.12.3': [
+    ['lib/dedupe-delete.js', 'E1 重复文件页删除防重入与进度（独立模块已进包）',
+      (s2) => /function makeGuarded/.test(s2) && /function deleteFiles/.test(s2)],
+    ['js/tools/file-tools.js', 'E2 两个删除入口共用同一份忙碌状态',
+      (s2) => /DD\.makeGuarded\(deleteState, fn\)/.test(s2)
+        && /guardedDelete\(\(\) => deleteIn\(g, 0\)\)/.test(s2)],
+    ['lib/onboarding-entry.js', 'E3 设置 → 关于 的新手引导入口在包里',
+      (s2) => /settings\.guideOpen/.test(s2)],
   ],
 };
 

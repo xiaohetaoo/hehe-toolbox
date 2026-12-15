@@ -74,6 +74,12 @@ const MUST_EXIST = [
   'lib/smoke-test.js',
   'lib/card-menu.js',
   'lib/tool-help.js',
+  /* 【2026-12-15 补】下面几个是渲染层在**加载时**就解构的全局模块：
+   * 漏打包会让对应功能整块消失（有的还会直接抛错），而界面毫无提示。 */
+  'lib/fav-batch.js',
+  'lib/fav-batch-ui.js',
+  'lib/dedupe-delete.js',
+  'lib/onboarding-entry.js',
 ];
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);

@@ -68,12 +68,19 @@ chk(!!main, 'main.js 可读');
 const sysInfoSrc = read('ipc/sys-info.js') || read('ipc\\sys-info.js') || '';
 const updateSrc = read('ipc/update.js') || read('ipc\\update.js') || '';
 const sevenSrc = read('ipc/seven-zip.js') || read('ipc\\seven-zip.js') || '';
-const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, sevenSrc].join(String.fromCharCode(10));
+/* 【原子写已搬到 lib/atomic-write.js】0.12.2 把它从 ipc/fs-ops.js 抽出去，
+ * 两个原因：fs-ops.js 顶到巨型文件棘轮，且抽出去后能注入 fsp 单测回滚分支。
+ * 不补这一行，下面「有原子写函数」「有备份中转」两条会永久假红 ——
+ * 而假红到最后就是整段校验被忽略。 */
+const atomicSrc = read('lib/atomic-write.js') || read('lib\\atomic-write.js') || '';
+const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, sevenSrc, atomicSrc].join(String.fromCharCode(10));
 
 /* --- 本轮核心修复 --- */
 chk(main.includes('lib/path-guard'), '已引入 path-guard 模块');
+/* 锁的是：原子写函数本身缺失（或被改名）—— 没有它就退化成直接 writeFile，
+ * 中途失败留下半截文件。只能源码断言：真跑要构造 remove 失败/断电场景。 */
 chk(mainAll.includes('async function writeFileAtomic'), '有原子写函数');
-chk(!/fsp\.rm\(dest, \{ force: true \}\)\.catch\(\(\) => \{\}\);\s*\n\s*await fsp\.rename\(tmp, dest\)/.test(main),
+chk(!/fsp\.rm\(dest, \{ force: true \}\)\.catch\(\(\) => \{\}\);\s*\n\s*await fsp\.rename\(tmp, dest\)/.test(mainAll),
   'writeFileAtomic 不再「先删后改名」');
   /* 锁的是「原子写没有备份中转」—— 目标已存在时 rename 会失败，
    * 没有 .hehe-bak- 中转就只能先删后改，中途失败原文件就没了。 */
