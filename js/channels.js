@@ -51,6 +51,10 @@
       CRASH_REVEAL: 'app:crash-reveal',
       GET_AUTOSTART: 'app:get-autostart',
       GET_INFO: 'app:get-info',
+      /* 启动阶段耗时（设置 → 启动性能） */
+      STARTUP_REPORT: 'app:startup-report',
+      /* 环境体检：PATH 条目与是否存在 */
+      ENV_HEALTH: 'app:env-health',
       /* 设置 → 数据与隐私 → 恢复出厂设置（主进程专用通道） */
       FACTORY_RESET: 'app:factory-reset',
       UPDATE_HISTORY: 'app:update-history',

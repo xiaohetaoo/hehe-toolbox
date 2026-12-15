@@ -216,10 +216,12 @@ function referencedByConst() {
   };
   push(path.join(ROOT, 'js'));
   /* 【lib/ 的渲染层模块也要扫】设置页已搬到 lib/settings-panel.js，那里用
-   * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道。
-   * 不补这一行，那批通道会被判成「常量表里有、渲染层没人用」→ 建议删除。 */
-  const panelPath = path.join(ROOT, 'lib', 'settings-panel.js');
-  if (fs.existsSync(panelPath)) files.push(panelPath);
+   * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道；扩展分区在
+   * lib/settings-extra.js。不补这些，相关通道会被判成「常量表里有、渲染层没人用」。 */
+  for (const rel of ['lib/settings-panel.js', 'lib/settings-extra.js']) {
+    const q = path.join(ROOT, rel);
+    if (fs.existsSync(q)) files.push(q);
+  }
   const useRe = /Channels\.CHANNELS\.([A-Z][A-Z0-9_]*)\.([A-Z][A-Z0-9_]*)/g;
   for (const f of files) {
     if (f === path.join(ROOT, 'js', 'channels.js')) continue;
@@ -324,7 +326,7 @@ t('三个辅助窗口依赖的通道仍在注册', () => {
 /* ---- 5. 通道总数落在合理区间（防止批量误删） ---- */
 t('注册通道总数仍在其量级（防止误删）', () => {
   assert.ok(reg.size >= 140, '注册通道只剩 ' + reg.size + ' 个，疑似批量误删');
-  assert.ok(reg.size <= 210, '注册通道涨到 ' + reg.size + ' 个，疑似重复注册');
+  assert.ok(reg.size <= 212, '注册通道涨到 ' + reg.size + ' 个，疑似重复注册');
 });
 
 /* ---- 6. 常量表里的通道必须"双向都在"（任务 6 的升级）----

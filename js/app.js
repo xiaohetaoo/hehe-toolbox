@@ -479,7 +479,7 @@
     maxBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.MAXIMIZE).catch(() => {}));
     const closeBtn = h('button', { class: 'tb-btn close', title: T('common.close') }, icon('x', 'icon-lg'));
     closeBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.CLOSE).catch(() => {}));
-    /* 任务指示器：插在主题按钮之前（离窗口控制按钮远一点，避免误点） */
+    /* 独立工具窗没有 AppExtras 初始化，保留直接挂载；主窗由 AppExtras 统一处理。 */
     if (window.JobIndicator) window.JobIndicator.mount(tbRight);
     tbRight.appendChild(themeBtn); tbRight.appendChild(minBtn); tbRight.appendChild(maxBtn); tbRight.appendChild(closeBtn);
     titlebar.appendChild(tbRight);
@@ -603,6 +603,7 @@
     maxBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.MAXIMIZE).catch(() => {}));
     const closeBtn = h('button', { class: 'tb-btn close', title: T('common.close') }, icon('x', 'icon-lg'));
     closeBtn.addEventListener('click', () => invoke(Channels.CHANNELS.WIN.CLOSE).catch(() => {}));
+    if (window.AppExtras) window.AppExtras.mountTitlebar(tbRight);
     tbRight.appendChild(themeBtn); tbRight.appendChild(minBtn); tbRight.appendChild(maxBtn); tbRight.appendChild(closeBtn);
 
     titlebar.appendChild(breadcrumbEl);
@@ -2743,6 +2744,7 @@ function renderModulePage(page, moduleId) {
   }
 
   /* ============ 启动 ============ */
+
   window.App = {
     openTool, showView, toggleFavorite, setStatus, state, refresh, onCleanup, onEnter,
     applyLang,
@@ -2854,6 +2856,7 @@ function renderModulePage(page, moduleId) {
        * 又是三个同名条目，等于主进程那次改动白做。 */
       setDocTitle();
     }
+    if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
     render();
 
     /* 数据文件损坏时必须主动告知。

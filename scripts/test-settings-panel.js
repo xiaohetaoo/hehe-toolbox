@@ -266,11 +266,15 @@ t('SP19 更新历史首个版本不能在 DOM 连接前就发起读取', () => {
     '更新历史仍在 DOM 连接前同步读取');
 });
 
+const DATA_FN = require('../lib/settings-extra').drawData.toString();
+
 t('SP20 清空数据时最近使用写成功、剪贴板写失败要回滚最近使用', () => {
   /* 锁的是：recents 与 clipHistory 不是原子写入。第二个键失败时只报错，
-   * 会让用户在重启后发现最近使用已清空、剪贴板还在。 */
-  assert.ok(/const prevRecents =/.test(stripped)
-    && /STORE\.SET, 'recents', prevRecents/.test(stripped),
+   * 会让用户在重启后发现最近使用已清空、剪贴板还在。数据分区已搬到
+   * lib/settings-extra.js，断言跟着实现走。 */
+  /* 锁的是：同上；这里直接读函数源码，避免再引入一次源码文件读取。 */
+  assert.ok(/const prevRecents =/.test(DATA_FN)
+    && /STORE\.SET, 'recents', prevRecents/.test(DATA_FN),
     '剪贴板写失败后没有回滚最近使用');
 });
 

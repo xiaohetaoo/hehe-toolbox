@@ -489,7 +489,7 @@ body {
    标题栏平时由 .search-wrap(flex:1) 把右侧推到边上，但首页会隐藏搜索框，
    那时没有任何东西撑开中间的空隙，最小化/最大化/关闭会紧贴面包屑跑到左半边。
    auto 外边距在有搜索框时也会正确地分配 0 —— flex:1 已经吃掉了剩余空间。 */
-.tb-right { display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; margin-left: auto; }
+.tb-right { display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; margin-left: auto; position: relative; }
 .tb-btn {
   width: 40px; height: 36px; display: flex; align-items: center; justify-content: center;
   border-radius: 8px; cursor: pointer; color: var(--text-2); border: none; background: transparent;
@@ -497,45 +497,80 @@ body {
 }
 .tb-btn:hover { background: var(--nav-hover); color: var(--primary); }
 
-/* ===== 任务指示器（顶栏）=====
- * 只在有后台任务时出现；没有任务时 display:none，不占位。
- * 用 activity 图标 + 数字，比一行文字省横向空间（顶栏在 720px 窗口下很紧）。 */
+/* ===== 任务中心（顶栏）=====
+ * 常驻入口：没有任务时也显示，只是降低存在感；有任务时显示数量徽标。
+ * 面板挂在 .tb-right 内（它是 position:relative），右对齐到窗口控制按钮下方，
+ * 不会再像旧版那样用写死的 top/right 贴到搜索框下面。 */
 .jt-indicator {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 26px;
+  min-width: 30px;
   padding: 0 8px;
   margin-right: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 13px;
-  background: var(--nav-hover);
-  color: var(--primary-text);
+  background: transparent;
+  color: var(--text-3);
   font-size: 12px;
   cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
 }
-.jt-indicator:hover { background: var(--border); }
+.jt-indicator:hover { background: var(--nav-hover); color: var(--primary); }
+.jt-indicator:not(.jt-idle) {
+  border-color: var(--border);
+  background: var(--nav-hover);
+  color: var(--primary-text);
+}
+.jt-indicator.jt-idle { opacity: .65; }
+.jt-indicator.jt-idle:hover { opacity: 1; }
+.jt-icon { display: inline-flex; align-items: center; }
+.jt-label { font-variant-numeric: tabular-nums; }
 
 .jt-panel {
   position: absolute;
-  top: 40px;
-  right: 16px;
+  top: calc(100% + 8px);
+  right: 8px;
   z-index: 60;
-  min-width: 320px;
-  max-width: 460px;
-  max-height: 320px;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: min(70vh, 520px);
   overflow: auto;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--bg-2);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .2);
 }
-.jt-panel-title { font-size: 12px; color: var(--text-3); margin-bottom: 8px; }
-.jt-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.jt-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.jt-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.jt-panel .jt-clear { flex: none; }
+.jt-panel .jt-clear:disabled { opacity: .4; cursor: default; }
+.jt-section-title { font-size: 11px; color: var(--text-3); margin: 10px 0 2px; letter-spacing: .02em; }
+.jt-row { padding: 8px 0; }
 .jt-row + .jt-row { border-top: 1px solid var(--border); }
-.jt-row-main { flex: 1; min-width: 0; }
-.jt-row-name { font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
-.jt-row-meta { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.jt-row-head { display: flex; align-items: baseline; gap: 8px; }
+.jt-row-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
+.jt-row-pct { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jt-row-meta { font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.jt-row-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+.jt-row-done { opacity: .82; }
+.jt-row-done-tag { font-size: 11px; color: var(--success, var(--primary)); }
+.jt-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.jt-bar-fill { height: 100%; width: 0; border-radius: 2px; background: var(--primary); transition: width .3s ease; }
+.jt-empty { padding: 10px 0; font-size: 12px; color: var(--text-3); }
+
+/* 轻量模式：关掉装饰性动画/过渡，减少首帧与切页的合成开销。
+ * 只影响表现，不影响功能；进度条仍会直接跳到新宽度。 */
+html.lite-mode *,
+html.lite-mode *::before,
+html.lite-mode *::after {
+  animation-duration: .001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important;
+  scroll-behavior: auto !important;
+}
 .tb-btn.close:hover { background: var(--danger-solid); color: #fff; }
 
 /* 标签栏
@@ -2062,6 +2097,84 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 }
 .clip-act-btn { justify-content: flex-start; text-align: left; }
 .clip-act-hint { font-size: 12px; color: var(--text-3); margin: 10px 0 2px; }
+
+/* ============ 输入 / 结果中转站 ============
+ * 上方输入（拖拽区 / 预览 / 动作），下方结果暂存。使用与剪贴板面板
+ * 相同的按钮与预览样式，避免出现"同一类内容两种长相"。 */
+.input-hub { min-height: 220px; }
+.input-hub-drop {
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  padding: 22px 16px;
+  text-align: center;
+  background: var(--bg-2);
+  transition: border-color .15s, background .15s;
+}
+.input-hub-drop.on { border-color: var(--primary); background: var(--nav-hover); }
+.input-hub-drop-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.input-hub-drop-sub { font-size: 12px; color: var(--text-3); margin-top: 5px; }
+.input-hub-drop-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.input-hub-input-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.input-hub-kind { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.input-hub-preview {
+  font-size: 12px; color: var(--text-2); background: var(--bg-2);
+  border: 1px solid var(--border-light); border-radius: 8px;
+  padding: 10px; max-height: 180px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.input-hub-thumb {
+  display: block; max-width: 100%; max-height: 220px; margin: 0 auto 10px;
+  border-radius: 8px; border: 1px solid var(--border-light);
+}
+.input-hub-files { max-height: 180px; overflow: auto; border: 1px solid var(--border-light); border-radius: 8px; }
+.input-hub-file {
+  font-size: 12px; padding: 6px 10px; color: var(--text-2);
+  border-bottom: 1px solid var(--border-light); overflow-wrap: anywhere;
+}
+.input-hub-file:last-child { border-bottom: none; }
+.input-hub-actions {
+  display: grid; gap: 8px; margin-top: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.input-hub-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 6px; }
+.input-hub-section-title { font-size: 12px; color: var(--text-3); letter-spacing: .02em; }
+.input-hub-results { border-top: 1px solid var(--border-light); }
+.input-hub-result { padding: 9px 0; border-bottom: 1px solid var(--border-light); }
+.input-hub-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.input-hub-result-name { font-size: 13px; color: var(--text-1); }
+.input-hub-result-text {
+  font-size: 12px; color: var(--text-2); margin-top: 3px;
+  max-height: 54px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
+}
+.input-hub-result-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+
+/* 启动性能面板 */
+.startup-section-title { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 16px 0 6px; }
+.startup-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.startup-name { width: 132px; flex: none; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.startup-bar { flex: 1; height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.startup-bar-fill { height: 100%; width: 0; border-radius: 3px; background: var(--primary); opacity: .55; }
+.startup-bar-fill.slow { opacity: 1; background: var(--warning, #d97706); }
+.startup-ms { width: 68px; flex: none; text-align: right; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* 配置导入预览 */
+.migrate-list { border: 1px solid var(--border-light); border-radius: 8px; overflow: hidden; margin: 8px 0; }
+.migrate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px solid var(--border-light); }
+.migrate-row:last-child { border-bottom: none; }
+.migrate-row-name { font-size: 13px; color: var(--text-1); }
+.migrate-row-count { font-size: 12px; color: var(--text-3); }
+
+/* 环境体检 */
+.dep-health { border: 1px solid var(--border); }
+.dep-health-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.env-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border-light); }
+.env-row:last-of-type { border-bottom: none; }
+.env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
+.env-dot.ok { background: var(--success, #16a34a); }
+.env-dot.bad { background: var(--danger-solid, #dc2626); }
+.env-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-1); }
+.env-state { font-size: 12px; color: var(--text-3); }
+.env-path { max-height: 90px; overflow: auto; white-space: pre-wrap; padding: 6px 8px; border-radius: 6px; background: var(--bg-2); }
 
 /* ============ 三栏对比的「合并模式」 ============
  * 每个差异行一组单选（A / 基准 / B / 删除），选完实时拼出结果。

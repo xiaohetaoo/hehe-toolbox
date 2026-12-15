@@ -3,12 +3,11 @@
    注意：这里必须用 require 现场取 fs，不能引用下面 `const fs = require('fs')`。
    那个 const 还没有初始化（TDZ），bootMark 里 try/catch 会把 ReferenceError
    默默吞掉，导致最靠前的 main-start / electron-loaded 两条打点永远丢失。 */
-const BOOT_T0 = Date.now();
-const BOOT_FILE = process.env.HEHE_BOOTTIME || null;
-function bootMark(name) {
-  if (!BOOT_FILE) return;
-  try { require('fs').appendFileSync(BOOT_FILE, name + '\t' + (Date.now() - BOOT_T0) + '\n'); } catch (e) {}
-}
+const bootMarks = require('./lib/boot-marks').create({
+  t0: Date.now(),
+  file: process.env.HEHE_BOOTTIME || null,
+});
+const bootMark = bootMarks.mark;
 bootMark('main-start');
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer, session } = require('electron');
 bootMark('electron-loaded');
@@ -1407,18 +1406,7 @@ handle(CH.STORE.HEALTH, () => ({
   futureVersion: storeFutureVersion || 0,
   schemaVersion: storeMigrations.CURRENT_SCHEMA_VERSION,
 }));
-handle(CH.APP.GET_INFO, () => ({
-  appVersion: app.getVersion(),
-  electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome,
-  platform: process.platform,
-  userData: app.getPath('userData'),
-  /* 主显示器工作区（不含任务栏）。窗口布局工具靠它算格子 ——
-   * 用 workArea 而不是 bounds：后者含任务栏区域，摆过去的窗口底部会被挡住。 */
-  workArea: (function(){ const d = screen.getPrimaryDisplay(); return d.workArea; })(),
-  exePath: app.getPath('exe'),
-  hostname: os.hostname(),
-  username: os.userInfo().username
-}));
+require('./ipc/app-health')({ handle, app, bootMarks: () => bootMarks.list(), os, screen });
 handle(CH.STORE.GET, (e, key, def) => storeGet(key, def));
 handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: /** @type {Record<string, any>} */ (DANGEROUS_CAPS), isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS }));
 handle(CH.STORE.SET, (e, key, val) => {
@@ -2489,6 +2477,14 @@ if (process.env.HEHE_TEST_DATA) app.setPath('userData', process.env.HEHE_TEST_DA
  * 所以在窗口显示后、界面空闲时先把缓存填好，用户点进去就是秒开。
  * 用 warmUp 串行 + 3 秒延迟，避免抢首屏资源、也避免同时起多个 PowerShell。 */
 function warmUpNow() {
+  /* 轻量模式：跳过 sys-info / file-search / 窗口管理等预热。
+   * 这些预热的收益是"第一次打开相关工具更快"，代价是启动后几秒内
+   * 额外占 CPU；低配机/远程桌面用户明确要求先让主界面轻下来时，
+   * 跳过它比强行预热更符合预期。 */
+  if (storeGet('settings.prefs.liteMode', false) === true) {
+    console.log('[warmup] 轻量模式已开启，跳过预热');
+    return;
+  }
   const tasks = [];
   if (sysInfoIpc && sysInfoIpc.warm) tasks.push({ name: 'sys-info', warm: sysInfoIpc.warm });
   if (fileSearchIpc && fileSearchIpc.warm) tasks.push({ name: 'file-search', warm: fileSearchIpc.warm });
@@ -2711,6 +2707,9 @@ if (process.env.HEHE_SHOT) {
    * 反过来：如果进程是被强杀的，这个回调不会执行，标记留着 —— 正是我们要的信号。
    * flushStore 放在前面，确保数据先落盘；删标记失败也不影响退出。 */
   app.on('will-quit', () => {
+    /* 先清会话标记：app.exit 不会走这里，但正常退出只要进了这个回调就该
+     * 立刻清掉；后面的清理即使抛错也不该让下次启动误报「上次异常退出」。 */
+    try { crashLog.clearMarker(crashLogDir()); } catch (err) {}
     /* 退出前取消所有在飞任务：detached 子进程不会随主进程自动消失，
      * 不 cancel 会留下孤儿转码/下载（R24-19）。 */
     try {
@@ -2719,8 +2718,9 @@ if (process.env.HEHE_SHOT) {
         jobs.delete(id);
       }
     } catch (err) {}
+    /* 退出时按设置清空剪贴板历史（先删图片文件，再清数组）。 */
+    require('./lib/clip-exit').clearHistoryOnExit({ storeGet, storeSet, fs });
     flushStore();
-    try { crashLog.clearMarker(crashLogDir()); } catch (err) {}
     try { globalShortcut.unregisterAll(); } catch (err) {}
   });
   app.on('window-all-closed', () => { app.quit(); });

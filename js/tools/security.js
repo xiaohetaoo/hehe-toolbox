@@ -254,6 +254,11 @@
         return r.drop.length;
       }
       let watching = false, timer = null, lastClip = '';
+      /* 隐私暂停：设置页写 settings.clipPaused，同时更新 window.__clipPaused。
+       * 这里先读一次，保证直接打开本页（没走设置页）时也尊重上次的选择。 */
+      invoke(Channels.CHANNELS.STORE.GET, 'settings.clipPaused', false)
+        .then((v) => { window.__clipPaused = v === true; if (v === true) render(); })
+        .catch(() => {});
       /* 【清理必须把 UI 也复位】
        * 原来只把 watching/timer 置停，开关控件仍显示「开」。
        * 保活复用后（见下一条 onEnter）界面会显示"开着但其实没在采"，
@@ -394,6 +399,13 @@
         if (sensitiveTtl > 0 && Date.now() - lastSweepAt > 60000) {
           try { if (await sweepSensitive()) render(); } catch (e) {}
         }
+        /* 设置里暂停后不再读取剪贴板；定时器继续跑，用户取消暂停后
+         * 下一拍就能恢复，不需要重新进页面。 */
+        if (window.__clipPaused) {
+          if (!watching) { timer = null; return; }
+          timer = setTimeout(poll, 1200);
+          return;
+        }
         try {
           const text = await invoke(Channels.CHANNELS.CLIP.READ_TEXT);
           if (text && text !== lastClip) {
@@ -469,6 +481,15 @@
           const head = div('form-row');
           head.appendChild(h('span', { class: 'tag ' + (item.type === 'text' ? 'tag-blue' : 'tag-green') }, item.type === 'text' ? '文本' : '图片'));
           if (item.pinned) head.appendChild(h('span', { class: 'tag tag-orange' }, '置顶'));
+          /* 敏感标记只给文本：图片无法在不解码的情况下判断内容，
+           * 而把"所有截图都标敏感"会让标记失去意义。 */
+          if (item.type === 'text') {
+            try {
+              if (window.Sensitive && window.Sensitive.isSensitive(item.content)) {
+                head.appendChild(h('span', { class: 'tag tag-red', title: window.Sensitive.inspect(item.content).why || '' }, '敏感'));
+              }
+            } catch (e) { /* 判据失败不影响列表渲染 */ }
+          }
           head.appendChild(h('span', { class: 'field-hint' }, fmtDate(item.time)));
           const btns = h('span', { style: { marginLeft: 'auto' } });
           btns.appendChild(btn(item.pinned ? '取消置顶' : '置顶', 'btn-sm btn-text', async () => {
@@ -609,6 +630,9 @@
           h('span', { class: 'form-label' }, '敏感内容自动清理'),
           sensitiveSw,
           h('span', { class: 'field-hint' }, '开启后，形如密码/密钥/令牌的记录 ' + SENSITIVE_TTL_MIN + ' 分钟后自动删除'))));
+      if (window.__clipPaused) {
+        page.appendChild(div('field-hint', '剪贴板记录已暂停：设置 → 数据 → 「暂停记录剪贴板」关闭后才会继续采集。'));
+      }
       page.appendChild(list);
       load();
     }

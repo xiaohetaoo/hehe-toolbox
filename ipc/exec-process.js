@@ -16,6 +16,7 @@
 const { spawn } = require('child_process');
 const powerGate = require('../lib/power-gate');
 const netParse = require('../lib/net-parse');
+const jobId = require('../lib/job-id');
 const CH = require('../lib/channels').CHANNELS;
 const { normalizePowerShell } = require('../lib/ps-path');
 
@@ -178,7 +179,7 @@ module.exports = function register(ctx) {
           if (!jobQueue.showsInIndicator(id)) continue;
           out.push({
             id,
-            label: typeof job.label === 'string' ? job.label : '',
+            label: (typeof job.label === 'string' && job.label) || jobId.labelFor(id),
             startedAt: Number(job.startedAt) || 0,
             tier: jobQueue.tierOf(id),
           });

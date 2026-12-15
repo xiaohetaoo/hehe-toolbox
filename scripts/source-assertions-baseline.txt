@@ -162,5 +162,5 @@ scripts/test-version.js | A=3 | B=0 | exact:三处读的都是用例自己在 %T
 scripts/test-win-layout.js | A=1 | B=0 | exact:读 js/tools/win-layout.js 与 js/icons.js 原文核对 Place 的 Win32 常量、图标名是否在库里、三表登记。几何计算的正确性由 vm 沙箱行为断言覆盖（WL1-WL8 共 8 组），此处只锁结构与登记。
 scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
-scripts/verify-dist-round3.js | A=0 | B=1 | build-meta
+scripts/verify-dist-round3.js | A=0 | B=0 | build-meta
 scripts/version.js | A=3 | B=0 | build-meta

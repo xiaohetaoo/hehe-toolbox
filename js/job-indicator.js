@@ -1,19 +1,20 @@
-/* 任务指示器：顶栏显示「N 个任务进行中」，点开看列表并可以取消。
+/* 任务中心：顶栏常驻入口 + 展开面板（进行中 / 最近完成）。
  *
- * ============ 解决什么 ============
- * 长任务（视频压制、批量 OCR、定时备份）跑的时候，用户切到别的页面后
- * 就完全失去感知：不知道还在不在跑、跑了多久、能不能停。要么干等，
- * 要么不敢动。
+ * ============ 为什么是「常驻入口」而不是「有任务才出现」============
+ * 早期版本只在有任务时显示一个小胶囊，任务一结束就消失，用户既看不到
+ * 刚跑完什么，也不知道这个功能在哪。现在顶栏固定放一个图标：
+ *   · 没有任务时是低存在感的入口，点开能看到最近完成；
+ *   · 有任务时显示数量徽标，进度条按 2 秒轮询 + job:progress 实时推进。
  *
- * ============ 为什么要轮询而不是事件 ============
- * 主进程的任务表是**被动**的（没有"任务开始/结束"的广播）。加广播要改
- * 几十个 handler 的登记与注销点，漏一处就永久显示"1 个任务进行中"。
- * 轮询只有一处逻辑，最坏情况是晚 2 秒发现任务结束 —— 那种误差用户
- * 感知不到，而"幽灵任务"是会被投诉的。
+ * ============ 进度为什么要自己记 ============
+ * JOB.LIST 只返回任务元数据（主进程没有统一的进度表），真正的进度在
+ * job:progress 广播里。这里按事件 id 收集百分比，轮询时合并进列表；
+ * 没有 id 的进度事件无法归属，直接丢弃，避免把别的任务画到这一行。
  *
- * 【什么时候不轮询】没有任务时降到 10 秒一次；有任务时 2 秒一次。
- * 页面隐藏（窗口最小化）时停掉，回来时立刻刷一次 —— 那是用户最可能
- * 检查进度的时刻。
+ * ============ 完成历史只存在本机 ============
+ * 最多 20 条，localStorage 保存。它不是审计日志，只是让用户知道
+ * 「刚才那个压制跑完了没有」；不写 store，避免把任务名/文件名同步到
+ * 数据文件里。
  */
 (function () {
   const Channels = window.Channels;
@@ -22,31 +23,65 @@
 
   const POLL_IDLE_MS = 10000;
   const POLL_BUSY_MS = 2000;
+  const HISTORY_KEY = 'hehe-task-history';
+  const HISTORY_MAX = 20;
 
-  let hostEl = null;       // 挂载点（顶栏）
-  let wrapEl = null;       // 指示器本体
+  let hostEl = null;
+  let wrapEl = null;
   let timer = null;
   let lastItems = [];
-  let panelEl = null;      // 展开的面板
-  let panelDocHandler = null; // 点面板外面关掉用的 document 监听（必须能解绑）
+  let panelEl = null;
+  let panelDocHandler = null;
   let polling = false;
+  let completed = loadHistory();
+  let progressById = new Map();
+  let progressPaintTimer = null;
 
   function fmtElapsed(sec) {
-    /* 时长文案也要跟语言走：英文界面里"3 分钟"是整句里唯一的中文 */
     const lang = window.i18n && window.i18n.lang;
     return window.JobQueue ? window.JobQueue.fmtElapsed(sec, lang) : sec + 's';
   }
 
-  /* 外壳文案走 js/i18n.js（与 app.js 的 T 同一套）。缺失时回退中文。 */
   const T = (k, vars) => (window.i18n ? window.i18n.t(k, vars) : k);
-  /* tier 描述在 lib/job-queue.js 里带了中英两份，按当前语言取 */
   const TIER_KEY = { kill: 'jobs.tierKill', bg: 'jobs.tierBg', long: 'jobs.tierLong' };
   function tierDesc(tier) {
     const key = TIER_KEY[tier];
     return key ? T(key) : '';
   }
-  /* 摘要从结构化数据现拼，不用 JobQueue.summarize 里那份中文 prompt ——
-   * 那份是给 node 侧/日志用的，直接显示会把中文带到英文界面。 */
+
+  function loadHistory() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((x) => x && typeof x.id === 'string' && typeof x.label === 'string')
+        .slice(0, HISTORY_MAX);
+    } catch (e) { return []; }
+  }
+  function saveHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(completed.slice(0, HISTORY_MAX))); } catch (e) {}
+  }
+  function rememberCompleted(prev, next) {
+    const alive = new Set((next || []).map((x) => x.id));
+    let changed = false;
+    for (const it of (prev || [])) {
+      if (!it || !it.id || alive.has(it.id)) continue;
+      const pct = progressById.get(it.id);
+      completed.unshift({
+        id: it.id,
+        label: it.label || it.id,
+        endedAt: Date.now(),
+        elapsedSec: Number(it.elapsedSec) || 0,
+        progress: typeof pct === 'number' ? pct : null,
+      });
+      progressById.delete(it.id);
+      changed = true;
+    }
+    if (changed) {
+      completed = completed.slice(0, HISTORY_MAX);
+      saveHistory();
+    }
+  }
+
   function summaryOf(items) {
     if (!items.length) return '';
     if (items.length === 1) {
@@ -55,21 +90,23 @@
     return T('jobs.summaryN', { n: items.length });
   }
 
-  /** 拉一次任务列表并重绘。失败时静默保持上次状态（网络/主进程抖动不该闪）。 */
   async function refresh() {
     if (polling) return;
     polling = true;
+    let raw;
     try {
-      const raw = await invoke(Channels.CHANNELS.JOB.LIST);
-      lastItems = Array.isArray(raw) ? raw : [];
+      raw = await invoke(Channels.CHANNELS.JOB.LIST);
     } catch (e) {
-      /* 【不把失败显示成"0 个任务"】主进程一时没响应就报"没有任务"，
-       * 用户会以为后台任务都挂了。保持上次状态更安全。 */
       polling = false;
       schedule();
       return;
     }
     polling = false;
+    const next = (Array.isArray(raw) ? raw : []).map((it) => Object.assign({}, it, {
+      progress: progressById.has(it.id) ? progressById.get(it.id) : (typeof it.progress === 'number' ? it.progress : null),
+    }));
+    rememberCompleted(lastItems, next);
+    lastItems = next;
     render();
     schedule();
   }
@@ -78,35 +115,35 @@
     if (timer) { clearTimeout(timer); timer = null; }
     const ms = lastItems.length ? POLL_BUSY_MS : POLL_IDLE_MS;
     timer = setTimeout(() => {
-      if (document.hidden) { schedule(); return; }   // 窗口不可见：继续等，不请求
+      if (document.hidden) { schedule(); return; }
       refresh();
     }, ms);
+  }
+
+  function progressBar(pct) {
+    const track = div('jt-bar');
+    const fill = div('jt-bar-fill');
+    fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + '%';
+    track.appendChild(fill);
+    return track;
   }
 
   function render() {
     if (!wrapEl) return;
     const Q = window.JobQueue;
     const sum = Q ? Q.summarize(lastItems) : { count: lastItems.length, items: lastItems, summary: '' };
-    if (!sum.count) {
-      wrapEl.style.display = 'none';
-      closePanel();
-      return;
-    }
-    wrapEl.style.display = '';
-    wrapEl.title = summaryOf(sum.items || []);
     wrapEl.dataset.count = String(sum.count);
+    wrapEl.title = sum.count ? summaryOf(sum.items || []) : T('jobs.center');
+    wrapEl.classList.toggle('jt-idle', sum.count === 0);
     const labelEl = wrapEl.querySelector('.jt-label');
-    if (labelEl) labelEl.textContent = String(sum.count);
-    /* 面板开着时同步刷新内容 */
-    if (panelEl) fillPanel(sum.items);
+    if (labelEl) {
+      labelEl.textContent = sum.count ? String(sum.count) : '';
+      labelEl.style.display = sum.count ? '' : 'none';
+    }
+    if (panelEl) fillPanel(sum.items || []);
   }
 
   function closePanel() {
-    /* 【监听必须跟着面板一起收】原来只有「点面板外面」那条路径会
-     * removeEventListener。面板因为任务跑完被 render() 关掉时，监听仍留在
-     * document 上，且回调看到 panelEl 已经是 null 就直接返回 —— 于是它永远
-     * 解不掉。之后每打开一次面板就多一个，mousedown 时一串空回调。
-     * 收在这里，任何关闭路径都能解绑。 */
     if (panelDocHandler) {
       document.removeEventListener('mousedown', panelDocHandler, true);
       panelDocHandler = null;
@@ -114,80 +151,141 @@
     if (panelEl) { panelEl.remove(); panelEl = null; }
   }
 
+  function activeRow(it) {
+    const pct = typeof it.progress === 'number' ? it.progress : null;
+    const row = div('jt-row');
+    const head = div('jt-row-head',
+      div('jt-row-name', it.label || it.id),
+      div('jt-row-pct', pct == null ? '' : Math.round(pct) + '%'));
+    row.appendChild(head);
+    row.appendChild(div('jt-row-meta', tierDesc(it.tier) + ' · ' + T('jobs.running', { t: fmtElapsed(it.elapsedSec) })));
+    if (pct != null) row.appendChild(progressBar(pct));
+    row.appendChild(div('jt-row-actions', btn(T('jobs.cancel'), 'btn-sm btn-danger-plain', async () => {
+      try {
+        const res = await invoke(Channels.CHANNELS.JOB.KILL, it.id);
+        if (res && res.ok === false) {
+          window.ui.toast(
+            res.reason === 'not-owner' ? T('jobs.notOwner') : T('jobs.cancelFailed'),
+            'warn', 4500);
+        }
+        await refresh();
+      } catch (e) {
+        window.ui.toast(T('jobs.cancelError', { e: window.api.errText(e) }), 'error', 5000);
+      }
+    }, 'square')));
+    row.dataset.jobId = it.id;
+    return row;
+  }
+
+  function completedRow(it) {
+    const row = div('jt-row jt-row-done');
+    row.appendChild(div('jt-row-head',
+      div('jt-row-name', it.label || it.id),
+      div('jt-row-done-tag', T('jobs.done'))));
+    const when = it.endedAt ? new Date(it.endedAt).toLocaleTimeString() : '';
+    row.appendChild(div('jt-row-meta', when + (it.elapsedSec ? ' · ' + fmtElapsed(it.elapsedSec) : '')));
+    if (typeof it.progress === 'number') row.appendChild(progressBar(it.progress));
+    return row;
+  }
+
   function fillPanel(items) {
     if (!panelEl) return;
-    const list = panelEl.querySelector('.jt-list');
-    if (!list) return;
-    list.innerHTML = '';
-    for (const it of items) {
-      const row = div('jt-row',
-        div('jt-row-main',
-          div('jt-row-name', it.label || it.id),
-          div('jt-row-meta', tierDesc(it.tier) + ' · ' + T('jobs.running', { t: fmtElapsed(it.elapsedSec) }))),
-        btn(T('jobs.cancel'), 'btn-sm btn-danger-plain', async () => {
-          try {
-            /* 【取消不一定成功，必须看返回值】
-             * JOB.LIST 报的是**全部窗口**的任务（独立工具窗口启动的也在里面），
-             * 而 JOB.KILL 走 cancelIfOwnedBy：不是本窗口起的任务会被拒
-             * （{ ok:false, reason:'not-owner' }）。原来这里只 await 不看结果，
-             * 用户在主窗口点取消 → 什么都没发生 → 2 秒后列表里任务还在，
-             * 看上去像按钮坏了。 */
-            const res = await invoke(Channels.CHANNELS.JOB.KILL, it.id);
-            if (res && res.ok === false) {
-              window.ui.toast(
-                res.reason === 'not-owner'
-                  ? T('jobs.notOwner')
-                  : T('jobs.cancelFailed'),
-                'warn', 4500);
-            }
-            await refresh();
-          } catch (e) {
-            window.ui.toast(T('jobs.cancelError', { e: window.api.errText(e) }), 'error', 5000);
-          }
-        }, 'square'));
-      list.appendChild(row);
+    const activeList = panelEl.querySelector('.jt-active-list');
+    const doneList = panelEl.querySelector('.jt-done-list');
+    if (!activeList || !doneList) return;
+    activeList.innerHTML = '';
+    doneList.innerHTML = '';
+    if (!items.length) {
+      activeList.appendChild(div('jt-empty', T('jobs.none')));
+    } else {
+      for (const it of items) activeList.appendChild(activeRow(it));
     }
+    if (!completed.length) {
+      doneList.appendChild(div('jt-empty', T('jobs.emptyDone')));
+    } else {
+      for (const it of completed.slice(0, 10)) doneList.appendChild(completedRow(it));
+    }
+    const clearBtn = panelEl.querySelector('.jt-clear');
+    if (clearBtn) clearBtn.disabled = completed.length === 0;
+  }
+
+  /* 进度事件高频：同一帧只重画一次，避免每个事件都重建整张面板。 */
+  function paintProgressSoon() {
+    if (progressPaintTimer) return;
+    progressPaintTimer = requestAnimationFrame(() => {
+      progressPaintTimer = null;
+      if (!panelEl) return;
+      for (const [id, pct] of progressById) {
+        const row = panelEl.querySelector('[data-job-id="' + String(id).replace(/"/g, '') + '"]');
+        if (!row) continue;
+        const pctEl = row.querySelector('.jt-row-pct');
+        if (pctEl) pctEl.textContent = Math.round(pct) + '%';
+        let bar = row.querySelector('.jt-bar');
+        if (!bar) {
+          bar = progressBar(pct);
+          const actions = row.querySelector('.jt-row-actions');
+          if (actions) row.insertBefore(bar, actions);
+          else row.appendChild(bar);
+        } else {
+          const fill = bar.querySelector('.jt-bar-fill');
+          if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        }
+      }
+    });
   }
 
   function openPanel() {
     if (panelEl) { closePanel(); return; }
-    const Q = window.JobQueue;
-    const sum = Q ? Q.summarize(lastItems) : { items: lastItems };
     panelEl = div('jt-panel');
-    panelEl.appendChild(div('jt-panel-title', T('jobs.title')));
-    panelEl.appendChild(div('jt-list'));
-    /* 点面板外面关掉。回调只负责判定，解绑统一由 closePanel 做。 */
+    panelEl.appendChild(div('jt-panel-head',
+      div('jt-panel-title', T('jobs.center')),
+      btn(T('jobs.clearDone'), 'btn-sm btn-text jt-clear', () => {
+        completed = [];
+        saveHistory();
+        fillPanel(lastItems);
+      }, 'trash')));
+    panelEl.appendChild(div('jt-section-title', T('jobs.active')));
+    panelEl.appendChild(div('jt-active-list'));
+    panelEl.appendChild(div('jt-section-title', T('jobs.recent')));
+    panelEl.appendChild(div('jt-done-list'));
     panelDocHandler = (ev) => {
       if (panelEl && !panelEl.contains(ev.target) && !wrapEl.contains(ev.target)) closePanel();
     };
     setTimeout(() => {
       if (panelDocHandler) document.addEventListener('mousedown', panelDocHandler, true);
     }, 0);
-    fillPanel(sum.items || []);
+    fillPanel(lastItems);
     if (wrapEl.parentElement) wrapEl.parentElement.appendChild(panelEl);
   }
 
-  /** 在主窗顶栏挂上指示器。重复调用是安全的（会复用已有节点）。 */
+  /** 在主窗/独立窗顶栏挂上任务中心。重复调用安全。 */
   function mount(host) {
     if (!host) return;
-    if (wrapEl && hostEl === host) return;
+    if (wrapEl && hostEl === host) { refresh(); return; }
     if (wrapEl && wrapEl.parentElement) wrapEl.remove();
     hostEl = host;
     wrapEl = h('button', {
-      class: 'jt-indicator',
-      style: { display: 'none' },
-      title: '',
+      class: 'jt-indicator jt-idle',
+      title: T('jobs.center'),
     },
-    h('span', { style: { display: 'inline-flex', marginRight: '4px' } }, icon('activity')),
-    h('span', { class: 'jt-label' }, '0'));
+    h('span', { class: 'jt-icon' }, icon('activity')),
+    h('span', { class: 'jt-label', style: { display: 'none' } }, '0'));
     wrapEl.addEventListener('click', openPanel);
     host.appendChild(wrapEl);
-    /* 窗口重新可见时立刻刷一次 —— 用户切回来最想知道当前状态 */
+
     const mountAny = /** @type {any} */ (mount);
     if (!mountAny._bound) {
       mountAny._bound = true;
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) refresh();
+      });
+      window.api.on('job:progress', (d) => {
+        const P = window.JobProgress;
+        const id = P ? P.idOf(d) : (d && d.id);
+        const pct = P ? P.percentOf(d) : null;
+        if (!id || pct == null) return;
+        progressById.set(id, pct);
+        paintProgressSoon();
       });
     }
     refresh();

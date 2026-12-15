@@ -347,7 +347,7 @@
     return p;
   }
 
-  const API = { show, bind, takePendingClip };
+  const API = { show, bind, takePendingClip, runAction, readClipboard };
   /* 只挂 window：js/** 是纯浏览器环境（eslint 的 browser globals 里
    * 没有 module），写 UMD 尾部会被 lint 判 no-undef。
    * 需要单测的部分都在 lib/ 里（lib/clip-analyze.js、lib/sensitive.js）。 */

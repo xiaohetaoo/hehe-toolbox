@@ -76,6 +76,16 @@ interface Window {
   CardMenu: any;
   /* 任务指示器（js/job-indicator.js）：app.js 只调用它的公开方法。 */
   JobIndicator: any;
+  /* 任务进度归一（lib/job-progress.js）：主窗与独立窗的指示器共用。 */
+  JobProgress: any;
+  /* 输入 / 结果中转站（js/input-hub.js）：app.js 只负责挂载入口。 */
+  InputHub: any;
+  /* 顶栏扩展（js/app-extras.js）：任务中心/中转站挂载、轻量模式、剪贴板暂停。 */
+  AppExtras: any;
+  /* 设置页扩展（lib/settings-extra.js）：启动性能卡、环境体检、数据分区。 */
+  SettingsExtra: any;
+  /* 剪贴板隐私暂停的全局标记：设置页写，剪贴板历史页读。 */
+  __clipPaused?: boolean;
   /* 截图 OCR 的跨窗口临时状态（js/tools/media/screenshot-ocr.js）：
    * 由截屏辅助窗口写入，app.js 在主窗口恢复时读取。 */
   __ocrPendingPath?: string | null;
@@ -102,6 +112,8 @@ interface Window {
   RegexWorker: any;
   SafeName: any;
   PathText: any;
+  /* 工具名按当前语言显示（js/tool-name.js），拖拽面板与中转站共用。 */
+  TN: any;
   ImgPick: any;
   SettingsPanel: any;
   /* R240 新增的五项功能，各自是一个全局对象：
