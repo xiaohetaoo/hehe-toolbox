@@ -188,6 +188,10 @@
   <script src="lib/app-groups.js"></script>
   <script src="lib/diag-report.js"></script>
   <script src="lib/onboarding-state.js"></script>
+  <!-- 设置 → 关于 里的「新手引导」入口（UMD，挂 window.OnboardingEntry）。
+       引导默认不自动弹（见 js/onboarding.js），想看的用户从这里或 Ctrl+K 打开。
+       必须排在 lib/settings-panel.js 之前：drawAbout 读 window.OnboardingEntry。 -->
+  <script src="lib/onboarding-entry.js"></script>
 
   <!-- 工具模块 -->
   <script src="js/tools/text-codec.js"></script>
@@ -199,6 +203,11 @@
   <!-- ZIP 页与 7z 页的拖拽分流器：file-tools.js 与 file-unlock.js 都会调用
        window.ArchiveTools.routePending；必须先于这两个文件加载。 -->
   <script src="js/tools/archive-tools.js"></script>
+  <!-- 重复文件页的「逐个删除」流程（UMD，挂 window.DedupeDelete）。
+       必须排在 js/tools/file-tools.js 之前：renderGroups 读 window.DedupeDelete。
+       抽到 lib 是因为 file-tools.js 顶着巨型文件棘轮 1554 行，加防重入/
+       进度/汇总 toast 会撞红；顺带可用假 invoke 在 Node 里单测。 -->
+  <script src="lib/dedupe-delete.js"></script>
   <script src="js/tools/file-tools.js"></script>
   <script src="js/tools/file-unlock.js"></script>
   <script src="js/tools/open-check.js"></script>

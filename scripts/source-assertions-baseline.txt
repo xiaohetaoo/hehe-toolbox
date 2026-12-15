@@ -107,6 +107,7 @@ scripts/test-media-split.js | A=6 | B=3 | legacy-source-assertion
 scripts/test-modal-close.js | A=1 | B=0 | exact:迁移自 round15 的 10a/10b。modal 的 onClose 是否被传、是否被 try/catch 包住，只能看源码（要验行为得真点弹窗）；10c 用 Promise.race 把「永不 settle」变成可判定失败。
 scripts/test-module-intro.js | A=1 | B=0 | exact:读 js/registry.js 的 MODULES 原文核对 intro/introEn 的条数、长度、是否抄了 desc、英文里有无中文。这些都是对源码文本的判定；卡片真的显示介绍由 CDP 真机走查覆盖（4 项 + 深浅色截图）。
 scripts/test-mojibake.js | A=3 | B=0 | exact:第 1 处读 lib/mojibake 源码（legacy-read 同理）；另两处读 scripts/fixtures/mojibake-golden.json 与 mojibake-corpus.json —— 那是测试夹具（预存的外部编码器结果与语料快照），不是项目源码，也没有注释要剥
+scripts/test-onboarding-entry.js | A=1 | B=0 | exact:读 js/onboarding.js 的**原文**喂给 vm.runInNewContext —— 目的是真实加载这个 IIFE，断言它**没有**注册 DOMContentLoaded 监听（即「新手教程默认不自动弹」）。这是行为断言：看得见的是模块真做了什么，而不是匹配源码字符串。换成 readSrc 会剥掉注释、且拿不到可在沙箱里执行的那份等价代码 —— readSrc 本就等价于读同一文件再 stripComments，剥注释不影响可执行性，但这里需要的是「原样执行」，剥与不剥都会过，用原文更贴近真实加载。
 scripts/test-packaged-assets.js | A=2 | B=3 | legacy-read
 scripts/test-packaged-isdev.js | A=2 | B=0 | e2e-fixture
 scripts/test-page-hotkeys-wiring.js | A=2 | B=0 | exact:读的是 index.html —— HTML 不能用 readSrc 读（readSrc 剥 // 注释会把内容吃掉）。这里校验的是「模块加载顺序」这个结构事实：page-hotkeys 必须在 lib/hotkey 之后、js/app.js 之前。

@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **157 个文件**（含本索引）。
+> 本目录共 **164 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -9,9 +9,9 @@
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（61 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（67 个文件） |
 | 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（33 个文件） |
-| 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（28 个文件） |
+| 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（29 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
 | 还有多少 eslint-disable、为什么留着？ | [`eslint-disable-audit.md`](eslint-disable-audit.md) |
@@ -23,6 +23,12 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.12.3 | [`v0.12.3.md`](release-notes/v0.12.3.md) |
+| 0.12.2 | [`v0.12.2.md`](release-notes/v0.12.2.md) |
+| 0.12.1 | [`v0.12.1.md`](release-notes/v0.12.1.md) |
+| 0.12.0 | [`v0.12.0.md`](release-notes/v0.12.0.md) |
+| 0.11.9 | [`v0.11.9.md`](release-notes/v0.11.9.md) |
+| 0.11.8 | [`v0.11.8.md`](release-notes/v0.11.8.md) |
 | 0.11.7 | [`v0.11.7.md`](release-notes/v0.11.7.md) |
 | 0.11.6 | [`v0.11.6.md`](release-notes/v0.11.6.md) |
 | 0.11.5 | [`v0.11.5.md`](release-notes/v0.11.5.md) |
@@ -32,14 +38,8 @@
 | 0.11.1 | [`v0.11.1.md`](release-notes/v0.11.1.md) |
 | 0.11.0 | [`v0.11.0.md`](release-notes/v0.11.0.md) |
 | 0.10.9 | [`v0.10.9.md`](release-notes/v0.10.9.md) |
-| 0.10.8 | [`v0.10.8.md`](release-notes/v0.10.8.md) |
-| 0.10.7 | [`v0.10.7.md`](release-notes/v0.10.7.md) |
-| 0.10.5 | [`v0.10.5.md`](release-notes/v0.10.5.md) |
-| 0.10.4 | [`v0.10.4.md`](release-notes/v0.10.4.md) |
-| 0.10.3 | [`v0.10.3.md`](release-notes/v0.10.3.md) |
-| 0.10.2 | [`v0.10.2.md`](release-notes/v0.10.2.md) |
 
-（更早的 46 个文件见目录）
+（更早的 52 个文件见目录）
 
 ## 设计决策（decisions/）
 
@@ -88,6 +88,7 @@
 
 | 轮次 | 文件 | 主题 |
 |---|---|---|
+| 45 | [`review-round45.md`](review-round45.md) | 本轮以「全量代码审查 + 按收益降序修复」为目标，覆盖： |
 | 36 | [`review-round36.md`](review-round36.md) | 本轮继续按「只读代码、纯逻辑验证、不启动实机界面」的方式审查，重点覆盖启动快照、超级拖拽、依赖安装页、设置页更新历史、常见格式打开检查，以及 |
 | 35 | [`review-round35.md`](review-round35.md) | 用户的要求是「至少 5 小时的深度代码审查，查完没到时间就再查一轮，bug 与可优化项按收益降序修复，同时检查 UI 界面一致性与页面布局」 |
 | 33 | [`review-round33.md`](review-round33.md) | 第 32 轮修的是「迁移把逻辑落进了死分支」。本轮换了个角度问同一个问题：v0.10.x 把 35 个页面的 App.onCleanup 换 |

@@ -169,7 +169,9 @@
       "test-store-migrations.js",
       "test-store-load.js",
       "test-startup-boot.js",
-      "test-tray-real.js"
+      "test-tray-real.js",
+      "test-dedupe-delete.js",
+      "test-onboarding-entry.js"
     ]
   },
   "ui-shell": {

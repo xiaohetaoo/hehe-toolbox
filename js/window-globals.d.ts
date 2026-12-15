@@ -117,6 +117,11 @@ interface Window {
   HolidayBanner: any;
   Onboarding: any;
   OnboardingState: any;
+  /* 新手引导的两个配套模块：
+   *   · OnboardingEntry —— 设置 → 关于 里的「查看引导」入口（lib/onboarding-entry.js）
+   *   · DedupeDelete   —— 重复文件页的批量删除流程（lib/dedupe-delete.js） */
+  OnboardingEntry: any;
+  DedupeDelete: any;
   TimeStamp: any;
   marked: any;
   Tesseract: any;

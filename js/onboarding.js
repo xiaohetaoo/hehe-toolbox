@@ -1,5 +1,14 @@
 /* 首次使用引导：三步，可跳过，可重看。
  *
+ * ============ 不自动弹（用户明确要求）============
+ * 「新手教程默认不显示，保留在设置里可查看」——所以 DOMContentLoaded 时
+ * **不再**调 boot() 自动弹窗，用户首次打开应用看到的是干净的首页。
+ * 想看的人自己找得到：
+ *   · 设置 → 关于 → 「新手引导」按钮（drawAbout 里调用 window.Onboarding.show）
+ *   · Ctrl+K 搜「新手引导」（见 js/cmdk.js）
+ * 旧行为（没看过就弹）的判定保留在 lib/onboarding-state.js 的 shouldShow 里，
+ * 但不再驱动自动弹窗；boot() 仍导出，但这里不再调用。
+ *
  * ============ 为什么是三步而不是一次导览 ============
  * 这个工具箱有 130 多个工具。真正的入门成本不是「不会用某个工具」，
  * 而是「不知道东西藏在哪」。所以引导只回答三个问题，每步一句话 + 一个动作：
@@ -8,16 +17,13 @@
  *   ③ 缺引擎怎么办：依赖安装 / 软件库（第一次用到 FFmpeg 或 Office 时才卡住）。
  *
  * ============ 跳过是硬要求 ============
- * 用户明确要求「首次使用引导要能跳过」，所以：
- *   · 「跳过」在每一步都可见（不藏在最后一页，也不做成小字链接）；
- *   · 关掉弹窗（右上角 ×、按 Esc、点遮罩）等同于跳过，不会被再次拦下；
- *   · 跳过状态写进 store（onboard.guide），重开应用不再弹；
- *   · 想重看：Ctrl+K 搜「新手引导」（见 js/cmdk.js）。
+ * 「跳过」在每一步都可见（不藏在最后一页，也不做成小字链接）；
+ * 关掉弹窗（右上角 ×、按 Esc、点遮罩）等同于跳过。
+ * 跳过/看完都会写进 store（onboard.guide），只作记录，不影响任何行为。
  *
  * ============ 什么时候弹 ============
- * 判定逻辑在 lib/onboarding-state.js（可单测）：没看过就弹；独立工具窗口
- * 不弹；引导改版（GUIDE_VERSION +1）后老用户再看一次。
- * 这里的职责只有「等外壳画完 → 问状态 → 画弹窗 → 写状态」。
+ * 只有用户主动点「新手引导」或命令面板搜到它时才弹（show 调用即显示）。
+ * 这里的职责只有「画弹窗 → 写状态」。
  */
 (function () {
   const { h, div, btn, icon, modal } = window.ui;
@@ -176,6 +182,9 @@
   }
 
   async function boot() {
+    /* 【不自动弹】用户要求「新手教程默认不显示，保留在设置里可查看」。
+     * 原来这里会在首次启动时自动弹窗；现在 boot() 保留导出（命令面板/测试
+     * 若需要仍可调用），但 DOMContentLoaded 不再触发它。 */
     if (isStandalone()) return;
     const rec = await readState();
     if (!S.shouldShow(rec, { standalone: false })) return;
@@ -183,5 +192,6 @@
   }
 
   window.Onboarding = { show, boot, isStandalone };
-  document.addEventListener('DOMContentLoaded', () => { boot().catch(() => {}); });
+  /* 【曾经在这里自动弹】document.addEventListener('DOMContentLoaded', () => { boot().catch(() => {}); });
+   * 已按用户要求移除：引导默认不显示，只在设置 → 关于 或 Ctrl+K 里手动打开。 */
 })();

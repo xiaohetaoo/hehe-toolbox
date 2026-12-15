@@ -914,7 +914,7 @@
           // 一键删只在「按内容」这种确定性匹配下提供
           if (!isWeakMode()) {
             head.appendChild(h('span', { style: { marginLeft: 'auto' } },
-              btn('保留第一个，删除其余', 'btn-sm btn-danger-plain', () => deleteIn(g, 0))));
+              btn('保留第一个，删除其余', 'btn-sm btn-danger-plain', guardedDelete(() => deleteIn(g, 0)))));
           }
           card.appendChild(head);
           const checks = [];
@@ -929,7 +929,7 @@
         /* 文件可能已被重命名/删除：失败要说话，否则点了「打开位置」毫无反应 */
         .catch((e) => toast('无法打开所在位置：' + window.api.errText(e), 'error')))));
           });
-          card.appendChild(div('form-row', btn('删除勾选文件', 'btn-sm btn-danger', async () => {
+          card.appendChild(div('form-row', btn('删除勾选文件', 'btn-sm btn-danger', guardedDelete(async () => {
             const selected = g.files.filter((_, i) => checks[i].checked);
             if (!selected.length) return toast('未勾选任何文件', 'warn');
             if (selected.length === g.files.length) return toast('至少保留一个文件', 'warn');
@@ -937,23 +937,23 @@
               ? '\n\n注意：当前是「按' + (modeSel.value === 'size' ? '大小' : '文件名') + '」匹配，这些文件的内容可能并不相同，删除后无法恢复。'
               : '';
             if (!(await confirmBox({ title: '删除重复文件', message: `将永久删除 ${selected.length} 个文件（不进回收站），确定？${extra}`, danger: true, okText: '删除' }))) return;
-            let ok = 0, failN = 0;
-            for (const f of selected) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(window.api.errText(e), 'error'); } }
-            toast(failN ? `已删除 ${ok} 个，失败 ${failN} 个` : `已删除 ${ok} 个`, failN ? 'warn' : 'success');
-            scanBtn.click();
-          })));
+            await runDelete(selected);
+          }))));
           resultBox.appendChild(card);
         }
       }
+      /* 删除防重入 + 进度 + 汇总 toast：实现在 lib/dedupe-delete.js（棘轮 1554 行不能再加逻辑） */
+      const DD = window.DedupeDelete, deleteState = { busy: false };
+      const guardedDelete = (fn) => DD.makeGuarded(deleteState, fn);
+      async function runDelete(files) {
+        const r = await DD.deleteFiles({ invoke, channel: Channels.CHANNELS.FS.DELETE, files, label: '删除', statusEl: status, toast });
+        if (r.ok > 0) setTimeout(() => { try { scanBtn.click(); } catch (e) {} }, 0);
+      }
       async function deleteIn(g, keepIdx) {
         const del = g.files.filter((_, i) => i !== keepIdx);
-        /* 与上面「删除勾选文件」用同一句口径：FS.DELETE 是永久删除、不进回收站。
-         * 同一页两个删除入口一个写了、一个没写，用户会以为这条还能去回收站捞。 */
+        /* 与上面「删除勾选文件」同一口径：FS.DELETE 是永久删除、不进回收站。 */
         if (!(await confirmBox({ title: '删除重复文件', message: `保留第一个，永久删除其余 ${del.length} 个文件（不进回收站），确定？`, danger: true, okText: '删除' }))) return;
-        let ok = 0, failN = 0;
-        for (const f of del) { try { await invoke(Channels.CHANNELS.FS.DELETE, f); ok++; } catch (e) { failN++; toast(window.api.errText(e), 'error'); } }
-        toast(failN ? `已删除 ${ok} 个，失败 ${failN} 个` : `已删除 ${ok} 个`, failN ? 'warn' : 'success');
-        scanBtn.click();
+        await runDelete(del);
       }
       page.appendChild(div('card', div('card-title', '扫描设置'),
         div('form-row', dirInput, pickBtn),
