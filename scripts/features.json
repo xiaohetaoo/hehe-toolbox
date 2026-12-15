@@ -171,7 +171,8 @@
       "test-startup-boot.js",
       "test-tray-real.js",
       "test-dedupe-delete.js",
-      "test-onboarding-entry.js"
+      "test-onboarding-entry.js",
+      "test-gate-selfcheck.js"
     ]
   },
   "ui-shell": {
