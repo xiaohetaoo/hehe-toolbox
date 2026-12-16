@@ -190,12 +190,13 @@ register({
         const b64 = canvas.toDataURL('image/png').split(',')[1];
         const outDefault = (window.PathText.dirname(loaded[0].path)) + (isV ? '/stitch-v.png' : '/stitch-h.png');
         const saveBtn = btn(T('保存 PNG'), 'btn-primary btn-sm', async () => {
+          const alive = () => runToken === stitchSeq && canvasBox.isConnected;
           try {
             const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
-            if (!p) return;
+            if (!p || !alive()) return;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, b64);
-            toast(T('已保存：') + p, 'success');
-          } catch (e) { toast(window.api.errText(e), 'error'); }
+            if (alive()) toast(T('已保存：') + p, 'success');
+          } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
         } catch (e) {

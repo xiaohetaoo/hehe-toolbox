@@ -365,9 +365,9 @@ register({
         presetList = r.list;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
-          toast('方案「' + nm + '」已保存', 'success', 1800);
+          if (page.isConnected !== false) toast('方案「' + nm + '」已保存', 'success', 1800);
         } catch (e) {
-          toast('保存失败：' + window.api.errText(e), 'error', 5000);
+          if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error', 5000);
         }
         syncPresetOptions(nm);
         presetNameIn.value = "";
@@ -390,9 +390,9 @@ register({
         presetList = P ? P.remove(presetList, nm) : presetList.filter((p) => p.name !== nm);
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
-          toast('已删除方案「' + nm + '」', 'success', 1600);
+          if (page.isConnected !== false) toast('已删除方案「' + nm + '」', 'success', 1600);
         } catch (e) {
-          toast('删除失败：' + window.api.errText(e), 'error', 5000);
+          if (page.isConnected !== false) toast('删除失败：' + window.api.errText(e), 'error', 5000);
         }
         syncPresetOptions();
       });

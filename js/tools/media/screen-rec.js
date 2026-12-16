@@ -356,10 +356,18 @@ register({
        * 函数里再比一次，等于让通道名以「数据」的形式在渲染层多存在一份，
        * 迁移成常量后只会更难对齐。 */
       async function ctl(doPause) {
+        const myToken = recordingRunToken;
         try {
-          if (doPause) { await invoke(Channels.CHANNELS.REC.PAUSE); paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; status.textContent = '已暂停（分段保存，停止时自动拼接）'; }
-          else { await invoke(Channels.CHANNELS.REC.RESUME); paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; status.textContent = '继续录制中…'; }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (doPause) {
+            await invoke(Channels.CHANNELS.REC.PAUSE);
+            if (myToken !== recordingRunToken || !recording) return;
+            paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; status.textContent = '已暂停（分段保存，停止时自动拼接）';
+          } else {
+            await invoke(Channels.CHANNELS.REC.RESUME);
+            if (myToken !== recordingRunToken || !recording) return;
+            paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; status.textContent = '继续录制中…';
+          }
+        } catch (e) { if (myToken === recordingRunToken && recording) toast(window.api.errText(e), 'error'); }
       }
       async function stop() {
         if (!recording) return;

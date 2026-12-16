@@ -69,11 +69,15 @@ register({
           result.appendChild(card);
           const cleanBtn = btn(T('清除 EXIF 并保存副本'), 'btn-danger-plain', async () => {
             // 输出必须唯一：固定 -noexif.jpg 会让第二次点击静默覆盖前一次的结果
-            const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, path.replace(/\.jpe?g$/i, '') + '-noexif.jpg');
             try {
+              const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, path.replace(/\.jpe?g$/i, '') + '-noexif.jpg');
+              /* 等唯一路径期间换图/离页：不写无人认领的副本，也不弹跨页提示。 */
+              if (my !== analyzeSeq || !result.isConnected) return;
               await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, out, stripExif(buf));
-              toast(T('已保存无 EXIF 副本：{p}', { p: out }), 'success');
-            } catch (e) { toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
+              if (my === analyzeSeq && result.isConnected) toast(T('已保存无 EXIF 副本：{p}', { p: out }), 'success');
+            } catch (e) {
+              if (my === analyzeSeq && result.isConnected) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
+            }
           }, 'refresh');
           result.appendChild(div('form-row', cleanBtn));
         } catch (e) { if (my === analyzeSeq) { analyzing = false; result.innerHTML = `<div class="field-err">${escapeHtml(window.api.errText(e))}</div>`; } }

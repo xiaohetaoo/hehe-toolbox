@@ -73,7 +73,7 @@ register({
         if (!picker.count) { running = false; goBtn.disabled = false; return toast('请先选择视频', 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 预检期间切页：不能再弹环境提示或继续往下走。 */
-        if (runToken !== frameRunSeq) { running = false; goBtn.disabled = false; return; }
+        if (runToken !== frameRunSeq) return;
         if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
         /* 【宽度框写错不能悄悄变成 1 像素】
@@ -112,15 +112,17 @@ register({
         try {
           picked = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
         } catch (e) {
+          /* 过期的失败（等待目录框期间离页/已开新一轮）不得复位新一轮的状态或弹跨页提示。 */
+          if (runToken !== frameRunSeq) return;
           running = false;
           goBtn.disabled = false;
           outLabel.textContent = '✗ 打开目录选择框失败：' + window.api.errText(e);
           toast('打开目录选择框失败', 'error');
           return;
         }
+        /* 选目录期间也可能已经切页：任何迟到返回都不能碰新一轮的状态机。 */
+        if (runToken !== frameRunSeq) return;
         if (!picked || !picked[0]) { running = false; goBtn.disabled = false; return; }   // 用户取消：什么都不做
-        /* 选目录期间也可能已经切页：不能把刚选的目录当成用户此刻的意图。 */
-        if (runToken !== frameRunSeq) { running = false; goBtn.disabled = false; return; }
         const finalDir = picked[0];
         outLabel.textContent = '处理中…';
         try {

@@ -155,8 +155,9 @@ register({
       const pickBtn = btn(T('手动导入 ffmpeg.exe'), 'btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PICK);
+          if (disposed) return;
           if (r.picked && r.picked.length) { toast(T('已导入：') + r.picked.join('、'), 'success'); refresh(); }
-        } catch (e) { toast(String((e && e.message) || e), 'error'); }
+        } catch (e) { if (!disposed) toast(String((e && e.message) || e), 'error'); }
       }, 'folder');
       page.appendChild(div('card', div('card-title', T('当前状态')), statusBox));
       page.appendChild(div('card', div('card-title', T('安装 FFmpeg')),
