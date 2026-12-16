@@ -323,6 +323,7 @@
           if (!outPath) { status.textContent = ''; runBtn.disabled = false; return; }
           if (runToken !== wmRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          if (runToken !== wmRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
           const before = r.b64.length * 0.75, after = bytes.length;
           status.textContent = '完成：' + outPath;
           toast('已生成（' + fmtDelta(before, after) + '）：' + outPath, 'success', 4000);
@@ -558,10 +559,11 @@
           btn('另存为', 'btn-sm btn-secondary', async () => {
             try {
               const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { title: '保存提取的文字', defaultPath: 'extracted.txt' });
-              if (!p) return;
+              if (!p || page.isConnected === false) return;
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
+              if (page.isConnected === false) return;
               toast('已保存：' + p, 'success');
-            } catch (e) { toast('保存失败：' + window.api.errText(e), 'error'); }
+            } catch (e) { if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error'); }
           }, 'save'),
           btn('去用 OCR', 'btn-sm btn-primary', () => { window.App.openTool(OCR_TOOL); }, 'type')),
         out));
@@ -659,6 +661,7 @@
           if (!outPath) { status.textContent = ''; runBtn.disabled = false; return; }
           if (runToken !== slimRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          if (runToken !== slimRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
 
           status.textContent = '完成：' + outPath;
           result.appendChild(ui.kvGrid([

@@ -303,6 +303,7 @@
           if (!outPath) { status.textContent = ''; return; }
           if (runToken !== pagesRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
+          if (runToken !== pagesRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
           const before = srcB64.length * 0.75;
           status.textContent = '已保存：' + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）';
           toast('已保存：' + outPath, 'success', 4000);

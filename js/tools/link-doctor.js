@@ -30,6 +30,9 @@
     keywords: ['链接', '联接', 'junction', 'symlink', '软链接', '失效', '僵尸', 'link'],
     render(page) {
       const state = { root: '', result: null, lastRemove: null };
+      /* 【离页后不再操作旧页面】体检是长扫描，清理还要先过确认框；
+       * 页面被回收或重建后，迟到的结果只能丢弃，不能往旧 DOM 写或弹全局提示。 */
+      const alive = () => page.isConnected !== false;
 
       page.appendChild(div('card',
         div('card-title', '选择要体检的目录'),
@@ -49,8 +52,8 @@
       const browseBtn = btn('浏览…', 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (r && r[0]) { dirInput.value = r[0]; doScan(); }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (r && r[0] && alive()) { dirInput.value = r[0]; doScan(); }
+        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       });
 
       const resultBox = div('');
@@ -67,10 +70,12 @@
         resultBox.innerHTML = '<div class="card"><div class="field-hint">扫描中…</div></div>';
         try {
           const r = await invoke(Channels.CHANNELS.ACL_LINKS.LINK_SCAN, root);
+          if (!alive()) return;
           state.root = root;
           state.result = r;
           render();
         } catch (e) {
+          if (!alive()) return;
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '扫描失败'),
             div('field-err', '✗ ' + window.api.errText(e))));
@@ -150,9 +155,10 @@
                 '只会删除链接本身，不会进入或触碰任何目标数据。',
               danger: true, okText: '清理',
             });
-            if (!ok) return;
+            if (!ok || !alive()) return;
             try {
               const res = await invoke(Channels.CHANNELS.ACL_LINKS.LINK_REMOVE, deads.map((x) => x.path));
+              if (!alive()) return;
               /* 【部分失败不能报成功】主进程现在逐项删除、逐项记失败：
                * 一条被占用就中断整批的时代结束了，但「清掉 8 个、失败 2 个」
                * 若还用绿色 toast 说"已清理"，用户会以为全清干净了 ——
@@ -161,7 +167,7 @@
               toast(res.advice || '已清理', anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
               state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
               doScan();
-            } catch (e) { toast(window.api.errText(e), 'error'); }
+            } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           }));
           overview.appendChild(bar);
         }

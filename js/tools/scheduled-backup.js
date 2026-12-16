@@ -329,13 +329,19 @@
                 T(`每天 ${s.hhmm || '--:--'}：${s.srcDir || '?'} → ${s.destDir || '?'}`,
                   `Daily ${s.hhmm || '--:--'}: ${s.srcDir || '?'} → ${s.destDir || '?'}`)),
               btn(T('删除', 'Delete'), 'btn-sm btn-text', async () => {
+                if (disposed) return;
                 if (!(await confirmBox({
                   title: T('删除定时备份', 'Delete scheduled backup'),
                   message: T(`删除每天 ${s.hhmm || '--:--'} 的备份计划？`, `Delete the daily backup at ${s.hhmm || '--:--'}?`),
                   danger: true, okText: T('删除', 'Delete'),
                 }))) return;
-                try { await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id); toast(T('已删除', 'Deleted'), 'success'); loadSchedules(); }
-                catch (e) { toast(window.api.errText(e), 'error'); }
+                if (disposed) return;
+                try {
+                  await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id);
+                  if (disposed) return;
+                  toast(T('已删除', 'Deleted'), 'success'); loadSchedules();
+                }
+                catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
               }, 'trash')));
             /* 【挂载失败要可见】主进程 armAllSchedules 会把坏任务的原因写进
              * lastArmError（类型非法、源目录不可用、目标受保护等）；这里跟着
@@ -361,10 +367,11 @@
           await invoke(Channels.CHANNELS.SCHED.ADD, {
             type: 'backup', hhmm: schedTime.value || '03:00', srcDir: src, destDir: dest, message: '',
           });
+          if (disposed) return;
           toast(T('定时备份已保存（重启应用后依然生效）', 'Scheduled backup saved (survives restart)'), 'success');
           schedStatus.textContent = T('已保存；到点后主进程会在目标位置新建时间戳目录', 'Saved; the app will create a timestamped folder at the destination');
           loadSchedules();
-        } catch (e) { schedStatus.textContent = ''; toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (!disposed) { schedStatus.textContent = ''; toast(window.api.errText(e), 'error'); } }
         finally { schedSaving = false; }
       }
 

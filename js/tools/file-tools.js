@@ -1047,8 +1047,7 @@
       }, 'square');
       quickStopBtn.disabled = true;
       async function doSearch() {
-        const mySeq = ++seq;
-        stopQuick();
+        const mySeq = ++seq; quickRunSeq++; stopQuick();
         listBox.innerHTML = '';
         statsLine.textContent = '';
         const q = inBox.value.trim();
@@ -1170,23 +1169,23 @@
       const lcQuick = window.registerPageLifecycle
         ? window.registerPageLifecycle('global-search', {
           onLeave() {
-            quickRunSeq++;
+            quickRunSeq++; seq++;
             stopQuick();
             engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
             statsLine.textContent = '';
           },
           /* 复用回来：界面状态由 onLeave 已复位，这里只确保序号继续前进
            * （不与上一轮复用同一个值，否则刚复用时旧请求会被误认成本趟）。 */
-          onEnter() { quickRunSeq++; },
+          onEnter() { quickRunSeq++; seq++; },
         })
         : null;
       if (!lcQuick) window.App.onCleanup(() => {
-        quickRunSeq++;
+        quickRunSeq++; seq++;
         stopQuick();
         engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
         statsLine.textContent = '';
       });
-      if (!lcQuick && window.App.onEnter) window.App.onEnter(() => { quickRunSeq++; });
+      if (!lcQuick && window.App.onEnter) window.App.onEnter(() => { quickRunSeq++; seq++; });
       refreshEnv();
       page.appendChild(div('card', div('card-title', '搜索引擎'), envLine, volRow, hint));
       page.appendChild(div('card', div('card-title', '搜索'),
