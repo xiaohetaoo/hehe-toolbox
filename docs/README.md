@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **164 个文件**（含本索引）。
+> 本目录共 **167 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -9,8 +9,8 @@
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（67 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（33 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（69 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（34 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（29 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
@@ -23,6 +23,8 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.12.5 | [`v0.12.5.md`](release-notes/v0.12.5.md) |
+| 0.12.4 | [`v0.12.4.md`](release-notes/v0.12.4.md) |
 | 0.12.3 | [`v0.12.3.md`](release-notes/v0.12.3.md) |
 | 0.12.2 | [`v0.12.2.md`](release-notes/v0.12.2.md) |
 | 0.12.1 | [`v0.12.1.md`](release-notes/v0.12.1.md) |
@@ -36,10 +38,8 @@
 | 0.11.3 | [`v0.11.3.md`](release-notes/v0.11.3.md) |
 | 0.11.2 | [`v0.11.2.md`](release-notes/v0.11.2.md) |
 | 0.11.1 | [`v0.11.1.md`](release-notes/v0.11.1.md) |
-| 0.11.0 | [`v0.11.0.md`](release-notes/v0.11.0.md) |
-| 0.10.9 | [`v0.10.9.md`](release-notes/v0.10.9.md) |
 
-（更早的 52 个文件见目录）
+（更早的 54 个文件见目录）
 
 ## 设计决策（decisions/）
 
@@ -71,6 +71,7 @@
 | [`store-submit-0.11.3-prompt.md`](decisions/store-submit-0.11.3-prompt.md) | | 版本 | 核心内容 | |
 | [`store-submit-0.11.5-prompt.md`](decisions/store-submit-0.11.5-prompt.md) | 与上一次（0.11.3）不同，这次不需要改任何文案。 |
 | [`store-submit-0.11.7-prompt.md`](decisions/store-submit-0.11.7-prompt.md) | 已安装版本     0.11.5.0 |
+| [`store-submit-0.12.5-prompt.md`](decisions/store-submit-0.12.5-prompt.md) | 前几次（0.11.3 / 0.11.5 / 0.11.7）都是「只换包、列表不动」。这次有一处真的要改： |
 | [`store-trailer-upload.md`](decisions/store-trailer-upload.md) | 微软商店的预告片需要三样，缺一不可： |
 | [`store-upload-0.10.5-prompt.md`](decisions/store-upload-0.10.5-prompt.md) | 从微软商店下载的 0.10.4，进入「设置 → 关于」会显示： |
 | [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
