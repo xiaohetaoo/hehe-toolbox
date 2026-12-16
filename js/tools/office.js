@@ -97,8 +97,9 @@
             pages.forEach(pg => out.addPage(pg));
           }
           const bytes = await out.save();
+          if (!alive()) return;
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'merged.pdf' });
-          if (!outPath) return;
+          if (!outPath || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           /* 【状态行不能是摆设】这个 span 从第一版就创建并塞进「操作」卡片，
            * 但四个操作都只弹 toast、从没往里写过 —— 卡片底部永远留着一行空白，
@@ -128,8 +129,9 @@
           const pages = await out.copyPages(src, parsed.pages);
           pages.forEach(pg => out.addPage(pg));
           const bytes = await out.save();
+          if (!alive()) return;
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'extracted.pdf' });
-          if (!outPath) return;
+          if (!outPath || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (alive()) status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
           if (alive()) toast(`已提取 ${parsed.pages.length} 页`, 'success');
@@ -182,8 +184,9 @@
           rejectEncrypted(doc);
           doc.getPages().forEach(pg => pg.setRotation(degrees((pg.getRotation().angle + angle) % 360)));
           const bytes = await doc.save();
+          if (!alive()) return;
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: file.replace(/\.pdf$/i, '') + '-rotated.pdf' });
-          if (!outPath) return;
+          if (!outPath || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (alive()) status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
           if (alive()) toast('旋转完成', 'success');
@@ -273,8 +276,9 @@
             page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
           }
           const out = await doc.save();
+          if (!alive()) return;
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'images.pdf' });
-          if (!outPath) return;
+          if (!outPath || !alive()) return;
           let bin = ''; const chunk = 0x8000;
           for (let i = 0; i < out.length; i += chunk) bin += String.fromCharCode(...out.subarray(i, i + chunk));
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));

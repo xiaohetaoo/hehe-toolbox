@@ -638,35 +638,49 @@
     desc: '快速编辑系统 Hosts，支持备份还原（写入需管理员权限）', descEn: 'Edit the hosts file with backup and one-click restore',
     keywords: ['hosts', '域名', '解析'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const ta = h('textarea', { class: 'pane-ta mono', style: { minHeight: '320px', fontSize: '12px' } });
       const pathEl = div('field-hint', '');
       const status = h('div', { class: 'field-hint' }, '');
+      let saving = false, backing = false, restoring = false;
       async function load() {
         try {
           const r = await invoke(Channels.CHANNELS.HOSTS.READ);
+          if (!alive()) return;
           ta.value = r.content;
           pathEl.textContent = r.path;
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       }
       const saveBtn = btn('保存并刷新 DNS', 'btn-primary', async () => {
+        if (saving) return;
+        saving = true; saveBtn.disabled = true;
         try {
           await invoke(Channels.CHANNELS.HOSTS.WRITE, ta.value);
+          if (!alive()) return;
           status.innerHTML = '<span class="status-ok">✓ 已保存并刷新 DNS 缓存</span>';
           toast('Hosts 已保存', 'success');
         } catch (e) {
+          if (!alive()) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>`;
           toast('保存失败：' + window.api.errText(e), 'error');
-        }
+        } finally { saving = false; saveBtn.disabled = false; }
       }, 'save');
       const bakBtn = btn('备份当前', 'btn-sm btn-secondary', async () => {
-        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); toast('已备份：' + r.name, 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
+        if (backing) return;
+        backing = true; bakBtn.disabled = true;
+        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); if (alive()) toast('已备份：' + r.name, 'success'); }
+        catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
+        finally { backing = false; bakBtn.disabled = false; }
       });
       const restoreBtn = btn('从备份还原…', 'btn-sm btn-secondary', async () => {
+        if (restoring) return;
+        restoring = true; restoreBtn.disabled = true;
         try {
           const list = await invoke(Channels.CHANNELS.HOSTS.BACKUPS);
+          if (!alive()) return;
           if (!list.length) return toast('没有备份', 'warn');
           const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { defaultPath: list[0], properties: ['openFile'] });
-          if (!p || !p[0]) return;
+          if (!alive() || !p || !p[0]) return;
           /* 【覆盖系统文件必须是危险确认】这是用一份备份整体替换 hosts，
            * 确认框要走 danger（红色主按钮）+ 说清"原内容会被覆盖"，
            * 与同页「保存」「备份」这类非破坏操作的浅色确认区分开。 */
@@ -675,8 +689,12 @@
             message: '将用选中的备份文件整体覆盖当前 hosts（原内容会被替换，且不进回收站）。确定继续？',
             danger: true, okText: '覆盖',
           }))) return;
-          await invoke(Channels.CHANNELS.HOSTS.RESTORE, p[0]); toast('已还原', 'success'); load();
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (!alive()) return;
+          await invoke(Channels.CHANNELS.HOSTS.RESTORE, p[0]);
+          if (!alive()) return;
+          toast('已还原', 'success'); load();
+        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
+        finally { restoring = false; restoreBtn.disabled = false; }
       });
       page.appendChild(div('card', div('card-title', 'Hosts 文件', pathEl),
         div('form-row', saveBtn, bakBtn, restoreBtn),

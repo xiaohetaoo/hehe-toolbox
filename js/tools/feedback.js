@@ -72,11 +72,11 @@
             defaultPath: 'hehe-feedback.txt',
             filters: [{ name: 'Text', extensions: ['txt'] }],
           });
-          if (!p) return;
+          if (!p || page.isConnected === false) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, preview.textContent || '');
-          toast(T('已保存：{p}', { p: p }), 'success');
+          if (page.isConnected !== false) toast(T('已保存：{p}', { p: p }), 'success');
         } catch (e) {
-          toast(window.api.errText(e), 'error');
+          if (page.isConnected !== false) toast(window.api.errText(e), 'error');
         }
       });
       const reloadBtn = btn(T('重新采集'), 'btn-sm btn-text', () => { gather(); }, 'refresh');

@@ -196,7 +196,7 @@
           if (my !== detectSeq) return;
           /* 检测失败与「都没装」在界面上必须能区分：给一条 toast，
            * 卡片保持灰色但文案说明是检测失败而不是未安装。 */
-          toast(T('检测失败：') + window.api.errText(e), 'warn', 4200);
+          if (page.isConnected !== false) toast(T('检测失败：') + window.api.errText(e), 'warn', 4200);
           loading = false;
           failed = true;
           detected = null;

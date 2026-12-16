@@ -523,7 +523,7 @@
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (d && d[0]) { dirIn.value = d[0]; scan(); }
+          if (d && d[0] && page.isConnected !== false) { dirIn.value = d[0]; scan(); }
         } catch (e) {
           if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
         }
@@ -855,7 +855,7 @@
       const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (d && d[0]) { dirIn.value = d[0]; dirIn.dispatchEvent(new Event('input')); }
+          if (d && d[0] && page.isConnected !== false) { dirIn.value = d[0]; dirIn.dispatchEvent(new Event('input')); }
         } catch (e) {
           if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
         }

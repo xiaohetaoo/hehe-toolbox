@@ -65,7 +65,9 @@
     render(page) {
       const preview = h('div', { style: { minHeight: '120px', display: 'flex', justifyContent: 'center' } });
       const result = h('textarea', { class: 'pane-ta readonly mono', readonly: true, placeholder: T('识别结果…'), style: { minHeight: '80px' } });
-      async function decodeImage(img) {
+      async function decodeImage(img, my) {
+        const alive = () => my === loadSeq && page.isConnected !== false;
+        if (!alive()) return;
         const w = img.naturalWidth, h0 = img.naturalHeight;
         /* 二维码识别会把整张图 getImageData 进内存。一张 20000×20000 的
          * 图能申请到 1.6GB 像素数组，标签页会直接崩；先在入口挡下来。 */
@@ -90,11 +92,13 @@
           if (!window.jsQR && Vendor) {
             try { await Vendor.ensure('jsqr'); }
             catch (e) {
+              if (!alive()) return;
               result.value = '';
               toast(T('二维码识别引擎加载失败：') + window.api.errText(e), 'error');
               return;
             }
           }
+          if (!alive()) return;
           const code = window.jsQR ? window.jsQR(data.data, canvas.width, canvas.height) : null;
           if (code && code.data) {
             result.value = code.data;
@@ -107,6 +111,7 @@
           /* getImageData/画布分配仍可能失败（内存不足、上下文丢失）；
            * load 回调里没人接 Promise，必须在这里收口，否则只剩一条
            * 控制台 unhandled rejection，界面看起来是"点了没反应"。 */
+          if (!alive()) return;
           result.value = '';
           toast(T('二维码识别失败：') + window.api.errText(e), 'error');
         }
@@ -135,10 +140,10 @@
           img = h('img', { src: `data:${mime};base64,` + r.b64 });
         }
         preview.appendChild(img);
-        img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img); });
+        img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img, my); });
         /* 解码失败必须有提示：只挂 load 的话，损坏/不支持的图片会让预览区
          * 一直空白，用户以为工具卡死。与 load 对称挂 error。 */
-        img.addEventListener('error', () => { preview.innerHTML = ''; result.value = ''; toast(T('图片加载失败，请确认文件是有效的图片'), 'error'); });
+        img.addEventListener('error', () => { if (my !== loadSeq) return; preview.innerHTML = ''; result.value = ''; if (page.isConnected !== false) toast(T('图片加载失败，请确认文件是有效的图片'), 'error'); });
       }
       const picker = filePicker({
         text: T('拖入或选择二维码图片'),
@@ -152,7 +157,7 @@
            * 把刚画好的预览清空 —— 粘贴完就白屏。 */
           if (selfUpdating) return;
           if (!items.length) { preview.innerHTML = ''; result.value = ''; dropLastUrl(); return; }
-          if (!items[0].virtual) handleFile(items[0].path).catch((e) => toast(window.api.errText(e), 'error'));
+          if (!items[0].virtual) handleFile(items[0].path).catch((e) => { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); });
         }
       });
       /* blob 的 objectURL 生命周期：img 从 DOM 移除后 blob 就不再被引用，
@@ -199,13 +204,13 @@
           preview.innerHTML = '';
           const img = h('img', { src: imgData, style: { maxWidth: '100%' } });
           preview.appendChild(img);
-          img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img); });
-          img.addEventListener('error', () => { preview.innerHTML = ''; toast(T('图片加载失败，请确认剪贴板里是有效的图片'), 'error'); });
+          img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img, my); });
+          img.addEventListener('error', () => { if (my !== loadSeq) return; preview.innerHTML = ''; result.value = ''; if (page.isConnected !== false) toast(T('图片加载失败，请确认剪贴板里是有效的图片'), 'error'); });
           // 剪贴板来源也登记一行（虚拟条目：没有磁盘路径，只作展示）
           selfUpdating = true;
           try { picker.clear(); picker.list.add([{ path: T('剪贴板图片'), name: T('剪贴板图片'), virtual: true }]); }
           finally { selfUpdating = false; }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (my === loadSeq && page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
       page.appendChild(div('card', div('card-title', T('选择图片')), pasteBtn, picker.el, preview));
       page.appendChild(div('card', div('card-title', T('识别结果')),

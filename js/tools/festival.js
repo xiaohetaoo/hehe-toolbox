@@ -44,6 +44,7 @@
         return;
       }
       const date = Holidays.today();
+      const alive = () => page.isConnected !== false;
       let enabled = true;
       let list = [];
       /* 写盘串行化：快速连点「添加/删除」或连续拨开关时，后一次读到旧值时
@@ -96,7 +97,7 @@
           } catch (e) {
             /* 写盘失败时把开关视觉退回最后一次确认保存的状态，避免界面说开着而磁盘没存。 */
             applySw();
-            toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
+            if (alive()) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
             return false;
           }
         });
@@ -117,7 +118,7 @@
             return true;
           } catch (e) {
             /* 不更新内存里的 list —— 界面必须与磁盘一致，否则用户以为加上了。 */
-            toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error', 4200);
+            if (alive()) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error', 4200);
             return false;
           }
         });
@@ -275,7 +276,7 @@
             /* 按字段匹配而非对象引用：添加/规范化会生成新对象，旧引用可能对不上。 */
             const ok = await changeList((cur) => cur.filter(
               (x) => !(x.name === target.name && x.m === target.m && x.d === target.d)));
-            if (ok) toast(T('已删除'), 'success', 1800);
+            if (ok && alive()) toast(T('已删除'), 'success', 1800);
           });
           row.appendChild(del);
           listBox.appendChild(row);

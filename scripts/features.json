@@ -157,6 +157,7 @@
       "test-r264-fixes.js",
       "test-r265-fixes.js",
       "test-r266-fixes.js",
+      "test-r267-fixes.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",
