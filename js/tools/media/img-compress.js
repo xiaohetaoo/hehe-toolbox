@@ -199,12 +199,10 @@ register({
           }, mime, q);
         });
       }
-      function drawTo(img, mime, q, dimScale) {
-        /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
-         * `parseInt(...) || 0` 会把 -100 当有效宽度，w/h2 被算成负数后再夹到
-         * 1px，整批图静默输出成 1×1。0 仍然表示「不限」。 */
-        const mwRaw = parseInt(maxWIn.value, 10);
-        const mw = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : 0;
+      function drawTo(img, mime, q, dimScale, maxW) {
+        /* maxW 由开跑时的参数快照传入：编码期间用户改「最大宽」不能让同一张图
+         * 的几轮试探用不同尺寸，也不能让后半批参数漂移。 */
+        const mw = maxW || 0;
         let w = img.naturalWidth * (dimScale || 1), h2 = img.naturalHeight * (dimScale || 1);
         if (mw && w > mw) { h2 = h2 * mw / w; w = mw; }
         w = Math.max(1, Math.round(w)); h2 = Math.max(1, Math.round(h2));
@@ -218,7 +216,7 @@ register({
         ctx.drawImage(img, 0, 0, w, h2);
         return canvasToDataUrl(canvas, mime, q);
       }
-      async function encodeTarget(img, mime, targetKB) {
+      async function encodeTarget(img, mime, targetKB, maxW) {
         const target = Math.max(5, targetKB) * 1024;
 
         /* PNG 是无损格式：canvas.toDataURL('image/png', q) 的 quality 参数**会被忽略**，
@@ -226,7 +224,7 @@ register({
          * 结果就是「无论怎么调都超目标，一路降到底」。
          * 所以 PNG 走**尺寸逼近**：按体积与像素数的平方关系估算缩放比，再微调几轮。 */
         if (mime === 'image/png') {
-          return encodeTargetBySize(img, mime, target);
+          return encodeTargetBySize(img, mime, target, maxW);
         }
 
         let dimScale = 1;
@@ -234,20 +232,20 @@ register({
           let lo = 5, hi = 95, best = null, bestSize = Infinity;
           while (lo <= hi) {
             const q = Math.round((lo + hi) / 2);
-            const du = await drawTo(img, mime, q / 100, dimScale);
+            const du = await drawTo(img, mime, q / 100, dimScale, maxW);
             const size = dataUrlBytes(du);
             if (size <= target) { if (best === null || size > bestSize) { best = du; bestSize = size; } lo = q + 1; }
             else hi = q - 1;
           }
           if (best) return best;
-          if (round === 3) return drawTo(img, mime, 0.05, dimScale);
+          if (round === 3) return drawTo(img, mime, 0.05, dimScale, maxW);
           dimScale *= 0.7;
         }
       }
 
       /* 按尺寸逼近体积：体积近似正比于像素数（无损格式下尤其成立）。
        * 先算理论缩放，再二分微调，最多 6 轮。 */
-      async function encodeTargetBySize(img, mime, target) {
+      async function encodeTargetBySize(img, mime, target, maxW) {
         const w0 = img.naturalWidth || img.width;
         const h0 = img.naturalHeight || img.height;
         let scale = 1;
@@ -256,7 +254,7 @@ register({
         for (let round = 0; round < 6; round++) {
           const w = Math.max(1, Math.round(w0 * scale));
           const h = Math.max(1, Math.round(h0 * scale));
-          const du = await drawTo(img, mime, 1, scale);
+          const du = await drawTo(img, mime, 1, scale, maxW);
           const size = dataUrlBytes(du);
           if (size <= target) {
             // 达标：记录当前结果，然后尝试**放大**一点以更贴近上限（画质更好）
@@ -276,7 +274,7 @@ register({
         }
         if (best) return best;
         // 实在压不下去：给一个明显降尺寸的结果，界面会显示实际体积
-        return drawTo(img, mime, 1, 0.05);
+        return drawTo(img, mime, 1, 0.05, maxW);
       }
       async function run() {
         if (!picker.count) return toast('请先选择图片', 'warn');
@@ -294,6 +292,21 @@ register({
         prog.show(); status.textContent = '';
         const paths = picker.paths.slice();
         const outDir = outDirIn.value.trim() || (window.PathText.dirname(paths[0]) + '/hehe-compressed');
+        /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
+         * `parseInt(...) || 0` 会把 -100 当有效宽度，w/h2 被算成负数后再夹到
+         * 1px，整批图静默输出成 1×1。0 仍然表示「不限」。 */
+        const mwRaw = parseInt(maxWIn.value, 10);
+        const maxWOpt = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : 0;
+        /* 所有参数在开跑时快照：处理期间改模式/格式/质量/目标/最大宽，
+         * 只影响下一轮，不会让同一批里前后文件用不同口径（同一个 target
+         * 二分编码中途改最大宽还会让几轮试探的尺寸基准不一致）。 */
+        const copts = {
+          mode: modeSel.value,
+          fmt: fmtSel.value,
+          quality: Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100,
+          targetKB: parseInt(targetIn.value) || 200,
+          maxW: maxWOpt,
+        };
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
           /* 建目录失败是整批的根因，不能吞掉后让每张图各自报错（R24-32）。 */
           if (runToken === imgRunSeq) {
@@ -324,20 +337,20 @@ register({
             const img = await loadImg(p);
             const orig = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
             let mime;
-            if (fmtSel.value === 'smart') mime = hasAlpha(img) ? 'image/webp' : 'image/jpeg';
-            else mime = fmtSel.value;
+            if (copts.fmt === 'smart') mime = hasAlpha(img) ? 'image/webp' : 'image/jpeg';
+            else mime = copts.fmt;
             let du;
-            if (modeSel.value === 'target') {
-              du = await encodeTarget(img, mime, parseInt(targetIn.value) || 200);
-            } else if (modeSel.value === 'smart') {
-              const du80 = await drawTo(img, mime, 0.8, 1);
+            if (copts.mode === 'target') {
+              du = await encodeTarget(img, mime, copts.targetKB, copts.maxW);
+            } else if (copts.mode === 'smart') {
+              const du80 = await drawTo(img, mime, 0.8, 1, copts.maxW);
               if (dataUrlBytes(du80) < orig * 0.92) du = du80;
               else {
-                const du60 = await drawTo(img, mime, 0.6, 1);
+                const du60 = await drawTo(img, mime, 0.6, 1, copts.maxW);
                 du = dataUrlBytes(du60) < dataUrlBytes(du80) ? du60 : du80;
               }
             } else {
-              du = await drawTo(img, mime, Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100, 1);
+              du = await drawTo(img, mime, copts.quality, 1, copts.maxW);
             }
             /* 【绝不能输出比原图更大的文件】
              * target 模式：源图本来就 ≤ 目标时，encodeTarget 会去找
@@ -346,11 +359,11 @@ register({
              * 判据统一在 lib/img-pick.js（纯函数，可单测）。
              * 保留原图时直接读原文件字节 —— 不重新编码，做到逐字节等同。 */
             const candBytes = dataUrlBytes(du);
-            const targetBytesAbs = modeSel.value === 'target' ? (parseInt(targetIn.value) || 200) * 1024 : undefined;
+            const targetBytesAbs = copts.mode === 'target' ? copts.targetKB * 1024 : undefined;
             const decision = (window.ImgPick || {}).decideOutcome
               ? window.ImgPick.decideOutcome({
                 origBytes: orig,
-                mode: modeSel.value,
+                mode: copts.mode,
                 targetBytes: targetBytesAbs,
                 candidate: { bytes: candBytes },
               })
@@ -372,7 +385,7 @@ register({
              * 会拼出 `photo.C:\dir\photo` 这种非法输出名。 */
             const origExt = dot > 0 ? '.' + name.slice(dot + 1).toLowerCase() : '';
             const wantExt = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';
-            const fmtExpl = fmtSel.value !== 'smart';
+            const fmtExpl = copts.fmt !== 'smart';
             const fmtDiff = wantExt !== origExt && !(origExt === '.jpeg' && wantExt === '.jpg');
             const mustConvert = fmtExpl && fmtDiff;
             const useOrig = decision.useOriginal && !mustConvert;
@@ -416,7 +429,7 @@ register({
              * encodeTarget 从 q95 往下找不到 ≤ 目标的档位时会返回"能压到的最小结果"，
              * 那个结果仍可能高于目标。界面原来只看有没有变小（pct >= 0 就绿），
              * 用户以为达标了，实际拿去上传仍然超限。 */
-            const targetMissed = modeSel.value === 'target'
+            const targetMissed = copts.mode === 'target'
               && targetBytesAbs > 0 && newSize > targetBytesAbs;
             if (targetMissed) missCount++;
             ok++; totalBefore += orig; totalAfter += newSize;

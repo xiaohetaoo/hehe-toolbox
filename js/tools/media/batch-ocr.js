@@ -90,6 +90,8 @@ register({
         /* 本轮必须锁定开始时的目录：识别期间用户还能点「选择文件夹…」，
          * 若继续读可变的 dir，后面每张图都会去新目录找旧目录的文件名。 */
         const runDir = dir;
+        /* 语言也锁定：整批识别期间切换语言只影响下一批，不能中间几张中文几张英文。 */
+        const runLang = langSel.value;
         const myRun = ++ocrSeq;
         cancelFlag = false;
         running = true; prog.show(); out.value = '';
@@ -117,7 +119,7 @@ register({
                * 宁可跳过一张，不要让整批停死。
                * 超时值取单张的默认值：批量的慢是"张数多"，不是"单张慢"。 */
               const res = await OcrGuard.withTimeout(
-                window.Tesseract.recognize(imgDataUrl(p, r.b64), langSel.value, {
+                window.Tesseract.recognize(imgDataUrl(p, r.b64), runLang, {
                   workerPath: 'node_modules/tesseract.js/dist/worker.min.js', corePath: 'node_modules/tesseract.js-core'
                 }),
                 OcrGuard.DEFAULT_TIMEOUT_MS

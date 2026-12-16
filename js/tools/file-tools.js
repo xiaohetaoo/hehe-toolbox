@@ -1143,8 +1143,8 @@
               quickJob = null;
             }
           } catch (e) {}
-        });
-        invoke(Channels.CHANNELS.SEARCH.QUICK, { root, q, limit: +limitSel.value }).then((r) => {
+        }, { filter: (d) => d.qsToken === String(runToken) });
+        invoke(Channels.CHANNELS.SEARCH.QUICK, { root, q, limit: +limitSel.value, clientToken: String(runToken) }).then((r) => {
           if (runToken !== quickRunSeq) {
             /* 这趟已经过期（用户又搜了一次或离开了页面）：任务刚建出来，
              * 必须立刻杀掉，否则它在后台扫完整个盘却没有任何界面收尾。 */
@@ -1342,14 +1342,14 @@
               status.textContent = j.error ? ('✗ ' + j.error) : `完成：命中 ${j.matched} 行 · 搜索 ${j.scanned.toLocaleString()} 个文件（遍历 ${(j.walked || 0).toLocaleString()} 个）· ${j.ms}ms`;
             }
           } catch (e) {}
-        });
+        }, { filter: (d) => d.csToken === String(runToken) });
         /* 【补兜底】原来是裸 `await invoke(Channels.CHANNELS.CONTENT.SEARCH, ...)`：
          * 失败时抛在这里，而 startBtn.disabled = true 已在前面生效，
          * 「搜索」按钮永久变灰；同时上面刚注册的 job:stream 监听器也没人取消
          * （unsub 只在成功路径里被调用），造成监听器泄漏。 */
         let r;
         try {
-          r = await invoke(Channels.CHANNELS.CONTENT.SEARCH, { root, q, useRegex: regexChk.checked, ci: ciChk.checked, exts: extIn.value.trim(), limit: 1000 });
+          r = await invoke(Channels.CHANNELS.CONTENT.SEARCH, { root, q, useRegex: regexChk.checked, ci: ciChk.checked, exts: extIn.value.trim(), limit: 1000, clientToken: String(runToken) });
         } catch (e) {
           /* 【过期的那趟不能碰任何状态】这条 catch 里的每个动作
            * （退订 unsub、复位按钮、jobId = null、弹错误 toast）都是

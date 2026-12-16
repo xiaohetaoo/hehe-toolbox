@@ -289,6 +289,9 @@
    * 链条存在 store 里（settings.chains），与其它偏好同一套机制：
    * 它有容量上限、有损坏容错，不需要另建一套持久化。 */
   const STORE_KEY = 'settings.chains';
+  /* 写盘串行化：改名输入框每次击键都会触发保存，并发 IPC 完成顺序
+   * 不保证与触发顺序一致，旧快照晚落盘会把新名字/新步骤盖回去。 */
+  let saveQueue = Promise.resolve(true);
 
   async function loadChains() {
     try {
@@ -297,8 +300,14 @@
     } catch (e) { return []; }
   }
   async function saveChains(list) {
-    try { await invoke(Channels.CHANNELS.STORE.SET, STORE_KEY, list); }
-    catch (e) { toast('保存工具链失败：' + window.api.errText(e), 'error'); }
+    let snapshot;
+    try { snapshot = JSON.parse(JSON.stringify(list)); } catch (e) { snapshot = list; }
+    const run = saveQueue.then(async () => {
+      try { await invoke(Channels.CHANNELS.STORE.SET, STORE_KEY, snapshot); return true; }
+      catch (e) { toast('保存工具链失败：' + window.api.errText(e), 'error'); return false; }
+    });
+    saveQueue = run.catch(() => false);
+    return run;
   }
 
   /* ============ 执行引擎 ============
@@ -403,6 +412,7 @@
       /* 【per-run 序号】工具链是多步骤批量处理（可能几分钟），切页后
        * 不应继续写文件，也不应 toast 到新页面。 */
       let chainRunSeq = 0;
+      let loadSeq = 0, initDone = null;
       /* 【离开页面只清进度行，不动 running】
        * run() 的 finally 一定会跑（返回/异常/序号过期都走它），所以 running
        * 与按钮本来就会被复位 —— 这里再置一次反而危险：runChain 还在后台写文件，
@@ -445,7 +455,10 @@
       }
 
       async function reload(keepSel) {
-        chains = await loadChains();
+        const my = ++loadSeq;
+        const loaded = await loadChains();
+        if (my !== loadSeq) return;
+        chains = loaded;
         if (keepSel != null && keepSel < chains.length) selected = keepSel;
         else if (selected >= chains.length) selected = chains.length - 1;
         paintList();
@@ -468,8 +481,9 @@
           const del = btn('删除', 'btn-sm btn-text', async (e) => {
             e.stopPropagation();
             chains.splice(i, 1);
+            const ok = await saveChains(chains);
+            if (!ok) { await reload(); return; }
             if (selected >= chains.length) selected = chains.length - 1;
-            await saveChains(chains);
             paintList(); paintEditor();
           });
           row.appendChild(del);
@@ -614,9 +628,12 @@
       });
 
       const newBtn = btn('新建', 'btn-sm btn-secondary', async () => {
+        /* 等首次读盘结束再新建：否则读盘结果回来会直接把刚建的链条覆盖掉。 */
+        if (initDone) await initDone;
         chains.push({ name: '工具链 ' + (chains.length + 1), steps: [], params: {} });
         selected = chains.length - 1;
-        await saveChains(chains);
+        const ok = await saveChains(chains);
+        if (!ok) { await reload(); return; }
         paintList(); paintEditor();
       });
 
@@ -627,7 +644,7 @@
       page.appendChild(div('card', div('card-title', '待处理文件'), picker.el, fileCount));
       page.appendChild(div('card', div('card-title', '执行'), div('form-row', runBtn, progressLine), reportBox));
 
-      reload();
+      initDone = reload();
     },
   });
 })();

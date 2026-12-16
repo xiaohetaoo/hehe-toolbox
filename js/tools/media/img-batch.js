@@ -93,6 +93,12 @@ register({
         picker.setLocked(true);
         let outDir = outDirIn.value.trim();
         const paths = picker.paths.slice();
+        /* 参数在开跑时快照：处理期间用户改缩放/旋转/格式/质量不能只影响后半批。
+           （参数控件不锁，允许先调好下一轮参数，但不能侵入正在跑的这一批。） */
+        const scaleOpt = Math.min(500, Math.max(10, parseInt(scaleIn.value) || 100));
+        const rotOpt = parseInt(rotateSel.value) || 0;
+        const fmtOpt = fmtSel.value;
+        const qualityOpt = Math.min(100, Math.max(10, parseInt(qualityIn.value) || 85)) / 100;
         if (!outDir) {
           const firstDir = window.PathText.dirname(paths[0]);
           outDir = firstDir + '/hehe-processed';
@@ -113,7 +119,7 @@ register({
             const img = await loadImg(p);
             const canvas = document.createElement('canvas');
             let w = img.naturalWidth, h2 = img.naturalHeight;
-            const scale = Math.min(500, Math.max(10, parseInt(scaleIn.value) || 100));
+            const scale = scaleOpt;
             if (wReq || hReq) {
               if (wReq && hReq) { w = wReq; h2 = hReq; }
               else if (wReq) { w = wReq; h2 = Math.max(1, Math.round(w * img.naturalHeight / img.naturalWidth)); }
@@ -123,7 +129,7 @@ register({
              * Math.round 后是 0，canvas.width=0 会让 toDataURL 直接抛
              * IndexSizeError，整张记成失败。尺寸下限固定为 1。 */
             w = Math.max(1, w); h2 = Math.max(1, h2);
-            const rot = parseInt(rotateSel.value) || 0;
+            const rot = rotOpt;
             const outW = (rot === 90 || rot === 270) ? h2 : w;
             const outH = (rot === 90 || rot === 270) ? w : h2;
             /* 【画布面积要设上限】宽高框只夹到 16384，两个都填满就是
@@ -143,12 +149,12 @@ register({
             ctx.translate(canvas.width / 2, canvas.height / 2);
             ctx.rotate(rot * Math.PI / 180);
             ctx.drawImage(img, -w / 2, -h2 / 2, w, h2);
-            let mime = fmtSel.value;
+            let mime = fmtOpt;
             if (mime === 'keep') {
               const ext = p.split('.').pop().toLowerCase();
               mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
             }
-            const q = Math.min(100, Math.max(10, parseInt(qualityIn.value) || 85)) / 100;
+            const q = qualityOpt;
             const dataUrl = canvas.toDataURL(mime, q);
             /* 【编码完再判一次停止】循环开头只能挡住"下一张"，而一张 4000×3000
              * 的图解码 + 编码可能耗时数秒。用户点「停止」或切页发生在这一段时间里时，

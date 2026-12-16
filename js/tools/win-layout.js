@@ -167,11 +167,6 @@ function layoutPreviewSvg(kind, w, h, n) {
   const { invoke } = window.api;
   const MOD = 'system';
 
-  let chosen = [];   // 选中的窗口 hwnd 列表
-  let windows = [];  // 全部窗口
-  let layout = 'v-split';
-  let gap = 8;
-
   window.LayoutCalc = { LAYOUTS, computeLayout, LAYOUT_CS, layoutPreviewSvg };
 
   window.Registry.register({
@@ -185,20 +180,35 @@ function layoutPreviewSvg(kind, w, h, n) {
     keywords: ['窗口', '布局', '分屏', '四宫格', '排列', '平铺', 'window', 'layout',
       'tile', 'split', 'grid', 'arrange'],
     render(page) {
+      /* 状态放在本页闭包里：页面被丢弃重建时不会把上次的 hwnd/间距带到新页面。 */
+      let chosen = [];
+      let windows = [];
+      let layout = 'v-split';
+      let gap = 8;
+      let loadSeq = 0, applySeq = 0;
       const listBox = div('wl-list');
       const status = div('field-hint', '');
       const gapInput = h('input', { class: 'input input-sm', type: 'number', value: '8', min: '0', max: '40', style: { width: '80px' } });
       gapInput.addEventListener('input', () => { gap = Math.max(0, Math.min(40, Number(gapInput.value) || 0)); });
+      gapInput.addEventListener('change', () => { gapInput.value = String(gap); });
 
       async function loadWindows() {
+        const my = ++loadSeq;
         try {
           /* 【必须绕缓存】点「刷新」就是要看此刻真实的窗口列表；主进程对
            * WINMGR.LIST 有 30 秒缓存，不传 force 的话刚打开/关掉的窗口看不见，
            * 用户会以为枚举坏了。 */
           const rows = await invoke(Channels.CHANNELS.WINMGR.LIST, { force: true });
-          windows = rows || [];
+          if (my !== loadSeq || !listBox.isConnected) return;
+          windows = Array.isArray(rows) ? rows : [];
+          /* 刷新后裁剪已关闭窗口的 hwnd：否则状态行仍按旧数量显示，
+           * 点击排列还会对不存在的窗口发 PLACE 并把失败算进去。 */
+          const live = new Set(windows.map((w) => w.hwnd));
+          chosen = chosen.filter((hw) => live.has(hw));
           renderList();
+          paintStatus();
         } catch (e) {
+          if (my !== loadSeq || !listBox.isConnected) return;
           status.textContent = '';
           toast('枚举窗口失败：' + window.api.errText(e), 'error');
         }
@@ -256,36 +266,61 @@ function layoutPreviewSvg(kind, w, h, n) {
       }
       renderLayouts();
 
-      async function apply() {
-        if (!chosen.length) return toast('先勾选要排列的窗口', 'warn');
+      const applyBtn = btn('排列这些窗口', 'btn-primary', async () => {
+        if (applyBtn.disabled) return;
+        /* 快照本次排列的目标/布局/间距：await 期间用户改勾选或布局不能影响正在跑的这一批。 */
+        const targets = chosen.slice();
+        if (!targets.length) return toast('先勾选要排列的窗口', 'warn');
+        const myLayout = layout, myGap = gap;
+        const my = ++applySeq;
+        applyBtn.disabled = true;
         status.textContent = '排列中…';
         try {
           /* 可用区域 = 主显示器工作区（排除任务栏）。
            * 不去查每个窗口在哪台显示器：跨屏排列的预期本来就不明确，
            * 先做「摆到主屏」这个确定的行为，并在提示里说明。 */
           const info = await invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null);
+          if (my !== applySeq) return;
           const area = (info && info.workArea) || { x: 0, y: 0, width: 1366, height: 768 };
-          const rects = computeLayout(layout, area, chosen.length, gap);
+          const rects = computeLayout(myLayout, area, targets.length, myGap);
           let ok = 0;
-          for (let i = 0; i < chosen.length; i++) {
+          for (let i = 0; i < targets.length; i++) {
+            if (my !== applySeq) return;
             const r = rects[i % rects.length];
             try {
-              await invoke(Channels.CHANNELS.WINMGR.PLACE, chosen[i], r.x, r.y, r.width, r.height);
+              await invoke(Channels.CHANNELS.WINMGR.PLACE, targets[i], r.x, r.y, r.width, r.height);
               ok++;
             } catch (e) { /* 单个失败不影响其余（有些窗口拒绝被移动） */ }
           }
-          status.textContent = '已排列 ' + ok + '/' + chosen.length + ' 个窗口';
-          toast(ok === chosen.length ? '已排列 ' + ok + ' 个窗口' : ok + ' 个成功、' + (chosen.length - ok) + ' 个拒绝移动',
-            ok === chosen.length ? 'success' : 'warn');
+          if (my !== applySeq) return;
+          status.textContent = '已排列 ' + ok + '/' + targets.length + ' 个窗口';
+          toast(ok === targets.length ? '已排列 ' + ok + ' 个窗口' : ok + ' 个成功、' + (targets.length - ok) + ' 个拒绝移动',
+            ok === targets.length ? 'success' : 'warn');
         } catch (e) {
+          if (my !== applySeq) return;
           status.textContent = '';
           toast(window.api.errText(e), 'error');
+        } finally {
+          if (my === applySeq) applyBtn.disabled = false;
         }
-      }
+      }, 'layout');
+      const lcWinLayout = window.registerPageLifecycle
+        ? window.registerPageLifecycle('win-layout', {
+          onLeave() {
+            /* 离页后不再继续对后续窗口发 PLACE；复位按钮供保活复用。 */
+            applySeq++;
+            try { applyBtn.disabled = false; } catch (e) {}
+          },
+        })
+        : null;
+      if (!lcWinLayout) window.App.onCleanup(() => {
+        applySeq++;
+        try { applyBtn.disabled = false; } catch (e) {}
+      });
 
       const refreshBtn = btn('刷新', 'btn-sm btn-secondary', loadWindows, 'refresh');
       const allBtn = btn('全选', 'btn-sm btn-text', () => {
-        chosen = windows.map((w) => w.hwnd);
+        chosen = Array.from(new Set(windows.map((w) => w.hwnd)));
         renderList(); paintStatus();
       });
       const noneBtn = btn('清空选择', 'btn-sm btn-text', () => {
@@ -300,7 +335,7 @@ function layoutPreviewSvg(kind, w, h, n) {
         div('form-row', refreshBtn, allBtn, noneBtn),
         listBox));
       page.appendChild(div('card', div('card-title', '应用'),
-        div('form-row', btn('排列这些窗口', 'btn-primary', apply, 'layout'), status),
+        div('form-row', applyBtn, status),
         div('field-hint', '窗口会被摆到主显示器的工作区（不含任务栏）。'
           + '最小化或最大化的窗口会先恢复再移动 —— 这是 Win32 的要求。')));
       paintStatus();

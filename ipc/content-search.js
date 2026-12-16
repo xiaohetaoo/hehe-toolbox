@@ -17,9 +17,12 @@ module.exports = function register(deps) {
   const { handle, jobs, send, nextJobSeq, setLatestCancelable, walkDir, fsp, RegexWorker, searchLines } = deps;
 
 /* ================= IPC: 文件内容搜索（流式） ================= */
-handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
+handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit, clientToken }) => {
   if (typeof q !== 'string' || !q.trim()) throw new Error('请输入搜索内容');
   const id = 'cs' + nextJobSeq();
+  /* 同快扫：把请求 token 原样带回 job:stream，供渲染层在认领任务 id 前过滤旧任务残留事件。 */
+  const csToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
+  const emit = (payload) => send('job:stream', csToken ? { id, csToken, ...payload } : { id, ...payload });
   const cancelRef = { canceled: false };
   const kill = () => { cancelRef.canceled = true; };
   jobs.set(id, { cancel: kill });
@@ -39,7 +42,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
     if (useRegex) {
       /* 这里的 g 只是语法预校验，与下面的实际执行保持一致（同样要带 g） */
       try { new RegExp(q, ci ? 'gi' : 'g'); }
-      catch (err) { send('job:stream', { id, data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
+      catch (err) { emit({ data: JSON.stringify({ done: true, error: '正则无效：' + err.message }) }); jobs.delete(id); return; }
     } else {
       re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
     }
@@ -61,7 +64,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
      * 两者必须分开报：原来只要进回调就 scanned++，扩展名过滤、超大文件、
      * 二进制与读失败全被算进「已搜索」，进度条数字比实际处理量大一大截。 */
     let matched = 0, scanned = 0, walked = 0, lastSend = 0, slowTimedOut = false, batch = [];
-    const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
+    const sendBatch = () => { if (batch.length) { emit({ data: JSON.stringify({ rows: batch }) }); batch = []; } };
     /* 【正则模式分批喂 worker】每条都起一个 worker 要 24ms 左右（实测），
      * 大目录下几千个文件白等多分钟。攒到 40 个文件或 8MB 就整批复用同一个
      * worker；命中顺序仍是遍历顺序，输出与逐文件处理完全一致。 */
@@ -147,7 +150,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
           }
         }
         const now = Date.now();
-        if (now - lastSend > 400) { lastSend = now; sendBatch(); send('job:stream', { id, data: JSON.stringify({ scanned, matched, walked }) }); }
+        if (now - lastSend > 400) { lastSend = now; sendBatch(); emit({ data: JSON.stringify({ scanned, matched, walked }) }); }
         if (matched >= cap) { cancelRef.canceled = true; return; }
       }
     };
@@ -174,14 +177,14 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit }) => {
         ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
           + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
         : null;
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, walked, ms: Date.now() - t0, error: slowHint }) });
+      emit({ data: JSON.stringify({ done: true, matched, scanned, walked, ms: Date.now() - t0, error: slowHint }) });
     } catch (err) {
       /* 【任务必须自己收尾】walkDir 在根目录不存在/无权读取时会抛，
        * 原实现没有 catch/finally：job 永远留在 jobs 里，界面收不到 done，
        * 一直停在「正在搜索」。搜索根是用户选的目录，盘符拔出、网络盘
        * 断线、权限被改都能触发，不是理论路径。 */
       sendBatch();
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, walked, error: err.message || String(err), ms: Date.now() - t0 }) });
+      emit({ data: JSON.stringify({ done: true, matched, scanned, walked, error: err.message || String(err), ms: Date.now() - t0 }) });
     } finally {
       jobs.delete(id);
     }

@@ -14,7 +14,8 @@
     desc: '删不掉、提示被占用时，查出是哪个进程占着它，并可一键结束它来解锁（Windows Restart Manager）', descEn: 'Find which process is locking a file and release it by closing that process',
     keywords: ['占用', '解锁', '删不掉', '被占用', 'lock', 'unlock', 'handle', '正在使用'],
     render(page) {
-      const state = { items: [], lockers: [], notes: [] };
+      const state = { items: [], lockers: [], notes: [], seq: 0 };
+      let unlocking = false;
 
       /* 顶部说明：讲清「能做什么、不能做什么」。
        * 同类工具常号称「强制解锁」，实际是杀进程或强删句柄，
@@ -67,6 +68,7 @@
            * 所以这里留着它，并且**不假设它已经有值**：
            * undefined 表示「还没查出来」，交给 ensureTypes() 去确认，
            * 不要拿 false 当「它是文件」。 */
+          state.seq++;
           state.items = items.map((x) => ({
             path: x.path,
             name: x.name || String(x.path).split(/[\\/]/).pop(),
@@ -179,74 +181,70 @@
        * 详见 lib/channels.js 里 UNLOCK 的注释。 */
       async function unlockOne(row) {
         const targets = row ? [row] : state.lockers.slice();
-        if (!targets.length) return;
-        const names = targets.map((x) => x.procName || x.name || ('PID ' + x.pid));
+        if (!targets.length || unlocking) return;
+        const names = targets.map((x) => (x.procName || x.name || ('PID ' + x.pid)));
         /* 服务类先在界面上挡一层：后台也会挡，但提前说清能少一次无谓的确认 */
         const svc = targets.filter((x) => x.type === 'service');
         if (row && svc.length) {
           return toast('这是系统服务，请到「服务管理」里停止它，不要直接结束', 'warn');
         }
-        const ok = await confirmBox({
-          title: targets.length === 1 ? '结束进程并解锁' : '结束 ' + targets.length + ' 个进程并解锁',
-          message: '将要结束：' + names.join('、') + '。\n\n' +
-            '注意：如果它们正在处理你的文件，未保存的数据会丢失。\n' +
-            '系统关键进程与服务会被自动拒绝。\n\n' +
-            '结束后会自动重查一次，确认文件是否真的解开了。',
-          danger: true, okText: '结束并解锁',
-        });
-        if (!ok) return;
+        const my = state.seq;
         const paths = state.items.map((it) => it.path);
+        unlocking = true;
         try {
-          const r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
-            paths,
-            pids: targets.map((x) => x.pid),
+          const ok = await confirmBox({
+            title: targets.length === 1 ? '结束进程并解锁' : '结束 ' + targets.length + ' 个进程并解锁',
+            message: '将要结束：' + names.join('、') + '。\n\n' +
+              '注意：如果它们正在处理你的文件，未保存的数据会丢失。\n' +
+              '系统关键进程与服务会被自动拒绝。\n\n' +
+              '结束后会自动重查一次，确认文件是否真的解开了。',
+            danger: true, okText: '结束并解锁',
           });
-          /* 文案统一由主进程给（unlockSummary），界面只负责展示 ——
-           * 两边各拼一份必然分叉：主进程说"已结束 2 个"、界面说"解锁成功"，
-           * 而实际上文件还锁着。 */
-          if (r && r.summary) {
-            toast(r.summary, r.ok ? 'success' : 'warn', r.ok ? 2600 : 5000);
+          if (!ok) return;
+          if (my !== state.seq || !resultBox.isConnected) return toast('选择已变化，已取消本次解锁', 'warn');
+          try {
+            const r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
+              paths,
+              pids: targets.map((x) => x.pid),
+            });
+            /* 文案统一由主进程给（unlockSummary）… */
+            if (r && r.summary) {
+              toast(r.summary, r.ok ? 'success' : 'warn', r.ok ? 2600 : 5000);
+            }
+            /* 选择在解锁期间变化后，不把旧目标的结果写进新选择里。 */
+            if (my !== state.seq || !resultBox.isConnected) return;
+            const notes = [];
+            if (r && r.missing && r.missing.length) {
+              notes.push('这些进程已经自行退出，无需结束：' + r.missing.join('、') +
+                '（文件现在应该可以删了，可以再试一次原操作）');
+            }
+            for (const b of (r && r.blocked) || []) {
+              notes.push('未结束「' + b.name + '」（PID ' + b.pid + '）：' + b.reason);
+            }
+            for (const f of (r && r.failed) || []) {
+              notes.push('结束「' + f.name + '」（PID ' + f.pid + '）失败：' + (f.error || '未知原因'));
+            }
+            if (r && r.stillLocked) {
+              notes.push('文件仍然被占用' + (r.remaining && r.remaining.length
+                ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
+                : '') + '。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。');
+            }
+            if (r && r.recheckFailed && !r.stillLocked) {
+              notes.push('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），'
+                + '请直接试一次删除 / 改名确认是否真的解开了。');
+            }
+            if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
+            state.notes = notes;
+          } catch (e) {
+            if (my !== state.seq || !resultBox.isConnected) return;
+            toast(window.api.errText ? window.api.errText(e) : (e && e.message) || '解锁失败', 'error');
+            state.notes = [];
           }
-          /* 【三种"没做成"要分别说清，不能都靠 summary 一句带过】
-           * 真机验证时踩到：持有者在我们查询之后自行退出了，
-           * 通道返回 { ok:false, missing:[pid], reason:'已经不在占用列表里' }，
-           * 而当时的界面**一个字都没显示** —— 用户点了「结束并解锁」，
-           * 既没看到成功也没看到失败，只能反复点。
-           * 这里把三类结果都落到 notes 上：
-           *   missing  已经自己退出了（等于解锁了，但要说清）
-           *   blocked  被安全判据拒绝（要解释为什么）
-           *   failed   执行失败（带原因） */
-          const notes = [];
-          if (r && r.missing && r.missing.length) {
-            notes.push('这些进程已经自行退出，无需结束：' + r.missing.join('、') +
-              '（文件现在应该可以删了，可以再试一次原操作）');
-          }
-          for (const b of (r && r.blocked) || []) {
-            notes.push('未结束「' + b.name + '」（PID ' + b.pid + '）：' + b.reason);
-          }
-          for (const f of (r && r.failed) || []) {
-            notes.push('结束「' + f.name + '」（PID ' + f.pid + '）失败：' + (f.error || '未知原因'));
-          }
-          if (r && r.stillLocked) {
-            notes.push('文件仍然被占用' + (r.remaining && r.remaining.length
-              ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
-              : '') + '。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。');
-          }
-          /* 【复核失败要单独说】进程确实结束了，但重查占用这一步失败了 ——
-           * 这时既不能说"已解锁"（删除可能仍然失败），也不能不说，
-           * 否则用户只看到一句"已结束 1 个进程"就回去删，删不掉又回来。 */
-          if (r && r.recheckFailed && !r.stillLocked) {
-            notes.push('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），'
-              + '请直接试一次删除 / 改名确认是否真的解开了。');
-          }
-          /* reason 只在"完全没做事"时补一句，避免与上面的 notes 重复 */
-          if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
-          state.notes = notes;
-        } catch (e) {
-          toast(window.api.errText ? window.api.errText(e) : (e && e.message) || '解锁失败', 'error');
-          state.notes = [];
+          if (my !== state.seq || !resultBox.isConnected) return;
+          scan();   // 无论成败都重查：失败了也要让用户看到"还剩下谁"
+        } finally {
+          unlocking = false;
         }
-        scan();   // 无论成败都重查：失败了也要让用户看到"还剩下谁"
       }
 
       /* 【已移除 killOne】它原来只做「结束进程」，不复核、不重查占用，
@@ -308,7 +306,10 @@
          * 所以先切片，之后类型、任务、结果归并全部基于快照；和最新选择不一致
          * 时只说一句「选择已变，请重扫」，不去猜用户想查哪一批。 */
         const snapshot = state.items.slice();
+        const my = ++state.seq;
         await resolveTypes(snapshot);
+        /* 选择或新一轮扫描已经变化：旧结果不得再写 DOM / 状态。 */
+        if (my !== state.seq) return;
 
         const changed = state.items.length !== snapshot.length
           || state.items.some((it, i) => !snapshot[i] || it.path !== snapshot[i].path);
@@ -364,6 +365,7 @@
           (r) => ({ ok: true, r }),
           (e) => ({ ok: false, e })
         )));
+        if (my !== state.seq) return;
 
         /* 同一个进程占用多个文件时按 pid 归并，展示更清爽 */
         const byPid = new Map();
@@ -401,6 +403,7 @@
       const scan = guard(scanOnce);
       const scanBtn = btn('查出占用它的进程', 'btn-primary', scan, 'search');
       const clearBtn = btn('清空', 'btn-sm btn-secondary', () => {
+        state.seq++;
         state.items = [];
         state.lockers = [];
         state.notes = [];

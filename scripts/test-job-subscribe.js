@@ -35,8 +35,8 @@ function loadJobPrefix() {
   return {
     JP,
     /** 模拟主进程广播一个 job:stream 事件 */
-    emit: (id, data) => {
-      for (const cb of listeners.slice()) cb({ id, data: JSON.stringify(data || {}) });
+    emit: (id, data, extra) => {
+      for (const cb of listeners.slice()) cb({ id, data: JSON.stringify(data || {}), ...(extra || {}) });
     },
     listenerCount: () => listeners.length,
   };
@@ -128,6 +128,18 @@ t('7h subscribe：调用方已知 id 时不会被同前缀的其它任务抢走'
   env.emit('dl9999', { pct: 95 });
   assert.deepStrictEqual(got, ['dl999', 'dl999.1'],
     'claimId 没有阻止先到先得或漏掉撞车后的派生 id：' + JSON.stringify(got));
+});
+
+t('7i subscribe：filter 在认领前拦掉旧任务的残留事件', () => {
+  const env = loadJobPrefix();
+  const got = [];
+  env.JP.subscribe('qs', (d) => got.push(d.id), { filter: (d) => d.qsToken === 'tok-new' });
+  /* 锁的是：同前缀的上一轮扫描先发来收尾事件，不能让它占用 claimedId。 */
+  env.emit('qs1', { done: true }, { qsToken: 'tok-old' });
+  env.emit('qs2', { rows: [1] }, { qsToken: 'tok-new' });
+  env.emit('qs1', { done: true }, { qsToken: 'tok-old' });
+  assert.deepStrictEqual(got, ['qs2'],
+    '旧任务事件没在认领前被过滤，或新任务被当成别人的丢掉：' + JSON.stringify(got));
 });
 
 t('7g 渲染层不再有手写 job 前缀正则（全部走 subscribe）', () => {

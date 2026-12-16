@@ -256,17 +256,22 @@ module.exports = function register(ctx) {
     }));
     return { rows, total: rows.length, ms: Date.now() - t0 };
   });
-  handle(CH.SEARCH.QUICK, (e, { root, q, limit }) => {
+  handle(CH.SEARCH.QUICK, (e, { root, q, limit, clientToken }) => {
     const query = String(q || '').trim().toLowerCase();
     if (!query) return { id: null };
     const id = 'qs' + (jobSeqRef.inc());
+    /* 渲染层每次请求带一个 clientToken，原样附在 job:stream 上。
+     * 这样同前缀的旧任务（上次扫描/上一个页面实例）的残留事件能被认领前过滤，
+     * 不会先把订阅锁死在旧 id 上、把新任务的进度全丢掉。 */
+    const qsToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
+    const emit = (payload) => send('job:stream', qsToken ? { id, qsToken, ...payload } : { id, ...payload });
     /* 【root 必须是绝对路径】相对路径会被 fsp.readdir 按**主进程 cwd** 解析 ——
      * 扫的是应用自己的安装目录，而返回的 path 又是相对的，渲染层拿去
      * 打开/定位时对不上用户实际选的那棵树。
      * 不建任务，但照样回一个 done+error：渲染层是「invoke 之后等 job:stream 的
      * done 才收尾」，直接 return { id: null } 会让界面永远停在「正在扫描…」。 */
     if (typeof root !== 'string' || !root.trim() || !path.isAbsolute(root)) {
-      send('job:stream', { id, data: JSON.stringify({ done: true, error: '请先选择要搜索的目录' }) });
+      emit({ data: JSON.stringify({ done: true, error: '请先选择要搜索的目录' }) });
       return { id };
     }
     const cancelRef = { canceled: false };
@@ -279,7 +284,7 @@ module.exports = function register(ctx) {
       const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
       let matched = 0, scanned = 0, lastSend = 0;
       let batch = [];
-      const sendBatch = () => { if (batch.length) { send('job:stream', { id, data: JSON.stringify({ rows: batch }) }); batch = []; } };
+      const sendBatch = () => { if (batch.length) { emit({ data: JSON.stringify({ rows: batch }) }); batch = []; } };
       const walk = async (dir, depth) => {
         if (cancelRef.canceled || matched >= cap || depth > 32) return;
         let entries;
@@ -289,7 +294,7 @@ module.exports = function register(ctx) {
           const full = dir.replace(/[\\/]+$/, '') + '\\' + ent.name;
           scanned++;
           const now = Date.now();
-          if (now - lastSend > 500) { lastSend = now; send('job:stream', { id, data: JSON.stringify({ scanned }) }); }
+          if (now - lastSend > 500) { lastSend = now; emit({ data: JSON.stringify({ scanned }) }); }
           if (ent.name.toLowerCase().includes(query)) {
             matched++;
             batch.push({ path: full, name: ent.name, dir: ent.isDirectory() });
@@ -298,9 +303,9 @@ module.exports = function register(ctx) {
           if (ent.isDirectory() && !ent.isSymbolicLink()) await walk(full, depth + 1);
         }
       };
-      try { await walk(root, 0); } catch (err) { sendBatch(); send('job:stream', { id, data: JSON.stringify({ done: true, error: err.message }) }); jobs.delete(id); return; }
+      try { await walk(root, 0); } catch (err) { sendBatch(); emit({ data: JSON.stringify({ done: true, error: err.message }) }); jobs.delete(id); return; }
       sendBatch();
-      send('job:stream', { id, data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, canceled: cancelRef.canceled }) });
+      emit({ data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, canceled: cancelRef.canceled }) });
       jobs.delete(id);
     })().catch(() => { /* 最后几行 send 在窗口关闭后会抛；任务已清理，吞掉即可 */ });
     return { id };

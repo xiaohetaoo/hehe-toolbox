@@ -22,6 +22,9 @@
        * 「已取得完全控制」的结论永远看不到。
        * 把修复结果存进 state，让 render() 在重建页面时一并画出来。 */
       const state = { target: null, diag: null, recursive: false, repair: null };
+      /* 操作代数：换目标/重新诊断会让在飞的旧响应作废，避免旧目标的结果
+       * 画到新目标页面上（或迟到的失败提示盖住当前状态）。 */
+      let opSeq = 0;
 
       page.appendChild(div('card',
         div('card-title', '删不掉的两种原因'),
@@ -44,6 +47,7 @@
           /* 换了目标 → 勾选状态复位：递归是针对「这一个目录」的授权，
            * 换到别的路径上沿用上一次的勾选是危险的默认值。 */
           state.target = items.length ? items[0].path : null;
+          opSeq++;
           state.diag = null;
           state.repair = null;
           state.recursive = false;
@@ -56,6 +60,7 @@
         const v = dirInput.value.trim();
         if (!v) return toast('请填写路径', 'warn');
         state.target = v;
+        opSeq++;
         state.diag = null;
         state.repair = null;
         state.recursive = false;   // 换路径 → 勾选复位（同上）
@@ -64,6 +69,30 @@
       });
 
       const resultBox = div('');
+      let pageAlive = true, repairing = false;
+      const lcAcl = window.registerPageLifecycle
+        ? window.registerPageLifecycle('acl-repair', {
+          onLeave() {
+            /* 离页后旧诊断/修复结果不再回写，也不再自动发起下一轮诊断。 */
+            opSeq++;
+            pageAlive = false;
+            try { picker.setLocked(false); } catch (e) {}
+          },
+          onEnter() {
+            pageAlive = true;
+            /* 修复仍在跑时不重建卡片（会提前放开按钮）；诊断中离页返回后
+             * 不能永远停在「诊断中…」。 */
+            if (repairing) return;
+            if (state.diag) render();
+            else { try { resultBox.innerHTML = ''; } catch (e) {} }
+          },
+        })
+        : null;
+      if (!lcAcl) window.App.onCleanup(() => {
+        opSeq++;
+        pageAlive = false;
+        try { picker.setLocked(false); } catch (e) {}
+      });
 
       /* 【诊断的防重入收口】
        * acl:diagnose 要起 3 次 PowerShell（取用户名 / Get-Acl / icacls），
@@ -74,12 +103,16 @@
 
       async function diagRun() {
         if (!state.target) return toast('请先选择文件/目录，或填一个路径', 'warn');
+        const target = state.target;
+        const my = ++opSeq;
         resultBox.innerHTML = '<div class="card"><div class="field-hint">诊断中…</div></div>';
         try {
-          const d = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_DIAGNOSE, state.target);
+          const d = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_DIAGNOSE, target);
+          if (my !== opSeq || state.target !== target || !pageAlive) return;
           state.diag = d;
           render();
         } catch (e) {
+          if (my !== opSeq || state.target !== target || !pageAlive) return;
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '诊断失败'),
             div('field-err', '✗ ' + window.api.errText(e))));
@@ -195,18 +228,32 @@
           });
           if (!ok) return;
 
+          /* 修复期间锁住目标选择与重新诊断：避免修到一半换了目标、
+           * 或两轮诊断结果互相覆盖。 */
+          const target = d.path;
+          const my = ++opSeq;
+          repairing = true;
           runBtn.disabled = true;
+          diagBtn.disabled = true;
+          usePathBtn.disabled = true;
+          try { picker.setLocked(true); } catch (e) {}
           try {
-            const r = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_REPAIR, { target: d.path, recursive: isRec });
+            const r = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_REPAIR, { target, recursive: isRec });
+            if (my !== opSeq || state.target !== target || !pageAlive) return;
             /* 先存结果，再重查 —— 顺序反了结果就会被抹掉（见 state.repair 的注释） */
             state.repair = r;
             renderRepairResult(r);
             diagBtn.click();   // 自动重查，看是否真的修好了（render() 会带上 repair 结果）
           } catch (e) {
+            if (my !== opSeq || state.target !== target || !pageAlive) return;
             toast(window.api.errText(e), 'error');
             fixCard.appendChild(div('field-err', { style: { marginTop: '6px' } }, '✗ ' + window.api.errText(e)));
           } finally {
+            repairing = false;
+            usePathBtn.disabled = false;
+            diagBtn.disabled = false;
             runBtn.disabled = false;
+            try { picker.setLocked(false); } catch (e) {}
           }
         });
         fixCard.appendChild(div('form-row', { style: { marginTop: '8px' } }, runBtn));

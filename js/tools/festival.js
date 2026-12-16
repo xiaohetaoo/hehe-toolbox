@@ -46,6 +46,14 @@
       const date = Holidays.today();
       let enabled = true;
       let list = [];
+      /* 写盘串行化：快速连点「添加/删除」或连续拨开关时，后一次读到旧值时
+       * 会覆盖前一次结果；且初始化异步读回也可能把用户刚做的改动改回去。 */
+      let enabledTouched = false, enabledChain = Promise.resolve(true);
+      let listChain = Promise.resolve(true);
+      /** @type {(() => void) | null} */
+      let listReadyResolve = null;
+      const listReady = new Promise((r) => { listReadyResolve = () => r(); });
+      let upcomingSeq = 0;
       /* 农历按「年-月」缓存整月数组：未来 30 天最多横跨两个月，
        * 所以最多两次 IPC，而不是 30 次。 */
       const monthCache = new Map();
@@ -72,27 +80,49 @@
         return (item && typeof item === 'object') ? item : null;
       }
 
-      async function saveEnabled(v) {
+      function applySw() {
         try {
-          await invoke(Channels.CHANNELS.STORE.SET, K_ENABLED, v);
-          enabled = v;
-        } catch (e) {
-          toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
-        }
+          sw.classList.toggle('on', enabled);
+          sw.setAttribute('aria-checked', enabled ? 'true' : 'false');
+        } catch (e) {}
+      }
+      function saveEnabled(v) {
+        enabledTouched = true;
+        const run = enabledChain.then(async () => {
+          try {
+            await invoke(Channels.CHANNELS.STORE.SET, K_ENABLED, v);
+            enabled = v;
+            return true;
+          } catch (e) {
+            /* 写盘失败时把开关视觉退回最后一次确认保存的状态，避免界面说开着而磁盘没存。 */
+            applySw();
+            toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
+            return false;
+          }
+        });
+        enabledChain = run.catch(() => false);
+        return run;
       }
 
-      async function saveList(next) {
-        try {
-          await invoke(Channels.CHANNELS.STORE.SET, K_LIST, next);
-          list = next;
-          paintList();
-          paintUpcoming();
-          return true;
-        } catch (e) {
-          /* 不更新内存里的 list —— 界面必须与磁盘一致，否则用户以为加上了。 */
-          toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error', 4200);
-          return false;
-        }
+      function changeList(builder) {
+        const run = listChain.then(async () => {
+          await listReady;
+          const next = builder(list);
+          if (!next) return false;
+          try {
+            await invoke(Channels.CHANNELS.STORE.SET, K_LIST, next);
+            list = next;
+            paintList();
+            paintUpcoming();
+            return true;
+          } catch (e) {
+            /* 不更新内存里的 list —— 界面必须与磁盘一致，否则用户以为加上了。 */
+            toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error', 4200);
+            return false;
+          }
+        });
+        listChain = run.catch(() => false);
+        return run;
       }
 
       /* ---------- 今天 ---------- */
@@ -135,18 +165,21 @@
         const name = nameInput.value.trim();
         if (!name) { toast(T('先给这个日子起个名字'), 'warn'); nameInput.focus(); return; }
         const m = Number(monthSel.value), d = Number(daySel.value);
-        if (list.some((x) => x.m === m && x.d === d && x.name === name)) {
-          toast(T('这一条已经在列表里了'), 'warn');
-          return;
-        }
-        /* 上限与 normalize 保持一致（40 条）：到顶了要明说，
-         * 否则 normalize 会静默丢掉这一条，用户只觉得「加了没反应」。 */
-        if (list.length >= 40) {
-          toast(T('最多只能保存 40 条纪念日'), 'warn');
-          return;
-        }
-        const next = Holidays.normalize(list.concat([{ name: name, m: m, d: d }]));
-        if (await saveList(next)) {
+        /* 查重与条数上限放进队列里按最新 list 判断，避免连点两次都通过校验。 */
+        const ok = await changeList((cur) => {
+          if (cur.some((x) => x.m === m && x.d === d && x.name === name)) {
+            toast(T('这一条已经在列表里了'), 'warn');
+            return null;
+          }
+          /* 上限与 normalize 保持一致（40 条）：到顶了要明说，
+           * 否则 normalize 会静默丢掉这一条，用户只觉得「加了没反应」。 */
+          if (cur.length >= 40) {
+            toast(T('最多只能保存 40 条纪念日'), 'warn');
+            return null;
+          }
+          return Holidays.normalize(cur.concat([{ name: name, m: m, d: d }]));
+        });
+        if (ok) {
           nameInput.value = '';
           toast(T('已添加：{name}', { name: name }), 'success', 2200);
         }
@@ -186,6 +219,9 @@
       }
 
       async function paintUpcoming() {
+        /* 并发重绘保护：保存/删除会触发多次重绘，旧的一轮若在 await 之后继续
+         * 往同一个容器 append，会把行重复塞进去。以最后一次调用为准。 */
+        const my = ++upcomingSeq;
         upBody.innerHTML = '';
         const rows = [];
         const startIdx = Date.UTC(date.y, date.m - 1, date.d) / 86400000;
@@ -193,6 +229,7 @@
           const d0 = new Date(startIdx + i);
           const y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1, dd = d0.getUTCDate();
           const lunar = await lunarOf(y, m, dd);
+          if (my !== upcomingSeq) return;
           const fest = Holidays.detect({ y: y, m: m, d: dd }, lunar);
           if (fest) rows.push({ y: y, m: m, d: dd, fest: fest, days: i });
         }
@@ -202,6 +239,7 @@
         for (const s of soon) {
           rows.push({ y: date.y, m: s.item.m, d: s.item.d, anniv: s.item, days: s.days });
         }
+        if (my !== upcomingSeq) return;
         rows.sort((a, b) => a.days - b.days);
         if (!rows.length) {
           upBody.appendChild(div('empty-tip', T('未来 30 天没有节日，也没有纪念日。')));
@@ -233,8 +271,11 @@
           const days = Holidays.anniversaryDays(date, item.m, item.d);
           row.appendChild(div('anniv-days', days === 0 ? T('今天') : T('还有 {n} 天', { n: days })));
           const del = btn(T('删除'), 'btn-sm btn-text', async () => {
-            const next = list.filter((x) => x !== item);
-            if (await saveList(next)) toast(T('已删除'), 'success', 1800);
+            const target = { name: item.name, m: item.m, d: item.d };
+            /* 按字段匹配而非对象引用：添加/规范化会生成新对象，旧引用可能对不上。 */
+            const ok = await changeList((cur) => cur.filter(
+              (x) => !(x.name === target.name && x.m === target.m && x.d === target.d)));
+            if (ok) toast(T('已删除'), 'success', 1800);
           });
           row.appendChild(del);
           listBox.appendChild(row);
@@ -252,16 +293,21 @@
             invoke(Channels.CHANNELS.STORE.GET, K_LIST, []),
             lunarOf(date.y, date.m, date.d),
           ]);
-          enabled = e !== false;
+          /* 用户可能在读回前已拨过开关：不要把旧值盖回去。 */
+          if (!enabledTouched) {
+            enabled = e !== false;
+            /* switchEl 返回的是 div.switch（用 class="on" + aria-checked 表示状态），
+             * 不是 <input>，所以没有 .checked 可写。 */
+            applySw();
+          }
           list = Holidays.normalize(raw);
-          /* switchEl 返回的是 div.switch（用 class="on" + aria-checked 表示状态），
-           * 不是 <input>，所以没有 .checked 可写。 */
-          sw.classList.toggle('on', enabled);
-          sw.setAttribute('aria-checked', enabled ? 'true' : 'false');
+          if (listReadyResolve) { listReadyResolve(); listReadyResolve = null; }
           paintToday(lunar);
           paintList();
           await paintUpcoming();
         } catch (err) {
+          if (listReadyResolve) { listReadyResolve(); listReadyResolve = null; }
+          upcomingSeq++;
           upBody.innerHTML = '';
           upBody.appendChild(div('empty-tip', T('读取失败：{e}', { e: window.api.errText(err) })));
         }

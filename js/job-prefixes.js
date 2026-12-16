@@ -109,9 +109,11 @@
    *
    * @param {string} prefix 任务 id 前缀（见 JOB_PREFIXES）
    * @param {(data:any, claimedId:string)=>void} handler 只在已认领的事件上调用
-   * @param {{mode?:'strict'|'loose', onCleanup?:boolean, claimId?:string}} [opts]
+   * @param {{mode?:'strict'|'loose', onCleanup?:boolean, claimId?:string, filter?:(d:any)=>boolean}} [opts]
    *   claimId：调用方已经知道自己的任务 id 时直接认领它，避免「先到先得」
    *   抢走同前缀的其它任务（例如两个窗口同时下载 FFmpeg）。
+   *   filter：认领前先按事件自带的关联标记过滤（例如请求 token）；
+   *   同前缀旧任务的收尾事件若先到，不加这一层会把 claimedId 锁死在旧 id 上。
    * @returns {function():void} 退订函数
    */
   function subscribe(prefix, handler, opts) {
@@ -128,6 +130,8 @@
 
     const unsub = window.api.on('job:stream', (d) => {
       if (!d || !d.id) return;
+      /* 关联标记过滤必须在认领之前：被过滤掉的旧任务事件不能占用 claimedId。 */
+      if (opts && typeof opts.filter === 'function' && !opts.filter(d)) return;
       if (claimedId) {
         /* 主进程在任务号撞车时会把 dl<reqId> 改成 dl<reqId>.<n>
          * （见 ipc/media-ffmpeg.js 的 jobs.has(id) 分支）。调用方预认领的是

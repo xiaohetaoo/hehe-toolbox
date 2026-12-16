@@ -34,8 +34,9 @@ t('PP1 中文水印的判定与拒绝（标准字体只能 Latin-1）', () => {
   assert.ok(/function isLatin1\(/.test(src), '缺少 isLatin1');
   assert.ok(/charCodeAt\(i\) > 0xFF/.test(src),
     'isLatin1 的判据必须是 >0xFF（Latin-1 范围），不能只判 ASCII');
-  /* 锁的是：检测到非 Latin-1 后没拦住（只是打个警告就继续写） */
-  assert.ok(/!isLatin1\(wmText\.value\)/.test(src), '生成前必须用 isLatin1 拦住中文水印');
+  /* 锁的是：检测到非 Latin-1 后没拦住（只是打个警告就继续写）。
+   * 用开跑快照 wmTextVal 而不是实时读输入框，保证校验与真正写水印的是同一份文本。 */
+  assert.ok(/!isLatin1\(wmTextVal\)/.test(src) && /const wmTextVal = wmText\.value;/.test(src), '生成前必须用 isLatin1 拦住中文水印');
 });
 
 t('PP2 pdf-lib 确实会因为中文抛错（验证我们拦得对）', async () => {
@@ -167,7 +168,7 @@ t('PP8 平铺水印的循环必须覆盖整页（含旋转出界）', () => {
   /* 锁的是：平铺范围写成 0..width/0..height —— 旋转后的文字
    * 基线原点在页外，页面边缘会出现没画到的三角区。
    * 正确范围是 -size..2*size（三倍覆盖）。 */
-  const i = src.indexOf("wmMode.value === 'tile'");
+  const i = src.indexOf("if (wmModeVal === 'tile')");
   const seg = src.slice(i, i + 900);
   /* 锁的是：平铺起点回退到 0 —— 旋转后基线原点在页外，边缘留三角区。 */
   assert.ok(/y = -height/.test(seg) && /x = -width/.test(seg),

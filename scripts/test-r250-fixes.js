@@ -261,6 +261,30 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(TOOLS.includes('let failed = false;') && TOOLS.includes("failed ? T('检测失败')"), '软件库检测失败未与未安装区分');
   /* 锁的是：录屏页恢复旧偏好时不检查用户是否改动，迟到响应会覆盖选择并触发 camOn。 */
   assert.ok(MEDIA.includes('if (prefsTouched) return;') && MEDIA.includes('if (!disposed) camOn();'), '录屏偏好恢复缺少用户改动/离页守卫');
+  /* 锁的是：节日纪念日写盘未串行、初始化读回覆盖用户刚做的改动、并发重绘重复塞行。 */
+  assert.ok(TOOLS.includes('const run = listChain.then(async () => {') && TOOLS.includes('if (!enabledTouched) {')
+    && TOOLS.includes('if (my !== upcomingSeq) return;'), '节日纪念日缺少写盘串行或初始化/重绘竞态守卫');
+  /* 锁的是：窗口布局刷新不裁剪已关闭窗口的 hwnd，apply 边 await 边读实时选中项/布局。 */
+  assert.ok(TOOLS.includes('chosen = chosen.filter((hw) => live.has(hw));') && TOOLS.includes('const targets = chosen.slice();'),
+    '窗口布局缺少失效句柄裁剪或 apply 快照');
+  /* 锁的是：工具链并发保存乱序覆盖、首次读盘回来把「新建」的链条盖掉。 */
+  assert.ok(TOOLS.includes('let saveQueue = Promise.resolve(true);') && TOOLS.includes('if (initDone) await initDone;'),
+    '工具链保存未串行或新建未等待首次读盘');
+  /* 锁的是：权限修复在换目标/离页后仍用旧响应写 DOM，修复中也不锁目标选择。 */
+  assert.ok(TOOLS.includes('if (my !== opSeq || state.target !== target || !pageAlive) return;')
+    && TOOLS.includes("window.registerPageLifecycle('acl-repair'"), '权限修复缺少操作代数/页面存活守卫');
+  /* 锁的是：批量图片处理/水印/OCR 在循环里实时读参数控件，同批前后文件参数漂移。 */
+  assert.ok(MEDIA.includes('const scaleOpt =') && MEDIA.includes('const rotOpt =') && MEDIA.includes('const runLang = langSel.value;')
+    && MEDIA.includes('const wmText = textIn.value;'), '批量媒体工具缺少开跑参数快照');
+  /* 锁的是：PDF 水印与文字提取在 await 之后实时读输入框，加载期间编辑会让前后页参数不一致。 */
+  assert.ok(TOOLS.includes('const wmModeVal = wmMode.value;') && TOOLS.includes('const rangeVal = pageRange.value;'),
+    'PDF 水印/文字提取缺少开跑参数快照');
+  /* 锁的是：占用解锁/扫描的旧响应在换选择或重扫后写回新页面。 */
+  assert.ok(TOOLS.includes('const my = ++state.seq;') && TOOLS.includes('if (my !== state.seq || !resultBox.isConnected) return;')
+    && TOOLS.includes('let unlocking = false;'), '文件占用解锁缺少代数/快照/并发守卫');
+  /* 锁的是：内容搜索与快扫必须带请求 token 过滤旧任务收尾事件。 */
+  assert.ok(TOOLS.includes('d.csToken === String(runToken)') && TOOLS.includes('d.qsToken === String(runToken)')
+    && IPC.includes('csToken ? { id, csToken, ...payload }'), '内容搜索/快扫缺少旧任务事件过滤 token');
   /* 锁的是：consumePendingClip 把 exts 写死为 png，且未走 routePending 分流。 */
   assert.ok(JS.includes("exts: [m ? m[1].toLowerCase() : 'png']"), 'consumePendingClip 仍把 exts 写死为 png');
   assert.ok(JS.includes('if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId);'),

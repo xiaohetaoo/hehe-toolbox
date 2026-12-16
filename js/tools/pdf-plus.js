@@ -174,9 +174,24 @@
         const wantNum = numOn.checked;
         if (!wantWm && !wantNum) return toast('水印和页码都没启用，没事可做', 'warn');
 
+        /* 参数在开跑时快照：PDF 解析/嵌入字体/保存都有 await，期间改任何控件
+         * 都不能让同一份 PDF 的前后页用不同水印/页码参数。 */
+        const wmTextVal = wmText.value;
+        const wmPagesVal = wmPages.value;
+        const wmOpacityVal = Math.max(0.02, Math.min(1, Number(wmOpacity.value) || 0.15));
+        const wmColorVal = wmColor.value;
+        const wmSizeVal = Math.max(8, Math.min(200, Number(wmSize.value) || 48));
+        const wmAngleVal = Number(wmAngle.value) || 0;
+        const wmModeVal = wmMode.value;
+        const numSkipOn = numSkip.checked;
+        const numSkipVal = Math.max(0, Number(numSkipN.value) || 0);
+        const numFmtVal = numFmt.value;
+        const numSizeVal = Math.max(6, Math.min(24, Number(numSize.value) || 10));
+        const numPosVal = numPos.value;
+
         /* 【中文水印必须提前拒绝，不能等 pdf-lib 抛错】
          * pdf-lib 的报错是 "WinAnsi cannot encode"，用户看不懂那是什么。 */
-        if (wantWm && !isLatin1(wmText.value)) {
+        if (wantWm && !isLatin1(wmTextVal)) {
           return toast('水印文字含中文或其它非西文字符：PDF 标准字体不支持。请改用英文/数字，或先用「图片水印」工具处理', 'error', 6000);
         }
 
@@ -198,9 +213,9 @@
           /* 页码范围解析：与 pdf-tools 的 parseRanges 同语义但独立实现
            * （那个在另一个工具的作用域里取不到）。空 = 全部。 */
           let targetIdx = null;
-          if (wmPages.value.trim()) {
+          if (wmPagesVal.trim()) {
             const set = new Set();
-            for (const part of wmPages.value.split(/[,，]/)) {
+            for (const part of wmPagesVal.split(/[,，]/)) {
               const t = part.trim();
               if (!t) continue;
               /* 【区间要容错反向与波浪号】用户把 `5-3` 或 `5~3` 写出来是常事；
@@ -230,8 +245,8 @@
           const font = await doc.embedFont(StandardFonts.HelveticaBold);
           if (runToken !== wmRunSeq) return;   // 页面已离开，不再处理/弹框
 
-          const op = Math.max(0.02, Math.min(1, Number(wmOpacity.value) || 0.15));
-          const col = hexToRgb(wmColor.value);
+          const op = wmOpacityVal;
+          const col = hexToRgb(wmColorVal);
 
           for (let i = 0; i < total; i++) {
             const pdfPage = pages[i];
@@ -239,14 +254,14 @@
 
             /* ---- 水印 ---- */
             if (wantWm && (!targetIdx || targetIdx.has(i))) {
-              const size = Math.max(8, Math.min(200, Number(wmSize.value) || 48));
-              const angle = Number(wmAngle.value) || 0;
-              const text = wmText.value;
+              const size = wmSizeVal;
+              const angle = wmAngleVal;
+              const text = wmTextVal;
               const textW = font.widthOfTextAtSize(text, size);
               const textH = font.heightAtSize(size, { descender: false });
               const color = rgb(col.r, col.g, col.b);
 
-              if (wmMode.value === 'tile') {
+              if (wmModeVal === 'tile') {
                 /* 平铺：按"旋转后仍能覆盖整页"的步长铺。
                  * 步长取文本宽高的 1.6 倍 —— 太密会糊成一片，太疏则像漏了。 */
                 const stepX = textW * 1.6 + size;
@@ -271,7 +286,7 @@
 
             /* ---- 页码 ---- */
             if (wantNum) {
-              const skip = numSkip.checked ? Math.max(0, Number(numSkipN.value) || 0) : 0;
+              const skip = numSkipOn ? numSkipVal : 0;
               if (i >= skip) {
                 /* 【跳过页不计数】"跳过前几页"的语义是排版惯例：封面/目录
                  * 不计入页码，正文第 1 页显示的是「1」—— 而不是"前 2 页
@@ -282,14 +297,14 @@
                 const n = i + 1 - skip;
                 const totalBody = Math.max(1, total - skip);
                 let label;
-                if (numFmt.value === 'n-of-total') label = n + ' / ' + totalBody;
-                else if (numFmt.value === 'page-n') label = 'Page ' + n;   // 中文页码受同一字体限制，用英文
+                if (numFmtVal === 'n-of-total') label = n + ' / ' + totalBody;
+                else if (numFmtVal === 'page-n') label = 'Page ' + n;   // 中文页码受同一字体限制，用英文
                 else label = String(n);
-                const ns = Math.max(6, Math.min(24, Number(numSize.value) || 10));
+                const ns = numSizeVal;
                 const nw = font.widthOfTextAtSize(label, ns);
                 const margin = 24;
                 let x = (width - nw) / 2, y = margin;
-                const pos = numPos.value;
+                const pos = numPosVal;
                 if (pos === 'bottom-right') x = width - nw - margin;
                 else if (pos === 'bottom-left') x = margin;
                 else if (pos === 'top-right') { x = width - nw - margin; y = height - margin - ns; }
@@ -419,6 +434,9 @@
       const runBtn = btn('提取文字', 'btn-primary', async () => {
         const srcPath = pdfPath;
         if (!srcPath) return toast('请先选择 PDF', 'warn');
+        /* 页码范围/页标记也开跑即快照，不随加载期间的用户编辑漂移。 */
+        const rangeVal = pageRange.value;
+        const markPages = withPageMark.checked;
         try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
         if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
         status.textContent = '读取中…';
@@ -440,9 +458,9 @@
 
           /* 页码范围 */
           let targets = [];
-          if (pageRange.value.trim()) {
+          if (rangeVal.trim()) {
             const set = new Set();
-            for (const part of pageRange.value.split(/[,，]/)) {
+            for (const part of rangeVal.split(/[,，]/)) {
               const t = part.trim();
               if (!t) continue;
               /* 同「生成 PDF」那处：反向区间与 `~` 必须一致容错，
@@ -482,7 +500,7 @@
             if (line) lines.push(line);
             const body = lines.join('\n').trim();
             if (!body) emptyPages++;
-            if (withPageMark.checked) chunks.push('===== 第 ' + pn + ' 页 =====\n' + body);
+            if (markPages) chunks.push('===== 第 ' + pn + ' 页 =====\n' + body);
             else chunks.push(body);
             status.textContent = '已处理 ' + (chunks.length) + ' / ' + targets.length + ' 页…';
           }
