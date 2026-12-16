@@ -153,6 +153,7 @@
       "test-r260-fixes.js",
       "test-r261-fixes.js",
       "test-r262-fixes.js",
+      "test-r263-fixes.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",

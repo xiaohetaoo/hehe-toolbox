@@ -980,6 +980,13 @@
           const info = await invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null);
           out = (info && info.userData ? info.userData : 'C:/Users/Public/Downloads') + '/' + safeNameFromUrl(url);
         }
+        /* 【订阅之前再判一次 token】
+         * GET_INFO 是一个 await：用户可能在这段时间里离开页面（cleanup 已经
+         * downloadRunSeq++ 并 dropSub）。此时若继续往下走，会**在页面已离开
+         * 之后新建一个订阅** —— 那个订阅没有任何人负责退订（cleanup 早就跑完了），
+         * 永久残留并持有旧 DOM；而且这时还没动过进度条和按钮，直接退出即可，
+         * 不能 hide/复位（可能已经是新一轮在用的进度条）。 */
+        if (runToken !== downloadRunSeq) return;
         prog.show(); status.textContent = '连接中…';
         startBtn.disabled = true; stopBtn.disabled = false;
         /* job:stream 是全局通道，TTS/卸载/媒体转换等任务结束时都会广播 {done:true}。
@@ -1028,12 +1035,6 @@
          *   · 取消按钮因为 jobId 还是 null 而完全无效；
          *   · unsub 泄漏到下一次进页面（切页时 onCleanup 已跑过）。
          * 现在把整段包进 try/finally，失败路径也要把界面还回可用状态。 */
-        /* 【订阅之前再判一次 token】
-         * GET_INFO 是一个 await：用户可能在这段时间里离开页面（cleanup 已经
-         * downloadRunSeq++ 并 dropSub）。此时若继续往下走，会**在页面已离开
-         * 之后新建一个订阅** —— 那个订阅没有任何人负责退订（cleanup 早就跑完了），
-         * 永久残留并持有旧 DOM。所以这里必须提前拦下。 */
-        if (runToken !== downloadRunSeq) { prog.hide(); return; }
         try {
           const r = await invoke(Channels.CHANNELS.NET.DOWNLOAD, { url, out });
           /* 【过期检查：这趟已作废就彻底收尾，不能只 kill】

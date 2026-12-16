@@ -92,8 +92,10 @@ register({
         goBtn.disabled = true;
         if (!picker.count) { running = false; goBtn.disabled = false; return toast(T('请先选择音频'), 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
-        /* 预检期间用户可能已经切页：这里必须先判过期，不能再往下启动 ffmpeg。 */
-        if (runToken !== cutRunSeq) { running = false; goBtn.disabled = false; return; }
+        /* 预检期间用户可能已经切页：这里必须先判过期，不能再往下启动 ffmpeg。
+         * 过期那趟不能复位 running/按钮 —— onLeave 已复位，且用户可能已开新一轮，
+         * 无条件复位会解开新一轮的防重入锁，并发跑两个 ffmpeg。 */
+        if (runToken !== cutRunSeq) return;
         if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
         /* 【起点两种写法都认】主进程 AUDIO_CUT 只做 Number(ss)，时间码
