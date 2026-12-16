@@ -256,8 +256,8 @@ t('搬完之后作废预检、按钮保持禁用，改路径才恢复', () => {
     '成功分支必须同时标记「已搬完」（invalidate 里那句是 moved=false，不是它）');
   assert.ok(/goBtn\.disabled = done \? true : false/.test(code),
     '成功后不能无条件恢复按钮（失败才恢复）');
-  assert.ok(/if \(!state\.precheck && !state\.moved\) return/.test(code),
-    'invalidate 必须同时处理「已搬完」状态，否则改路径后那张卡永远不消失');
+  assert.ok(/if \(!state\.precheck && !state\.moved && !wasBusy\) return/.test(code),
+    'invalidate 必须同时处理「已搬完」与在飞校验状态，否则改路径后那张卡永远不消失');
   assert.ok(/已搬完/.test(src), '应换成「已搬完」的说明卡');
 });
 

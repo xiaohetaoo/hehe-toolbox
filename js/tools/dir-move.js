@@ -52,6 +52,7 @@
           }
         });
       }
+      let checkSeq = 0, checkBusy = false;
       const state = {
         src: '',
         dst: '',
@@ -82,11 +83,17 @@
        * 只靠执行前的比对还不够 —— 用户会长时间盯着一个「可以搬」的绿色结论
        * 却在操作一个完全不同的路径，必须让状态本身立刻变成「需重新校验」。 */
       const invalidate = () => {
+        /* 【校验在飞时改路径也要作废】预检要几秒，这期间 state.precheck 仍为空，
+         * 只看 precheck/moved 会让 invalidate 直接早退，旧预检返回后反而给新路径
+         * 亮出「可以搬」绿卡并放开按钮。这里先递增校验序号并记下是否正在校验。 */
+        const wasBusy = checkBusy;
+        checkSeq++;
+        checkBusy = false;
+        if (!state.precheck && !state.moved && !wasBusy) return;   // 本来就没结论/在飞校验，不用刷屏
         /* 【两个都要处理：校验过的结论、以及「已搬完」那张卡】
          * 早期这里只判 state.precheck，而搬家成功后会把它置空 ——
          * 于是改了路径，「已搬完」那张卡还挂在那儿，说的是另一个路径的事。
          * 现在多一个 moved 标记，两种状态都会在路径变化时清掉。 */
-        if (!state.precheck && !state.moved) return;   // 本来就没结论，不用刷屏
         state.precheck = null;
         state.moved = false;
         goBtn.disabled = true;
@@ -104,14 +111,14 @@
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           /* 程序改 value 不会触发 input 事件，必须显式作废校验结论 */
-          if (r && r[0]) { srcInput.value = r[0]; autoFillDst(); invalidate(); }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (r && r[0] && page.isConnected !== false) { srcInput.value = r[0]; autoFillDst(); invalidate(); }
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
       const dstBrowse = btn('浏览…', 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (r && r[0]) { dstInput.value = r[0]; invalidate(); }
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (r && r[0] && page.isConnected !== false) { dstInput.value = r[0]; invalidate(); }
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
 
       /* 目标位置默认给个建议：同名的目录，但用户必须换成别的盘 */
@@ -139,9 +146,13 @@
         state.dst = dstInput.value.trim();
         if (!state.src) return toast('请填写源目录', 'warn');
         if (!state.dst) return toast('请填写新位置', 'warn');
+        const my = ++checkSeq;
+        checkBusy = true;
         precheckBox.innerHTML = '<div class="card"><div class="field-hint">校验中…</div></div>';
         try {
           const r = await invoke(Channels.CHANNELS.DIR_MOVE.PRECHECK, { src: state.src, dst: state.dst });
+          /* 校验期间改了路径（invalidate 递增序号）或离页：旧结论作废。 */
+          if (my !== checkSeq || page.isConnected === false) return;
           state.precheck = r;
           state.steps = (r.plan || []).map((s) => Object.assign({}, s, { status: 'idle', note: '' }));
           renderPrecheck();
@@ -149,10 +160,13 @@
           /* 校验通过才允许搬家；不通过则保持禁用，避免用户点下去才被拦 */
           goBtn.disabled = !r.ok;
         } catch (e) {
+          if (my !== checkSeq || page.isConnected === false) return;
           precheckBox.innerHTML = '';
           precheckBox.appendChild(div('card', div('card-title', '校验失败'), div('field-err', '✗ ' + window.api.errText(e))));
           state.precheck = null;
           goBtn.disabled = true;
+        } finally {
+          if (my === checkSeq) checkBusy = false;
         }
       }
 
@@ -311,7 +325,7 @@
             '搬家期间请不要操作这两个目录。',
           danger: true, okText: '开始',
         });
-        if (!ok) return;
+        if (!ok || page.isConnected === false) return;
 
         const myRun = ++runSeq;
         goBtn.disabled = true;

@@ -553,8 +553,11 @@
           refreshList();
         }
       }
+      let pdfBusy = false;
       async function exportPdf() {
+        if (pdfBusy) return;
         if (!ta.value.trim()) return toast('当前没有笔记内容', 'warn');
+        pdfBusy = true;
         try {
           const html = window.DOMPurify && window.marked ? DOMPurify.sanitize(window.marked.parse(ta.value)) : '<pre>' + escapeHtml(ta.value) + '</pre>';
           const r = await invoke(Channels.CHANNELS.NOTES.PDF, {
@@ -563,8 +566,9 @@
             title: titleIn.value.trim() || (curName ? String(curName).replace(/\.md$/i, '') : '笔记'),
             html,
           });
-          if (r) toast('已导出：' + r.out, 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (page.isConnected !== false && r) toast('已导出：' + r.out, 'success');
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
+        finally { pdfBusy = false; }
       }
       async function createNew() {
         if (!(await confirmDiscard())) return;
@@ -583,7 +587,7 @@
         try {
           await invoke(Channels.CHANNELS.FS.DELETE, notesDir + '/' + curName);
         } catch (e) {
-          toast('删除失败：' + window.api.errText(e), 'error');
+          if (page.isConnected !== false) toast('删除失败：' + window.api.errText(e), 'error');
           return;
         }
         if (my !== navSeq) { refreshList(); return; }
@@ -666,7 +670,7 @@
       const volLabel = h('span', { class: 'field-hint' }, '100');
       const status = h('span', { class: 'field-hint' }, '');
       const speakBtn = btn('朗读', 'btn-primary', speak, 'music');
-      let jobId = null, unsub = null;
+      let jobId = null, unsub = null, wavBusy = false;
       /* 【取消必须立刻生效 + 离开页面必须复位】（与 Ping/下载/媒体页同一口径）
        * 原来两处都有问题：
        *   · 停止按钮只 `if (jobId) kill`：tts:speak 的 invoke 还没返回时 jobId 是 null，
@@ -767,23 +771,27 @@
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '音量'), volIn, volLabel),
         div('form-row', speakBtn, ' ', stopBtn,
           btn('导出 WAV', 'btn-sm btn-secondary', async () => {
+            if (wavBusy) return;
             const text = ta.value.trim();
             if (!text) return toast('请输入文本', 'warn');
             /* 与“朗读”同一个上限：否则 5 万字一次性合成会生成几百 MB 的
              * WAV，主进程读入内存再原子替换，直接把应用拖死。 */
             if (text.length > 5000) return toast('文本过长（>5000 字），请分段导出', 'warn');
-            let p;
+            wavBusy = true;
             try {
-              p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
-            } catch (e) {
-              if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
-              return;
-            }
-            if (!p) return;
-            status.textContent = '导出中…';
-            /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
-            try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); status.textContent = '✓ 已导出：' + p; toast('导出完成', 'success'); }
-            catch (e) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
+              let p;
+              try {
+                p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'speech.wav', filters: [{ name: 'WAV', extensions: ['wav'] }] });
+              } catch (e) {
+                if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+                return;
+              }
+              if (!p || page.isConnected === false) return;
+              status.textContent = '导出中…';
+              /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
+              try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); if (page.isConnected === false) return; status.textContent = '✓ 已导出：' + p; toast('导出完成', 'success'); }
+              catch (e) { if (page.isConnected === false) return; status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
+            } finally { wavBusy = false; }
           }, 'save'), status),
         div('field-hint', '使用 Windows 内置语音（设置 → 时间和语言 → 语音 可安装更多音色，如中文 Huihui）')));
     }

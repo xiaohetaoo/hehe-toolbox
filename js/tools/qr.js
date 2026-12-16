@@ -40,12 +40,13 @@
       }
       const saveBtn = btn(T('保存 PNG'), 'btn-secondary btn-sm', async () => {
         if (!lastB64) return toast(T('请先生成二维码'), 'warn');
+        const snap = lastB64;
         try {
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'qrcode.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
-          if (!p) return;
-          await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, lastB64);
-          toast(T('已保存：{p}', { p }), 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (!p || page.isConnected === false) return;
+          await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, snap);
+          if (page.isConnected !== false) toast(T('已保存：{p}', { p }), 'success');
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
       ta.addEventListener('input', window.ui.debounce(gen, 400));
       [sizeSel, levelSel].forEach(el => el.addEventListener('change', gen));

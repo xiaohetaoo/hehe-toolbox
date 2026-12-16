@@ -106,8 +106,8 @@
       const pickOut = btn('选择…', 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (r && r[0]) outDirIn.value = r[0];
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (r && r[0] && page.isConnected !== false) outDirIn.value = r[0];
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
 
       const prog = progressEl(); prog.hide();

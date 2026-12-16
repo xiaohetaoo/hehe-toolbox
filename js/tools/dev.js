@@ -804,6 +804,7 @@
     desc: 'Markdown 实时渲染预览，支持导出 HTML', descEn: 'Render Markdown with a live preview pane',
     keywords: ['markdown', 'md', '预览'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const ta = h('textarea', { class: 'pane-ta', placeholder: '在这里输入 Markdown，右侧实时预览…', style: { minHeight: '380px' } });
       const view = h('div', {
         class: 'md-view', style: {
@@ -831,23 +832,24 @@
          * 内容其实是纯文本 + 已净化 HTML，写失败通常是环境问题，如实说清即可。 */
         try {
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'document.html' });
-          if (!p) return;
+          if (!p || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, html);
-          toast('已导出：' + p, 'success');
+          if (alive()) toast('已导出：' + p, 'success');
         } catch (e) {
-          toast('导出失败：' + window.api.errText(e), 'error');
+          if (alive()) toast('导出失败：' + window.api.errText(e), 'error');
         }
       }
       async function openFile() {
         /* 同上：选文件/读文件失败会变成静默 rejection */
         try {
           const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openFile'], filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }] });
-          if (!p || !p[0]) return;
+          if (!p || !p[0] || !alive()) return;
           const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p[0]);
+          if (!alive()) return;
           ta.value = r.content;
           renderMd();
         } catch (e) {
-          toast('打开失败：' + window.api.errText(e), 'error');
+          if (alive()) toast('打开失败：' + window.api.errText(e), 'error');
         }
       }
       ta.addEventListener('input', window.ui.debounce(renderMd, 200));

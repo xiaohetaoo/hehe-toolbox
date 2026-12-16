@@ -53,8 +53,10 @@
         resultBox.innerHTML = '<div class="card"><div class="field-hint">读取中…</div></div>';
         try {
           const r = await invoke(Channels.CHANNELS.SYS.DISK_HEALTH, true);
+          if (page.isConnected === false) return;
           render(r);
         } catch (e) {
+          if (page.isConnected === false) return;
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '读取失败'),
             div('field-err', '✗ ' + window.api.errText(e))));

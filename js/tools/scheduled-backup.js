@@ -136,6 +136,7 @@
       async function pickSource() {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (disposed) return;
           if (!r || !r[0]) return;
           src = r[0];
           srcText.textContent = src;
@@ -147,6 +148,7 @@
       async function pickDest() {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          if (disposed) return;
           if (!r || !r[0]) return;
           dest = r[0];
           destText.textContent = dest;

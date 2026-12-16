@@ -148,7 +148,7 @@
         const deads = (r.groups && r.groups.dead) || [];
         if (deads.length) {
           const bar = div('form-row', { style: { marginTop: '8px' } });
-          bar.appendChild(btn('清理 ' + deads.length + ' 个僵尸链接', 'btn-sm btn-danger-plain', async () => {
+          bar.appendChild(btn('清理 ' + deads.length + ' 个僵尸链接', 'btn-sm btn-danger-plain', guard(async () => {
             const ok = await confirmBox({
               title: '清理僵尸链接',
               message: '将删除 ' + deads.length + ' 个链接（目标已不存在）。\n\n' +
@@ -168,7 +168,7 @@
               state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
               doScan();
             } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
-          }));
+          })));
           overview.appendChild(bar);
         }
         resultBox.appendChild(overview);
