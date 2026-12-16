@@ -698,8 +698,12 @@
         startBtn.disabled = true;
         try {
           const r = await invoke(Channels.CHANNELS.SERVER.START, dirIn.value.trim(), port);
+          if (!pageAlive) return;
           paintRunning(r);
-        } catch (e) { running = false; startBtn.disabled = false; toast(window.api.errText(e), 'error'); }
+        } catch (e) {
+          if (!pageAlive) return;
+          running = false; startBtn.disabled = false; toast(window.api.errText(e), 'error');
+        }
       }
       async function stop() {
         /* 【停服失败不能当成停成功】
@@ -710,8 +714,10 @@
          * 现在失败就保留"运行中"，如实弹错，让用户还能再点一次停止。 */
         try {
           await invoke(Channels.CHANNELS.SERVER.STOP);
+          if (!pageAlive) return;
           paintStopped();
         } catch (e) {
+          if (!pageAlive) return;
           toast('停止服务失败：' + window.api.errText(e), 'error');
         }
       }
@@ -724,6 +730,43 @@
        * 旧节点仍然 isConnected；迟到的 STATUS 失败/日志会写进隐藏页，
        * 下次复用又带着上一次的错误状态回来。显式记一个前台标志。 */
       let pageAlive = true;
+      /* 【进页/回页都要问主进程：服务还在不在？】
+       * 服务活在主进程里，切页不会停服；而这个页面每次 render() 都是
+       * 全新的局部状态。不查一次就会出现：
+       *   启动 → 切页 → 切回来 → 界面显示「未启动」，点启动报
+       *   「已有服务在运行」，而停止按钮是禁用的 → 死局（只能重启程序）。
+       * 查到在跑就回填地址与按钮状态，并把目录/端口也填回输入框。
+       * 【回页必须重查】保活复用不会重新 render，首次查询若刚好在离页期间
+       * 返回会被 pageAlive 丢弃，不重查的话页面永远停在「未启动」。 */
+      async function syncServerStatus() {
+        try {
+          const st = await invoke(Channels.CHANNELS.SERVER.STATUS);
+          /* 页面已经被换成别的工具：不要再往旧节点写状态。 */
+          if (!pageAlive || !dirIn.isConnected) return;
+          if (st && st.running) {
+            paintRunning(st);
+            if (st.root) dirIn.value = st.root;
+            if (st.port) portIn.value = String(st.port);
+            return;
+          }
+          /* 界面以为在运行（例如离页期间启动/停止晚到），按主进程真实状态复位。 */
+          if (running) paintStopped();
+        } catch (e) {
+          /* 【状态查询失败不能显示成「未启动」】
+           * 服务在主进程里可能还在跑；页面若照常显示「未启动」，用户点启动会
+           * 拿到「已有服务在运行」，而停止按钮是禁用的 —— 正是注释里那个死局。
+           * 至少要把「查不到」如实显示出来，别让用户以为自己看到的是确定状态。 */
+          if (!pageAlive || !dirIn.isConnected) return;
+          statusEl.textContent = '状态查询失败：' + String((e && e.message) || e);
+          toast('无法查询本地服务状态：' + String((e && e.message) || e), 'warn');
+          /* 【给用户一条退路】查不到状态时若仍让「启动」可点、把「停止」禁用，
+           * 服务实际在跑的话就会卡在「启动报已有服务、停止点不了」。
+           * 保持未知态：禁止再启动，但允许点停止（对没在跑的服务是空操作）。 */
+          running = true;
+          startBtn.disabled = true;
+          stopBtn.disabled = false;
+        }
+      }
       const startLog = () => {
         if (logUnsub) return;
         logUnsub = window.api.on('server:log', (d) => {
@@ -741,40 +784,13 @@
       const lcServer = window.registerPageLifecycle
         ? window.registerPageLifecycle('dev-server', {
           onLeave() { pageAlive = false; stopLog(); },
-          onEnter() { pageAlive = true; startLog(); },
+          onEnter() { pageAlive = true; startLog(); syncServerStatus(); },
         })
         : null;
       if (!lcServer) {
         window.App.onCleanup(() => { pageAlive = false; stopLog(); });
       }
-      /* 【进页面先问主进程：服务还在不在？】
-       * 服务活在主进程里，切页不会停服；而这个页面每次 render() 都是
-       * 全新的局部状态。不查一次就会出现：
-       *   启动 → 切页 → 切回来 → 界面显示「未启动」，点启动报
-       *   「已有服务在运行」，而停止按钮是禁用的 → 死局（只能重启程序）。
-       * 查到在跑就回填地址与按钮状态，并把目录/端口也填回输入框。 */
-      invoke(Channels.CHANNELS.SERVER.STATUS).then((st) => {
-        /* 页面已经被换成别的工具：不要再往旧节点写状态。 */
-        if (!pageAlive || !dirIn.isConnected) return;
-        if (!st || !st.running) return;
-        paintRunning(st);
-        if (st.root) dirIn.value = st.root;
-        if (st.port) portIn.value = String(st.port);
-      }).catch((e) => {
-        /* 【状态查询失败不能显示成「未启动」】
-         * 服务在主进程里可能还在跑；页面若照常显示「未启动」，用户点启动会
-         * 拿到「已有服务在运行」，而停止按钮是禁用的 —— 正是注释里那个死局。
-         * 至少要把「查不到」如实显示出来，别让用户以为自己看到的是确定状态。 */
-        if (!pageAlive || !dirIn.isConnected) return;
-        statusEl.textContent = '状态查询失败：' + String((e && e.message) || e);
-        toast('无法查询本地服务状态：' + String((e && e.message) || e), 'warn');
-        /* 【给用户一条退路】查不到状态时若仍让「启动」可点、把「停止」禁用，
-         * 服务实际在跑的话就会卡在「启动报已有服务、停止点不了」。
-         * 保持未知态：禁止再启动，但允许点停止（对没在跑的服务是空操作）。 */
-        running = true;
-        startBtn.disabled = true;
-        stopBtn.disabled = false;
-      });
+      syncServerStatus();
       page.appendChild(div('card', div('card-title', '服务配置'),
         div('form-row', dirIn, pickBtn),
         div('form-row', h('span', { class: 'form-label' }, '端口'), portIn, startBtn, ' ', stopBtn, statusEl)));
