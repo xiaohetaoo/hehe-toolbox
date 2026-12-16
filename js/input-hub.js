@@ -405,8 +405,10 @@
     resultHead.appendChild(ui().btn(T('hub.collectClipboard'), 'btn-sm btn-text', async () => {
       const CA = window.ClipActions;
       if (!CA || !CA.readClipboard) return;
+      const myGen = hubGen;
       try {
         const clip = await CA.readClipboard();
+        if (myGen !== hubGen) return;
         if (!clip) { ui().toast(T('hub.clipboardEmpty'), 'info'); return; }
         if (clip.isImage) {
           /* 剪贴板是图片：原来以 text:'' 调 pushResult 直接返回 false，

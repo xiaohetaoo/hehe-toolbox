@@ -81,12 +81,19 @@ register({
       }
       async function recognize() {
         if (!currentImg) return toast(T('请先提供图片'), 'warn');
+        /* 引擎按需加载期间用户可能换图、清空或离页：cancelOcr 已递增序号，
+         * 加载晚到后不能再起 worker 或弹跨页提示。 */
+        const startGen = ocrRunSeq;
         /* Tesseract 的 worker/core 很重，不在首屏加载；真正识别前按需取。
          * 失败时给出“引擎加载失败”，不要误报成图片识别失败。 */
         if (!window.Tesseract && Vendor) {
           try { await Vendor.ensure('tesseract'); }
-          catch (e) { return toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error'); }
+          catch (e) {
+            if (startGen === ocrRunSeq && !pageGone) toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error');
+            return;
+          }
         }
+        if (pageGone || startGen !== ocrRunSeq) return;
         if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
         /* 【防重入】识别一次要起 worker + 可能下载语言包（几十秒到几分钟）。
          * 引擎没加载完之前按钮一直可点，连点两下会各自起一个 worker，
@@ -142,7 +149,7 @@ register({
           /* 旧轮 finally 不能把复用页面里新一轮的 busy 清掉。 */
           if (ocrWorker === w) ocrWorker = null;
           terminateWorker(w);
-          if (myOcr === ocrRunSeq) ocrBusy = false;
+          if (myOcr === ocrRunSeq) { ocrBusy = false; ocrRunSeq++; }
         }
       }
       /* objectURL 收口：img 挂的是 URL，blob 几 MB 时（全屏截图）

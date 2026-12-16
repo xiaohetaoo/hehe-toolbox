@@ -71,11 +71,17 @@ register({
       ocrStopBtn.disabled = true;
       async function run() {
         if (!dir) return toast('请先选择文件夹', 'warn');
+        /* 引擎按需加载期间可能离页：onLeave 已递增 ocrSeq，晚到后不再开跑。 */
+        const startSeq = ocrSeq;
         /* 同 screenshot-ocr：OCR 引擎按需加载，失败时说清是引擎问题。 */
         if (!window.Tesseract && Vendor) {
           try { await Vendor.ensure('tesseract'); }
-          catch (e) { return toast('OCR 引擎加载失败：' + window.api.errText(e), 'error'); }
+          catch (e) {
+            if (startSeq === ocrSeq) toast('OCR 引擎加载失败：' + window.api.errText(e), 'error');
+            return;
+          }
         }
+        if (startSeq !== ocrSeq) return;
         if (!window.Tesseract) return toast('OCR 引擎未加载，请重启应用', 'error');
         if (running) {
           status.textContent = '上一次识别仍在进行，请等它结束（或等单张超时）';
