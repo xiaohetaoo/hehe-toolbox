@@ -142,6 +142,23 @@ t('7i subscribe：filter 在认领前拦掉旧任务的残留事件', () => {
     '旧任务事件没在认领前被过滤，或新任务被当成别人的丢掉：' + JSON.stringify(got));
 });
 
+t('7j subscribe：退订时记住已认领 id，旧任务收尾事件不抢新订阅', () => {
+  const env = loadJobPrefix();
+  const old = [];
+  const u1 = env.JP.subscribe('avc', (d) => old.push(d.id));
+  env.emit('avc1', { pct: 10 });
+  assert.deepStrictEqual(old, ['avc1'], '旧订阅应正常收到自己的进度');
+  u1();
+  const got = [];
+  env.JP.subscribe('avc', (d) => got.push(d.id));
+  /* 旧任务被取消后仍可能补发 done；它已被上一订阅认领并退订，不能再锁死新订阅。 */
+  env.emit('avc1', { done: true });
+  env.emit('avc2', { pct: 5 });
+  env.emit('avc1', { done: true });
+  assert.deepStrictEqual(got, ['avc2'],
+    '退订的旧任务收尾事件被新订阅认领了：' + JSON.stringify(got));
+});
+
 t('7g 渲染层不再有手写 job 前缀正则（全部走 subscribe）', () => {
   /* 【这是源码断言，理由必须写清】
    * 1) 锁的历史回归：'dl' vs 'dlg' 前缀重叠事故、测速页"先到先得"抢 id、

@@ -44,6 +44,7 @@
       let detected = null;
       let loading = true;
       let failed = false;
+      let detectSeq = 0;
       let filter = 'all';
       let queryText = '';
 
@@ -182,14 +183,17 @@
       }
 
       async function runDetect() {
+        const my = ++detectSeq;
         loading = true; failed = false;
         updateSummary();
         paint();
         let next = {};
         try {
           const r = await invoke(Channels.CHANNELS.SUPER.DETECT);
+          if (my !== detectSeq) return;
           next = (r && r.detected) || {};
         } catch (e) {
+          if (my !== detectSeq) return;
           /* 检测失败与「都没装」在界面上必须能区分：给一条 toast，
            * 卡片保持灰色但文案说明是检测失败而不是未安装。 */
           toast(T('检测失败：') + window.api.errText(e), 'warn', 4200);
@@ -200,6 +204,7 @@
           paint();
           return;
         }
+        if (my !== detectSeq) return;
         loading = false;
         detected = next;
         updateSummary();

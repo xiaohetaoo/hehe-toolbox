@@ -81,6 +81,15 @@
     return belongsTo(incoming, prefix);
   }
 
+  /* 已退订订阅认领过的旧任务 id：旧进程的收尾事件晚到时不能再被新订阅认领。
+   * 只保留最近 200 个，避免长会话无限增长。 */
+  const retiredIds = new Set();
+  function retire(id) {
+    if (typeof id !== 'string' || !id) return;
+    retiredIds.add(id);
+    if (retiredIds.size > 200) retiredIds.delete(retiredIds.values().next().value);
+  }
+
   /* ==================== subscribe：统一「认领一个 id」的订阅 ====================
    *
    * 【为什么要有它】
@@ -130,6 +139,9 @@
 
     const unsub = window.api.on('job:stream', (d) => {
       if (!d || !d.id) return;
+      /* 上一轮已退订任务（如被取消的转码/下载）残留的收尾事件必须先忽略，
+       * 否则新订阅会把旧 id 锁成 claimedId，丢掉本轮全部进度。 */
+      if (retiredIds.has(d.id) && !(opts && opts.claimId === d.id)) return;
       /* 关联标记过滤必须在认领之前：被过滤掉的旧任务事件不能占用 claimedId。 */
       if (opts && typeof opts.filter === 'function' && !opts.filter(d)) return;
       if (claimedId) {
@@ -147,10 +159,14 @@
       try { handler(d, claimedId); } catch (e) { /* 单条事件解析失败不能拖垮订阅 */ }
     });
 
+    const off = () => {
+      retire(claimedId);
+      try { unsub(); } catch (e) {}
+    };
     if (opts && opts.onCleanup && window.App && typeof window.App.onCleanup === 'function') {
-      window.App.onCleanup(() => { try { unsub(); } catch (e) {} });
+      window.App.onCleanup(off);
     }
-    return unsub;
+    return off;
   }
 
   window.JobPrefix = { JOB_PREFIXES, belongsTo, accepts, subscribe };

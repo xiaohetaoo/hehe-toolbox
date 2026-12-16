@@ -44,7 +44,7 @@ for (const f of files) {
   let m;
   while ((m = re.exec(src)) !== null) {
     const param = m[1];
-    const body = src.slice(m.index, m.index + 500);
+    const body = src.slice(m.index, m.index + 1000);
     const line = src.slice(0, m.index).split('\n').length;
     subscriptions.push({ file: path.relative(path.join(__dirname, '..'), f), param, body, line });
   }
@@ -63,6 +63,7 @@ for (const s of subscriptions) {
   const hasFilter =
     /String\(\s*\w+\.id/.test(s.body) ||
     /\w+\.id\s*(!==|===|!|==)/.test(s.body) ||
+    /!\s*\w+\.id\b/.test(s.body) ||
     /\.test\(\s*String\(\s*\w+\.id/.test(s.body) ||
     /!s*\.test\(\s*String\(\s*\w+\.id/.test(s.body) ||
     /acceptsEvent|belongsTo|claimJobId/.test(s.body);

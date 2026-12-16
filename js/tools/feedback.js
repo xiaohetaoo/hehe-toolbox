@@ -48,6 +48,7 @@
       let engines = { ffmpeg: null, office: null };
       let apps = { ready: 0, total: 0 };
       let crash = null;
+      let gatherSeq = 0;
 
       const typeSel = h('select', { class: 'select input-sm' },
         ...TYPES.map((t) => h('option', { value: t.id }, isEn() ? t.en : t.zh)));
@@ -131,9 +132,11 @@
       }
 
       async function gather() {
+        const my = ++gatherSeq;
         preview.textContent = T('正在收集诊断信息…');
         copyBtn.disabled = true;
         saveBtn.disabled = true;
+        reloadBtn.disabled = true;
         const [i, ff, office, cr, det] = await Promise.all([
           invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null),
           invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => null),
@@ -141,6 +144,7 @@
           invoke(Channels.CHANNELS.APP.CRASH_INFO).catch(() => null),
           invoke(Channels.CHANNELS.SUPER.DETECT).catch(() => null),
         ]);
+        if (my !== gatherSeq) return;
         info = i || null;
         engines = {
           ffmpeg: ff ? !!(ff.ffmpeg || ff.ready) : null,
@@ -159,6 +163,7 @@
         refreshPreview();
         copyBtn.disabled = false;
         saveBtn.disabled = false;
+        reloadBtn.disabled = false;
       }
 
       gather();

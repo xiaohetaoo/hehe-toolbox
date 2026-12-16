@@ -78,11 +78,13 @@
       }
       const mergeBtn = btn('合并为一个 PDF', 'btn-primary', guard(async () => {
         if (picker.count < 2) return toast('合并至少需要 2 个 PDF', 'warn');
+        const files = picker.paths.slice();
         try {
+          picker.setLocked(true);
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const out = await PDFDocument.create();
-          for (const f of picker.paths) {
+          for (const f of files) {
             const src = await PDFDocument.load(await readBytes(f), { ignoreEncryption: true });
             /* 加密的那一份要中止整次合并，并点名是哪个文件 ——
              * 否则用户只看到「合并失败」，不知道要先去解哪一份。 */
@@ -103,18 +105,22 @@
           status.innerHTML = `<span class="status-ok">✓ 已合并 ${picker.count} 份</span> → ${escapeHtml(outPath)}`;
           toast('合并完成：' + outPath, 'success');
         } catch (e) { toast('合并失败：' + window.api.errText(e), 'error'); }
+        finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'link');
 
       const pageIn = h('input', { class: 'input input-sm mono', placeholder: '页码范围，如 1-3,5', style: { width: '160px' } });
       const extractBtn = btn('提取页面', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
+        const file = picker.paths[0];
+        const rangeVal = pageIn.value;
         try {
+          picker.setLocked(true);
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
-          const src = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
+          const src = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
           rejectEncrypted(src);
           const total = src.getPageCount();
-          const parsed = parseRanges(pageIn.value, total);
+          const parsed = parseRanges(rangeVal, total);
           if (parsed.bad.length) return toast('页码无法识别：' + parsed.bad.join('、') + `（文档共 ${total} 页）`, 'warn');
           if (!parsed.pages.length) return toast('请输入页码范围，如 1-3,5', 'warn');
           const out = await PDFDocument.create();
@@ -127,22 +133,25 @@
           status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
           toast(`已提取 ${parsed.pages.length} 页`, 'success');
         } catch (e) { toast('提取失败：' + window.api.errText(e), 'error'); }
+        finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
 
       const splitEvery = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', style: { width: '70px' } });
       const splitBtn = btn('拆分 PDF', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
+        const file = picker.paths[0];
+        const per = Math.max(1, parseInt(splitEvery.value) || 1);
         try {
+          picker.setLocked(true);
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
-          const src = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
+          const src = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
           rejectEncrypted(src);
           const n = src.getPageCount();
-          const per = Math.max(1, parseInt(splitEvery.value) || 1);
           // 输出目录带时间戳：固定目录名会让第二次拆分（哪怕换了一个 PDF）
           // 把上一次的 part-001.pdf 静默覆盖，甚至把两个不同文档的分页混进同一目录。
           const stamp = window.TimeStamp.localStampCompact();
-          const dir = picker.paths[0].replace(/\.pdf$/i, '') + '-split-' + stamp;
+          const dir = file.replace(/\.pdf$/i, '') + '-split-' + stamp;
           await invoke(Channels.CHANNELS.FS.MKDIR, dir);
           for (let i = 0; i < n; i += per) {
             const out = await PDFDocument.create();
@@ -156,25 +165,29 @@
           status.innerHTML = `<span class="status-ok">✓ 已拆分为 ${Math.ceil(n / per)} 个文件</span> → ${escapeHtml(dir)}`;
           toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
         } catch (e) { toast('拆分失败：' + window.api.errText(e), 'error'); }
+        finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'scissors');
 
       const rotSel = h('select', { class: 'select input-sm' }, h('option', { value: '90' }, '90°'), h('option', { value: '180' }, '180°'), h('option', { value: '270' }, '270°'));
       const rotBtn = btn('旋转全部页面', 'btn-secondary', guard(async () => {
         if (!picker.count) return toast('请先选择 PDF', 'warn');
+        const file = picker.paths[0];
+        const angle = parseInt(rotSel.value);
         try {
+          picker.setLocked(true);
           await ensurePdfLib();
           const { PDFDocument, degrees } = window.PDFLib;
-          const doc = await PDFDocument.load(await readBytes(picker.paths[0]), { ignoreEncryption: true });
+          const doc = await PDFDocument.load(await readBytes(file), { ignoreEncryption: true });
           rejectEncrypted(doc);
-          const angle = parseInt(rotSel.value);
           doc.getPages().forEach(pg => pg.setRotation(degrees((pg.getRotation().angle + angle) % 360)));
           const bytes = await doc.save();
-          const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: picker.paths[0].replace(/\.pdf$/i, '') + '-rotated.pdf' });
+          const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: file.replace(/\.pdf$/i, '') + '-rotated.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
           toast('旋转完成', 'success');
         } catch (e) { toast('旋转失败：' + window.api.errText(e), 'error'); }
+        finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'refresh');
 
       function parseRanges(v, maxPage) {
@@ -243,11 +256,13 @@
        * 还可能对同一输出路径弹两次保存框。与其他 PDF 操作共用 ui.guard() 约定。 */
       const btn2 = btn('转换为 PDF', 'btn-primary', window.ui.guard(async () => {
         if (!picker.count) return toast('请先选择图片', 'warn');
+        const files = picker.paths.slice();
         try {
+          picker.setLocked(true);
           await ensurePdfLib();
           const { PDFDocument } = window.PDFLib;
           const doc = await PDFDocument.create();
-          for (const f of picker.paths) {
+          for (const f of files) {
             const ext = f.split('.').pop().toLowerCase();
             const bytes = await readBytes(f);
             const img = ext === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
@@ -263,6 +278,7 @@
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));
           toast('已生成：' + outPath, 'success');
         } catch (e) { toast('转换失败：' + window.api.errText(e), 'error'); }
+        finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el, div('form-row', btn2)));
     }

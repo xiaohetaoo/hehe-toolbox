@@ -282,9 +282,21 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   /* 锁的是：占用解锁/扫描的旧响应在换选择或重扫后写回新页面。 */
   assert.ok(TOOLS.includes('const my = ++state.seq;') && TOOLS.includes('if (my !== state.seq || !resultBox.isConnected) return;')
     && TOOLS.includes('let unlocking = false;'), '文件占用解锁缺少代数/快照/并发守卫');
+  /* 锁的是：解锁页离开后 confirm 返回或主进程完成时仍弹全局 toast、把已离开页面的提示打到新页面。 */
+  assert.ok(TOOLS.includes("if (my !== state.seq) return toast('页面状态已变化，已取消本次解锁', 'warn');")
+    && TOOLS.includes('if (my !== state.seq || !resultBox.isConnected) return;\n            if (r && r.summary) {'),
+    '解锁页离页后仍会弹过期 toast');
   /* 锁的是：内容搜索与快扫必须带请求 token 过滤旧任务收尾事件。 */
   assert.ok(TOOLS.includes('d.csToken === String(runToken)') && TOOLS.includes('d.qsToken === String(runToken)')
     && IPC.includes('csToken ? { id, csToken, ...payload }'), '内容搜索/快扫缺少旧任务事件过滤 token');
+  /* 锁的是：office PDF 合并/提取/拆分/旋转与图片转 PDF 在长加载期间实时读选择列表与参数，且未锁选择器。 */
+  assert.ok(TOOLS.includes('const files = picker.paths.slice();') && TOOLS.includes('const rangeVal = pageIn.value;')
+    && TOOLS.includes('const file = picker.paths[0];') && TOOLS.includes('finally { try { picker.setLocked(false); } catch (e) {} }'),
+    'office PDF 长任务缺少文件/参数快照或选择器锁');
+  /* 锁的是：软件库重检与反馈诊断重新采集的并发响应会互相覆盖并让按钮复位错位。 */
+  assert.ok(TOOLS.includes('let detectSeq = 0;') && TOOLS.includes('if (my !== detectSeq) return;')
+    && TOOLS.includes('let gatherSeq = 0;') && TOOLS.includes('if (my !== gatherSeq) return;'),
+    '软件库/反馈页缺少异步代数守卫');
   /* 锁的是：consumePendingClip 把 exts 写死为 png，且未走 routePending 分流。 */
   assert.ok(JS.includes("exts: [m ? m[1].toLowerCase() : 'png']"), 'consumePendingClip 仍把 exts 写死为 png');
   assert.ok(JS.includes('if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId);'),

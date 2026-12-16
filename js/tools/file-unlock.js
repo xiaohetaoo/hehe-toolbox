@@ -5,6 +5,8 @@
   const { div, btn, toast, confirmBox, filePicker, renderTable, h, fmtBytes, guard } = window.ui;
   const { invoke } = window.api;
   const MOD = 'file';
+  /* 同一压缩包目标目录的跨页面占闸：页面被保活/重建后仍要拦住上一次仍在进行的解压。 */
+  const unzipDirs = new Set();
 
   register({
     id: 'file-unlock',
@@ -201,18 +203,19 @@
             danger: true, okText: '结束并解锁',
           });
           if (!ok) return;
-          if (my !== state.seq || !resultBox.isConnected) return toast('选择已变化，已取消本次解锁', 'warn');
+          if (my !== state.seq) return toast('页面状态已变化，已取消本次解锁', 'warn');
+          if (!resultBox.isConnected) return;
           try {
             const r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
               paths,
               pids: targets.map((x) => x.pid),
             });
             /* 文案统一由主进程给（unlockSummary）… */
+            /* 离开页面/选择变更后不再把旧任务的全局 toast 弹到别的页面上。 */
+            if (my !== state.seq || !resultBox.isConnected) return;
             if (r && r.summary) {
               toast(r.summary, r.ok ? 'success' : 'warn', r.ok ? 2600 : 5000);
             }
-            /* 选择在解锁期间变化后，不把旧目标的结果写进新选择里。 */
-            if (my !== state.seq || !resultBox.isConnected) return;
             const notes = [];
             if (r && r.missing && r.missing.length) {
               notes.push('这些进程已经自行退出，无需结束：' + r.missing.join('、') +
@@ -471,7 +474,6 @@
         } catch (e) { toast(window.api.errText(e), 'error'); }
       }));
       /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
-      const unzipDirs = new Set();
       const zipUnPicker = filePicker({
         text: '选择或拖入 zip 文件解压',
         single: true,
