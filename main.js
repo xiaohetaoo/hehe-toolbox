@@ -129,7 +129,7 @@ const crashLogDir = () => path.join(app.getPath('userData'), 'logs');
 /* 上次是否异常退出。启动时读一次并清掉标记，之后固定用这个值，
  * 免得中途再打开设置页时又把它当成"本次异常"。 */
 let lastSessionCrashed = false;
-let storeData = { schemaVersion: storeMigrations.CURRENT_SCHEMA_VERSION, settings: {}, favorites: [], recents: [], quicklaunch: [], commands: [], clipHistory: [], notes: [], autostartBackup: [] };
+let storeData = require('./lib/store-defaults').makeDefaultStore(storeMigrations.CURRENT_SCHEMA_VERSION);
 // 记录 store 是否加载成功。损坏的 hehe-data.json 会让 loadStore 静默回退默认值，
 // 此时 clipHistory 是空的——若照常跑清扫，clip-img 里的所有图片都会被当孤儿删光。
 let storeLoadFailed = false;
@@ -2719,7 +2719,7 @@ if (process.env.HEHE_SHOT) {
       }
     } catch (err) {}
     /* 退出时按设置清空剪贴板历史（先删图片文件，再清数组）。 */
-    require('./lib/clip-exit').clearHistoryOnExit({ storeGet, storeSet, fs });
+    require('./lib/clip-exit').clearHistoryOnExit({ storeGet, storeSet, fs, clipImgDir: path.join(app.getPath('userData'), 'clip-img') });
     flushStore();
     try { globalShortcut.unregisterAll(); } catch (err) {}
   });

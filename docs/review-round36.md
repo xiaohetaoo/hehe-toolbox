@@ -1140,3 +1140,49 @@ appId，`diff()` 与 `app-catalog` 双向对账）、`lib/diag-report.js`
 - `preload` 暴露通用 invoke/on 仍是结构性风险，当前靠 CSP、转义与来源校验兜底；要彻底收口需要按工具拆白名单，属于跨层改造。
 - 约 230 个函数超过 ESLint complexity 15，已由维护性棘轮记录；本轮优先修数据安全，没有为降复杂度做大范围重写。
 - `dist` 仍保留 0.11.7 的旧 portable/setup/zip/appx；当前版本产物已齐全，旧包未删除，便于回滚。
+
+## R246 复审：0.12.4 六项新功能的接线核查（2026-12-16）
+
+上一轮（0078316 `feat: 六项增强与 v0.12.4 收口`，41 文件 +2741 行）落地了全局任务中心、输入/结果中转站、配置迁移与恢复、剪贴板隐私、环境体检、启动性能六项。本轮专门核这些**新代码的接线与数据契约**：字段名是否真实存在、类型声明是否与真实 store 一致、引用路径是否有同类守卫。门禁与全量测试本身全绿（321 脚本 / 4024 条），四个问题都是「单元测试测不到、真实点进去才出错」的那一类。
+
+### 发现与修复（按收益降序）
+
+1. **配置迁移的 `autostartBackup` 类型声明写错 → 开机自启备份永远导不出、也导不进**
+   `lib/config-bundle.js` 的 `KEYS` 把它写成 `type: 'object'`，但真实 store 里它是**数组**（`main.js` 的 `storeData` 初值是 `autostartBackup: []`，`ipc/sys-info.js` 按数组读写）。`build()` 遇到 `typeOk` 不符直接 `continue` → 导出包里永远没有这个键（静默丢失）；`validate()` 遇数组判 `BAD_FIELD` → 手工包整包被拒。夹具（`test-config-bundle.js:28`）同样写成 `{ enabled: true }`，所以测试全绿、问题零覆盖。
+   修法不只是把字面量改对：新增 `lib/store-defaults.js` 作为**唯一定义源**（`makeDefaultStore` + `typeOfKey`），`main.js` 的 `storeData` 从它建；`config-bundle` 的 `KEYS` 在 Node 侧用 `typeOfKey` 推导 type（浏览器侧保留一份 `FALLBACK_TYPES` 字面量）。CB13 改为直接对照 `makeDefaultStore(0)` 的数组/对象形状，物理上杜绝再漂移；CB14 验证数组形式的 autostartBackup 能 build 出来、validate 通过。
+
+2. **任务中心「已运行时间」永远显示 0 秒**
+   `js/job-indicator.js` `refresh()` 直接读 `it.elapsedSec`，而 `JOB.LIST`（`ipc/exec-process.js`）只返回 `{id, label, startedAt, tier}` —— `elapsedSec` 恒 `undefined`，`fmtElapsed(undefined)` 恒得「0 秒」。同一个 bug 让 `rememberCompleted` 里 `elapsedSec: Number(it.elapsedSec) || 0` 也把「最近完成」的持续时间一律记成 0。
+   修法：在 `refresh()` 的映射里由 `startedAt`（毫秒时间戳）现算 `elapsedSec`，保留 `it.elapsedSec` 作回落。任务中心每 2 秒轮询重画，时间会跟着走。
+
+3. **导出配置包的 `appVersion` 恒为空串**
+   `lib/settings-extra.js` 的 `exportConfig()` 用 `win.App.state.appVersion` —— `app.js` 的 `state` 只有 `favorites/recents/tabs/view/collapsed/hotkeys/toolOrder` 七个字段，没有 `appVersion`，所以表达式恒得 `''`。修法：改调 `Channels.APP.GET_INFO` 取 `appVersion`（`ipc/app-health.js` 的 GET_INFO 返回里确有该字段），失败不阻塞导出。
+
+4. **退出时清空剪贴板历史缺少路径守卫 → 手改过的 store 可让退出流程删除任意文件**
+   `lib/clip-exit.js` 的 `clearHistoryOnExit` 对 `clipHistory` 里每个 `{type:'image', file}` 直接 `fs.unlinkSync(it.file)`。同一项目里 `ipc/system-extra.js` 的 `CLIP.REMOVE_IMAGES` 专门有 `isClipImgPath()` 守卫（resolve 后小写前缀 + 目录分隔符 + `.png`，注释明写「防止越权删除任意路径」）；退出清理这条漏了同一道校验。`it.file` 来自磁盘 JSON，可被手改/旧版本/其它工具污染。
+   修法：`clearHistoryOnExit` 接收 `clipImgDir`（`main.js` 传入 `path.join(userData, 'clip-img')`），模块内按与 `isClipImgPath` 相同的规则判断；**未注入目录时一律不删**（失败关闭）。`test-clip-exit.js` 补 CE8（目录外路径不删）、CE9（未注入目录不删）、CE10（目录内非 .png 不删）、CE11（大小写不敏感），并把 CE1–CE7 的夹具改成目录内真实路径。
+
+### 复核但未改（堂查过、确认无问题）
+
+- `lib/env-health.js` 的 `analyzePath` / `summarize`：空输入、entries 里缺 `exists`、空字符串路径均不抛且语义合理（`exists === false` 才计 missing）；EH1–EH6 断言覆盖到。
+- `lib/startup-report.js` 的 `withDeltas` / `slowest` 对倒序或非法 ms 过滤健壮；`lib/boot-marks.js` 的内存打点只在显式 `HEHE_BOOTTIME` 时写盘；`bootMark('main-start')` 在最前，`t0` 用 `Date.now()` 而非进程启动是已知取舍（接口另给了 `uptimeMs`）。
+- `ipc/app-health.js` 两条新通道（APP.STARTUP_REPORT / APP.ENV_HEALTH）已在 `lib/channels.js` 登记、`ipc/app-health.js` 注册 handler，`test-channels-sync` 8/0、`test-ipc-channels` 9/0。
+- `js/input-hub.js` 引用的 `ClipActions.readClipboard / runAction`、`DropOpen.showPicker / openWithTool`、`ClipAnalyze.ACTIONS`、`window.api.getPathForFile`、`FS.STAT_MULTI` 均实际存在；拖文件夹时先批量 stat 剔除目录再路由，正确。
+- `settings-extra.js` 写盘失败回滚 `sw.set(!v)` / `pauseSw.set(!v)`：`ui.js` 的 `switchEl` 确实返回带 `.set` 的节点，可回滚。
+- `main.js` 的 `will-quit`：`clearHistoryOnExit` 后紧跟 `flushStore()`，200ms 防抖的 `saveStore` 不会让清空来不及落盘。
+- CSS：新增 29 类中 26 个有样式定义；`jt-active-list` / `jt-done-list` 仅作容器选择器、`input-hub-input` 为容器类，无样式属正常。轻量模式 `html.lite-mode *` 全量压掉 transition/animation-duration，不区分明暗主题。
+- i18n：新代码引用的 131 个静态键中英两侧齐全；`migrate.key.*` 8 个可迁移键都有中英条目。
+- `test-settings-panel.js` 对已搬到 `lib/settings-extra.js` 的源码断言改为读 `drawData.toString()`，跟上了实现搬迁。
+
+### 验证
+
+- `eslint .` 0；`tsc -p jsconfig.json` 0；SA 6/0、棘轮 4/0（readSrc 仍 758/758）、FM 9/0、TM 6/0、lib-globals 3/0、gate-selfcheck 12/0、版本同步 5/0。
+- `test-config-bundle.js`：9 passed + 异步 5 条 = 14 条（原 12，+CB13 +CB14）；`test-clip-exit.js`：11 passed（原 7，+CE8–CE11）。
+- 全量：321 脚本 / 4024 PASS / 0 失败（上涨 6 条 = CB13/14 + CE8–11；8 个环境相关跳过同前）。
+- 清理本轮 `.tmp-*`；工作区仅保留上述 7 个改动文件 + 新 `lib/store-defaults.js`。
+
+### 未改（留档）
+
+- `js/tools/security.js` 在进入剪贴板历史页时异步 `STORE.GET clipPaused` 后回写 `window.__clipPaused`，与 `app-extras.init` 的异步恢复存在极短窗口（两处都同向赋值，无实质竞态），未动。
+- `lib/settings-extra.js` 的 `showStartupReport` 中，`StartupReport` 缺失时走 `SR ? ... : ...` 的降级分支；该文件以 UMD 形态挂在 window，缺失只会是 index.html 漏甲加载，现有 lib-globals 测试覆盖加载顺序，未加额外防御。
+- 新版本 0.12.4 的 tag/Release 尚未发布：本地与远端均无 `v0.12.4` 标签，且 `0078316` 还在本地未推送（按约定推送前需取得许可）。

@@ -104,6 +104,12 @@
     polling = false;
     const next = (Array.isArray(raw) ? raw : []).map((it) => Object.assign({}, it, {
       progress: progressById.has(it.id) ? progressById.get(it.id) : (typeof it.progress === 'number' ? it.progress : null),
+      /* JOB.LIST 只返回 {id, label, startedAt, tier}（见 ipc/exec-process.js 的
+       * CH.JOB.LIST），没有 elapsedSec 字段。原来这里直接读 it.elapsedSec，
+       * 恒为 undefined → fmtElapsed(undefined) 恒显示「0 秒」，任务中心
+       * 的「已运行时间」永远不动，最近完成的持续时间也恒为 0。
+       * 从 startedAt 现算：主进程给的是毫秒时间戳。 */
+      elapsedSec: it.startedAt > 0 ? Math.max(0, Math.round((Date.now() - it.startedAt) / 1000)) : (Number(it.elapsedSec) || 0),
     }));
     rememberCompleted(lastItems, next);
     lastItems = next;

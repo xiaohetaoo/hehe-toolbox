@@ -25,7 +25,7 @@ const store = () => ({
   quicklaunch: [{ id: 'a' }],
   commands: [{ name: 'cmd' }],
   notes: [{ text: 'note' }],
-  autostartBackup: { enabled: true },
+  autostartBackup: [{ hive: 'HKCU', name: 'X', cmd: 'x.exe' }],
   clipHistory: [{ text: 'secret' }],
 });
 
@@ -133,5 +133,30 @@ t('CB12 导入 settings 只覆盖包内键，保留本机信任状态和新键',
   assert.strictEqual(merged.ffmpegPath, 'C:/ffmpeg.exe');
 });
 
+t('CB13 KEYS 类型由唯一一份默认形状推导，与 store-defaults 一致', () => {
+  /* 锁的是：R246 新增的可迁移键表把 autostartBackup 写成 type:'object'，
+   * 而真实 store 里它是数组。后果是 build() 因类型不符直接跳过 →
+   * 开机自启备份永远导不出去；validate() 遇到数组包判 BAD_FIELD →
+   * 即使手工构造也导不进来。夹具当时也写成了 { enabled:true }，
+   * 所以没任何测试发现。
+   * 现在默认形状集中在 lib/store-defaults.js（main.js 的 storeData 也从它建），
+   * CB13 直接对照它，不再去读 main.js 源码。 */
+  const { makeDefaultStore } = require('../lib/store-defaults');
+  const defs = makeDefaultStore(0);
+  for (const def of CB.KEYS) {
+    const real = Array.isArray(defs[def.key]) ? 'array' : (defs[def.key] && typeof defs[def.key] === 'object' ? 'object' : 'scalar');
+    assert.strictEqual(def.type, real, def.key + ' 声明为 ' + def.type + '，但默认形状是 ' + real);
+  }
+});
+
+t('CB14 autostartBackup 以数组形式能导出、也能校验通过', () => {
+  const s = store();
+  const b = CB.build(s, {});
+  assert.ok(Array.isArray(b.data.autostartBackup), 'build 没带出数组形式的 autostartBackup');
+  assert.strictEqual(b.data.autostartBackup.length, 1);
+  const r = CB.validate(b);
+  assert.strictEqual(r.ok, true, 'validate 拒绝了数组形式: ' + (r.error || ''));
+  assert.ok(Array.isArray(r.bundle.data.autostartBackup));
+});
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exitCode = 1;
