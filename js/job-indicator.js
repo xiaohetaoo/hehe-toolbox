@@ -36,6 +36,9 @@
   let completed = loadHistory();
   let progressById = new Map();
   let progressPaintTimer = null;
+  /* 用户主动点了「取消」的任务 id：任务从列表消失后 rememberCompleted
+   * 会把它当作「已完成」写进历史，这里做个标记，历史行改显示「已取消」。 */
+  let cancelledIds = new Set();
 
   function fmtElapsed(sec) {
     const lang = window.i18n && window.i18n.lang;
@@ -66,12 +69,15 @@
     for (const it of (prev || [])) {
       if (!it || !it.id || alive.has(it.id)) continue;
       const pct = progressById.get(it.id);
+      const wasCancelled = cancelledIds.has(it.id);
+      if (wasCancelled) cancelledIds.delete(it.id);
       completed.unshift({
         id: it.id,
         label: it.label || it.id,
         endedAt: Date.now(),
         elapsedSec: Number(it.elapsedSec) || 0,
         progress: typeof pct === 'number' ? pct : null,
+        cancelled: wasCancelled ? true : undefined,
       });
       progressById.delete(it.id);
       changed = true;
@@ -146,6 +152,10 @@
       labelEl.textContent = sum.count ? String(sum.count) : '';
       labelEl.style.display = sum.count ? '' : 'none';
     }
+    /* 面板所在的顶栏可能随语言切换/整壳重建被摘掉：旧面板已不在文档里，
+     * 但 panelEl 仍非空，下一次点图标只会走 closePanel 而什么都不显示。
+     * 这里主动丢弃脱离文档的面板，恢复正常开关。 */
+    if (panelEl && !panelEl.isConnected) closePanel();
     if (panelEl) fillPanel(sum.items || []);
   }
 
@@ -173,6 +183,11 @@
           window.ui.toast(
             res.reason === 'not-owner' ? T('jobs.notOwner') : T('jobs.cancelFailed'),
             'warn', 4500);
+        } else if (res && res.ok === true && res.cancelled === true) {
+          /* 只有真的取消了才记：任务刚好自然结束时 cancelled 为 false，
+           * 不能把它误标成「已取消」。集合设个上限避免长跑进程无限增长。 */
+          cancelledIds.add(it.id);
+          if (cancelledIds.size > 50) cancelledIds.delete(cancelledIds.values().next().value);
         }
         await refresh();
       } catch (e) {
@@ -187,11 +202,44 @@
     const row = div('jt-row jt-row-done');
     row.appendChild(div('jt-row-head',
       div('jt-row-name', it.label || it.id),
-      div('jt-row-done-tag', T('jobs.done'))));
+      div('jt-row-done-tag' + (it.cancelled ? ' jt-row-cancelled-tag' : ''), it.cancelled ? T('jobs.cancelled') : T('jobs.done'))));
     const when = it.endedAt ? new Date(it.endedAt).toLocaleTimeString() : '';
     row.appendChild(div('jt-row-meta', when + (it.elapsedSec ? ' · ' + fmtElapsed(it.elapsedSec) : '')));
     if (typeof it.progress === 'number') row.appendChild(progressBar(it.progress));
     return row;
+  }
+
+  /* 结构签名：id / 名称 / 分级 / 是否有进度条。签名不变时只原地更新文本与
+   * 宽度，不再 innerHTML 重建 —— 原实现每 2 秒把整张面板推倒重来，
+   * 悬停与焦点丢失，按下和抬起之间按钮被换掉还会点空。 */
+  function activeSig(items) {
+    return items.map((it) => [it.id, it.label || it.id, it.tier || '', typeof it.progress === 'number' ? 1 : 0].join('\u0001')).join('\u0002');
+  }
+  function doneSig(list) {
+    return list.map((it) => [it.id, it.label || it.id, it.endedAt || 0, it.cancelled ? 1 : 0].join('\u0001')).join('\u0002');
+  }
+
+  function updateActiveRow(activeList, it) {
+    let row = null;
+    for (const el of activeList.querySelectorAll('.jt-row')) {
+      if (el.dataset.jobId === String(it.id)) { row = el; break; }
+    }
+    if (!row) return;
+    const pct = typeof it.progress === 'number' ? it.progress : null;
+    const pctEl = row.querySelector('.jt-row-pct');
+    if (pctEl) pctEl.textContent = pct == null ? '' : Math.round(pct) + '%';
+    const metaEl = row.querySelector('.jt-row-meta');
+    if (metaEl) metaEl.textContent = tierDesc(it.tier) + ' · ' + T('jobs.running', { t: fmtElapsed(it.elapsedSec) });
+    if (pct != null) {
+      let bar = row.querySelector('.jt-bar');
+      if (!bar) {
+        bar = progressBar(pct);
+        const actions = row.querySelector('.jt-row-actions');
+        row.insertBefore(bar, actions || null);
+      }
+      const fill = bar.querySelector('.jt-bar-fill');
+      if (fill) fill.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + '%';
+    }
   }
 
   function fillPanel(items) {
@@ -199,18 +247,32 @@
     const activeList = panelEl.querySelector('.jt-active-list');
     const doneList = panelEl.querySelector('.jt-done-list');
     if (!activeList || !doneList) return;
-    activeList.innerHTML = '';
-    doneList.innerHTML = '';
-    if (!items.length) {
-      activeList.appendChild(div('jt-empty', T('jobs.none')));
+
+    const aSig = activeSig(items);
+    if (activeList.dataset.sig !== aSig) {
+      activeList.dataset.sig = aSig;
+      activeList.innerHTML = '';
+      if (!items.length) {
+        activeList.appendChild(div('jt-empty', T('jobs.none')));
+      } else {
+        for (const it of items) activeList.appendChild(activeRow(it));
+      }
     } else {
-      for (const it of items) activeList.appendChild(activeRow(it));
+      for (const it of items) updateActiveRow(activeList, it);
     }
-    if (!completed.length) {
-      doneList.appendChild(div('jt-empty', T('jobs.emptyDone')));
-    } else {
-      for (const it of completed.slice(0, 10)) doneList.appendChild(completedRow(it));
+
+    const doneTop = completed.slice(0, 10);
+    const dSig = doneSig(doneTop);
+    if (doneList.dataset.sig !== dSig) {
+      doneList.dataset.sig = dSig;
+      doneList.innerHTML = '';
+      if (!doneTop.length) {
+        doneList.appendChild(div('jt-empty', T('jobs.emptyDone')));
+      } else {
+        for (const it of doneTop) doneList.appendChild(completedRow(it));
+      }
     }
+
     const clearBtn = panelEl.querySelector('.jt-clear');
     if (clearBtn) clearBtn.disabled = completed.length === 0;
   }
@@ -242,6 +304,7 @@
 
   function openPanel() {
     if (panelEl) { closePanel(); return; }
+    if (!wrapEl || !wrapEl.parentElement) return;
     panelEl = div('jt-panel');
     panelEl.appendChild(div('jt-panel-head',
       div('jt-panel-title', T('jobs.center')),
@@ -268,6 +331,9 @@
   function mount(host) {
     if (!host) return;
     if (wrapEl && hostEl === host) { refresh(); return; }
+    /* 换宿主（切语言整壳重建等）时旧面板还挂在旧壳里：必须先关掉，
+     * 否则 panelEl 仍非空，新壳上第一次点图标只会被当成「关面板」。 */
+    closePanel();
     if (wrapEl && wrapEl.parentElement) wrapEl.remove();
     hostEl = host;
     wrapEl = h('button', {

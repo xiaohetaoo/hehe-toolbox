@@ -183,4 +183,13 @@ t('UC7 通知不遮挡页面标题，设置页内层卡片不再重复浮起', (
   assert.ok(/padding\s*:\s*16px/.test(innerCard[1]), '设置页内层卡片仍是 24px 大留白');
 });
 
+t('UC8 任务中心取消态与图片结果缩略图的样式档位正确', () => {
+  /* 锁的是：.jt-row-done-tag 用原色 --success 当文字色，浅色底对比度不足。 */
+  assert.ok(/\.jt-row-done-tag \{[^}]*color: var\(--success-text\)/.test(cssSource), '完成标签没有用 --success-text');
+  /* 锁的是：已取消标签缺少专用样式，会和已完成混在一起或继承错误颜色。 */
+  assert.ok(/\.jt-row-cancelled-tag \{[^}]*color: var\(--text-2\)/.test(cssSource), '取消标签缺少样式');
+  /* 锁的是：图片结果缩略图没有尺寸约束，一张图会把暂存列表撑开。 */
+  assert.ok(/\.input-hub-result-thumb \{[^}]*max-height/.test(cssSource), '图片结果缺少缩略图样式');
+});
+
 done();

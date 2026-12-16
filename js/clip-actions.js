@@ -105,9 +105,12 @@
           return;
         }
         if (actionId === 'imgPin') {
-          /* 贴图走 snip:pin-clipboard（主进程直接读剪贴板图片并开贴图窗），
-           * 不需要先把 dataURL 传过去 —— 那样多绕一次序列化。 */
-          await api.invoke(Ch.SNIP.PIN_CLIPBOARD);
+          /* 优先用面板已经读到的这张图：从输入中转站拖入/粘贴的图片不在
+           * 系统剪贴板里，PIN_CLIPBOARD 会贴错图或直接报「剪贴板中没有图片」。
+           * 只有拿不到 dataUrl 时才回退去读剪贴板。 */
+          const du = clip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(clip.text) : '');
+          if (du && /^data:image\//i.test(du)) await api.invoke(Ch.SNIP.FINISH, { action: 'pin', dataUrl: du });
+          else await api.invoke(Ch.SNIP.PIN_CLIPBOARD);
           close();
           return;
         }

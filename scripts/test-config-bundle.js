@@ -158,5 +158,36 @@ t('CB14 autostartBackup 以数组形式能导出、也能校验通过', () => {
   assert.strictEqual(r.ok, true, 'validate 拒绝了数组形式: ' + (r.error || ''));
   assert.ok(Array.isArray(r.bundle.data.autostartBackup));
 });
+t('CB15 mergeSettings 对 prefs / hotkeys / superDropApps 按键合并，保留本机独有条目', () => {
+  const merged = CB.mergeSettings({
+    theme: 'dark',
+    prefs: { liteMode: true, keepAlive: 6 },
+    hotkeys: { search: 'Ctrl+K', onlyLocal: 'Ctrl+Alt+L' },
+    superDropApps: { '.zip': 'C:/local/7z.exe' },
+  }, {
+    theme: 'light',
+    prefs: { liteMode: false, clipHistoryLimit: 300 },
+    hotkeys: { search: 'Ctrl+P' },
+    superDropApps: { '.rar': 'C:/other/winrar.exe' },
+  });
+  assert.strictEqual(merged.theme, 'light');
+  assert.deepStrictEqual(merged.prefs, { liteMode: false, keepAlive: 6, clipHistoryLimit: 300 });
+  assert.deepStrictEqual(merged.hotkeys, { search: 'Ctrl+P', onlyLocal: 'Ctrl+Alt+L' });
+  assert.deepStrictEqual(merged.superDropApps, { '.zip': 'C:/local/7z.exe', '.rar': 'C:/other/winrar.exe' });
+});
+
+t('CB16 手改包里的 __proto__ / constructor 键不会污染结果对象', () => {
+  const dirty = JSON.parse('{"theme":"dark","__proto__":{"polluted":true},"prefs":{"__proto__":{"x":1},"ok":true}}');
+  const merged = CB.mergeSettings({ prefs: { keep: 1 } }, dirty);
+  assert.strictEqual(({}).polluted, undefined);
+  assert.strictEqual(Object.getPrototypeOf(merged), Object.prototype);
+  assert.strictEqual(merged.theme, 'dark');
+  assert.deepStrictEqual(merged.prefs, { keep: 1, ok: true });
+  const clean = CB.sanitizeSettings(dirty);
+  assert.strictEqual(Object.getPrototypeOf(clean), Object.prototype);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(clean, '__proto__'), false);
+  assert.strictEqual(clean.theme, 'dark');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exitCode = 1;

@@ -44,6 +44,7 @@ interface AppBridge {
   refresh(): void;
   onCleanup(fn: () => void): void;
   onEnter(fn: () => void): void;
+  dropKeptPage(toolId: string): boolean;
   applyLang(lang: string): string;
   openSettings(section?: string, capId?: string | null): void;
   toggleTheme(): Promise<void>;

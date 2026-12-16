@@ -68,5 +68,35 @@ t('EH6 空输入不抛', () => {
   assert.strictEqual(r.ok, true);
 });
 
+t('EH7 APP.ENV_HEALTH 判断 PATH 目录前先剥掉条目的首尾引号', () => {
+  const pathMod = require('path');
+  const os = require('os');
+  const register = require('../ipc/app-health');
+  const CH = require('../lib/channels').CHANNELS;
+  const handlers = {};
+  register({
+    handle: (ch, fn) => { handlers[ch] = fn; },
+    app: { getVersion: () => '0.0.0', getPath: () => '' },
+    bootMarks: () => [],
+    os: { hostname: () => '', userInfo: () => ({ username: '' }) },
+    screen: { getPrimaryDisplay: () => ({ workArea: {} }) },
+  });
+  const real = process.env.PATH;
+  const tmp = os.tmpdir();
+  const missing = pathMod.join(tmp, '__hehe_no_such_dir_r247__');
+  const wasCase = Object.prototype.hasOwnProperty.call(process.env, 'Path') && !Object.prototype.hasOwnProperty.call(process.env, 'PATH');
+  const key = wasCase ? 'Path' : 'PATH';
+  try {
+    process.env[key] = ['"' + tmp + '"', '"' + missing + '"', tmp].join(pathMod.delimiter);
+    const r = handlers[CH.APP.ENV_HEALTH]();
+    assert.strictEqual(r.entries.length, 3);
+    assert.strictEqual(r.entries[0].exists, true, '带引号但存在的目录被误判为不存在');
+    assert.strictEqual(r.entries[1].exists, false, '带引号且不存在的目录应判为不存在');
+    assert.strictEqual(r.entries[2].exists, true);
+  } finally {
+    if (real === undefined) delete process.env[key]; else process.env[key] = real;
+  }
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exitCode = 1;

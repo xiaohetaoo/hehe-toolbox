@@ -21,6 +21,11 @@
 
   const MAX_RESULTS = 8;
   const MAX_INPUT_BYTES = 4 * 1024 * 1024;
+  /* 粘贴/暂存图片的上限：结果暂存只在内存里，超大截图会白白占几百 MB。 */
+  const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+  /* 前缀余量：data URL 自带 "data:image/...;base64,"（约 23 字符），
+   * 只按 4/3 算会把正好 12MB 的图误判成超限。 */
+  const MAX_RESULT_IMAGE_CHARS = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 256;
   let modal = null;
   let inputEl = null;
   let resultListEl = null;
@@ -101,15 +106,58 @@
     }
   }
 
+  function readFileDataUrl(file) {
+    return new Promise((resolve) => {
+      try {
+        const fr = new FileReader();
+        fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+        fr.onerror = () => resolve('');
+        fr.readAsDataURL(file);
+      } catch (e) { resolve(''); }
+    });
+  }
+
+  function probeImageSize(dataUrl) {
+    return new Promise((resolve) => {
+      try {
+        const im = new Image();
+        im.onload = () => resolve((im.naturalWidth || im.naturalHeight)
+          ? { w: im.naturalWidth, h: im.naturalHeight } : null);
+        im.onerror = () => resolve(null);
+        im.src = dataUrl;
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  async function takePastedImage(file) {
+    const size = Number(file && file.size) || 0;
+    if (size > MAX_IMAGE_BYTES) {
+      ui().toast(T('hub.imageTooLarge', { mb: Math.round(MAX_IMAGE_BYTES / 1048576) }), 'warn', 4200);
+      return;
+    }
+    const dataUrl = await readFileDataUrl(file);
+    if (!dataUrl) {
+      ui().toast(T('hub.imageReadFail'), 'error');
+      return;
+    }
+    const imageSize = await probeImageSize(dataUrl);
+    setCurrent({ kind: 'image', text: '', dataUrl, imageSize });
+  }
+
   async function takeFiles(files) {
     const paths = [];
+    /* 剪贴板里的截图/网页图片在 Electron 里没有本地路径（getPathForFile
+     * 返回空串）。原实现一律弹「拿不到本地路径」并放弃 —— 粘贴图片永远
+     * 用不了。这里把这类 File 收起来，走 FileReader 转 dataUrl 当图片输入。 */
+    const blobImages = [];
     for (const f of files) {
-      try {
-        const p = window.api.getPathForFile(f);
-        if (p) paths.push(p);
-      } catch (e) { /* 网络拖入的文件没有本地路径 */ }
+      let p = '';
+      try { p = window.api.getPathForFile(f); } catch (e) { /* 网络拖入/剪贴板图片没有本地路径 */ }
+      if (p) paths.push(p);
+      else if (f && typeof f === 'object' && /^image\//i.test(String(f.type || ''))) blobImages.push(f);
     }
     if (!paths.length) {
+      if (blobImages.length) { await takePastedImage(blobImages[0]); return; }
       ui().toast(T('hub.noLocalPath'), 'warn');
       return;
     }
@@ -242,9 +290,12 @@
       const tool = window.Registry && window.Registry.get(id);
       const label = tool ? (window.TN ? window.TN(tool) : tool.name) : id;
       wrap.appendChild(ui().btn(label, 'btn-secondary', () => {
+        /* 用户点的就是这个按钮，必须直接打开这个工具。原来多候选时无论
+         * 点哪个都调 showPicker 再弹一遍选择面板，按钮形同虚设。 */
+        const DO = window.DropOpen;
+        if (!DO || !DO.openWithTool) { ui().toast(T('hub.routeUnavailable'), 'warn'); return; }
         close();
-        if (r.candidates.length === 1) window.DropOpen.openWithTool(id, paths, r);
-        else window.DropOpen.showPicker(paths, r);
+        DO.openWithTool(id, paths, r);
       }, 'external'));
     }
     return wrap;
@@ -256,13 +307,17 @@
     if (!item) return false;
     const text = typeof item === 'string' ? item : String(item.text || '');
     const path = typeof item === 'object' ? String(item.path || '') : '';
-    if (!text && !path) return false;
-    if (text.length > MAX_INPUT_BYTES) return false;
+    const dataUrl = typeof item === 'object' ? String(item.dataUrl || '') : '';
+    const imageSize = (typeof item === 'object' && item.imageSize) || null;
+    if (!text && !path && !dataUrl) return false;
+    if (text.length > MAX_INPUT_BYTES || dataUrl.length > MAX_RESULT_IMAGE_CHARS) return false;
     results.unshift({
       id: 'r' + Date.now() + Math.random().toString(16).slice(2, 6),
       label: (typeof item === 'object' && item.label) ? String(item.label) : T('hub.untitledResult'),
       text,
       path,
+      dataUrl,
+      imageSize,
       at: Date.now(),
     });
     results = results.slice(0, MAX_RESULTS);
@@ -283,13 +338,28 @@
         ui().div('input-hub-result-name', r.label),
         ui().div('field-hint', new Date(r.at).toLocaleTimeString()));
       row.appendChild(head);
-      const preview = r.path || r.text.slice(0, 240) + (r.text.length > 240 ? '…' : '');
-      row.appendChild(ui().div('input-hub-result-text mono', preview));
+      if (r.dataUrl) {
+        const im = document.createElement('img');
+        im.src = r.dataUrl;
+        im.className = 'input-hub-thumb input-hub-result-thumb';
+        row.appendChild(im);
+      } else {
+        const preview = r.path || r.text.slice(0, 240) + (r.text.length > 240 ? '…' : '');
+        row.appendChild(ui().div('input-hub-result-text mono', preview));
+      }
       const actions = ui().div('input-hub-result-actions');
       if (r.path) {
         actions.appendChild(ui().btn(T('hub.openPath'), 'btn-sm btn-text', async () => {
           try { await window.api.invoke(window.Channels.CHANNELS.FS.SHOW_ITEM, r.path); } catch (e) {}
         }, 'folder'));
+      } else if (r.dataUrl) {
+        actions.appendChild(ui().btn(T('hub.sendToTool'), 'btn-sm btn-text', () => {
+          close();
+          const clip = { text: '', isImage: true, dataUrl: r.dataUrl, imageSize: r.imageSize || null };
+          const analysis = window.ClipAnalyze && window.ClipAnalyze.analyze(clip);
+          const first = analysis && analysis.actions && analysis.actions[0];
+          if (first && window.ClipActions) window.ClipActions.runAction(first, clip, analysis);
+        }, 'arrow-right'));
       } else {
         actions.appendChild(ui().btn(T('hub.copy'), 'btn-sm btn-text', async () => {
           try { await window.api.invoke(window.Channels.CHANNELS.CLIP.WRITE_TEXT, r.text); ui().toast(T('hub.copied'), 'success', 1500); } catch (e) {}
@@ -332,7 +402,17 @@
       try {
         const clip = await CA.readClipboard();
         if (!clip) { ui().toast(T('hub.clipboardEmpty'), 'info'); return; }
-        pushResult({ label: T('hub.clipboardResult'), text: clip.isImage ? '' : String(clip.text || '') });
+        if (clip.isImage) {
+          /* 剪贴板是图片：原来以 text:'' 调 pushResult 直接返回 false，
+           * 点按钮完全没反应。现在图片结果也能暂存（带缩略图，可送去工具）。 */
+          if (!clip.dataUrl) { ui().toast(T('hub.clipboardEmpty'), 'info'); return; }
+          const ok = pushResult({ label: T('hub.clipboardResult'), dataUrl: clip.dataUrl, imageSize: clip.imageSize || null });
+          if (!ok) ui().toast(T('hub.imageTooLarge', { mb: Math.round(MAX_IMAGE_BYTES / 1048576) }), 'warn', 4200);
+          return;
+        }
+        if (!pushResult({ label: T('hub.clipboardResult'), text: String(clip.text || '') })) {
+          ui().toast(T('hub.clipboardEmpty'), 'info');
+        }
       } catch (e) {}
     }, 'clipboard'));
     body.appendChild(resultHead);
@@ -344,9 +424,19 @@
     body.addEventListener('paste', async (e) => {
       const dt = e.clipboardData;
       if (!dt) return;
-      if (dt.files && dt.files.length) {
+      let files = (dt.files && dt.files.length) ? [...dt.files] : [];
+      /* 部分来源（网页富文本里的图片）只出现在 items 里，Files 为空。 */
+      if (!files.length && dt.items && dt.items.length) {
+        for (const it of [...dt.items]) {
+          if (it && it.kind === 'file' && typeof it.getAsFile === 'function') {
+            const f = it.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+      }
+      if (files.length) {
         e.preventDefault();
-        await takeFiles([...dt.files]);
+        await takeFiles(files);
         return;
       }
       const text = dt.getData('text/plain');

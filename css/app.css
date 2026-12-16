@@ -556,7 +556,9 @@ body {
 .jt-row-meta { font-size: 11px; color: var(--text-3); margin-top: 3px; }
 .jt-row-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 .jt-row-done { opacity: .82; }
-.jt-row-done-tag { font-size: 11px; color: var(--success, var(--primary)); }
+/* 状态色当文字必须用 -text 加深档（原色在浅色底对比度不足）。 */
+.jt-row-done-tag { font-size: 11px; color: var(--success-text); }
+.jt-row-cancelled-tag { color: var(--text-2); }
 .jt-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .jt-bar-fill { height: 100%; width: 0; border-radius: 2px; background: var(--primary); transition: width .3s ease; }
 .jt-empty { padding: 10px 0; font-size: 12px; color: var(--text-3); }
@@ -2147,6 +2149,8 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   max-height: 54px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
 }
 .input-hub-result-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+/* 结果暂存区的图片缩略图：比输入区的大预览矮得多，避免一张图把列表撑开。 */
+.input-hub-result-thumb { max-height: 96px; margin: 6px 0 2px; }
 
 /* 启动性能面板 */
 .startup-section-title { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 16px 0 6px; }

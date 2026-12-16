@@ -1546,18 +1546,8 @@
   }
 
   /** 淘汰最久未访问的保活页。
-   *
-   *  【这里**不能**调 runPageCleanup()】
-   *  被淘汰那一页的定时器/订阅，在用户**切走它的时候**就已经清过了
-   *  （renderContent 里 snapshotCurrentPage 之后紧跟 runPageCleanup）。
-   *  而 pageCleanupFns 是**一个全局队列**，装的是"当前这一页"的清理函数。
-   *  在这里再调一次，清掉的是当前页 —— 于是出现两种坏结果：
-   *    · 开第 7 个标签触发淘汰 → 第 7 个工具刚注册的轮询/计时器立刻被拆，
-   *      用户看到的是一个"自己停住"的工具；
-   *    · 从设置把上限调小时，若当前页正好是最旧的，它还在屏幕上，
-   *      清理函数却被执行 —— 页面还在，后台任务没了。
-   *  第一版就是照抄了"淘汰前先清理"的直觉，KA-5 当时只断言字符串
-   *  `runPageCleanup()` 出现在函数体里，所以照样绿着。断言已改成锁"不许调"。 */
+   *  【这里不能调 runPageCleanup()】页面切走时已清过；pageCleanupFns 是全局队列，
+   *  装的是当前页的清理函数，再调会掐掉当前页的轮询/定时器（KA-5 锁的就是不许调）。 */
   function evictOne() {
     /* “谁最旧”是纯函数，单独可测；这里只负责执行该页的清理。 */
     let oldestKey = KeepAlivePolicy ? KeepAlivePolicy.oldestKey(keepAlive) : null;
@@ -1567,13 +1557,7 @@
     }
     if (oldestKey === null) return;
     const oldest = keepAlive.get(oldestKey);
-    /* 【淘汰必须连带清理】被淘汰的页面既不会复用、也不会再走到
-     * renderContent 的清理分支 —— 它的清理函数（若有）必须在这里执行，
-     * 否则里面捕获的 timer/订阅就成了孤儿。
-     * 【消费后置空】正常离开时 runPageCleanup 已经跑过一遍，rec.cleanups
-     * 里装的是**副本**；这里再跑一次目前是幂等的（各清理函数都自己置空
-     * timer/订阅），但将来只要有一个非幂等的清理，就会变成双发。
-     * 执行完立刻清空，语义变成"这些清理已被消费"，杜绝双重执行。 */
+    /* 淘汰必须连带清理并消费掉 cleanups（幂等：正常离开时已跑过一遍，但非幂等的清理不能双发）。 */
     if (oldest && Array.isArray(oldest.cleanups)) {
       for (const fn of oldest.cleanups) {
         try { fn(); } catch (e) { console.warn('cleanup(evict)', e); }
@@ -1581,6 +1565,17 @@
       oldest.cleanups = [];
     }
     keepAlive.delete(oldestKey);
+  }
+
+  /* 丢弃某工具页的保活快照（清空数据后旧页内存态已过期，防剪贴板历史写回）；在当前页时不丢。 */
+  function dropKeptPage(toolId) {
+    if (!toolId || (state.view && state.view.type === 'tool' && state.view.toolId === toolId)) return false;
+    const key = 'tool:' + toolId, rec = keepAlive.get(key);
+    if (!rec) return false;
+    for (const fn of (rec.cleanups || [])) { try { fn(); } catch (e) { console.warn('cleanup(dropKeptPage)', e); } }
+    rec.cleanups = [];
+    keepAlive.delete(key);
+    return true;
   }
 
   /* ============ 用户可调偏好（统一缓存）============
@@ -2747,6 +2742,7 @@ function renderModulePage(page, moduleId) {
 
   window.App = {
     openTool, showView, toggleFavorite, setStatus, state, refresh, onCleanup, onEnter,
+    dropKeptPage,
     applyLang,
     openSettings,
     /* 【命令面板要用的两个开关】

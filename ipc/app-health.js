@@ -40,8 +40,12 @@ module.exports = function register(deps) {
     return {
       path: raw,
       entries: parts.map((p) => {
+        /* PATH 里合法条目可能带首尾引号（Windows 上含空格/特殊字符的目录
+         * 常被写成 "C:\Program Files\..."）。直接 existsSync 带引号的字符串
+         * 必然判否，和 lib/env-health.js 的 normPath（会剥引号）口径也不一致。 */
+        const clean = p.trim().replace(/^"+|"+$/g, '');
         let exists = false;
-        try { exists = fs.existsSync(p); } catch (e) { exists = false; }
+        try { exists = fs.existsSync(clean); } catch (e) { exists = false; }
         return { path: p, exists };
       }),
     };

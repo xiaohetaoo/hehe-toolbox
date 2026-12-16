@@ -51,5 +51,19 @@ t('SR7 fromNavigation 提取 DOM 就绪/加载完成', () => {
   ]);
 });
 
+t('SR8 fromNavigation 跳过尚未发生的 0 值节点', () => {
+  const r = S.fromNavigation({ getEntriesByType: () => [{ domInteractive: 100, domContentLoadedEventEnd: 150, loadEventEnd: 0 }] });
+  assert.deepStrictEqual(r, [
+    { name: 'dom-interactive', ms: 100 },
+    { name: 'dom-content-loaded', ms: 150 },
+  ]);
+});
+
+t('SR9 totalMs 取最大累计值，末项为 0 时分母不为 0', () => {
+  assert.strictEqual(S.totalMs([{ name: 'a', ms: 100 }, { name: 'b', ms: 300 }, { name: 'c', ms: 0 }]), 300);
+  assert.strictEqual(S.totalMs([]), 0);
+  assert.strictEqual(S.totalMs(null), 0);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exitCode = 1;
