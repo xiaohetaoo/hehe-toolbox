@@ -37,7 +37,7 @@ const CH = require('../lib/channels').CHANNELS;   // IPC 通道名唯一来源
 
 module.exports = function register(ctx, deps) {
   const {
-    handle, jobs, nextJobSeq, setLatestCancelable,
+    handle, send, jobs, nextJobSeq, setLatestCancelable,
     downloadToFile, userDataDir, runCmd, storeGet, storeSet, psSingleQuote, moveFile,
     /* 测试缝：可选注入用户环境读写。默认走注册表 + PowerShell；
      * 注入后可以在纯 Node 里跑 apply/unapply 的状态机（不碰真实 PATH）。 */
@@ -524,6 +524,8 @@ module.exports = function register(ctx, deps) {
     const ctrl = new AbortController();
     jobs.set(jobId, { cancel: () => ctrl.abort() });
     setLatestCancelable(() => ctrl.abort());
+    /* 句柄一登记就广播 id：下载前的校验/创建目录期间用户点「停止」也能真正中止。 */
+    if (typeof send === 'function') send('job:stream', { id: jobId, data: JSON.stringify({ stage: 'accepted' }) });
     /* 提到 try 外面：finally 里要按它注销「使用中」。
      * 提前 return 的路径（already 分支）不会走到登记，delete 一个不存在的
      * 键是安全的幂等操作。 */

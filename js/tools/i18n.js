@@ -224,6 +224,7 @@
       /* 「没有进行中的下载」已删除：R16 起取消在无 job id 时也有语义
        * （"已取消本次安装"），那句提示不再被任何调用点使用。 */
       '已请求停止': 'Stop requested',
+      '正在取消上一次安装，请稍候': 'Canceling the previous installation, please wait',
       '下载中 {pct}% · {mb} MB': 'Downloading {pct}% · {mb} MB',
       '下载完成，校验与解压中…': 'Download complete; verifying and extracting…',
       '读取环境清单…': 'Loading runtime list…',

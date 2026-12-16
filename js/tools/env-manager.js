@@ -35,6 +35,9 @@
       let catalog = null;
       let detected = [];
       let lastJob = null;
+      /* 点停止时主进程任务 id 还没经 job:stream 送到：先记下取消意图，
+       * 订阅收到首个事件后立即补发 job:kill，避免界面说已取消、后台却装完。 */
+      let pendingKillEnv = false;
       /* 安装/下载的 per-run 序号（见 cancelBtn 的说明） */
       let installRunSeq = 0;
       let busy = false;
@@ -52,6 +55,7 @@
        * 看起来像一个普通链接，不像一个会中止任务的操作）。 */
       const cancelBtn = btn(T('停止下载'), 'btn-sm btn-danger-plain', async () => {
         installRunSeq++;
+        pendingKillEnv = false;
         const job = lastJob;
         lastJob = null;
         if (job) {
@@ -60,8 +64,9 @@
             toast(T('已请求停止'), 'info');
           } catch (e) { toast(window.api.errText(e), 'error'); }
         } else {
-          /* 还没有 job id：说明主进程还没开始下载。取消语义仍然成立 ——
-           * installEnv 的收尾会因为序号变化而丢弃本次结果。 */
+          /* 还没有 job id：主进程可能已开始执行，只是事件还在路上。
+           * 记下取消意图，由订阅回调拿到 id 后补发 job:kill。 */
+          pendingKillEnv = true;
           toast(T('已取消本次安装'), 'info');
         }
         /* 界面立刻回到可用：不等 installEnv 的 await 返回 */
@@ -85,6 +90,13 @@
           try {
             const j = JSON.parse(d.data || '{}');
             if (d.id) lastJob = d.id;
+            if (d.id && pendingKillEnv) {
+              pendingKillEnv = false;
+              lastJob = null;
+              invoke(Channels.CHANNELS.JOB.KILL, d.id).catch(() => {});
+              if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+              return;
+            }
             if (j.pct != null) progressLine.textContent = T('下载中 {pct}% · {mb} MB', { pct: (j.pct || 0).toFixed(0), mb: (j.mb || 0).toFixed(1) });
             else if (j.done) progressLine.textContent = T('下载完成，校验与解压中…');
           } catch (e) { /* 进度是增强，解析失败不影响主流程 */ }
@@ -96,16 +108,17 @@
       const lcEnv = window.registerPageLifecycle
         ? window.registerPageLifecycle('env-manager', {
           onLeave() {
-            if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+            /* 取消意图还没拿到 job id 时保留订阅，等 accepted 事件到达补杀后再退订。 */
+            if (!pendingKillEnv && unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
           },
         })
         : null;
-      if (!lcEnv && unsubEnv) window.App.onCleanup(() => { if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; } });
+      if (!lcEnv && unsubEnv) window.App.onCleanup(() => { if (!pendingKillEnv && unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; } });
       /* 【复用回来：重绑进度订阅，并把清单/安装状态重新拉一遍】
        * 离开期间安装可能已经完成或失败，不重拉就一直是旧状态。 */
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          bindEnvProgress();
+          if (!pendingKillEnv) bindEnvProgress();
           /* 【loadCatalog 完成后必须重刷 busy】loadCatalog 会
            * `listBox.innerHTML = ''` 再 append 全新按钮 —— 新按钮默认是
            * **启用**态，而 busy 仍然是 true（安装还在跑）。
@@ -253,6 +266,7 @@
 
       async function installEnv(r) {
         if (busy) return toast(T('已有操作进行中'), 'warn');
+        if (pendingKillEnv) return toast(T('正在取消上一次安装，请稍候'), 'warn');
         const mode = modeSel.value;
         const d = findDetected(r.id);
         const lines = [
@@ -288,6 +302,7 @@
           /* 【过期就别改界面】用户已点了停止（或离开页面）——这次的安装结果
            * 不属于当前界面。但仍要刷新清单：主进程那边可能真的装完了。 */
           if (runToken !== installRunSeq) {
+            pendingKillEnv = false; lastJob = null;
             progressLine.textContent = '';
             try { await loadCatalog(true); } catch (e) {}
             return;
@@ -299,7 +314,7 @@
           await loadCatalog(true);
         } catch (e) {
           /* 过期的失败不弹错（用户已经取消/离开了） */
-          if (runToken !== installRunSeq) { progressLine.textContent = ''; return; }
+          if (runToken !== installRunSeq) { pendingKillEnv = false; lastJob = null; progressLine.textContent = ''; return; }
           progressLine.textContent = '';
           toast(window.api.errText(e), 'error', 8000);
         } finally {

@@ -25,10 +25,12 @@
        * 变量用外层闭包承装，点击流程里只更新它的字段。 */
       let runUnsub = null;
       let runClaimedId = null;
+      let runSeq = 0;
       /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('dir-move', {
           onLeave() {
+            runSeq++;
             if (runUnsub) { try { runUnsub(); } catch (e) {} runUnsub = null; }
             /* 尽力请求停止：主进程若登记了 cancel 就真能停，没有也只是空操作，
              * 但至少不会再把事件推给已经销毁的页面。 */
@@ -42,6 +44,7 @@
         : null;
       if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
+          runSeq++;
           if (runUnsub) { try { runUnsub(); } catch (e) {} runUnsub = null; }
           if (runClaimedId) {
             try { invoke(Channels.CHANNELS.JOB.KILL, runClaimedId).catch(() => {}); } catch (e) {}
@@ -310,6 +313,7 @@
         });
         if (!ok) return;
 
+        const myRun = ++runSeq;
         goBtn.disabled = true;
         for (const s of state.steps) { s.status = 'idle'; s.note = ''; }
         renderSteps();
@@ -390,6 +394,8 @@
         let done = false;
         try {
           const r = await invoke(Channels.CHANNELS.DIR_MOVE.MOVE, { src: state.src, dst: state.dst });
+          /* 离页后这一趟已作废（主进程按分级可能仍在后台收尾）：不写旧 DOM、不弹全局 toast。 */
+          if (myRun !== runSeq) { runClaimedId = null; return; }
           done = true;
           toast('搬家完成', 'success');
           for (const s of state.steps) if (s.status === 'running') s.status = 'ok';
@@ -413,6 +419,7 @@
             div('field-hint', { style: { marginTop: '4px', color: 'var(--text-2)' } },
               '如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。')));
         } catch (e) {
+          if (myRun !== runSeq) return;
           toast(window.api.errText(e), 'error');
           /* 【失败后不能留一张「进行中」的卡片】
            * 主进程抛错（磁盘满、目标被占、权限被拒）时，失败那一段的
@@ -428,7 +435,7 @@
         } finally {
           try { if (runUnsub) runUnsub(); } catch (err) {}
           /* 成功时保持禁用（见上）；失败时才恢复可点，让用户能改完重试 */
-          goBtn.disabled = done ? true : false;
+          if (myRun === runSeq) { runClaimedId = null; goBtn.disabled = done ? true : false; }
         }
       }
 

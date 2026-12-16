@@ -241,8 +241,12 @@
         /* 预览正在播放时切页：DOM 摘除不会自动暂停 <video>，音轨会继续输出。
          * 只 pause 不清 src —— 回页时用户还要看到原来的预览位置（R24-10）。 */
         try { video.pause(); } catch (e) {}
-        if (runJobId) { invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null; }
-        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 无 runJobId 时保留订阅到首个事件：accepted 可能在取消时仍在路上，
+         * 由回调的过期分支拿到 id 后立即 kill 并退订；invoke 失败由 finally 清理。 */
         running = false;
         try {
           goBtn.disabled = false; cancelBtn.disabled = true;
@@ -323,6 +327,12 @@
           runJobId = null;
           unsub = window.JobPrefix.subscribe('vtr', (d) => {
           const jid = String(d.id || '');
+          if (runToken !== trimRunSeq) {
+            if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+            try { unsub(); } catch (e) {}
+            if (pageUnsub === unsub) pageUnsub = null;
+            return;
+          }
           if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
           try {
             const j = JSON.parse(d.data);

@@ -79,8 +79,12 @@ register({
       let pageUnsub = null;       // 当前 job:stream 的退订函数（由 run 写入）
       function pageCleanup(leftPage) {
         pressRunSeq++;            // 在飞的 run() 到此作废
-        if (runJobId) { invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null; }
-        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 还没有 runJobId 时不退订：若 invoke 已发出、accepted 事件仍在路上，
+         * 回调的过期分支会拿到 id 后立即 kill 并自行退订；invoke 失败由 finally 清理。 */
         running = false;
         try {
           startBtn.disabled = false; cancelBtn.disabled = true;
@@ -166,6 +170,12 @@ register({
         // 不校验归属会抓到别的标签页的任务 id，点「取消」杀错任务。
         unsub = window.JobPrefix.subscribe('prs', (d) => {
           const jid = String(d.id || '');
+          if (runToken !== pressRunSeq) {
+            if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+            try { unsub(); } catch (e) {}
+            if (pageUnsub === unsub) pageUnsub = null;
+            return;
+          }
             /* 前缀认领已由 subscribe 完成；这里只同步 runJobId（job:kill 要传它）。
              * runJobId 是业务状态（取消按钮用），与 subscribe 内部的 claimedId 用途不同，
              * 两边都要维护。 */

@@ -63,8 +63,13 @@ register({
       let pageUnsub = null;
       function pageCleanup(leftPage) {
         convRunSeq++;
-        if (runJobId) { invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null; }
-        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+          runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 没有 runJobId 时不要立刻退订：可能是 invoke 已发出但 accepted 事件还在路上，
+         * 保留订阅让回调收到首个事件后拿 id 去 kill 并自行退订；invoke 失败时由 finally 清理。 */
         running = false;
         try {
           startBtn.disabled = false; cancelBtn.disabled = true;
@@ -156,6 +161,13 @@ register({
           // 本任务 id 形如 avc<数字>，只认这个前缀；认领之后只认那一个 id。
           unsub = window.JobPrefix.subscribe('avc', (d) => {
           const jid = String(d.id || '');
+            if (runToken !== convRunSeq) {
+              /* 页面/本轮已取消但取消时 id 还没到：拿到首个事件立刻真正杀掉主进程任务。 */
+              if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+              try { unsub(); } catch (e) {}
+              if (pageUnsub === unsub) pageUnsub = null;
+              return;
+            }
             /* 前缀认领已由 subscribe 完成；这里只同步 runJobId（job:kill 要传它）。
              * runJobId 是业务状态（取消按钮用），与 subscribe 内部的 claimedId 用途不同，
              * 两边都要维护。 */

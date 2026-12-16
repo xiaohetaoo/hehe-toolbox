@@ -987,7 +987,7 @@
       async function refreshEnv() {
         env = await invoke(Channels.CHANNELS.SEARCH.ENV).catch(() => null);
         builtInfo = (await invoke(Channels.CHANNELS.SEARCH.INDEX_STATUS).catch(() => ({}))) || {};
-        envLine.innerHTML = '';
+        if (envLine.isConnected === false) return; envLine.innerHTML = '';
         if (!env) { envLine.appendChild(div('field-err', '环境检测失败')); return; }
         envLine.appendChild(h('span', { class: 'tag ' + (env.admin ? 'tag-green' : 'tag-orange') }, env.admin ? '管理员权限 ✓' : '无管理员权限'));
         envLine.appendChild(h('span', { class: 'tag ' + (env.es ? 'tag-green' : 'tag-gray') }, env.es ? 'es.exe ✓（优先使用）' : 'es.exe 未检测到'));
@@ -1015,22 +1015,22 @@
           volRow.appendChild(btn(label, 'btn-sm ' + (info ? 'btn-secondary' : 'btn-primary'), () => buildIndex(v.drive)));
         }
         if (Object.keys(builtInfo).length) volRow.appendChild(btn('清空索引', 'btn-sm btn-text', async () => {
-          try { await invoke(Channels.CHANNELS.SEARCH.FREE); builtInfo = {}; await refreshEnv(); toast('已释放索引内存', 'success'); } catch (e) { toast(window.api.errText(e), 'error'); }
+          try { await invoke(Channels.CHANNELS.SEARCH.FREE); if (envLine.isConnected === false) return; builtInfo = {}; await refreshEnv(); toast('已释放索引内存', 'success'); } catch (e) { if (envLine.isConnected === false) return; toast(window.api.errText(e), 'error'); }
         }));
       }
       let building = false; // 防止并发双建索引互相干扰
       async function buildIndex(drive) {
         if (building) return toast('正在构建索引，请稍候', 'warn');
         building = true;
+        const alive = () => engTag.isConnected !== false;
         engTag.textContent = '构建索引中…'; engTag.className = 'tag tag-orange';
         statsLine.textContent = '正在读取 NTFS 索引…';
         try {
-          const r = await invoke(Channels.CHANNELS.SEARCH.BUILD, drive);
-          toast(`索引完成：${r.count.toLocaleString()} 项`, 'success');
-        } catch (e) { statsLine.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
-        building = false;
-        engTag.textContent = '就绪'; engTag.className = 'tag tag-gray';
-        await refreshEnv();
+          const r = await invoke(Channels.CHANNELS.SEARCH.BUILD, drive); if (!alive()) return; toast(`索引完成：${r.count.toLocaleString()} 项`, 'success');
+        } catch (e) { if (!alive()) return; statsLine.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); } finally { building = false; }
+        if (!alive()) return;
+        engTag.textContent = '就绪'; engTag.className = 'tag tag-gray'; await refreshEnv();
+        if (!alive()) return;
         doSearch();
       }
       function schedule() { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 200); }

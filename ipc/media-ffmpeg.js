@@ -625,6 +625,9 @@ handle(CH.TARGET.COMPRESS_AV, async (e, { items, outDir, targetBytes, mode, rati
   await fsp.mkdir(outDir, { recursive: true });
   jobs.set(id, { cancel: () => { state.cancel = true; killProc(); } });
   setLatestCancelable(() => { state.cancel = true; killProc(); });
+  /* 句柄一登记就把 id 告诉渲染层：后续探测/编码可能要等几百毫秒到数秒，
+   * 这段窗口里用户点「取消」若还不知道 id 就只能改界面、杀不掉主进程 ffmpeg。 */
+  send('job:stream', { id, data: JSON.stringify({ stage: 'accepted' }) });
   const results = [];
 
   /* 读时长与音轨信息。时长拿不到就无法按体积反推码率，直接给出可读失败。 */
@@ -850,6 +853,8 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
   await fsp.mkdir(outDir, { recursive: true });
   jobs.set(id, { cancel: () => { state.cancel = true; killFfmpegTree(state.proc); } });
   setLatestCancelable(() => { state.cancel = true; killFfmpegTree(state.proc); });
+  /* 后续 probe/编码器探测期间就能让界面拿到 id 并真正取消，见目标体积压缩处说明。 */
+  send('job:stream', { id, data: JSON.stringify({ stage: 'accepted' }) });
   const results = [];
   try {
     for (let i = 0; i < items.length; i++) {
@@ -968,6 +973,7 @@ handle(CH.FFMPEG.PRESS, async (e, { items, outDir, opts }) => {
   await fsp.mkdir(outDir, { recursive: true });
   jobs.set(id, { cancel: () => { state.cancel = true; killProc(); } });
   setLatestCancelable(() => { state.cancel = true; killProc(); });
+  /* 尽早广播 id，确保压制开始前的探测窗口也能被取消。 */ send('job:stream', { id, data: JSON.stringify({ stage: 'accepted' }) });
   const results = [];
   try {
     for (let i = 0; i < items.length; i++) {
@@ -1249,6 +1255,7 @@ handle(CH.FFMPEG.TRIM, async (e, { input, out, start, duration, mode }) => {
   const killProc = () => killFfmpegTree(state.proc);
   jobs.set(id, { cancel: () => { state.cancel = true; killProc(); } });
   setLatestCancelable(() => { state.cancel = true; killProc(); });
+  /* 编码器探测期间也要能取消。 */ send('job:stream', { id, data: JSON.stringify({ stage: 'accepted' }) });
 
   if (encode) {
     /* 编码参数沿用视频压制页的"均衡"档，不提供界面旋钮 ——

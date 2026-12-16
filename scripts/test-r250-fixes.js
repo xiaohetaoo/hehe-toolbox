@@ -297,6 +297,17 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(TOOLS.includes('let detectSeq = 0;') && TOOLS.includes('if (my !== detectSeq) return;')
     && TOOLS.includes('let gatherSeq = 0;') && TOOLS.includes('if (my !== gatherSeq) return;'),
     '软件库/反馈页缺少异步代数守卫');
+  /* 锁的是：阻塞式长任务（FFmpeg 转码/压制/裁剪/目标体积、环境安装）在登记句柄后先广播 accepted 事件，否则探测/校验期间取不到 jobId，取消只能改界面杀不掉进程。 */
+  assert.strictEqual((IPC.match(/stage: 'accepted'/g) || []).length, 5,
+    '阻塞式长任务未在登记句柄后立即广播 accepted 事件');
+  /* 锁的是：取消/离页时 jobId 尚未随 accepted 到达，订阅被提前退订导致主进程任务无人可杀。 */
+  assert.ok(MEDIA.includes('if (runToken !== convRunSeq) {') && MEDIA.includes('if (runToken !== pressRunSeq) {')
+    && MEDIA.includes('if (runToken !== trimRunSeq) {') && TOOLS.includes('if (runToken !== targetRunSeq) {')
+    && TOOLS.includes('invoke(Channels.CHANNELS.JOB.KILL, jid)')
+    && TOOLS.includes('if (canceled) { invoke(Channels.CHANNELS.JOB.KILL, runJobId)')
+    && TOOLS.includes('pendingKillEnv = false;'), '取消/离页缺少等待 accepted 后补杀的任务守卫');
+  /* 锁的是：设置页软件库/FFmpeg 安装失败分支离页后不得写 detached 节点或弹全局 toast。 */
+  assert.ok((LIB.match(/if \(!alive\(\)\) return;/g) || []).length >= 5, '设置页依赖安装失败分支缺少离页存活守卫');
   /* 锁的是：consumePendingClip 把 exts 写死为 png，且未走 routePending 分流。 */
   assert.ok(JS.includes("exts: [m ? m[1].toLowerCase() : 'png']"), 'consumePendingClip 仍把 exts 写死为 png');
   assert.ok(JS.includes('if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId);'),

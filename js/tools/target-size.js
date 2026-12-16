@@ -145,6 +145,9 @@
         ? window.registerPageLifecycle('target-size', {
           onLeave() {
             canceled = true;
+            /* 离页让在飞的一趟立即失效：否则它回来后 token 仍相等，会把状态写回
+             * 已摘除的 DOM，甚至弹出「全部完成/部分文件失败」的全局提示到别的页面。 */
+            targetRunSeq++;
             /* 【这里不能套用"分级续跑"，必须无条件杀】
              * 本页的试压是**渲染层驱动的循环**：一次试压 = 一个 IPC 任务，
              * 循环在两次 await 之间检查 canceled。离页时 canceled 立刻为真，
@@ -154,8 +157,13 @@
              * 这比"杀掉"糟得多（用户以为停了，磁盘上却有进程在写）。
              * 分级表里 tgt 仍是 long（任务本体确实费时，指示器该显示它），
              * 那条判据是给"能脱离页面驱动"的实现留的，不是给这里用的。 */
-            if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
-            if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+            if (runJobId) {
+              invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+              if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+              runJobId = null;
+            }
+            /* 没有 runJobId 时保留订阅到首个事件：若 invoke 已发出但 accepted 尚在路上，
+             * 回调的过期分支会拿 id 立刻 kill 并退订。 */
             /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
             try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
             if (unlockRef) { try { unlockRef(); } catch (e) {} }
@@ -165,9 +173,13 @@
       if (!lc && window.App && App.onCleanup) {
         App.onCleanup(() => {
           canceled = true;
+          targetRunSeq++;
           /* 同上：循环驱动型任务，离页必须杀，留着就是孤儿。 */
-          if (runJobId) invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
-          if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+          if (runJobId) {
+            invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+            if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
+            runJobId = null;
+          }
           try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
         });
@@ -224,6 +236,7 @@
       async function compressImage(path, targetBytes, outDir, rowIdx) {
         const img = await loadImg(path);
         const srcBytes = (await invoke(Channels.CHANNELS.FS.STAT, path)).size;
+        if (canceled) return { ok: false, err: '已取消' };
         const name = path.split(/[\\/]/).pop();
         const base = name.replace(/\.[^.]+$/, '');
         const ext = extOf(name);
@@ -231,6 +244,7 @@
         if (srcBytes <= targetBytes) {
           // 已达标：直接另存，不重编码
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
+          if (canceled) return { ok: false, err: '已取消' };
           const dst = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir + '/' + name);
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, dst, r.b64);
           return { ok: true, out: dst, srcSize: srcBytes, outSize: srcBytes, alreadyFits: true, rounds: 0 };
@@ -249,6 +263,7 @@
         for (let round = 0; round < 8; round++) {
           if (canceled) return { ok: false, err: '已取消' };
           const plan = await invoke(Channels.CHANNELS.TARGET.PLAN_IMAGE, { round });
+          if (canceled) return { ok: false, err: '已取消' };
           const scale = plan.scale || 1;
           const cw = Math.max(1, Math.round(img.naturalWidth * scale));
           const ch = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -267,6 +282,10 @@
           const bytes = (await invoke(Channels.CHANNELS.FS.STAT, cand)).size;
           lastBytes = bytes;
           const verdict = await invoke(Channels.CHANNELS.TARGET.EVAL_IMAGE, { outBytes: bytes, targetBytes, round });
+          if (canceled) {
+            try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
+            return { ok: false, err: '已取消' };
+          }
           if (verdict.ok) {
             // 达标：改成正式名
             const dst = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, tmpDir + '/' + base + '.' + outExt);
@@ -329,7 +348,7 @@
           /* 建目录的 await 期间可能已经切页；迟到的失败不能弹到新页面，也不能复位新一轮。 */
           if (runToken !== targetRunSeq) return;
           unlockUi();
-          setTimeout(() => prog.hide(), 800);
+          setTimeout(() => { if (!running) prog.hide(); }, 800);
           return toast('创建输出目录失败：' + (window.api.errText ? window.api.errText(e) : e.message), 'error');
         }
 
@@ -355,13 +374,19 @@
                   pct: 100,
                   rowText: `${fmtBytes(r.srcSize)} → ${fmtBytes(r.outSize)}`
                 });
+              } else if (canceled && r.err === '已取消') {
+                setRow(idx, { tagText: '已停止', tagClass: 'tag-gray', pct: 100, rowText: '已停止' });
               } else {
                 failCount++; failures.push(`${imgs[k]}: ${r.err}`);
                 setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: r.err });
               }
             } catch (e) {
-              failCount++; failures.push(`${imgs[k]}: ${window.api.errText(e)}`);
-              setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: e.message });
+              if (canceled) {
+                setRow(idx, { tagText: '已停止', tagClass: 'tag-gray', pct: 100, rowText: '已停止' });
+              } else {
+                failCount++; failures.push(`${imgs[k]}: ${window.api.errText(e)}`);
+                setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: e.message });
+              }
             }
           }
 
@@ -383,6 +408,12 @@
              * 宽松前缀 + claimedId 认领对这种变化是稳的。 */
             if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
             const unsub = window.JobPrefix.subscribe('tgt', (d) => {
+              if (runToken !== targetRunSeq) {
+                if (d && d.id) invoke(Channels.CHANNELS.JOB.KILL, d.id).catch(() => {});
+                try { unsub(); } catch (e) {}
+                if (avUnsub === unsub) avUnsub = null;
+                return;
+              }
               try {
                 /* 【必须在这里认领 runJobId】
                  * 主进程的 TARGET.COMPRESS_AV 是**阻塞式** handler：它把整轮
@@ -395,6 +426,8 @@
                  * video-trim 三处早就是这个写法，这里是唯一漏掉的一处）。 */
                 if (!runJobId) runJobId = d.id;
                 if (runJobId && d.id !== runJobId) return;
+                /* 点「停止」时 accepted 可能还在路上：拿到 id 后补发一次真正 kill。 */
+                if (canceled) { invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); return; }
                 const j = JSON.parse(d.data);
                 const idx = avs[j.i] ? files.indexOf(avs[j.i]) : -1;
                 if (idx < 0) return;
@@ -417,6 +450,8 @@
                 items: avs, outDir: outDirBase,
                 targetBytes, mode, ratio
               });
+              /* 离页后这一趟立刻失效：不认领结果、不写旧 DOM，也不弹全局提示。 */
+              if (runToken !== targetRunSeq) return;
               runJobId = r.id;
               /* 【计数唯一来源】这里的 results 是主进程的权威结论：
                * 每个文件的 ok / outSize / rounds / err 都在里面。 */
@@ -460,11 +495,12 @@
           if (canceled) status.textContent = `已请求停止，已完成的文件仍保留：成功 ${okCount}，失败 ${failCount}`;
           else status.textContent = `完成：成功 ${okCount}，失败 ${failCount}，输出到 ${outDirBase}`;
 
-          if (failCount === 0) toast(okCount ? `全部完成，共 ${okCount} 个` : '没有可处理的文件', 'success');
+          if (canceled) toast(`已停止：已完成 ${okCount} 个文件仍保留`, 'warn');
+          else if (failCount === 0) toast(okCount ? `全部完成，共 ${okCount} 个` : '没有可处理的文件', 'success');
           else if (failures.length) window.ui.alertBox(failures.join('\n'), '部分文件未能压到目标体积');
         } finally {
           if (runToken === targetRunSeq) { unlockUi(); unlockRef = null; }
-          setTimeout(() => prog.hide(), 800);
+          setTimeout(() => { if (!running) prog.hide(); }, 800);
         }
       }
 
