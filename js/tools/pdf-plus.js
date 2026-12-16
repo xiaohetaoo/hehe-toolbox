@@ -438,8 +438,12 @@
         /* 页码范围/页标记也开跑即快照，不随加载期间的用户编辑漂移。 */
         const rangeVal = pageRange.value;
         const markPages = withPageMark.checked;
-        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
-        if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
+        /* 引擎首次加载期间离页会由 cleanup 递增 txtRunSeq；先记下起始序号，返回后过期就放弃，
+         * 避免在已离开的页面继续读大文件、建 pdf.js worker；连点也由序号握手只放行一轮。 */
+        const startSeq = txtRunSeq;
+        try { await ensurePdfJs(); } catch (e) { if (startSeq === txtRunSeq) toast(window.api.errText(e), 'error'); return; }
+        if (startSeq !== txtRunSeq) return;
+        if (!window.pdfjsLib) { if (startSeq === txtRunSeq) toast('pdf.js 未加载', 'error'); return; }
         status.textContent = '读取中…';
         runBtn.disabled = true;
         const runToken = ++txtRunSeq;

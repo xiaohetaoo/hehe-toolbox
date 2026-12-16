@@ -345,10 +345,22 @@
           return;
         }
         if (!pdfPath) return toast('请先选择 PDF', 'warn');
-        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
-        if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
+        /* 引擎首次加载也要占住防重入锁并记住起始轮次：加载期间离页会由 cleanup 递增序号，
+         * 返回后若仍拿新序号开跑会在已离开的页面继续渲染并写盘，期间连点也会并发两轮。 */
+        const startSeq = pdfImgRunSeq;
         rendering = true;
         renderBtn.disabled = true;
+        try { await ensurePdfJs(); } catch (e) {
+          rendering = false; renderBtn.disabled = false;
+          if (startSeq === pdfImgRunSeq) toast(window.api.errText(e), 'error');
+          return;
+        }
+        if (startSeq !== pdfImgRunSeq) { rendering = false; renderBtn.disabled = false; return; }
+        if (!window.pdfjsLib) {
+          rendering = false; renderBtn.disabled = false;
+          if (startSeq === pdfImgRunSeq) toast('pdf.js 未加载', 'error');
+          return;
+        }
         const runToken = ++pdfImgRunSeq;
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         status.textContent = '渲染中…';
@@ -358,6 +370,7 @@
         try {
           const bytes = await readBytes(pdfPath);
           pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+          if (runToken !== pdfImgRunSeq) return;   // 等待读文件/解析期间已离页，不建空输出目录
           // 输出目录带时间戳：固定目录名 + 固定 page-NNN.png 会让第二次渲染
           // 静默覆盖上一次的结果，不同 PDF 的输出还会混进同一目录。
           const stamp = window.TimeStamp.localStampCompact();
@@ -384,6 +397,7 @@
             const b64 = canvas.toDataURL('image/png').split(',')[1];
             if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
             const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
+            if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, pagePath, b64);
             status.textContent = `渲染中… ${i}/${pdf.numPages}`;
           }
@@ -489,8 +503,15 @@
        * 连点会并发拉起两个 soffice 进程、预览框内容互相覆盖。 */
       const preview = window.ui.guard(previewRun);
       async function renderPdf(p, seqToken) {
-        try { await ensurePdfJs(); } catch (e) { return toast(window.api.errText(e), 'error'); }
-        if (!window.pdfjsLib) return toast('pdf.js 未加载', 'error');
+        try { await ensurePdfJs(); } catch (e) {
+          if (seqToken == null || seqToken === previewSeq) toast(window.api.errText(e), 'error');
+          return;
+        }
+        if (seqToken != null && seqToken !== previewSeq) return;
+        if (!window.pdfjsLib) {
+          if (seqToken == null || seqToken === previewSeq) toast('pdf.js 未加载', 'error');
+          return;
+        }
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         const bytes = await readBytes(p);
         if (seqToken != null && seqToken !== previewSeq) return;
