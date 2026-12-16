@@ -443,7 +443,15 @@
       }
       async function load() {
         const loadToken = ++loadSeq;
-        const items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', []));
+        let items;
+        try { items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', [])); }
+        catch (e) {
+          if (loadToken === loadSeq && alive()) {
+            const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
+            toast('便签读取失败：' + msg, 'error', 5000);
+          }
+          return;
+        }
         if (loadToken !== loadSeq || !alive()) return;
         list.innerHTML = '';
         if (!items.length) { list.appendChild(div('empty-tip', '还没有便签，添加第一条吧')); return; }
@@ -491,6 +499,11 @@
       page.appendChild(div('card', div('card-title', '我的便签'),
         div('form-row', input, btn('添加', 'btn-primary', add))));
       page.appendChild(div('card', div('card-title', '清单'), list));
+      /* 离页时旧读取结果会被存活守卫丢弃，回到页面必须重读一次。 */
+      const lcNotes = window.registerPageLifecycle
+        ? window.registerPageLifecycle('notes', { onEnter() { load(); } })
+        : null;
+      if (!lcNotes) window.App.onEnter(() => { load(); });
       load();
     }
   });

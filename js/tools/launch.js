@@ -48,8 +48,16 @@
       /* 【离页后迟到的弹窗/提示不再继续】添加流程要连过三个弹窗，用户可能在
        * 系统文件框或命名框期间切走页面；删除/打开的 await 返回后同理。 */
       const alive = () => page.isConnected !== false;
+      let loadSeq = 0;
       async function load() {
-        const rawQuick = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
+        const my = ++loadSeq;
+        let rawQuick;
+        try { rawQuick = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []); }
+        catch (e) {
+          if (my === loadSeq && alive()) toast('读取快捷启动失败：' + window.api.errText(e), 'error');
+          return;
+        }
+        if (my !== loadSeq) return;
         const items = Array.isArray(rawQuick) ? rawQuick : [];
         /* 旧版/手改的 store 可能混进 null 或非对象项；先过滤再判空，
          * 否则「有 N 项但全是坏数据」会得到一个空网格而不是空状态提示。 */
@@ -236,8 +244,16 @@
         setExecBusy(false);
       })
       };
+      let loadSeq = 0;
       async function load() {
-        const rawCmds = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
+        const my = ++loadSeq;
+        let rawCmds;
+        try { rawCmds = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []); }
+        catch (e) {
+          if (my === loadSeq && alive()) toast('读取命令收藏失败：' + window.api.errText(e), 'error');
+          return;
+        }
+        if (my !== loadSeq) return;
         /* 坏项（null / 缺 cmd）既渲染不了也不能执行，先挡掉；
          * 否则 renderTable 在 r.name 上直接抛，整张表都不显示。 */
         const items = (Array.isArray(rawCmds) ? rawCmds : [])

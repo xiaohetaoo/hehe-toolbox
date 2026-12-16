@@ -305,9 +305,8 @@ register({
         startBtn.disabled = true;
         try { await startOnce(); }
         catch (e) {
-          /* STATUS 之后的 DIALOG.SAVE 在 startOnce 的 try 之外；它若 reject，
-           * 没有这层 catch 就只剩 unhandled rejection，界面像点了没反应。 */
-          toast(window.api.errText(e), 'error');
+          /* startOnce 自身未收口的异常在这里兜底，离页后不再提示。 */
+          if (page.isConnected !== false) toast(window.api.errText(e), 'error');
         } finally {
           starting = false;
           /* 真正开录后由录制态继续锁着；没开成（预检失败/取消保存框/异常）要放回。 */
@@ -321,10 +320,10 @@ register({
         /* 每个 await 之后都要复查：过期就直接退出，不弹框、不改界面 */
         if (runToken !== recordingRunToken) return;
         if (!st.ffmpeg) { toast('未安装 FFmpeg，请先前往「FFmpeg 环境」安装', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
-        const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: '录屏-' + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
-        if (!p) return;
-        if (runToken !== recordingRunToken) return;
         try {
+          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: '录屏-' + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+          if (!p) return;
+          if (runToken !== recordingRunToken) return;
           // 摄像头是独占设备：录制前必须先释放预览流，否则 ffmpeg 打不开设备
           await stopPreview();
           if (runToken !== recordingRunToken) return;

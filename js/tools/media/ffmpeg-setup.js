@@ -28,6 +28,7 @@ register({
        * 但只复位 disposed 还不够：上一轮 FFMPEG.DOWNLOAD 可能还在跑，
        * 它的 finally 会把按钮/状态写回复用页面。用 installRunSeq 区分轮次。 */
       let installRunSeq = 0;
+      let refreshSeq = 0;
       let dlJobId = null;
       let dlReqSeq = 0;
       /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
@@ -36,6 +37,7 @@ register({
           onLeave() {
             disposed = true;
             installRunSeq++;
+            refreshSeq++;
             if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; }
             if (dlJobId) { invoke(Channels.CHANNELS.JOB.KILL, dlJobId).catch(() => {}); dlJobId = null; }
           },
@@ -51,6 +53,7 @@ register({
         App.onCleanup(() => {
           disposed = true;
           installRunSeq++;
+          refreshSeq++;
           if (dlUnsub) { try { dlUnsub(); } catch (e) {} dlUnsub = null; }
           if (dlJobId) { invoke(Channels.CHANNELS.JOB.KILL, dlJobId).catch(() => {}); dlJobId = null; }
         });
@@ -67,11 +70,12 @@ register({
       const status = h('div', { class: 'field-hint' }, '');
       async function refresh() {
         if (disposed) return;
+        const my = ++refreshSeq;
         statusBox.innerHTML = '';
         statusBox.appendChild(window.ui.loadingBlock(T('检测 FFmpeg…')));
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.STATUS);
-          if (disposed) return;
+          if (disposed || my !== refreshSeq) return;
           statusBox.innerHTML = '';
           const card = div('card');
           card.style.border = '1px solid var(--border)';
@@ -81,12 +85,14 @@ register({
             ]));
             card.appendChild(div('form-row', btn(T('移除内置 FFmpeg'), 'btn-sm btn-danger-plain', async () => {
               if (!(await confirmBox({ title: T('移除 FFmpeg'), message: T('将删除内置下载的 ffmpeg/ffprobe，确定？'), danger: true, okText: T('移除') }))) return;
+              if (disposed) return;
               try {
                 await invoke(Channels.CHANNELS.FFMPEG.REMOVE);
               } catch (e) {
                 if (!disposed) toast(T('移除失败') + '：' + (e && e.message ? e.message : String(e)), 'error');
                 return;
               }
+              if (disposed) return;
               toast(T('已移除'), 'success');
               refresh();
             }, 'trash')));
@@ -96,7 +102,7 @@ register({
               T('也可以从 ffmpeg.org 下载后手动导入。'))));
           }
           statusBox.appendChild(card);
-        } catch (e) { if (!disposed) statusBox.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; }
+        } catch (e) { if (!disposed && my === refreshSeq) statusBox.innerHTML = `<div class="field-err">${escapeHtml(e.message)}</div>`; }
       }
       const srcSel = h('select', { class: 'select input-sm', style: { flex: '1' } },
         h('option', { value: 'npmmirror' }, T('npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）')),

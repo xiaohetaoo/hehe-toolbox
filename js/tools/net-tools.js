@@ -863,12 +863,15 @@
     render(page) {
       const listBox = div('');
       const status = h('span', { class: 'field-hint' }, '');
+      let loadSeq = 0;
       const refreshBtn = btn('重新加载', 'btn-sm btn-secondary', load, 'refresh');
       async function load() {
+        const my = ++loadSeq;
         listBox.innerHTML = '';
         listBox.appendChild(window.ui.loadingBlock('读取已保存的 WiFi…'));
         try {
           const r = await invoke(Channels.CHANNELS.WIFI.PROFILES);
+          if (my !== loadSeq) return;
           listBox.innerHTML = '';
           status.textContent = `${r.names.length} 个配置文件`;
           for (const name of r.names) {
@@ -877,19 +880,24 @@
               h('span', { class: 'field-hint wifi-key' }, '—'));
             row.appendChild(btn('查看密码', 'btn-sm btn-text', async () => {
               const keyEl = row.querySelector('.wifi-key');
+              const myLoad = loadSeq;
               keyEl.textContent = '查询中…';
               try {
                 const k = await invoke(Channels.CHANNELS.WIFI.KEY, name);
+                if (myLoad !== loadSeq) return;
                 keyEl.textContent = k.key ? k.key : '（开放网络无密码）';
                 // 反复点「查看密码」会重复追加「复制」按钮，一行里堆出好几个
                 if (k.key && !row.querySelector('.wifi-copy')) {
                   row.appendChild(btn('复制', 'btn-sm btn-text wifi-copy', () => copyText(k.key)));
                 }
-              } catch (e) { keyEl.textContent = '✗ ' + window.api.errText(e); }
+              } catch (e) {
+                if (myLoad === loadSeq) keyEl.textContent = '✗ ' + window.api.errText(e);
+              }
             }));
             listBox.appendChild(row);
           }
         } catch (e) {
+          if (my !== loadSeq) return;
           listBox.innerHTML = '';
           listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }

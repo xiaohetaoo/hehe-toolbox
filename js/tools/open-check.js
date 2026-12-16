@@ -240,7 +240,7 @@
             if (row.officialUrl && (row.status === 'install' || row.status === 'manual')) {
               action.appendChild(btn(T('官网'), 'btn-text btn-sm', () => {
                 invoke(Channels.CHANNELS.SHELL.OPEN_URL, row.officialUrl)
-                  .catch((e) => toast(window.api.errText(e), 'error'));
+                  .catch((e) => { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); });
               }, 'external'));
             }
 

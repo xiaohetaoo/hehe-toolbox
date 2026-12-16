@@ -37,7 +37,8 @@ t('R258-02 日历农历/便签/标尺的异步提示与加载加存活和代数�
     '便签缺少页面存活判断或保存失败守卫');
   /* 锁的是：便签初次加载晚到会覆盖之后的加载结果，且离页后仍重绘旧列表。 */
   assert.ok(/let loadSeq = 0;\s+function mutate\(fn\)/.test(TOOLS) &&
-    /const loadToken = \+\+loadSeq;\s+const items = asNotes\(await invoke\(Channels\.CHANNELS\.STORE\.GET, 'notes', \[\]\)\);\s+if \(loadToken !== loadSeq \|\| !alive\(\)\) return;/.test(TOOLS),
+    /const loadToken = \+\+loadSeq;\s+let items;\s+try \{ items = asNotes\(await invoke\(Channels\.CHANNELS\.STORE\.GET, 'notes', \[\]\)\); \}\s+catch \(e\) \{[\s\S]{0,500}?\}\s+if \(loadToken !== loadSeq \|\| !alive\(\)\) return;/.test(TOOLS) &&
+    /registerPageLifecycle\('notes', \{ onEnter\(\) \{ load\(\); \} \}\)/.test(TOOLS),
     '便签加载缺少代数与离页守卫');
   /* 锁的是：屏幕标尺打开失败时离页仍弹全局错误 toast。 */
   assert.ok(/async function openRuler\(dir\)[\s\S]{0,260}if \(page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\);/.test(TOOLS),
