@@ -246,7 +246,12 @@
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
           if (canceled) return { ok: false, err: '已取消' };
           const dst = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir + '/' + name);
+          if (canceled) return { ok: false, err: '已取消' };
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, dst, r.b64);
+          if (canceled) {
+            try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, dst); } catch (e) {}
+            return { ok: false, err: '已取消' };
+          }
           return { ok: true, out: dst, srcSize: srcBytes, outSize: srcBytes, alreadyFits: true, rounds: 0 };
         }
         /* 【画布尺寸闸门】只有需要真正重编码时才建 canvas；已达标的小文件
@@ -278,8 +283,17 @@
           if (!b64) { lastErr = 'canvas 编码失败'; break; }
           // 先写候选，量体积，再决定去留
           const cand = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, tmpDir + '/' + base + `(ts${round}).${outExt}`);
+          if (canceled) return { ok: false, err: '已取消' };
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, cand, b64);
+          if (canceled) {
+            try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
+            return { ok: false, err: '已取消' };
+          }
           const bytes = (await invoke(Channels.CHANNELS.FS.STAT, cand)).size;
+          if (canceled) {
+            try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
+            return { ok: false, err: '已取消' };
+          }
           lastBytes = bytes;
           const verdict = await invoke(Channels.CHANNELS.TARGET.EVAL_IMAGE, { outBytes: bytes, targetBytes, round });
           if (canceled) {
@@ -296,6 +310,10 @@
             let finalPath = dst;
             try { await invoke(Channels.CHANNELS.FS.OWN_RENAME, cand, dst); }
             catch (e) { finalPath = cand; }
+            if (canceled) {
+              try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, finalPath); } catch (e) {}
+              return { ok: false, err: '已取消' };
+            }
             return { ok: true, out: finalPath, srcSize: srcBytes, outSize: bytes, rounds: round + 1 };
           }
           /* 没达标的候选是自己刚写的，走 OWN_DELETE（不进门禁）；

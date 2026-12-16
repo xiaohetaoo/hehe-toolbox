@@ -249,6 +249,11 @@ register({
         if (window.App && App.onCleanup) App.onCleanup(cleanup);
         try {
           const started = await invoke(Channels.CHANNELS.SNIP.START, 'region');
+          if (disposed) {
+            if (started && started.ok) { try { await invoke(Channels.CHANNELS.SNIP.FINISH, { action: 'cancel' }); } catch (e2) {} }
+            cleanup();
+            return;
+          }
           /* 【busy 必须当场处理】主进程在上一张截图还没完成时会回 { ok:false, busy:true }，
            * 而那种情况下**不会有任何 snip:region 事件** —— 下面那个 Promise
            * 会一直等到 120 秒超时，状态行停在「请在屏幕上框选录制区域…」。
@@ -282,10 +287,11 @@ register({
             }
             _cleanup = () => { if (!settled) { settled = true; clearTimeout(t); try { unsub(); } catch (e2) {} resolve(null); } };
           });
+          if (disposed) return;
           if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; status.textContent = '已选择录制区域'; }
           else if (rect) toast('区域太小，请重新选择', 'warn');
           else status.textContent = '未选择区域（保持全屏）';
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
       }
       /* 【开始录制必须防重入】start 要跨 FFMPEG.STATUS / DIALOG.SAVE / stopPreview /
        * REC.START 四个 await，期间「开始录制」一直可点：保存框关掉后、REC.START

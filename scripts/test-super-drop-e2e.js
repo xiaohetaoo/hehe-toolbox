@@ -266,7 +266,12 @@ const probe = `(async () => {
    * 打开一次，确认它会自己拉 DETECT 并把结果画成 12 行。 */
   if (window.App && typeof window.App.openTool === 'function') {
     window.App.openTool('open-check');
-    await new Promise(r => setTimeout(r, 1200));
+    /* 【不能只等固定 1200ms】open-check 要拉 DETECT 并逐个 STAT 自定义程序，
+     * 全量测试并行机器繁忙时可能超过 1.2 秒；轮询到结果画出来再采样，最多等 5 秒。 */
+    const ocDeadline = Date.now() + 5000;
+    while (!document.querySelector('.oc-summary') && Date.now() < ocDeadline) {
+      await new Promise(r => setTimeout(r, 100));
+    }
     out.openCheck = {
       summary: !!document.querySelector('.oc-summary'),
       rows: document.querySelectorAll('.oc-row').length,

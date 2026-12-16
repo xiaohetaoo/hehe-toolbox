@@ -1,0 +1,95 @@
+'use strict';
+/* R255 夜间审查的修复回归：
+ *   1. PDF 合并/提取/拆分/旋转/图片转 PDF 的离页后收尾不再写 detached DOM
+ *      或把完成/失败 toast 弹到别的页面。
+ *   2. 文件工具的批量改名/改后缀/加解密/分割合并/7z 压缩解压、ZIP 压缩解压
+ *      在离页后不再弹全局提示或对旧 DOM 执行后续点击/扫描。
+ *   3. 录屏区域框选在离页后不再继续等待/弹 toast，若截图遮罩已启动则主动取消。
+ *   4. 目标体积对图片直达另存/候选写入/最终改名各阶段都补取消检查，
+ *      取消时删掉已写出的临时或输出文件。
+ * 源码统一用 readTree 读取，不增加 readSrc 计数。
+ */
+const assert = require('assert');
+const { t, done, readTree } = require('./lib/harness');
+
+const TOOLS = readTree('js/tools');
+const MEDIA = readTree('js/tools/media');
+
+t('R255-01 PDF 工具长任务离页后不写旧状态、不弹跨页 toast', () => {
+  /* 锁的是：PDF 合并/提取/拆分/旋转仍无条件 toast/写状态，离页后会弹到新页面。 */
+  assert.ok(TOOLS.includes('const alive = () => page.isConnected !== false;'),
+    'PDF 工具页缺少 page 存活判断');
+  /* 锁的是：五个 PDF 操作的完成/失败提示仍缺少 alive 守卫。 */
+  assert.ok((TOOLS.match(/if \(alive\(\)\) toast\(/g) || []).length >= 10,
+    'PDF 长任务的 toast 存活守卫数量不足');
+  /* 锁的是：合并失败分支仍会直接弹全局错误 toast。 */
+  assert.ok(TOOLS.includes("if (alive()) toast('合并失败：' + window.api.errText(e), 'error');"),
+    '合并失败分支缺少存活守卫');
+  /* 锁的是：图片转 PDF 失败分支仍会直接弹全局错误 toast。 */
+  assert.ok(TOOLS.includes("if (alive()) toast('转换失败：' + window.api.errText(e), 'error');"),
+    '图片转 PDF 失败分支缺少存活守卫');
+});
+
+t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或继续扫描', () => {
+  /* 锁的是：批量改名失败弹窗与完成 toast 没有页面存活守卫，离页后会弹到别的页面。 */
+  assert.ok(/async function finishBatchOnPage\(page, ok, failures, report\) \{\s+if \(page\.isConnected === false\) return false;/.test(TOOLS),
+    '批量操作收尾缺少离页守卫');
+  /* 锁的是：两个批量改名回调绕过统一收尾函数各自弹窗/刷新，漏掉离页守卫。 */
+  assert.ok(TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能重命名')") &&
+    TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能修改')"),
+    '批量改名回调未走统一离页收尾');
+  /* 锁的是：改后缀预扫描离页后仍遍历目录并写旧预览。 */
+  assert.ok(TOOLS.includes('for (const item of list) { if (page.isConnected === false) return;'),
+    '改后缀目录遍历缺少离页中止');
+  /* 锁的是：加解密、分割、合并、7z 压缩解压完成/失败提示仍会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');"),
+    '加解密完成提示缺少离页守卫');
+  /* 锁的是：分割完成提示离页后仍会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('分割完成', 'success');"),
+    '分割完成提示缺少离页守卫');
+  /* 锁的是：合并完成提示离页后仍会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('合并完成', 'success');"),
+    '合并完成提示缺少离页守卫');
+  /* 锁的是：7z 解压完成提示离页后仍会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('已解压到：' + r.outDir, 'success');"),
+    '7z 解压完成提示缺少离页守卫');
+});
+
+t('R255-03 ZIP 压缩解压离页后不弹跨页 toast', () => {
+  /* 锁的是：ZIP 压缩完成/失败仍无条件 toast，离页后会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');"),
+    'ZIP 压缩完成提示缺少离页守卫');
+  /* 锁的是：ZIP 解压完成/失败仍无条件 toast，离页后会弹到新页面。 */
+  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('解压完成：' + dir, 'success');"),
+    'ZIP 解压完成提示缺少离页守卫');
+  assert.ok(/catch \(e\) \{ if \(page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\); \}\s+finally \{ unzipDirs\.delete\(dir\); \}/.test(TOOLS),
+    'ZIP 解压失败分支缺少离页守卫');
+});
+
+t('R255-04 录屏区域框选离页后主动取消并停止写旧界面', () => {
+  /* 锁的是：SNIP.START 返回前用户已离页，仍设置状态行并继续挂 120 秒监听。 */
+  assert.ok(/SNIP\.START, 'region'\);\s+if \(disposed\) \{/.test(MEDIA),
+    '区域框选启动返回后缺少离页守卫');
+  /* 锁的是：离页时遮罩已启动却不取消，截图遮罩会留在屏幕上。 */
+  assert.ok(MEDIA.includes("SNIP.FINISH, { action: 'cancel' }"),
+    '区域框选离页后未取消主进程遮罩');
+  /* 锁的是：等待 snip:region 返回后仍写旧状态/弹提示。 */
+  assert.ok(/if \(rect && rect\.w >= 64[\s\S]{0,400}catch \(e\) \{ if \(!disposed\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(MEDIA) &&
+    /if \(disposed\) return;\s+if \(rect && rect\.w >= 64/.test(MEDIA),
+    '区域框选等待返回后缺少离页守卫');
+});
+
+t('R255-05 目标体积图片压缩各 await 阶段取消都会清理已写文件', () => {
+  /* 锁的是：UNIQUE_PATH 后未再检查取消，已取消仍继续写盘。 */
+  assert.ok((TOOLS.match(/if \(canceled\) return \{ ok: false, err: '已取消' \};/g) || []).length >= 6,
+    '目标体积压缩缺少 UNIQUE_PATH 后的取消检查');
+  /* 锁的是：候选/直达/最终改名后取消仍把文件留在输出目录。 */
+  assert.ok(TOOLS.includes('OWN_DELETE, dst') && TOOLS.includes('OWN_DELETE, finalPath') &&
+    (TOOLS.match(/OWN_DELETE, cand/g) || []).length >= 2,
+    '目标体积压缩取消时未清理已写出的文件');
+  /* 锁的是：写入候选后、量体积后取消仍继续进入判定或提交。 */
+  assert.ok((TOOLS.match(/if \(canceled\) \{/g) || []).length >= 5,
+    '目标体积压缩写盘/改名后的取消收尾不足');
+});
+
+done();

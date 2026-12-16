@@ -56,6 +56,7 @@
         }
       });
       const status = h('span', { class: 'field-hint' }, '');
+      const alive = () => page.isConnected !== false;
 
       /* 【四个操作共用一个防重入闸】合并/提取/拆分/旋转都是 pdf-lib 的长任务
        * （大文件合并要几十秒），连点会并发跑两份 pdf-lib、互相抢 UI 线程，
@@ -102,9 +103,9 @@
           /* 【状态行不能是摆设】这个 span 从第一版就创建并塞进「操作」卡片，
            * 但四个操作都只弹 toast、从没往里写过 —— 卡片底部永远留着一行空白，
            * 而 toast 几秒就消失，用户想再看一眼「存到哪了」已经没有依据。 */
-          status.innerHTML = `<span class="status-ok">✓ 已合并 ${picker.count} 份</span> → ${escapeHtml(outPath)}`;
-          toast('合并完成：' + outPath, 'success');
-        } catch (e) { toast('合并失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已合并 ${picker.count} 份</span> → ${escapeHtml(outPath)}`;
+          if (alive()) toast('合并完成：' + outPath, 'success');
+        } catch (e) { if (alive()) toast('合并失败：' + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'link');
 
@@ -130,9 +131,9 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'extracted.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
-          status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
-          toast(`已提取 ${parsed.pages.length} 页`, 'success');
-        } catch (e) { toast('提取失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
+          if (alive()) toast(`已提取 ${parsed.pages.length} 页`, 'success');
+        } catch (e) { if (alive()) toast('提取失败：' + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
 
@@ -162,9 +163,9 @@
             const partPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${dir}/part-${String(i + 1).padStart(3, '0')}.pdf`);
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, partPath, arrayB64(bytes));
           }
-          status.innerHTML = `<span class="status-ok">✓ 已拆分为 ${Math.ceil(n / per)} 个文件</span> → ${escapeHtml(dir)}`;
-          toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
-        } catch (e) { toast('拆分失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已拆分为 ${Math.ceil(n / per)} 个文件</span> → ${escapeHtml(dir)}`;
+          if (alive()) toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
+        } catch (e) { if (alive()) toast('拆分失败：' + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'scissors');
 
@@ -184,9 +185,9 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: file.replace(/\.pdf$/i, '') + '-rotated.pdf' });
           if (!outPath) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
-          status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
-          toast('旋转完成', 'success');
-        } catch (e) { toast('旋转失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
+          if (alive()) toast('旋转完成', 'success');
+        } catch (e) { if (alive()) toast('旋转失败：' + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'refresh');
 
@@ -236,6 +237,7 @@
     desc: '多张图片合并为一个 PDF 文档', descEn: 'Turn a set of images into a single PDF',
     keywords: ['图片', 'pdf', '转换'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       /* 图片顺序 = PDF 页序，列表支持上下调序 */
       const picker = filePicker({
         text: '按顺序拖入图片（JPG/PNG）',
@@ -276,8 +278,8 @@
           let bin = ''; const chunk = 0x8000;
           for (let i = 0; i < out.length; i += chunk) bin += String.fromCharCode(...out.subarray(i, i + chunk));
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));
-          toast('已生成：' + outPath, 'success');
-        } catch (e) { toast('转换失败：' + window.api.errText(e), 'error'); }
+          if (alive()) toast('已生成：' + outPath, 'success');
+        } catch (e) { if (alive()) toast('转换失败：' + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el, div('form-row', btn2)));

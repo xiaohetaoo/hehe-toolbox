@@ -470,8 +470,8 @@
             out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.zip') ? out : out + '.zip');
           }
           const r = await invoke(Channels.CHANNELS.ZIP.COMPRESS, cPaths, out);
-          toast('压缩完成：' + fmtBytes(r.size), 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }));
       /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
       const zipUnPicker = filePicker({
@@ -493,8 +493,8 @@
           unzipDirs.add(dir);
           try {
             await invoke(Channels.CHANNELS.ZIP.EXTRACT, zip, dir);
-            toast('解压完成：' + dir, 'success');
-          } catch (e) { toast(window.api.errText(e), 'error'); }
+            if (page.isConnected !== false) toast('解压完成：' + dir, 'success');
+          } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
           finally { unzipDirs.delete(dir); }
         }
       });

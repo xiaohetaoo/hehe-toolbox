@@ -35,6 +35,16 @@
    */
   const buildFailText = window.FailText.buildFailText;
 
+  /* 【批量操作统一收尾】离页后不弹跨页失败弹窗/完成 toast，也跳过旧页面的后续刷新；
+   * 拆出函数是为了避免给两个批量执行回调继续堆分支（巨型文件复杂度棘轮）。
+   * report 由调用方提供，保留两处 alertBox(文本, 标题) 的原始参数形态。 */
+  async function finishBatchOnPage(page, ok, failures, report) {
+    if (page.isConnected === false) return false;
+    if (failures.length) await report();
+    else toast(`完成：成功 ${ok} 个`, 'success');
+    return true;
+  }
+
   /* ---------- 批量重命名 ---------- */
   register({
     id: 'batch-rename', name: '批量重命名', nameEn: 'Batch Rename', module: MOD, icon: 'pencil',
@@ -491,16 +501,7 @@
         }
         // 失败原因必须可见（原来只进 console.error），否则用户只看到「失败 1」，
         // 不知道是哪个文件、为什么，也无法判断批量操作后的半成功状态。
-        if (failures.length) {
-          /* 【alertBox 的签名是 alertBox(message, title)，不是配置对象】
-           * 原来这里写成 alertBox({ title, message }) —— 对象当作 message 传进
-           * h('div', null, message)，而 h 的子节点只认字符串/数字/Node/带 style 的对象，
-           * 普通对象被直接丢弃。于是弹出来的是标题「提示」+ 正文完全空白，
-           * 比原来只打 console.error 还糟：注释写着"失败原因必须可见"，实际全丢了。 */
-          await alertBox(buildFailText(ok, failures), '部分文件未能重命名').catch(() => {});
-        } else {
-          toast(`完成：成功 ${ok} 个`, 'success');
-        }
+        if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能重命名').catch(() => {})))) return;
         if (dirMode && dirInput.value) loadDirBtn.click(); else { picker.clear(); files = []; safePreview(); }
       }));
       /* 注册执行按钮的冲突同步（见 setConflictCount 的说明）。
@@ -573,7 +574,7 @@
         const from = fromIn.value.trim().replace(/^\./, '').toLowerCase();
         async function walk(d) {
           const list = await invoke(Channels.CHANNELS.FS.LIST, d);
-          for (const item of list) {
+          for (const item of list) { if (page.isConnected === false) return;
             /* 链接本身不参与改后缀：junction 的 isDir 可能是 false，
              * 若当文件处理，改的是链接入口而不是目标目录里的文件。 */
             if (item.isLink) continue;
@@ -590,8 +591,8 @@
             plan.push({ path: item.path, newPath: base + '.' + to, size: item.size, noExt: !hasExt });
           }
         }
-        try { await walk(dir); } catch (e) { return toast(window.api.errText(e), 'error'); }
-        if (!plan.length) { previewBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
+        try { await walk(dir); } catch (e) { if (page.isConnected === false) return; return toast(window.api.errText(e), 'error'); }
+        if (page.isConnected === false) return; if (!plan.length) { previewBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
         previewBox.appendChild(renderTable({
           columns: [
             { key: 'path', title: '文件', render: r => div('mono', { style: { fontSize: '12px' } }, r.path) },
@@ -617,16 +618,11 @@
           }
           // 失败明细必须列出来：只报「失败 1」用户不知道是哪个文件、为什么失败，
           // 而且批量操作半成功半失败的状态无从判断，后续手工整理极易出错。
-          if (failures.length) {
-            /* 同上：alertBox(message, title)。对象形式会弹出一个空白框。 */
-            await alertBox(buildFailText(ok, failures), '部分文件未能修改').catch(() => {});
-          } else {
-            toast(`完成：成功 ${ok} 个`, 'success');
-          }
+          if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能修改').catch(() => {})))) return;
+          scanBtn.click();
         } finally {
           applyBtn.disabled = false;
         }
-        scanBtn.click();
       }));
       page.appendChild(div('card', div('card-title', '目标目录'), div('form-row', dirInput, pickBtn),
         div('form-row', h('span', { class: 'form-label' }, '规则'), fromIn, h('span', null, '→'), toIn,
@@ -676,10 +672,10 @@
           const r = await invoke(ch, filePath, out, pwdIn.value);
           status.innerHTML = `<span class="status-ok">✓ 完成</span> 输出：${escapeHtml(r.outPath)}（${fmtBytes(r.size)}）`;
           if (r.legacy) status.appendChild(div('field-hint', '旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。'));
-          toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');
+          if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');
         } catch (e) {
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
-          toast(window.api.errText(e), 'error');
+          if (page.isConnected !== false) toast(window.api.errText(e), 'error');
         } finally { prog.hide(); unsub(); }
       }
       /* 统一收口：防重入由 guard 自己管。
@@ -760,7 +756,7 @@
             try {
               const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, chunkMB, outDir);
               spStatus.innerHTML = `<span class="status-ok">✓ 分割完成</span>：${r.parts} 个分片（每片 ${chunkMB} MB），输出目录 ${escapeHtml(r.outDir)}`;
-              toast('分割完成', 'success');
+              if (page.isConnected !== false) toast('分割完成', 'success');
             } catch (e) { spStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
             finally { spProg.hide(); unsub(); }
           }))),
@@ -795,7 +791,7 @@
           try {
             const r = await invoke(Channels.CHANNELS.FS.MERGE_PARTS, mgFile);
             mgStatus.innerHTML = `<span class="status-ok">✓ 合并完成</span>：${escapeHtml(r.outPath)}（${fmtBytes(r.size)}，${r.parts} 片）`;
-            toast('合并完成', 'success');
+            if (page.isConnected !== false) toast('合并完成', 'success');
           } catch (e) { mgStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
           finally { mgProg.hide(); unsub(); }
         }))),
@@ -1455,8 +1451,8 @@
             out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/archive.7z');
           } else out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.7z') ? out : out + '.7z');
           const r = await invoke(Channels.CHANNELS.SEVEN.COMPRESS, { files: cPaths, out, password: pwdIn.value || '', volumeMB: volIn.value ? +volIn.value : 0 });
-          toast('压缩完成：' + fmtBytes(r.size), 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }), 'box');
       /* 解压 */
       const exPath = { p: null };
@@ -1475,8 +1471,8 @@
         try {
           const outDir = exPath.p.replace(/\.\w+$/, '') + '_extracted';
           const r = await invoke(Channels.CHANNELS.SEVEN.EXTRACT, { archive: exPath.p, outDir, password: exPwd.value || '' });
-          toast('已解压到：' + r.outDir, 'success');
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) toast('已解压到：' + r.outDir, 'success');
+        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }), 'folder');
       page.appendChild(div('card', div('card-title', '引擎'), engineLine,
         div('field-hint', '内置 7za 支持 7z/zip/tar/gz 等并支持密码与分卷；RAR 等更多格式需系统安装 7-Zip 完整版。')));
