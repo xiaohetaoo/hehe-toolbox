@@ -561,54 +561,60 @@
       const toIn = h('input', { class: 'input input-sm', placeholder: '新后缀，如 md', style: { width: '140px' } });
       const recursive = h('input', { type: 'checkbox', class: 'checkbox' });
       const previewBox = div('');
-      let plan = [];
+      let plan = [], scanBusy = false, scanSeq = 0, scanSnap = null, applyBtn = null;
       const scanBtn = btn('扫描预览', 'btn-secondary', async () => {
-        previewBox.innerHTML = '';
-        plan = [];
+        if (scanBusy) return;
+        previewBox.innerHTML = ''; plan = []; scanSnap = null;
         const dir = dirInput.value.trim(), to = toIn.value.trim().replace(/^\./, '');
         if (!dir || !to) return toast('请填写目录与新后缀', 'warn');
         // 新后缀必须是纯扩展名：允许含 . / : 等会让目标路径指向别的目录甚至别的盘
-        if (/[\\/:*?"<>|]/.test(to) || /\s/.test(to)) {
-          return toast('新后缀不能包含 \\ / : * ? " < > | 或空格', 'warn');
-        }
-        const from = fromIn.value.trim().replace(/^\./, '').toLowerCase();
+        if (/[\\/:*?"<>|]/.test(to) || /\s/.test(to)) return toast('新后缀不能包含 \\ / : * ? " < > | 或空格', 'warn');
+        const from = fromIn.value.trim().replace(/^\./, '').toLowerCase(), rec = recursive.checked;
+        const runToken = ++scanSeq; scanBusy = true; scanBtn.disabled = true; applyBtn.disabled = true;
+        /* 扫描结果先放局部数组：中途离页或异常不会把半份计划留在 plan 里，保活返回后误改未预览文件。 */
+        const nextPlan = [];
+        const alive = () => page.isConnected !== false && runToken === scanSeq;
         async function walk(d) {
           const list = await invoke(Channels.CHANNELS.FS.LIST, d);
-          for (const item of list) { if (page.isConnected === false) return;
-            /* 链接本身不参与改后缀：junction 的 isDir 可能是 false，
-             * 若当文件处理，改的是链接入口而不是目标目录里的文件。 */
+          for (const item of list) {
+            if (!alive()) return;
+            /* 链接本身不参与改后缀：junction 的 isDir 可能是 false，改链接入口会改到别处。 */
             if (item.isLink) continue;
-            if (item.isDir) { if (recursive.checked) await walk(item.path); continue; }
-            // 用 lastIndexOf 判断是否真有扩展名（"a.b.txt" 的扩展名是 txt；"README" 没有扩展名）
+            if (item.isDir) { if (rec) await walk(item.path); continue; }
+            // lastIndexOf 判断扩展名："a.b.txt"→txt，"README" 无扩展名
             const dot = item.name.lastIndexOf('.');
             const hasExt = dot > 0;
             const ext = hasExt ? item.name.slice(dot + 1).toLowerCase() : '';
-            // 原来「无扩展名」时 ext=''，slice(0, len-0) 是整条路径，
-            // 结果把新后缀直接拼到文件名尾（README -> READMEmd），不是换扩展名。
-            // 现在：无扩展名的文件只有在「原后缀留空」时才处理，且是「追加」语义。
-            if (from && ext !== from) continue;
+            if (from && ext !== from) continue; // 无扩展名只有在原后缀留空时才处理（追加后缀）
             const base = hasExt ? item.path.slice(0, item.path.length - ext.length - 1) : item.path;
-            plan.push({ path: item.path, newPath: base + '.' + to, size: item.size, noExt: !hasExt });
+            nextPlan.push({ path: item.path, newPath: base + '.' + to, size: item.size, noExt: !hasExt });
           }
         }
-        try { await walk(dir); } catch (e) { if (page.isConnected === false) return; return toast(window.api.errText(e), 'error'); }
-        if (page.isConnected === false) return; if (!plan.length) { previewBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
-        previewBox.appendChild(renderTable({
-          columns: [
-            { key: 'path', title: '文件', render: r => div('mono', { style: { fontSize: '12px' } }, r.path) },
-            { key: 'newPath', title: '改为', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary-text)' } }, r.newPath) }
-          ],
-          rows: plan.slice(0, 200)
-        }));
-        if (plan.length > 200) previewBox.appendChild(div('field-hint', `…共 ${plan.length} 个文件`));
+        try {
+          await walk(dir);
+          if (!alive()) return;
+          plan = nextPlan; scanSnap = { dir, from, to, rec };
+          if (!plan.length) { previewBox.appendChild(div('empty-tip', '没有匹配的文件')); return; }
+          previewBox.appendChild(renderTable({
+            columns: [{ key: 'path', title: '文件', render: r => div('mono', { style: { fontSize: '12px' } }, r.path) },
+              { key: 'newPath', title: '改为', render: r => div('mono', { style: { fontSize: '12px', color: 'var(--primary-text)' } }, r.newPath) }],
+            rows: plan.slice(0, 200)
+          }));
+          if (plan.length > 200) previewBox.appendChild(div('field-hint', `…共 ${plan.length} 个文件`));
+        } catch (e) { if (!alive()) return; return toast(window.api.errText(e), 'error'); } finally {
+          if (runToken === scanSeq) { scanBusy = false; scanBtn.disabled = false; applyBtn.disabled = false; if (page.isConnected === false) { plan = []; scanSnap = null; previewBox.innerHTML = ''; } }
+        }
       });
-      const applyBtn = btn('执行修改', 'btn-primary', guard(async () => {
+      applyBtn = btn('执行修改', 'btn-primary', guard(async () => {
+        if (scanBusy) return toast('正在扫描，请稍候', 'warn');
         if (!plan.length) return toast('请先扫描', 'warn');
+        const curDir = dirInput.value.trim(), curTo = toIn.value.trim().replace(/^\./, ''), curFrom = fromIn.value.trim().replace(/^\./, '').toLowerCase();
+        if (!scanSnap || scanSnap.dir !== curDir || scanSnap.from !== curFrom || scanSnap.to !== curTo || scanSnap.rec !== recursive.checked) {
+          return toast('目录或规则已变更，请重新扫描预览后再执行', 'warn');
+        }
         if (!(await confirmBox({ title: '批量改后缀', message: `将修改 ${plan.length} 个文件的扩展名，确定继续？` }))) return;
-        /* 【批量改名要防重入】改完后 plan 仍指向旧路径（磁盘上已是新名）。
-         * 原实现执行期间按钮可点：第二次点击会拿过期 plan 再改一轮 ——
-         * 命中的是"新名再改一次后缀"或一堆 ENOENT 失败。guard + 禁用一起上。 */
-        applyBtn.disabled = true;
+        /* 防重入：执行期间禁用两按钮，避免拿过期 plan 再改一轮，或边改名边重扫。 */
+        applyBtn.disabled = true; scanBtn.disabled = true;
         let ok = 0;
         const failures = [];
         try {
@@ -616,12 +622,11 @@
             try { await invoke(Channels.CHANNELS.FS.RENAME, p.path, p.newPath); ok++; }
             catch (e) { failures.push({ from: p.path, to: p.newPath, err: window.api.errText(e) }); }
           }
-          // 失败明细必须列出来：只报「失败 1」用户不知道是哪个文件、为什么失败，
-          // 而且批量操作半成功半失败的状态无从判断，后续手工整理极易出错。
+          // 失败明细必须列出来，否则用户不知道半成功状态该怎么处理。
           if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能修改').catch(() => {})))) return;
           scanBtn.click();
         } finally {
-          applyBtn.disabled = false;
+          applyBtn.disabled = false; scanBtn.disabled = false;
         }
       }));
       page.appendChild(div('card', div('card-title', '目标目录'), div('form-row', dirInput, pickBtn),
