@@ -165,6 +165,7 @@
     desc: '自动记录文本/图片剪贴板历史，支持检索与一键复用', descEn: 'Keep a searchable history of copied text and images, filter by type',
     keywords: ['剪贴板', '历史', 'clipboard', '粘贴'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const list = div('');
       const searchIn = h('input', { class: 'input input-sm', placeholder: '搜索历史…', style: { flex: '1' } });
       /* 类型筛选。
@@ -557,11 +558,12 @@
             try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history); }
             catch (e) {
               item.pinned = !item.pinned;
+              if (!alive()) return;
               toast('保存失败：' + window.api.errText(e), 'error');
               render();
               return;
             }
-            render();
+            if (alive()) render();
           }));
           const contentRef = item.content || null; // 图片：优先已有 dataURL，否则异步读文件
           btns.appendChild(btn(item.type === 'text' ? '复制' : '复制图片', 'btn-sm btn-text', async () => {
@@ -574,11 +576,11 @@
                 /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
                  * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
                  * 直接落到下面的 toast('已复制') —— 剪贴板里其实什么都没变。 */
-                if (!du) return toast('图片文件已不存在，无法复制', 'warn');
+                if (!du) { if (alive()) toast('图片文件已不存在，无法复制', 'warn'); return; }
                 await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du);
               }
-              toast('已复制', 'success', 1000);
-            } catch (e) { toast(window.api.errText(e), 'error'); }
+              if (alive()) toast('已复制', 'success', 1000);
+            } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           }));
           btns.appendChild(btn('删除', 'btn-sm btn-text', async () => {
             const idx = history.indexOf(item);
@@ -591,12 +593,13 @@
             try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history); }
             catch (e) {
               history = backup;
+              if (!alive()) return;
               toast('删除失败：' + window.api.errText(e), 'error');
               render();
               return;
             }
             await dropImages([item]);
-            render();
+            if (alive()) render();
           }));
           head.appendChild(btns);
           card.appendChild(head);
@@ -604,8 +607,8 @@
             const pre = h('div', { class: 'mono', style: { fontSize: '12px', color: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '100px', overflow: 'hidden', userSelect: 'text' } },
               item.content.length > 500 ? item.content.slice(0, 500) + '…' : item.content);
             pre.addEventListener('dblclick', async () => {
-            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); toast('已复制', 'success', 1000); }
-            catch (e) { toast(window.api.errText(e), 'error'); }
+            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); if (alive()) toast('已复制', 'success', 1000); }
+            catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           });
             card.appendChild(pre);
           } else {
@@ -619,9 +622,9 @@
               try {
                 let du = contentRef;
                 if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
-                if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); toast('已复制', 'success', 1000); }
-                else toast('图片文件已不存在，无法复制', 'warn');
-              } catch (e) { toast(window.api.errText(e), 'error'); }
+                if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); if (alive()) toast('已复制', 'success', 1000); }
+                else if (alive()) toast('图片文件已不存在，无法复制', 'warn');
+              } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
             });
             if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, '复制这张历史图片');
             if (window.ui.focusable) window.ui.focusable(imgEl);
@@ -649,16 +652,17 @@
       searchIn.addEventListener('input', render);
       const clearBtn = btn('清空历史', 'btn-sm btn-danger-plain', async () => {
         if (!(await window.ui.confirmBox({ title: '清空剪贴板历史', message: '确定清空全部剪贴板历史？图片文件也会一并删除。', danger: true, okText: '清空' }))) return;
+        if (!alive()) return;
         const old = history.slice();
         /* 【先落盘再清内存与删文件】原来先清空 history、再 await 写盘：
          * 写盘失败时界面已经空了、图片文件也被删掉，而磁盘上的历史还在 ——
          * 重启后整批记录"复活"，但图片已经打不开。 */
         try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', []); }
-        catch (e) { toast('清空失败：' + window.api.errText(e), 'error'); return; }
+        catch (e) { if (alive()) toast('清空失败：' + window.api.errText(e), 'error'); return; }
         historyVersion++;
         history = [];
         await dropImages(old);
-        render();
+        if (alive()) render();
       });
       page.appendChild(div('card', div('card-title', '控制'),
         div('form-row', h('span', { class: 'form-label' }, '自动记录'), watchSw, h('span', { class: 'field-hint' }, '开启后自动捕获复制的文本与图片（仅本机保存）')),

@@ -37,6 +37,7 @@
     desc: '以基准版本为中心，并排看 A / B 两处改动，冲突行标红', descEn: 'Compare a base version against two changed versions side by side',
     keywords: ['三路', '三栏', '合并', 'merge', 'diff3', '冲突', '对比'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const mk = (ph) => h('textarea', { class: 'pane-ta mono', placeholder: ph, style: { minHeight: '150px' } });
       const taBase = mk(T('基准版本（两边共同的原稿）…'));
       const taA = mk(T('A 的改法…'));
@@ -47,10 +48,11 @@
         return async () => {
           try {
             const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openFile'] });
-            if (!p || !p[0]) return;
+            if (!p || !p[0] || !alive()) return;
             const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p[0]);
+            if (!alive()) return;
             ta.value = r.content;
-          } catch (e) { toast(T('读取失败：{e}', { e: window.api.errText(e) }), 'error'); }
+          } catch (e) { if (alive()) toast(T('读取失败：{e}', { e: window.api.errText(e) }), 'error'); }
         };
       }
 
@@ -338,10 +340,11 @@
           btn(T('另存为'), 'btn-sm btn-primary', async () => {
             try {
               const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { title: T('保存合并结果'), defaultPath: 'merged.txt' });
-              if (!p) return;
+              if (!p || !alive()) return;
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
+              if (!alive()) return;
               toast(T('已保存：{p}', { p }), 'success');
-            } catch (e) { toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
+            } catch (e) { if (alive()) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
           }, 'save')));
         wrap.appendChild(out);
 

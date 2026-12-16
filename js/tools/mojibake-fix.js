@@ -14,6 +14,7 @@
     desc: '粘贴乱码自动猜编码并给出可读结果，也能直接分析整个文件的真实编码', descEn: 'Detect garbled text and recover the original encoding',
     keywords: ['乱码', '编码', '锟斤拷', 'gbk', 'gb18030', 'big5', 'utf8', 'mojibake', 'charset'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const state = { result: null, file: null };
 
       /* 【候选对象的两种形状，这里统一读法】
@@ -78,9 +79,11 @@
           const r = useFile
             ? await invoke(Channels.CHANNELS.TEXT.DETECT_ENCODING, state.file, { isFile: true })
             : await invoke(Channels.CHANNELS.TEXT.DETECT_ENCODING, text, {});
+          if (!alive()) return;
           state.result = r;
           render();
         } catch (e) {
+          if (!alive()) return;
           resultBox.innerHTML = '';
           resultBox.appendChild(div('card', div('card-title', '分析失败'),
             div('field-err', '✗ ' + window.api.errText(e))));
@@ -146,8 +149,8 @@
           acts.appendChild(btn('检查能否无损转码', 'btn-sm btn-secondary', async () => {
             try {
               const info = await invoke(Channels.CHANNELS.TEXT.CAN_REENCODE, best.text, encSel.value);
-              toast(info.note, info.lossy ? 'warn' : 'info', 3000);
-            } catch (e) { toast(window.api.errText(e), 'error'); }
+              if (alive()) toast(info.note, info.lossy ? 'warn' : 'info', 3000);
+            } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           }));
         }
         acts.appendChild(btn('用这个结果重新分析', 'btn-sm btn-secondary', () => {

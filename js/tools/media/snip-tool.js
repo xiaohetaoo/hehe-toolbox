@@ -15,17 +15,19 @@ register({
     desc: '框选区域截图，箭头/矩形/文字/马赛克标注，一键复制/保存/贴图/OCR', descEn: 'Select a region, annotate with arrows, boxes, text and blur, then copy, save or pin',
     keywords: ['截图', '标注', 'screenshot', 'snip', '截屏', '马赛克'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const status = h('div', { class: 'field-hint' }, '');
       async function start() {
         try {
           status.textContent = T('请在屏幕上拖动框选区域…（Esc 取消）');
           const r = await invoke(Channels.CHANNELS.SNIP.START, 'annotate');
+          if (!alive()) return;
           if (r && r.ok) status.textContent = T('截图窗口已打开');
           /* 【busy 不能装没看见】主进程在上一张截图还没完成时回 { ok:false, busy:true }。
            * 原来只有 r.ok 才更新状态，于是状态行永远停在「请在屏幕上拖动框选区域…」，
            * 而屏幕上其实已经有一个截图窗口开着了。 */
           else status.textContent = r && r.busy ? T('已有截图正在进行，请先完成或取消') : T('截图未能启动');
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (!alive()) return; status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('card-title', T('截图标注')),
         btn(T('开始截图'), 'btn-primary btn-lg', start, 'scissors'),
@@ -34,8 +36,8 @@ register({
         div('field-hint', T('完整链路：截图 → 标注 → 贴图置顶（悬浮参考）→ OCR 识别文字；托盘右键也可直接截图'))));
       page.appendChild(div('card', div('card-title', T('快捷贴图')),
         div('form-row', btn(T('贴剪贴板图片'), 'btn-secondary', async () => {
-          try { await invoke(Channels.CHANNELS.SNIP.PIN_CLIPBOARD); toast(T('已贴图'), 'success'); }
-          catch (e) { toast(window.api.errText(e), 'error'); }
+          try { await invoke(Channels.CHANNELS.SNIP.PIN_CLIPBOARD); if (alive()) toast(T('已贴图'), 'success'); }
+          catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         }, 'pin'), h('span', { class: 'field-hint' }, T('把剪贴板里的图片变成置顶小窗（Snipaste 式）')))));
     }
   })
