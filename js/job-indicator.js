@@ -118,6 +118,12 @@
       elapsedSec: it.startedAt > 0 ? Math.max(0, Math.round((Date.now() - it.startedAt) / 1000)) : (Number(it.elapsedSec) || 0),
     }));
     rememberCompleted(lastItems, next);
+    /* 【快速结束的任务会让进度表无限增长】任务可能在两次轮询之间完成/取消，
+     * rememberCompleted 只清上一轮列表里出现过的 id；从未进入 lastItems 的
+     * 进度 id 若不清掉，长会话里会一直留在 Map 中。这里按最新活动列表回收，
+     * 已经完成的历史进度仍保留在 completed（由 rememberCompleted 先取走）。 */
+    const liveIds = new Set(next.map((x) => x.id));
+    for (const id of [...progressById.keys()]) if (!liveIds.has(id)) progressById.delete(id);
     lastItems = next;
     render();
     schedule();

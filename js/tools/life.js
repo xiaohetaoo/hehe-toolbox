@@ -246,6 +246,7 @@
     desc: '公农历互转、月历视图、节日与节气查询', descEn: 'Solar and lunar date conversion with festivals and the 24 solar terms',
     keywords: ['日历', '农历', '节气', '黄历'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       /* 【today 不能只在 render 时取一次】工具箱常驻后台，用户很可能开着过夜：
        * 固定的 `const today` 会让第二天的日历仍把昨天标成「今天」，
        * 而「今天」按钮（唯一的纠正入口）也会跳回昨天。每次重绘取一次。 */
@@ -350,7 +351,7 @@
             ['节气', l.isTerm ? l.term : '无'], ['星期', l.ncWeek]
           ]));
           info.appendChild(card);
-        } catch (e) { if (token === infoSeq) toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (token === infoSeq && alive()) toast(window.api.errText(e), 'error'); }
       }
       // 公历→农历 & 农历→公历 转换器
       const convCard = div('card', div('card-title', '公历 ↔ 农历 互转'));
@@ -363,6 +364,7 @@
           const [y, m, d] = sIn.value.split('-').map(Number);
           if (!y || !m || !d) return toast('公历日期不完整', 'warn');
           const l = await invoke(Channels.CHANNELS.LUNAR.S2L, y, m, d);
+          if (!alive()) return;
           /* solarlunar 对越界日期返回 -1（实测 1800-01-01）—— 直接取属性
            * 会显示「undefined年 undefinedundefined」 */
           if (!l || l === -1 || !l.yearCn) {
@@ -370,7 +372,7 @@
             return;
           }
           sOut.textContent = `${l.yearCn}年 ${l.monthCn}${l.dayCn}（${l.animal}年 · ${l.gzYear}${l.gzMonth}${l.gzDay}）`;
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       });
       const sOut = h('span', { style: { userSelect: 'text' } }, '');
       const lY = h('input', { type: 'number', class: 'input input-sm', value: String(today.getFullYear()), style: { width: '90px' } });
@@ -380,9 +382,10 @@
       const lBtn = btn('农历 → 公历', 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.LUNAR.L2S, parseInt(lY.value), parseInt(lM.value), parseInt(lD.value), lLeap.checked);
+          if (!alive()) return;
           if (r === -1) { lOut.textContent = '无效的农历日期'; return; }
           lOut.textContent = `${r.cYear}-${pad2(r.cMonth)}-${pad2(r.cDay)}`;
-        } catch (e) { lOut.textContent = window.api.errText(e); }
+        } catch (e) { if (alive()) lOut.textContent = window.api.errText(e); }
       });
       const lOut = h('span', { style: { userSelect: 'text' } }, '');
       convCard.appendChild(div('form-row', sIn, sBtn, sOut));
@@ -401,6 +404,7 @@
     desc: '桌面便签与待办清单，本地保存', descEn: 'Desktop sticky notes and a to-do list, saved locally',
     keywords: ['便签', '待办', 'todo', '清单'],
     render(page) {
+      const alive = () => page.isConnected !== false;
       const list = div('');
       const input = h('input', { class: 'input', placeholder: '记录一条待办 / 便签，回车添加…', style: { flex: '1' } });
       /* 坏 store 归一：notes 被手改成对象/字符串，或数组里混入 null/缺字段，
@@ -409,6 +413,7 @@
         .filter(x => x && typeof x === 'object' && typeof x.id === 'string' && typeof x.text === 'string');
       /* 读-改-写串行化：两趟并发读同一旧数组时，后写会覆盖先写（丢条目/勾选回滚）。 */
       let writeChain = Promise.resolve();
+      let loadSeq = 0;
       function mutate(fn) {
         writeChain = writeChain.then(async () => {
           try {
@@ -424,7 +429,7 @@
              * 这里必须说一次原因，并把异常继续往上传，让 add() 保留输入框。 */
             try {
               const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
-              toast('便签保存失败：' + msg, 'error', 5000);
+              if (alive()) toast('便签保存失败：' + msg, 'error', 5000);
             } catch (e2) {}
             throw e;
           }
@@ -432,7 +437,9 @@
         return writeChain;
       }
       async function load() {
+        const loadToken = ++loadSeq;
         const items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', []));
+        if (loadToken !== loadSeq || !alive()) return;
         list.innerHTML = '';
         if (!items.length) { list.appendChild(div('empty-tip', '还没有便签，添加第一条吧')); return; }
         for (const it of [...items].sort((a, b) => (a.done - b.done) || (b.time - a.time))) {
@@ -494,7 +501,7 @@
       const openVBtn = btn('打开纵向标尺', 'btn-secondary btn-lg', () => openRuler('v'), 'ruler');
       async function openRuler(dir) {
         if (!isDesktop) return toast('桌面端可用', 'warn');
-        try { await invoke(Channels.CHANNELS.WIN.RULER, dir); } catch (e) { toast(window.api.errText(e), 'error'); }
+        try { await invoke(Channels.CHANNELS.WIN.RULER, dir); } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('form-row', openBtn, ' ', openVBtn)));
     }

@@ -264,7 +264,7 @@
         /* 清理过程中用户可能点了「清空历史」：不要再用旧数组写回磁盘。 */
         if (myVersion !== historyVersion) return 0;
         await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-        try { toast('已自动清理 ' + r.drop.length + ' 条敏感记录（超过 ' + sensitiveTtl + ' 分钟）', 'info', 3000); } catch (e) {}
+        try { if (alive()) toast('已自动清理 ' + r.drop.length + ' 条敏感记录（超过 ' + sensitiveTtl + ' 分钟）', 'info', 3000); } catch (e) {}
         return r.drop.length;
       }
       let watching = false, timer = null, lastClip = '', watchGen = 0;
@@ -490,7 +490,7 @@
               } catch (e) {
                 if (!imgSaveWarned) {
                   imgSaveWarned = true;
-                  try { toast('剪贴板图片保存失败，本条未记录', 'warn', 4000); } catch (e2) {}
+                  try { if (alive()) toast('剪贴板图片保存失败，本条未记录', 'warn', 4000); } catch (e2) {}
                 }
               }
               if (entry) {
