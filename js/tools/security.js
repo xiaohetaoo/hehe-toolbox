@@ -221,18 +221,21 @@
        * 用分钟数而不是布尔：以后想加"30 分钟/1 小时/1 天"三档只改常量表，
        * 不用再加一个键。 */
       const SENSITIVE_TTL_MIN = 10;
+      let sensitiveTouched = false, sensitiveTtl = 0;
       const sensitiveSw = switchEl(false, async (v) => {
+        sensitiveTouched = true;
         sensitiveTtl = v ? SENSITIVE_TTL_MIN : 0;
         try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.clipSensitiveTtl', sensitiveTtl); } catch (e) {}
         if (v) sweepSensitive();
         render();
       });
-      let sensitiveTtl = 0;
       /* 上次清理时间：开关开着时也要定期扫，不能只在进页面/切换开关时扫。
        * 否则用户开着剪贴板历史几小时，过期的凭据仍一直留在内存与磁盘里。 */
       let lastSweepAt = 0;
       /* 载入用户的开关状态 */
       invoke(Channels.CHANNELS.STORE.GET, 'settings.clipSensitiveTtl', 0).then((v) => {
+        /* 慢响应回来时用户已经拨过开关：不能拿旧值覆盖刚做的选择。 */
+        if (sensitiveTouched) return;
         sensitiveTtl = Number(v) || 0;
         /* 【必须走 set() 而不是 classList.add('on')】switchEl 的状态有两份：
          * class 'on'（视觉）与 aria-checked（读屏）。只改 class 的话，

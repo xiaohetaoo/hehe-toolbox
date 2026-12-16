@@ -565,6 +565,7 @@
       '没有符合条件的软件。': 'No apps match this filter.',
       '已安装 {ready} / {total}': '{ready} of {total} installed',
       '检测失败：': 'Detection failed: ',
+      '检测失败': 'Detection failed',
     },
 
     /* ---- 节日与纪念日（js/tools/festival.js）----

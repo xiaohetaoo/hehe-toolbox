@@ -21,6 +21,7 @@ module.exports = function register(deps) {
      * 用 workArea 而不是 bounds：后者含任务栏区域，摆过去的窗口底部会被挡住。 */
     workArea: (function () { const d = screen.getPrimaryDisplay(); return d.workArea; })(),
     exePath: app.getPath('exe'),
+    arch: process.arch,
     hostname: os.hostname(),
     username: os.userInfo().username,
   }));

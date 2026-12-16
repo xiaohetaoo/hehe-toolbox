@@ -43,6 +43,7 @@
        * 后者是空对象，前者要显示「正在检测」，否则首屏会一瞬间全标成未安装）。 */
       let detected = null;
       let loading = true;
+      let failed = false;
       let filter = 'all';
       let queryText = '';
 
@@ -93,8 +94,8 @@
         if (!app) return null;
         const ready = readyOf(appId);
         const card = div('dep-card lib-card');
-        const tagText = loading ? T('检测中') : (ready ? T('已就绪') : T('未安装'));
-        const tagCls = loading ? 'tag-gray' : (ready ? 'tag-green' : 'tag-gray');
+        const tagText = loading ? T('检测中') : (failed ? T('检测失败') : (ready ? T('已就绪') : T('未安装')));
+        const tagCls = loading || failed ? 'tag-gray' : (ready ? 'tag-green' : 'tag-gray');
         card.appendChild(div('dep-head',
           div('dep-icon', icon(groupIcon || 'box')),
           div('dep-title',
@@ -107,7 +108,7 @@
         const actions = div('dep-actions');
         const stateEl = div('dep-status', '');
         actions.appendChild(stateEl);
-        if (app.wingetId && !ready && !loading) {
+        if (app.wingetId && !ready && !loading && !failed) {
           const installBtn = btn(T('一键安装'), 'btn-sm btn-text', async () => {
             const SP = window.SettingsPanel;
             if (!SP || typeof SP.installCatalogApp !== 'function') {
@@ -134,6 +135,7 @@
       function matches(appId) {
         const app = Catalog.get(appId);
         if (!app) return false;
+        if (failed && filter !== 'all') return false;
         if (filter === 'ready' && !readyOf(appId)) return false;
         if (filter === 'missing' && readyOf(appId)) return false;
         if (!queryText) return true;
@@ -160,24 +162,27 @@
           body.appendChild(section);
         }
         if (!shown) {
-          body.appendChild(div('empty-tip', loading ? T('正在检测已安装的软件…') : T('没有符合条件的软件。')));
+          body.appendChild(div('empty-tip', loading ? T('正在检测已安装的软件…')
+            : failed ? T('检测失败') : T('没有符合条件的软件。')));
         }
       }
 
       function updateSummary() {
         const ids = allIds.filter((id) => Catalog.get(id));
         const ready = ids.filter(readyOf).length;
-        summary.textContent = loading
-          ? T('正在检测…')
-          : T('已安装 {ready} / {total}', { ready: ready, total: ids.length });
+        summary.textContent = failed
+          ? T('检测失败')
+          : loading
+            ? T('正在检测…')
+            : T('已安装 {ready} / {total}', { ready: ready, total: ids.length });
         /* lib-title-tag 必须留在 className 里：上面整串赋值会把标题旁的
          * 8px 间距一起抹掉，标签贴着「软件库」两个字。 */
-        summary.className = 'tag lib-title-tag ' + (!loading && ready === ids.length ? 'tag-green' : 'tag-gray');
+        summary.className = 'tag lib-title-tag ' + (!loading && !failed && ready === ids.length ? 'tag-green' : 'tag-gray');
         refreshBtn.disabled = loading;
       }
 
       async function runDetect() {
-        loading = true;
+        loading = true; failed = false;
         updateSummary();
         paint();
         let next = {};
@@ -189,7 +194,8 @@
            * 卡片保持灰色但文案说明是检测失败而不是未安装。 */
           toast(T('检测失败：') + window.api.errText(e), 'warn', 4200);
           loading = false;
-          detected = {};
+          failed = true;
+          detected = null;
           updateSummary();
           paint();
           return;

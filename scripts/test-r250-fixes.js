@@ -23,6 +23,7 @@ const IPC = readTree('ipc');
 const LIB = readTree('lib');
 const JS = readTree('js');
 const TOOLS = readTree('js/tools');
+const MEDIA = readTree('js/tools/media');
 const MAIN = readMain();
 
 function extractFn(src, name) {
@@ -127,6 +128,8 @@ t('R250-03 剪贴板历史页防止载入/轮询竞态与重复轮询', () => {
   /* 锁的是：load 的读取结果会覆盖加载期间用户「清空历史」的结果。 */
   assert.ok(/if \(historyVersion !== startVersion\) return;/.test(TOOLS), 'load 未防护清空竞态');
   assert.ok(/if \(myVersion !== historyVersion\) return 0;/.test(TOOLS), '敏感清理未防护清空竞态');
+  /* 锁的是：敏感开关异步读回不检查用户已拨动，旧值会覆盖刚做的选择。 */
+  assert.ok(/if \(sensitiveTouched\) return;/.test(TOOLS) && /sensitiveTouched = true;/.test(TOOLS), '敏感开关缺少用户操作守卫');
   /* 锁的是：剪贴板被清空后 lastClip 不复位，重新复制同一内容不会被记录。 */
   assert.ok(/else if \(!img\) \{/.test(TOOLS) && /lastClip = '';/.test(TOOLS), '清空后未复位 lastClip');
   /* 锁的是：首次打开页面时暂停提示在异步读取前被跳过，界面不给任何提示。 */
@@ -189,6 +192,13 @@ t('R250-07 清理旧备份不把 trash 计入保留名额；浏览器 Worker 异
     const r2 = FR.pruneBackups(root, 1);
     assert.ok(!fs.existsSync(oldB), '超过名额的旧备份没删掉：' + JSON.stringify(r2));
     assert.ok(fs.existsSync(newB), '最新备份被误删');
+    const userLike = path.join(root, 'notes' + FR.TRASH_MARK + 'notes.txt');
+    const ownTrash = path.join(root, 'notes' + FR.TRASH_MARK + '1-abcd');
+    fs.mkdirSync(userLike); fs.mkdirSync(ownTrash);
+    const ct = FR.cleanupTrash(root);
+    /* 锁的是：cleanupTrash 只要名字含 mark 就删，用户自建 notes.factory-reset-trash-notes.txt 会被误删。 */
+    assert.ok(fs.existsSync(userLike), '用户自建的同前缀文件被 cleanupTrash 误删');
+    assert.ok(!fs.existsSync(ownTrash), '本应用产生的 trash 残留未清掉：' + JSON.stringify(ct));
   } finally {
     try { fs.rmSync(root, { recursive: true, force: true }); } catch (e) {}
   }
@@ -241,6 +251,16 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   /* 锁的是：剪贴板历史渲染把 MIME 写死 image/png，多格式文件会按错误 MIME 解码。 */
   assert.ok(TOOLS.includes('function fileDataUrl'), '剪贴板历史未按后缀回填 data URL MIME');
   assert.ok(TOOLS.includes("return 'data:' + mime + ';base64,' + b64;"), '剪贴板历史 data URL 仍写死 MIME');
+  /* 锁的是：媒体工具读图把 data URL 写死 data:image;base64（缺合法 subtype），后两位是新的统一入口。 */
+  assert.ok(MEDIA.includes('function imgDataUrl'), '媒体读图缺少统一 MIME 映射');
+  assert.ok(TOOLS.includes('window.MediaShared.imgDataUrl(path, r.b64)'), '目标体积工具仍使用无 subtype 的 data URL');
+  /* 锁的是：反馈诊断系统行没传 arch，平台信息不完整。 */
+  assert.ok(IPC.includes('arch: process.arch'), 'APP.GET_INFO 未返回 process.arch');
+  assert.ok(TOOLS.includes('arch: info && info.arch'), '反馈页未把 arch 传入诊断报告');
+  /* 锁的是：软件库检测失败后把结果当空对象，整页伪装成「全部未安装」。 */
+  assert.ok(TOOLS.includes('let failed = false;') && TOOLS.includes("failed ? T('检测失败')"), '软件库检测失败未与未安装区分');
+  /* 锁的是：录屏页恢复旧偏好时不检查用户是否改动，迟到响应会覆盖选择并触发 camOn。 */
+  assert.ok(MEDIA.includes('if (prefsTouched) return;') && MEDIA.includes('if (!disposed) camOn();'), '录屏偏好恢复缺少用户改动/离页守卫');
   /* 锁的是：consumePendingClip 把 exts 写死为 png，且未走 routePending 分流。 */
   assert.ok(JS.includes("exts: [m ? m[1].toLowerCase() : 'png']"), 'consumePendingClip 仍把 exts 写死为 png');
   assert.ok(JS.includes('if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId);'),

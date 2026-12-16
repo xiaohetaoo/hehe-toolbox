@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, progressEl } = window.ui;
   const { invoke } = window.api;
+  const { imgDataUrl } = window.MediaShared;
   const Vendor = /** @type {any} */ (window).Vendor;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
   const OcrGuard = window.OcrGuard;
@@ -116,7 +117,7 @@ register({
                * 宁可跳过一张，不要让整批停死。
                * 超时值取单张的默认值：批量的慢是"张数多"，不是"单张慢"。 */
               const res = await OcrGuard.withTimeout(
-                window.Tesseract.recognize('data:image;base64,' + r.b64, langSel.value, {
+                window.Tesseract.recognize(imgDataUrl(p, r.b64), langSel.value, {
                   workerPath: 'node_modules/tesseract.js/dist/worker.min.js', corePath: 'node_modules/tesseract.js-core'
                 }),
                 OcrGuard.DEFAULT_TIMEOUT_MS

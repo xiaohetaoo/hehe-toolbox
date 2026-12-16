@@ -109,7 +109,7 @@ t('每个文件恰好一个 register 块（避免拆出「一个大文件 + 一�
 /* ---- 4. shared.js 一旦被加载就必须导出助手 ---- */
 t('shared.js 导出 MediaShared，且每个用到它的文件都真的解构了', () => {
   const shared = fs.readFileSync(path.join(MEDIA_DIR, 'shared.js'), 'utf8');
-  for (const k of ['IMG_EXT', 'isImgPath', 'IMG_FILTER', 'loadImg']) {
+  for (const k of ['IMG_EXT', 'isImgPath', 'IMG_FILTER', 'loadImg', 'imgDataUrl']) {
     assert.ok(new RegExp('window\\.MediaShared\\s*=\\s*\\{[^}]*' + k).test(shared),
       'shared.js 没有导出 ' + k);
   }
@@ -119,7 +119,7 @@ t('shared.js 导出 MediaShared，且每个用到它的文件都真的解构了'
   for (const n of mediaFiles()) {
     if (n === 'shared.js') continue;
     const s = fs.readFileSync(path.join(MEDIA_DIR, n), 'utf8');
-    for (const k of ['IMG_EXT', 'isImgPath', 'IMG_FILTER', 'loadImg']) {
+    for (const k of ['IMG_EXT', 'isImgPath', 'IMG_FILTER', 'loadImg', 'imgDataUrl']) {
       const uses = new RegExp('\\b' + k + '\\b').test(s);
       const destructures = new RegExp('const \\{[^}]*\\b' + k + '\\b[^}]*\\} = window\\.MediaShared').test(s);
       if (uses && !destructures) missing.push(n + ' 用了 ' + k + ' 但没有从 MediaShared 解构');

@@ -107,6 +107,7 @@
           now: new Date(),
           version: info && info.appVersion,
           platform: info && info.platform,
+          arch: info && info.arch,
           electron: info && info.electron,
           node: info && info.node,
           chrome: info && info.chrome,

@@ -17,6 +17,15 @@
   const isImgPath = (p) => IMG_EXT.includes(String(p).split('.').pop().toLowerCase());
   const IMG_FILTER = { name: '图片', extensions: IMG_EXT };
 
+  function imgDataUrl(path, b64) {
+    const ext = String(path).split('.').pop().toLowerCase();
+    const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+      : ext === 'webp' ? 'image/webp'
+        : ext === 'bmp' ? 'image/bmp'
+          : ext === 'gif' ? 'image/gif' : 'image/png';
+    return 'data:' + mime + ';base64,' + b64;
+  }
+
   function loadImg(path, blob) {
     /* 【不要用 async 作 Promise executor】async executor 抛出的异常不会 reject
      * 外层 Promise，只会变成一个没人接的 rejection；调用方会永远等下去。
@@ -41,7 +50,7 @@
         return;
       }
       invoke(Channels.CHANNELS.FS.READ_FILE_B64, path)
-        .then((r) => { img.src = 'data:image;base64,' + r.b64; })
+        .then((r) => { img.src = imgDataUrl(path, r.b64); })
         .catch((e) => { done(); reject(e); });
     });
   }
@@ -78,5 +87,5 @@
    * no-unused-vars 里）。按任务 9 的口径这一轮只搬代码、不改语义，所以保留；
    * 但**不导出** —— 导出会让别的文件解构出一个 undefined 函数，
    * 看起来能用、调用时才炸，比留在原地更糟。 */
-  window.MediaShared = { IMG_EXT, isImgPath, IMG_FILTER, loadImg };
+  window.MediaShared = { IMG_EXT, isImgPath, IMG_FILTER, loadImg, imgDataUrl };
 })();

@@ -33,7 +33,7 @@
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('图片解码失败'));
       invoke(Channels.CHANNELS.FS.READ_FILE_B64, path)
-        .then((r) => { img.src = 'data:image;base64,' + r.b64; })
+        .then((r) => { img.src = window.MediaShared.imgDataUrl(path, r.b64); })
         .catch((e) => reject(e));
     });
   }

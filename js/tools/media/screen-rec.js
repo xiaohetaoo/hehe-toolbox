@@ -185,6 +185,8 @@ register({
         else startPreview(camSel.value);
         saveRecPrefs();
       };
+      let prefsTouched = false;
+      camSel.addEventListener('change', () => { prefsTouched = true; });
       camSel.addEventListener('change', camOn);
       // 记住上次的录制设置（麦克风/摄像头/位置/大小/帧率/GIF）
       function saveRecPrefs() {
@@ -201,6 +203,10 @@ register({
         // 兼容旧返回：新版本才有 video 字段
         for (const d of (r.video || [])) camSel.appendChild(h('option', { value: d }, d));
         prefsP.then((p) => {
+          /* 恢复旧偏好前先看用户是否已经动过控件：慢存储响应不能覆盖刚做的选择。
+           * 离页时只回填控件（保活复用同一块 DOM，回来 onEnter 会按选中值重开预览），
+           * 不调 camOn，避免在隐藏页上触发保存与预览流程。 */
+          if (prefsTouched) return;
           if (!p || typeof p !== 'object') return;
           // 只在设备仍存在时恢复，否则回落到默认值
           if (p.fps && [...fpsSel.options].some(o => o.value === String(p.fps))) fpsSel.value = String(p.fps);
@@ -209,7 +215,7 @@ register({
           if (p.camPos) camPosSel.value = p.camPos;
           if (p.camScale) camSizeSel.value = String(p.camScale);
           if (p.gif) gifChk.checked = true;
-          camOn();
+          if (!disposed) camOn();
         }).catch(() => {});
       }).catch(() => {});
       /* 【清理注册必须在这次 IPC 之外】
@@ -230,8 +236,9 @@ register({
         ? window.registerPageLifecycle('screen-rec', { onLeave() { stopPreview(); } })
         : null;
       if (!lc) window.App.onCleanup(() => { disposed = true; stopPreview(); });
-      [fpsSel, audioSel, camPosSel, camSizeSel].forEach(el => el.addEventListener('change', saveRecPrefs));
-      gifChk.addEventListener('change', saveRecPrefs);
+      const onPrefUserChange = () => { prefsTouched = true; saveRecPrefs(); };
+      [fpsSel, audioSel, camPosSel, camSizeSel].forEach(el => el.addEventListener('change', onPrefUserChange));
+      gifChk.addEventListener('change', onPrefUserChange);
       async function pickRegion() {
         /* 【登记必须在第一个 await 之前】onCleanup 挂的是"当前页面"的队列；
          * 放在 await SNIP.START 之后，用户若恰在此刻切页，这次登记会落到
