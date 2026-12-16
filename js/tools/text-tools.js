@@ -346,6 +346,8 @@
       const TAG_MARK = /^<!--hehe:tags:(.*)-->$/m;
       function snapshot() { return titleIn.value + '\u0000' + tagsIn.value + '\u0000' + ta.value; }
       let savedSnapshot = snapshot();
+      let listSeq = 0, navSeq = 0;
+      let saveChain = Promise.resolve();
       function isDirty() { return snapshot() !== savedSnapshot; }
       /** 切换/新建前确认：未保存的编辑会被下一次载入覆盖。 */
       async function confirmDiscard() {
@@ -370,10 +372,12 @@
        * 正好重读刚写的那一篇）。 */
       const noteCache = new Map();
       async function refreshList() {
-        sideList.innerHTML = '';
+        const my = ++listSeq;
         const q = searchIn.value.trim().toLowerCase();
+        const tagNow = curTag;
         let items = [];
         try { items = await invoke(Channels.CHANNELS.FS.LIST, notesDir); } catch (e) {}
+        if (my !== listSeq || page.isConnected === false) return;
         const notes = items.filter(x => !x.isDir && /\.md$/i.test(x.name));
         const allTags = new Set();
         const notesWithTags = [];
@@ -384,6 +388,7 @@
           if (!entry || entry.size !== n.size || entry.mtime !== n.mtime) {
             let content = null;
             try { content = (await invoke(Channels.CHANNELS.FS.READ_TEXT, n.path)).content; } catch (e) {}
+            if (my !== listSeq || page.isConnected === false) return;
             let tags = [];
             if (content) { const m = content.match(TAG_MARK); if (m) tags = m[1].split(',').map(x => x.trim()).filter(Boolean); }
             entry = { size: n.size, mtime: n.mtime, content, tags };
@@ -392,8 +397,10 @@
           entry.tags.forEach(t => allTags.add(t));
           notesWithTags.push({ n, tags: entry.tags, content: entry.content });
         }
+        if (my !== listSeq || page.isConnected === false) return;
         /* 清掉已被删除/改名的笔记，避免缓存无限增长 */
         for (const p of noteCache.keys()) if (!alive.has(p)) noteCache.delete(p);
+        sideList.innerHTML = '';
         tagFilter.innerHTML = '';
         const mkTag = (label, val, on) => {
           const el = h('span', { class: 'tag ' + (on ? 'tag-blue' : 'tag-gray'), style: { cursor: 'pointer' } }, label);
@@ -401,11 +408,11 @@
           el.addEventListener('click', () => { curTag = val; refreshList(); });
           tagFilter.appendChild(el);
         };
-        mkTag('全部', '', !curTag);
-        [...allTags].sort().forEach(t => mkTag(t, t, curTag === t));
+        mkTag('全部', '', !tagNow);
+        [...allTags].sort().forEach(t => mkTag(t, t, tagNow === t));
         for (const { n, tags, content } of notesWithTags) {
           if (q && !(content && content.toLowerCase().includes(q)) && !n.name.toLowerCase().includes(q)) continue;
-          if (curTag && !tags.includes(curTag)) continue;
+          if (tagNow && !tags.includes(tagNow)) continue;
           const it = div('nav-item' + (curName === n.name ? ' active' : ''), { style: { padding: '6px 8px', fontSize: '12px', cursor: 'pointer', borderRadius: '6px', wordBreak: 'break-all' } },
             n.name.replace(/\.md$/i, '') + (tags.length ? ' · ' + tags.map(t => '#' + t).join(' ') : ''));
           /* 笔记列表是工具内的主要导航入口：纯鼠标的话键盘用户
@@ -414,15 +421,17 @@
           it.addEventListener('click', () => openNote(n));
           sideList.appendChild(it);
         }
-        status.textContent = notes.length + ' 篇' + (q || curTag ? '（已过滤）' : '');
+        status.textContent = notes.length + ' 篇' + (q || tagNow ? '（已过滤）' : '');
       }
       async function openNote(n) {
         /* 【不能静默覆盖未保存的编辑】openNote 会直接把 ta.value 换成
          * 磁盘上的内容；自动保存要等 30 秒且只对已存在笔记生效，
          * 用户输入后马上点另一篇（或新建），刚才的修改就无提示消失。 */
         if (!(await confirmDiscard())) return;
+        const my = ++navSeq;
         try {
           const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, n.path);
+          if (my !== navSeq) return;
           curName = n.name;
           titleIn.value = n.name.replace(/\.md$/i, '');
           let body = r.content;
@@ -454,6 +463,13 @@
         return s.slice(0, 120) + '.md';
       }
       async function save(opts) {
+        /* 自动保存、手动保存与离页兜底可能同时触发：排队后按调用顺序落盘，
+         * 避免两轮保存交叉改名/删旧文件，或旧一轮晚到覆盖新一轮快照。 */
+        const run = saveChain.then(() => saveNow(opts));
+        saveChain = run.catch(() => {});
+        return run;
+      }
+      async function saveNow(opts) {
         /* 【自动保存不许弹模态确认框】
          * 定时器每 30 秒调一次 save()，而 save() 在"标题改成了另一篇已有笔记的
          * 名字"时会弹「是否覆盖」。用户可能正在别的窗口做事，突然被一个
@@ -473,6 +489,10 @@
         const name = safeNoteName(titleIn.value);
         const tags = tagsIn.value.split(/[,，]/).map(x => x.trim()).filter(Boolean).join(',');
         const body = (tags ? `<!--hehe:tags:${tags}-->\n` : '') + ta.value;
+        /* 写盘是异步的：期间用户可能切到别的笔记或继续编辑。先记下当时的磁盘名与快照，
+         * 收尾删旧文件/更新当前笔记状态都以这份起点为准，不能读被切走的实时 curName。 */
+        const prevName = curName;
+        const snap = snapshot();
         /* 顺序很重要：必须先写新文件、成功后再删旧文件。
            原来是先 delete 旧文件再 write 新文件，一旦写入失败（磁盘满、路径被占用、
            notes 目录被删）旧笔记已经没了、新文件也没写成 —— 整篇内容丢失。
@@ -521,12 +541,14 @@
         }
         // 大小写不敏感比较：Windows 上 "A.md" 与 "a.md" 是同一个文件，
         // 用 !== 判断会误以为换了名字，进而把刚写好的文件当成旧副本删掉。
-        if (curName && String(curName).toLowerCase() !== key) {
-          await invoke(Channels.CHANNELS.FS.DELETE, notesDir + '/' + curName).catch(() => {}); // 旧副本删不掉也不影响新内容
+        if (prevName && String(prevName).toLowerCase() !== key) {
+          await invoke(Channels.CHANNELS.FS.DELETE, notesDir + '/' + prevName).catch(() => {}); // 旧副本删不掉也不影响新内容
         }
-        curName = name;
-        savedSnapshot = snapshot();
-        if (!quiet) {
+        if (curName === prevName) {
+          curName = name;
+          savedSnapshot = snap;
+        }
+        if (!quiet && page.isConnected !== false) {
           toast('已保存', 'success', 1200);
           refreshList();
         }
@@ -546,6 +568,7 @@
       }
       async function createNew() {
         if (!(await confirmDiscard())) return;
+        navSeq++;
         curName = null; titleIn.value = ''; tagsIn.value = ''; ta.value = '';
         savedSnapshot = snapshot();
         renderMd(); refreshList(); titleIn.focus();
@@ -553,6 +576,8 @@
       async function removeCur() {
         if (!curName) return;
         if (!(await window.ui.confirmBox({ title: '删除笔记', message: '删除「' + curName + '」？', danger: true, okText: '删除' }))) return;
+        /* 删除期间若用户已经切到别的笔记，删除完成也不能清空当前编辑区。 */
+        const my = ++navSeq;
         /* 【删除失败不能假装成功】旧写法 .catch(() => {}) 把异常吞掉后照样
          * 清空编辑区并刷新列表：文件因被占用/权限不足没删掉，界面却当它没了。 */
         try {
@@ -561,6 +586,7 @@
           toast('删除失败：' + window.api.errText(e), 'error');
           return;
         }
+        if (my !== navSeq) { refreshList(); return; }
         curName = null; titleIn.value = ''; tagsIn.value = ''; ta.value = '';
         savedSnapshot = snapshot();
         renderMd();

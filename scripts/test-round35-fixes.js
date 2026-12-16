@@ -1853,7 +1853,7 @@ t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', 
   /* 锁的是：目录未就绪时不能拼出盘符根下的路径。 */
   assert.ok(/if \(!notesDir\) \{/.test(src), 'notesDir 为空时仍会继续拼路径');
   /* 锁的是：离页兜底保存不能再弹「已保存」打扰下一个页面。 */
-  assert.ok(/if \(!quiet\) \{\s*\n\s*toast\('已保存'/.test(src), '静默保存仍会弹提示');
+  assert.ok(/if \(!quiet && page\.isConnected !== false\) \{\s*\n\s*toast\('已保存'/.test(src), '静默保存仍会弹提示');
 });
 
 t('R128-01 端口扫描的进度必须按本轮 token 隔离，离页要停', () => {

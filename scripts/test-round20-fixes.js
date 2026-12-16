@@ -78,7 +78,7 @@ t('S2 笔记：保存成功才重设快照', () => {
    * 反过来只在真正写盘成功后才重设，失败/取消不能把脏状态洗掉。 */
   has(save, /await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, notesDir \+ '\/' \+ name, body\);/,
     'save 没有走 write-text');
-  has(save, /savedSnapshot = snapshot\(\);/, 'save 成功后没有重设已保存快照');
+  has(save, /savedSnapshot = (?:snapshot\(\)|snap);/, 'save 成功后没有重设已保存快照');
 });
 
 t('S3 笔记：删除失败必须报错且不冒充成功', () => {
