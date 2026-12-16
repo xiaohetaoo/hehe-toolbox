@@ -28,7 +28,7 @@ t('R265-02 批量改后缀扫描用局部计划且离页清空未完成计划', 
 
 t('R265-03 批量改后缀执行前校验扫描快照', () => {
   /* 锁的是：执行前比对目录/原后缀/新后缀/递归开关与 scanSnap，变更后提示重新扫描而不执行旧计划。 */
-  assert.ok(/if \(!scanSnap \|\| scanSnap\.dir !== curDir \|\| scanSnap\.from !== curFrom\s+\|\| scanSnap\.to !== curTo \|\| scanSnap\.rec !== recursive\.checked\) \{\s+return toast\('目录或规则已变更，请重新扫描预览后再执行', 'warn'\);/.test(TOOLS),
+  assert.ok(/if \(!snapMatches\(scanSnap, curDir, curFrom, curTo, recursive\.checked\)\) \{\s+return toast\('目录或规则已变更，请重新扫描预览后再执行', 'warn'\);/.test(TOOLS),
     '批量改后缀执行前未校验扫描输入快照');
 });
 

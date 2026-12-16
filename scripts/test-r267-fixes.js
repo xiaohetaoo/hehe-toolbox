@@ -35,8 +35,8 @@ t('R267-02 Hosts 编辑保存/备份/还原防重入并离页守卫', () => {
   assert.ok(/const alive = \(\) => page\.isConnected !== false;\s+const ta = h\('textarea'/.test(TOOLS),
     'Hosts 编辑页缺少 alive 辅助');
   /* 锁的是：读取返回与失败只在页面仍在时写控件/提示。 */
-  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.HOSTS\.READ\);\s+if \(!alive\(\)\) return;\s+ta\.value = r\.content;/.test(TOOLS),
-    'Hosts 读取返回后未检查页面存活');
+  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.HOSTS\.READ\);\s+if \(my !== loadSeq \|\| !alive\(\)\) return;\s+ta\.value = r\.content;/.test(TOOLS),
+    'Hosts 读取返回后未检查页面存活/轮次');
   /* 锁的是：保存按钮连点防重入并禁用按钮，写盘返回后才写状态，离页不弹提示。 */
   assert.ok(/if \(saving\) return;\s+saving = true; saveBtn\.disabled = true;\s+try \{\s+await invoke\(Channels\.CHANNELS\.HOSTS\.WRITE, ta\.value\);\s+if \(!alive\(\)\) return;/.test(TOOLS),
     'Hosts 保存未防重入或写盘后缺少存活守卫');

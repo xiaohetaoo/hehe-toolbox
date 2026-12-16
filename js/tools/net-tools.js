@@ -654,13 +654,15 @@
       const pathEl = div('field-hint', '');
       const status = h('div', { class: 'field-hint' }, '');
       let saving = false, backing = false, restoring = false;
+      let loadSeq = 0;
       async function load() {
+        const my = ++loadSeq;
         try {
           const r = await invoke(Channels.CHANNELS.HOSTS.READ);
-          if (!alive()) return;
+          if (my !== loadSeq || !alive()) return;
           ta.value = r.content;
           pathEl.textContent = r.path;
-        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (my === loadSeq && alive()) toast(window.api.errText(e), 'error'); }
       }
       const saveBtn = btn('保存并刷新 DNS', 'btn-primary', async () => {
         if (saving) return;

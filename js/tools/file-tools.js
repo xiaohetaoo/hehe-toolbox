@@ -44,7 +44,7 @@
     else toast(`完成：成功 ${ok} 个`, 'success');
     return true;
   }
-  const canWriteOnPage = (pg, v) => v && pg.isConnected !== false;
+  const canWriteOnPage = (pg, v) => v && pg.isConnected !== false; const snapMatches = (s, d, f, t, r) => !!(s && s.dir === d && s.from === f && s.to === t && s.rec === r);
 
   /* ---------- 批量重命名 ---------- */
   register({
@@ -366,22 +366,21 @@
          * 只在这里更新标记，读的地方在 applyBtn 的 onclick 里（那时已就绪）。 */
         setConflictCount(conflictIdx.size);
       }
+      const checkRegexRule = () => {
+        if (!(useRegex.checked && findIn.value)) return false;
+        try { new RegExp(findIn.value, 'g'); const RW = /** @type {any} */ (window).RegexWorker; if (RW && RW.audit && RW.audit(findIn.value).length) { toast('这个正则可能造成灾难性回溯，可能卡死界面；请先改写再执行', 'error'); return true; } } catch (e) { toast('替换规则里的正则无效：' + window.api.errText(e), 'error'); return true; }
+        return false;
+      };
       const applyBtn = btn('执行重命名', 'btn-primary', guard(async () => {
         if (!files.length) return toast('请先添加文件', 'warn');
         /* 正则替换在 newName 里静默吞错；执行前统一拦非法/灾难性回溯，给用户明确反馈。 */
-        if (useRegex.checked && findIn.value) {
-          try {
-            new RegExp(findIn.value, 'g');
-            const RW = /** @type {any} */ (window).RegexWorker;
-            if (RW && RW.audit && RW.audit(findIn.value).length) return toast('这个正则可能造成灾难性回溯，可能卡死界面；请先改写再执行', 'error');
-          } catch (e) { return toast('替换规则里的正则无效：' + window.api.errText(e), 'error'); }
-        }
+        if (checkRegexRule()) return;
         if (useExif.checked) await ensureExifTimes();
         /* 【执行前重新算一次冲突】
          * 预览是"上一次渲染时"的快照：用户可能在预览之后又改了命名规则、
          * 或者外部程序恰好在这个间隙创建了同名文件。用这份新鲜结果兜底，
          * 有冲突就不进循环 —— 否则会走到一半弹一堆失败原因。 */
-        const nowConflict = await detectConflicts(files);
+        const nowConflict = await detectConflicts(files); if (!canWriteOnPage(page, true)) return;
         if (nowConflict.size) {
           await alertBox('有 ' + nowConflict.size + ' 个文件的目标名会冲突（同名或磁盘上已存在）。\n\n'
             + '请调整命名规则（例如加序号、换前缀）后重试。\n'
@@ -389,7 +388,7 @@
           await buildPreview();
           return;
         }
-        if (!(await confirmBox({ title: '执行重命名', message: `将对 ${files.length} 个文件执行重命名，确定继续？` }))) return;
+        if (!(await confirmBox({ title: '执行重命名', message: `将对 ${files.length} 个文件执行重命名，确定继续？` }))) return; if (!canWriteOnPage(page, true)) return;
         let ok = 0;
         const failures = [];
         /* 【两阶段执行，避免链式改名互相覆盖】
@@ -610,16 +609,16 @@
         if (scanBusy) return toast('正在扫描，请稍候', 'warn');
         if (!plan.length) return toast('请先扫描', 'warn');
         const curDir = dirInput.value.trim(), curTo = toIn.value.trim().replace(/^\./, ''), curFrom = fromIn.value.trim().replace(/^\./, '').toLowerCase();
-        if (!scanSnap || scanSnap.dir !== curDir || scanSnap.from !== curFrom || scanSnap.to !== curTo || scanSnap.rec !== recursive.checked) {
+        if (!snapMatches(scanSnap, curDir, curFrom, curTo, recursive.checked)) {
           return toast('目录或规则已变更，请重新扫描预览后再执行', 'warn');
         }
-        if (!(await confirmBox({ title: '批量改后缀', message: `将修改 ${plan.length} 个文件的扩展名，确定继续？` }))) return;
+        if (!(await confirmBox({ title: '批量改后缀', message: `将修改 ${plan.length} 个文件的扩展名，确定继续？` }))) return; if (!canWriteOnPage(page, true)) return;
         /* 防重入：执行期间禁用两按钮，避免拿过期 plan 再改一轮，或边改名边重扫。 */
         applyBtn.disabled = true; scanBtn.disabled = true;
         let ok = 0;
         const failures = [];
         try {
-          for (const p of plan) {
+          for (const p of plan) { if (!canWriteOnPage(page, true)) break;
             try { await invoke(Channels.CHANNELS.FS.RENAME, p.path, p.newPath); ok++; }
             catch (e) { failures.push({ from: p.path, to: p.newPath, err: window.api.errText(e) }); }
           }

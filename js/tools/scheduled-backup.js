@@ -46,6 +46,7 @@
       let keptJobId = null;
       let unsub = null;
       let disposed = false;
+      let schedSeq = 0;
       /* 「停止」点得比首个进度事件还早时，还没有 job id 可杀。
        * 不能就此收手：主进程那趟复制会继续写盘，界面却已经写着「已停止」。
        * 置上这个标记后监听器不拆，等 id 一到立刻补杀（见 backupOnce 里的订阅）。 */
@@ -316,8 +317,10 @@
       const schedList = div('');
       let schedSaving = false;
       async function loadSchedules() {
+        const my = ++schedSeq;
         try {
           const list = await invoke(Channels.CHANNELS.SCHED.LIST);
+          if (disposed || my !== schedSeq) return;
           schedList.innerHTML = '';
           const backups = (Array.isArray(list) ? list : []).filter((s) => s && s.type === 'backup');
           if (!backups.length) {
@@ -353,6 +356,7 @@
             }
           }
         } catch (e) {
+          if (disposed || my !== schedSeq) return;
           schedList.innerHTML = '';
           schedList.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
@@ -503,6 +507,7 @@
         ? window.registerPageLifecycle('scheduled-backup', {
           onLeave() {
             disposed = true;
+            schedSeq++;
             clearKeptTimer();
             runSeq++;
             /* 【离页按分级，不是无条件杀】bak 是 bg 档：主进程那趟复制
@@ -563,6 +568,7 @@
         : null;
       if (!lc) window.App.onCleanup(() => {
         disposed = true;
+        schedSeq++;
         clearKeptTimer();
         runSeq++;
         if (curJobId) {

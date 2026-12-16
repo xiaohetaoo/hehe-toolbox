@@ -464,6 +464,7 @@
              * 直接 slice(0, 200) 会让图片条目"消失但文件还在"。 */
             history = await trimHistory(history);
             await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+            if (!watching || my !== watchGen) return;
             render();
           } else if (!text) {
             const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
@@ -497,6 +498,7 @@
                 history.unshift(entry);
                 history = await trimHistory(history);
                 await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+                if (!watching || my !== watchGen) return;
                 render();
               }
             } else if (!img) {
