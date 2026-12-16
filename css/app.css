@@ -2673,7 +2673,7 @@ body.card-dragging-active * { cursor: grabbing !important; }
   text-overflow: ellipsis;
 }
 .oc-stat-ok .oc-stat-num { color: var(--success-text); }
-.oc-stat-default .oc-stat-num { color: var(--primary); }
+.oc-stat-default .oc-stat-num { color: var(--primary-text); }
 .oc-stat-install .oc-stat-num { color: var(--warning-text); }
 .oc-stat-manual .oc-stat-num { color: var(--danger-text); }
 .oc-verdict {
@@ -2753,7 +2753,7 @@ body.card-dragging-active * { cursor: grabbing !important; }
   border-color: color-mix(in srgb, var(--success) 28%, var(--border-light));
 }
 .oc-badge.oc-default {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--primary-light);
   border-color: color-mix(in srgb, var(--primary) 28%, var(--border-light));
 }
@@ -2931,7 +2931,7 @@ body.card-dragging-active * { cursor: grabbing !important; }
   border-bottom: 1px solid var(--border-light);
 }
 .fest-row:last-child { border-bottom: 0; }
-.fest-row-when { flex: none; width: 78px; font-size: 12px; color: var(--primary); }
+.fest-row-when { flex: none; width: 78px; font-size: 12px; color: var(--primary-text); }
 .fest-row-date { flex: none; width: 86px; font-size: 12px; color: var(--text-3); }
 .fest-row-name { min-width: 0; font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
 .fest-row-name.anniv { font-weight: 500; }

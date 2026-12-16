@@ -2450,7 +2450,7 @@ async function sweepClipImages() {
   try {
     const dir = path.join(app.getPath('userData'), 'clip-img');
     const names = await fsp.readdir(dir);
-    const pngs = names.filter(n => /\.png$/i.test(n));
+    const pngs = names.filter(n => /\.(?:png|jpe?g|webp|gif)$/i.test(n));
     if (!hasImgRef && pngs.length > 0) {
       console.warn('[sweep] clipHistory 里没有任何图片引用，但 clip-img 有', pngs.length, '个文件，跳过清扫');
       return 0;

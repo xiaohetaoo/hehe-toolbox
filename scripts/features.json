@@ -143,6 +143,7 @@
       "test-job-tier-coverage.js",
       "test-round35-fixes.js",
       "test-r247-fixes.js",
+      "test-r250-fixes.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",

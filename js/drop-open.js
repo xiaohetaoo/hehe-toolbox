@@ -243,6 +243,9 @@
     try {
       window.App.openTool(toolId);
     } catch (e) {
+      /* 打开失败要把队列清掉：否则 1.5 秒兜底定时器看到残留队列，
+       * 会再补一条「这个工具不支持拖入文件」的矛盾提示。 */
+      try { window.__pendingDrop = null; } catch (e2) {}
       const ui = window.ui;
       if (ui) ui.toast('打开工具失败：' + window.api.errText(e), 'error');
       return;
@@ -317,6 +320,9 @@
      * 多数量场景下第一个就是对的，用户直接回车即可，
      * 不需要读完整列表。 */
     let selected = r.candidates[0];
+    /* 分组展示顺序可能与候选排序不同：保证初始高亮确实是列表里的第一项 */
+    const shownIds = [...listWrap.querySelectorAll('.drop-pick-row')].map((x) => x.dataset.toolId);
+    if (shownIds.length && !shownIds.includes(selected)) selected = shownIds[0];
     function refreshSel() {
       for (const row of listWrap.querySelectorAll('.drop-pick-row')) {
         row.classList.toggle('on', row.dataset.toolId === selected);
@@ -334,9 +340,14 @@
     });
     /* 方向键上下切换，回车确认 —— 不用鼠标即可完成 */
     body.addEventListener('keydown', (e) => {
-      const ids = r.candidates.concat(
-        [...listWrap.querySelectorAll('.drop-pick-row')].map((x) => x.dataset.toolId)
-      ).filter((v, i, a) => a.indexOf(v) === i);
+      /* 按界面实际呈现顺序取行：多扩展名分组时 byExt 的顺序与 r.candidates
+       * 不同，用 r.candidates.concat(...) 会让方向键跳序、回车打开的也不是
+       * 高亮的那一行。 */
+      const ids = [...listWrap.querySelectorAll('.drop-pick-row')]
+        .map((x) => x.dataset.toolId)
+        .filter((v, i, a) => a.indexOf(v) === i);
+      if (!ids.length) return;
+      if (!ids.includes(selected)) selected = ids[0];
       const at = ids.indexOf(selected);
       if (e.key === 'ArrowDown') { e.preventDefault(); selected = ids[(at + 1) % ids.length]; refreshSel(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); selected = ids[(at - 1 + ids.length) % ids.length]; refreshSel(); }

@@ -33,11 +33,14 @@
   let current = null;
   let results = [];
   let hubBtn = null;
+  /* 面板生命周期代号：关闭/重开都会变化，用来丢弃迟到的自动读剪贴板结果。 */
+  let hubGen = 0;
 
   const ui = () => window.ui;
   const T = (k, vars) => (window.i18n ? window.i18n.t(k, vars) : k);
 
   function close() {
+    hubGen++;
     if (modal) { try { modal.close(); } catch (e) {} modal = null; }
     inputEl = null;
     resultListEl = null;
@@ -184,6 +187,8 @@
     if (!CA || !CA.readClipboard) return;
     let clip = null;
     try { clip = await CA.readClipboard(); } catch (e) {}
+    /* 面板已经关闭或换了一轮：迟到的结果不能再改写当前输入/弹提示。 */
+    if (opts && opts.gen !== undefined && opts.gen !== hubGen) return;
     if (!clip) {
       if (!opts || !opts.quiet) ui().toast(T('hub.clipboardEmpty'), 'info');
       return;
@@ -367,9 +372,9 @@
         actions.appendChild(ui().btn(T('hub.sendToTool'), 'btn-sm btn-text', () => {
           close();
           const clip = { text: r.text, isImage: false };
-          const analysis = window.ClipAnalyze.analyze(clip);
-          const first = analysis.actions && analysis.actions[0];
-          if (first) window.ClipActions.runAction(first, clip, analysis);
+          const analysis = window.ClipAnalyze && window.ClipAnalyze.analyze(clip);
+          const first = analysis && analysis.actions && analysis.actions[0];
+          if (first && window.ClipActions) window.ClipActions.runAction(first, clip, analysis);
         }, 'arrow-right'));
       }
       actions.appendChild(ui().btn(T('hub.remove'), 'btn-sm btn-text', () => {
@@ -385,6 +390,7 @@
 
   function open() {
     if (modal) { close(); return; }
+    const gen = ++hubGen;
     const body = document.createElement('div');
     body.className = 'input-hub';
     body.setAttribute('tabindex', '0');
@@ -454,13 +460,13 @@
       title: T('hub.title'),
       width: 640,
       body,
-      onClose: () => { modal = null; },
+      onClose: () => { hubGen++; modal = null; },
       foot: [ui().btn(T('common.close'), 'btn-secondary', () => close())],
     });
     setTimeout(() => { try { body.focus(); } catch (e) {} }, 0);
     /* 打开时先看一眼剪贴板：多数用户是"复制完才点进来"。
      * 剪贴板为空就保持拖拽/选择文件的引导，不弹错误。 */
-    readClipboard({ onlyIfEmpty: true, quiet: true });
+    readClipboard({ onlyIfEmpty: true, quiet: true, gen });
   }
 
   function mount(host) {

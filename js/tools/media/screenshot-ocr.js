@@ -222,7 +222,9 @@ register({
         }
         if (my !== loadSeq) return;   // 旧图晚到，别再顶掉新图（R24-35）
         const bin = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0));
-        const type = pathArg.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+        const ext = pathArg.toLowerCase().split('.').pop();
+        const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp'
+          : ext === 'bmp' ? 'image/bmp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
         await fromBlob(new Blob([bin], { type }), pathArg);
       }
       const picker = filePicker({
@@ -242,9 +244,14 @@ register({
       /* 把当前图片登记到列表里：磁盘文件按真实路径登记，剪贴板图片登记成虚拟条目， */
       /* 让两种来源在界面上看起来完全一样，也都能点「×」移除。 */
       page.addEventListener('paste', async (e) => {
-        const items = [...((e.clipboardData || {}).items || [])];
-        const imgItem = items.find(i => i.type.startsWith('image/'));
-        if (imgItem) { await fromBlob(imgItem.getAsFile(), T('剪贴板图片')); toast(T('已读取剪贴板截图'), 'success', 1200); }
+        try {
+          const items = [...((e.clipboardData || {}).items || [])];
+          const imgItem = items.find(i => i.type && i.type.startsWith('image/'));
+          if (imgItem) {
+            const f = imgItem.getAsFile();
+            if (f) { await fromBlob(f, T('剪贴板图片')); toast(T('已读取剪贴板截图'), 'success', 1200); }
+          }
+        } catch (err) { toast(window.api.errText(err), 'error'); }
       });
       const pasteBtn = btn(T('粘贴截图（Win+Shift+S 后点这里）'), 'btn-secondary', async () => {
         const myLoad = ++loadSeq;

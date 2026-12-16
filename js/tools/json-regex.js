@@ -69,7 +69,7 @@
         const typeTag = Array.isArray(value) ? 'array' : typeof value === 'object' && value ? 'object' : typeof value;
         const colors = { object: 'tag-blue', array: 'tag-green', string: 'tag-orange', number: 'tag-gray', boolean: 'tag-red', null: 'tag-gray' };
         if (isObj) {
-          const arrow = h('span', { style: { cursor: 'pointer', color: 'var(--primary)', display: 'inline-flex', width: '16px' } }, '▾');
+          const arrow = h('span', { style: { cursor: 'pointer', color: 'var(--primary-text)', display: 'inline-flex', width: '16px' } }, '▾');
           row.appendChild(arrow);
           row.appendChild(h('span', { class: 'mono', style: { color: 'var(--primary-text)' } }, key));
           row.appendChild(h('span', { class: `tag ${colors[typeTag]}`, style: { marginLeft: '8px' } }, typeTag === 'object' ? `{${Object.keys(value).length}}` : `[${value.length}]`));

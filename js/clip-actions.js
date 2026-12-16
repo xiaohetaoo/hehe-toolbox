@@ -153,7 +153,10 @@
         at: Date.now(),
       };
       close();
-      try { App.openTool(act.tool); } catch (e) { /* 工具 id 不存在时静默 */ }
+      try { App.openTool(act.tool); } catch (e) {
+        /* 目标工具打不开时清掉交接队列，避免之后打开别的工具被旧内容误投。 */
+        window.__pendingClip = null;
+      }
     }
   }
 
@@ -285,9 +288,13 @@
     /* ---- 动作按钮 ---- */
     const list = ui.div('clip-act-list');
     let firstBtn = null;
+    /* 实际渲染出来的动作顺序：数字键与按钮必须一一对应，不能直接用
+     * analysis.actions 的下标（其中可能有 ACTIONS 里不存在的 id 被跳过）。 */
+    const shownIds = [];
     for (const id of analysis.actions) {
       const act = C.ACTIONS[id];
       if (!act) continue;
+      shownIds.push(id);
       const b = ui.btn(act.label, 'btn-secondary clip-act-btn', async () => {
         await runAction(id, clip || {}, analysis);
       }, act.icon);
@@ -301,9 +308,10 @@
     /* ---- 数字键快捷执行 ---- */
     body.addEventListener('keydown', (e) => {
       const n = Number(e.key);
-      if (n >= 1 && n <= 9 && analysis.actions[n - 1]) {
+      const id = n >= 1 && n <= 9 ? shownIds[n - 1] : null;
+      if (id) {
         e.preventDefault();
-        runAction(analysis.actions[n - 1], clip || {}, analysis);
+        runAction(id, clip || {}, analysis);
       }
     });
 

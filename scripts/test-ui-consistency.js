@@ -192,4 +192,17 @@ t('UC8 任务中心取消态与图片结果缩略图的样式档位正确', () =
   assert.ok(/\.input-hub-result-thumb \{[^}]*max-height/.test(cssSource), '图片结果缺少缩略图样式');
 });
 
+t('UC9 明确作为文字的强调色使用 *-text 档位', () => {
+  /* 锁的是：.oc-stat-default 的数字、.oc-default 徽章、纪念日倒计时文字
+   * 直接把原色 --primary 当 color，浅色底对比度不足。 */
+  assert.ok(/\.oc-stat-default \.oc-stat-num \{ color: var\(--primary-text\); \}/.test(cssSource),
+    '依赖统计默认数字仍用 --primary 当文字色');
+  /* 锁的是：默认徽章文字直接用原色 --primary，浅色底对比度不足。 */
+  assert.ok(/\.oc-badge\.oc-default \{[^}]*color: var\(--primary-text\)/.test(cssSource),
+    '默认徽章仍用 --primary 当文字色');
+  /* 锁的是：纪念日倒计时文字直接用原色 --primary，浅色底对比度不足。 */
+  assert.ok(/\.fest-row-when \{[^}]*color: var\(--primary-text\)/.test(cssSource),
+    '纪念日倒计时仍用 --primary 当文字色');
+});
+
 done();

@@ -32,6 +32,14 @@ module.exports = function register(ctx) {
   /* static server */
   handle(CH.SERVER.START, async (e, root, port) => {
     if (serverMap.has('s')) throw new Error('已有服务在运行，请先停止');
+    /* 根目录必须是非空的绝对目录：空串/缺省会被 path.resolve 解析成当前工作目录，
+     * 等于把应用目录当网站根公开出去；不存在的路径也应直接报错而不是起一个全 404 的服务。 */
+    if (typeof root !== 'string' || !root.trim()) throw new Error('请先选择网站根目录');
+    const rootDir = root.trim();
+    if (!path.isAbsolute(rootDir)) throw new Error('网站根目录必须是绝对路径：' + root);
+    let rootStat = null;
+    try { rootStat = fs.statSync(rootDir); } catch (err) {}
+    if (!rootStat || !rootStat.isDirectory()) throw new Error('网站根目录不存在或不是文件夹：' + root);
     /* 端口夹取：非数字串会被 Node 当成「管道路径」，越界值 listen 直接抛 RangeError。
      * UI 传的是 parseInt 结果，但 IPC 入口不能依赖调用方（R24-15）。 */
     const pnum = Number(port);
@@ -42,6 +50,12 @@ module.exports = function register(ctx) {
        * .webmanifest / .map / .csv / .xml / .yaml 同理会影响 PWA 与 sourcemap 调试。 */
       '.wasm': 'application/wasm', '.avif': 'image/avif', '.webmanifest': 'application/manifest+json', '.map': 'application/json', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml', '.yaml': 'text/yaml; charset=utf-8', '.yml': 'text/yaml; charset=utf-8', '.otf': 'font/otf', '.m4a': 'audio/mp4', '.webm': 'video/webm', '.ogg': 'audio/ogg' };
     const srv = http.createServer(async (req, res) => {
+      /* 静态站点只读：拒绝写方法；HEAD 只回头不传正文。 */
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD' });
+        res.end('405 Method Not Allowed');
+        return;
+      }
       /* 【畸形百分号回 400，不要回 500】`/%zz` 这类请求是客户端写错了，
        * 不是服务器崩了。原来 decodeURIComponent 抛 URIError 时和读文件失败、
        * 越界拒绝共用一个 500 兜底，日志里全是 500，排查时会把用户带偏。
@@ -55,7 +69,7 @@ module.exports = function register(ctx) {
         return;
       }
       try {
-        const absRoot = path.resolve(root);
+        const absRoot = path.resolve(rootDir);
         let fp = path.resolve(path.join(absRoot, urlPath));
         let realRoot;
         try { realRoot = fs.realpathSync.native(absRoot); } catch (err) { realRoot = absRoot; }
@@ -105,7 +119,13 @@ module.exports = function register(ctx) {
           return;
         }
         fp = realFp;
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size });
+        const headers = { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size };
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') {
+          res.end();
+          send('server:log', { time: Date.now(), text: `200  HEAD ${urlPath}  ${st.size}B` });
+          return;
+        }
         const stream = fs.createReadStream(fp);
         /* 【客户端断开时必须销毁读流，否则 fd 泄漏】
          * 原来只有 stream.on('error')，没有 res.on('close')。

@@ -9,7 +9,6 @@
   const T = (zh, vars) => TT('codec', zh, vars);
 
   function utf8ToBytes(str) { return new TextEncoder().encode(str); }
-  function bytesToUtf8(bytes) { return new TextDecoder().decode(bytes); }
 
   /* 严格版解码：非法 UTF-8 直接抛错，而不是塞一堆 U+FFFD。
    *
@@ -98,7 +97,9 @@
             // atob 遇到这些非法字符会直接抛错，所以先剥掉空白再解。
             const b64 = ta.value.replace(/[\s\r\n]+/g, '').replace(/-/g, '+').replace(/_/g, '/');
             const bin = atob(b64);
-            out.value = bytesToUtf8(Uint8Array.from(bin, c => c.charCodeAt(0)));
+            /* 严格解码：Base64 载荷不是 UTF-8 时（GBK、二进制文件）不能输出一堆
+             * 替换字符；与十六进制工具统一按失败给出可操作归因。 */
+            out.value = bytesToUtf8Strict(Uint8Array.from(bin, c => c.charCodeAt(0)));
           } else {
             const bytes = utf8ToBytes(ta.value);
             let bin = '';
@@ -125,7 +126,9 @@
             hint = T('这段内容不是 Base64（里面有中文或表情）。Base64 只包含 A-Z a-z 0-9 + / = 这些字符 —— 请确认你粘的是编码后的结果。');
           } else if (/InvalidCharacterError|invalid character|Invalid character/i.test(msg)) {
             hint = T('这段内容里有不属于 Base64 的字符（只允许 A-Z a-z 0-9 + / =）。可能混入了中文标点、引号或说明文字。');
-          } else if (/不是合法的 UTF-8|UTF-8/i.test(msg)) {
+          } else if (/不是合法的 UTF-8|UTF-8|not valid|EncodingError/i.test(msg)) {
+            /* Chromium 的 fatal TextDecoder 文案只有 "not valid" 不带 utf-8 字样，
+             * 必须一起匹配，否则会掉到兜底分支把英文原文暴露给用户。 */
             hint = decodeErrHint(msg);
           } else {
             hint = T('无法解码为文本。请确认内容完整的 Base64（可能把原文当成了编码结果）。') +
@@ -270,7 +273,10 @@
       page.insertBefore(div('form-row', swapBtn), box.el);
       function fire() {
         if (decode) {
-          const d = h('textarea'); d.innerHTML = ta.value;
+          /* 用脱离文档的 textarea 借浏览器实体解码；先中和输入里的 </textarea，
+           * 避免把后续内容当标签解析（textarea 的 RCDATA 状态只由该结束标签终止）。 */
+          const d = h('textarea');
+          d.innerHTML = ta.value.replace(/<\/(textarea)/gi, '&lt;/$1');
           out.value = d.value;
         } else {
           out.value = ta.value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -2326,14 +2326,17 @@ function renderModulePage(page, moduleId) {
         if (api && Ch && Ch.CLIP && Ch.CLIP.SAVE_IMAGE) {
           api.invoke(Ch.CLIP.SAVE_IMAGE, p.dataUrl).then((r) => {
             if (!r || !r.path) return;
-            window.__pendingDrop = { paths: [r.path], exts: ['png'], at: Date.now() };
+            const el = page.querySelector('.picker'), picker = el && el.__picker;
+            if (!picker || !picker.consumePendingDrop) {
+              try { api.invoke(Ch.CLIP.REMOVE_IMAGES, [r.path]).catch(() => {}); } catch (e) {}
+              return;
+            }
+            const m = /\.([a-z0-9]+)$/i.exec(String(r.path));
+            window.__pendingDrop = { paths: [r.path], exts: [m ? m[1].toLowerCase() : 'png'], at: Date.now() };
             setTimeout(() => {
-              try {
-                const el = page.querySelector('.picker');
-                const picker = el && el.__picker;
-                /* 传 toolId 保持与拖拽路径同构，见上方说明。 */
-                if (picker && picker.consumePendingDrop) picker.consumePendingDrop(toolId);
-              } catch (e) { /* 交接失败不影响主功能 */ }
+              /* 与保活复用同源：压缩/解压页可能把 routePending 挂在 picker 上 */
+              try { if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId); }
+              catch (e) { /* 交接失败不影响主功能 */ }
             }, 0);
           }).catch(() => { /* 落盘失败走不到工具页；不弹错，动作本身是增强 */ });
         }

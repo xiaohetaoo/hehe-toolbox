@@ -15,29 +15,47 @@ module.exports = function register(deps) {
 
 function sanitizeNoteHtml(html) {
   let s = String(html == null ? '' : html);
-  /* 剥 script/style 整块（style 里可能有 expression() 之类的老 IE 手法，
-   * 现代 Chromium 不认，但剥掉更省心；保留 style 的属性写法不影响排版）。 */
-  s = s.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
-  s = s.replace(/<script\b[^>]*\/?>/gi, '');
-  s = s.replace(/<iframe\b[\s\S]*?<\/iframe\s*>/gi, '');
-  s = s.replace(/<object\b[\s\S]*?<\/object\s*>/gi, '');
-  s = s.replace(/<embed\b[^>]*\/?>/gi, '');
-  /* 事件属性：onclick / onerror / onload …（引号可以是单/双/无） */
-  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  /* javascript: / vbscript: / data:text/html 协议。
-   * 【回调必须按 (whole, attr, offset, str) 取值，不要取 val】
-   * 上面那条正则只有 **两个捕获组**：(href|src|action) 与……没有第二个 ——
-   * 引号部分写的是 `"[^"]*"|'[^']*'|[^\s>]+` 的**交替**，整体在外层非捕获
-   * 结构里。于是回调的第三个参数是 match offset（一个数字），
-   * 不是属性值 —— 之前误当成 val 来判，`v` 恒为 "3"，永远不命中，
-   * javascript: 就一路放行（实测抓到的）。
-   * 现在统一从 whole 里再切一次值，不依赖回调参数个数。 */
-  s = s.replace(/\b(href|src|action)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, function (whole, attr) {
-    const eq = whole.indexOf('=');
-    const raw = eq >= 0 ? whole.slice(eq + 1) : '';
-    const v = raw.replace(/^["']|["']$/g, '').trim().toLowerCase();
-    if (/^(?:javascript|vbscript)\s*:/.test(v) || /^data\s*:\s*text\/html/.test(v)) return attr + '="#"';
-    return whole;
+  /* 剥 script/style/iframe/object 整块（style 里可能有 expression() 之类的老 IE 手法，
+   * 现代 Chromium 不认，但剥掉更省心；保留 style 的属性写法不影响排版）。
+   * 同时剥掉未闭合的开头标签，避免半截标签把后面的正文吞进脚本/样式上下文。 */
+  s = s.replace(/<(script|style|iframe|object)\b[\s\S]*?<\/\1\s*>/gi, '');
+  s = s.replace(/<(?:script|style|iframe|object|embed)\b[^>]*\/?>/gi, '');
+  /* 只在真正的标签内部处理属性：跳过带引号的属性值，避免把
+   * title="a > b" 或 URL 里的 /online=1 当作属性截断。 */
+  s = s.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, function (tag) {
+    let out = tag;
+    /* 事件属性：onclick / onerror / onload …（引号可以是单/双/无）。
+     * 分隔符除空格外还包含 `/`：`<svg/onload=...>` 这种写法同样要剥掉。
+     * 前面的引号分支用于整段跳过普通带引号的值，不让其中的文本被误删。 */
+    out = out.replace(/"[^"]*"|'[^']*'|((?:\s|\/)on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/gi,
+      (m, hit) => (hit ? '' : m));
+    /* javascript: / vbscript: / data:text/html 协议。
+     * 回调从命中片段里切属性值；先按 HTML 实体还原并去掉控制/空白字符，
+     * 防止 `java&#x73;cript:`、`java\tscript:` 这类绕过。
+     * 同样先用引号分支跳过其他带引号文本。 */
+    out = out.replace(/"[^"]*"|'[^']*'|(\b(?:href|src|action)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/gi, function (whole, hit) {
+      if (!hit) return whole;
+      const eq = hit.indexOf('=');
+      const raw = eq >= 0 ? hit.slice(eq + 1) : '';
+      let v = raw.replace(/^["']|["']$/g, '');
+      v = v
+        .replace(/&#x([0-9a-f]+);?/gi, (m, h) => {
+          const cp = parseInt(h, 16);
+          return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+        })
+        .replace(/&#(\d+);?/g, (m, d) => {
+          const cp = parseInt(d, 10);
+          return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+        })
+        .replace(/&colon;/gi, ':')
+        .replace(/&(?:tab|newline);/gi, '');
+      v = v.replace(/[\u0000-\u0020\u007f]+/g, '').toLowerCase();
+      if (/^(?:javascript|vbscript):/.test(v) || /^data:text\/html/.test(v)) {
+        return hit.slice(0, eq + 1) + '"#"';
+      }
+      return hit;
+    });
+    return out;
   });
   return s;
 }
@@ -107,9 +125,13 @@ handle(CH.CLIP.SAVE_IMAGE, async (e, dataUrl) => {
   if (!m) throw new Error('剪贴板图片格式不合法（仅支持 png/jpeg/webp/gif 的 data URL）');
   const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
   if (!buf.length || buf.length > 32 * 1024 * 1024) throw new Error('剪贴板图片为空或超过 32MB');
+  /* 按声明的 MIME 选扩展名：jpeg/webp/gif 的字节流不能套 .png 后缀，
+   * 否则外部程序按扩展名打开/工具按扩展名分流时会错判格式。 */
+  const mime = /^data:image\/([a-z0-9]+)/i.exec(dataUrl.trim())[1].toLowerCase();
+  const ext = mime === 'jpeg' ? 'jpg' : mime;
   const dir = path.join(app.getPath('userData'), 'clip-img');
   await fsp.mkdir(dir, { recursive: true });
-  const name = 'clip-' + Date.now() + '-' + (++clipImgSeq) + '.png';
+  const name = 'clip-' + Date.now() + '-' + (++clipImgSeq) + '.' + ext;
   await fsp.writeFile(path.join(dir, name), buf);
   return { path: path.join(dir, name) };
 });
@@ -119,7 +141,7 @@ const clipImgDir = () => path.join(app.getPath('userData'), 'clip-img');
 function isClipImgPath(p) {
   try {
     const abs = path.resolve(p).toLowerCase(), dir = path.resolve(clipImgDir()).toLowerCase(); // Windows 路径不区分大小写，前缀比较不能因大小写误判越权
-    return abs.startsWith(dir + path.sep) && /\.png$/i.test(abs);
+    return abs.startsWith(dir + path.sep) && /\.(?:png|jpe?g|webp|gif)$/i.test(abs);
   } catch (e) { return false; }
 }
 handle(CH.CLIP.REMOVE_IMAGES, async (e, files) => {

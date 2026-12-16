@@ -62,17 +62,26 @@ if (fs.existsSync(TEST_TMP)) {
  * TEST_TMP 与 electron-launch 的 .tmp-e2e-* 都只在 process.on('exit') 清理；
  * 测试超时被 kill、Electron 探针崩溃时不会走 exit，目录就永久留在项目根。
  * 只删 2 小时前的同前缀目录：并发跑的另一轮（刚建，mtime 新）不会被误删，
- * 用户自己的同名目录也不匹配这个前缀。删不掉（被占用）就留给下次。 */
+ * 用户自己的同名目录也不匹配这些前缀。删不掉（被占用）就留给下次。
+ * 带 pid 的 .tmp-testrun-<pid> 若对应进程已不在，则不必等 2 小时；
+ * 其余探索/备份测试前缀同样纳入清扫，避免强杀后长期堆积。 */
 function sweepStaleTestTmp() {
   const cutoff = Date.now() - 2 * 3600 * 1000;
+  const prefixRe = /^\.tmp-(?:testrun|e2e|superdrop|bak-|backup-test-|auxlang-|scale-|factory-e2e-|shots-|coverage-raw)/;
+  const pidAlive = (pid) => {
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return pid === process.pid;
+    try { process.kill(pid, 0); return true; } catch (e) { return e && e.code === 'EPERM'; }
+  };
   let names = [];
   try { names = fs.readdirSync(ROOT); } catch (e) { return; }
   for (const name of names) {
-    if (!/^\.tmp-(?:testrun|e2e)-/.test(name)) continue;
+    if (!prefixRe.test(name)) continue;
     const p = path.join(ROOT, name);
     if (p === TEST_TMP) continue;
+    const m = /^\.tmp-testrun-(\d+)$/.exec(name);
+    const orphaned = m ? !pidAlive(Number(m[1])) : false;
     try {
-      if (fs.lstatSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
+      if (orphaned || fs.lstatSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
     } catch (e) { /* 被占用/已消失：不影响本轮 */ }
   }
 }

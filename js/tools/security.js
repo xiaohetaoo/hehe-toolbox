@@ -208,7 +208,14 @@
         typeBtns[key] = b;
         return b;
       }
-      const watchSw = switchEl(false, (v) => { watching = v; if (v) poll(); else if (timer) clearTimeout(timer); });
+      const watchSw = switchEl(false, (v) => {
+        watching = v;
+        const my = ++watchGen;
+        if (v) {
+          const start = () => { if (watching && my === watchGen) poll(my); };
+          if (loadDone) start(); else loadPromise.then(start);
+        } else if (timer) { clearTimeout(timer); timer = null; }
+      });
       /* ---- 敏感内容自动过期 ----
        * 开关状态落在 settings.clipSensitiveTtl（分钟，0 = 关闭）。
        * 用分钟数而不是布尔：以后想加"30 分钟/1 小时/1 天"三档只改常量表，
@@ -247,17 +254,25 @@
         if (!S || !S.pickExpired) return 0;
         const r = S.pickExpired(history, { ttlMinutes: sensitiveTtl, now: Date.now() });
         if (!r.drop.length) return 0;
+        const myVersion = historyVersion;
         history = r.keep;
         await dropImages(r.drop);
+        /* 清理过程中用户可能点了「清空历史」：不要再用旧数组写回磁盘。 */
+        if (myVersion !== historyVersion) return 0;
         await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
         try { toast('已自动清理 ' + r.drop.length + ' 条敏感记录（超过 ' + sensitiveTtl + ' 分钟）', 'info', 3000); } catch (e) {}
         return r.drop.length;
       }
-      let watching = false, timer = null, lastClip = '';
+      let watching = false, timer = null, lastClip = '', watchGen = 0;
+      let loadDone = false, loadResolve = null, historyVersion = 0;
+      const loadPromise = new Promise((resolve) => { loadResolve = resolve; });
       /* 隐私暂停：设置页写 settings.clipPaused，同时更新 window.__clipPaused。
        * 这里先读一次，保证直接打开本页（没走设置页）时也尊重上次的选择。 */
       invoke(Channels.CHANNELS.STORE.GET, 'settings.clipPaused', false)
-        .then((v) => { window.__clipPaused = v === true; if (v === true) render(); })
+        .then((v) => {
+          window.__clipPaused = v === true;
+          if (pausedHint) pausedHint.hidden = !window.__clipPaused;
+        })
         .catch(() => {});
       /* 【清理必须把 UI 也复位】
        * 原来只把 watching/timer 置停，开关控件仍显示「开」。
@@ -267,6 +282,7 @@
        * （switchEl 有两份状态，只改 class 会让读屏播报与实际相反）。 */
       function stopWatch() {
         watching = false;
+        watchGen++;
         if (timer) { clearTimeout(timer); timer = null; }
         try { watchSw.set(false); } catch (e) {}
       }
@@ -286,6 +302,7 @@
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           if (!watching) { try { watchSw.set(false); } catch (e) {} }
+          if (pausedHint) pausedHint.hidden = !window.__clipPaused;
         });
       }
       let history = [];
@@ -295,6 +312,15 @@
        * 历史上限可调到 1000 条，全缓存会吃掉 GB 级内存。
        * 超限时丢最早插入的键（Map 保持插入序），下次 render 再读一次即可，行为不变。 */
       const thumbCache = new Map();
+      /* 落盘文件可能是 png/jpg/webp/gif，data URL 的 MIME 必须跟后缀一致，
+       * 不能统一写死 image/png。 */
+      function fileDataUrl(file, b64) {
+        const ext = String(file || '').toLowerCase().split('.').pop();
+        const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+          : ext === 'webp' ? 'image/webp'
+            : ext === 'gif' ? 'image/gif' : 'image/png';
+        return 'data:' + mime + ';base64,' + b64;
+      }
       const THUMB_CACHE_MAX = 40;
       function cacheThumb(file, dataUrl) {
         if (!file) return;
@@ -338,16 +364,26 @@
         return list.slice(0, cap);
       }
       async function load() {
-        const raw = await invoke(Channels.CHANNELS.STORE.GET, 'clipHistory', []);
-        /* 锁的是：clipHistory 被手改成对象/字符串后，下面会直接
-         * history.unshift / sweepSensitive 的 filter 抛，页面只剩一个空列表；
-         * 用户既录不进新内容，也没法手动清理。 */
-        history = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === 'object'
-          && (x.type === 'text' ? typeof x.content === 'string' : (x.type === 'image' && typeof x.file === 'string')));
-        /* 每次进页面先扫一次过期敏感条目 —— 用户可能几天没打开这个工具，
-         * 期间过期的凭据一直躺在磁盘上。 */
-        try { await sweepSensitive(); } catch (e) {}
-        render();
+        const startVersion = historyVersion;
+        try {
+          const raw = await invoke(Channels.CHANNELS.STORE.GET, 'clipHistory', []);
+          /* 读取期间用户已点「清空历史」：不能用旧数据把清空结果覆盖掉。 */
+          if (historyVersion !== startVersion) return;
+          /* 锁的是：clipHistory 被手改成对象/字符串后，下面会直接
+           * history.unshift / sweepSensitive 的 filter 抛，页面只剩一个空列表；
+           * 用户既录不进新内容，也没法手动清理。 */
+          history = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === 'object'
+            && (x.type === 'text' ? typeof x.content === 'string' : (x.type === 'image' && typeof x.file === 'string')));
+          /* 每次进页面先扫一次过期敏感条目 —— 用户可能几天没打开这个工具，
+           * 期间过期的凭据一直躺在磁盘上。 */
+          try { await sweepSensitive(); } catch (e) {}
+          render();
+        } catch (e) {
+          if (historyVersion === startVersion) render();
+        } finally {
+          loadDone = true;
+          if (loadResolve) loadResolve();
+        }
       }
       // 单条文本上限：条数 × 单条体积决定 hehe-data.json 的大小，而 store 是
       // 整文件 JSON.stringify + 同步写盘，单条太大时卡死的不只是剪贴板功能。
@@ -392,27 +428,33 @@
         }
         return null;
       }
-      async function poll() {
-        if (!watching) return;
+      async function poll(my) {
+        if (!watching || my !== watchGen) return;
         /* 每 60 秒扫一次过期敏感条目。放在 poll 里而不是另起 interval：
          * 同一页面只需要一个轮询；多一个定时器就多一处切页清理。 */
         if (sensitiveTtl > 0 && Date.now() - lastSweepAt > 60000) {
-          try { if (await sweepSensitive()) render(); } catch (e) {}
+          try {
+            if (await sweepSensitive()) {
+              if (!watching || my !== watchGen) return;
+              render();
+            }
+          } catch (e) {}
         }
         /* 设置里暂停后不再读取剪贴板；定时器继续跑，用户取消暂停后
          * 下一拍就能恢复，不需要重新进页面。 */
         if (window.__clipPaused) {
-          if (!watching) { timer = null; return; }
-          timer = setTimeout(poll, 1200);
+          if (!watching || my !== watchGen) return;
+          timer = setTimeout(() => poll(my), 1200);
           return;
         }
         try {
           const text = await invoke(Channels.CHANNELS.CLIP.READ_TEXT);
+          if (!watching || my !== watchGen) return;
           if (text && text !== lastClip) {
             lastClip = text;
             const okText = admitText(text);
             /* 超长文本不入库，但仍要继续轮询；这里也不能在停止后重排 */
-            if (okText === null) { if (watching) timer = setTimeout(poll, 1200); return; }
+            if (okText === null) { if (watching && my === watchGen) timer = setTimeout(() => poll(my), 1200); return; }
             history.unshift({ type: 'text', content: okText, time: Date.now() });
             /* 必须走 trimHistory：它会回收被挤出上限的图片文件。
              * 直接 slice(0, 200) 会让图片条目"消失但文件还在"。 */
@@ -421,6 +463,7 @@
             render();
           } else if (!text) {
             const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
+            if (!watching || my !== watchGen) return;
             if (img && img !== lastClip) {
               lastClip = img;
               /* 图片落盘为文件，避免 dataURL 撑爆 store JSON。
@@ -434,6 +477,11 @@
               let entry = null;
               try {
                 const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img);
+                if (!watching || my !== watchGen) {
+                  /* 落盘期间用户关掉了记录或离开页面：把刚写的孤儿图删掉。 */
+                  try { await invoke(Channels.CHANNELS.CLIP.REMOVE_IMAGES, [r.path]); } catch (e3) {}
+                  return;
+                }
                 entry = { type: 'image', file: r.path, time: Date.now() };
               } catch (e) {
                 if (!imgSaveWarned) {
@@ -447,15 +495,20 @@
                 await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
                 render();
               }
+            } else if (!img) {
+              /* 剪贴板被清空后重新复制同一内容也应被记录 */
+              lastClip = '';
             }
           }
         } catch (e) { /* browser */ }
         /* 【关闭开关的瞬间可能正卡在上面的 await 里】
          * 原来这里无条件再排一次，于是"关掉开关"只在下一拍之前有效：
          * 正在进行的那一轮 poll 返回后又把定时器装回去，界面显示关闭、
-         * 实际一直在采，离开页面后也继续（cleanup 只清一次定时器）。 */
+         * 实际一直在采，离开页面后也继续（cleanup 只清一次定时器）。
+         * 现在用代数判断：旧轮直接退出，且不碰新一轮的 timer。 */
+        if (my !== watchGen) return;
         if (!watching) { timer = null; return; }
-        timer = setTimeout(poll, 1200);
+        timer = setTimeout(() => poll(my), 1200);
       }
       function render() {
         const q = searchIn.value.trim().toLowerCase();
@@ -514,7 +567,7 @@
               else {
                 /* 先看缩略图缓存：render 时已经读过一次的数据不用再读 */
                 let du = contentRef || (item.file ? thumbCache.get(item.file) : null);
-                if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = 'data:image/png;base64,' + r.b64; }
+                if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
                 /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
                  * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
                  * 直接落到下面的 toast('已复制') —— 剪贴板里其实什么都没变。 */
@@ -547,7 +600,10 @@
           if (item.type === 'text') {
             const pre = h('div', { class: 'mono', style: { fontSize: '12px', color: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '100px', overflow: 'hidden', userSelect: 'text' } },
               item.content.length > 500 ? item.content.slice(0, 500) + '…' : item.content);
-            pre.addEventListener('dblclick', async () => { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); toast('已复制', 'success', 1000); });
+            pre.addEventListener('dblclick', async () => {
+            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); toast('已复制', 'success', 1000); }
+            catch (e) { toast(window.api.errText(e), 'error'); }
+          });
             card.appendChild(pre);
           } else {
             /* 【不能给 src 传空串】src="" 会按文档 URL 解析，浏览器真的会去
@@ -559,9 +615,10 @@
             imgEl.addEventListener('click', async () => {
               try {
                 let du = contentRef;
-                if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = 'data:image/png;base64,' + r.b64; }
+                if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
                 if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); toast('已复制', 'success', 1000); }
-              } catch (e) {}
+                else toast('图片文件已不存在，无法复制', 'warn');
+              } catch (e) { toast(window.api.errText(e), 'error'); }
             });
             if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, '复制这张历史图片');
             if (window.ui.focusable) window.ui.focusable(imgEl);
@@ -579,7 +636,7 @@
             if (cachedThumb) imgEl.src = cachedThumb;
             if (!contentRef && item.file && !cachedThumb) {
               invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file)
-                .then((r) => { const du = 'data:image/png;base64,' + r.b64; cacheThumb(item.file, du); imgEl.src = du; })
+                .then((r) => { const du = fileDataUrl(item.file, r.b64); cacheThumb(item.file, du); imgEl.src = du; })
                 .catch(() => { card.appendChild(div('field-hint', '（图片文件已清理）')); });
             }
           }
@@ -595,6 +652,7 @@
          * 重启后整批记录"复活"，但图片已经打不开。 */
         try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', []); }
         catch (e) { toast('清空失败：' + window.api.errText(e), 'error'); return; }
+        historyVersion++;
         history = [];
         await dropImages(old);
         render();
@@ -630,9 +688,9 @@
           h('span', { class: 'form-label' }, '敏感内容自动清理'),
           sensitiveSw,
           h('span', { class: 'field-hint' }, '开启后，形如密码/密钥/令牌的记录 ' + SENSITIVE_TTL_MIN + ' 分钟后自动删除'))));
-      if (window.__clipPaused) {
-        page.appendChild(div('field-hint', '剪贴板记录已暂停：设置 → 数据 → 「暂停记录剪贴板」关闭后才会继续采集。'));
-      }
+      const pausedHint = div('field-hint', '剪贴板记录已暂停：设置 → 数据 → 「暂停记录剪贴板」关闭后才会继续采集。');
+      pausedHint.hidden = !window.__clipPaused;
+      page.appendChild(pausedHint);
       page.appendChild(list);
       load();
     }

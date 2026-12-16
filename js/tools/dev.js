@@ -670,7 +670,11 @@
         if (r && r.url) {
           statusEl.innerHTML = `<span class="status-ok">● 运行中</span> <a href="#" id="srv-link" style="color:var(--primary-text)">${escapeHtml(r.url)}</a>`;
           const link = statusEl.querySelector('#srv-link');
-          if (link) link.addEventListener('click', (e) => { e.preventDefault(); invoke(Channels.CHANNELS.SHELL.OPEN_URL, r.url); });
+          if (link) link.addEventListener('click', (e) => {
+            e.preventDefault();
+            try { invoke(Channels.CHANNELS.SHELL.OPEN_URL, r.url).catch((err) => toast(window.api.errText(err), 'error')); }
+            catch (err) { toast(window.api.errText(err), 'error'); }
+          });
         } else {
           statusEl.innerHTML = `<span class="status-ok">● 运行中</span>`;
         }

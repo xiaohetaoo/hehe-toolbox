@@ -184,7 +184,10 @@ module.exports = function register(ctx) {
       const mm = hm ? Math.min(59, Number(hm[2])) : 0;
       const now = new Date();
       const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-      if (next <= now) next.setDate(next.getDate() + 1);
+      /* 定时器可能比预定时间早 1~2ms 触发：此时刚执行过 schedFire，
+       * 若直接按 next - now 重挂会得到 1ms 后再触发一次，形成同一天两次提醒。
+       * 已在重挂路径（isRefire）且下一次时间近在咫尺时，认为本次已消费，顺延到明天。 */
+      if (next <= now || (isRefire && next.getTime() - now.getTime() < 2000)) next.setDate(next.getDate() + 1);
       /* 【必须 getTime()】Date 相减在 JS 里靠 valueOf 隐式转数字，
        * 但 tsc 的 checkJs 不认为 Date 可参与算术（TS2362/2363）。
        * 显式 getTime() 既让类型检查通过，也把意图写清楚了。 */

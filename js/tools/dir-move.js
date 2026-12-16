@@ -243,8 +243,8 @@
             idle: '○', running: '◌', ok: '✓', fail: '✗', skip: '–',
           }[s.status] || '○';
           const color = {
-            ok: 'var(--success, #00b42a)', fail: 'var(--danger, #f53f3f)',
-            running: 'var(--primary)', idle: 'var(--text-3)',
+            ok: 'var(--success-text)', fail: 'var(--danger-text)',
+            running: 'var(--primary-text)', idle: 'var(--text-3)',
           }[s.status] || 'var(--text-3)';
           const row = div('form-row', { style: { alignItems: 'flex-start', padding: '4px 0' } });
           row.appendChild(h('span', {
