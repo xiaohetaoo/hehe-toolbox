@@ -27,7 +27,7 @@ t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接�
   assert.ok(/const stopSaveTimer = \(\) => \{[\s\S]{0,160}?clearInterval\(saveTimer\)/.test(src), '没有 stopSaveTimer');
   /* 锁的是：注册必须把 onLeave 与 onEnter 都接上；只传 onLeave 就是本轮修的缺陷。
    * R127 起 onLeave 多了一次「静默保存最后一笔」，停表与回页重挂的结构不变。 */
-  assert.ok(/onLeave\(\) \{[\s\S]{0,500}?stopSaveTimer\(\);[\s\S]{0,500}?\r?\n\s*\},\r?\n\s*onEnter: startSaveTimer,/.test(src),
+  assert.ok(/onLeave\(\) \{[\s\S]{0,500}?stopSaveTimer\(\);[\s\S]{0,500}?\r?\n\s*\},\r?\n\s*onEnter\(\) \{ startSaveTimer\(\); refreshList\(\); \},/.test(src),
     '注册没有同时挂 onLeave/onEnter');
   /* 锁的是：repeat enter 不能叠出第二个定时器（startSaveTimer 幂等）。 */
   assert.ok(/const startSaveTimer = \(\) => \{\s*if \(saveTimer\) return;/.test(src), 'startSaveTimer 不幂等，会叠定时器');

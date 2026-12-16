@@ -628,7 +628,7 @@
             stopSaveTimer();
             if (ta.value && isDirty()) save({ auto: true, quiet: true }).catch(() => {});
           },
-          onEnter: startSaveTimer,
+          onEnter() { startSaveTimer(); refreshList(); },
         })
         : null;
       if (!lcNotes) window.App.onCleanup(stopSaveTimer);
