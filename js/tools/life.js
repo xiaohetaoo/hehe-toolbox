@@ -415,7 +415,7 @@
       let writeChain = Promise.resolve();
       let loadSeq = 0;
       function mutate(fn) {
-        writeChain = writeChain.then(async () => {
+        const runTask = async () => {
           try {
             const items = asNotes(await invoke(Channels.CHANNELS.STORE.GET, 'notes', []));
             await fn(items);
@@ -433,8 +433,13 @@
             } catch (e2) {}
             throw e;
           }
-        }, () => {});
-        return writeChain;
+        };
+        /* 上一轮失败后 writeChain 已经 rejected；若把恢复函数放在 .then 的第二个参数，
+         * 下一次 mutate 的 runTask 会被跳过却返回 resolved Promise，导致用户随后添加/勾选/删除
+         * 被静默丢弃。与 withEnvLock 一致：本轮失败照常向调用方抛出，但队列自身恢复可继续执行。 */
+        const run = writeChain.then(runTask, runTask);
+        writeChain = run.then(() => {}, () => {});
+        return run;
       }
       async function load() {
         const loadToken = ++loadSeq;

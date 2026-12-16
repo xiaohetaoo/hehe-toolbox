@@ -44,6 +44,7 @@
     else toast(`完成：成功 ${ok} 个`, 'success');
     return true;
   }
+  const canWriteOnPage = (pg, v) => v && pg.isConnected !== false;
 
   /* ---------- 批量重命名 ---------- */
   register({
@@ -657,24 +658,20 @@
       async function run() {
         if (!filePath) return toast('请先选择文件', 'warn');
         if (!pwdIn.value) return toast('请输入密码', 'warn');
-        const outDefault = mode === 'encrypt' ? filePath + '.hehe' : filePath.replace(/\.hehe$/, '') + '.dec';
+        const srcPath = filePath, pwd = pwdIn.value;
+        const outDefault = mode === 'encrypt' ? srcPath + '.hehe' : srcPath.replace(/\.hehe$/, '') + '.dec';
         let out;
-        try {
-          out = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
-        } catch (e) {
-          if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
-          return;
-        }
-        if (!out) return;
-        prog.show();
+        try { out = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault }); }
+        catch (e) { if (status.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error'); return; }
+        if (!canWriteOnPage(page, out)) return; prog.show();
         /* 【按 file 认自己的进度】主进程现在把加解密登记成任务：事件的 id 是任务 id
          * （任务指示器 / job:kill 用），源路径改放 file 字段。 */
-        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.file === filePath) prog.set(d.done / d.total * 100); });
+        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.file === srcPath) prog.set(d.done / d.total * 100); });
         try {
           /* 通道名不再以字符串形式过一遍变量：那样等于让通道名在渲染层
            * 多存在一份副本，改常量表时这里不会跟着变。 */
           const ch = mode === 'encrypt' ? Channels.CHANNELS.FS.ENCRYPT_FILE : Channels.CHANNELS.FS.DECRYPT_FILE;
-          const r = await invoke(ch, filePath, out, pwdIn.value);
+          const r = await invoke(ch, srcPath, out, pwd);
           status.innerHTML = `<span class="status-ok">✓ 完成</span> 输出：${escapeHtml(r.outPath)}（${fmtBytes(r.size)}）`;
           if (r.legacy) status.appendChild(div('field-hint', '旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。'));
           if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');

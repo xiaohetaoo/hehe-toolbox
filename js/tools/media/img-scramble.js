@@ -180,7 +180,8 @@
       const stopBtn = btn('停止', 'btn-danger-plain', () => {
         scrambleRunSeq++;
         stopBtn.disabled = true;
-        try { prog.set(0); } catch (e) {}
+        /* 停止会让旧轮 finally 因序号过期跳过复位；这里必须自己解锁选择器并隐藏进度，否则页面卡死。 */
+        try { prog.set(0); prog.hide(); picker.setLocked(false); } catch (e) {}
         toast('已停止：已处理的结果已保留在输出目录', 'info', 4000);
       }, 'square');
       stopBtn.disabled = true;
@@ -195,7 +196,7 @@
        *   · 500 张图的批量任务里等于白跑一整轮 IO 和解码，而进度条已经在动，
        *     用户感受到的是"比同类工具慢一倍"，却看不出慢在哪。
        * 现在把已解码的 img 直接传进来，只解码一次。 */
-      async function processOne(path, img, perm, inverse, outDir) {
+      async function processOne(path, img, perm, inverse, outDir, token) {
         const w = img.naturalWidth, h0 = img.naturalHeight;
         /* 面积没超也可能单边超 32767（例如 50000×1），canvas 仍会失败。 */
         if (w > 32767 || h0 > 32767 || w * h0 > MAX_PIXELS) throw new Error('图片过大（单边上限 32767 像素 / 超过 1600 万像素），请先压缩');
@@ -213,6 +214,7 @@
         const stem = dot > 0 ? rawName.slice(0, dot) : rawName;
         const outName = stem + (inverse ? '_restored' : '_scrambled') + '.png';
         const outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir.replace(/[\\/]$/, '') + '/' + outName);
+        if (token !== scrambleRunSeq) return '';
         await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, dataUrl.split(',')[1]);
         return dataUrl;
       }
@@ -279,7 +281,7 @@
               // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
               let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
               if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
-              const dataUrl = await processOne(files[i], img, perm, inverse, outDir[0]);
+              const dataUrl = await processOne(files[i], img, perm, inverse, outDir[0], runToken);
               /* processOne 内部会写盘/编码，期间切页时不能把旧预览写回复用页面。 */
               if (runToken !== scrambleRunSeq) return;
               ok++;

@@ -181,6 +181,7 @@
         dirs = paths.filter((p, i) => stats[i] && stats[i].isDir === true);
       }
     } catch (e) { /* stat 失败就按文件处理，路由层会忽略认不出的扩展名 */ }
+    if (myGen !== hubGen) return;
     const filesOnly = paths.filter((p) => dirs.indexOf(p) === -1);
     if (!filesOnly.length) {
       ui().toast(T('hub.onlyDirs'), 'info');

@@ -379,25 +379,30 @@
     render(page) {
       const portIn = h('input', { class: 'input mono input-sm', placeholder: '端口号（留空显示全部监听）', style: { width: '220px' } });
       const result = div('');
+      let querySeq = 0;
       async function query() {
+        const my = ++querySeq;
+        const wantPort = portIn.value.trim();
         try {
         result.innerHTML = '';
         result.appendChild(window.ui.loadingBlock('查询 netstat…'));
         const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat -ano -p tcp', shellType: 'cmd', timeoutMs: 15000 });
+        if (my !== querySeq || page.isConnected === false) return;
         const rows = [];
         for (const line of r.stdout.split(/\r?\n/)) {
           const m = line.match(/^\s*(TCP|UDP)\s+(\S+)\s+(\S+)\s+(\S*)\s+(\d+)\s*$/);
           if (!m) continue;
           const [, proto, local, remote, state, pid] = m;
           const port = local.split(':').pop();
-          if (portIn.value.trim() && port !== portIn.value.trim()) continue;
-          if (!portIn.value.trim() && state !== 'LISTENING') continue;
+          if (wantPort && port !== wantPort) continue;
+          if (!wantPort && state !== 'LISTENING') continue;
           rows.push({ proto, local, remote, state: state || '-', pid: parseInt(pid) });
         }
         result.innerHTML = '';
         if (!rows.length) { result.appendChild(div('empty-tip', '没有匹配的端口占用')); return; }
         // map pid to name
         const procs = await invoke(Channels.CHANNELS.PROC.LIST).catch(() => []);
+        if (my !== querySeq || page.isConnected === false) return;
         const nameMap = new Map(procs.map(p => [p.pid, p.name]));
         const table = renderTable({
           columns: [
@@ -425,6 +430,7 @@
         result.appendChild(table);
         if (rows.length > 300) result.appendChild(div('field-hint', `共 ${rows.length} 条，仅显示前 300 条`));
         } catch (e) {
+          if (my !== querySeq || page.isConnected === false) return;
           result.innerHTML = '';
           result.appendChild(div('field-err', '查询失败：' + window.api.errText(e)));
         }
@@ -445,14 +451,19 @@
       const portIn = h('input', { class: 'input mono input-sm', value: '80', style: { width: '100px' } });
       const result = div('');
       result.style.cssText = 'font-size:16px;font-weight:600;margin-top:10px';
+      let testSeq = 0;
       async function test() {
+        const my = ++testSeq;
+        const host = hostIn.value.trim(), port = parseInt(portIn.value);
         result.textContent = '测试中…';
         result.style.color = 'var(--text-3)';
         try {
-          const r = await invoke(Channels.CHANNELS.NET.TCP_TEST, hostIn.value.trim(), parseInt(portIn.value), 5000);
+          const r = await invoke(Channels.CHANNELS.NET.TCP_TEST, host, port, 5000);
+          if (my !== testSeq || page.isConnected === false) return;
           result.style.color = r.open ? 'var(--success-text)' : 'var(--danger-text)';
           result.textContent = r.open ? `✓ 端口开放（连接耗时 ${r.ms}ms）` : '✗ 端口不通或被拒绝';
         } catch (e) {
+          if (my !== testSeq || page.isConnected === false) return;
           /* 主进程这一路把 errno 写进了 message（connect ECONNREFUSED …），
            * 但仍是英文。统一交给 NetError 说中文。 */
           result.textContent = '✗ ' + (window.NetError ? window.NetError.text(e) : e.message);
