@@ -263,7 +263,7 @@
         try {
           await copyText(lines.join('\n'));
         } catch (e) {
-          if (window.ui && window.ui.toast) {
+          if (page.isConnected !== false && window.ui && window.ui.toast) {
             toast(T('复制失败：{e}', { e: window.api.errText ? window.api.errText(e) : String((e && e.message) || e) }), 'error');
           }
         }

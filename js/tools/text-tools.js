@@ -442,7 +442,7 @@
           savedSnapshot = snapshot();
           renderMd();
           refreshList();
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+        } catch (e) { if (my === navSeq && page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }
       /* 笔记文件名净化。自制的一条 replace 挡不住 Windows 的坑：
          - CON / NUL / AUX / COM1 / LPT1 等保留设备名：写出去看着成功，
@@ -513,30 +513,32 @@
              * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
              * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
             if (auto) {
-              status.textContent = '自动保存已跳过：无法确认同名笔记是否存在';
+              if (page.isConnected !== false) status.textContent = '自动保存已跳过：无法确认同名笔记是否存在';
               return;
             }
-            if (!quiet) toast('无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e), 'error', 5000);
+            if (!quiet && page.isConnected !== false) toast('无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e), 'error', 5000);
             return;
           }
           if (exists) {
             if (auto) {
-              status.textContent = '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖';
+              if (page.isConnected !== false) status.textContent = '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖';
               return;
             }
+            if (page.isConnected === false) return;
             const ok = await window.ui.confirmBox({
               title: '笔记已存在',
               message: `已有一篇名为「${name.replace(/\.md$/i, '')}」的笔记。\n\n继续保存会覆盖它的内容（不可恢复）。是否覆盖？`,
               danger: true, okText: '覆盖', cancelText: '取消'
             });
-            if (!ok) { toast('已取消保存（避免覆盖已有笔记）', 'warn'); return; }
+            if (page.isConnected === false) return;
+            if (!ok) { if (page.isConnected !== false) toast('已取消保存（避免覆盖已有笔记）', 'warn'); return; }
           }
         }
 
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, notesDir + '/' + name, body);
         } catch (e) {
-          toast('保存失败：' + window.api.errText(e), 'error');
+          if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error');
           return;
         }
         // 大小写不敏感比较：Windows 上 "A.md" 与 "a.md" 是同一个文件，

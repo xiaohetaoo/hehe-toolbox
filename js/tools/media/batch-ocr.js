@@ -119,6 +119,7 @@ register({
             status.textContent = `识别中 ${done + 1}/${imgs.length}：` + name;
             try {
               const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
+              if (cancelFlag || myRun !== ocrSeq) break;
               /* 【单张也要超时】批量场景下"卡住"更致命：一张图永挂，
                * 整个循环停在它上面，用户看到的是"识别中 3/20"再也不动，
                * 而且没有任何错误提示。超时后按单张失败记，继续下一张 ——

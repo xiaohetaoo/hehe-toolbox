@@ -1,0 +1,82 @@
+'use strict';
+/* R270 夜间扩大审查的修复回归：
+ *   1. 批量 OCR 读取图片返回后复查停止/批次，不在停止或离页后继续启动识别。
+ *   2. 视频裁剪探测失败分支按 loadSeq 丢弃过期错误，不覆盖新选视频的信息区。
+ *   3. 二维码读取旧图片失败只在仍是当前轮次且页面存活时提示。
+ *   4. 本地笔记打开/保存失败、覆盖确认、取消与写盘提示按导航序号与页面存活守卫。
+ *   5. 批量重命名崩溃恢复弹框与结果提示按页面存活守卫。
+ *   6. 纪念日添加、打开检查复制失败、环境管理打开官网失败提示补存活守卫。
+ * 源码统一用 readTree 读取，不增加 readSrc 计数。
+ */
+const assert = require('assert');
+const { t, done, readTree } = require('./lib/harness');
+
+const TOOLS = readTree('js/tools');
+const MEDIA = readTree('js/tools/media');
+
+t('R270-01 批量 OCR 读图返回后复查停止与批次', () => {
+  const iRec = MEDIA.indexOf('window.Tesseract.recognize(imgDataUrl');
+  const iRead = MEDIA.lastIndexOf('FS.READ_FILE_B64, p)', iRec);
+  const iGuard = MEDIA.indexOf('if (cancelFlag || myRun !== ocrSeq) break;', iRead);
+  /* 锁的是：读图返回后、启动 Tesseract 前必须复查停止标记与批次，避免停止/离页后仍跑当前图。 */
+  assert.ok(iRead >= 0 && iGuard > iRead && iRec > iGuard,
+    '批量 OCR 读图后缺少停止/批次守卫或值守卫位于识别之后');
+  /* 锁的是：源码里的守卫必须跟在 READ_FILE_B64 调用同一轮循环内。 */
+  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.FS\.READ_FILE_B64, p\);\s+if \(cancelFlag \|\| myRun !== ocrSeq\) break;/.test(MEDIA),
+    '批量 OCR 读图后的停止守卫形态不对');
+});
+
+t('R270-02 视频裁剪探测失败按序号丢弃旧结果', () => {
+  const iLoad = MEDIA.indexOf('async function loadVideo(p)');
+  const block = MEDIA.slice(iLoad, iLoad + 2600);
+  /* 锁的是：探测失败进入 catch 后先比对 loadSeq，旧文件迟到的失败不能覆盖新文件的信息区。 */
+  assert.ok(/catch \(e\) \{\s+if \(my !== loadSeq\) return;\s+videoInfo\.textContent = '读取失败：' \+ window\.api\.errText\(e\);\s+video\.style\.display = 'none';\s+\}/.test(block),
+    '视频裁剪探测失败分支缺少 loadSeq 守卫');
+});
+
+t('R270-03 二维码旧图读取失败不再跨轮次提示', () => {
+  /* 锁的是：读图调用包在 try/catch 中，失败只在仍是当前轮次且页面存活时提示。 */
+  assert.ok(/let r;\s+try \{\s+r = await invoke\(Channels\.CHANNELS\.FS\.READ_FILE_B64, path\);\s+\} catch \(e\) \{\s+if \(my === loadSeq && page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\);\s+return;\s+\}\s+if \(my !== loadSeq\) return;/.test(TOOLS),
+    '二维码读图失败缺少轮次/存活守卫');
+});
+
+t('R270-04 本地笔记打开与保存异步提示补轮次/存活守卫', () => {
+  /* 锁的是：openNote 读盘失败只在仍是当前导航轮次且页面仍在时提示。 */
+  assert.ok(/\} catch \(e\) \{ if \(my === navSeq && page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(TOOLS),
+    '笔记打开失败提示缺少轮次/存活守卫');
+  /* 锁的是：查重失败提示与自动保存状态写回只在页面仍存活时更新。 */
+  assert.ok(/if \(!quiet && page\.isConnected !== false\) toast\('无法确认同名笔记是否存在，已取消保存：'/.test(TOOLS),
+    '笔记查重失败提示缺少离页守卫');
+  /* 锁的是：覆盖确认框前后都检查页面存活，离页后不再弹覆盖确认或继续写盘。 */
+  assert.ok(/if \(page\.isConnected === false\) return;\s+const ok = await window\.ui\.confirmBox\(\{[\s\S]{0,260}?\}\);\s+if \(page\.isConnected === false\) return;\s+if \(!ok\) \{ if \(page\.isConnected !== false\) toast\('已取消保存（避免覆盖已有笔记）', 'warn'\); return; \}/.test(TOOLS),
+    '笔记覆盖确认流程缺少离页守卫');
+  /* 锁的是：写盘失败提示只在页面仍存活时弹出。 */
+  assert.ok(/if \(page\.isConnected !== false\) toast\('保存失败：' \+ window\.api\.errText\(e\), 'error'\);/.test(TOOLS),
+    '笔记保存失败提示缺少离页守卫');
+});
+
+t('R270-05 批量重命名崩溃恢复弹框与提示补离页守卫', () => {
+  /* 锁的是：崩溃恢复读取登记表后页面已离开则不再弹确认框。 */
+  assert.ok(/const reg = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'renameStaged', \[\]\); if \(page\.isConnected === false\) return;/.test(TOOLS),
+    '崩溃恢复读取登记表后缺少离页守卫');
+  /* 锁的是：恢复确认框返回后页面已离开则不再执行重命名。 */
+  assert.ok(/\}\)\)\) return; if \(page\.isConnected === false\) return;\s+let restored = 0;/.test(TOOLS),
+    '崩溃恢复确认后缺少离页守卫');
+  /* 锁的是：恢复结果提示只在页面仍存活时弹出。 */
+  assert.ok(/if \(page\.isConnected !== false\) toast\(restored \?/.test(TOOLS),
+    '崩溃恢复结果提示缺少离页守卫');
+});
+
+t('R270-06 其余异步提示补离页守卫', () => {
+  /* 锁的是：纪念日添加的重复/上限/成功提示都在页面存活时弹出。 */
+  assert.ok(/if \(alive\(\)\) toast\(T\('这一条已经在列表里了'\), 'warn'\);/.test(TOOLS) &&
+    /if \(alive\(\)\) toast\(T\('最多只能保存 40 条纪念日'\), 'warn'\);/.test(TOOLS) &&
+    /if \(alive\(\)\) toast\(T\('已添加：\{name\}', \{ name: name \}\), 'success', 2200\);/.test(TOOLS),
+    '纪念日添加提示缺少离页守卫');
+  /* 锁的是：打开检查复制失败提示与软件库官网打开失败提示均按页面存活守卫。 */
+  assert.ok(/if \(page\.isConnected !== false && window\.ui && window\.ui\.toast\) \{\s+toast\(T\('复制失败：/.test(TOOLS) &&
+    /invoke\(Channels\.CHANNELS\.SHELL\.OPEN_URL, url\)\.catch\(\(e\) => \{ if \(pageAlive\) toast\(window\.api\.errText\(e\), 'error'\); \}\);/.test(TOOLS),
+    '打开检查/环境管理失败提示缺少离页守卫');
+});
+
+done();

@@ -137,6 +137,7 @@
           video.style.display = '';
           renderPreview();
         } catch (e) {
+          if (my !== loadSeq) return;
           videoInfo.textContent = '读取失败：' + window.api.errText(e);
           video.style.display = 'none';
         }

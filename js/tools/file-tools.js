@@ -64,7 +64,7 @@
        * 恢复按条目逐个尝试，失败的留在列表里下次再试；全部处理完清空登记表。 */
       (async () => {
         try {
-          const reg = await invoke(Channels.CHANNELS.STORE.GET, 'renameStaged', []);
+          const reg = await invoke(Channels.CHANNELS.STORE.GET, 'renameStaged', []); if (page.isConnected === false) return;
           const pending = (Array.isArray(reg) ? reg : []).filter((x) => x && x.tmp && !x.done);
           if (!pending.length) return;
           const lines = pending.map((x) => '· ' + x.tmp + '\n  → ' + x.from).join('\n');
@@ -73,7 +73,7 @@
             message: '检测到上次批量重命名中途被打断，' + pending.length + ' 个文件还停在临时名下：\n\n'
               + lines + '\n\n是否把它们全部恢复成原来的文件名？（也可以之后手动去掉文件名的 .hehe-ren-… 前缀部分）',
             okText: '一键恢复',
-          }))) return;
+          }))) return; if (page.isConnected === false) return;
           let restored = 0;
           const stillPending = [];
           for (const x of pending) {
@@ -81,7 +81,7 @@
             catch (e) { stillPending.push(x); }
           }
           await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stillPending);
-          toast(restored ? '已恢复 ' + restored + ' 个文件' + (stillPending.length ? '，' + stillPending.length + ' 个失败（可能已被移动）' : '')
+          if (page.isConnected !== false) toast(restored ? '已恢复 ' + restored + ' 个文件' + (stillPending.length ? '，' + stillPending.length + ' 个失败（可能已被移动）' : '')
             : '恢复失败：文件可能已被移动或删除', restored ? 'success' : 'warn');
         } catch (e) { /* 恢复是增强功能，失败不影响工具本身 */ }
       })();

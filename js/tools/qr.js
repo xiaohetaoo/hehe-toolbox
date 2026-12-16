@@ -129,7 +129,13 @@
           lastObjUrl = URL.createObjectURL(blob);
           img = h('img', { src: lastObjUrl });
         } else {
-          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
+          let r;
+          try {
+            r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
+          } catch (e) {
+            if (my === loadSeq && page.isConnected !== false) toast(window.api.errText(e), 'error');
+            return;
+          }
           if (my !== loadSeq) return;   // 旧文件的读取晚到，丢弃（R24-35）
           /* data URL 的 MIME 要和源文件一致：JPG/WebP 被标成 image/png
            * 时，部分 Chromium 版本会按声明类型解析而拒图。 */

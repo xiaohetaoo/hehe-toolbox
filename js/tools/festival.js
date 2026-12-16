@@ -169,20 +169,20 @@
         /* 查重与条数上限放进队列里按最新 list 判断，避免连点两次都通过校验。 */
         const ok = await changeList((cur) => {
           if (cur.some((x) => x.m === m && x.d === d && x.name === name)) {
-            toast(T('这一条已经在列表里了'), 'warn');
+            if (alive()) toast(T('这一条已经在列表里了'), 'warn');
             return null;
           }
           /* 上限与 normalize 保持一致（40 条）：到顶了要明说，
            * 否则 normalize 会静默丢掉这一条，用户只觉得「加了没反应」。 */
           if (cur.length >= 40) {
-            toast(T('最多只能保存 40 条纪念日'), 'warn');
+            if (alive()) toast(T('最多只能保存 40 条纪念日'), 'warn');
             return null;
           }
           return Holidays.normalize(cur.concat([{ name: name, m: m, d: d }]));
         });
         if (ok) {
           nameInput.value = '';
-          toast(T('已添加：{name}', { name: name }), 'success', 2200);
+          if (alive()) toast(T('已添加：{name}', { name: name }), 'success', 2200);
         }
       });
       nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBtn.click(); });

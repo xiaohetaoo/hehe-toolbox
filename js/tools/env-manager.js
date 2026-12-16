@@ -395,7 +395,7 @@
       function openOfficial(r) {
         const url = (r.official && r.official.url) || r.homepage;
         if (!url) return toast(T('没有官方入口'), 'warn');
-        invoke(Channels.CHANNELS.SHELL.OPEN_URL, url).catch((e) => toast(window.api.errText(e), 'error'));
+        invoke(Channels.CHANNELS.SHELL.OPEN_URL, url).catch((e) => { if (pageAlive) toast(window.api.errText(e), 'error'); });
       }
 
       const openTermBtn = btn(T('打开带环境的终端'), 'btn-secondary', async () => {
