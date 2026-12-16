@@ -864,6 +864,24 @@ const CHECKS_BY_VERSION = {
     ['lib/env-health.js', 'F8 环境体检模块在包里（analyzePath / summarize / normPath）',
       (s2) => /function analyzePath/.test(s2) && /function summarize/.test(s2) && /function normPath/.test(s2)],
   ],
+  '0.12.5': [
+    ['lib/store-defaults.js', 'F1 store-defaults 唯一真相源在包里（R246 autostartBackup 类型错）',
+      (s2) => /makeDefaultStore/.test(s2) && /autostartBackup/.test(s2)],
+    ['lib/config-bundle.js', 'F2 config-bundle 的键类型由默认形状推导（不再手写 object）',
+      (s2) => /typeOfKey/.test(s2) && /store-defaults/.test(s2)],
+    ['js/job-indicator.js', 'F3 任务中心已运行时间由 startedAt 现算（不再读不存在的 elapsedSec）',
+      (s2) => /it\.startedAt > 0/.test(s2) && /Date\.now\(\) - it\.startedAt/.test(s2)],
+    ['lib/settings-extra.js', 'F4 导出配置包走 APP.GET_INFO 取 appVersion（不再读 state.appVersion）',
+      (s2) => /APP\.GET_INFO/.test(s2)],
+    ['lib/clip-exit.js', 'F5 退出清空剪贴板历史有 clipImgDir 路径守卫',
+      (s2) => /clipImgDir/.test(s2) && /isClipImgPath|clip-img|\.png/i.test(s2)],
+    ['lib/job-progress.js', 'F6 任务进度归一在包里（percentOf / idOf 两个导出）',
+      (s2) => /function percentOf/.test(s2) && /function idOf/.test(s2)],
+    ['lib/startup-report.js', 'F7 启动耗时报告模块在包里（normalize / withDeltas / slowest）',
+      (s2) => /function normalize/.test(s2) && /function withDeltas/.test(s2) && /function slowest/.test(s2)],
+    ['lib/env-health.js', 'F8 环境体检模块在包里（analyzePath / summarize / normPath）',
+      (s2) => /function analyzePath/.test(s2) && /function summarize/.test(s2) && /function normPath/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];
