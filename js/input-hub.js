@@ -98,14 +98,16 @@
   }
 
   async function chooseFiles() {
+    const myGen = hubGen;
     try {
       const paths = await window.api.invoke(window.Channels.CHANNELS.DIALOG.OPEN, {
         properties: ['openFile', 'multiSelections'],
       });
+      if (myGen !== hubGen) return;
       if (!paths || !paths.length) return;
       setCurrent({ kind: 'files', paths: Array.isArray(paths) ? paths : [paths], text: '' });
     } catch (e) {
-      ui().toast(T('hub.pickFail', { e: window.api.errText(e) }), 'error');
+      if (myGen === hubGen) ui().toast(T('hub.pickFail', { e: window.api.errText(e) }), 'error');
     }
   }
 
@@ -133,21 +135,25 @@
   }
 
   async function takePastedImage(file) {
+    const myGen = hubGen;
     const size = Number(file && file.size) || 0;
     if (size > MAX_IMAGE_BYTES) {
       ui().toast(T('hub.imageTooLarge', { mb: Math.round(MAX_IMAGE_BYTES / 1048576) }), 'warn', 4200);
       return;
     }
     const dataUrl = await readFileDataUrl(file);
+    if (myGen !== hubGen) return;
     if (!dataUrl) {
       ui().toast(T('hub.imageReadFail'), 'error');
       return;
     }
     const imageSize = await probeImageSize(dataUrl);
+    if (myGen !== hubGen) return;
     setCurrent({ kind: 'image', text: '', dataUrl, imageSize });
   }
 
   async function takeFiles(files) {
+    const myGen = hubGen;
     const paths = [];
     /* 剪贴板里的截图/网页图片在 Electron 里没有本地路径（getPathForFile
      * 返回空串）。原实现一律弹「拿不到本地路径」并放弃 —— 粘贴图片永远
@@ -170,6 +176,7 @@
     let dirs = [];
     try {
       const stats = await window.api.invoke(window.Channels.CHANNELS.FS.STAT_MULTI, paths);
+      if (myGen !== hubGen) return;
       if (Array.isArray(stats)) {
         dirs = paths.filter((p, i) => stats[i] && stats[i].isDir === true);
       }
@@ -185,10 +192,11 @@
   async function readClipboard(opts) {
     const CA = window.ClipActions;
     if (!CA || !CA.readClipboard) return;
+    const myGen = (opts && opts.gen !== undefined) ? opts.gen : hubGen;
     let clip = null;
     try { clip = await CA.readClipboard(); } catch (e) {}
     /* 面板已经关闭或换了一轮：迟到的结果不能再改写当前输入/弹提示。 */
-    if (opts && opts.gen !== undefined && opts.gen !== hubGen) return;
+    if (myGen !== hubGen) return;
     if (!clip) {
       if (!opts || !opts.quiet) ui().toast(T('hub.clipboardEmpty'), 'info');
       return;

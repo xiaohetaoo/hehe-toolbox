@@ -79,7 +79,7 @@
         }
         if (actionId === 'pathProps') {
           /* 属性面板没有专门的通道，用现有的 fs:stat 拼一屏基本信息 */
-          await showPathProps(analysis.raw.path);
+          await showPathProps(analysis.raw.path, modalEl);
           return;
         }
         /* 【三个"复制为…"动作】纯文本变换，直接写剪贴板后关面板。
@@ -179,12 +179,16 @@
   }
 
   /** 路径属性：没有专门的通道，用现有的 stat + 目录列表拼一屏。 */
-  async function showPathProps(p) {
+  async function showPathProps(p, ownerModal) {
     const api = window.api;
     const Ch = window.Channels && window.Channels.CHANNELS;
     const ui = window.ui;
+    const myOwner = ownerModal === undefined ? modalEl : ownerModal;
     let st = null;
     try { st = await api.invoke(Ch.FS.STAT, p); } catch (e) { st = null; }
+    /* STAT 等待期间面板可能已被 Esc/遮罩关闭，或是用户又开了别的面板：
+     * 迟到的属性面板不能再凭空弹出或顶掉当前面板。 */
+    if (modalEl !== myOwner) return;
     const rows = [];
     rows.push(['路径', p]);
     if (st) {
@@ -197,17 +201,18 @@
     const body = document.createElement('div');
     body.appendChild(ui.kvGrid(rows));
     if (modalEl) { modalEl.close(); modalEl = null; }
-    modalEl = ui.modal({
+    const m = ui.modal({
       title: '路径属性',
       width: 520,
       body,
       /* 锁的是：没有 onClose 时，Esc/点遮罩关掉后 modalEl 仍指向已销毁的
        * 实例；下一次 Ctrl+Shift+V 会走「再按一次就收起」分支，面板打不开。 */
-      onClose: () => { modalEl = null; },
+      onClose: () => { if (modalEl === m) modalEl = null; },
       foot: [ui.btn('在资源管理器打开', 'btn-secondary', async () => {
         try { await api.invoke(Ch.FS.SHOW_ITEM, p); } catch (e) {}
       }, 'folder'), ui.btn('关闭', 'btn-primary', () => { if (modalEl) modalEl.close(); })],
     });
+    modalEl = m;
   }
 
   /* 读取剪贴板是异步 IPC；在它返回前 modalEl 仍是 null，连按两次会各建一个

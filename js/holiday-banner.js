@@ -79,7 +79,7 @@
     return null;
   }
 
-  function buildBanner(view, date) {
+  function buildBanner(view, date, page) {
     const rgb = view.kind === 'festival'
       ? (view.festival && view.festival.rgb) || '120,140,200'
       : '120,140,200';
@@ -120,10 +120,11 @@
       class: 'fb-close', type: 'button', title: T('festival.muteToday'), 'aria-label': T('festival.muteToday'),
     }, '×');
     close.addEventListener('click', async () => {
+      const alive = () => !page || page.isConnected !== false;
       /* 先收掉自己再写盘：写盘失败也不该让横幅一直卡在屏幕上点不掉。 */
       box.remove();
       try { await window.api.invoke(Channels.CHANNELS.STORE.SET, K_MUTE, Holidays.ymd(date)); } catch (e) { /* 下次启动再显示 */ }
-      toast(T('festival.mutedToday'), 'success', 2400);
+      if (alive()) toast(T('festival.mutedToday'), 'success', 2400);
     });
     actions.appendChild(close);
     box.appendChild(actions);
@@ -169,7 +170,7 @@
       if (!slot.isConnected) return;
       const view = decide(date, lunar, list);
       if (!view) { slot.remove(); return; }
-      slot.appendChild(buildBanner(view, date));
+      slot.appendChild(buildBanner(view, date, page));
     })().catch(() => { try { slot.remove(); } catch (e) { /* ignore */ } });
   }
 

@@ -150,6 +150,7 @@
       "test-r257-fixes.js",
       "test-r258-fixes.js",
       "test-r259-fixes.js",
+      "test-r260-fixes.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",

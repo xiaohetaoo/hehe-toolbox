@@ -229,8 +229,8 @@ t('R250-07 清理旧备份不把 trash 计入保留名额；浏览器 Worker 异
 });
 
 t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () => {
-  /* 锁的是：输入中转站自动读剪贴板的迟到响应会覆盖关闭/重开后的面板状态。 */
-  assert.ok(JS.includes('opts.gen !== undefined && opts.gen !== hubGen'), '输入中转站缺少代数校验');
+  /* 锁的是：输入中转站自动读剪贴板的迟到响应会覆盖关闭/重开后的面板状态（R260 起手动按钮同样走代数守卫）。 */
+  assert.ok(JS.includes('const myGen = (opts && opts.gen !== undefined) ? opts.gen : hubGen;') && JS.includes('if (myGen !== hubGen) return;'), '输入中转站缺少代数校验');
   /* 锁的是：面板 Esc 关闭不走 close()，必须同样让在飞结果失效。 */
   assert.ok(JS.includes('onClose: () => { hubGen++; modal = null; }'), '输入中转站 Esc 关闭未递增代数');
   /* 锁的是：剪贴板动作面板数字键按下标取 action，与跳过未知 id 后的按钮顺序不一致。 */
