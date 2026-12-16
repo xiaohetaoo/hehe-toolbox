@@ -447,10 +447,12 @@
         try {
           const r = await invoke(Channels.CHANNELS.FS.LIST, dest);
           if (seq !== histSeq) return;      // 目的地又换了：旧结果不能覆盖新结果
+          if (disposed) return;
           histBox.innerHTML = '';
           list = Array.isArray(r) ? r : [];
         } catch (e) {
           if (seq !== histSeq) return;
+          if (disposed) return;
           /* 目录读不到时不能显示「还没有备份记录」：用户会以为备份
            * 根本没生成（实际可能只是网络盘/权限问题）。 */
           histBox.innerHTML = '';

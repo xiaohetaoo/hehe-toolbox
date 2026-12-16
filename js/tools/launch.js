@@ -45,6 +45,9 @@
     keywords: ['启动', '快捷方式', '软件', '网址'],
     render(page) {
       const list = div('');
+      /* 【离页后迟到的弹窗/提示不再继续】添加流程要连过三个弹窗，用户可能在
+       * 系统文件框或命名框期间切走页面；删除/打开的 await 返回后同理。 */
+      const alive = () => page.isConnected !== false;
       async function load() {
         const rawQuick = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
         const items = Array.isArray(rawQuick) ? rawQuick : [];
@@ -72,7 +75,9 @@
             /* 删除类确认统一 danger：同页其它删除入口都是红色，
              * 这里用默认浅色会让「删快捷项」看起来像可撤销的操作。 */
             if (!(await confirmBox({ title: '删除快捷项', message: `删除「${it.name}」？`, danger: true, okText: '删除' }))) return;
+            if (!alive()) return;
             const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
+            if (!alive()) return;
             const cur = Array.isArray(rawDel) ? rawDel : [];
             // 旧数据没有 id 字段，只能按 name+target+type 定位；
             // 直接 findIndex(x => x.id === it.id) 会在 undefined === undefined 时命中第一条，导致删错项。
@@ -83,6 +88,7 @@
             if (idx < 0) { load(); return; } // 索引可能因并发删除过期，避免误删
             cur.splice(idx, 1);
             await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', cur);
+            if (!alive()) return;
             load();
           }));
           card.appendChild(ops);
@@ -99,8 +105,8 @@
         try {
           if (it.type === 'url') await invoke(Channels.CHANNELS.SHELL.OPEN_URL, it.target);
           else await invoke(Channels.CHANNELS.FS.OPEN_PATH, it.target, { allowUnsafe: true });
-          toast('已打开：' + it.name, 'success', 1200);
-        } catch (e) { toast(window.api.errText(e), 'error'); }
+          if (alive()) toast('已打开：' + it.name, 'success', 1200);
+        } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       }
       /* 【选择弹窗必须传 onClose —— 否则关掉窗口后 add() 永久挂起】
        * modal 只在「按钮解决」时 resolve；点右上角 × 或点遮罩走的是
@@ -116,14 +122,17 @@
             ['app', '软件 / 文件'], ['dir', '文件夹'], ['url', '网址'],
           ]);
           if (!type) return;   // 用户关掉了弹窗
+          if (!alive()) return;
           let target = '';
           if (type === 'url') {
             target = await promptBox({ title: '添加网址', label: '网址：', placeholder: 'https://' });
+            if (!alive()) return;
             target = String(target || '').trim();
             // 提前校验协议，避免存进去之后点击「打开」才报错
             if (target && !/^https?:\/\//i.test(target)) { toast('网址需以 http:// 或 https:// 开头', 'error'); return; }
           } else {
             const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: type === 'dir' ? ['openDirectory'] : ['openFile'] });
+            if (!alive()) return;
             target = p && p[0];
           }
           if (!target) return;
@@ -143,17 +152,20 @@
           }
           const name = await promptBox({ title: '命名', label: '显示名称：', value: suggested || '快捷项' });
           if (!name) return;
+          if (!alive()) return;
           const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
+          if (!alive()) return;
           /* 与 load 同一口径：旧 store 可能不是数组，直接 push 会抛。 */
           const items = Array.isArray(rawItems) ? rawItems : [];
           items.push({ id: nextId('ql'), name, target, type });
           await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', items);
+          if (!alive()) return;
           toast('已添加', 'success');
           load();
         } catch (e) {
           /* 外层兜底：invoke 失败曾经完全没有提示（add 里没有 try/catch），
            * 用户点「添加」后只有「什么都没发生」。 */
-          toast('添加失败：' + window.api.errText(e), 'error');
+          if (alive()) toast('添加失败：' + window.api.errText(e), 'error');
         }
       }
       page.appendChild(div('card', div('card-title', '我的快捷启动', btn('添加', 'btn-primary', add, 'plus'))));
@@ -170,6 +182,7 @@
       const list = div('');
       const out = div('term', '执行输出将显示在这里');
       out.style.maxHeight = '300px';
+      const alive = () => page.isConnected !== false;
       let current = null, unsubStream, unsubExit;
       /* 【执行也要防重入 + 取消窗口 + 离开即停】（与 Ping 同一口径）
        * 原实现的问题：
@@ -243,18 +256,25 @@
                 execBtns.push(execBtn);
                 td.appendChild(execBtn);
                 td.appendChild(btn('删除', 'btn-sm btn-text', async () => {
-                  const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
-                  const curItems = Array.isArray(rawDel) ? rawDel : [];
-                  /* 旧版收藏没有 id 字段。只按 id 找会得到 -1，删除按钮
-                   * 静默变成「重新加载」，老用户永远删不掉那几条。 */
-                  const idx = curItems.findIndex(x => x && typeof x === 'object' && (r.id
-                    ? x.id === r.id
-                    : (x.name === r.name && x.cmd === r.cmd && x.shell === r.shell)));
-                  // findIndex 未命中时返回 -1，splice(-1,1) 会误删最后一条，必须先挡住
-                  if (idx < 0) { load(); return; }
-                  curItems.splice(idx, 1);
-                  await invoke(Channels.CHANNELS.STORE.SET, 'commands', curItems);
-                  load();
+                  /* 删除类操作统一确认 + danger：与快捷启动一致，避免误触直接删收藏。 */
+                  if (!(await confirmBox({ title: '删除命令', message: `删除「${r.name}」？`, danger: true, okText: '删除' }))) return;
+                  if (!alive()) return;
+                  try {
+                    const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
+                    if (!alive()) return;
+                    const curItems = Array.isArray(rawDel) ? rawDel : [];
+                    /* 旧版收藏没有 id 字段。只按 id 找会得到 -1，删除按钮
+                     * 静默变成「重新加载」，老用户永远删不掉那几条。 */
+                    const idx = curItems.findIndex(x => x && typeof x === 'object' && (r.id
+                      ? x.id === r.id
+                      : (x.name === r.name && x.cmd === r.cmd && x.shell === r.shell)));
+                    // findIndex 未命中时返回 -1，splice(-1,1) 会误删最后一条，必须先挡住
+                    if (idx < 0) { if (alive()) load(); return; }
+                    curItems.splice(idx, 1);
+                    await invoke(Channels.CHANNELS.STORE.SET, 'commands', curItems);
+                    if (!alive()) return;
+                    load();
+                  } catch (e) { if (alive()) toast('删除命令失败：' + window.api.errText(e), 'error'); }
                 }));
               } }
           ],
@@ -299,18 +319,23 @@
         try {
           const name = await promptBox({ title: '添加命令', label: '名称：', placeholder: '如：查看IP' });
           if (!name) return;
+          if (!alive()) return;
           const cmd = await promptBox({ title: '添加命令', label: '命令内容：', placeholder: 'ipconfig /all' });
           if (!cmd) return;
+          if (!alive()) return;
           const shell = await pickOne('选择执行环境', [['cmd', 'CMD'], ['ps', 'PowerShell']]);
           if (!shell) return;   // 用户关掉了弹窗
+          if (!alive()) return;
           const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
+          if (!alive()) return;
           const items = Array.isArray(rawItems) ? rawItems : [];
           items.push({ id: nextId('cmd'), name, cmd, shell });
           await invoke(Channels.CHANNELS.STORE.SET, 'commands', items);
+          if (!alive()) return;
           toast('已收藏', 'success');
           load();
         } catch (e) {
-          toast('收藏失败：' + window.api.errText(e), 'error');
+          if (alive()) toast('收藏失败：' + window.api.errText(e), 'error');
         }
       }
       page.appendChild(div('card', div('card-title', '我的命令', btn('收藏命令', 'btn-primary', add, 'plus'))));

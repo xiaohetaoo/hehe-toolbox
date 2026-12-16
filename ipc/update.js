@@ -219,16 +219,17 @@ module.exports = function register(ctx) {
     return autoUpdaterRef || null;
   }
 
-  /** 把状态变化推给渲染层（界面据此显示进度） */
+  /** 把状态变化推给渲染层（界面据此显示进度）。非法转移返回 false，成功返回 true。 */
   function pushAutoUpdateState(next, info) {
     if (!autoUpdate.canTransition(autoUpdateState, next)) {
       /* 非法转移直接忽略：状态机乱序比"少显示一帧"更糟 —— 用户会看到
        * 进度条从 100% 跳回 30%，以为下载重来了。 */
-      return;
+      return false;
     }
     autoUpdateState = next;
     autoUpdateInfo = Object.assign({}, info || {});
     try { send(CH.UPDATE.STATE_PUSH, { state: next, info: autoUpdateInfo }); } catch (e) {}
+    return true;
   }
 
   /** 判断当前环境能不能走自动更新 */
@@ -260,6 +261,12 @@ module.exports = function register(ctx) {
     }
     const au = getAutoUpdater();
     if (!au) return;
+    /* 【必须先领 checking 再查】状态机只允许 idle→checking→available→
+     * downloading→downloaded；原实现从 idle 直接推 available，被 canTransition
+     * 静默拒绝，后面的 downloading/downloaded 也一并非法，AUTO_STATE 永远
+     * 停在 idle，设置页看不到进度、永远拿不到安装按钮。同时把 checking 当
+     * 单飞闸：已经在检查/下载中时再调直接返回。 */
+    if (!pushAutoUpdateState('checking', { version: info && info.latest })) return;
     try {
       /* 【事件只绑一次】重复绑会让同一个进度推多次，界面闪。
        * au 是模块级单例，所以用标记防重入。 */
@@ -284,7 +291,6 @@ module.exports = function register(ctx) {
        * 自己就下了，那样上面的状态机推不到 downloading）。 */
       au.autoDownload = false;
       au.autoInstallOnAppQuit = false;
-      pushAutoUpdateState('available', { version: info && info.latest });
       const res = await au.checkForUpdates();
       if (!res || !res.updateInfo) { pushAutoUpdateState('idle', {}); return; }
       /* 【再判一次版本】checkForUpdates 拿到的不一定和 GitHub API 那次一致
@@ -293,6 +299,7 @@ module.exports = function register(ctx) {
         pushAutoUpdateState('idle', {});
         return;
       }
+      pushAutoUpdateState('available', { version: res.updateInfo.version });
       pushAutoUpdateState('downloading', { version: res.updateInfo.version });
       await au.downloadUpdate();
     } catch (e) {

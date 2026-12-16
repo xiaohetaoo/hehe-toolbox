@@ -218,7 +218,7 @@
        * fire-and-forget 形态，未 catch 的 rejection 会变成静默失败 ——
        * 用户点了"刷新预览"什么都没发生，控制台也没有。统一走这个包装。 */
       function safePreview() {
-        return buildPreview().catch((e) => { try { toast('预览失败：' + window.api.errText(e), 'error'); } catch (x) {} });
+        return buildPreview().catch((e) => { try { if (page.isConnected !== false) toast('预览失败：' + window.api.errText(e), 'error'); } catch (x) {} });
       }
 
       /* 把预览表导出成 CSV。
@@ -257,10 +257,10 @@
             defaultPath: 'rename-preview.csv',
             filters: [{ name: 'CSV', extensions: ['csv'] }]
           });
-          if (!out) return;
+          if (!out || page.isConnected === false) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, out, csv);
-          toast('已导出：' + out, 'success');
-        } catch (e) { toast('导出失败：' + window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) toast('已导出：' + out, 'success');
+        } catch (e) { if (page.isConnected !== false) toast('导出失败：' + window.api.errText(e), 'error'); }
       }
 
       /* ============ 冲突检测：三个来源都要查 ============
@@ -319,7 +319,7 @@
         return bad;
       }
 
-      let conflictIdx = new Set();
+      let conflictIdx = new Set(), previewSeq = 0;
       /* 【为什么用「注册回调」而不是直接读 applyBtn】
        * buildPreview 定义在 applyBtn 之前，而 applyBtn 是 const
        * （函数提升不适用于 const/let）。buildPreview 在第 388 行就被调用，
@@ -329,14 +329,14 @@
       /** @type {(n: number) => void} */ let syncApplyState = () => {};
       function setConflictCount(n) { try { syncApplyState(n); } catch (e) {} }
       async function buildPreview() {
-        previewBox.innerHTML = '';
+        const myPrev = ++previewSeq; previewBox.innerHTML = '';
         if (!files.length) { previewBox.appendChild(div('empty-tip', '请先添加文件')); return; }
         if (useExif.checked) {
           previewBox.appendChild(div('field-hint', { style: { padding: '4px 2px' } }, '正在读取拍摄时间…'));
           await ensureExifTimes();
-          previewBox.innerHTML = '';
+          if (myPrev !== previewSeq || page.isConnected === false) return; previewBox.innerHTML = '';
         }
-        conflictIdx = await detectConflicts(files);
+        const nextConflict = await detectConflicts(files); if (myPrev !== previewSeq || page.isConnected === false) return; conflictIdx = nextConflict;
         const table = renderTable({
           columns: [
             { key: 'old', title: '原文件名', render: r => div('mono', { style: { fontSize: '12px' } }, r.old.split(/[\\/]/).pop()) },
