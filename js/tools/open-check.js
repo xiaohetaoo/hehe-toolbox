@@ -269,6 +269,11 @@
         }
       }
 
+      const recheckIfNeeded = () => { if (!state.checking && !state.report) refresh(); };
+      const lcOpenCheck = window.registerPageLifecycle
+        ? window.registerPageLifecycle('open-check', { onEnter: recheckIfNeeded })
+        : null;
+      if (!lcOpenCheck && window.App.onEnter) window.App.onEnter(recheckIfNeeded);
       refresh();
     },
   });

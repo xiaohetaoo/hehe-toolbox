@@ -336,6 +336,7 @@ register({
         h('option', { value: '' }, '（未选择）'));
       const presetNameIn = h('input', { class: 'input input-sm', placeholder: '方案名，如「网课存档」', style: { width: '170px' } });
       let presetList = [];
+      let presetsSeq = 0;
 
       function syncPresetOptions(selectName) {
         const keep = selectName || presetSelBox.value || '';
@@ -348,8 +349,10 @@ register({
       }
 
       async function loadPresets() {
+        const my = ++presetsSeq;
         let raw = [];
         try { raw = await invoke(Channels.CHANNELS.STORE.GET, presetKey, []); } catch (e) { raw = []; }
+        if (my !== presetsSeq) return;
         presetList = window.Presets ? window.Presets.sanitizeList(raw, PRESET_FIELDS) : [];
         syncPresetOptions();
       }
@@ -363,6 +366,7 @@ register({
         if (r.error === 'no-values') { toast('当前没有可保存的参数', 'warn'); return; }
         if (r.error === 'too-many') { toast('方案太多了（上限 ' + P.MAX_PRESETS + ' 个），先删掉不用的', 'warn', 4000); return; }
         presetList = r.list;
+        presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
           if (page.isConnected !== false) toast('方案「' + nm + '」已保存', 'success', 1800);
@@ -388,6 +392,7 @@ register({
         if (!nm) { toast('先选择一个方案', 'warn'); return; }
         const P = window.Presets;
         presetList = P ? P.remove(presetList, nm) : presetList.filter((p) => p.name !== nm);
+        presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
           if (page.isConnected !== false) toast('已删除方案「' + nm + '」', 'success', 1600);
