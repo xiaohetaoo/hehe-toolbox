@@ -86,8 +86,15 @@
        * 不退订会泄漏，退订后不重绑则返回后进度永久冻结（安装其实还在跑，
        * 用户却看不到任何变化，以为卡死）。抽成 bindEnvProgress()。 */
       let unsubEnv = null;
-      function bindEnvProgress() {
-        if (unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+      /* 【rejoin：回页重绑时不要拉黑上一订阅认领的 id】
+       * R253 给 JobPrefix 加了 retiredIds：退订即放弃该 id，旧任务事件不再被新订阅认领。
+       * 但本页是「离页只退订、任务仍在主进程跑、回来重绑看同一个任务的进度」——
+       * 若按默认 retire 处理，回页后 env 任务的进度事件全被拒收，进度条永久冻结
+       * （探针实测：首次看得见 env1，回页重绑后 env1 的 pct/done 全部丢失）。
+       * 安装新任务时的重绑（下方 bindEnvProgress() 无参调用）仍按默认 retire，
+       * 避免旧任务的收尾事件抢走新订阅。 */
+      function bindEnvProgress(opt) {
+        if (unsubEnv) { try { unsubEnv(opt); } catch (e) {} unsubEnv = null; }
         if (!(window.JobPrefix && window.JobPrefix.subscribe)) return;
         unsubEnv = window.JobPrefix.subscribe('env', (d) => {
           try {
@@ -112,21 +119,25 @@
         ? window.registerPageLifecycle('env-manager', {
           onLeave() {
             pageAlive = false;
-            /* 取消意图还没拿到 job id 时保留订阅，等 accepted 事件到达补杀后再退订。 */
-            if (!pendingKillEnv && unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+            /* 取消意图还没拿到 job id 时保留订阅，等 accepted 事件到达补杀后再退订。
+             * 普通离页只是暂离：任务仍在主进程跑，回来还要接着看它的进度 →
+             * 用 { retire: false } 退订，不把已认领的 id 拉黑（否则回页事件全被拒收）。 */
+            if (!pendingKillEnv && unsubEnv) { try { unsubEnv({ retire: false }); } catch (e) {} unsubEnv = null; }
           },
           onEnter() { pageAlive = true; },
         })
         : null;
       if (!lcEnv && unsubEnv) window.App.onCleanup(() => {
         pageAlive = false;
-        if (!pendingKillEnv && unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }
+        /* 页面真销毁（非保活）时也不再回来，但用默认 retire 无妨；这里保持与 onLeave 同口径，
+         * 避免将来保活上限调大后出现同一回归。 */
+        if (!pendingKillEnv && unsubEnv) { try { unsubEnv({ retire: false }); } catch (e) {} unsubEnv = null; }
       });
       /* 【复用回来：重绑进度订阅，并把清单/安装状态重新拉一遍】
        * 离开期间安装可能已经完成或失败，不重拉就一直是旧状态。 */
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          if (!pendingKillEnv) bindEnvProgress();
+          if (!pendingKillEnv) bindEnvProgress({ retire: false });
           /* 【loadCatalog 完成后必须重刷 busy】loadCatalog 会
            * `listBox.innerHTML = ''` 再 append 全新按钮 —— 新按钮默认是
            * **启用**态，而 busy 仍然是 true（安装还在跑）。

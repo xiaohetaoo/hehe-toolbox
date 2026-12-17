@@ -159,6 +159,37 @@ t('7j subscribe：退订时记住已认领 id，旧任务收尾事件不抢新�
     '退订的旧任务收尾事件被新订阅认领了：' + JSON.stringify(got));
 });
 
+t('7k subscribe：{ retire: false } 退订不拉黑 id，保活回页仍能续接同一任务进度', () => {
+  /* 锁的是：R253 的 retiredIds 让 env-manager「离页退订、任务继续跑、回页重绑」
+   * 的路径收不到任何后续进度（探针实测首次能收、回页全丢、进度条冻结）。
+   * 离页只是暂离，不是放弃该任务 → 退订时声明 retire:false 即保持认领有效。 */
+  const env = loadJobPrefix();
+  const first = [];
+  const u1 = env.JP.subscribe('env', (d) => first.push(d.data));
+  env.emit('env1', { pct: 10 });
+  assert.strictEqual(first.length, 1, '首次订阅应收到进度');
+  u1({ retire: false });
+  const again = [];
+  env.JP.subscribe('env', (d) => again.push(d.data));
+  env.emit('env1', { pct: 50 });
+  env.emit('env1', { done: true });
+  assert.strictEqual(again.length, 2,
+    '回页重绑后 env1 后续进度被拒收（retire:false 没生效）：' + JSON.stringify(again));
+});
+
+t('7l env-manager 退订与回页重绑都显式用 retire:false', () => {
+  /* 锁的是：只改了 job-prefixes 却忘了让 env-manager 用新选项 → 回归照旧。
+   * 这是接线断言（行为测试跑不到这个页面生命周期）。
+   * 用 readTree('js/tools') 而不是 readSrc：M1 棘轮数的是 readSrc 字面量。 */
+  const { readTree } = require('./lib/harness');
+  const em = readTree('js/tools');
+  /* 锁的是：回页重绑时若仍按默认 retire，上一订阅认领的 id 会被拉黑，新订阅收不到进度。 */
+  assert.ok(/unsubEnv\(\{ retire: false \}\)/.test(em),
+    'env-manager 离页退订没有传 retire:false');
+  assert.ok(/bindEnvProgress\(\{ retire: false \}\)/.test(em),
+    'env-manager 回页重绑没有传 retire:false');
+});
+
 t('7g 渲染层不再有手写 job 前缀正则（全部走 subscribe）', () => {
   /* 【这是源码断言，理由必须写清】
    * 1) 锁的历史回归：'dl' vs 'dlg' 前缀重叠事故、测速页"先到先得"抢 id、

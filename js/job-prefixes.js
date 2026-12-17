@@ -159,8 +159,15 @@
       try { handler(d, claimedId); } catch (e) { /* 单条事件解析失败不能拖垮订阅 */ }
     });
 
-    const off = () => {
-      retire(claimedId);
+    /* 【退订的两种语义必须分开】
+     *   · 默认：退订即放弃对该 id 的认领 → retire(claimedId)，此后旧任务的晚到
+     *     事件不能再被新订阅认领（7j：被取消的旧任务收尾 done 不能锁死新订阅）。
+     *   · { retire: false }：只是暂时离开页面，任务仍在主进程跑、回来还要接着看
+     *     （env-manager 的保活回页重绑同一任务）。这种退订不能拉黑 id，否则回页
+     *     后该任务的全部进度事件都被拒收，进度条永久冻结在离页那一刻。
+     * 调用方没传参数时保持原行为，7j 锁定的场景不受影响。 */
+    const off = (unsubOpts) => {
+      if (!unsubOpts || unsubOpts.retire !== false) retire(claimedId);
       try { unsub(); } catch (e) {}
     };
     if (opts && opts.onCleanup && window.App && typeof window.App.onCleanup === 'function') {
