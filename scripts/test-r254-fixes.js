@@ -53,10 +53,10 @@ t('R254-03 环境安装取消等待 accepted 期间的状态收口', () => {
   assert.ok(/pendingKillEnv\) \{[\s\S]{0,240}?JOB\.KILL, d\.id[\s\S]{0,140}?unsubEnv\(\)/.test(TOOLS),
     '补杀 accepted 后未退订环境进度订阅');
   /* 锁的是：离页无条件退订，取消后迟到 accepted 无人接住。 */
-  assert.ok(TOOLS.includes('if (!pendingKillEnv && unsubEnv) { try { unsubEnv(); } catch (e) {} unsubEnv = null; }'),
+  assert.ok(/if \(!pendingKillEnv && unsubEnv\) \{ try \{ unsubEnv\(\{ retire: false \}\); \} catch \(e\) \{\} unsubEnv = null; \}/.test(TOOLS),
     '环境页离页退订未保留 pending 取消订阅');
   /* 锁的是：回页时无条件重绑，冲掉等待补杀的旧订阅。 */
-  assert.ok(TOOLS.includes('if (!pendingKillEnv) bindEnvProgress();'),
+  assert.ok(/if \(!pendingKillEnv\) bindEnvProgress\(\{ retire: false \}\);/.test(TOOLS),
     '环境页回页重绑未避开 pending 取消窗口');
 });
 
