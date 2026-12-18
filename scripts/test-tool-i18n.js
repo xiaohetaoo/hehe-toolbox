@@ -126,6 +126,8 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/festival.js',
   'js/tools/feedback.js',
   'js/tools/jwt-debug.js',
+  'js/tools/subnet-calc.js',
+  'js/tools/cron-parser.js',
 ];
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，

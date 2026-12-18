@@ -161,8 +161,8 @@
       'local-notes', 'tts'
     ],
     net: [
-      // 网络体检：先看状态，再测通不通
-      'net-info', 'ping-test', 'lan-scan', 'tracert',
+      // 网络体检与子网：先看状态，再算网段，再测通不通
+      'net-info', 'subnet-calc', 'ping-test', 'lan-scan', 'tracert',
       // 端口三连：占用 → 连通 → 扫描
       'port-occupy', 'port-test', 'port-scan',
       // 传输
@@ -174,7 +174,7 @@
       // 开发调试最常打的两样
       'json-format', 'regex-test', 'jwt-debug',
       // 计算：表达式 → 单位
-      'calculator', 'unit-convert',
+      'calculator', 'cron-parser', 'unit-convert',
       // 请求与本地服务
       'http-client', 'static-server',
       // 颜色：换算 → 取样

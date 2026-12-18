@@ -379,13 +379,16 @@
       "lib/download.js",
       "lib/net-error.js",
       "js/tools/net-tools.js",
-      "js/tools/lan-scan.js"
+      "js/tools/lan-scan.js",
+      "js/tools/subnet-calc.js",
+      "lib/subnet-calc.js"
     ],
     "tests": [
       "test-net-*",
       "test-lan-*",
       "test-download-*",
-      "test-host*"
+      "test-host*",
+      "test-subnet-cron.js"
     ]
   },
   "sys": {
@@ -475,7 +478,9 @@
       "js/tools/chain.js",
       "js/tools/dev.js",
       "js/tools/jwt-debug.js",
+      "js/tools/cron-parser.js",
       "lib/jwt-debug.js",
+      "lib/cron-expr.js",
       "js/tools/env-manager.js",
       "ipc/env-manager.js",
       "lib/env-catalog.js",
@@ -488,6 +493,7 @@
       "test-static-server.js",
       "test-random-*",
       "test-jwt-*",
+      "test-subnet-cron.js",
       "test-modal-close.js",
       "test-pickone.js",
       "test-fmt.js",
