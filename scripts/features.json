@@ -428,14 +428,18 @@
       "js/tools/diff3.js",
       "lib/expr-eval.js",
       "lib/csv-table.js",
-      "lib/mojibake.js"
+      "lib/mojibake.js",
+      "lib/yaml-codec.js",
+      "lib/toml-codec.js",
+      "lib/jsonpath.js"
     ],
     "tests": [
       "test-expr-*",
       "test-csv-*",
       "test-hex-*",
       "test-diff*",
-      "test-mojibake*"
+      "test-mojibake*",
+      "test-structured-*"
     ]
   },
   "clip": {

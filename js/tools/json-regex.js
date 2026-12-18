@@ -4,19 +4,45 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, copyText, renderTable } = window.ui;
 
-  /* ---------- JSON 格式化 ---------- */
+  /* ---------- JSON 格式化（含 JSON↔YAML/TOML 与 JSONPath） ---------- */
   register({
     id: 'json-format', name: 'JSON 格式化', nameEn: 'JSON Formatter', module: 'dev', icon: 'code',
-    desc: 'JSON 压缩、格式化、校验、树形展开查看', descEn: 'Format, minify and validate JSON, with a collapsible tree',
-    keywords: ['json', '格式化', '校验', '美化'],
+    desc: 'JSON 格式化/校验、JSON↔YAML/TOML 互转、树形展开与 JSONPath 查询', descEn: 'Format and validate JSON, convert JSON↔YAML/TOML, browse a tree and test JSONPath',
+    keywords: ['json', 'yaml', 'toml', 'jsonpath', '格式化', '校验', '美化', '转换'],
     render(page) {
-      const ta = h('textarea', { class: 'pane-ta', placeholder: '粘贴 JSON 字符串…', style: { minHeight: '220px' } });
+      const ta = h('textarea', { class: 'pane-ta', placeholder: '粘贴 JSON / YAML / TOML 字符串…', style: { minHeight: '220px' } });
       const out = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '220px' } });
       const indentSel = h('select', { class: 'select input-sm' }, h('option', { value: '2' }, '2 空格'), h('option', { value: '4' }, '4 空格'), h('option', { value: '\t' }, 'Tab'));
+      const inFmtSel = h('select', { class: 'select input-sm', title: '输入格式' },
+        h('option', { value: 'json' }, '输入：JSON'), h('option', { value: 'yaml' }, '输入：YAML'), h('option', { value: 'toml' }, '输入：TOML'));
+      const outFmtSel = h('select', { class: 'select input-sm', title: '输出格式' },
+        h('option', { value: 'json' }, '输出：JSON'), h('option', { value: 'yaml' }, '输出：YAML'), h('option', { value: 'toml' }, '输出：TOML'));
       const sortChk = h('input', { type: 'checkbox', class: 'checkbox' });
       const status = h('span', { class: 'field-hint' }, '');
-      /* eslint-disable-next-line no-unused-vars -- lastValid 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错），是常见误报形态。 */
       let lastValid = null;
+      const fmtName = (f) => (f === 'yaml' ? 'YAML' : f === 'toml' ? 'TOML' : 'JSON');
+      function parseInput(text, fmt) {
+        if (fmt === 'yaml') {
+          if (!window.YamlCodec) throw new Error('YAML 解析模块未加载');
+          return window.YamlCodec.parse(text);
+        }
+        if (fmt === 'toml') {
+          if (!window.TomlCodec) throw new Error('TOML 解析模块未加载');
+          return window.TomlCodec.parse(text);
+        }
+        return JSON.parse(text);
+      }
+      function stringifyOutput(obj, fmt) {
+        if (fmt === 'yaml') {
+          if (!window.YamlCodec) throw new Error('YAML 序列化模块未加载');
+          return window.YamlCodec.stringify(obj, indentSel.value === '\t' ? 2 : parseInt(indentSel.value));
+        }
+        if (fmt === 'toml') {
+          if (!window.TomlCodec) throw new Error('TOML 序列化模块未加载');
+          return window.TomlCodec.stringify(obj);
+        }
+        return JSON.stringify(obj, null, indentSel.value === '\t' ? '\t' : parseInt(indentSel.value));
+      }
       function sortKey(v) {
         if (Array.isArray(v)) return v.map(sortKey);
         if (v && typeof v === 'object') {
@@ -28,29 +54,38 @@
         const text = ta.value.trim();
         status.textContent = '';
         status.style.color = '';
-        if (!text) { out.value = ''; treeBox.innerHTML = ''; treeCard.style.display = 'none'; return; }
+        if (!text) { out.value = ''; treeBox.innerHTML = ''; treeCard.style.display = 'none'; lastValid = null; queryResults(); return; }
         try {
-          let obj = JSON.parse(text);
+          let obj = parseInput(text, inFmtSel.value);
           lastValid = obj;
           if (sortChk.checked) obj = sortKey(obj);
-          out.value = JSON.stringify(obj, null, indentSel.value === '\t' ? '\t' : parseInt(indentSel.value));
-          // 先算形态再拼文案：原来的写法在 obj 为 null 时 Object.keys(null) 会抛 TypeError，
-          // 于是「合法 JSON null」被判成校验失败、结果框被清空。
+          try {
+            out.value = stringifyOutput(obj, outFmtSel.value);
+          } catch (convErr) {
+            out.value = '';
+            status.textContent = '✓ 解析通过，但无法转为 ' + fmtName(outFmtSel.value) + '：' + window.api.errText(convErr);
+            status.style.color = 'var(--warning-text)';
+            drawTree(obj);
+            queryResults();
+            return;
+          }
           let desc;
           if (obj === null) desc = 'null';
           else if (Array.isArray(obj)) desc = obj.length + ' 个元素';
           else if (typeof obj === 'object') desc = Object.keys(obj).length + ' 个顶层键';
           else desc = '标量';
-          status.textContent = '✓ 校验通过 · ' + desc;
+          status.textContent = '✓ 校验通过 · ' + desc + ' · ' + fmtName(inFmtSel.value) + ' → ' + fmtName(outFmtSel.value);
           status.style.color = 'var(--success-text)';
           drawTree(obj);
+          queryResults();
         } catch (e) {
           out.value = '';
           lastValid = null;
-          status.textContent = '✗ ' + window.api.errText(e);
+          status.textContent = '✗ ' + fmtName(inFmtSel.value) + ' 有误：' + window.api.errText(e);
           status.style.color = 'var(--danger-text)';
           treeBox.innerHTML = '';
           treeCard.style.display = 'none';
+          queryResults();
         }
       }
       const treeBox = div('');
@@ -101,24 +136,69 @@
       ta.addEventListener('input', window.ui.debounce(fire, 300));
       indentSel.addEventListener('change', fire);
       sortChk.addEventListener('change', fire);
-      page.appendChild(div('card', div('card-title', '输入', status), div('form-row',
-        h('span', { class: 'form-label' }, '缩进'), indentSel,
-        h('label', { class: 'field-hint' }, sortChk, ' 键名排序')),
+      inFmtSel.addEventListener('change', fire);
+      outFmtSel.addEventListener('change', fire);
+      pathIn.addEventListener('input', window.ui.debounce(() => queryResults(), 300));
+      page.appendChild(div('card', div('card-title', '输入', status),
+        div('form-row',
+          h('span', { class: 'form-label' }, '格式'), inFmtSel, h('span', { class: 'field-hint' }, '→'), outFmtSel,
+          h('span', { class: 'form-label' }, '缩进'), indentSel,
+          h('label', { class: 'field-hint' }, sortChk, ' 键名排序')),
         ta,
         div('form-row',
-          btn('格式化', 'btn-sm btn-primary', fire),
-          btn('压缩', 'btn-sm btn-secondary', () => {
+          btn('格式化 / 转换', 'btn-sm btn-primary', fire),
+          btn('压缩为 JSON', 'btn-sm btn-secondary', () => {
             /* 压缩失败时不能留着上一次的压缩结果：toast 只闪一下，
              * 结果框看起来仍像“这次压缩出来的”，复制按钮会复制旧内容。 */
-            try { out.value = JSON.stringify(JSON.parse(ta.value)); }
-            catch (e) { out.value = ''; toast('JSON 有误：' + window.api.errText(e), 'error'); }
+            try {
+              const obj = parseInput(ta.value.trim(), inFmtSel.value);
+              outFmtSel.value = 'json';
+              const min = JSON.stringify(obj);
+              if (min === undefined) throw new Error('该值无法压缩为 JSON');
+              out.value = min;
+            } catch (e) { out.value = ''; toast('解析有误：' + window.api.errText(e), 'error'); }
           }),
-          btn('示例', 'btn-sm btn-text', () => { ta.value = '{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}'; fire(); }))));
-      page.appendChild(div('card', div('card-title', '格式化结果'), out, div('form-row', btn('复制', 'btn-sm btn-secondary', () => copyText(out.value)))));
+          btn('示例', 'btn-sm btn-text', () => {
+            inFmtSel.value = 'json'; outFmtSel.value = 'json';
+            ta.value = '{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}';
+            fire();
+          }))));
+      page.appendChild(div('card', div('card-title', '转换 / 格式化结果'), out, div('form-row', btn('复制结果', 'btn-sm btn-secondary', () => copyText(out.value)))));
+      const pathIn = h('input', { class: 'input mono', value: '$', placeholder: '例如 $.tools[*] 或 $..name', style: { flex: '1' } });
+      const pathOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '查询命中结果（JSON 数组）…', style: { minHeight: '90px' } });
+      const pathStatus = h('span', { class: 'field-hint' }, '');
+      const pathCard = div('card', div('card-title', 'JSONPath 测试', pathStatus),
+        div('form-row', pathIn, btn('查询', 'btn-sm btn-secondary', () => queryResults())),
+        pathOut);
+      page.appendChild(pathCard);
       const treeCard = div('card', div('card-title', '树形查看'), treeBox);
       /* 还没解析出结构时不要留一张只有标题的空卡片 —— 页面刚打开就是这个状态 */
       treeCard.style.display = 'none';
       page.appendChild(treeCard);
+      function queryResults() {
+        if (!pathOut) return;
+        pathStatus.textContent = '';
+        pathStatus.style.color = '';
+        if (lastValid === null) { pathOut.value = ''; return; }
+        const expr = pathIn.value.trim();
+        if (!expr) { pathOut.value = ''; return; }
+        if (!window.JsonPath) {
+          pathStatus.textContent = 'JSONPath 模块未加载';
+          pathStatus.style.color = 'var(--danger-text)';
+          pathOut.value = '';
+          return;
+        }
+        try {
+          const hits = window.JsonPath.query(lastValid, expr);
+          pathOut.value = JSON.stringify(hits, null, 2);
+          pathStatus.textContent = '✓ 命中 ' + hits.length + ' 项';
+          pathStatus.style.color = 'var(--success-text)';
+        } catch (e) {
+          pathOut.value = '';
+          pathStatus.textContent = '✗ ' + window.api.errText(e);
+          pathStatus.style.color = 'var(--danger-text)';
+        }
+      }
     }
   });
 
