@@ -17,6 +17,7 @@
   const { div, btn, toast, filePicker, fmtBytes, progressEl } = window.ui;
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { invoke, on, isDesktop } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
   const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp', 'bmp'];
@@ -165,7 +166,7 @@
             /* 没有 runJobId 时保留订阅到首个事件：若 invoke 已发出但 accepted 尚在路上，
              * 回调的过期分支会拿 id 立刻 kill 并退订。 */
             /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
-            try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
+            try { if (running) S.set(status, 'left', '已离开页面，处理已停止'); } catch (e) {}
             if (unlockRef) { try { unlockRef(); } catch (e) {} }
           },
         })
@@ -180,7 +181,7 @@
             if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
             runJobId = null;
           }
-          try { if (running) status.textContent = '已离开页面，处理已停止'; } catch (e) {}
+          try { if (running) S.set(status, 'left', '已离开页面，处理已停止'); } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
         });
       }
@@ -188,7 +189,7 @@
         /* 复用回来：清掉离页临时状态，保留真正的完成/取消结果。 */
         App.onEnter(() => {
           try {
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始';
+            if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始');
           } catch (e) {}
         });
       }
@@ -337,7 +338,7 @@
         const runToken = ++targetRunSeq;
         startBtn.disabled = true; cancelBtn.disabled = false;
         picker.dz.classList.add('busy');
-        prog.show(); status.textContent = '准备中…';
+        prog.show(); S.set(status, 'running', '准备中…');
         picker.setLocked(true);
 
         /* 【解锁必须走同一个出口】
@@ -379,7 +380,7 @@
             if (canceled || runToken !== targetRunSeq) break;
             const idx = files.indexOf(imgs[k]);
             setRow(idx, { tagText: '压缩中', tagClass: 'tag-orange' });
-            status.textContent = `处理中 ${k + 1}/${imgs.length}（图片）`;
+            S.set(status, 'running', `处理中 ${k + 1}/${imgs.length}（图片）`);
             try {
               const srcSize = (await invoke(Channels.CHANNELS.FS.STAT, imgs[k])).size;
               const target = targetOf(srcSize);
@@ -463,7 +464,7 @@
             });
             avUnsub = unsub;
             try {
-              status.textContent = `处理中（音视频 ${avs.length} 个）…`;
+              S.set(status, 'running', `处理中（音视频 ${avs.length} 个）…`);
               const r = await invoke(Channels.CHANNELS.TARGET.COMPRESS_AV, {
                 items: avs, outDir: outDirBase,
                 targetBytes, mode, ratio
@@ -510,8 +511,8 @@
            * 一句话把两件事混起来，用户会以为停在了一个干净的状态，
            * 去核对磁盘时发现多出若干文件，反而更困惑。
            * 现在如实说明：请求已发出，已完成的保留。 */
-          if (canceled) status.textContent = `已请求停止，已完成的文件仍保留：成功 ${okCount}，失败 ${failCount}`;
-          else status.textContent = `完成：成功 ${okCount}，失败 ${failCount}，输出到 ${outDirBase}`;
+          if (canceled) S.set(status, 'cancelled', `已请求停止，已完成的文件仍保留：成功 ${okCount}，失败 ${failCount}`);
+          else S.set(status, 'done', `完成：成功 ${okCount}，失败 ${failCount}，输出到 ${outDirBase}`);
 
           if (canceled) toast(`已停止：已完成 ${okCount} 个文件仍保留`, 'warn');
           else if (failCount === 0) toast(okCount ? `全部完成，共 ${okCount} 个` : '没有可处理的文件', 'success');

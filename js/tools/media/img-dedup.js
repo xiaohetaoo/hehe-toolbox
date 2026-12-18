@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
   const { loadImg } = window.MediaShared;
 
@@ -48,7 +49,7 @@ register({
         /* 锁定开始目录：扫描中用户还能改选择器，旧文件名不能拿到新目录里拼。 */
         const runDir = dir;
         cancelFlag = false; stopBtn.disabled = false;
-        prog.show(); listBox.innerHTML = ''; status.textContent = '读取图片…';
+        prog.show(); listBox.innerHTML = ''; S.set(status, 'running', '读取图片…');
         try {
           let imgs;
           if (droppedFiles.length) {
@@ -59,7 +60,7 @@ register({
             imgs = items.map(x => x.name || x).filter(n => /\.(png|jpe?g|bmp|webp)$/i.test(n))
               .map(n => ({ path: runDir.replace(/[\\/]+$/, '') + '/' + n, name: n }));
           }
-          if (imgs.length < 2) { status.textContent = '图片不足 2 张，请选择至少 2 张图片'; toast('图片不足 2 张', 'warn'); return; }
+          if (imgs.length < 2) { S.set(status, 'done', '图片不足 2 张，请选择至少 2 张图片'); toast('图片不足 2 张', 'warn'); return; }
           const hashes = [];
           for (let i = 0; i < imgs.length; i++) {
             if (cancelFlag || myRun !== runSeq) break;   // 用户点了停止，或已离开页面
@@ -67,7 +68,7 @@ register({
              * 然后进度条直接消失跳到"发现 N 组"—— 看起来像卡住后被打断。
              * 同目录的 img-batch / img-watermark / img-compress 都是 (i+1)/n。 */
             prog.set((i + 1) / imgs.length * 100);
-            status.textContent = `计算指纹 ${i + 1}/${imgs.length}`;
+            S.set(status, 'running', `计算指纹 ${i + 1}/${imgs.length}`);
             const p = imgs[i].path;
             try {
               const img = await loadImg(p);
@@ -104,7 +105,7 @@ register({
           const scanned = hashes.length, total = imgs.length;
           if (myRun !== runSeq) return;
           const wasStopped = cancelFlag;
-          status.textContent = '比对中…';
+          S.set(status, 'running', '比对中…');
           /* 【阈值 0 是合法值，不能被 || 吃掉】
            * 旧写法 `+threshIn.value || 6`：输入 0（只找完全相同的图）会变成 6，
            * 用户把阈值调到最严反而得到更松的结果。空/非法才回默认 6。 */
@@ -132,11 +133,11 @@ register({
           /* 【中途停止要说明结果不完整】只比对了前一部分图片，后面的没参与 */
           const stoppedNote = wasStopped ? `（已停止：只处理了前 ${scanned} / ${total} 张，结果可能不完整）` : '';
           if (!groups.length) {
-            status.textContent = `未发现相似图片（${scanned} 张，阈值 ${thresh}）${stoppedNote}`;
+            S.set(status, 'done', `未发现相似图片（${scanned} 张，阈值 ${thresh}）${stoppedNote}`);
             if (wasStopped) toast('已停止', 'warn');
             return;
           }
-          status.textContent = `发现 ${groups.length} 组相似（共 ${scanned} 张参与）${stoppedNote}`;
+          S.set(status, 'done', `发现 ${groups.length} 组相似（共 ${scanned} 张参与）${stoppedNote}`);
           if (wasStopped) toast('已停止，结果基于已处理的部分', 'warn');
           groups.forEach((g, gi) => {
             const card = div('card');
@@ -158,7 +159,7 @@ register({
             listBox.appendChild(card);
           });
           toast(`发现 ${groups.length} 组相似图片`, wasStopped ? 'warn' : 'success');
-        } catch (e) { if (myRun === runSeq) { status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); prog.hide(); } }
+        } catch (e) { if (myRun === runSeq) { S.set(status, 'error', '✗ ' + window.api.errText(e)); toast(window.api.errText(e), 'error'); prog.hide(); } }
         finally {
           /* 只复位自己这一轮：旧轮不能在复用页面里清掉新一轮的 running/按钮。 */
           if (myRun === runSeq) { prog.hide(); running = false; startBtn.disabled = false; stopBtn.disabled = true; }
@@ -174,7 +175,7 @@ register({
           try {
             stopBtn.disabled = true; prog.hide();
             startBtn.disabled = false;
-            if (running) status.textContent = '已离开页面，扫描已停止';
+            if (running) S.set(status, 'left', '已离开页面，扫描已停止');
             running = false;
           } catch (e) {}
       
@@ -191,7 +192,7 @@ register({
         try {
           stopBtn.disabled = true; prog.hide();
           startBtn.disabled = false;
-          if (running) status.textContent = '已离开页面，扫描已停止';
+          if (running) S.set(status, 'left', '已离开页面，扫描已停止');
           running = false;
         } catch (e) {}
       })
@@ -199,7 +200,7 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次扫描已停止，可重新开始';
+            if (S.get(status) === 'left') S.set(status, 'idle', '上一次扫描已停止，可重新开始');
           } catch (e) {}
         });
       }

@@ -69,7 +69,7 @@ t('R33-03 全仓不再有「停了东西、却没人接回」的页面', () => {
    * 文案），回来即使没有 onEnter 也不会卡住 —— 这类不报。
    * 真正危险的是 local-notes / dev-server 这种：onLeave 只有一句停用，
    * 页面仍写着「自动保存 30 秒」「服务日志」，回来一切照旧但功能已经没了。 */
-  const WRITES_UI = /textContent\s*=|innerHTML\s*=|\.disabled\s*=/;
+  const WRITES_UI = /S\.set\(|textContent\s*=|innerHTML\s*=|\.disabled\s*=/;
   const SKIP = new Set(['dev-timer', 'dir-move', 'screen-rec']);
   const bad = [];
   function walk(dir, out = []) {

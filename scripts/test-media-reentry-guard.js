@@ -93,6 +93,15 @@ function makeRunner(relPath, opts) {
     /* video-trim 把开始按钮叫 goBtn，另外两个叫 startBtn —— 三个工具各自
      * 独立演进过命名。这里给个别名，免得为它单独开一套桩。 */
     const goBtn = startBtn;
+    /* 状态行语义状态（js/status.js）的轻量替身：这里的假状态元素只有普通字段。 */
+    const S = {
+      set(el, st, text) { if (el) { el.__st = st; if (text !== undefined) el.textContent = text; } return el; },
+      get: (el) => (el && el.__st) || 'idle',
+      is: (el, ...sts) => sts.includes((el && el.__st) || 'idle'),
+      isRunning: (el) => ((el && el.__st) || 'idle') === 'running',
+      isFinished: (el) => ['done', 'error', 'cancelled'].includes((el && el.__st) || 'idle'),
+      clear(el) { if (el) { el.__st = 'idle'; el.textContent = ''; } return el; },
+    };
   `;
   const body = runSrc + '\nreturn { run, getRunning: () => running };';
   const f = new Function(...params, prelude + '\n' + body);

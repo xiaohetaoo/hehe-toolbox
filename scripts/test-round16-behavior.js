@@ -56,6 +56,19 @@ function deferred() {
 /** 让出若干个微任务周期。 */
 const tick = (n = 6) => new Promise((r) => setTimeout(r, n));
 
+/* 状态行语义状态（js/status.js）的轻量替身：本文件的假 status 只有
+ * textContent / innerHTML 访问器，没有 DOM 属性表，这里用普通字段顶替 data-state。 */
+function makeS() {
+  return {
+    set(el, st, text) { if (el) { el.__st = st; if (text !== undefined) el.textContent = text; } return el; },
+    get: (el) => (el && el.__st) || 'idle',
+    is: (el, ...sts) => sts.includes((el && el.__st) || 'idle'),
+    isRunning: (el) => ((el && el.__st) || 'idle') === 'running',
+    isFinished: (el) => ['done', 'error', 'cancelled'].includes((el && el.__st) || 'idle'),
+    clear(el) { if (el) { el.__st = 'idle'; el.textContent = ''; } return el; },
+  };
+}
+
 /* ==================================================================
  * C1 arm：shutdown 退出码非零不得启动倒计时
  * ================================================================== */
@@ -83,11 +96,11 @@ t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async ()
   /* 从 try 块起点取到 `arm(confirmMsg` 之后的 status 赋值结束 */
   const armIdx = applyBody.indexOf('arm(confirmMsg', tryStart);
   assert.ok(armIdx > tryStart, '找不到 arm 调用');
-  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('status.textContent =', armIdx));
+  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
   const seg = applyBody.slice(tryStart, statusEnd + 1);
 
   const fn = new Function(
-    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown',
+    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown', 'S',
     `let status = { textContent: '' };
      let mode = '', targetTs = 0, pageShown = shown;
      /* 【不能靠 IIFE 的返回值】片段里的 \`return toast(...)\` / \`return;\` 会直接
@@ -106,7 +119,8 @@ t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async ()
       { api: { errText: (e) => String((e && e.message) || e) }, App: {} },
       { CHANNELS: { EXEC: { RUN: 'exec:run' } } },
       30, 'shutdown', '关机',
-      shown
+      shown,
+      makeS()
     );
     return { armed, toasts, out };
   };
@@ -132,11 +146,11 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
   const iRun = applyBody.indexOf('shutdown /');
   const tryStart = applyBody.lastIndexOf('try {', iRun);
   const armIdx = applyBody.indexOf('arm(confirmMsg', tryStart);
-  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('status.textContent =', armIdx));
+  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
   const seg = applyBody.slice(tryStart, statusEnd + 1);
   const armed = [], toasts = [];
   const fn = new Function(
-    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown',
+    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown', 'S',
     `let status = { textContent: '' };
      let mode = '', targetTs = 0, pageShown = shown;
      return (async () => {
@@ -151,7 +165,8 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
     { api: { errText: String }, App: {} },
     { CHANNELS: { EXEC: { RUN: 'exec:run' } } },
     30, 'shutdown', '关机',
-    false      // 页面已离开
+    false,     // 页面已离开
+    makeS()
   );
   assert.strictEqual(armed.length, 0, '页面已离开仍然 arm（interval 无人清理）');
   assert.strictEqual(out.mode, '关机', '计划已排上却没记下 mode（回来后无法取消）');
@@ -236,7 +251,7 @@ function buildCancel(invoke, extraState) {
   };
   const fn = new Function(
     'invoke', 'toast', 'loadOnce', 'window', 'Channels',
-    'countdown', 'status', 'arm', 'st',
+    'countdown', 'status', 'arm', 'st', 'S',
     `let mode = st.mode, targetTs = st.targetTs, timer = null, onceId = st.onceId || null;
      ${cancelBody}
      return { cancel, st: () => ({ mode, targetTs, onceId }) };`
@@ -257,7 +272,8 @@ function buildCancel(invoke, extraState) {
     { CHANNELS: { EXEC: { RUN: 'exec:run' }, SCHED: { ONCE_LIST: 'sched:list', ONCE_REMOVE: 'sched:rm' } } },
     countdown, status,
     (...a) => ui.arms.push(a),
-    Object.assign({ mode: '', targetTs: 0, onceId: null }, extraState)
+    Object.assign({ mode: '', targetTs: 0, onceId: null }, extraState),
+    makeS()
   );
   return { api, ui };
 }
@@ -552,7 +568,7 @@ t('C5-1 lan-scan 离开后必须复位状态行与按钮，返回后不显示"�
   const seg = src.slice(iCl, iCl + 900);
   /* 锁的是：cleanup 只 prog.hide() 不改文案/按钮 —— 用户返回时以为卡死。 */
   assert.ok(/scanBtn\.disabled = false/.test(seg), 'cleanup 没有恢复扫描按钮');
-  assert.ok(/status\.textContent =/.test(seg), 'cleanup 没有更新状态行');
+  assert.ok(/S\.set\(status,/.test(seg), 'cleanup 没有更新状态行');
   /* 锁的是：文案没有告知"上一轮作废"，用户不知道后台还在收尾。 */
   assert.ok(/作废|收尾/.test(seg), 'cleanup 文案没有说明上一轮扫描的处置');
 });

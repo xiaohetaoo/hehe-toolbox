@@ -23,6 +23,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, filePicker, fmtBytes, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
   /* 秒数 → mm:ss.mmm。播放器与输入框共用，保证两边永远同一个格式。 */
@@ -253,7 +254,7 @@
         adoptedId = null; running = false; jobStarted = false; runJobId = null;
         resetTrimUi();
         try { prog.hide(); prog.set(0); } catch (e) {}
-        if (msg) status.textContent = msg;
+        if (msg) S.set(status, 'running', msg);
       }
       function detachAdopted() {
         clearBgPoll();
@@ -266,13 +267,13 @@
         goBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
         try { prog.show(); prog.set(0); } catch (e) {}
-        status.textContent = '检测到后台裁剪任务，正在接上进度…';
+        S.set(status, 'running', '检测到后台裁剪任务，正在接上进度…');
         status.style.color = '';
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('vtr', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.pct != null) { prog.set(j.pct); status.textContent = '后台裁剪中：' + Math.round(j.pct || 0) + '%'; }
+              if (j.pct != null) { prog.set(j.pct); S.set(status, 'running', '后台裁剪中：' + Math.round(j.pct || 0) + '%'); }
             } catch (e) {}
           }, { claimId: id });
         }
@@ -317,7 +318,7 @@
         try {
           resetTrimUi();
           prog.hide(); prog.set(0);
-          status.textContent = '已取消裁剪（残片已清理）';
+          S.set(status, 'cancelled', '已取消裁剪（残片已清理）');
           status.style.color = '';
         } catch (e) {}
       }
@@ -333,8 +334,8 @@
         const keep = leftPage !== false && jobStarted
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
-          if (status.textContent && !/^完成|^失败/.test(status.textContent)) {
-            status.textContent = '裁剪在后台继续，可在顶栏任务中心查看进度';
+          if (!S.isFinished(status)) {
+            S.set(status, 'running', '裁剪在后台继续，可在顶栏任务中心查看进度');
             status.style.color = '';
           }
           return;
@@ -352,8 +353,8 @@
           resetTrimUi();
           prog.hide(); prog.set(0);
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」。 */
-          if (status.textContent && !/^完成|^失败/.test(status.textContent)) {
-            status.textContent = leftPage !== false ? '已离开页面，裁剪已取消' : '已取消裁剪（残片已清理）';
+          if (!S.isFinished(status)) {
+            S.set(status, 'left', leftPage !== false ? '已离开页面，裁剪已取消' : '已取消裁剪（残片已清理）');
             status.style.color = '';
           }
         } catch (e) {}
@@ -363,7 +364,7 @@
         try {
           if (running && !adoptedId) { goBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
           else if (!running) resetTrimUi();
-          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+          if (!running && S.get(status) === 'left') S.clear(status);
         } catch (e) {}
         checkBackgroundJob();
       }
@@ -423,7 +424,7 @@
 
           cancelBtn.disabled = false;
           picker.setLocked(true); prog.show(); prog.set(0);
-          status.textContent = '处理中…'; status.style.color = '';
+          S.set(status, 'running', '处理中…'); status.style.color = '';
           runJobId = null;
           unsub = window.JobPrefix.subscribe('vtr', (d) => {
           const jid = String(d.id || '');
@@ -467,7 +468,7 @@
            * 现在用带符号差值：>0 长了、<0 短了、|差| < 0.15s 不提示。
            * 展示同时保留实际时长（actual）与请求时长（fmtClock(du)）。 */
           const drift = r.duration ? (r.duration - du) : 0;
-          status.textContent = '完成：' + actual + '，' + fmtBytes(r.size) + ' → ' + r.out;
+          S.set(status, 'done', '完成：' + actual + '，' + fmtBytes(r.size) + ' → ' + r.out);
           if (Math.abs(drift) > 0.15) {
             const dirWord = drift > 0 ? '长了' : '短了';
             status.textContent += '（比请求的 ' + fmtClock(du) + ' ' + dirWord + ' '
@@ -478,7 +479,7 @@
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
-          status.textContent = '失败：' + window.api.errText(e);
+          S.set(status, 'error', '失败：' + window.api.errText(e));
           status.style.color = 'var(--danger-text)';
           if (onScreen) toast(window.api.errText(e), 'error');
         }

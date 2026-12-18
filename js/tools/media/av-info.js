@@ -7,6 +7,7 @@
 const T = (zh, vars) => TT('avinfo', zh, vars);
   const { escapeHtml, div, btn, filePicker, fmtBytes, renderTable } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
 register({
@@ -31,18 +32,18 @@ register({
             probeSeq++;
             if (!loading) return;
             loading = false;
-            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {}
+            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; S.set(result, 'left'); } catch (e) {}
           },
           onEnter() {
             /* 回到页面：把「读取已中断」收成空态，让用户知道可以直接重新选文件；
              * 真正的结果/错误不动（那是有价值的信息）。 */
             try {
-              if ((result.textContent || '').trim() === LEAVE_TIP) result.innerHTML = '';
+              if (S.get(result) === 'left') { result.innerHTML = ''; S.clear(result); }
             } catch (e) {}
           },
         })
         : null;
-      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; if (loading) { loading = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {} } });
+      if (!lc && window.App && App.onCleanup) App.onCleanup(() => { probeSeq++; if (loading) { loading = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; S.set(result, 'left'); } catch (e) {} } });
       /* 【启动探测也要看轮次】FFMPEG.STATUS 是异步的：用户可能在它返回前
        * 已经选了文件（probeSeq++）或切走页面（probeSeq++）。旧回调若再调
        * probe('')，会把「读取中」或「需要 FFmpeg」重新盖到页面/隐藏页上。 */

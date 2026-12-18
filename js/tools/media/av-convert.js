@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
 register({
@@ -77,7 +78,7 @@ register({
         if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
         adoptedId = null; running = false; jobStarted = false; runJobId = null;
         resetConvUi();
-        if (msg) status.textContent = msg;
+        if (msg) S.set(status, 'running', msg);
       }
       function detachAdopted() {
         clearBgPoll();
@@ -89,14 +90,14 @@ register({
         adoptedId = id; runJobId = id; running = true; jobStarted = false;
         startBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
-        status.textContent = '检测到后台转换任务，正在接上进度…';
+        S.set(status, 'running', '检测到后台转换任务，正在接上进度…');
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('avc', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.stage === 'start') status.textContent = '后台转换中…';
-              else if (j.pct != null) status.textContent = '后台转换中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%';
-              else if (j.done) status.textContent = '后台转换中：已完成一项';
+              if (j.stage === 'start') S.set(status, 'running', '后台转换中…');
+              else if (j.pct != null) S.set(status, 'running', '后台转换中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
+              else if (j.done) S.set(status, 'running', '后台转换中：已完成一项');
             } catch (e) {}
           }, { claimId: id });
         }
@@ -144,10 +145,10 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; }
+            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', '已取消'); tag.className = 'tag tag-gray av-tag'; }
             if (bar) bar.style.width = '0%';
           }
-          status.textContent = '已取消转换，已完成的文件保留';
+          S.set(status, 'cancelled', '已取消转换，已完成的文件保留');
         } catch (e) {}
       }
       function pageCleanup(leftPage) {
@@ -159,8 +160,8 @@ register({
         const keep = leftPage !== false && jobStarted
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
-          if (status.textContent && !/^完成|^✗/.test(status.textContent)) {
-            status.textContent = '转换在后台继续，可在顶栏任务中心查看进度';
+          if (!S.isFinished(status)) {
+            S.set(status, 'running', '转换在后台继续，可在顶栏任务中心查看进度');
           }
           return;
         }
@@ -181,11 +182,11 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; }
+            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', '已取消'); tag.className = 'tag tag-gray av-tag'; }
             if (bar) bar.style.width = '0%';
           }
           /* 【状态行必须说话】原来取消后状态行停在空白或上一轮的"完成：…" */
-          if (!/^完成|^✗/.test(status.textContent || '')) status.textContent = leftPage !== false ? '已离开页面，转换已取消' : '已取消转换，已完成的文件保留';
+          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，转换已取消' : '已取消转换，已完成的文件保留');
         } catch (e) {}
       }
       function enterPage() {
@@ -193,7 +194,7 @@ register({
         try {
           if (running && !adoptedId) { startBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
           else if (!running) resetConvUi();
-          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+          if (!running && S.get(status) === 'left') S.clear(status);
         } catch (e) {}
         checkBackgroundJob();
       }
@@ -254,7 +255,7 @@ register({
           }
           cancelBtn.disabled = false;
           picker.setLocked(true);
-          status.textContent = '';
+          S.clear(status);
           runJobId = null;
           const outDir = outDirIn.value.trim() || window.PathText.dirname(picker.paths[0]);
           // job id 从流事件里取：invoke 要等全部转码结束才返回，那时已经来不及取消了
@@ -281,9 +282,9 @@ register({
             if (!row) return;
             const tag = row.querySelector('.av-tag');
             const bar = row.querySelector('.progress-fill');
-            if (j.stage === 'start') { if (tag) { tag.textContent = '转换中'; tag.className = 'tag tag-orange av-tag'; } return; }
+            if (j.stage === 'start') { if (tag) { S.set(tag, 'running', '转换中'); tag.className = 'tag tag-orange av-tag'; } return; }
             if (j.pct != null && bar) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
+            if (j.done && tag) { S.set(tag, j.ok ? 'done' : 'error', j.ok ? '✓ 完成' : '✗ 失败'); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
           } catch (e) {}
           });
           /* 【交给页面级清理，不在这里追加 App.onCleanup】见 pageCleanup 的说明 */
@@ -313,12 +314,12 @@ register({
             const row = picker.list.rowAt(i);
             if (row && !res.ok) {
               const tag = row.querySelector('.av-tag');
-              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red av-tag'; }
+              if (tag) { S.set(tag, 'error', '✗ 失败'); tag.className = 'tag tag-red av-tag'; }
               const errEl = row.querySelector('.av-err'); if (errEl) errEl.textContent = res.err;
             }
           });
           const okN = r.results.filter(x => x.ok).length;
-          status.textContent = `完成：成功 ${okN} / 失败 ${r.results.length - okN}，输出目录 ${outDir}`;
+          S.set(status, 'done', `完成：成功 ${okN} / 失败 ${r.results.length - okN}，输出目录 ${outDir}`);
           if (onScreen) toast(`转换完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
           } catch (e) {
           /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，

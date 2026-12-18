@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, filePicker, fmtBytes, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
 
@@ -108,12 +109,12 @@ register({
         if (batchToken !== batchRunSeq) return;
         let ok = 0, fail = 0;
         preview.innerHTML = '';
-        status.textContent = `处理中 0/${paths.length}…`;
+        S.set(status, 'running', `处理中 0/${paths.length}…`);
         try {
         for (let i = 0; i < paths.length; i++) {
           if (cancelFlag || batchToken !== batchRunSeq) break;   // 用户点了停止，或已离开页面
           prog.set((i + 1) / paths.length * 100);
-          status.textContent = `处理中 ${i + 1}/${paths.length}…`;
+          S.set(status, 'running', `处理中 ${i + 1}/${paths.length}…`);
           const p = paths[i];
           try {
             const img = await loadImg(p);
@@ -207,10 +208,10 @@ register({
         /* 【点了停止就不能说"完成"】停在第 3 张也报"处理完成"会让人以为整批都做了 */
         if (cancelFlag) {
           const leftN = paths.length - ok - fail;
-          status.textContent = `已停止：成功 ${ok}，失败 ${fail}，剩余 ${leftN} 张未处理，已输出的文件在 ${outDir}`;
+          S.set(status, 'cancelled', `已停止：成功 ${ok}，失败 ${fail}，剩余 ${leftN} 张未处理，已输出的文件在 ${outDir}`);
           toast(`已停止（已处理 ${ok + fail} 张，剩余 ${leftN} 张未处理）`, 'warn');
         } else {
-          status.textContent = `完成：成功 ${ok}，失败 ${fail}，输出目录 ${outDir}`;
+          S.set(status, 'done', `完成：成功 ${ok}，失败 ${fail}，输出目录 ${outDir}`);
           toast(`处理完成（${ok} 成功 / ${fail} 失败）`, fail ? 'warn' : 'success');
         }
         } finally {
@@ -234,7 +235,7 @@ register({
             stopBtn.disabled = true; prog.hide();
             startBtn.disabled = false;
             /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
-            if (running) status.textContent = '已离开页面，批量处理已停止';
+            if (running) S.set(status, 'left', '已离开页面，批量处理已停止');
             /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
             running = false;
             picker.setLocked(false);
@@ -254,7 +255,7 @@ register({
           stopBtn.disabled = true; prog.hide();
           startBtn.disabled = false;
           /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
-          if (running) status.textContent = '已离开页面，批量处理已停止';
+          if (running) S.set(status, 'left', '已离开页面，批量处理已停止');
           /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
           running = false;
           picker.setLocked(false);
@@ -264,7 +265,7 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           /* 复用回来：清掉离页临时文案，保留真正的完成/失败结果。 */
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+          try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
         });
       }
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el));

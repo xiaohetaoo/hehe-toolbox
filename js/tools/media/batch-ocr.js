@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const { imgDataUrl } = window.MediaShared;
   const Vendor = /** @type {any} */ (window).Vendor;
   /* OCR 的超时与失败归因（lib/ocr-guard.js，UMD 挂到 window） */
@@ -133,7 +134,7 @@ register({
          * 原来是一个裸 `if (running) return;` —— 用户点了没反应、也没有任何提示。
          * 现在停止会立刻杀 worker；这里仍挡住并发启动，避免两批同时改 out。 */
         if (running) {
-          status.textContent = '上一次识别仍在进行，请先点停止或等它结束';
+          S.set(status, 'idle', '上一次识别仍在进行，请先点停止或等它结束');
           toast('上一次识别仍在进行，请稍候', 'warn');
           return;
         }
@@ -158,14 +159,14 @@ register({
           const imgs = items.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name || x));
           if (!imgs.length) { running = false; toast('该文件夹没有图片', 'warn'); return; }
           total = imgs.length;
-          status.textContent = '正在初始化 OCR 引擎…';
+          S.set(status, 'running', '正在初始化 OCR 引擎…');
           let worker = await startWorker(runLang, myRun);
           if (!worker) return;
           for (const it of imgs) {
             if (cancelFlag || myRun !== ocrSeq) break;   // 用户点了停止，或已离开页面
             const name = it.name || it;
             const p = (runDir.replace(/[\\/]+$/, '')) + '/' + name;
-            status.textContent = `识别中 ${done + 1}/${imgs.length}：` + name;
+            S.set(status, 'running', `识别中 ${done + 1}/${imgs.length}：` + name);
             try {
               const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
               if (cancelFlag || myRun !== ocrSeq) break;
@@ -197,19 +198,19 @@ register({
            * 「批量识别完成」—— 20 张停在第 3 张也报完成。停了就说停了，并给出
            * 已识别的张数（结果仍然可以导出）。 */
           if (cancelFlag) {
-            status.textContent = `已停止：已识别 ${done} / ${imgs.length} 张，已识别的结果可导出`;
+            S.set(status, 'cancelled', `已停止：已识别 ${done} / ${imgs.length} 张，已识别的结果可导出`);
             toast(`已停止（已识别 ${done} / ${imgs.length} 张）`, 'warn');
           } else {
-            status.textContent = `完成：${imgs.length} 张`;
+            S.set(status, 'done', `完成：${imgs.length} 张`);
             toast('批量识别完成', 'success');
           }
         } catch (e) {
           if (myRun !== ocrSeq) return;
           if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) {
-            status.textContent = `已停止：已识别 ${done} / ${total} 张，已识别的结果可导出`;
+            S.set(status, 'cancelled', `已停止：已识别 ${done} / ${total} 张，已识别的结果可导出`);
             toast('已停止', 'warn');
           } else {
-            status.textContent = '✗ ' + window.api.errText(e);
+            S.set(status, 'error', '✗ ' + window.api.errText(e));
             toast(window.api.errText(e), 'error');
           }
         } finally {
@@ -228,7 +229,7 @@ register({
           try {
             prog.hide(); ocrStopBtn.disabled = true;
             /* 显式持有的 worker 已在上一步 terminate，不用再留时间窗。 */
-            if (running) { status.textContent = '已离开页面，识别已停止'; }
+            if (running) { S.set(status, 'left', '已离开页面，识别已停止'); }
             running = false;
             ocrRunBtn.disabled = false;
           } catch (e) {}
@@ -245,7 +246,7 @@ register({
         ocrSeq++;
         try {
           prog.hide(); ocrStopBtn.disabled = true;
-          if (running) { status.textContent = '已离开页面，识别已停止'; }
+          if (running) { S.set(status, 'left', '已离开页面，识别已停止'); }
           running = false;
           ocrRunBtn.disabled = false;
         } catch (e) {}
@@ -254,7 +255,7 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次识别已停止，可重新开始';
+            if (S.get(status) === 'left') S.set(status, 'idle', '上一次识别已停止，可重新开始');
           } catch (e) {}
         });
       }

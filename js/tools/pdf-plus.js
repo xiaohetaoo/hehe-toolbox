@@ -35,6 +35,7 @@
   const ui = window.ui;
   const { div, btn, toast, h } = ui;
   const { invoke } = window.api;
+const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'office';
 
   /* PDF 两个库改成按需加载：首屏不再解析它们，真正执行前先 ensure。
@@ -104,7 +105,7 @@
            * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
           try {
             runBtn.disabled = false;
-            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
           } catch (e) {}
           },
         })
@@ -115,12 +116,12 @@
            * 否则复用回来会是一个按钮灰着、状态还写“处理中”的死页。 */
           try {
             runBtn.disabled = false;
-            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
           } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+          try { if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始'); } catch (e) {}
         });
       }
 
@@ -195,7 +196,7 @@
           return toast('水印文字含中文或其它非西文字符：PDF 标准字体不支持。请改用英文/数字，或先用「图片水印」工具处理', 'error', 6000);
         }
 
-        status.textContent = '处理中…';
+        S.set(status, 'running', '处理中…');
         runBtn.disabled = true;
         const runToken = ++wmRunSeq;
         try {
@@ -232,7 +233,7 @@
                 if (n >= 1 && n <= total) set.add(n - 1);
               }
             }
-            if (!set.size) { status.textContent = ''; runBtn.disabled = false; return toast('页码范围无效（文档共 ' + total + ' 页）', 'warn'); }
+            if (!set.size) { S.clear(status); runBtn.disabled = false; return toast('页码范围无效（文档共 ' + total + ' 页）', 'warn'); }
             targetIdx = set;
           }
 
@@ -320,16 +321,16 @@
             defaultPath: String(srcPath).replace(/\.pdf$/i, '') + '-stamped.pdf',
             filters: [{ name: 'PDF', extensions: ['pdf'] }],
           });
-          if (!outPath) { status.textContent = ''; runBtn.disabled = false; return; }
+          if (!outPath) { S.clear(status); runBtn.disabled = false; return; }
           if (runToken !== wmRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (runToken !== wmRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
           const before = r.b64.length * 0.75, after = bytes.length;
-          status.textContent = '完成：' + outPath;
+          S.set(status, 'done', '完成：' + outPath);
           toast('已生成（' + fmtDelta(before, after) + '）：' + outPath, 'success', 4000);
         } catch (e) {
           if (runToken !== wmRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '';
+          S.clear(status);
           toast('生成失败：' + window.api.errText(e), 'error', 6000);
         } finally {
           if (runToken === wmRunSeq) runBtn.disabled = false;
@@ -405,7 +406,7 @@
           txtRunSeq++;
           try {
             runBtn.disabled = false;
-            if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，提取已停止');
           } catch (e) {}
           },
         })
@@ -414,12 +415,12 @@
           txtRunSeq++;
           try {
             runBtn.disabled = false;
-            if (status.textContent && /读取中|已处理/.test(status.textContent)) status.textContent = '已离开页面，提取已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，提取已停止');
           } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次提取已停止，可重新开始'; } catch (e) {}
+          try { if (S.get(status) === 'left') S.set(status, 'idle', '上一次提取已停止，可重新开始'); } catch (e) {}
         });
       }
 
@@ -444,7 +445,7 @@
         try { await ensurePdfJs(); } catch (e) { if (startSeq === txtRunSeq) toast(window.api.errText(e), 'error'); return; }
         if (startSeq !== txtRunSeq) return;
         if (!window.pdfjsLib) { if (startSeq === txtRunSeq) toast('pdf.js 未加载', 'error'); return; }
-        status.textContent = '读取中…';
+        S.set(status, 'running', '读取中…');
         runBtn.disabled = true;
         const runToken = ++txtRunSeq;
         /* pdf.js 的 document 不 destroy 会一直占着 worker 和整份 PDF 的
@@ -482,7 +483,7 @@
               }
             }
             targets = [...set].sort((x, y) => x - y);
-            if (!targets.length) { runBtn.disabled = false; status.textContent = ''; return toast('页码范围无效（共 ' + total + ' 页）', 'warn'); }
+            if (!targets.length) { runBtn.disabled = false; S.clear(status); return toast('页码范围无效（共 ' + total + ' 页）', 'warn'); }
           } else {
             for (let i = 1; i <= total; i++) targets.push(i);
           }
@@ -507,15 +508,16 @@
             if (!body) emptyPages++;
             if (markPages) chunks.push('===== 第 ' + pn + ' 页 =====\n' + body);
             else chunks.push(body);
-            status.textContent = '已处理 ' + (chunks.length) + ' / ' + targets.length + ' 页…';
+            S.set(status, 'running', '已处理 ' + (chunks.length) + ' / ' + targets.length + ' 页…');
           }
 
           const text = chunks.join('\n\n');
           out.value = text;
           const allEmpty = emptyPages === targets.length;
-          status.textContent = allEmpty
+          /* 两种收尾都是终态：全空页 = 做完了但没有文字层，其余是正常完成。 */
+          S.set(status, allEmpty ? 'cancelled' : 'done', allEmpty
             ? '这 ' + targets.length + ' 页全部没有文字层'
-            : ('共 ' + targets.length + ' 页，提取 ' + text.length + ' 字符' + (emptyPages ? ('，' + emptyPages + ' 页无文字') : ''));
+            : ('共 ' + targets.length + ' 页，提取 ' + text.length + ' 字符' + (emptyPages ? ('，' + emptyPages + ' 页无文字') : '')));
 
           /* 【扫描件必须明确提示】否则用户拿到空结果会以为文件坏了，
            * 而真正该做的是去用 OCR。这条提示是整个功能的关键一环。 */
@@ -536,7 +538,7 @@
           }
         } catch (e) {
           if (runToken !== txtRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '';
+          S.clear(status);
           /* 【加密 PDF 要给中文提示】pdf.js 对带密码的文档抛 PasswordException，
            * 原始 message 是 "No password given" —— 用户看不懂，也不知道该做的是
            * 先去取消密码保护（本工具没有密码输入框，也不打算做）。 */
@@ -595,7 +597,7 @@
           slimRunSeq++;
           try {
             runBtn.disabled = false;
-            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
           } catch (e) {}
           },
         })
@@ -604,12 +606,12 @@
           slimRunSeq++;
           try {
             runBtn.disabled = false;
-            if (status.textContent && /处理中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
           } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+          try { if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始'); } catch (e) {}
         });
       }
 
@@ -626,7 +628,7 @@
       const runBtn = btn('开始瘦身', 'btn-primary', async () => {
         const srcPath = pdfPath;
         if (!srcPath) return toast('请先选择 PDF', 'warn');
-        status.textContent = '处理中…';
+        S.set(status, 'running', '处理中…');
         runBtn.disabled = true;
         result.innerHTML = '';
         const runToken = ++slimRunSeq;
@@ -662,12 +664,12 @@
             defaultPath: String(srcPath).replace(/\.pdf$/i, '') + '-slim.pdf',
             filters: [{ name: 'PDF', extensions: ['pdf'] }],
           });
-          if (!outPath) { status.textContent = ''; runBtn.disabled = false; return; }
+          if (!outPath) { S.clear(status); runBtn.disabled = false; return; }
           if (runToken !== slimRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (runToken !== slimRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
 
-          status.textContent = '完成：' + outPath;
+          S.set(status, 'done', '完成：' + outPath);
           result.appendChild(ui.kvGrid([
             ['原始大小', ui.fmtBytes(beforeBytes)],
             ['处理后', ui.fmtBytes(afterBytes)],
@@ -686,7 +688,7 @@
           toast(saved > 0 ? ('已瘦身 ' + ui.fmtBytes(saved)) : '体积未减少', saved > 0 ? 'success' : 'info', 4000);
         } catch (e) {
           if (runToken !== slimRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '';
+          S.clear(status);
           toast('瘦身失败：' + window.api.errText(e), 'error', 6000);
         } finally {
           if (runToken === slimRunSeq) runBtn.disabled = false;

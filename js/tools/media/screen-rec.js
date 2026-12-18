@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, toast, fmtBytes } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
 register({
@@ -265,7 +266,7 @@ register({
             cleanup();
             return;
           }
-          status.textContent = '请在屏幕上框选录制区域…';
+          S.set(status, 'running', '请在屏幕上框选录制区域…');
           /* 【定时器与订阅都要能提前回收】
            * 主进程的 cancel 分支现在会立刻回一条 snip:region(null)（见 main.js），
            * 所以正常情况下不会等满 120 秒。但两道保险都要有：
@@ -290,7 +291,7 @@ register({
           if (disposed) return;
           if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; status.textContent = '已选择录制区域'; }
           else if (rect) toast('区域太小，请重新选择', 'warn');
-          else status.textContent = '未选择区域（保持全屏）';
+          else S.set(status, 'done', '未选择区域（保持全屏）');
         } catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
       }
       /* 【开始录制必须防重入】start 要跨 FFMPEG.STATUS / DIALOG.SAVE / stopPreview /
@@ -343,7 +344,7 @@ register({
           recording = true; paused = false;
           setControlsLocked(true);
           startBtn.disabled = true; pauseBtn.disabled = false; stopBtn.disabled = false;
-          status.textContent = '录制中…' + (region ? `（${region.w}×${region.h}）` : '（全屏）') + (audioSel.value ? ' + 麦克风' : '') + (camSel.value ? ' + 摄像头画中画' : '');
+          S.set(status, 'running', '录制中…' + (region ? `（${region.w}×${region.h}）` : '（全屏）') + (audioSel.value ? ' + 麦克风' : '') + (camSel.value ? ' + 摄像头画中画' : ''));
           camPreviewHint.textContent = '录制中（预览已让给录制）';
         } catch (e) {
           /* 过期的请求不弹错（用户已经不在这一页了） */
@@ -360,11 +361,11 @@ register({
           if (doPause) {
             await invoke(Channels.CHANNELS.REC.PAUSE);
             if (myToken !== recordingRunToken || !recording) return;
-            paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; status.textContent = '已暂停（分段保存，停止时自动拼接）';
+            paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; S.set(status, 'running', '已暂停（分段保存，停止时自动拼接）');
           } else {
             await invoke(Channels.CHANNELS.REC.RESUME);
             if (myToken !== recordingRunToken || !recording) return;
-            paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; status.textContent = '继续录制中…';
+            paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; S.set(status, 'running', '继续录制中…');
           }
         } catch (e) { if (myToken === recordingRunToken && recording) toast(window.api.errText(e), 'error'); }
       }
@@ -383,12 +384,12 @@ register({
         const myToken = recordingRunToken;
         let left = false;
         pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
-        status.textContent = '正在封装' + (gifChk.checked ? '（并生成 GIF）' : '') + '…';
+        S.set(status, 'running', '正在封装' + (gifChk.checked ? '（并生成 GIF）' : '') + '…');
         try {
           const r = await invoke(Channels.CHANNELS.REC.STOP, gifChk.checked);
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          status.textContent = `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : '');
+          S.set(status, 'running', `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : ''));
           toast('录制完成：' + fmtBytes(r.size || 0), 'success');
           // 降级（分段合并失败、只保住第一段）必须明确告知用户，
           // 否则用户以为录到的是完整的，后半段其实丢了。
@@ -439,7 +440,7 @@ register({
             startBtn.disabled = false;
             pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
             paused = false;
-            if (/录制中|正在封装/.test(status.textContent || '')) status.textContent = '已离开页面，录制已停止';
+            if (S.get(status) === 'running') S.set(status, 'left', '已离开页面，录制已停止');
             camPreviewHint.textContent = '已离开页面，预览已释放';
             setControlsLocked(false);
           } catch (e) {}
@@ -450,7 +451,7 @@ register({
           pauseBtn.disabled = true; resumeBtn.disabled = true; stopBtn.disabled = true;
           startBtn.disabled = false;
           paused = false;
-          status.textContent = '已离开页面，录制已停止';
+          S.set(status, 'left', '已离开页面，录制已停止');
           /* 【提示文案必须跟着复位】原来一直停在
            * 「录制中（预览已让给录制）」—— 而录制已经停了、预览也已经释放，
            * 复用回来后用户看到这句话会以为还在录。 */
@@ -479,8 +480,8 @@ register({
             stopBtn.disabled = !on;
             pauseBtn.disabled = !on || paused;
             resumeBtn.disabled = !on || !paused;
-            if (!on && /录制中|正在封装/.test(status.textContent || '')) status.textContent = '上次录制未完成，已停止';
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上次录制已停止';
+            if (!on && S.get(status) === 'running') S.set(status, 'left', '上次录制未完成，已停止');
+            if (S.get(status) === 'left') S.set(status, 'idle', '上次录制已停止');
             /* 恢复预览：录制没在跑时才恢复（录制要独占设备） */
             if (!on) {
               if (camSel.value) startPreview(camSel.value);

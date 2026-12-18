@@ -16,7 +16,7 @@ t('R32-01 图片压缩：onEnter 逻辑在真生命周期下也要执行', () =>
   assert.ok(/PageLifecycle\.create\('img-compress', \{[\s\S]{0,200}?onEnter\(\) \{/
     .test(src), 'create() 的 opts 里没有 onEnter —— 真生命周期下回页不复位');
   /* 锁的是：正常路径离开再回来，状态行一直停在「已离开页面，压缩已停止」。 */
-  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?已离开页面[\s\S]{0,80}?status\.textContent = '';/
+  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?S\.get\(status\) === 'left'[\s\S]{0,80}?S\.clear\(status\);/
     .test(src), 'onEnter 没有清掉「已离开页面」临时文案');
 });
 
@@ -50,7 +50,7 @@ t('R32-03 音视频信息：探测中离页要把占位收掉', () => {
   assert.ok(/onLeave\(\) \{[\s\S]{0,300}?if \(!loading\) return;[\s\S]{0,200}?field-hint">' \+ LEAVE_TIP/
     .test(src), '离页没有收掉 loading 占位');
   /* 锁的是：回来看到「读取已中断」要继续停在中断态，用户不知道能重选文件。 */
-  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?LEAVE_TIP[\s\S]{0,80}?result\.innerHTML = '';/
+  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?S\.get\(result\) === 'left'[\s\S]{0,80}?result\.innerHTML = '';/
     .test(src), '回页没有把中断提示收成空态');
 });
 
@@ -65,7 +65,7 @@ t('R32-04 EXIF 查看：分析中离页不能只留一片空白', () => {
   assert.ok(/onLeave\(\) \{[\s\S]{0,300}?if \(!analyzing\) return;[\s\S]{0,200}?field-hint">' \+ LEAVE_TIP/
     .test(src), '离页没有给出中断提示（回来是空白，像没反应）');
   /* 锁的是：回页后中断提示不清掉，用户会误以为照片读坏了而不是可重试。 */
-  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?LEAVE_TIP[\s\S]{0,80}?result\.innerHTML = '';/
+  assert.ok(/onEnter\(\) \{[\s\S]{0,200}?S\.get\(result\) === 'left'[\s\S]{0,80}?result\.innerHTML = '';/
     .test(src), '回页没有把中断提示收成空态');
 });
 

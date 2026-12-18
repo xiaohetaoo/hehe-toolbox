@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
 register({
@@ -30,7 +31,7 @@ register({
             try {
               running = false;
               goBtn.disabled = false;
-              if (/处理中/.test(outLabel.textContent || '')) outLabel.textContent = '已离开页面，本次截帧结果不再写回';
+              if (S.get(outLabel) === 'running') S.set(outLabel, 'left', '已离开页面，本次截帧结果不再写回');
             } catch (e) {}
           },
         })
@@ -41,13 +42,13 @@ register({
           try {
             running = false;
             goBtn.disabled = false;
-            if (/处理中/.test(outLabel.textContent || '')) outLabel.textContent = '已离开页面，本次截帧结果不再写回';
+            if (S.get(outLabel) === 'running') S.set(outLabel, 'left', '已离开页面，本次截帧结果不再写回');
           } catch (e) {}
         });
       }
       /* 复用回来：清掉“已离开页面”的临时状态，保留真正的导出结果。 */
       if (window.App && App.onEnter) App.onEnter(() => {
-        try { if (/^已离开页面/.test(outLabel.textContent || '')) outLabel.textContent = ''; } catch (e) {}
+        try { if (S.get(outLabel) === 'left') S.clear(outLabel); } catch (e) {}
       });
       const picker = filePicker({
         text: '拖入或选择视频文件',
@@ -116,7 +117,7 @@ register({
           if (runToken !== frameRunSeq) return;
           running = false;
           goBtn.disabled = false;
-          outLabel.textContent = '✗ 打开目录选择框失败：' + window.api.errText(e);
+          S.set(outLabel, 'error', '✗ 打开目录选择框失败：' + window.api.errText(e));
           toast('打开目录选择框失败', 'error');
           return;
         }
@@ -124,7 +125,7 @@ register({
         if (runToken !== frameRunSeq) return;
         if (!picked || !picked[0]) { running = false; goBtn.disabled = false; return; }   // 用户取消：什么都不做
         const finalDir = picked[0];
-        outLabel.textContent = '处理中…';
+        S.set(outLabel, 'running', '处理中…');
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.FRAMES, {
             input: src, outDir: finalDir, mode: modeSel.value,
@@ -142,7 +143,7 @@ register({
           toast('截帧完成', 'success');
         } catch (e) {
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错
-          outLabel.textContent = '✗ ' + window.api.errText(e);
+          S.set(outLabel, 'error', '✗ ' + window.api.errText(e));
           toast(window.api.errText(e), 'error');
         } finally {
           /* 同 audio-cut：过期那趟不能复位新一轮的按钮与 running，

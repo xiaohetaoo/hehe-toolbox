@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, filePicker, fmtBytes, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
   /* canvas 的单边/总面积上限（与「图片拼接」同一口径）。超过这个量级时
@@ -97,7 +98,7 @@ register({
           startBtn.disabled = false; stopBtn.disabled = true;
           picker.setLocked(false);
           if (pageProg) pageProg.hide();
-          if (status.textContent && !/^完成/.test(status.textContent)) status.textContent = '已离开页面，压缩已停止';
+          if (S.get(status) === 'running') S.set(status, 'left', '已离开页面，压缩已停止');
         } catch (e) {}
       }
       /* 【页面生命周期】离页/回页的「作废 + 清理」交给 lib/page-lifecycle。
@@ -115,7 +116,7 @@ register({
           onLeave: pageCleanup,
           onEnter() {
             try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
-            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+            try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
             /* 【复用回来必须重注册快捷键】页面内快捷键是全局单表，切页时
              * 会被清空（见 app.js 的 renderContent）；而 keepalive 复用走的是
              * 恢复 DOM，不重跑 render，于是「回来以后 Ctrl+Enter 没反应」。
@@ -132,7 +133,7 @@ register({
         if (window.App.onEnter) {
           window.App.onEnter(() => {
             try { if (!running) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
-            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+            try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
             try { registerHotkeys(); } catch (e) {}
           });
         }
@@ -289,7 +290,7 @@ register({
          * 而 cancelFlag 的整套停止/中途退出逻辑都以"用户能按到它"为前提。 */
         stopBtn.disabled = false;
         pageProg = prog;
-        prog.show(); status.textContent = '';
+        prog.show(); S.clear(status);
         const paths = picker.paths.slice();
         const outDir = outDirIn.value.trim() || (window.PathText.dirname(paths[0]) + '/hehe-compressed');
         /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
@@ -310,7 +311,7 @@ register({
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
           /* 建目录失败是整批的根因，不能吞掉后让每张图各自报错（R24-32）。 */
           if (runToken === imgRunSeq) {
-            status.textContent = '✗ 输出目录不可写：' + window.api.errText(e);
+            S.set(status, 'error', '✗ 输出目录不可写：' + window.api.errText(e));
             toast('输出目录不可写：' + window.api.errText(e), 'error');
             prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
             stopBtn.disabled = true;
@@ -331,7 +332,7 @@ register({
           const row = picker.list.rowAt(i);
           if (row) {
             const t0 = row.querySelector('.tag');
-            if (t0) { t0.textContent = '压缩中'; t0.className = 'tag tag-orange'; }
+            if (t0) { S.set(t0, 'running', '压缩中'); t0.className = 'tag tag-orange'; }
           }
           try {
             const img = await loadImg(p);
@@ -490,7 +491,7 @@ register({
           for (let i = 0; i < paths.length; i++) {
             const row = picker.list.rowAt(i);
             const tagEl = row && row.querySelector('.tag');
-            if (tagEl && /压缩中/.test(tagEl.textContent)) { tagEl.textContent = '未处理'; tagEl.className = 'tag tag-gray'; }
+            if (tagEl && S.get(tagEl) === 'running') { S.set(tagEl, 'idle', '未处理'); tagEl.className = 'tag tag-gray'; }
           }
         }
         prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
@@ -498,14 +499,18 @@ register({
         if (pageProg === prog) pageProg = null;
         if (stopped) {
           const leftN = paths.length - ok - fail;
-          status.textContent = `已停止：已压缩 ${ok} 个，失败 ${fail} 个，剩余 ${Math.max(0, leftN)} 个未处理；已输出的文件保留在 ${outDir}`;
+          S.set(status, 'cancelled', `已停止：已压缩 ${ok} 个，失败 ${fail} 个，剩余 ${Math.max(0, leftN)} 个未处理；已输出的文件保留在 ${outDir}`);
           toast(`已停止（已压缩 ${ok} 个，剩余 ${Math.max(0, leftN)} 个未处理）`, 'warn');
           return;
         }
         /* 【汇总行不能笼统说"完成"】若有文件未达目标，用户只看到绿色总数
          * 会以为全部达标。这里把未达标数单独列出来。 */
         const missedNote = missCount ? `，其中 ${missCount} 个未达目标` : '';
-        status.textContent = totalBefore ? `完成：成功 ${ok}，失败 ${fail}${missedNote}，合计 ${fmtBytes(totalBefore)} → ${fmtBytes(totalAfter)}（节省 ${fmtBytes(Math.max(0, totalBefore - totalAfter))}），输出目录 ${outDir}` : '';
+        if (totalBefore) {
+          S.set(status, 'done', `完成：成功 ${ok}，失败 ${fail}${missedNote}，合计 ${fmtBytes(totalBefore)} → ${fmtBytes(totalAfter)}（节省 ${fmtBytes(Math.max(0, totalBefore - totalAfter))}），输出目录 ${outDir}`);
+        } else {
+          S.clear(status);
+        }
         toast(`压缩完成（${ok} 成功 / ${fail} 失败${missedNote}）`, fail || missCount ? 'warn' : 'success');
       }
       page.appendChild(div('card', div('card-title', '选择图片'), picker.el));

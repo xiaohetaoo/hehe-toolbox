@@ -90,6 +90,15 @@ t('BC5 批量 OCR 停止/离页会立即终止显式 worker（行为测试）', 
   };
   ctx.window = ctx;
   ctx.Channels = Channels;
+  /* 状态行语义状态（js/status.js）的轻量替身：mock 元素没有 DOM 属性表，只挂普通字段。 */
+  ctx.Status = {
+    set(el, st, text) { if (el) { el.__st = st; if (text !== undefined) el.textContent = text; } return el; },
+    get: (el) => (el && el.__st) || 'idle',
+    is: (el, ...sts) => sts.includes((el && el.__st) || 'idle'),
+    isRunning: (el) => ((el && el.__st) || 'idle') === 'running',
+    isFinished: (el) => ['done', 'error', 'cancelled'].includes((el && el.__st) || 'idle'),
+    clear(el) { if (el) { el.__st = 'idle'; el.textContent = ''; } return el; },
+  };
   ctx.Registry = { register: (d) => { registered = d; } };
   ctx.ui = { div, btn, toast: (...a) => toasts.push(a), progressEl };
   ctx.api = {

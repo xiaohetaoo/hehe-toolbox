@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
   /* 文案取词（与 qr / hash 同一套约定）：以中文原文作键，
    * 中文模式下 TT 直接返回调用点字面量、不查表，所以中文界面零行为改动。
@@ -29,18 +30,18 @@ register({
             analyzeSeq++;
             if (!analyzing) return;
             analyzing = false;
-            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {}
+            try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; S.set(result, 'left'); } catch (e) {}
           },
           onEnter() {
             try {
-              if ((result.textContent || '').trim() === LEAVE_TIP) result.innerHTML = '';
+              if (S.get(result) === 'left') { result.innerHTML = ''; S.clear(result); }
             } catch (e) {}
           },
         })
         : null;
       if (!lc && window.App && App.onCleanup) App.onCleanup(() => {
         analyzeSeq++;
-        if (analyzing) { analyzing = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; } catch (e) {} }
+        if (analyzing) { analyzing = false; try { result.innerHTML = '<div class="field-hint">' + LEAVE_TIP + '</div>'; S.set(result, 'left'); } catch (e) {} }
       });
       const picker = filePicker({
         text: T('拖入 JPEG 照片查看 EXIF'),

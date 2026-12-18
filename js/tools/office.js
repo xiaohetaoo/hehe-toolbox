@@ -5,6 +5,7 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { escapeHtml, div, btn, toast, copyText, filePicker, fmtBytes } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'office';
 
   /* PDF 两个库从首屏移出后，所有真正使用点都要先确保加载。
@@ -317,19 +318,19 @@
             pdfImgRunSeq++;
             /* 渲染是长任务：离页时把状态改成"已停止"，但 rendering 闸先保留，
              * 旧循环到下一页会自己退出；等它退出后再允许下一批，避免两批同时渲染。 */
-            try { if (rendering) status.textContent = '已离开页面，渲染已停止'; } catch (e) {}
+            try { if (rendering) S.set(status, 'left', '已离开页面，渲染已停止'); } catch (e) {}
           },
         })
         : null;
       if (!lcPdf) window.App.onCleanup(() => {
         pdfImgRunSeq++;
-        try { if (rendering) status.textContent = '已离开页面，渲染已停止'; } catch (e) {}
+        try { if (rendering) S.set(status, 'left', '已离开页面，渲染已停止'); } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
-            if (rendering) { status.textContent = '上一次渲染仍在进行，完成后可再次开始'; return; }
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次渲染已停止，可重新开始';
+            if (rendering) { S.set(status, 'running', '上一次渲染仍在进行，完成后可再次开始'); return; }
+            if (S.get(status) === 'left') S.set(status, 'idle', '上一次渲染已停止，可重新开始');
           } catch (e) {}
         });
       }
@@ -353,7 +354,7 @@
         /* 防重入：渲染是长任务，连点会并发两个循环写同一目录、
          * 进度文案互相覆盖。与 pdf-office-convert 的 running 同一形态。 */
         if (rendering) {
-          status.textContent = '上一次渲染仍在进行，请稍候（单页渲染完成时才能停）';
+          S.set(status, 'idle', '上一次渲染仍在进行，请稍候（单页渲染完成时才能停）');
           return;
         }
         if (!pdfPath) return toast('请先选择 PDF', 'warn');
@@ -375,7 +376,7 @@
         }
         const runToken = ++pdfImgRunSeq;
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-        status.textContent = '渲染中…';
+        S.set(status, 'running', '渲染中…');
         /* pdf.js 每个 document 都占一个 worker + 页面缓存；不 destroy 时
          * 连续转几个大 PDF 会一路堆到内存告警，离开页面也不释放。 */
         let pdf = null;
@@ -401,7 +402,7 @@
           const scaleNote = Number.isFinite(rawScale) && (rawScale > 4 || rawScale < 1)
             ? `（清晰度 ${rawScale} 倍超出 1-4 的范围，已按 ${scale} 倍渲染）` : '';
           for (let i = 1; i <= pdf.numPages; i++) {
-            if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             const page = await pdf.getPage(i);
             const viewport = page.getViewport({ scale });
@@ -409,18 +410,18 @@
             canvas.width = viewport.width; canvas.height = viewport.height;
             await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
             const b64 = canvas.toDataURL('image/png').split(',')[1];
-            if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
             const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
-            if (runToken !== pdfImgRunSeq) { status.textContent = '已停止（离开页面）'; return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, pagePath, b64);
-            status.textContent = `渲染中… ${i}/${pdf.numPages}`;
+            S.set(status, 'running', `渲染中… ${i}/${pdf.numPages}`);
           }
           if (runToken !== pdfImgRunSeq) return;   // 页面已离开，不 toast
           status.innerHTML = `<span class="status-ok">✓ 完成</span> 共 ${pdf.numPages} 页，输出目录 ${escapeHtml(outDir)}` + escapeHtml(scaleNote);
           toast('PDF 转图片完成', 'success');
         } catch (e) {
           if (runToken !== pdfImgRunSeq) return;
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
         } finally {
           rendering = false;
           renderBtn.disabled = false;
@@ -482,7 +483,7 @@
           previewSeq++;
           closePdfSession();
           filePath = items.length ? items[0].path : '';
-          try { view.innerHTML = ''; status.textContent = ''; } catch (e) {}
+          try { view.innerHTML = ''; S.clear(status); } catch (e) {}
         }
       });
       const status = h('span', { class: 'field-hint' }, '');
@@ -507,11 +508,11 @@
             const st = await invoke(Channels.CHANNELS.OFFICE.STATUS);
             if (mySeq !== previewSeq) return;
             if (!st.soffice) {
-              status.textContent = 'Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）';
+              S.set(status, 'running', 'Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）');
               toast('未检测到 LibreOffice，无法预览 Office 文档', 'warn');
               return;
             }
-            status.textContent = '经 LibreOffice 转换中…（首次较慢）';
+            S.set(status, 'running', '经 LibreOffice 转换中…（首次较慢）');
             const tmpRoot = (await invoke(Channels.CHANNELS.APP.GET_INFO)).userData + '/preview-tmp';
             if (mySeq !== previewSeq) return;
             previewTmpDir = tmpRoot + '/run-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
@@ -519,7 +520,7 @@
             if (mySeq !== previewSeq) return;
             const res = r.results && r.results[0];
             if (!res || !res.ok) throw new Error('转换失败：' + ((res && res.err) || '未知'));
-            status.textContent = '转换完成，渲染中…';
+            S.set(status, 'running', '转换完成，渲染中…');
             const adopted = await renderPdf(res.out, mySeq);
             if (adopted && previewTmpDir) {
               activePreviewTmpDir = previewTmpDir;
@@ -530,7 +531,7 @@
           toast(`不支持预览 .${ext} 文件；可预览 PDF / TXT / MD / Word / Excel / PPT`, 'warn');
         } catch (e) {
           if (mySeq !== previewSeq) return;
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
           toast(window.api.errText(e), 'error');
         } finally {
           /* 仅清本次转换的临时目录；删除失败（PDF 仍被 pdf.js 占用等）
@@ -601,7 +602,7 @@
           let pageTask = null;
           async function showPage(n) {
             if (activePdf !== pdf) {
-              status.textContent = '预览已关闭，请重新点「预览」';
+              S.set(status, 'running', '预览已关闭，请重新点「预览」');
               return;
             }
             const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
@@ -610,7 +611,7 @@
             pageIn.value = String(pageNo);
             prevBtn.disabled = pageNo <= 1;
             nextBtn.disabled = pageNo >= total;
-            status.textContent = `渲染 ${pageNo}/${total} 页`;
+            S.set(status, 'running', `渲染 ${pageNo}/${total} 页`);
             if (pageTask) { try { pageTask.cancel(); } catch (e) { /* 已结束 */ } pageTask = null; }
             /* 只保留当前页画布：旧页先清零再移除，内存不随页数累积。 */
             const oldCanvas = stage.querySelector('canvas');
@@ -637,11 +638,11 @@
                 return;
               }
               stage.appendChild(canvas);
-              status.textContent = `✓ 共 ${total} 页 · 第 ${pageNo} / ${total} 页`;
+              S.set(status, 'done', `✓ 共 ${total} 页 · 第 ${pageNo} / ${total} 页`);
             } catch (e) {
               if (e && e.name === 'RenderingCancelledException') return;
               if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
-              status.textContent = '✗ ' + window.api.errText(e);
+              S.set(status, 'error', '✗ ' + window.api.errText(e));
               toast(window.api.errText(e), 'error');
             }
           }
@@ -679,7 +680,7 @@
           const pre = h('pre', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '12px', margin: '0' } }, r.content);
           view.appendChild(pre);
         }
-        status.textContent = `✓ ${(r.size / 1024).toFixed(1)} KB`;
+        S.set(status, 'done', `✓ ${(r.size / 1024).toFixed(1)} KB`);
       }
       page.appendChild(div('card', div('card-title', '文档'), picker.el,
         div('form-row', btn('预览', 'btn-primary', preview, 'eye'), status)));
@@ -804,23 +805,23 @@
           if (!running) return;
           try {
             startBtn.disabled = false;
-            status.textContent = '上一批转换仍在进行，完成后可再次开始';
+            S.set(status, 'idle', '上一批转换仍在进行，完成后可再次开始');
           } catch (e) {}
         });
       }
       async function run() {
-        if (running) { status.textContent = '上一批转换仍在进行，请稍候…'; return; }
+        if (running) { S.set(status, 'running', '上一批转换仍在进行，请稍候…'); return; }
         const runToken = ++officeRunSeq;
         running = true;
         if (!picker.count) { running = false; return toast('请先选择文件', 'warn'); }
         if (targetSel.value === 'docx' && picker.paths.some(f => !f.toLowerCase().endsWith('.pdf'))) { running = false; return toast('转 DOCX 仅支持 PDF 来源（PDF→Word）', 'warn'); }
-        startBtn.disabled = true; status.textContent = '转换中…';
+        startBtn.disabled = true; S.set(status, 'running', '转换中…');
         listBox.innerHTML = '';
         const outDir = outDirIn.value.trim() || window.PathText.dirname(picker.paths[0]);
         try {
           const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: picker.paths, target: targetSel.value, outDir });
           if (runToken !== officeRunSeq) return;   // 页面已离开，结果不写回
-          status.textContent = `完成（引擎：${r.engine}）：成功 ${r.results.filter(x => x.ok).length} / ${r.results.length}`;
+          S.set(status, 'done', `完成（引擎：${r.engine}）：成功 ${r.results.filter(x => x.ok).length} / ${r.results.length}`);
           for (const res of r.results) {
             const row = div('form-row',
               h('span', { class: 'tag ' + (res.ok ? 'tag-green' : 'tag-red') }, res.ok ? '✓ 完成' : '✗ 失败'),
@@ -838,7 +839,7 @@
           startBtn.disabled = false;
           running = false;
           /* 页面已离开又回来：结果不该 toast，但状态行不该永远停在「转换中…」 */
-          if (runToken !== officeRunSeq) { try { status.textContent = '上一批转换已完成，可再次开始'; } catch (e) {} }
+          if (runToken !== officeRunSeq) { try { S.set(status, 'idle', '上一批转换已完成，可再次开始'); } catch (e) {} }
         }
       }
       page.appendChild(div('card', div('card-title', '选择文件'), picker.el, engineEl));

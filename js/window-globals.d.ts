@@ -153,6 +153,8 @@ interface Window {
   TabOrder: any;
   /* 标签栏键盘语义（role=tab / roving tabindex / ←→ Home End Delete），见 js/tab-keys.js。 */
   TabKeys: any;
+  /* 状态行语义状态：把「在跑 / 完成 / 失败 / 已离开」挂在 data-state 上，见 js/status.js。 */
+  Status: any;
   DropRoute: any;
   Pinyin: any;
   PasteDrop: any;

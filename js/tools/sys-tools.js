@@ -5,6 +5,7 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { escapeHtml, div, btn, icon, toast, copyText, confirmBox, renderTable, fmtBytes, fmtNum, fmtDate, progressEl } = window.ui;
   const { invoke, on, isDesktop } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'system';
 
   /* ---------- 硬件信息总览 ---------- */
@@ -202,12 +203,12 @@
       const status = h('span', { class: 'field-hint' }, '');
       let procs = [], sortKey = 'cpuPct', sortDir = -1;
       async function refresh() {
-        status.textContent = '加载中…';
+        S.set(status, 'running', '加载中…');
         try {
           procs = await invoke(Channels.CHANNELS.PROC.LIST);
-          status.textContent = `共 ${procs.length} 个进程`;
+          S.set(status, 'running', `共 ${procs.length} 个进程`);
           draw();
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
       }
       function draw() {
         box.innerHTML = '';
@@ -318,11 +319,11 @@
       const status = h('span', { class: 'field-hint' }, '');
       async function load() {
         box.innerHTML = '';
-        status.textContent = '读取注册表…';
+        S.set(status, 'running', '读取注册表…');
         try {
           const items = await invoke(Channels.CHANNELS.AUTOSTART.LIST);
           const disabled = await invoke(Channels.CHANNELS.AUTOSTART.DISABLED_LIST);
-          status.textContent = `${items.length} 个自启项，${disabled.length} 个已禁用`;
+          S.set(status, 'running', `${items.length} 个自启项，${disabled.length} 个已禁用`);
           if (!items.length) { box.appendChild(div('empty-tip', '没有开机自启项')); return; }
           const table = renderTable({
             columns: [
@@ -364,7 +365,7 @@
             }
             box.appendChild(dCard);
           }
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
       }
       /* ---------- 其他自启来源（只读汇总） ----------
        * 启动文件夹 / 计划任务 / 自启服务同样会开机自动运行。
@@ -466,7 +467,7 @@
           try {
             prog.hide();
             if (busy) {
-              status.textContent = '已离开页面，上一轮分析会在后台收尾';
+              S.set(status, 'left', '已离开页面，上一轮分析会在后台收尾');
               scanBtn.disabled = true;
             }
           } catch (e) {}
@@ -478,12 +479,12 @@
                 /* 旧扫描还没结束：按钮先保持禁用，等它的 finally 恢复。 */
                 prog.hide();
                 scanBtn.disabled = true;
-                status.textContent = '上一轮分析仍在后台收尾，完成后可重新开始';
+                S.set(status, 'running', '上一轮分析仍在后台收尾，完成后可重新开始');
               } else {
                 prog.hide();
                 scanBtn.disabled = false;
-                if (/正在分析|分析中|扫描中|已离开页面/.test(status.textContent || '')) {
-                  status.textContent = '上一次分析已中断，可重新开始';
+                if (S.is(status, 'running', 'left')) {
+                  S.set(status, 'cancelled', '上一次分析已中断，可重新开始');
                 }
               }
             } catch (e) {}
@@ -495,7 +496,7 @@
           try {
             prog.hide();
             if (busy) {
-              status.textContent = '已离开页面，上一轮分析会在后台收尾';
+              S.set(status, 'left', '已离开页面，上一轮分析会在后台收尾');
               scanBtn.disabled = true;
             }
           } catch (e) {}
@@ -508,12 +509,12 @@
                 /* 旧扫描还没结束：按钮先保持禁用，等它的 finally 恢复。 */
                 prog.hide();
                 scanBtn.disabled = true;
-                status.textContent = '上一轮分析仍在后台收尾，完成后可重新开始';
+                S.set(status, 'running', '上一轮分析仍在后台收尾，完成后可重新开始');
               } else {
                 prog.hide();
                 scanBtn.disabled = false;
-                if (/正在分析|分析中|扫描中|已离开页面/.test(status.textContent || '')) {
-                  status.textContent = '上一次分析已中断，可重新开始';
+                if (S.is(status, 'running', 'left')) {
+                  S.set(status, 'cancelled', '上一次分析已中断，可重新开始');
                 }
               }
             } catch (e) {}
@@ -536,25 +537,24 @@
         const runToken = ++diskScanSeq;
         busy = true;
         scanBtn.disabled = true;
-        result.innerHTML = ''; prog.show(); status.textContent = '扫描中…';
+        result.innerHTML = ''; prog.show(); S.set(status, 'running', '扫描中…');
         const unsub = on('job:progress', (d) => {
           /* 旧一趟的进度不能写进新一趟：页面保活复用后序号会变。 */
           if (runToken !== diskScanSeq) return;
-          if (d.kind === 'scan') status.textContent = `已扫描 ${fmtNum(d.files)} 个文件，${fmtBytes(d.size)}`;
+          if (d.kind === 'scan') S.set(status, 'running', `已扫描 ${fmtNum(d.files)} 个文件，${fmtBytes(d.size)}`);
         });
         try {
           const r = await invoke(Channels.CHANNELS.FS.SCAN_TREE, dir, {});
           if (runToken !== diskScanSeq) return;   // 页面已离开，结果不写回
           scanRoot = r.root; topFiles = r.topFiles || [];
-          status.textContent = `完成：${fmtNum(r.files)} 个文件 / ${fmtNum(r.dirCount)} 个文件夹 / 总计 ${fmtBytes(r.totalSize)}`;
-          /* 【先退订再下钻】下钻会发 job:progress，不退订的话它的进度
-           * 会把刚写好的「完成：…」覆盖掉（真机 CDP 验证时抓到：
-           * 完成后状态栏显示「已扫描 1 个文件，5.0 MB」）。 */
+          S.set(status, 'done', `完成：${fmtNum(r.files)} 个文件 / ${fmtNum(r.dirCount)} 个文件夹 / 总计 ${fmtBytes(r.totalSize)}`);
+          /* 【先退订再下钻】下钻会发 job:progress，不退订的话它的进度会把刚写好的
+           * 「完成：…」覆盖掉（真机 CDP 验证时抓到：完成后状态栏显示「已扫描 1 个文件，5.0 MB」）。 */
           try { unsub(); } catch (e) {}
           await openDir(r.root);
         } catch (e) {
           if (runToken !== diskScanSeq) return;
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
         } finally {
           /* 不管这一趟是否已被页面切换作废，都要恢复「可再次开始」：
            * 主进程的扫描已经结束，busy 若留着就会把按钮永久锁死。
@@ -563,8 +563,8 @@
             prog.hide();
             busy = false;
             scanBtn.disabled = false;
-            if (runToken !== diskScanSeq && /扫描中|正在分析|收尾/.test(status.textContent || '')) {
-              status.textContent = '上一轮分析已完成，可重新开始';
+            if (runToken !== diskScanSeq && S.is(status, 'running')) {
+              S.set(status, 'done', '上一轮分析已完成，可重新开始');
             }
           } catch (e) {}
           unsub();
@@ -695,12 +695,12 @@
       let items = [];
       const scanBtn = btn('开始扫描', 'btn-primary', async () => {
         if (!isDesktop) return toast('桌面端可用', 'warn');
-        box.innerHTML = ''; status.textContent = '扫描中…'; scanBtn.disabled = true; cleanBtn.disabled = true;
+        box.innerHTML = ''; S.set(status, 'running', '扫描中…'); scanBtn.disabled = true; cleanBtn.disabled = true;
         try {
           items = await invoke(Channels.CHANNELS.FS.SCAN_JUNK);
-          status.textContent = items.length ? `发现 ${items.length} 类可清理项` : '很干净，没有发现可清理项 ✓';
+          S.set(status, 'done', items.length ? `发现 ${items.length} 类可清理项` : '很干净，没有发现可清理项 ✓');
           draw();
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
         finally { scanBtn.disabled = false; cleanBtn.disabled = false; }
       });
       function draw() {
@@ -764,12 +764,12 @@
        * 60 / 120 秒缓存（lib/query-cache.js）。创建、删除、启用之后立刻重读，
        * 不绕过缓存的话列表最多两分钟不变 —— 用户会以为操作没生效，反复点。 */
       async function load(force) {
-        status.textContent = '读取中…';
+        S.set(status, 'running', '读取中…');
         try {
           const r = await invoke(Channels.CHANNELS.SYS.RESTORE_LIST, { force: !!force });
           points = r.points || [];
           rstrui = r.rstrui || '';
-          if (r.note) status.textContent = r.note;
+          if (r.note) S.set(status, 'running', r.note);
           else status.textContent = points.length
             ? `${points.length} 个还原点（系统盘 ${r.systemDrive || '?'}）`
             : '没有还原点（可能系统保护未启用，或从未创建过）';
@@ -785,7 +785,7 @@
           }
           draw();
         } catch (e) {
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
         }
       }
 
@@ -866,7 +866,7 @@
       let scanningDirs = false;
       /* 删除进行中标志（见 delBtn 的说明）：与 scanningDirs 分开，
        * 因为删除后会立刻重扫，两个状态在那一刻是叠加的。 */
-      let deleting = false; dirIn.addEventListener('input', () => { dirs = []; box.innerHTML = ''; status.textContent = ''; });
+      let deleting = false; dirIn.addEventListener('input', () => { dirs = []; box.innerHTML = ''; S.clear(status); });
       const scanBtn = btn('扫描空目录', 'btn-primary', async () => {
         const dir = dirIn.value.trim();
         if (!dir) return toast('请先选择目录', 'warn');
@@ -876,13 +876,13 @@
         if (deleting) return toast('正在删除空目录，请稍候', 'warn');
         scanningDirs = true;
         scanBtn.disabled = true; dirIn.disabled = true; pickBtn.disabled = true;
-        box.innerHTML = ''; status.textContent = '扫描中…';
+        box.innerHTML = ''; S.set(status, 'running', '扫描中…');
         try {
           const r = await invoke(Channels.CHANNELS.FS.SCAN_EMPTY_DIRS, dir);
           dirs = r.dirs.filter(d => d.path !== dir);
-          status.textContent = dirs.length ? `发现 ${dirs.length} 个空目录` : '没有空目录 ✓';
+          S.set(status, 'done', dirs.length ? `发现 ${dirs.length} 个空目录` : '没有空目录 ✓');
           draw();
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
         finally { scanningDirs = false; scanBtn.disabled = false; dirIn.disabled = false; pickBtn.disabled = false; }
       });
       function draw() {
@@ -990,12 +990,12 @@
         div('field-hint', '列出注册表中的经典右键菜单项。禁用会写入 LegacyDisable 标记（可随时恢复，不删除任何内容）；写入需要管理员权限，普通权限下仅可查看。')));
       async function load() {
         box.innerHTML = '';
-        status.textContent = '读取注册表…';
+        S.set(status, 'running', '读取注册表…');
         try {
           const groups = await invoke(Channels.CHANNELS.CTXMENU.LIST);
           const total = groups.reduce((s, g) => s + g.items.length, 0);
           const disabledN = groups.reduce((s, g) => s + g.items.filter(i => i.disabled).length, 0);
-          status.textContent = `共 ${total} 项，${disabledN} 项已禁用`;
+          S.set(status, 'running', `共 ${total} 项，${disabledN} 项已禁用`);
           for (const g of groups) {
             if (!g.items.length) continue;
             const card = div('card');
@@ -1024,7 +1024,7 @@
             box.appendChild(card);
           }
           if (total === 0) box.appendChild(div('empty-tip', '没有找到可管理的右键菜单项'));
-        } catch (e) { status.textContent = '✗ ' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
       }
       page.appendChild(box);
       load();
@@ -1102,7 +1102,7 @@
         try {
           const rows = await invoke(Channels.CHANNELS.WINMGR.LIST, { force: !!force });
           listBox.innerHTML = '';
-          status.textContent = `${rows.length} 个窗口`;
+          S.set(status, 'running', `${rows.length} 个窗口`);
           for (const w of rows) {
             const row = div('form-row',
               h('span', { class: 'tag ' + (w.topmost ? 'tag-orange' : 'tag-gray'), style: { width: '52px', justifyContent: 'center' } }, w.topmost ? '置顶' : '普通'),
@@ -1274,12 +1274,12 @@
             /* 应用内计时：真的停了，如实说 */
             countdown.textContent = '已停止（离开页面）';
             countdown.className = 'tag tag-gray';
-            status.textContent = '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」';
+            S.set(status, 'running', '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」');
           } else if (mode) {
             /* 系统级定时：仍在生效，只是这个页面不再倒数 */
             countdown.textContent = mode + '（已交给系统）';
             countdown.className = 'tag tag-blue';
-            status.textContent = mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销';
+            S.set(status, 'running', mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销');
           }
           },
         })
@@ -1291,12 +1291,12 @@
             /* 应用内计时：真的停了，如实说 */
             countdown.textContent = '已停止（离开页面）';
             countdown.className = 'tag tag-gray';
-            status.textContent = '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」';
+            S.set(status, 'running', '提醒会在离开页面时停止；若要跨页面提醒请改用「一次性定时」');
           } else if (mode) {
             /* 系统级定时：仍在生效，只是这个页面不再倒数 */
             countdown.textContent = mode + '（已交给系统）';
             countdown.className = 'tag tag-blue';
-            status.textContent = mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销';
+            S.set(status, 'running', mode + ' 的计时由系统/主进程负责，切换页面不影响；可点「取消」撤销');
           }
       });
       /* 【复用回来：系统级定时恢复"会跳动的"倒数】
@@ -1324,7 +1324,7 @@
               mode = ''; targetTs = 0;
               countdown.textContent = '已触发（已结束）';
               countdown.className = 'tag tag-green';
-              status.textContent = '定时已到点执行完毕';
+              S.set(status, 'running', '定时已到点执行完毕');
               return;
             }
             const label = mode;
@@ -1337,7 +1337,7 @@
                 countdown.textContent = '已触发（已结束）'; countdown.className = 'tag tag-green';
                 /* 到点清状态机：同 arm 的说明，避免被 cleanup 误描述成"已停止" */
                 mode = ''; targetTs = 0;
-                status.textContent = '定时已到点执行完毕';
+                S.set(status, 'running', '定时已到点执行完毕');
               } else {
                 countdown.textContent = `${label} ${fmtLeft(left)}`;
               }
@@ -1378,7 +1378,7 @@
             try { new Notification('核核工具箱 · 定时提醒', { body: msgIn.value }); } catch (e) {}
             toast('⏰ ' + msgIn.value, 'info', 5000);
           });
-          status.textContent = `将在 ${mins} 分钟后提醒`;
+          S.set(status, 'running', `将在 ${mins} 分钟后提醒`);
           return;
         }
         const confirmMsg = { shutdown: '关机', restart: '重启', sleep: '睡眠', lock: '锁屏' }[m];
@@ -1429,7 +1429,7 @@
           if (code !== 0) {
             const detail = (runRes && (runRes.stderr || runRes.stdout)) || '';
             if (!pageShown) return;   // 已离开：不弹错，也不记倒计时
-            status.textContent = '✗ 排期失败';
+            S.set(status, 'error', '✗ 排期失败');
             return toast(`无法安排定时${confirmMsg}（shutdown 退出码 ${code}）` + (detail ? '：' + String(detail).split(/\r?\n/)[0] : '')
               + '。常见原因：已有一个关机/重启计划在排队（先点「取消」），或当前权限不足。', 'error', 8000);
           }
@@ -1437,7 +1437,7 @@
            * 此刻不 arm（arm 起的 interval 会没人收）。 */
           if (!pageShown) { mode = confirmMsg; targetTs = Date.now() + mins * 60 * 1000; return; }
           arm(confirmMsg, mins * 60, () => {});
-          status.textContent = `系统将在 ${mins} 分钟后${confirmMsg}（shutdown 计划，可点击取消）`;
+          S.set(status, 'running', `系统将在 ${mins} 分钟后${confirmMsg}（shutdown 计划，可点击取消）`);
         } else {
           if (!(await confirmBox({ title: '定时' + confirmMsg, message: `${mins} 分钟后执行「${confirmMsg}」？`, okText: '确定' }))) return;
           /* 【睡眠/锁屏交给主进程，不用页面 setInterval】
@@ -1459,7 +1459,7 @@
             /* 界面仍显示倒计时，但它只是"展示"，真正的执行在主进程 */
             arm(confirmMsg, mins * 60, () => {});
             const at = new Date(r.item.fireAt);
-            status.textContent = `将在 ${minutesLaterText(at)}（${confirmMsg}）—— 已交给主进程，切换页面不影响`;
+            S.set(status, 'running', `将在 ${minutesLaterText(at)}（${confirmMsg}）—— 已交给主进程，切换页面不影响`);
             loadOnce();
           } catch (e) {
             return toast(window.api.errText(e), 'error');
@@ -1492,7 +1492,7 @@
         if (mode === '提醒') {
           mode = ''; targetTs = 0; onceId = null;
           countdown.textContent = '已取消'; countdown.className = 'tag tag-gray';
-          status.textContent = '已取消提醒';
+          S.set(status, 'cancelled', '已取消提醒');
           return;
         }
         /* 【按"当前是哪一种定时"决定取消什么，而不是一律全清】
@@ -1573,7 +1573,7 @@
           if (!hadMode) ok = planAborted ? '已中止系统里遗留的关机计划' : '没有正在倒计时的定时，系统里也没有待执行的关机计划';
           else if (isShutdownPlan) ok += planAborted ? '（系统关机计划已中止）' : '（系统里已没有待执行的关机计划）';
           if (sideNote) ok += '；' + sideNote + '，如排过关机请手动运行 shutdown /a';
-          status.textContent = ok;
+          S.set(status, 'running', ok);
           return;
         }
         /* 有失败：不清 mode/targetTs（计划可能仍在），把问题如实摆出来 */

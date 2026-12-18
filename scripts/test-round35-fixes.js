@@ -2454,7 +2454,7 @@ t('R194-01 批量重命名必须保留 UNC 路径的双反斜杠前缀', () => {
 t('R194-02 空目录扫描：输入框变化后必须清掉上一棵树的扫描结果', () => {
   const src = readTree('js/tools');
   /* 锁的是：dirs 绑定旧扫描根，改了目录直接点删除会删上一棵树里的空目录。 */
-  assert.ok(/dirIn\.addEventListener\('input'[\s\S]{0,120}?dirs = \[\]; box\.innerHTML = ''; status\.textContent = '';/.test(src),
+  assert.ok(/dirIn\.addEventListener\('input'[\s\S]{0,120}?dirs = \[\]; box\.innerHTML = ''; S\.clear\(status\);/.test(src),
     '输入目录变化后没有清空旧扫描结果');
   /* 锁的是：选择目录也必须走同一套 input 清空逻辑，否则选完目录仍能删旧结果。 */
   assert.ok(/dirIn\.dispatchEvent\(new Event\('input'\)\)/.test(src),

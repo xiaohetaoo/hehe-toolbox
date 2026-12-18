@@ -20,6 +20,7 @@
   const Channels = window.Channels;
   const { div, btn, toast, h, icon } = ui;
   const { invoke } = window.api;
+const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'office';
 
   /** Uint8Array → base64（分块，避免大文件爆栈）。与 pdf-plus 同一写法。 */
@@ -101,7 +102,7 @@
           /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
            * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
           try {
-            if (status.textContent && /生成中|读取中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
           } catch (e) {}
       
           },
@@ -116,7 +117,7 @@
         /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
          * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
         try {
-          if (status.textContent && /生成中|读取中/.test(status.textContent)) status.textContent = '已离开页面，处理已停止';
+          if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
         } catch (e) {}
       })
       };
@@ -126,7 +127,7 @@
       const status = div('field-hint', '');
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = '上一次处理已停止，可重新开始'; } catch (e) {}
+          try { if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始'); } catch (e) {}
         });
       }
       const toolbar = div('form-row');
@@ -147,7 +148,7 @@
            * 操作按钮会被下面的 null 判据拦住，不会误作用于旧文件。 */
           doc = null; srcB64 = null; pageOrder = []; rotations = {};
           pageList.innerHTML = '';
-          status.textContent = '';
+          S.clear(status);
           await loadDoc();
         },
       });
@@ -168,7 +169,7 @@
           toast('pdf-lib 未加载', 'error');
           return;
         }
-        status.textContent = '读取中…';
+        S.set(status, 'running', '读取中…');
         try {
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pdfPath);
           /* 旧一次选择的结果晚到：直接丢，不能覆盖新文件。 */
@@ -184,7 +185,7 @@
           if (loaded.isEncrypted) {
             doc = null; srcB64 = null; pageOrder = []; rotations = {};
             pageList.innerHTML = '';
-            status.textContent = '';
+            S.clear(status);
             toast('该 PDF 已加密，请先用原软件取消密码保护后再处理', 'warn', 4000);
             return;
           }
@@ -194,7 +195,7 @@
           pageOrder = Array.from({ length: doc.getPageCount() }, (_, i) => i + 1);
           rotations = {};
           renderList();
-          status.textContent = '共 ' + doc.getPageCount() + ' 页';
+          S.set(status, 'done', '共 ' + doc.getPageCount() + ' 页');
         } catch (e) {
           /* 【读失败必须把状态清干净，不能留半更新的现场】
            * 第四轮审查：原来先把 srcB64 赋上再 load，load 抛错时只弹 toast。
@@ -205,7 +206,7 @@
           if (myLoad !== loadSeq) return;
           doc = null; srcB64 = null; pageOrder = []; rotations = {};
           pageList.innerHTML = '';
-          status.textContent = '';
+          S.clear(status);
           toast('读取失败：' + window.api.errText(e), 'error');
         }
       }
@@ -216,7 +217,7 @@
         doc = null; srcB64 = null; pdfPath = null; pageOrder = []; rotations = {};
         fileHint.textContent = '未选择文件';
         pageList.innerHTML = '';
-        status.textContent = '';
+        S.clear(status);
       }
 
       function renderList() {
@@ -292,7 +293,7 @@
       async function saveAs(defaultName) {
         const runToken = ++pagesRunSeq;
         try {
-          status.textContent = '生成中…';
+          S.set(status, 'running', '生成中…');
           const bytes = await build();
           if (runToken !== pagesRunSeq) return;   // 页面已离开
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, {
@@ -300,16 +301,16 @@
             defaultPath: String(pdfPath).replace(/\.pdf$/i, '') + (defaultName || '-edited') + '.pdf',
             filters: [{ name: 'PDF', extensions: ['pdf'] }],
           });
-          if (!outPath) { status.textContent = ''; return; }
+          if (!outPath) { S.clear(status); return; }
           if (runToken !== pagesRunSeq) return;   // 选保存框期间离开了页面：不再写盘
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (runToken !== pagesRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
           const before = srcB64.length * 0.75;
-          status.textContent = '已保存：' + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）';
+          S.set(status, 'done', '已保存：' + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）');
           toast('已保存：' + outPath, 'success', 4000);
         } catch (e) {
           if (runToken !== pagesRunSeq) return;   // 过期的失败不弹错
-          status.textContent = '';
+          S.clear(status);
           toast(window.api.errText(e), 'error');
         }
       }

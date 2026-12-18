@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, toast, copyText, convertLayout, renderTable, fmtNum, makeButtonLike } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'text';
   const TEXT_EXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'xml', 'html', 'htm', 'css', 'js', 'ts', 'tsx', 'jsx', 'py', 'java', 'c', 'cpp', 'h', 'log', 'ini', 'conf', 'sql', 'sh', 'bat', 'ps1'];
@@ -423,7 +424,7 @@
           it.addEventListener('click', () => openNote(n));
           sideList.appendChild(it);
         }
-        status.textContent = notes.length + ' 篇' + (q || tagNow ? '（已过滤）' : '');
+        S.set(status, 'running', notes.length + ' 篇' + (q || tagNow ? '（已过滤）' : ''));
       }
       async function openNote(n) {
         /* 【不能静默覆盖未保存的编辑】openNote 会直接把 ta.value 换成
@@ -515,7 +516,7 @@
              * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
              * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
             if (auto) {
-              if (page.isConnected !== false) status.textContent = '自动保存已跳过：无法确认同名笔记是否存在';
+              if (page.isConnected !== false) S.set(status, 'running', '自动保存已跳过：无法确认同名笔记是否存在');
               return;
             }
             if (!quiet && page.isConnected !== false) toast('无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e), 'error', 5000);
@@ -523,7 +524,7 @@
           }
           if (exists) {
             if (auto) {
-              if (page.isConnected !== false) status.textContent = '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖';
+              if (page.isConnected !== false) S.set(status, 'running', '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖');
               return;
             }
             if (page.isConnected === false) return;
@@ -668,7 +669,7 @@
           notesDir = info.userData + '/notes';
           await invoke(Channels.CHANNELS.FS.MKDIR, notesDir).catch(() => {});
           await refreshList();
-        } catch (e) { status.textContent = '初始化失败：' + window.api.errText(e); }
+        } catch (e) { S.set(status, 'error', '初始化失败：' + window.api.errText(e)); }
       })();
     }
   });
@@ -712,8 +713,8 @@
         dropSub();
         resetUi();
         /* 空闲时离开不改状态行（别把"✓ 已导出"之类的结果冲掉） */
-        if (leftPage && !/朗读中/.test(status.textContent || '')) return;
-        status.textContent = leftPage ? '已离开页面，朗读已停止' : '已停止朗读';
+        if (leftPage && S.get(status) !== 'running') return;
+        S.set(status, 'left', leftPage ? '已离开页面，朗读已停止' : '已停止朗读');
       }
       const stopBtn = btn('停止', 'btn-danger-plain', () => { doStop(false); }, 'square');
       stopBtn.disabled = true;
@@ -721,7 +722,7 @@
       volIn.addEventListener('input', () => volLabel.textContent = volIn.value);
       invoke(Channels.CHANNELS.TTS.VOICES).then((r) => {
         for (const v of r.voices) voiceSel.appendChild(h('option', { value: v }, v));
-      }).catch(() => { status.textContent = '语音引擎检测失败'; });
+      }).catch(() => { S.set(status, 'error', '语音引擎检测失败'); });
       /* 【页面生命周期】朗读这一块原来还是裸 App.onCleanup，
        * 是全项目迁移到统一接入后唯一漏下的一处。doStop(true) 与 onEnter
        * 的动作不变，只换注册方式（模块缺失时是空壳，但两者仍会执行）。 */
@@ -729,13 +730,13 @@
         ? window.registerPageLifecycle('text-speak', {
           onLeave() { doStop(true); },
           onEnter() {
-            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+            try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
           },
         })
         : null;
       if (!lcSpeak) window.App.onCleanup(() => { doStop(true); });
       if (!lcSpeak && window.App.onEnter) window.App.onEnter(() => {
-        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+        try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
       });
       async function speak() {
         const text = ta.value.trim();
@@ -743,7 +744,7 @@
         if (text.length > 5000) return toast('文本过长（>5000 字），请分段朗读', 'warn');
         const runToken = ++speakSeq;
         speakBtn.disabled = true; stopBtn.disabled = false;
-        status.textContent = '朗读中…';
+        S.set(status, 'running', '朗读中…');
         /* 同一页面同时最多一个订阅：重开朗读先退掉上一条（否则两条监听器都认领同一批事件） */
         dropSub();
         /* job:stream 是全局通道：别的任务（下载/媒体转换/卸载）结束时也会广播 {done:true}，
@@ -762,7 +763,7 @@
               /* 已过期：界面属于下一趟（或已被停止/离开复位），不改 */
               if (runToken !== speakSeq) return;
               resetUi();
-              status.textContent = '✓ 朗读结束';
+              S.set(status, 'running', '✓ 朗读结束');
             }
           } catch (e) {}
         });
@@ -807,10 +808,10 @@
                 return;
               }
               if (!p || page.isConnected === false) return;
-              status.textContent = '导出中…';
+              S.set(status, 'running', '导出中…');
               /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
-              try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); if (page.isConnected === false) return; status.textContent = '✓ 已导出：' + p; toast('导出完成', 'success'); }
-              catch (e) { if (page.isConnected === false) return; status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }
+              try { const r = await invoke(Channels.CHANNELS.TTS.WAV, { text, out: p, voice: voiceSel.value, rate: +rateIn.value, volume: +volIn.value }); if (page.isConnected === false) return; S.set(status, 'done', '✓ 已导出：' + p); toast('导出完成', 'success'); }
+              catch (e) { if (page.isConnected === false) return; S.set(status, 'error', '✗ ' + window.api.errText(e)); toast(window.api.errText(e), 'error'); }
             } finally { wavBusy = false; }
           }, 'save'), status),
         div('field-hint', '使用 Windows 内置语音（设置 → 时间和语言 → 语音 可安装更多音色，如中文 Huihui）')));

@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, renderTable, copyText, progressEl, guard } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'net';
 
   register({
@@ -40,7 +41,7 @@
         state.ip = ifaceSel.value || null;
         state.result = null;
         resultBox.innerHTML = '';
-        status.textContent = '已切换到 ' + (ifaceSel.value || '（默认）') + '，点「开始扫描」重扫';
+        S.set(status, 'running', '已切换到 ' + (ifaceSel.value || '（默认）') + '，点「开始扫描」重扫');
       });
       const resultBox = div('');
 
@@ -80,7 +81,7 @@
         stopRequested = false;
         curJobId = null;
         prog.show(); prog.set(0);
-        status.textContent = '正在扫描本机所在网段…（约 10–30 秒）';
+        S.set(status, 'running', '正在扫描本机所在网段…（约 10–30 秒）');
         resultBox.innerHTML = '';
 
         /* 订阅进度：254 个地址分批扫，界面上要有推进感。
@@ -117,12 +118,12 @@
           if (d.phase === 'resolve') {
             const rp = d.total ? Math.round(d.done / d.total * 100) : 0;
             prog.set(rp);
-            status.textContent = '正在反查主机名 ' + d.done + '/' + d.total + '…（已发现 ' + (d.found || 0) + ' 台响应）';
+            S.set(status, 'running', '正在反查主机名 ' + d.done + '/' + d.total + '…（已发现 ' + (d.found || 0) + ' 台响应）');
             return;
           }
           const pct = d.total ? Math.round(d.done / d.total * 100) : 0;
           prog.set(pct);
-          status.textContent = '扫描中 ' + d.done + '/' + d.total + '，已发现 ' + (d.found || 0) + ' 台响应';
+          S.set(status, 'running', '扫描中 ' + d.done + '/' + d.total + '，已发现 ' + (d.found || 0) + ' 台响应');
         });
         /* 外层仍记「当前那一份」，供离开页面时统一退订；旧的一趟在
          * finally 里只碰自己的 myUnsub，不会把这里指向的新监听清掉。 */
@@ -138,17 +139,17 @@
           state.result = r;
           render();
           syncIfaceSel(r);
-          status.textContent = '完成：发现 ' + r.devices.length + ' 台设备';
+          S.set(status, 'done', '完成：发现 ' + r.devices.length + ' 台设备');
         } catch (e) {
           if (runToken !== scanRunSeq) return;   // 过期的失败不弹错
           /* 用户主动点「停止」时主进程抛的是「已取消」，这不是错误 */
           if (stopRequested) {
             stopRequested = false;
-            status.textContent = '已停止扫描';
+            S.set(status, 'cancelled', '已停止扫描');
             toast('已停止扫描', 'info');
             return;
           }
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
           toast(window.api.errText(e), 'error');
         } finally {
           /* 只退自己那一份；共享的 unsub 可能已经指向新一趟的监听。 */
@@ -285,7 +286,7 @@
         if (!curJobId) return toast('还没有可停止的扫描', 'warn');
         stopRequested = true;
         stopBtn.disabled = true;
-        status.textContent = '正在停止…';
+        S.set(status, 'running', '正在停止…');
         const jid = curJobId;
         try { await invoke(Channels.CHANNELS.JOB.KILL, jid); }
         catch (e) { /* 任务可能刚好自己结束；stopRequested 留给 catch 分支判断 */ }
@@ -327,7 +328,7 @@
               prog.hide();
               scanBtn.disabled = false;
               stopBtn.disabled = true;
-              status.textContent = '已离开页面，上一轮扫描已作废并停止';
+              S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
             } catch (e) {}
           },
           onEnter() {
@@ -337,8 +338,8 @@
             try {
               scanBtn.disabled = false;
               prog.hide();
-              if (/^已离开页面|正在扫描|扫描中|反查主机名/.test(status.textContent || '')) {
-                status.textContent = '上一次扫描已中断，可重新开始';
+              if (S.get(status) === 'left') {
+                S.set(status, 'cancelled', '上一次扫描已中断，可重新开始');
               }
             } catch (e) {}
           },
@@ -356,7 +357,7 @@
           prog.hide();
           scanBtn.disabled = false;
           stopBtn.disabled = true;
-          status.textContent = '已离开页面，上一轮扫描已作废并停止';
+          S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
         } catch (e) {}
       });
       if (!lc && window.App.onEnter) {
@@ -365,8 +366,8 @@
           try {
             scanBtn.disabled = false;
             prog.hide();
-            if (/^已离开页面|正在扫描|扫描中|反查主机名/.test(status.textContent || '')) {
-              status.textContent = '上一次扫描已中断，可重新开始';
+            if (S.get(status) === 'left') {
+              S.set(status, 'cancelled', '上一次扫描已中断，可重新开始');
             }
           } catch (e) {}
         });

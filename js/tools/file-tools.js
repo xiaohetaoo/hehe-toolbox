@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { escapeHtml, div, btn, guard, toast, copyText, confirmBox, alertBox, filePicker, renderTable, fmtBytes, progressEl } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   /* EXIF 解析搬到了 lib/exif.js（纯函数，可单测，也被 exif-view 复用）。
    * 【为什么用 require 而不是 window.xxx】
    * 渲染层是 contextIsolation + sandbox:false，项目里已有先例
@@ -20,7 +21,6 @@
   const MOD = 'file';
 
   /* 拼「批量操作失败明细」的文本 —— 实现在 lib/fail-text.js（任务 2）。
-   *
    * 【为什么从这里搬走】
    * 这段逻辑原来内联在两次 alertBox 调用里，于是测试只能去匹配源码形态
    * （`/alertBox\({[\s\S]{0,200}部分文件未能重命名/`），而那条断言锁住的
@@ -840,7 +840,7 @@
         dedupeJobId = null;
         const dir = dirInput.value.trim();
         if (!dir) { dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true; return toast('请先选择目录', 'warn'); }
-        resultBox.innerHTML = ''; status.textContent = '扫描中…';
+        resultBox.innerHTML = ''; S.set(status, 'running', '扫描中…');
         /* 只认本轮：job:progress 的 id 是主进程内部生成的，渲染层拿不到；
          * 用轮次序号把上一轮迟到的进度丢掉，避免状态行在两轮之间跳动。
          * 【顺手从第一条进度里认领 job id】
@@ -882,7 +882,7 @@
         stopDedupeBtn.disabled = true;
         const jid = dedupeJobId;
         dedupeJobId = null;
-        status.textContent = '已停止扫描';
+        S.set(status, 'cancelled', '已停止扫描');
         if (jid) { try { await invoke(Channels.CHANNELS.JOB.KILL, jid); } catch (e) { /* 任务可能刚好自己结束 */ } }
       });
       stopDedupeBtn.disabled = true;
@@ -1251,7 +1251,7 @@
          * 而不是等异步回来（那时可能已经不在这一页了）。 */
         try {
           startBtn.disabled = false; stopBtn.disabled = true;
-          status.textContent = '已停止';
+          S.set(status, 'cancelled', '已停止');
         } catch (e) {}
       }
       const stopBtn = btn('停止', 'btn-danger-plain', doStop, 'square');
@@ -1273,7 +1273,7 @@
              * 状态行还写着「搜索中…」，而任务早已被杀。 */
             try {
               startBtn.disabled = false; stopBtn.disabled = true;
-              status.textContent = '已离开页面，搜索已停止';
+              S.set(status, 'left', '已离开页面，搜索已停止');
             } catch (e) {}
           },
         })
@@ -1284,12 +1284,12 @@
         if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
         try {
           startBtn.disabled = false; stopBtn.disabled = true;
-          status.textContent = '已离开页面，搜索已停止';
+          S.set(status, 'left', '已离开页面，搜索已停止');
         } catch (e) {}
       });
       if (window.App.onEnter) window.App.onEnter(() => {
         searchRunSeq++;
-        try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
+        try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
       });
       // 持久单表流式追加
       let resTbody = null;
@@ -1323,7 +1323,7 @@
         if (!q) return toast('请输入搜索内容', 'warn');
         if (regexChk.checked) { try { new RegExp(q); } catch (e) { return toast('正则无效：' + window.api.errText(e), 'error'); } }
         const runToken = ++searchRunSeq;
-        resTbody = null; listBox.innerHTML = ''; status.textContent = '搜索中…';
+        resTbody = null; listBox.innerHTML = ''; S.set(status, 'running', '搜索中…');
         startBtn.disabled = true; stopBtn.disabled = false;
         /* 上一轮如果还在（正常路径已经退订过，这里兜底），先退掉再挂新的，
          * 否则同时存在两个订阅、同一批行会被 appendRows 两次。 */
@@ -1336,10 +1336,10 @@
           try {
             const j = JSON.parse(d.data);
             if (j.rows) { n += j.rows.length; appendRows(j.rows); }
-            if (j.scanned != null && !j.done) status.textContent = `已遍历 ${(j.walked || 0).toLocaleString()} 个，已搜索 ${j.scanned.toLocaleString()} 个 · 命中 ${n} 行…`;
+            if (j.scanned != null && !j.done) S.set(status, 'running', `已遍历 ${(j.walked || 0).toLocaleString()} 个，已搜索 ${j.scanned.toLocaleString()} 个 · 命中 ${n} 行…`);
             if (j.done) {
               startBtn.disabled = false; stopBtn.disabled = true; jobId = null;
-              status.textContent = j.error ? ('✗ ' + j.error) : `完成：命中 ${j.matched} 行 · 搜索 ${j.scanned.toLocaleString()} 个文件（遍历 ${(j.walked || 0).toLocaleString()} 个）· ${j.ms}ms`;
+              S.set(status, j.error ? 'error' : 'done', j.error ? ('✗ ' + j.error) : `完成：命中 ${j.matched} 行 · 搜索 ${j.scanned.toLocaleString()} 个文件（遍历 ${(j.walked || 0).toLocaleString()} 个）· ${j.ms}ms`);
             }
           } catch (e) {}
         }, { filter: (d) => d.csToken === String(runToken) });
@@ -1366,7 +1366,7 @@
           try { if (unsub) { unsub(); unsub = null; } } catch (e2) {}
           startBtn.disabled = false; stopBtn.disabled = true;
           jobId = null;
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
           toast(window.api.errText(e), 'error');
           return;
         }

@@ -61,7 +61,7 @@ t('R256-04 PDF 另存/水印/瘦身/提取文字写盘返回后补离页守卫',
     'PDF 另存写盘后缺少离页守卫');
   /* 锁的是：PDF 水印/瘦身写盘期间离页仍写旧状态并弹成功提示。 */
   assert.ok(/WRITE_FILE_B64, outPath, arrayB64\(bytes\)\);\s+if \(runToken !== wmRunSeq\) return;\s+const before = r\.b64\.length/.test(TOOLS) &&
-    /WRITE_FILE_B64, outPath, arrayB64\(bytes\)\);\s+if \(runToken !== slimRunSeq\) return;\s+status\.textContent = '完成：' \+ outPath;/.test(TOOLS),
+    /WRITE_FILE_B64, outPath, arrayB64\(bytes\)\);\s+if \(runToken !== slimRunSeq\) return;\s+S\.set\(status, 'done', '完成：' \+ outPath\);/.test(TOOLS),
     'PDF 水印/瘦身写盘后缺少离页守卫');
   /* 锁的是：提取文字另存为在保存框/写文本返回后离页仍弹 toast。 */
   assert.ok(/if \(!p \|\| page\.isConnected === false\) return;[\s\S]{0,120}if \(page\.isConnected === false\) return;/.test(TOOLS) &&

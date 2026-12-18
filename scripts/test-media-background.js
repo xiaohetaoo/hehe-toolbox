@@ -108,6 +108,15 @@ function makeHarness(spec, opts) {
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
+  /* 状态行语义状态（js/status.js）的轻量替身：假 DOM 没有属性表，只挂普通字段。 */
+  sandbox.Status = {
+    set(el, st, text) { if (el) { el.__st = st; if (text !== undefined) el.textContent = text; } return el; },
+    get: (el) => (el && el.__st) || 'idle',
+    is: (el, ...sts) => sts.includes((el && el.__st) || 'idle'),
+    isRunning: (el) => ((el && el.__st) || 'idle') === 'running',
+    isFinished: (el) => ['done', 'error', 'cancelled'].includes((el && el.__st) || 'idle'),
+    clear(el) { if (el) { el.__st = 'idle'; el.textContent = ''; } return el; },
+  };
   sandbox.h = (tag, attrs, ...kids) => new El(tag, attrs, kids.map((k) => (typeof k === 'string' ? Object.assign(new El('#text'), { _text: k }) : k)));
   const div = (...args) => {
     const kids = [];

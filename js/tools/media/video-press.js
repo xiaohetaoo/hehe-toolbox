@@ -4,6 +4,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, filePicker, fmtBytes } = window.ui;
   const { invoke } = window.api;
+  const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
 register({
@@ -90,7 +91,7 @@ register({
         if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
         adoptedId = null; running = false; jobStarted = false; runJobId = null;
         resetPressUi();
-        if (msg) status.textContent = msg;
+        if (msg) S.set(status, 'running', msg);
       }
       function detachAdopted() {
         clearBgPoll();
@@ -102,14 +103,14 @@ register({
         adoptedId = id; runJobId = id; running = true; jobStarted = false;
         startBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
-        status.textContent = '检测到后台压制任务，正在接上进度…';
+        S.set(status, 'running', '检测到后台压制任务，正在接上进度…');
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('prs', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.stage === 'start') status.textContent = '后台压制中…';
-              else if (j.pct != null) status.textContent = '后台压制中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%';
-              else if (j.done) status.textContent = '后台压制中：已完成一项';
+              if (j.stage === 'start') S.set(status, 'running', '后台压制中…');
+              else if (j.pct != null) S.set(status, 'running', '后台压制中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
+              else if (j.done) S.set(status, 'done', '后台压制中：已完成一项');
             } catch (e) {}
           }, { claimId: id });
         }
@@ -160,7 +161,7 @@ register({
             if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
             if (bar) bar.style.width = '0%';
           }
-          status.textContent = '已取消压制，已完成的文件保留';
+          S.set(status, 'cancelled', '已取消压制，已完成的文件保留');
         } catch (e) {}
       }
       function pageCleanup(leftPage) {
@@ -172,8 +173,8 @@ register({
         const keep = leftPage !== false && jobStarted
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
-          if (status.textContent && !/^完成|^✗/.test(status.textContent)) {
-            status.textContent = '压制在后台继续，可在顶栏任务中心查看进度';
+          if (!S.isFinished(status)) {
+            S.set(status, 'running', '压制在后台继续，可在顶栏任务中心查看进度');
           }
           return;
         }
@@ -198,7 +199,7 @@ register({
           }
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」，
            * 用户明明是自己点的取消，却被告知离开了页面。 */
-          if (status.textContent && !/^完成|^✗/.test(status.textContent)) status.textContent = leftPage !== false ? '已离开页面，压制已取消' : '已取消压制，已完成的文件保留';
+          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，压制已取消' : '已取消压制，已完成的文件保留');
         } catch (e) {}
       }
       function enterPage() {
@@ -206,7 +207,7 @@ register({
         try {
           if (running && !adoptedId) { startBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
           else if (!running) resetPressUi();
-          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+          if (!running && S.get(status) === 'left') S.clear(status);
         } catch (e) {}
         checkBackgroundJob();
       }
@@ -258,7 +259,7 @@ register({
         if (runToken !== pressRunSeq) return;
         cancelBtn.disabled = false;
         picker.setLocked(true);
-        status.textContent = '';
+        S.clear(status);
         runJobId = null;
         const outDir = outDirIn.value.trim() || (window.PathText.dirname(picker.paths[0]) + '/hehe-pressed');
         // job id 从流事件里取：invoke 要等全部压制结束才返回，那时已经来不及取消了
@@ -358,12 +359,12 @@ register({
           const hwInfo = hwN || fallbackN
             ? `，硬件编码 ${hwN} 个${fallbackN ? `，回退 CPU ${fallbackN} 个` : ''}`
             : '';
-          status.textContent = `完成：成功 ${okN} / ${r.results.length}${r.canceled ? '（已取消）' : ''}${hwInfo}，共节省 ${fmtBytes(saveB)}，输出目录 ${outDir}`;
+          S.set(status, 'cancelled', `完成：成功 ${okN} / ${r.results.length}${r.canceled ? '（已取消）' : ''}${hwInfo}，共节省 ${fmtBytes(saveB)}，输出目录 ${outDir}`);
           if (onScreen) toast(`压制完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
-          status.textContent = '✗ ' + window.api.errText(e);
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
           if (onScreen) toast(window.api.errText(e), 'error');
         }
         } finally {
