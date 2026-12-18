@@ -13,80 +13,68 @@
     desc: 'HEX / RGB / HSL / HSV 互转与预览，配套取色器使用', descEn: 'Convert and preview HEX / RGB / HSL / HSV, pairs with the color picker',
     keywords: ['颜色', 'hex', 'rgb', 'hsl', 'hsv'],
     render(page) {
+      const C = window.ColorUtils;
       const preview = h('div', { style: { width: '100%', height: '80px', borderRadius: '8px', border: '1px solid var(--border)' } });
       const inputs = {};
       let updating = false;
-      function hexToRgb(hex) {
-        hex = hex.replace('#', '');
-        if (hex.length === 3) hex = [...hex].map(c => c + c).join('');
-        return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-      }
-      function rgbToHex(r, g, b) { return '#' + [r, g, b].map(x => Math.round(x).toString(16).padStart(2, '0')).join('').toUpperCase(); }
-      function rgbToHsl(r, g, b) {
-        r /= 255; g /= 255; b /= 255;
-        const max = Math.max(r, g, b), min = Math.min(r, g, b);
-        let h = 0, s = 0; const l = (max + min) / 2;
-        if (max !== min) {
-          const d = max - min;
-          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-          h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-          h *= 60;
-        }
-        return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
-      }
-      function hslToRgb(h, s, l) {
-        s /= 100; l /= 100;
-        const k = n => (n + h / 30) % 12;
-        const a = s * Math.min(l, 1 - l);
-        const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-        return [f(0) * 255, f(8) * 255, f(4) * 255];
-      }
-      function rgbToHsv(r, g, b) {
-        r /= 255; g /= 255; b /= 255;
-        const max = Math.max(r, g, b), min = Math.min(r, g, b);
-        const d = max - min;
-        let h = 0;
-        if (d) { h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
-        return [Math.round(h), Math.round(max ? d / max * 100 : 0), Math.round(max * 100)];
-      }
-      function hsvToRgb(h, s, v) {
-        s /= 100; v /= 100;
-        const k = n => (n + h / 60) % 6;
-        const f = n => v - v * s * Math.max(0, Math.min(k(n), 4 - k(n), 1));
-        return [f(5) * 255, f(3) * 255, f(1) * 255];
-      }
+      let currentRgb = [22, 93, 255];
+      const lumEl = h('div', { style: { marginTop: '8px', fontSize: '14px', fontWeight: 500 } });
       function update(from, val) {
         if (updating) return;
         updating = true;
         try {
-          let r, g, b;
-          if (from === 'hex') { [r, g, b] = hexToRgb(val); }
-          else if (from === 'rgb') { const m = val.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/); if (!m) throw 0; [r, g, b] = [+m[1], +m[2], +m[3]]; }
-          else if (from === 'hsl') { const m = val.match(/(\d+)\D+(\d+)\D+(\d+)/); if (!m) throw 0; [r, g, b] = hslToRgb(+m[1], +m[2], +m[3]).map(Math.round); }
-          else if (from === 'hsv') { const m = val.match(/(\d+)\D+(\d+)\D+(\d+)/); if (!m) throw 0; [r, g, b] = hsvToRgb(+m[1], +m[2], +m[3]).map(Math.round); }
-          if ([r, g, b].some(x => isNaN(x) || x < 0 || x > 255)) throw 0;
-          const hex = rgbToHex(r, g, b);
+          const raw = String(val == null ? '' : val).trim();
+          if (!raw) { lumEl.textContent = ''; updating = false; return; }
+          let rgb;
+          if (from === 'hex') rgb = C.hexToRgb(raw);
+          else if (from === 'rgb') {
+            const m = raw.match(/(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/);
+            if (!m) throw new Error('RGB 需要「r, g, b」三个数字');
+            rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+            if (rgb.some(x => !Number.isFinite(x) || x < 0 || x > 255)) throw new Error('RGB 每个分量必须在 0–255 之间');
+            rgb = rgb.map(Math.round);
+          } else if (from === 'hsl' || from === 'hsv') {
+            const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
+            if (!m) throw new Error('请输入「数字, 数字, 数字」');
+            const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
+            if (![a, b, c].every(Number.isFinite) || b < 0 || b > 100 || c < 0 || c > 100) {
+              throw new Error('百分比分量必须在 0–100 之间');
+            }
+            const got = from === 'hsl' ? C.hslToRgb(a, b, c) : C.hsvToRgb(a, b, c);
+            rgb = got.map((x) => C.clampByte(x));
+          } else if (from === 'cmyk') {
+            const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
+            if (!m) throw new Error('CMYK 需要「c, m, y, k」四个数字');
+            const vals = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+            if (vals.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) throw new Error('CMYK 分量必须在 0–100 之间');
+            rgb = C.cmykToRgb(vals[0], vals[1], vals[2], vals[3]).map((x) => C.clampByte(x));
+          }
+          const [r, g, b] = rgb;
+          currentRgb = [r, g, b];
+          const hex = C.rgbToHex(r, g, b);
           preview.style.background = hex;
-          const [hh, ss, ll] = rgbToHsl(r, g, b);
-          const [hv, sv, vv] = rgbToHsv(r, g, b);
+          const [hh, ss, ll] = C.rgbToHsl(r, g, b);
+          const [hv, sv, vv] = C.rgbToHsv(r, g, b);
+          const [cc, mm, yy, kk] = C.rgbToCmyk(r, g, b);
           if (from !== 'hex') inputs.hex.value = hex;
           if (from !== 'rgb') inputs.rgb.value = `${r}, ${g}, ${b}`;
           if (from !== 'hsl') inputs.hsl.value = `${hh}, ${ss}%, ${ll}%`;
           if (from !== 'hsv') inputs.hsv.value = `${hv}, ${sv}%, ${vv}%`;
-          lumEl.textContent = `亮度参考文本 · 对比度自检`;
+          if (from !== 'cmyk') inputs.cmyk.value = `${cc}%, ${mm}%, ${yy}%, ${kk}%`;
+          lumEl.textContent = `亮度参考文本 · 对比度自检（点击色块可复制）`;
           lumEl.style.color = hex;
+          renderDerived(rgb);
         } catch (e) {
           /* 【非法输入不能静默】原来这里只有空 catch：用户把 HEX 写成
            * `#12`、RGB 写成 `999,0,0` 时，预览仍停在上一组颜色、亮度文本
            * 也仍是上一组的颜色 —— 看起来像“输入生效了”，实际什么都没变。
            * 明确说格式不对，避免照着旧值去复制。 */
-          lumEl.textContent = '格式不正确：HEX 用 #RRGGBB，RGB/HSL/HSV 用「数字, 数字, 数字」';
+          lumEl.textContent = '格式不正确：' + (e && e.message ? e.message : 'HEX 用 #RRGGBB，RGB/HSL/HSV/CMYK 用逗号分隔数字');
           lumEl.style.color = 'var(--danger-text, #C62828)';
         }
         updating = false;
       }
-      const lumEl = h('div', { style: { marginTop: '8px', fontSize: '14px', fontWeight: 500 } });
-      const defs = [['hex', 'HEX', '#165DFF'], ['rgb', 'RGB', '22, 93, 255'], ['hsl', 'HSL', '217, 100%, 55%'], ['hsv', 'HSV', '218, 91%, 100%']];
+      const defs = [['hex', 'HEX', '#165DFF'], ['rgb', 'RGB', '22, 93, 255'], ['hsl', 'HSL', '217, 100%, 55%'], ['hsv', 'HSV', '218, 91%, 100%'], ['cmyk', 'CMYK', '0%, 91%, 100%, 0%']];
       const card = div('card', div('card-title', '颜色'), preview, lumEl);
       for (const [key, label, def] of defs) {
         const inp = h('input', { class: 'input mono input-sm', value: def, style: { width: '200px' } });
@@ -96,6 +84,87 @@
           btn('复制', 'btn-sm btn-text', () => copyText(inp.value))));
       }
       page.appendChild(card);
+
+      function swatch(hex, label) {
+        const box = div('');
+        box.style.cssText = 'width:112px;border:1px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--card-bg);';
+        const color = div('');
+        color.style.cssText = 'height:52px;background:' + hex + ';border-bottom:1px solid var(--border);';
+        const meta = div('');
+        meta.style.cssText = 'padding:6px 8px;line-height:1.35;';
+        const nameEl = h('div', { style: { fontSize: '12px', fontWeight: '500' } }, label);
+        const hexEl = h('div', { class: 'mono', style: { fontSize: '11px', color: 'var(--text-2)' } }, hex);
+        meta.appendChild(nameEl); meta.appendChild(hexEl);
+        box.appendChild(color); box.appendChild(meta);
+        box.title = '点击复制 ' + hex;
+        box.addEventListener('click', () => { copyText(hex); toast('已复制 ' + hex, 'success'); });
+        return box;
+      }
+
+      const targetIn = h('input', { class: 'input mono input-sm', value: '#FFFFFF', style: { width: '200px' } });
+      const contrastPreview = div('form-row');
+      contrastPreview.style.gap = '10px';
+      const contrastEl = div('field-hint', '');
+      contrastEl.style.whiteSpace = 'pre-wrap';
+      const contrastCard = div('card', div('card-title', 'WCAG 对比度'),
+        div('form-row', h('span', { class: 'form-label' }, '对比色'), targetIn,
+          btn('复制', 'btn-sm btn-text', () => copyText(targetIn.value))),
+        contrastPreview, contrastEl);
+      page.appendChild(contrastCard);
+
+      const paletteBox = div('form-row');
+      paletteBox.style.cssText = 'flex-wrap:wrap;gap:8px;';
+      page.appendChild(div('card', div('card-title', '色板（点击色块复制 HEX）'), paletteBox));
+
+      const blindBox = div('form-row');
+      blindBox.style.cssText = 'flex-wrap:wrap;gap:8px;';
+      page.appendChild(div('card', div('card-title', '色盲视觉模拟（点击色块复制 HEX）'), blindBox));
+
+      function updateContrast() {
+        contrastPreview.innerHTML = '';
+        contrastEl.style.color = '';
+        try {
+          const [r, g, b] = C.hexToRgb(targetIn.value.trim());
+          const ratio = C.contrastRatio(currentRgb, [r, g, b]);
+          const lv = C.wcagLevels(ratio);
+          const baseHex = C.rgbToHex(...currentRgb);
+          const targetHex = C.rgbToHex(r, g, b);
+          const sample = (bg, fg) => {
+            const s = div('', '示例文字 Aa');
+            s.style.cssText = 'flex:1;min-height:64px;display:flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid var(--border);font-weight:600;background:' + bg + ';color:' + fg + ';';
+            return s;
+          };
+          contrastPreview.appendChild(sample(baseHex, targetHex));
+          contrastPreview.appendChild(sample(targetHex, baseHex));
+          const mark = (ok) => ok ? '✓' : '✗';
+          contrastEl.textContent = '对比度 ' + ratio.toFixed(2) + ' : 1　'
+            + 'AA 正文 ' + mark(lv.aaNormal) + '　AA 大字 ' + mark(lv.aaLarge)
+            + '　AAA 正文 ' + mark(lv.aaaNormal) + '　AAA 大字 ' + mark(lv.aaaLarge);
+          contrastEl.style.color = lv.aaNormal ? 'var(--success-text)' : 'var(--warning-text)';
+        } catch (e) {
+          contrastEl.textContent = '对比色格式不正确：' + (e && e.message ? e.message : 'HEX 用 #RRGGBB');
+          contrastEl.style.color = 'var(--danger-text, #C62828)';
+        }
+      }
+
+      function renderDerived(rgb) {
+        paletteBox.innerHTML = '';
+        for (const item of C.palette(rgb)) paletteBox.appendChild(swatch(item.hex, item.name));
+        blindBox.innerHTML = '';
+        const labels = {
+          protanopia: '红色盲 Protanopia',
+          deuteranopia: '绿色盲 Deuteranopia',
+          tritanopia: '蓝色盲 Tritanopia',
+          achromatopsia: '全色盲 Achromatopsia',
+        };
+        for (const type of C.COLOR_BLIND_TYPES) {
+          const sim = C.simulateColorBlind(rgb, type);
+          blindBox.appendChild(swatch(C.rgbToHex(...sim), labels[type] || type));
+        }
+        updateContrast();
+      }
+
+      targetIn.addEventListener('input', updateContrast);
       update('hex', '#165DFF');
     }
   });
