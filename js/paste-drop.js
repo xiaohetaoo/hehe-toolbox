@@ -20,7 +20,7 @@
     return m ? m[1] : '';
   }
   function acceptInfo(accept) {
-    if (!accept) return { test: () => true, label: '任意文件' };
+    if (!accept) return { test: () => true, label: tr('pasteDrop.anyFile', null, '任意文件') };
     if (typeof accept === 'function') return { test: (name) => { try { return !!accept(name); } catch (e) { return false; } }, label: '' };
     if (accept instanceof RegExp) return { test: (name) => accept.test(name), label: String(accept) };
     const list = (Array.isArray(accept) ? accept : String(accept).split(/[,\s]+/)).map((x) => String(x).toLowerCase().replace(/^\./, '')).filter(Boolean);
@@ -69,11 +69,11 @@
         return { path, name: baseName(path), text: r && r.content != null ? r.content : '', size: r && r.size, encoding: r && r.encoding };
       }
       if (file && typeof file.text === 'function') {
-        if (file.size > MAX_TEXT_BYTES) throw new Error('文件超过 8MB 限制');
+        if (file.size > MAX_TEXT_BYTES) throw new Error(tr('pasteDrop.tooBig', null, '文件超过 8MB 限制'));
         const text = await file.text();
         return { path: '', name: file.name || tr('pasteDrop.textName', null, '拖入文本'), text, size: file.size, encoding: 'utf8' };
       }
-      throw new Error('无法读取拖入的文件路径');
+      throw new Error(tr('pasteDrop.pathFail', null, '无法读取拖入的文件路径'));
     }
 
     async function acceptPaths(paths, fileObjs) {
