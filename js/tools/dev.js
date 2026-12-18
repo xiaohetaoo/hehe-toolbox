@@ -927,6 +927,10 @@
         btn('导出 HTML', 'btn-sm btn-secondary', exportHtml)),
         ta));
       page.appendChild(div('card', div('card-title', '预览'), view));
+      window.PasteDrop.attach(page, {
+        toolId: 'markdown-preview', accept: ['md', 'markdown', 'txt'], single: true,
+        onFiles(entries) { ta.value = entries[0].text; renderMd(); }
+      });
       ta.value = '# 核核工具箱\n\n**Markdown 实时预览**\n\n- 支持 `代码`\n- 支持表格\n\n| 工具 | 状态 |\n|---|---|\n| 预览 | ✅ |\n\n> 即开即用，无广告\n';
       renderMd();
     }
@@ -1001,6 +1005,17 @@
       page.appendChild(div('card', div('card-title', '文本 A', btn('打开文件', 'btn-sm btn-secondary', openTo(ta1))), ta1));
       page.appendChild(div('card', div('card-title', '文本 B', btn('打开文件', 'btn-sm btn-secondary', openTo(ta2))), ta2));
       page.appendChild(div('card', div('card-title', '差异对比'), div('form-row', btn('开始对比', 'btn-primary', run)), result));
+      window.PasteDrop.attach(page, {
+        toolId: 'diff-tool',
+        accept: ['txt', 'md', 'markdown', 'json', 'csv', 'log', 'js', 'ts', 'py', 'java', 'c', 'cpp', 'h', 'css', 'html', 'xml', 'yaml', 'yml', 'ini', 'conf'],
+        multiple: true,
+        onFiles(entries) {
+          if (entries.length >= 2) { ta1.value = entries[0].text; ta2.value = entries[1].text; }
+          else if (!ta1.value) ta1.value = entries[0].text;
+          else ta2.value = entries[0].text;
+          if (ta1.value && ta2.value) run();
+        }
+      });
     }
   });
 })();

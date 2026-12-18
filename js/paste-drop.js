@@ -1,0 +1,184 @@
+/* 纯粘贴型工具的统一文件拖放入口。
+ *
+ * 13 个原本只靠粘贴/点按钮选文件的工具页没有 filePicker，全局拖入路由
+ * （js/drop-open.js）把文件放进 __pendingDrop 后没人接。这里提供统一绑定：
+ *   PasteDrop.attach(page, { toolId, accept, multiple, onFiles })
+ * 支持页面内拖放、视觉高亮、类型校验提示、读取文本文件、以及消费全局拖入
+ * 队列（含保活复用路径，由 app.js 调用 page.__consumePendingDrop）。
+ *
+ * 加载方式：index.html 在 js/tools/* 之前引入，挂到 window.PasteDrop。
+ */
+(function (root) {
+  'use strict';
+  const MAX_TEXT_BYTES = 8 * 1024 * 1024;
+
+  function baseName(p) {
+    return String(p || '').split(/[\\/]/).pop() || '';
+  }
+  function extOf(name) {
+    const m = /\.([^./\\]+)$/.exec(String(name || '').toLowerCase());
+    return m ? m[1] : '';
+  }
+  function acceptInfo(accept) {
+    if (!accept) return { test: () => true, label: '任意文件' };
+    if (typeof accept === 'function') return { test: (name) => { try { return !!accept(name); } catch (e) { return false; } }, label: '' };
+    if (accept instanceof RegExp) return { test: (name) => accept.test(name), label: String(accept) };
+    const list = (Array.isArray(accept) ? accept : String(accept).split(/[,\s]+/)).map((x) => String(x).toLowerCase().replace(/^\./, '')).filter(Boolean);
+    return {
+      test: (name) => list.includes(extOf(name)),
+      label: list.map((x) => '.' + x).join('、'),
+    };
+  }
+  function isFilesDrag(e) {
+    const types = e.dataTransfer && e.dataTransfer.types;
+    return !!(types && Array.prototype.indexOf.call(types, 'Files') >= 0);
+  }
+
+  function attach(page, opts) {
+    if (!page || !opts || typeof opts.onFiles !== 'function') return null;
+    const toolId = opts.toolId || root.__renderingTool || '';
+    const acc = acceptInfo(opts.accept);
+    const multiple = opts.multiple !== false && opts.single !== true;
+    let busy = false;
+    let dragDepth = 0;
+
+    function toast(msg, type) {
+      if (root.ui && root.ui.toast) root.ui.toast(msg, type || 'info');
+    }
+    function showUnsupported(names) {
+      const list = names.map(baseName).slice(0, 3).join('、');
+      const support = acc.label ? ('（支持：' + acc.label + '）') : '';
+      if (opts.onUnsupported) opts.onUnsupported(list, acc.label);
+      else toast('不支持的文件类型：' + list + support, 'warn', 4200);
+    }
+    async function readEntry(file, path) {
+      if (path) {
+        const r = await root.api.invoke(root.Channels.CHANNELS.FS.READ_TEXT, path);
+        return { path, name: baseName(path), text: r && r.content != null ? r.content : '', size: r && r.size, encoding: r && r.encoding };
+      }
+      if (file && typeof file.text === 'function') {
+        if (file.size > MAX_TEXT_BYTES) throw new Error('文件超过 8MB 限制');
+        const text = await file.text();
+        return { path: '', name: file.name || '拖入文本', text, size: file.size, encoding: 'utf8' };
+      }
+      throw new Error('无法读取拖入的文件路径');
+    }
+
+    async function acceptPaths(paths, fileObjs) {
+      if (busy) { toast('正在读取上一批文件，请稍候再拖入', 'warn', 2200); return; }
+      const objs = fileObjs || [];
+      const raw = (paths || []).map((p, i) => ({ path: p, file: objs[i] || null, name: baseName(p) }));
+      if (!raw.length && objs.length) {
+        for (const f of objs) raw.push({ path: '', file: f, name: f.name || '拖入文件' });
+      }
+      if (!raw.length) return;
+      const ok = raw.filter((x) => acc.test(x.name));
+      const badNames = raw.filter((x) => !acc.test(x.name)).map((x) => x.name);
+      if (!ok.length) { showUnsupported(badNames); return; }
+      if (badNames.length) showUnsupported(badNames);
+      const chosen = multiple ? ok : ok.slice(0, 1);
+      if (!multiple && ok.length > 1) toast('一次只读取一个文件，已使用第一个：' + chosen[0].name, 'info', 2600);
+      busy = true;
+      try {
+        const entries = [];
+        for (const item of chosen) {
+          try {
+            const entry = await readEntry(item.file, item.path);
+            if (acc.test(entry.name)) entries.push(entry);
+          } catch (e) {
+            toast('读取失败（' + (item.name || '文件') + '）：' + (root.api && root.api.errText ? root.api.errText(e) : String(e)), 'error', 4200);
+          }
+        }
+        if (!entries.length) return;
+        if (page.isConnected === false) return;
+        const ret = await opts.onFiles(entries);
+        if (ret === false) return;
+        if (page.isConnected !== false && !opts.silent && entries.length) {
+          toast(opts.loadedText || ('已载入：' + entries.map((x) => x.name).join('、')), 'success', 1800);
+        }
+      } catch (e) {
+        toast('处理拖入文件失败：' + (root.api && root.api.errText ? root.api.errText(e) : String(e)), 'error', 4200);
+      } finally {
+        busy = false;
+      }
+    }
+
+    page.dataset.pasteDrop = '1';
+    page.addEventListener('dragenter', (e) => {
+      if (!isFilesDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      dragDepth++;
+      page.classList.add('paste-drop-over');
+    });
+    page.addEventListener('dragover', (e) => {
+      if (!isFilesDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      page.classList.add('paste-drop-over');
+    });
+    page.addEventListener('dragleave', (e) => {
+      if (!isFilesDrag(e)) return;
+      e.stopPropagation();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 || (e.relatedTarget && !page.contains(e.relatedTarget))) {
+        dragDepth = 0;
+        page.classList.remove('paste-drop-over');
+      }
+    });
+    page.addEventListener('drop', async (e) => {
+      if (!isFilesDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      dragDepth = 0;
+      page.classList.remove('paste-drop-over');
+      if (opts.directory) {
+        /* 目录型工具（例如相似图片查找）：直接把路径交给回调，由业务判断目录还是文件。 */
+        const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
+        const okPairs = [];
+        for (const f of files) {
+          let p = '';
+          try { p = root.api.getPathForFile(f); } catch (err) { p = ''; }
+          if (p) okPairs.push({ path: p, file: f });
+        }
+        if (!okPairs.length) { toast('无法获取拖入项目的路径', 'error'); return; }
+        await opts.onFiles(okPairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
+        return;
+      }
+      const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
+      const pairs = [];
+      for (const f of files) {
+        let p = '';
+        try { p = root.api.getPathForFile(f); } catch (err) { p = ''; }
+        if (p) pairs.push({ path: p, file: f });
+      }
+      await acceptPaths(pairs.map((x) => x.path), pairs.map((x) => x.file));
+    });
+
+    /* 消费全局拖入队列（drop-open.js 把路径写进 __pendingDrop）。 */
+    async function consumePendingDrop(explicitToolId) {
+      const id = explicitToolId || toolId;
+      if (!id || !root.DropOpen || typeof root.DropOpen.takePending !== 'function') return;
+      const pending = root.DropOpen.takePending(id, 30000);
+      if (!pending || !pending.paths || !pending.paths.length) return;
+      await acceptPaths(pending.paths, []);
+    }
+    page.__consumePendingDrop = consumePendingDrop;
+    setTimeout(() => { try { consumePendingDrop(toolId); } catch (e) { /* 交接失败不影响主功能 */ } }, 0);
+    return { consumePendingDrop, acceptPaths };
+  }
+
+  /* 供 app.js 保活复用分支调用：优先交给页面自己的统一入口，
+   * 没有时回退到旧 filePicker / dropzone 的 routePending 约定。 */
+  function consumePending(el, toolId) {
+    if (!el) return false;
+    try {
+      if (typeof el.__consumePendingDrop === 'function') { el.__consumePendingDrop(toolId); return true; }
+      const zone = el.querySelector('.picker') || el.querySelector('.dropzone');
+      const api = zone && (zone.__picker || (zone.parentElement && zone.parentElement.__picker));
+      if (api) { (api.routePending || (() => api.consumePendingDrop(toolId)))(); return true; }
+    } catch (e) { /* 交接失败不影响主功能 */ }
+    return false;
+  }
+
+  root.PasteDrop = { attach, baseName, extOf, consumePending };
+})(typeof window !== 'undefined' ? window : globalThis);
+

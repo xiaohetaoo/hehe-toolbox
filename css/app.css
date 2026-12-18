@@ -2963,3 +2963,7 @@ body.card-dragging-active * { cursor: grabbing !important; }
   white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 320px; overflow: auto;
 }
+
+/* 纯粘贴型工具页接收文件拖入时的边界高亮 */
+.page.paste-drop-over { outline: 2px dashed var(--primary); outline-offset: -4px; border-radius: 8px; }
+

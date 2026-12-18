@@ -247,6 +247,10 @@
       }, 'git-compare');
       page.insertBefore(div('form-row', swapBtn), box.el);
       box.fire();
+      window.PasteDrop.attach(page, {
+        toolId: 'unicode-convert', accept: ['txt', 'md', 'json', 'csv', 'js', 'ts', 'html', 'xml', 'log'], single: true,
+        onFiles(entries) { box.input.value = entries[0].text; box.fire(); }
+      });
     }
   });
 
@@ -284,6 +288,10 @@
       }
       ta.addEventListener('input', fire);
       fire();
+      window.PasteDrop.attach(page, {
+        toolId: 'html-entity', accept: ['html', 'htm', 'xml', 'txt', 'md', 'json', 'js', 'ts', 'css'], single: true,
+        onFiles(entries) { ta.value = entries[0].text; fire(); }
+      });
     }
   });
 

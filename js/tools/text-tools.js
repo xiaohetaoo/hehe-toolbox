@@ -6,6 +6,7 @@
   const { invoke } = window.api;
   const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'text';
+  const TEXT_EXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'xml', 'html', 'htm', 'css', 'js', 'ts', 'tsx', 'jsx', 'py', 'java', 'c', 'cpp', 'h', 'log', 'ini', 'conf', 'sql', 'sh', 'bat', 'ps1'];
 
   register({
     id: 'text-batch', name: '文本批量处理', nameEn: 'Batch Text', module: MOD, icon: 'list',
@@ -78,6 +79,10 @@
         /* 空结果也要显示「0 行」—— 否则用户分不清"结果是空的"和"操作没执行" */
         el.textContent = out.value ? `${out.value.split(/\r?\n/).length} 行` : (hasResult ? '0 行' : '');
       }
+      window.PasteDrop.attach(page, {
+        toolId: 'text-batch', accept: TEXT_EXTS, single: true,
+        onFiles(entries) { ta.value = entries[0].text; hasResult = false; out.value = ''; updateCount(); }
+      });
     }
   });
 
@@ -139,6 +144,10 @@
         } else wordBox.appendChild(div('empty-tip', '未识别到词语'));
       }
       update();
+      window.PasteDrop.attach(page, {
+        toolId: 'text-stats', accept: TEXT_EXTS, single: true,
+        onFiles(entries) { ta.value = entries[0].text; update(); }
+      });
     }
   });
 
@@ -167,6 +176,10 @@
       page.appendChild(div('card', div('card-title', '输入'), ta,
         div('form-row', ...ops.map(([name, fn]) => btn(name, 'btn-secondary btn-sm', () => { out.value = fn(ta.value); })))));
       page.appendChild(div('card', div('card-title', '结果'), out, div('form-row', btn('复制', 'btn-secondary btn-sm', () => copyText(out.value)))));
+      window.PasteDrop.attach(page, {
+        toolId: 'case-convert', accept: TEXT_EXTS, single: true,
+        onFiles(entries) { ta.value = entries[0].text; out.value = ''; }
+      });
     }
   });
 
@@ -322,6 +335,10 @@
         if (btns[mode === 'csv2json' ? 0 : 1]) { btns[mode === 'csv2json' ? 0 : 1].classList.remove('btn-secondary'); btns[mode === 'csv2json' ? 0 : 1].classList.add('btn-primary'); }
       }
       fire();
+      window.PasteDrop.attach(page, {
+        toolId: 'csv-json', accept: ['csv', 'tsv', 'txt', 'json'], single: true,
+        onFiles(entries) { ta.value = entries[0].text; fire(); }
+      });
     }
   });
 
@@ -644,6 +661,22 @@
           div('notes-side', null, searchIn, tagFilter, sideList),
           div('notes-main', null, titleIn, tagsIn, panes)),
         div('field-hint', '笔记为纯本地 .md 文件（数据目录 notes/），自动保存 30 秒；标签随笔记保存，可点击左侧标签快速过滤')));
+      window.PasteDrop.attach(page, {
+        toolId: 'local-notes', accept: ['md', 'markdown', 'txt'], single: true, silent: true,
+        async onFiles(entries) {
+          const e = entries[0];
+          if (!(await confirmDiscard())) return false;
+          navSeq++;
+          curName = null;
+          titleIn.value = e.name.replace(/\.[^.]+$/, '');
+          tagsIn.value = '';
+          ta.value = e.text;
+          renderMd();
+          refreshList();
+          titleIn.focus();
+          if (page.isConnected !== false) toast('已载入到编辑器：' + e.name + '（尚未保存）', 'success', 2600);
+        }
+      });
       (async () => {
         try {
           const info = await invoke(Channels.CHANNELS.APP.GET_INFO);

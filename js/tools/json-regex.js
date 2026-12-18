@@ -175,6 +175,16 @@
       /* 还没解析出结构时不要留一张只有标题的空卡片 —— 页面刚打开就是这个状态 */
       treeCard.style.display = 'none';
       page.appendChild(treeCard);
+      window.PasteDrop.attach(page, {
+        toolId: 'json-format', accept: ['json', 'yaml', 'yml', 'toml', 'txt'], single: true,
+        onFiles(entries) {
+          const e = entries[0];
+          const ext = (e.name.split('.').pop() || '').toLowerCase();
+          inFmtSel.value = (ext === 'yaml' || ext === 'yml') ? 'yaml' : ext === 'toml' ? 'toml' : 'json';
+          ta.value = e.text;
+          fire();
+        }
+      });
       function queryResults() {
         if (!pathOut) return;
         pathStatus.textContent = '';
@@ -367,6 +377,10 @@
         matchOut,
         div('form-row', h('span', { class: 'form-label' }, '替换'), replaceIn)));
       page.appendChild(div('card', div('card-title', '替换结果'), replOut, truncHint, div('form-row', btn('复制替换结果', 'btn-sm btn-secondary', () => copyText(replOut.value)))));
+      window.PasteDrop.attach(page, {
+        toolId: 'regex-test', accept: ['txt', 'log', 'json', 'csv', 'md', 'html', 'js', 'ts', 'css', 'xml', 'yaml', 'yml', 'ini', 'conf'], single: true,
+        onFiles(entries) { testTa.value = entries[0].text; fire(); }
+      });
       [patternIn, flagsIn, testTa, replaceIn].forEach(el => el.addEventListener('input', window.ui.debounce(fire, 300)));
       fire();
     }

@@ -24,11 +24,13 @@ register({
       /* 开始按钮在扫描期间变灰：running 只挡第二次点击，按钮仍亮着会误导。 */
       const startBtn = btn('查找相似', 'btn-primary', run, 'search');
       let dir = '';
+      /** 直接拖入的图片列表（与扫描单个文件夹两条来源） */
+      let droppedFiles = [];
       const dirLabel = h('span', { class: 'field-hint' }, '未选择');
       const pickBtn = btn('选择文件夹…', 'btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-          if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
+          if (d && d[0]) { dir = d[0]; droppedFiles = []; dirLabel.textContent = dir; }
         } catch (e) {
           if (dirLabel.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
         }
@@ -41,16 +43,22 @@ register({
         if (running) return; // 防重入：重复扫描会叠加两次哈希计算
         running = true;
         startBtn.disabled = true;
-        if (!dir) { running = false; startBtn.disabled = false; return toast('请先选择文件夹', 'warn'); }
+        if (!dir && !droppedFiles.length) { running = false; startBtn.disabled = false; return toast('请先选择文件夹，或把图片拖入本页', 'warn'); }
         const myRun = ++runSeq;
         /* 锁定开始目录：扫描中用户还能改选择器，旧文件名不能拿到新目录里拼。 */
         const runDir = dir;
         cancelFlag = false; stopBtn.disabled = false;
         prog.show(); listBox.innerHTML = ''; status.textContent = '读取图片…';
         try {
-          const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
-          if (myRun !== runSeq) return;
-          const imgs = items.map(x => x.name || x).filter(n => /\.(png|jpe?g|bmp|webp)$/i.test(n));
+          let imgs;
+          if (droppedFiles.length) {
+            imgs = droppedFiles.slice();
+          } else {
+            const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
+            if (myRun !== runSeq) return;
+            imgs = items.map(x => x.name || x).filter(n => /\.(png|jpe?g|bmp|webp)$/i.test(n))
+              .map(n => ({ path: runDir.replace(/[\\/]+$/, '') + '/' + n, name: n }));
+          }
           if (imgs.length < 2) { status.textContent = '图片不足 2 张，请选择至少 2 张图片'; toast('图片不足 2 张', 'warn'); return; }
           const hashes = [];
           for (let i = 0; i < imgs.length; i++) {
@@ -60,7 +68,7 @@ register({
              * 同目录的 img-batch / img-watermark / img-compress 都是 (i+1)/n。 */
             prog.set((i + 1) / imgs.length * 100);
             status.textContent = `计算指纹 ${i + 1}/${imgs.length}`;
-            const p = runDir.replace(/[\\/]+$/, '') + '/' + imgs[i];
+            const p = imgs[i].path;
             try {
               const img = await loadImg(p);
               // dHash：9x8 灰度，水平相邻比较 → 64 bit
@@ -90,7 +98,7 @@ register({
                 tctx.drawImage(img, 0, 0, tc.width, tc.height);
                 thumb = tc.toDataURL('image/jpeg', 0.6);
               } catch (e2) {}
-              hashes.push({ path: p, name: imgs[i], bits, thumb });
+              hashes.push({ path: p, name: imgs[i].name, bits, thumb });
             } catch (e) { /* 跳过损坏图片 */ }
           }
           const scanned = hashes.length, total = imgs.length;
@@ -200,6 +208,23 @@ register({
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '相似阈值'), threshIn,
           startBtn, ' ', stopBtn, prog.el, status)));
       page.appendChild(listBox);
+      window.PasteDrop.attach(page, {
+        toolId: 'img-dedup', directory: true, silent: true,
+        accept: ['png', 'jpg', 'jpeg', 'bmp', 'webp'],
+        onFiles(paths) {
+          const files = paths.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name));
+          if (files.length) {
+            droppedFiles = files; dir = '';
+            dirLabel.textContent = '已拖入 ' + files.length + ' 张图片';
+            if (files.length >= 2) run();
+            else toast('至少拖入 2 张图片才能查找相似', 'warn');
+          } else {
+            droppedFiles = []; dir = paths[0].path;
+            dirLabel.textContent = dir;
+            run();
+          }
+        }
+      });
     }
   })
 })();

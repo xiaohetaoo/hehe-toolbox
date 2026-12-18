@@ -367,6 +367,18 @@
       page.appendChild(div('card', div('card-title', T('A 的改法'), btn(T('打开文件'), 'btn-sm btn-secondary', openTo(taA))), taA));
       page.appendChild(div('card', div('card-title', T('B 的改法'), btn(T('打开文件'), 'btn-sm btn-secondary', openTo(taB))), taB));
       page.appendChild(div('card', div('card-title', T('对比结果')), div('form-row', btn(T('开始对比'), 'btn-primary', run, 'git-compare')), result));
+      window.PasteDrop.attach(page, {
+        toolId: 'diff3',
+        accept: ['txt', 'md', 'markdown', 'json', 'csv', 'log', 'js', 'ts', 'py', 'java', 'c', 'cpp', 'h', 'css', 'html', 'xml', 'yaml', 'yml', 'ini', 'conf'],
+        multiple: true,
+        onFiles(entries) {
+          const targets = [taBase, taA, taB];
+          let start = targets.findIndex((t) => !t.value);
+          if (start < 0) start = 0;
+          for (let i = 0; i < entries.length && start + i < targets.length; i++) targets[start + i].value = entries[i].text;
+          if (taBase.value && taA.value && taB.value) run();
+        }
+      });
     }
   });
 })();

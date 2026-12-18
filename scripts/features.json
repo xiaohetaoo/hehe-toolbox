@@ -538,6 +538,7 @@
     "label": "拖拽与文件选择",
     "src": [
       "js/drop-open.js",
+      "js/paste-drop.js",
       "js/super-drop.js",
       "js/tools/open-check.js",
       "lib/drop-route.js",
@@ -550,6 +551,7 @@
     "tests": [
       "test-drop-*",
       "test-picker-contract.js",
+      "test-paste-drop.js",
       "test-file-list-*",
       "test-dz-el.js",
       "test-super-drop.js",

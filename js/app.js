@@ -1802,14 +1802,7 @@
        * 没有副作用。延迟到 setTimeout(0)：等页面真正贴回 DOM、
        * fileList 的行渲染就绪后再 add。 */
       if (v.type === 'tool' && window.__pendingDrop) {
-        setTimeout(() => {
-          try {
-            const el = rec.el.querySelector('.picker') || rec.el.querySelector('.dropzone');
-            const api = el && (el.__picker || (el.parentElement && el.parentElement.__picker));
-            // 压缩页把 routePending 挂在第一个 picker 上；优先分流，v.toolId 必须传。
-            if (api) (api.routePending || (() => api.consumePendingDrop(v.toolId)))();
-          } catch (e) { /* 交接失败不影响主功能 */ }
-        }, 0);
+        setTimeout(() => { if (window.PasteDrop) window.PasteDrop.consumePending(rec.el, v.toolId); }, 0);
       }
       /* 【剪贴板面板的内容同样要接】与拖拽同一个缺陷：保活复用不 render，
        * renderToolPage 尾部安排的 setTimeout(0) 早已跑完。
