@@ -4,9 +4,10 @@
 
 ## 1. 测试断言：少测源码文本，多测行为
 
-- 现状基线：`scripts/maintainability-baseline.json` 的 `sourceAssertions` 记录测试脚本里 `readSrc(` 的出现次数，当前 **761**。
+- 现状基线：`scripts/maintainability-baseline.json` 的 `sourceAssertions` 记录测试脚本里 `readSrc(` 的出现次数，当前 **756**。
 - 新增测试不要再拿正则去匹配源码；纯逻辑抽到 `lib/` 直接 `require`，UI 行为用 Electron 冒烟或 DOM 探针。
 - 已有断言按域逐步迁移；迁移一条就重拍一次基线，数字必须下降。
+- 同理 `cjkSourceAssertions`（当前 **414**）统计「源码断言的匹配串里含中文文案」的条数（M5，只减不增）。状态行改写已改用 `js/status.js` 的语义状态（`S.set(status, 'left', …)`），断言只锁状态实参，不再锁文案原文。
 
 ## 2. 巨型文件棘轮
 
