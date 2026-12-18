@@ -434,6 +434,12 @@
       }
       async function poll(my) {
         if (!watching || my !== watchGen) return;
+        /* 【本轮的「历史代」快照】clearAll 会 historyVersion++ 并把 history
+         * 换成新数组。poll 在 trimHistory / SAVE_IMAGE 这些 await 期间完全没有
+         * 防护：清空完成后，旧 poll 拿着清空前捕获的数组继续 trimHistory，
+         * 回来把 history 赋成旧数组并 STORE.SET 写回磁盘 —— 用户刚清空的历史
+         * 会整批复活（图片还已被 clearAll 删掉，条目全变成打不开的坏图）。 */
+        const pollVersion = historyVersion;
         /* 每 60 秒扫一次过期敏感条目。放在 poll 里而不是另起 interval：
          * 同一页面只需要一个轮询；多一个定时器就多一处切页清理。 */
         if (sensitiveTtl > 0 && Date.now() - lastSweepAt > 60000) {
@@ -462,10 +468,15 @@
             history.unshift({ type: 'text', content: okText, time: Date.now() });
             /* 必须走 trimHistory：它会回收被挤出上限的图片文件。
              * 直接 slice(0, 200) 会让图片条目"消失但文件还在"。 */
-            history = await trimHistory(history);
-            await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+            const nextHistory = await trimHistory(history);
             if (!watching || my !== watchGen) return;
-            render();
+            /* 期间用户点了「清空历史」：本轮结果作废，绝不能再写回旧数组。 */
+            if (pollVersion === historyVersion) {
+              history = nextHistory;
+              await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+              if (!watching || my !== watchGen) return;
+              render();
+            }
           } else if (!text) {
             const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
             if (!watching || my !== watchGen) return;
@@ -482,12 +493,14 @@
               let entry = null;
               try {
                 const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img);
-                if (!watching || my !== watchGen) {
+                if (!watching || my !== watchGen || pollVersion !== historyVersion) {
                   /* 落盘期间用户关掉了记录或离开页面：把刚写的孤儿图删掉。 */
                   try { await invoke(Channels.CHANNELS.CLIP.REMOVE_IMAGES, [r.path]); } catch (e3) {}
-                  return;
+                  if (!watching || my !== watchGen) return;
+                  /* 历史刚被清空：这张图不补录，回到收尾统一重排定时器。 */
+                } else {
+                  entry = { type: 'image', file: r.path, time: Date.now() };
                 }
-                entry = { type: 'image', file: r.path, time: Date.now() };
               } catch (e) {
                 if (!imgSaveWarned) {
                   imgSaveWarned = true;

@@ -221,7 +221,13 @@ module.exports = function register(ctx) {
 
   /** 把状态变化推给渲染层（界面据此显示进度）。非法转移返回 false，成功返回 true。 */
   function pushAutoUpdateState(next, info) {
-    if (!autoUpdate.canTransition(autoUpdateState, next)) {
+    /* 【同状态刷新也要放行】`download-progress` 每条事件都在 downloading
+     * 状态下再次调用本函数更新 percent；而 canTransition('downloading',
+     * 'downloading') 为 false —— 若只判 canTransition，第一次之后的进度
+     * 通知会被全部丢弃，界面上的百分比永远停在 undefined（下载进度条
+     * 走到 0% 卡住）。用 shouldApplyUpdateState：跨状态仍严格按状态机，
+     * 同状态允许原地刷新 info。 */
+    if (!autoUpdate.shouldApplyUpdateState(autoUpdateState, next)) {
       /* 非法转移直接忽略：状态机乱序比"少显示一帧"更糟 —— 用户会看到
        * 进度条从 100% 跳回 30%，以为下载重来了。 */
       return false;

@@ -365,13 +365,21 @@ register({
         if (r.error === 'name-empty') { toast('方案名不能为空', 'warn'); return; }
         if (r.error === 'no-values') { toast('当前没有可保存的参数', 'warn'); return; }
         if (r.error === 'too-many') { toast('方案太多了（上限 ' + P.MAX_PRESETS + ' 个），先删掉不用的', 'warn', 4000); return; }
+        /* 【写盘失败必须把内存里的方案列表退回去】原来先改 presetList 再
+         * await STORE.SET：磁盘满/配置文件被占用时 toast 说"保存失败"，
+         * 但下拉框里已经出现了这个方案 —— 用户以为存上了，重启后却消失；
+         * 删除失败同理会表现为"删了又回来"。界面与磁盘必须一致。 */
+        const prevList = presetList;
         presetList = r.list;
         presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
           if (page.isConnected !== false) toast('方案「' + nm + '」已保存', 'success', 1800);
         } catch (e) {
+          presetList = prevList;
+          syncPresetOptions();
           if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error', 5000);
+          return;
         }
         syncPresetOptions(nm);
         presetNameIn.value = "";
@@ -391,13 +399,18 @@ register({
         const nm = presetSelBox.value;
         if (!nm) { toast('先选择一个方案', 'warn'); return; }
         const P = window.Presets;
+        const prevList = presetList;
+        const prevSelected = presetSelBox.value;
         presetList = P ? P.remove(presetList, nm) : presetList.filter((p) => p.name !== nm);
         presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
           if (page.isConnected !== false) toast('已删除方案「' + nm + '」', 'success', 1600);
         } catch (e) {
+          presetList = prevList;
+          syncPresetOptions(prevSelected);
           if (page.isConnected !== false) toast('删除失败：' + window.api.errText(e), 'error', 5000);
+          return;
         }
         syncPresetOptions();
       });

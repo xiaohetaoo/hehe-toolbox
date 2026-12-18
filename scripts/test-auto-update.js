@@ -251,5 +251,20 @@ t('AU32 非商店版不受影响（isStore 缺省/为 false 都正常）', () =>
   assert.strictEqual(A.shouldAutoUpdate(Object.assign({}, ENV_OK, { isStore: false })).ok, true);
 });
 
+t('AU33 同状态进度通知必须被应用（下载中百分比不能被状态机吞掉）', () => {
+  /* 锁的是：download-progress 每条事件都在 downloading 状态下再次调用
+   * pushAutoUpdateState('downloading', { percent })，而 canTransition()
+   * 只描述状态变化，downloading→downloading 返回 false，进度百分比被
+   * 静默丢弃，界面一直停在初始的 undefined。 */
+  assert.strictEqual(A.canTransition('downloading', 'downloading'), false, '前提：canTransition 不应被改动语义');
+  assert.strictEqual(A.shouldApplyUpdateState('downloading', 'downloading'), true, '同状态刷新被拒绝了');
+  assert.strictEqual(A.shouldApplyUpdateState('checking', 'checking'), true, '同状态刷新被拒绝了');
+  /* 跨状态仍必须走原状态机，乱序不能被这条放宽 */
+  assert.strictEqual(A.shouldApplyUpdateState('downloaded', 'downloading'), false, '乱序跳转必须仍然拒绝');
+  assert.strictEqual(A.shouldApplyUpdateState('idle', 'downloaded'), false, '非法跳转必须仍然拒绝');
+  assert.strictEqual(A.shouldApplyUpdateState('idle', 'checking'), true, '合法跳转被误伤');
+  assert.strictEqual(A.shouldApplyUpdateState('downloading', 'downloaded'), true, '合法跳转被误伤');
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

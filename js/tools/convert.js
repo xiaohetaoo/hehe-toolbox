@@ -269,6 +269,12 @@
       const history = [];
       function fire() {
         const t = input.value.trim();
+        /* 【成功/清空时把错误红色复位】算错后样式被设成 danger-text，
+         * 原来只在 100ms 后的 setTimeout 里改回主色 —— 若这是异步落到的
+         * 前一条结果、或定时器尚未跑完就来了新输入，成功的结果会仍带着
+         * 错误红色显示；用户会以为算出来的值有问题。每次结果生效前先
+         * 显式恢复主色，错误分支之后再染红。 */
+        result.style.color = 'var(--primary-text)';
         if (!t) { result.textContent = ''; return; }
         try {
           const v = evaluate(t);

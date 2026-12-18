@@ -225,6 +225,25 @@ t('31 expr-eval：括号不配对时不能抛英文 RangeError', () => {
   assert.ok(Math.abs(EEx.evaluate('(2+3)%') - 0.05) < 1e-9, '(2+3)% 应为 0.05');
 });
 
+t('32 expr-eval：连续百分号 %%、科学计数法半截输入不再静默误算', () => {
+  const EEx = require(path.join(ROOT, 'lib', 'expr-eval'));
+  /* 锁的是：旧实现把 `50%%` 的每个 % 都当后缀，数字被连除两次 100 → 0.005，
+   * 一个看着像结果的静默误算。手滑多打一个 % 必须报错，不能悄悄算错。 */
+  for (const bad of ['50%%', '10%%', '2%%%', '50% %']) {
+    assert.throws(() => EEx.evaluate(bad), /./, '连续百分号应报错而不是静默返回数值：' + bad);
+  }
+  /* 锁的是（review-round36 记录）：`1e+` 曾被拆成 `1 + e` 静默求出 1+e。
+   * 现在词法层把不合法的指数整体拦下，报错而不是给出伪结果。 */
+  for (const bad of ['1e+', '1e-', '1e', '2e++3']) {
+    assert.throws(() => EEx.evaluate(bad), /./, '半截科学计数法应报错：' + bad);
+  }
+  /* 正确的百分比与科学计数法不能被误伤 */
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const [e, want] of [['50%', 0.5], ['12.5%', 0.125], ['1e+3', 1000], ['2.5e-2', 0.025]]) {
+    assert.ok(near(EEx.evaluate(e), want), e + ' 应为 ' + want);
+  }
+});
+
 /* ==================== 28. acl-repair：写权限 ≠ 完全控制 ==================== */
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

@@ -128,6 +128,12 @@ t('R250-03 剪贴板历史页防止载入/轮询竞态与重复轮询', () => {
   /* 锁的是：load 的读取结果会覆盖加载期间用户「清空历史」的结果。 */
   assert.ok(/if \(historyVersion !== startVersion\) return;/.test(TOOLS), 'load 未防护清空竞态');
   assert.ok(/if \(myVersion !== historyVersion\) return 0;/.test(TOOLS), '敏感清理未防护清空竞态');
+  /* 锁的是：poll 在 trimHistory / 图片落盘的 await 期间用户清空历史，
+   * 旧数组被写回磁盘 —— 清空的记录整批复活（且图片已被删成坏图）。 */
+  assert.ok(/const pollVersion = historyVersion;/.test(TOOLS), 'poll 未记录历史代');
+  assert.ok(/if \(pollVersion === historyVersion\) \{/.test(TOOLS), '文本捕获未防护清空竞态');
+  /* 锁的是：图片落盘的 await 期间用户清空历史，旧条目仍被写回。 */
+  assert.ok(/pollVersion !== historyVersion/.test(TOOLS), '图片落盘未防护清空竞态');
   /* 锁的是：敏感开关异步读回不检查用户已拨动，旧值会覆盖刚做的选择。 */
   assert.ok(/if \(sensitiveTouched\) return;/.test(TOOLS) && /sensitiveTouched = true;/.test(TOOLS), '敏感开关缺少用户操作守卫');
   /* 锁的是：剪贴板被清空后 lastClip 不复位，重新复制同一内容不会被记录。 */

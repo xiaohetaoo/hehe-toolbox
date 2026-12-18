@@ -82,5 +82,22 @@ t('V8 页面加载时读取已存方案', () => {
   assert.ok(/loadPresets\(\)/.test(vp), '没有调用 loadPresets');
 });
 
+t('V9 写盘失败时方案列表要回滚（界面不能比磁盘多/少一条）', () => {
+  /* 锁的是：先改内存列表、再 await STORE.SET —— 失败时只弹一句
+   * "保存失败/删除失败"，下拉框却已经变成写盘后的样子。用户以为存上了，
+   * 重启后消失；删除失败则表现为"删了又回来"。 */
+  assert.ok(/const prevList = presetList/.test(vp), '保存/删除前没有留旧列表快照');
+  /* 锁的是：失败分支没有把内存列表恢复成写盘前的快照。 */
+  assert.ok(/presetList = prevList/.test(vp), '失败时没有把 presetList 回滚');
+  const saveAt = vp.indexOf('const savePresetBtn');
+  const delAt = vp.indexOf('const delPresetBtn');
+  const saveBody = vp.slice(saveAt, delAt);
+  const delBody = vp.slice(delAt, vp.indexOf('page.appendChild', delAt));
+  /* 锁的是：保存失败后界面仍显示已保存的方案（磁盘上没有）。 */
+  assert.ok(/catch \(e\) \{[\s\S]{0,160}presetList = prevList/.test(saveBody), '保存失败分支没有回滚');
+  /* 锁的是：删除失败后方案从下拉框消失，重启又出现。 */
+  assert.ok(/catch \(e\) \{[\s\S]{0,160}presetList = prevList/.test(delBody), '删除失败分支没有回滚');
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

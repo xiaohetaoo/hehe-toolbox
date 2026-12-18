@@ -28,8 +28,17 @@
       imgBox.style.cssText = 'display:flex;justify-content:center;padding:20px;min-height:240px;align-items:center';
       let lastB64 = null, genSeq = 0;
       async function gen() {
-        if (!ta.value.trim()) { imgBox.innerHTML = '<span class="field-hint">' + T('输入内容后自动生成') + '</span>'; return; }
+        /* 【先领序号再判空】清空输入必须作废在飞的生成请求：
+         * 原来判空直接 return，genSeq 不变 —— 上一轮 QR.GENERATE 回来时
+         * `t === genSeq` 仍然成立，会把旧内容的二维码画回来；同时 lastB64
+         * 也留在上一次的结果上，「保存 PNG」能把旧二维码存出去，
+         * 而界面上明明写着「输入内容后自动生成」。 */
         const t = ++genSeq;
+        if (!ta.value.trim()) {
+          lastB64 = null;
+          imgBox.innerHTML = '<span class="field-hint">' + T('输入内容后自动生成') + '</span>';
+          return;
+        }
         try {
           const r = await invoke(Channels.CHANNELS.QR.GENERATE, ta.value, { size: parseInt(sizeSel.value), level: levelSel.value });
           if (t !== genSeq) return; // 旧请求不覆盖新结果

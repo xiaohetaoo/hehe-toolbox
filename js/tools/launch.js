@@ -95,7 +95,16 @@
               : (x.name === it.name && x.target === it.target && x.type === it.type)));
             if (idx < 0) { load(); return; } // 索引可能因并发删除过期，避免误删
             cur.splice(idx, 1);
-            await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', cur);
+            try {
+              await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', cur);
+            } catch (e) {
+              /* 【写盘失败不能静默】原来这里没有 catch：STORE.SET 抛错时
+               * 变成未处理的 Promise rejection，界面既不刷新也不提示，
+               * 用户点几次删除都"没反应"（实际每次都只改了内存副本）。
+               * 与同页「命令收藏」的删除分支保持同一口径。 */
+              if (alive()) toast('删除失败：' + window.api.errText(e), 'error');
+              return;
+            }
             if (!alive()) return;
             load();
           }));
