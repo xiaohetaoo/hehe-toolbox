@@ -160,8 +160,10 @@ register({ i18n: true,
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
-            if (bar) bar.style.width = '0%';
+            if (tag && !/tag-(green|red)/.test(tag.className)) {
+              tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = '';
+              if (bar) bar.style.width = '0%';
+            }
           }
           S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
         } catch (e) {}
@@ -196,8 +198,10 @@ register({ i18n: true,
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
-            if (bar) bar.style.width = '0%';
+            if (tag && !/tag-(green|red)/.test(tag.className)) {
+              tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = '';
+              if (bar) bar.style.width = '0%';
+            }
           }
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」，
            * 用户明明是自己点的取消，却被告知离开了页面。 */

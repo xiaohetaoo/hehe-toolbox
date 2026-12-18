@@ -147,8 +147,10 @@ register({ i18n: true,
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
-            if (bar) bar.style.width = '0%';
+            if (tag && (tag.dataset.state === 'running' || !tag.dataset.state)) {
+              S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag';
+              if (bar) bar.style.width = '0%';
+            }
           }
           S.set(status, 'cancelled', T('已取消转换，已完成的文件保留'));
         } catch (e) {}
@@ -184,8 +186,10 @@ register({ i18n: true,
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
-            if (bar) bar.style.width = '0%';
+            if (tag && (tag.dataset.state === 'running' || !tag.dataset.state)) {
+              S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag';
+              if (bar) bar.style.width = '0%';
+            }
           }
           /* 【状态行必须说话】原来取消后状态行停在空白或上一轮的"完成：…" */
           if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，转换已取消') : T('已取消转换，已完成的文件保留'));
