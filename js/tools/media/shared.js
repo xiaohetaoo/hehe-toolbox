@@ -38,7 +38,7 @@
       let url = null;
       const done = () => { if (url) { URL.revokeObjectURL(url); url = null; } };
       img.onload = () => { done(); resolve(img); };
-      img.onerror = () => { done(); reject(new Error('图片无法解码')); };
+      img.onerror = () => { done(); reject(new Error(window.i18n && typeof window.i18n.t === 'function' ? window.i18n.t('图片无法解码') : '图片无法解码')); };
       if (blob) {
         try {
           url = URL.createObjectURL(blob);
