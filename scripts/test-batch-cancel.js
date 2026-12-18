@@ -3,6 +3,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const { t, done, ROOT } = require('./lib/harness');
 
@@ -60,6 +61,95 @@ t('BC4 三个工具的收尾都复位标志与按钮', () => {
     assert.ok(/stopBtn\.disabled = true|ocrStopBtn\.disabled = true|wmStopBtn\.disabled = true/.test(s),
       rel + ' 缺停止按钮复位');
   }
+});
+
+t('BC5 批量 OCR 停止/离页会立即终止显式 worker（行为测试）', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'js/tools/media/batch-ocr.js'), 'utf8');
+  const mkEl = (tag) => {
+    const e = { tag, children: [], style: {}, disabled: false, value: '', textContent: '', isConnected: true, className: '',
+      appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, hide() {}, show() {}, set() {} };
+    return e;
+  };
+  const buttons = [], toasts = [], spans = [], cleanups = [], enters = [];
+  let registered = null, pendingReject = null, terminates = 0, recognizes = 0;
+  const h = (tag, attrs, ...kids) => {
+    const e = mkEl(tag);
+    if (attrs && attrs.class) e.className = attrs.class;
+    if (attrs && attrs.value != null) e.value = attrs.value;
+    if (tag === 'select' && !e.value) e.value = 'chi_sim+eng';
+    for (const k of kids) if (k != null && typeof k !== 'string') e.appendChild(k);
+    if (tag === 'span' && e.className === 'field-hint') spans.push(e);
+    return e;
+  };
+  const div = (...args) => { const e = mkEl('div'); for (const a of args) if (a && typeof a === 'object') e.appendChild(a); return e; };
+  const btn = (text, cls, fn) => { const e = mkEl('button'); e.textContent = text; e.disabled = false; e.click = () => fn && fn(); buttons.push(e); return e; };
+  const progressEl = () => { const e = mkEl('progress'); return { el: e, hide() {}, show() {}, set() {} }; };
+  const Channels = require('../lib/channels.js');
+  const ctx = {
+    h, window: null, console, setTimeout, clearTimeout, Promise, Map, Set, Date, Object, Error, String, Number, Array, RegExp,
+  };
+  ctx.window = ctx;
+  ctx.Channels = Channels;
+  ctx.Registry = { register: (d) => { registered = d; } };
+  ctx.ui = { div, btn, toast: (...a) => toasts.push(a), progressEl };
+  ctx.api = {
+    invoke: async (ch, a, b) => {
+      if (ch === Channels.CHANNELS.DIALOG.OPEN) return ['C:\\imgs'];
+      if (ch === Channels.CHANNELS.FS.LIST) return [{ name: 'a.png' }, { name: 'b.png' }];
+      if (ch === Channels.CHANNELS.FS.READ_FILE_B64) return { b64: 'AA==' };
+      if (ch === Channels.CHANNELS.FS.WRITE_TEXT) return true;
+      return null;
+    },
+    errText: (e) => String((e && e.message) || e),
+  };
+  ctx.MediaShared = { imgDataUrl: () => 'data:image/png;base64,AA==' };
+  ctx.Vendor = { ensure: async () => {} };
+  ctx.OcrGuard = require('../lib/ocr-guard');
+  ctx.PageLifecycle = null;
+  ctx.App = { onCleanup: (fn) => cleanups.push(fn), onEnter: (fn) => enters.push(fn) };
+  ctx.Tesseract = {
+    createWorker: async () => ({
+      recognize() {
+        recognizes++;
+        return new Promise((resolve, reject) => { pendingReject = reject; });
+      },
+      terminate() {
+        terminates++;
+        if (pendingReject) { const r = pendingReject; pendingReject = null; r(new Error('worker terminated')); }
+        return Promise.resolve();
+      },
+    }),
+  };
+  const page = mkEl('div');
+  vm.runInNewContext(src, ctx);
+  registered.render(page);
+  buttons.find((b) => b.textContent === '选择文件夹…').click();
+  await new Promise((r) => setTimeout(r, 20));
+  const start = buttons.find((b) => b.textContent === '开始批量识别');
+  const stop = buttons.find((b) => b.textContent === '停止');
+  const waitFor = async (fn, ms, what) => {
+    const t0 = Date.now();
+    while (!fn()) {
+      if (Date.now() - t0 > ms) throw new Error('等待超时：' + what);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  /* 第一轮：识别卡在 never-settling promise 上，点停止必须立即终止并复位按钮 */
+  start.click();
+  await waitFor(() => recognizes === 1, 1000, '第一张开始识别');
+  if (!start.disabled || stop.disabled) throw new Error('识别中按钮状态不对');
+  const tStop = Date.now();
+  stop.click();
+  await waitFor(() => !start.disabled && terminates >= 1, 1200, '停止后复位');
+  if (Date.now() - tStop > 1000) throw new Error('停止等待超过 1 秒（没有真正中止）');
+  /* 第二轮：离页清理也必须立即 terminate worker，并更新状态行 */
+  start.click();
+  await waitFor(() => recognizes === 2, 1000, '第二轮开始识别');
+  const tLeave = Date.now();
+  cleanups.forEach((fn) => fn());
+  await waitFor(() => terminates >= 2 && !start.disabled, 1200, '离页后终止');
+  if (Date.now() - tLeave > 1000) throw new Error('离页等待超过 1 秒（没有真正中止）');
+  if (!/已离开页面/.test(spans[1].textContent || '')) throw new Error('离页状态行没有更新：' + spans[1].textContent);
 });
 
 done();

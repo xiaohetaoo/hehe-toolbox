@@ -1368,9 +1368,11 @@ t('R90-01 正则测试页的「替换」真的算出替换结果', () => {
   /* 锁的是：页面有替换输入框、替换结果框、复制按钮，desc 还写着「批量替换」，
    * 但 fire() 从没读过 replaceIn、也没往 replOut 写过 —— 用户填好替换串
    * 只看到一个空盒子，复制按钮永远复制空字符串。 */
-  assert.ok(/if \(replaceIn\.value\) \{/.test(s), '替换输入框没有被读取');
-  /* 锁的是：只做了「非空就显示点什么」的假动作，仍然没算替换结果。 */
-  assert.ok(/replOut\.value = matches\.length \? text\.replace\(re2, replaceIn\.value\) : '';/.test(s),
+  assert.ok(/if \(replaceIn\.value && matches\.length\) \{/.test(s), '替换输入框没有被读取');
+  /* 锁的是：只做了「非空就显示点什么」的假动作，仍然没算替换结果；
+   * 现在替换也走 Worker（RW.replace），结果写进 replOut。 */
+  assert.ok(/RW\.replace\(patternIn\.value, flags, text, replaceIn\.value/.test(s)
+    && /replOut\.value = rr\.text \|\| '';/.test(s),
     '没有真正执行替换，只是留了个空框');
   /* 锁的是：替换又跑一遍用户正则却没兜错 —— 非法替换串（$ 后面跟错东西）
    * 会抛异常，界面需要给出提示而不是静默空框。 */
