@@ -151,6 +151,8 @@ interface Window {
   __drawn?: any;
   __snipTest?: any;
   TabOrder: any;
+  /* 标签栏键盘语义（role=tab / roving tabindex / ←→ Home End Delete），见 js/tab-keys.js。 */
+  TabKeys: any;
   DropRoute: any;
   Pinyin: any;
   PasteDrop: any;

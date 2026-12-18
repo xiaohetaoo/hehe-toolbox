@@ -249,10 +249,10 @@ t('S7 store:set 对 superDropApps 归一化并拒绝子路径写入', () => {
   const main = readMain({ raw: true });
   const seg = main.slice(handlerIndex(main, 'store:set'), main.indexOf('/* store:remove 已移除'));
   let handler = null; const writes = [];
-  new Function('handle', 'CH', 'storeSet', 'broadcastUiPrefs', 'storeLoad', 'storeLoadFailed', 'storeFutureVersion', 'SuperDropPrefs',
+  new Function('handle', 'CH', 'storeSet', 'broadcastUiPrefs', 'storeLoad', 'storeLoadFailed', 'storeFutureVersion', 'SuperDropPrefs', 'StoreSchema',
     seg + ';')((ch, fn) => { if (ch === CH.STORE.SET) handler = fn; }, CH,
     (k, v) => { writes.push([k, v]); return true; }, () => {},
-    { assertWritable() {} }, false, 0, require('../lib/super-drop-prefs'));
+    { assertWritable() {} }, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'));
   assert.ok(handler, '未找到 store:set handler');
   handler({}, 'settings.superDropApps', {
     '.zip': 'C:/evil/7z.exe',
@@ -266,8 +266,10 @@ t('S7 store:set 对 superDropApps 归一化并拒绝子路径写入', () => {
     video: 'potplayer',
     image: { type: 'custom', path: 'D:\\Apps\\View.exe', name: 'View' },
   });
-  assert.throws(() => handler({}, 'settings.superDropApps.video', 'x'), /主进程/);
-  assert.throws(() => handler({}, 'settings.superDropApps.__proto__', 'x'), /主进程/);
+  /* 锁的是：子路径与原型污染段都必须被拒，且错误带稳定 code
+   * （白名单在最前面拦 __proto__，归一化层拦子路径）。 */
+  assert.throws(() => handler({}, 'settings.superDropApps.video', 'x'), (e) => e.code === 'STORE_KEY_SUB');
+  assert.throws(() => handler({}, 'settings.superDropApps.__proto__', 'x'), (e) => e.code === 'STORE_KEY_FORBIDDEN');
 });
 
 t('S8 截图落盘严格校验 PNG；缩略图 rect 夹取行为', () => {

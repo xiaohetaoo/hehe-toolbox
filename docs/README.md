@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **168 个文件**（含本索引）。
+> 本目录共 **170 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -10,7 +10,7 @@
 | 问题 | 去哪看 |
 |---|---|
 | 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（70 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（34 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（36 个文件） |
 | 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（29 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（12 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |

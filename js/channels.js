@@ -452,5 +452,33 @@
     return out;
   }
 
-  window.Channels = { CHANNELS, flatten };
+  /* 主进程 → 渲染层的推送事件名。与 lib/channels.js 的 EVENTS 逐键逐值一致，
+   * 由 scripts/test-channels-sync.js 校验（同步比键与值，不只比键集合）。
+   * 新增事件必须两边都登记；漏一边测试会红，而不是"订阅了却永远收不到"。 */
+  const EVENTS = {
+    JOB: { PROGRESS: 'job:progress', STREAM: 'job:stream', EXIT: 'job:exit' },
+    SYS: { STATS: 'sys:stats' },
+    SNIP: { OCR: 'snip:ocr', REGION: 'snip:region' },
+    APP: {
+      OPEN_TOOL: 'app:open-tool',
+      ALREADY_RUNNING: 'app:already-running',
+      UI_PREFS_CHANGED: CHANNELS.APP.UI_PREFS_CHANGED,
+      STORE_FAIL: CHANNELS.APP.STORE_FAIL,
+    },
+    SCHED: { FIRE: 'sched:fire', ONCE_FIRED: 'sched:once-fired' },
+    TRAY: { ERR: 'tray:err' },
+    SERVER: { LOG: 'server:log' },
+    WIN: { MAXIMIZED: 'win:maximized' },
+    HOTKEY: { PRESSED: 'hotkey:pressed' },
+    SETTINGS: { THEME_CHANGED: 'settings.theme-changed' },
+    UPDATE: {
+      AVAILABLE: CHANNELS.UPDATE.AVAILABLE,
+      AUTO_STATE_PUSH: CHANNELS.UPDATE.STATE_PUSH,
+    },
+    SUPER: { INSTALL_PROGRESS: CHANNELS.SUPER.INSTALL_PROGRESS },
+    AUX: { ACCENT: 'aux:accent' },
+    SPLASH: { STEP: 'splash:step', DONE: 'splash:done' },
+  };
+
+  window.Channels = { CHANNELS, EVENTS, flatten };
 })();

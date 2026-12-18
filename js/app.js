@@ -937,6 +937,7 @@
      * 切 N 次语言一次拖动就发 N 次开窗请求。 */
     tabDragUnsub = attachTabDragDelegation(tabbarEl) || tabDragUnsub;
     tabbarEl.innerHTML = '';
+    tabbarEl.setAttribute('role', 'tablist');   // 子项 role=tab 由 TabKeys.bind 设
     if (!state.tabs.length) return;
     for (const id of state.tabs) {
       const t = R.get(id);
@@ -968,6 +969,10 @@
       tab.appendChild(c);
       tab.addEventListener('click', () => showView({ type: 'tool', toolId: id }));
       makeButtonLike(tab, TN(t));
+      /* 键盘语义（role=tab / roving tabindex / ←→ Home End Delete）见 js/tab-keys.js：
+       * 每个标签都 tabindex=0 的话，开六个标签要按六次 Tab 才能走进正文。 */
+      window.TabKeys.bind(tab, tabbarEl, state.view.type === 'tool' && state.view.toolId === id,
+        (nid) => showView({ type: 'tool', toolId: nid }), () => closeTab(id));
       // 鼠标中键关闭标签页
       tab.addEventListener('mousedown', (e) => {
         if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closeTab(id); }

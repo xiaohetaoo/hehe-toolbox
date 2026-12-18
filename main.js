@@ -132,6 +132,8 @@ const crashLogDir = () => path.join(app.getPath('userData'), 'logs');
  * 免得中途再打开设置页时又把它当成"本次异常"。 */
 let lastSessionCrashed = false;
 let storeData = require('./lib/store-defaults').makeDefaultStore(storeMigrations.CURRENT_SCHEMA_VERSION);
+/* 页面可写的 store 键白名单（store:set 的门禁）。见 lib/store-schema.js。 */
+const StoreSchema = require('./lib/store-schema');
 // 记录 store 是否加载成功。损坏的 hehe-data.json 会让 loadStore 静默回退默认值，
 // 此时 clipHistory 是空的——若照常跑清扫，clip-img 里的所有图片都会被当孤儿删光。
 let storeLoadFailed = false;
@@ -1399,23 +1401,15 @@ handle(CH.STORE.GET, (e, key, def) => storeGet(key, def));
 handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: /** @type {Record<string, any>} */ (DANGEROUS_CAPS), isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS }));
 handle(CH.STORE.SET, (e, key, val) => {
   storeLoad.assertWritable(storeLoadFailed, storeFutureVersion); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
-  const parts = String(key).split('.');
-  /* 这些键由主进程状态机维护，页面直接改会绕过对应的校验/确认流程：
-   *   envInstalled → ENV.CLEAN/REMOVE 按其中的 dir 做删除
-   *   settings.dangerousCaps → 高危通道门禁
-   *   settings.ffmpegPath/ffprobePath → 后续 spawn 的二进制路径
-   * 页面仍可通过专用通道（dangerous:set、ffmpeg:pick、env:*）修改，
-   * 那里有参数校验与 UI 确认；store:set 不再作为旁路。 */
-  /* 本集合只比对**第一段**（`MAIN_OWNED.has(parts[0])`），所以只能放单段键；
-   * `settings.*` 的子键由下面那条第二条件负责。原来这里混进了三个带点的键
-   * （settings.dangerousCaps / ffmpegPath / ffprobePath），它们永远匹配不上 ——
-   * 行为没错，但会让人误以为"带点的键也会被这张表拦"。 */
-  const MAIN_OWNED = new Set(['updateCache', 'envInstalled', 'envApplied', 'envVarsBackup']);
-  const owned = MAIN_OWNED.has(parts[0]) ||
-    (parts[0] === 'settings' && ['dangerousCaps', 'ffmpegPath', 'ffprobePath'].includes(parts[1]));
-  if (owned || parts.some(part => ['__proto__', 'constructor', 'prototype'].includes(part))) {
-    throw new Error('该存储路径由主进程管理，不能从页面修改');
-  }
+  /* 【白名单，而不是黑名单】见 lib/store-schema.js。
+   * 原来这里拦的是几个已知危险键（updateCache / envInstalled / dangerousCaps…），
+   * 其余键无论叫什么、写多深都放行 —— 新加主进程专属键时忘了登记就是一条旁路，
+   * 页面还能凭空造键把数据文件撑脏。现在反过来：没在白名单登记的一律拒绝，
+   * 主进程专属键（envInstalled → ENV.CLEAN/REMOVE 按其中 dir 删文件、
+   * settings.dangerousCaps → 高危通道门禁、ffmpegPath/ffprobePath → spawn 路径）
+   * 仍走各自的专用通道，那里有参数校验与 UI 确认。
+   * 抛错带 code（STORE_KEY_* / STORE_MAIN_OWNED），调用方不必匹配中文文案。 */
+  StoreSchema.writableKeyParts(key);
   /* superDropApps 子路径拒绝、整表写入先经白名单归一化（防绕过 UI 注入）。 */
   val = SuperDropPrefs.normalizeStoreWrite(key, val);
   const r = storeSet(key, val);
@@ -2767,7 +2761,7 @@ function recordCrash(kind, payload) {
 /* ============ 全局崩溃兜底 ============
  * 这两处的唯一职责是**落盘**（recordCrash），不再向渲染层推事件。
  *
- * 【为什么删掉了那段 webContents.send('app:crash-logged')】
+ * 【为什么删掉了那段 webContents 推送（app:crash-logged）】
  * 它推了整整两个版本，而渲染层从来没有任何地方订阅这个事件 ——
  * 全项目 0 个监听器。也就是说那段代码的作用是：判窗口是否还活着、
  * 拼消息、跨进程发一条没人收的消息，然后被 try/catch 吞掉。

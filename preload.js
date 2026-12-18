@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-const { CHANNELS } = require('./lib/channels');
+const { CHANNELS, EVENTS } = require('./lib/channels');
 
 /* ================= IPC 通道 / 事件白名单 =================
  * 原来的 bridge 直接把 channel / event 字符串透传给 ipcRenderer，任何受信任
@@ -22,15 +22,27 @@ const ALL_CHANNELS = Object.freeze((() => {
   return out;
 })());
 
-const MAIN_EVENTS = Object.freeze([
-  'job:progress', 'job:stream', 'job:exit', 'sys:stats', 'snip:ocr', 'snip:region',
-  'app:open-tool', 'app:already-running', 'app:ui-prefs-changed',
-  'app:store-fail', 'sched:fire', 'sched:once-fired', 'tray:err', 'server:log',
-  'win:maximized', 'hotkey:pressed', 'settings.theme-changed', 'update:available',
-  'update:auto-state-push', 'super:install-progress',
-]);
+/* 【事件白名单由 CHANNELS.EVENTS 生成，不再手抄】原来这里是一份手写数组，
+ * 和 main.js 的 send()、渲染层的 on() 三份字面量靠人眼对齐；新增一个事件
+ * 忘了加这里，表现就是"订阅了但永远收不到"，没有任何测试能发现。
+ * 现在只有 lib/channels.js 的 EVENTS 一份定义（见那里的说明）。 */
+const MAIN_EVENTS = Object.freeze((() => {
+  /* 只发给特定辅助页的三条不进主窗白名单：主窗订阅它们没有任何用途，
+   * 放进去只是把攻击面做大。 */
+  const AUX_ONLY = /** @type {string[]} */ ([EVENTS.AUX.ACCENT, EVENTS.SPLASH.STEP, EVENTS.SPLASH.DONE]);
+  const out = [];
+  const walk = (obj) => {
+    for (const v of Object.values(obj || {})) {
+      if (typeof v === 'string') { if (!AUX_ONLY.includes(v)) out.push(v); }
+      else if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(EVENTS);
+  return out;
+})());
 
-const AUX_ACCENT_EVENTS = ['aux:accent', 'app:ui-prefs-changed'];
+/* 辅助窗能收的事件：主题色 + 界面偏好广播。 */
+const AUX_ACCENT_EVENTS = Object.freeze([EVENTS.AUX.ACCENT, EVENTS.APP.UI_PREFS_CHANGED]);
 const PAGE_RULES = {
   'pin.html': {
     invoke: [CHANNELS.WIN.PIN_MOVE, CHANNELS.WIN.PIN_RESIZE, CHANNELS.WIN.PIN_CLOSE],
@@ -46,7 +58,7 @@ const PAGE_RULES = {
   },
   'splash.html': {
     invoke: [],
-    events: ['splash:step', 'splash:done'],
+    events: [EVENTS.SPLASH.STEP, EVENTS.SPLASH.DONE],
   },
 };
 function currentPageName() {

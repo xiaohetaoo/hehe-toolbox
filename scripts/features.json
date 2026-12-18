@@ -25,6 +25,7 @@
       "preload.js",
       "index.html",
       "lib/job-id.js",
+    "lib/store-schema.js",
       "lib/boot-snapshot.js",
       "lib/job-owner.js",
       "lib/once-schedule.js",
@@ -98,6 +99,8 @@
     ],
     "tests": [
       "test-channels-sync.js",
+    "test-event-contract.js",
+    "test-store-schema.js",
       "test-assertion-*",
       "test-job-*",
       "test-config-bundle.js",
@@ -209,6 +212,7 @@
     "label": "外壳与导航（标签页/搜索/命令面板/主题）",
     "src": [
       "js/app.js",
+      "js/tab-keys.js",
       "js/ui.js",
       "js/registry.js",
       "js/cmdk.js",
