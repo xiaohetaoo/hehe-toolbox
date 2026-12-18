@@ -130,6 +130,23 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/cron-parser.js',
   'js/tools/disk-health.js',
   'js/tools/media/video-frames.js',
+  'js/tools/mojibake-fix.js',
+  'js/tools/media/img-dedup.js',
+  'js/tools/link-doctor.js',
+  'js/tools/media/batch-ocr.js',
+  'js/tools/media/img-batch.js',
+  'js/tools/media/img-scramble.js',
+  'js/tools/acl-repair.js',
+  'js/tools/convert.js',
+  'js/tools/media/av-convert.js',
+  'js/tools/launch.js',
+  'js/tools/lan-scan.js',
+  'js/tools/pdf-pages.js',
+  'js/tools/json-regex.js',
+  'js/tools/dir-move.js',
+  'js/tools/media/screen-rec.js',
+  'js/tools/target-size.js',
+  'js/tools/net-tools.js',
 ];
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，

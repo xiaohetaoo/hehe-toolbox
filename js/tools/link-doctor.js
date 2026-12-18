@@ -11,17 +11,18 @@
    * 这里的 KIND_META/ORDER。漏在这里的话 counts[k] 有值而 meta 是
    * undefined —— 渲染时直接读 meta.cls 会抛异常，整页白掉。 */
   const KIND_META = {
-    dead: { title: '僵尸链接', cls: 'tag-red', hint: '目标已不存在，可以清理', cleanable: true },
-    loop: { title: '循环 / 自指', cls: 'tag-red', hint: '链接指向自身或形成环，需人工检查', cleanable: false },
-    system: { title: '指向系统目录', cls: 'tag-orange', hint: '目标在系统关键目录内，不建议改动', cleanable: false },
-    crossvol: { title: '目标盘暂不可用', cls: 'tag-orange', hint: '目标在别的盘，该盘当前未接入或被卸载 —— 无法判断是否还有效，不可清理', cleanable: false },
+    dead: { title: T('僵尸链接'), cls: 'tag-red', hint: T('目标已不存在，可以清理'), cleanable: true },
+    loop: { title: T('循环 / 自指'), cls: 'tag-red', hint: T('链接指向自身或形成环，需人工检查'), cleanable: false },
+    system: { title: T('指向系统目录'), cls: 'tag-orange', hint: T('目标在系统关键目录内，不建议改动'), cleanable: false },
+    crossvol: { title: T('目标盘暂不可用'), cls: 'tag-orange', hint: T('目标在别的盘，该盘当前未接入或被卸载 —— 无法判断是否还有效，不可清理'), cleanable: false },
     /* 权限拒绝时「读不到」，不等于「没有了」。这类绝不能被当成僵尸清理。 */
-    opaque: { title: '无法判断', cls: 'tag-orange', hint: '系统拒绝访问（权限不足），无法判断目标是否还在 —— 不可清理', cleanable: false },
-    ok: { title: '正常', cls: 'tag-green', hint: '目标存在且可访问', cleanable: false },
+    opaque: { title: T('无法判断'), cls: 'tag-orange', hint: T('系统拒绝访问（权限不足），无法判断目标是否还在 —— 不可清理'), cleanable: false },
+    ok: { title: T('正常'), cls: 'tag-green', hint: T('目标存在且可访问'), cleanable: false },
   };
   const ORDER = ['dead', 'loop', 'system', 'crossvol', 'opaque', 'ok'];
 
-  register({
+  const T = (zh, vars) => TT('linkdoctor', zh, vars);
+  register({ i18n: true,
     id: 'link-doctor',
     name: '链接体检', nameEn: 'Link Doctor',
     module: MOD,
@@ -35,21 +36,21 @@
       const alive = () => page.isConnected !== false;
 
       page.appendChild(div('card',
-        div('card-title', '选择要体检的目录'),
+        div('card-title', T('选择要体检的目录')),
         div('field-hint',
-          '会扫描该目录及所有子目录里的链接（目录联接 junction 与符号链接 symlink），' +
-          '逐个判断目标是否还在。这个操作只读，不会修改任何东西。'),
+          T('会扫描该目录及所有子目录里的链接（目录联接 junction 与符号链接 symlink），') +
+          T('逐个判断目标是否还在。这个操作只读，不会修改任何东西。')),
         div('field-hint', { style: { marginTop: '6px' } },
-          '清理只针对「僵尸链接」（目标已不存在）。循环、指向系统目录、跨卷不可用的' +
-          '只做提示 —— 删错这些的后果比留着严重得多。')));
+          T('清理只针对「僵尸链接」（目标已不存在）。循环、指向系统目录、跨卷不可用的') +
+          T('只做提示 —— 删错这些的后果比留着严重得多。'))));
 
       const dirInput = h('input', {
-        class: 'input', placeholder: '目录路径，例如 D:\\Projects',
+        class: 'input', placeholder: T('目录路径，例如 D:\\Projects'),
         style: { flex: '1' },
       });
       const doScan = guard(doScanOnce);
-      const scanBtn = btn('开始体检', 'btn-primary', doScan, 'search');
-      const browseBtn = btn('浏览…', 'btn-sm btn-secondary', async () => {
+      const scanBtn = btn(T('开始体检'), 'btn-primary', doScan, 'search');
+      const browseBtn = btn(T('浏览…'), 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0] && alive()) { dirInput.value = r[0]; doScan(); }
@@ -66,8 +67,8 @@
        * 包装体用函数声明（doScanOnce 会被提升），所以 guard 那行能写在按钮前面。 */
       async function doScanOnce() {
         const root = dirInput.value.trim();
-        if (!root) return toast('请先填写或选择目录', 'warn');
-        resultBox.innerHTML = '<div class="card"><div class="field-hint">扫描中…</div></div>';
+        if (!root) return toast(T('请先填写或选择目录'), 'warn');
+        resultBox.innerHTML = '<div class="card"><div class="field-hint">' + T('扫描中…') + '</div></div>';
         try {
           const r = await invoke(Channels.CHANNELS.ACL_LINKS.LINK_SCAN, root);
           if (!alive()) return;
@@ -77,7 +78,7 @@
         } catch (e) {
           if (!alive()) return;
           resultBox.innerHTML = '';
-          resultBox.appendChild(div('card', div('card-title', '扫描失败'),
+          resultBox.appendChild(div('card', div('card-title', T('扫描失败')),
             div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
@@ -95,18 +96,18 @@
          * 卡片里还写着「扫描结果里它们还在」—— 用户会去 B 里找根本不存在的路径。 */
         if (lr && lr.failed && lr.failed.length && lr.root === state.root) {
           const fcard = div('card', { style: { borderLeft: '3px solid var(--warning)' } });
-          fcard.appendChild(div('card-title', '上次清理有 ' + lr.failed.length + ' 个没删掉'));
+          fcard.appendChild(div('card-title', T('上次清理有 ') + lr.failed.length + T(' 个没删掉')));
           fcard.appendChild(div('field-hint', { style: { marginBottom: '8px' } },
-            '扫描结果里它们还在。常见原因是链接正被某个程序打开、或权限不足 —— ' +
-            '关掉相关程序（或用管理员身份重开工具箱）后再点一次「清理」。'));
+            T('扫描结果里它们还在。常见原因是链接正被某个程序打开、或权限不足 —— ') +
+            T('关掉相关程序（或用管理员身份重开工具箱）后再点一次「清理」。')));
           fcard.appendChild(renderTable({
             columns: [
-              { key: 'path', title: '链接位置', render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' }, title: row.path }, row.path) },
-              { key: 'error', title: '原因', width: '240px', render: (row) => h('span', { class: 'field-err', style: { fontSize: '11px' } }, row.error || '未知') },
+              { key: 'path', title: T('链接位置'), render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' }, title: row.path }, row.path) },
+              { key: 'error', title: T('原因'), width: '240px', render: (row) => h('span', { class: 'field-err', style: { fontSize: '11px' } }, row.error || T('未知')) },
             ],
             rows: lr.failed,
             rowKey: (row) => row.path,
-            empty: '无',
+            empty: T('无'),
           }));
           resultBox.appendChild(fcard);
         }
@@ -114,7 +115,7 @@
         /* ---- 概览 ---- */
         const overview = div('card');
         overview.appendChild(div('card-title',
-          '扫了 ' + r.scanned + ' 个条目，找到 ' + r.total + ' 个链接'));
+          T('扫了 ') + r.scanned + T(' 个条目，找到 ') + r.total + T(' 个链接')));
         const counts = r.counts || {};
         const chips = div('form-row');
         for (const k of ORDER) {
@@ -123,17 +124,17 @@
           const meta = KIND_META[k];
           const chip = div('', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } });
           chip.appendChild(h('span', { class: 'tag ' + meta.cls }, meta.title));
-          chip.appendChild(h('span', { class: 'field-hint' }, String(n) + ' 个'));
+          chip.appendChild(h('span', { class: 'field-hint' }, String(n) + T(' 个')));
           chips.appendChild(chip);
         }
         if (!r.total) {
-          overview.appendChild(div('field-hint', '这个目录里没有找到任何链接。'));
+          overview.appendChild(div('field-hint', T('这个目录里没有找到任何链接。')));
         } else {
           overview.appendChild(chips);
         }
         if (r.truncated) {
           overview.appendChild(div('field-hint', { style: { marginTop: '6px' } },
-            '⚠ 条目数超过上限，结果可能不完整。建议缩小扫描范围。'));
+            T('⚠ 条目数超过上限，结果可能不完整。建议缩小扫描范围。')));
         }
         /* 【类型查不出来时要说】
          * 链接类型（junction / symlink）是展示字段，批量查询失败不影响判定结果，
@@ -141,19 +142,19 @@
          * 以前这条查询失败是全静默的（外层一个空 catch）。 */
         if (r.typeQueryError) {
           overview.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--warning-text)' } },
-            '⚠ 链接类型查询失败：' + r.typeQueryError + '（判定结果不受影响，只是「类型」那列会是空的）'));
+            T('⚠ 链接类型查询失败：') + r.typeQueryError + T('（判定结果不受影响，只是「类型」那列会是空的）')));
         }
 
         /* ---- 僵尸链接批量清理 ---- */
         const deads = (r.groups && r.groups.dead) || [];
         if (deads.length) {
           const bar = div('form-row', { style: { marginTop: '8px' } });
-          bar.appendChild(btn('清理 ' + deads.length + ' 个僵尸链接', 'btn-sm btn-danger-plain', guard(async () => {
+          bar.appendChild(btn(T('清理 ') + deads.length + T(' 个僵尸链接'), 'btn-sm btn-danger-plain', guard(async () => {
             const ok = await confirmBox({
-              title: '清理僵尸链接',
-              message: '将删除 ' + deads.length + ' 个链接（目标已不存在）。\n\n' +
-                '只会删除链接本身，不会进入或触碰任何目标数据。',
-              danger: true, okText: '清理',
+              title: T('清理僵尸链接'),
+              message: T('将删除 ') + deads.length + T(' 个链接（目标已不存在）。\n\n') +
+                T('只会删除链接本身，不会进入或触碰任何目标数据。'),
+              danger: true, okText: T('清理'),
             });
             if (!ok || !alive()) return;
             try {
@@ -164,7 +165,7 @@
                * 若还用绿色 toast 说"已清理"，用户会以为全清干净了 ——
                * 下次体检这几个还在，就会怀疑工具没起作用。 */
               const anyFail = !!(res && res.failed && res.failed.length);
-              toast(res.advice || '已清理', anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
+              toast(res.advice || T('已清理'), anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
               state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
               doScan();
             } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
@@ -188,18 +189,18 @@
           card.appendChild(renderTable({
             columns: [
               {
-                key: 'path', title: '链接位置',
+                key: 'path', title: T('链接位置'),
                 render: (row) => h('span', {
                   style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' },
                   title: row.path,
                 }, row.path),
               },
               {
-                key: 'target', title: '指向目标',
+                key: 'target', title: T('指向目标'),
                 render: (row) => h('span', {
                   style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text', color: row.kind === 'dead' ? 'var(--text-3)' : '' },
                   title: row.target || '',
-                }, row.target || '（未知）'),
+                }, row.target || T('（未知）')),
               },
               /* 【类型列】
                * 主进程一直在算 linkType（junction / SymbolicLink），但界面从来没有
@@ -208,29 +209,29 @@
                * （两者在跨机器拷贝、权限要求上完全不同）。
                * 查不到时显示「未知」，不猜。 */
               {
-                key: 'linkType', title: '类型', width: '110px',
+                key: 'linkType', title: T('类型'), width: '110px',
                 render: (row) => h('span', { class: 'field-hint', style: { fontSize: '11px' } },
-                  row.linkType || '未知'),
+                  row.linkType || T('未知')),
               },
               {
-                key: 'reason', title: '判定',
+                key: 'reason', title: T('判定'),
                 render: (row) => h('span', { style: { fontSize: '11px' } }, row.reason || ''),
               },
             ],
             rows: shown,
             rowKey: (row) => row.path,
-            empty: '无',
+            empty: T('无'),
           }));
           if (k === 'ok' && items.length > 20) {
             card.appendChild(div('field-hint', { style: { padding: '6px 4px' } },
-              '仅显示前 20 项（共 ' + items.length + ' 项正常链接）'));
+              T('仅显示前 20 项（共 ') + items.length + T(' 项正常链接）')));
           }
           resultBox.appendChild(card);
         }
       }
 
       page.appendChild(div('card',
-        div('card-title', '扫描范围'),
+        div('card-title', T('扫描范围')),
         div('form-row', dirInput, ' ', browseBtn, ' ', scanBtn)));
       page.appendChild(resultBox);
     },

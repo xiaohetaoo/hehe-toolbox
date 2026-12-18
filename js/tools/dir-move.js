@@ -6,7 +6,8 @@
   const { invoke } = window.api;
   const MOD = 'file';
 
-  register({
+  const T = (zh, vars) => TT('dirmove', zh, vars);
+  register({ i18n: true,
     id: 'dir-move',
     name: '目录搬家', nameEn: 'Move Folder',
     module: MOD,
@@ -64,20 +65,20 @@
 
       /* ---------------- 顶部说明：先讲清楚它到底做什么 ---------------- */
       page.appendChild(div('card',
-        div('card-title', '它做什么？'),
+        div('card-title', T('它做什么？')),
         div('field-hint',
-          '把「源目录」完整复制到新位置，校验无误后，把源目录改名为 .bak，' +
-          '再在原路径上建一个目录联接（junction）指向新位置。'),
+          T('把「源目录」完整复制到新位置，校验无误后，把源目录改名为 .bak，') +
+          T('再在原路径上建一个目录联接（junction）指向新位置。')),
         div('field-hint', { style: { marginTop: '6px' } },
-          '结果：程序仍然按原路径访问它（路径完全不变），但实际数据已经在新盘上 —— ' +
-          '适合「C 盘满了但某软件只认固定路径」的场景。'),
+          T('结果：程序仍然按原路径访问它（路径完全不变），但实际数据已经在新盘上 —— ') +
+          T('适合「C 盘满了但某软件只认固定路径」的场景。')),
         div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
-          '注意：目录联接只在本机有效。如果把这个目录所在的位置同步到云端或拷到别的机器，' +
-          '链接不会跟着走。源目录与目标必须在不同盘（同盘搬家没意义，直接移动即可）。')));
+          T('注意：目录联接只在本机有效。如果把这个目录所在的位置同步到云端或拷到别的机器，') +
+          T('链接不会跟着走。源目录与目标必须在不同盘（同盘搬家没意义，直接移动即可）。'))));
 
       /* ---------------- 选择源与目标 ---------------- */
-      const srcInput = h('input', { class: 'input', placeholder: '源目录，例如 C:\\Users\\me\\AppData\\Local\\某软件', style: { flex: '1' } });
-      const dstInput = h('input', { class: 'input', placeholder: '新位置，例如 D:\\MovedData\\某软件', style: { flex: '1' } });
+      const srcInput = h('input', { class: 'input', placeholder: T('源目录，例如 C:\\Users\\me\\AppData\\Local\\某软件'), style: { flex: '1' } });
+      const dstInput = h('input', { class: 'input', placeholder: T('新位置，例如 D:\\MovedData\\某软件'), style: { flex: '1' } });
 
       /* 路径一改，之前那次校验就作废：清空结论、禁用「开始搬家」。
        * 只靠执行前的比对还不够 —— 用户会长时间盯着一个「可以搬」的绿色结论
@@ -99,22 +100,22 @@
         goBtn.disabled = true;
         precheckBox.innerHTML = '';
         precheckBox.appendChild(div('card',
-          div('card-title', '路径已修改，请重新校验'),
-          div('field-hint', '源目录或新位置已经改动，之前那次校验的结论不再适用。' +
-            '请重新点「① 校验能不能搬」。')));
+          div('card-title', T('路径已修改，请重新校验')),
+          div('field-hint', T('源目录或新位置已经改动，之前那次校验的结论不再适用。') +
+            T('请重新点「① 校验能不能搬」。'))));
       };
       /* 监听在 goBtn/precheckBox 声明之后才注册（见页面装配前那段）。
        * 事件回调里引用它们不会有 TDZ 问题，但把注册顺序与依赖顺序对齐
        * 能避免后人把这段代码挪到别处时踩坑。 */
 
-      const srcBrowse = btn('浏览…', 'btn-sm btn-secondary', async () => {
+      const srcBrowse = btn(T('浏览…'), 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           /* 程序改 value 不会触发 input 事件，必须显式作废校验结论 */
           if (r && r[0] && page.isConnected !== false) { srcInput.value = r[0]; autoFillDst(); invalidate(); }
         } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       });
-      const dstBrowse = btn('浏览…', 'btn-sm btn-secondary', async () => {
+      const dstBrowse = btn(T('浏览…'), 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0] && page.isConnected !== false) { dstInput.value = r[0]; invalidate(); }
@@ -139,16 +140,16 @@
        * 大目录上要几秒。双击「校验能不能搬」会并发两遍全树 IO，
        * 而且两次结论会互相覆盖（后一次未必对应界面上的路径）。 */
       const doCheck = guard(doCheckOnce);
-      const checkBtn = btn('① 校验能不能搬', 'btn-primary', doCheck);
+      const checkBtn = btn(T('① 校验能不能搬'), 'btn-primary', doCheck);
 
       async function doCheckOnce() {
         state.src = srcInput.value.trim();
         state.dst = dstInput.value.trim();
-        if (!state.src) return toast('请填写源目录', 'warn');
-        if (!state.dst) return toast('请填写新位置', 'warn');
+        if (!state.src) return toast(T('请填写源目录'), 'warn');
+        if (!state.dst) return toast(T('请填写新位置'), 'warn');
         const my = ++checkSeq;
         checkBusy = true;
-        precheckBox.innerHTML = '<div class="card"><div class="field-hint">校验中…</div></div>';
+        precheckBox.innerHTML = '<div class="card"><div class="field-hint">' + T('校验中…') + '</div></div>';
         try {
           const r = await invoke(Channels.CHANNELS.DIR_MOVE.PRECHECK, { src: state.src, dst: state.dst });
           /* 校验期间改了路径（invalidate 递增序号）或离页：旧结论作废。 */
@@ -162,7 +163,7 @@
         } catch (e) {
           if (my !== checkSeq || page.isConnected === false) return;
           precheckBox.innerHTML = '';
-          precheckBox.appendChild(div('card', div('card-title', '校验失败'), div('field-err', '✗ ' + window.api.errText(e))));
+          precheckBox.appendChild(div('card', div('card-title', T('校验失败')), div('field-err', '✗ ' + window.api.errText(e))));
           state.precheck = null;
           goBtn.disabled = true;
         } finally {
@@ -177,28 +178,28 @@
 
         const card = div('card');
         if (!r.ok) {
-          card.appendChild(div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, '不能搬')));
-          card.appendChild(div('field-err', r.reason || '校验未通过'));
+          card.appendChild(div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, T('不能搬'))));
+          card.appendChild(div('field-err', r.reason || T('校验未通过')));
           if (r.advice) card.appendChild(div('field-hint', { style: { marginTop: '6px' } }, r.advice));
           precheckBox.appendChild(card);
           return;
         }
 
-        card.appendChild(div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, '可以搬')));
+        card.appendChild(div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, T('可以搬'))));
 
         /* 把「这次要做什么」用数据摆出来，而不是让用户凭感觉 */
         const rows = [
-          { k: '源目录', v: r.src },
-          { k: '新位置', v: r.dst },
-          { k: '需要空间', v: r.needBytes != null ? fmtBytes(r.needBytes)
-            : (r.needBytesUnknown ? '（无法预估，空间是否足够未校验）' : '（无法预估）') },
+          { k: T('源目录'), v: r.src },
+          { k: T('新位置'), v: r.dst },
+          { k: T('需要空间'), v: r.needBytes != null ? fmtBytes(r.needBytes)
+            : (r.needBytesUnknown ? T('（无法预估，空间是否足够未校验）') : T('（无法预估）')) },
           /* 【读不到剩余空间时必须把话说全】
            * 原来只写「（未知）」，用户很容易扫一眼就当成"校验过了"。
            * 事实是：freeBytes 拿不到时 NO_SPACE 那条判据整段跳过 ——
            * 空间够不够**根本没校验**。搬家是「先完整复制再改名」的长流程，
            * 空间不够会拷到一半失败，所以这行必须把"未校验"讲明白。 */
-          { k: '目标盘剩余', v: r.freeBytes != null ? fmtBytes(r.freeBytes)
-            : (r.freeBytesUnknown ? '（无法获取，空间是否足够未校验）' : '（未知）') },
+          { k: T('目标盘剩余'), v: r.freeBytes != null ? fmtBytes(r.freeBytes)
+            : (r.freeBytesUnknown ? T('（无法获取，空间是否足够未校验）') : T('（未知）')) },
         ];
         /* 【源目录里的链接必须提前告知】
          * 搬家会把它们重建到新位置，用户若不知道，事后看到「多了一个链接」
@@ -214,35 +215,35 @@
           const parts = [];
           const inner = Number(r.innerLinkCount) || 0;
           const outer = r.linkCount - inner;
-          if (outer > 0) parts.push(outer + ' 个指向源目录之外，原样重建');
-          if (inner > 0) parts.push(inner + ' 个的目标在源目录内部，会改写成新位置的对应路径');
+          if (outer > 0) parts.push(outer + T(' 个指向源目录之外，原样重建'));
+          if (inner > 0) parts.push(inner + T(' 个的目标在源目录内部，会改写成新位置的对应路径'));
           rows.push({
-            k: '源里的链接',
-            v: r.linkCount + ' 个（' + parts.join('；') + '）' +
-              (r.fileLinkCount ? '。其中 ' + r.fileLinkCount + ' 个是文件符号链接 —— ' +
-                'Windows 创建符号链接需要特权，这一步可能失败' : ''),
+            k: T('源里的链接'),
+            v: r.linkCount + T(' 个（') + parts.join('；') + '）' +
+              (r.fileLinkCount ? T('。其中 ') + r.fileLinkCount + T(' 个是文件符号链接 —— ') +
+                T('Windows 创建符号链接需要特权，这一步可能失败') : ''),
           });
         }
         /* 占用查询本身失败（Restart Manager 报错）时如实说明：
          * 「查不到」不等于「没有占用」，两者混同会让用户反复重试。 */
         if (r.lockCheckError) {
-          rows.push({ k: '占用检查', v: '查询失败：' + r.lockCheckError + '（这不代表没有占用）' });
+          rows.push({ k: T('占用检查'), v: T('查询失败：') + r.lockCheckError + T('（这不代表没有占用）') });
         }
         /* 链接性质查询失败同理：查不到「目录还是文件」时重建会拒绝，
          * 而 fileLinkCount 会漏算 —— 那不代表没有文件链接。 */
         if (r.linkNaturesError) {
           rows.push({
-            k: '链接性质',
-            v: '查询失败：' + r.linkNaturesError +
-              '（这不代表没有文件链接；目标在源目录内部的链接也可能因此没被查出）',
+            k: T('链接性质'),
+            v: T('查询失败：') + r.linkNaturesError +
+              T('（这不代表没有文件链接；目标在源目录内部的链接也可能因此没被查出）'),
           });
         }
         card.appendChild(renderTable({
           columns: [
-            { key: 'k', title: '项目', width: '110px' },
-            { key: 'v', title: '内容', render: (row) => h('span', { style: { fontSize: '12px', wordBreak: 'break-all', userSelect: 'text' } }, row.v) },
+            { key: 'k', title: T('项目'), width: '110px' },
+            { key: 'v', title: T('内容'), render: (row) => h('span', { style: { fontSize: '12px', wordBreak: 'break-all', userSelect: 'text' } }, row.v) },
           ],
-          rows, rowKey: (row) => row.k, empty: '无',
+          rows, rowKey: (row) => row.k, empty: T('无'),
         }));
         precheckBox.appendChild(card);
       }
@@ -254,7 +255,7 @@
         stepsBox.innerHTML = '';
         if (!state.steps.length) return;
         const card = div('card');
-        card.appendChild(div('card-title', '执行步骤'));
+        card.appendChild(div('card-title', T('执行步骤')));
         for (const s of state.steps) {
           const icon = {
             idle: '○', running: '◌', ok: '✓', fail: '✗', skip: '–',
@@ -292,11 +293,11 @@
        * 确认框。改用 ui.guard() 后并发第二次直接挡掉。
        * 按钮禁用/恢复仍写在业务里（不能用 guard 的 after 统一恢复：
        * 「路径已改动」那个早退分支是**故意**把按钮禁到重新校验为止的）。 */
-      const goBtn = btn('② 开始搬家', 'btn-danger', guard(runMoveOnce));
+      const goBtn = btn(T('② 开始搬家'), 'btn-danger', guard(runMoveOnce));
 
       async function runMoveOnce() {
         if (!state.precheck || !state.precheck.ok) {
-          return toast('请先通过校验', 'warn');
+          return toast(T('请先通过校验'), 'warn');
         }
         /* 【执行前再核对一次输入框】
          * state.src/dst 是「校验通过那一刻」的值。用户完全可能校验完又去改
@@ -310,20 +311,20 @@
           goBtn.disabled = true;
           precheckBox.innerHTML = '';
           precheckBox.appendChild(div('card',
-            div('card-title', '路径已修改，请重新校验'),
-            div('field-hint', '你改了源目录或新位置，之前那次校验的结论已经不适用了。' +
-              '请重新点「① 校验能不能搬」。')));
-          return toast('路径已修改，请重新校验', 'warn');
+            div('card-title', T('路径已修改，请重新校验')),
+            div('field-hint', T('你改了源目录或新位置，之前那次校验的结论已经不适用了。') +
+              T('请重新点「① 校验能不能搬」。'))));
+          return toast(T('路径已修改，请重新校验'), 'warn');
         }
         const ok = await confirmBox({
-          title: '确认开始搬家',
+          title: T('确认开始搬家'),
           message:
-            '源目录：' + state.src + '\n新位置：' + state.dst + '\n\n' +
-            '流程：复制 → 完整校验 → 源目录改名 .bak → 原位置建链接 → 验证链接 → 保留源备份。\n' +
-            '请关闭相关程序；完成后核对数据，再手动删除源备份以释放空间。\n' +
-            '中途任何一步失败都会自动回退，最终保证原路径能打开东西。\n\n' +
-            '搬家期间请不要操作这两个目录。',
-          danger: true, okText: '开始',
+            T('源目录：') + state.src + T('\n新位置：') + state.dst + '\n\n' +
+            T('流程：复制 → 完整校验 → 源目录改名 .bak → 原位置建链接 → 验证链接 → 保留源备份。\n') +
+            T('请关闭相关程序；完成后核对数据，再手动删除源备份以释放空间。\n') +
+            T('中途任何一步失败都会自动回退，最终保证原路径能打开东西。\n\n') +
+            T('搬家期间请不要操作这两个目录。'),
+          danger: true, okText: T('开始'),
         });
         if (!ok || page.isConnected === false) return;
 
@@ -348,11 +349,11 @@
           const f = files || 0, dd = dirs || 0;
           if (!f && !dd) return '';
           const parts = [];
-          if (f) parts.push(f + ' 个文件');
-          if (dd) parts.push(dd + ' 个目录');
-          let s = '；⚠ ' + parts.join('、') + '在' + (when || '复制期间') + '从源目录消失，已跳过';
+          if (f) parts.push(f + T(' 个文件'));
+          if (dd) parts.push(dd + T(' 个目录'));
+          let s = '；⚠ ' + parts.join('、') + T('在') + (when || T('复制期间')) + T('从源目录消失，已跳过');
           const ex = Array.isArray(examples) ? examples : [];
-          if (ex.length) s += '（如 ' + ex.slice(0, 3).join('、') + ((f + dd) > 3 ? ' 等' : '') + '）';
+          if (ex.length) s += T('（如 ') + ex.slice(0, 3).join('、') + ((f + dd) > 3 ? T(' 等') : '') + '）';
           return s;
         };
         runUnsub = window.api.on('job:stream', (d) => {
@@ -370,18 +371,18 @@
           if (j.stage === 'done') return;
           const status = j.ok === null ? 'running' : (j.ok ? 'ok' : 'fail');
           let note = '';
-          if (j.error) note = '失败：' + j.error;
-          if (j.files != null) note = '校验通过：' + j.files + ' 个文件，完整哈希 ' + (j.hashed || 0) + ' 个';
-          if (j.retained) note = '源备份已保留：' + j.bakPath + '；核对后手动删除以释放空间';
-          if (j.sampled != null) note = '链接可读，抽查 ' + j.sampled + ' 个文件';
-          if (j.restored === false) note = '⚠ 回退也失败了，请按提示手动恢复';
+          if (j.error) note = T('失败：') + j.error;
+          if (j.files != null) note = T('校验通过：') + j.files + T(' 个文件，完整哈希 ') + (j.hashed || 0) + T(' 个');
+          if (j.retained) note = T('源备份已保留：') + j.bakPath + T('；核对后手动删除以释放空间');
+          if (j.sampled != null) note = T('链接可读，抽查 ') + j.sampled + T(' 个文件');
+          if (j.restored === false) note = T('⚠ 回退也失败了，请按提示手动恢复');
           /* 链接重建：说清「改写了多少个目标」，这件事对用户是有后果的 ——
            * 那些链接现在指向新位置，而不是它原来的绝对路径。 */
           if (j.stage === 'copy' && j.ok === true && j.links != null) {
-            note = j.links + ' 个链接已重建';
-            if (j.innerRewritten) note += '（其中 ' + j.innerRewritten + ' 个的目标在源目录内部，已改写到新位置）';
-            if (j.fileLinks) note += '；含 ' + j.fileLinks + ' 个文件符号链接';
-            if (j.files != null) note = (j.files + ' 个文件、' + (j.dirs || 0) + ' 个目录已复制；' + note);
+            note = j.links + T(' 个链接已重建');
+            if (j.innerRewritten) note += T('（其中 ') + j.innerRewritten + T(' 个的目标在源目录内部，已改写到新位置）');
+            if (j.fileLinks) note += T('；含 ') + j.fileLinks + T(' 个文件符号链接');
+            if (j.files != null) note = (j.files + T(' 个文件、') + (j.dirs || 0) + T(' 个目录已复制；') + note);
             /* 【复制期间消失的条目必须点名】
              * 这类跳过不是错误（源目录是活的，被别的程序删了很正常），
              * 但它意味着目标侧**比源侧少**了东西 —— 用户有权知道少了几个。
@@ -391,16 +392,16 @@
              * 早期把两者合进一个计数却统一写成「N 个文件…消失」：
              * 消失的是一个目录时那句话直接是错的，用户会去数文件、数不出来。
              * 现在按 skippedFiles / skippedDirs 分别写，各为 0 就不提它。 */
-            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, '复制期间');
+            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
           }
           /* 链接性质查询失败：不是致命错，但必须让用户看见 ——
            * 否则后面「无法判断这个链接指向目录还是文件」会显得莫名其妙。 */
-          if (j.linkNaturesError) note = '⚠ 链接性质查询失败：' + j.linkNaturesError + '（这不代表没有文件链接）';
+          if (j.linkNaturesError) note = T('⚠ 链接性质查询失败：') + j.linkNaturesError + T('（这不代表没有文件链接）');
           /* 校验阶段也可能遇到源条目被删（复制完、校验前）。主进程已经把
            * 两阶段的数字合并成一个总数传过来（避免出现「跳过 2 个」又「跳过 3 个」），
            * 所以这里只负责说清楚。 */
           if (j.stage === 'verify' && j.ok === true && j.skippedDisappeared) {
-            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, '复制期间');
+            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
           }
           setStep(j.stage, status, note);
         });
@@ -411,7 +412,7 @@
           /* 离页后这一趟已作废（主进程按分级可能仍在后台收尾）：不写旧 DOM、不弹全局 toast。 */
           if (myRun !== runSeq) { runClaimedId = null; return; }
           done = true;
-          toast('搬家完成', 'success');
+          toast(T('搬家完成'), 'success');
           for (const s of state.steps) if (s.status === 'running') s.status = 'ok';
           renderSteps();
           stepsBox.appendChild(div('field-hint', { style: { padding: '8px 6px' } }, r.advice || ''));
@@ -428,10 +429,10 @@
           state.steps = [];
           precheckBox.innerHTML = '';
           precheckBox.appendChild(div('card',
-            div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, '已搬完')),
-            div('field-hint', '源路径现在是一个指向新位置的目录联接，不能对同一路径再搬一次。'),
+            div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, T('已搬完'))),
+            div('field-hint', T('源路径现在是一个指向新位置的目录联接，不能对同一路径再搬一次。')),
             div('field-hint', { style: { marginTop: '4px', color: 'var(--text-2)' } },
-              '如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。')));
+              T('如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。'))));
         } catch (e) {
           if (myRun !== runSeq) return;
           toast(window.api.errText(e), 'error');
@@ -444,7 +445,7 @@
           for (const s of state.steps) if (s.status === 'running') s.status = 'fail';
           renderSteps();
           stepsBox.appendChild(div('card',
-            div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, '搬家未完成')),
+            div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, T('搬家未完成'))),
             div('field-err', '✗ ' + window.api.errText(e))));
         } finally {
           try { if (runUnsub) runUnsub(); } catch (err) {}
@@ -454,9 +455,9 @@
       }
 
       page.appendChild(div('card',
-        div('card-title', '① 选择源目录与新位置'),
-        div('form-row', h('span', { class: 'form-label' }, '源目录'), srcInput, ' ', srcBrowse),
-        div('form-row', h('span', { class: 'form-label' }, '新位置'), dstInput, ' ', dstBrowse),
+        div('card-title', T('① 选择源目录与新位置')),
+        div('form-row', h('span', { class: 'form-label' }, T('源目录')), srcInput, ' ', srcBrowse),
+        div('form-row', h('span', { class: 'form-label' }, T('新位置')), dstInput, ' ', dstBrowse),
         div('form-row', checkBtn, ' ', goBtn)));
 
       page.appendChild(precheckBox);

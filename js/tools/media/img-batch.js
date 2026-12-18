@@ -8,7 +8,8 @@
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
 
-register({
+const T = (zh, vars) => TT('imgbatch', zh, vars);
+register({ i18n: true,
     id: 'img-batch', name: '图片批量处理', nameEn: 'Batch Images', module: MOD, icon: 'image',
     desc: '批量缩放、旋转、格式转换（JPG/PNG/WebP）、压缩', descEn: 'Process a whole folder of images at once: resize, convert, rename',
     keywords: ['图片', '批量', '缩放', '转换', '压缩'],
@@ -23,22 +24,22 @@ register({
       /* 停止标志：停止按钮与离开页面共用（同 img-compress / img-watermark）。
        * 原来这个批量工具既没有停止按钮也没有 cleanup：切页后整批继续逐张写盘。 */
       let cancelFlag = false;
-      const stopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
+      const stopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
       stopBtn.disabled = true;
       /* 开始按钮要能在整批处理期间变灰：running 只挡第二次点击，按钮仍亮着
        * 会让用户以为没点上而反复点。 */
-      const startBtn = btn('开始处理', 'btn-primary', run, 'send');
+      const startBtn = btn(T('开始处理'), 'btn-primary', run, 'send');
       const picker = filePicker({
-        text: '拖入或选择要处理的图片（可多选）',
+        text: T('拖入或选择要处理的图片（可多选）'),
         filters: [IMG_FILTER],
         filter: isImgPath,
-        onReject: (n) => toast(`已忽略 ${n} 个非图片文件`, 'warn')
+        onReject: (n) => toast(T('已忽略 {v0} 个非图片文件', { v0: n }), 'warn')
       });
       const scaleIn = h('input', { type: 'number', class: 'input input-sm', value: '100', style: { width: '80px' } });
-      const widthIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '宽', style: { width: '80px' } });
-      const heightIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '高', style: { width: '80px' } });
-      const rotateSel = h('select', { class: 'select input-sm' }, h('option', { value: '0' }, '不旋转'), h('option', { value: '90' }, '90°'), h('option', { value: '180' }, '180°'), h('option', { value: '270' }, '270°'));
-      const fmtSel = h('select', { class: 'select input-sm' }, h('option', { value: 'keep' }, '保持原格式'), h('option', { value: 'image/jpeg' }, 'JPG'), h('option', { value: 'image/png' }, 'PNG'), h('option', { value: 'image/webp' }, 'WebP'));
+      const widthIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('宽'), style: { width: '80px' } });
+      const heightIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('高'), style: { width: '80px' } });
+      const rotateSel = h('select', { class: 'select input-sm' }, h('option', { value: '0' }, T('不旋转')), h('option', { value: '90' }, '90°'), h('option', { value: '180' }, '180°'), h('option', { value: '270' }, '270°'));
+      const fmtSel = h('select', { class: 'select input-sm' }, h('option', { value: 'keep' }, T('保持原格式')), h('option', { value: 'image/jpeg' }, 'JPG'), h('option', { value: 'image/png' }, 'PNG'), h('option', { value: 'image/webp' }, 'WebP'));
       const qualityIn = h('input', { type: 'number', class: 'input input-sm', value: '85', min: '10', max: '100', style: { width: '80px' } });
       /* 【PNG 是无损格式，质量滑杆对它不生效】
        * canvas.toDataURL('image/png', q) 会忽略 q。原来界面上滑杆照样能拖，
@@ -49,15 +50,15 @@ register({
         const png = fmtSel.value === 'image/png';
         qualityIn.disabled = png;
         qualityIn.style.opacity = png ? '0.45' : '';
-        qualityHint.textContent = png ? 'PNG 为无损格式，质量设置不生效' : '';
+        qualityHint.textContent = png ? T('PNG 为无损格式，质量设置不生效') : '';
       }
-      const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空 = 源文件旁的 hehe-processed 目录）', style: { flex: '1' } });
-      const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const outDirIn = h('input', { class: 'input input-sm', placeholder: T('输出目录（留空 = 源文件旁的 hehe-processed 目录）'), style: { flex: '1' } });
+      const pickOutBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) outDirIn.value = d[0];
         } catch (e) {
-          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (outDirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const prog = progressEl(); prog.hide();
@@ -65,7 +66,7 @@ register({
       const preview = div('');
       async function run() {
         if (running) return; // 防重入：双击「开始」会并发跑两遍
-        if (!picker.count) return toast('请先选择图片', 'warn');
+        if (!picker.count) return toast(T('请先选择图片'), 'warn');
         /* 【宽/高写错不能悄悄变成 1 像素】
          * 循环里原来是 `Math.max(1, Math.round(+el.value) || 0)`：用户把
          * `1200` 打成 `12OO`（字母 O）或只留一个 `-`，+值 是 NaN → `|| 0`
@@ -76,14 +77,14 @@ register({
           if (!el.value.trim()) return null;
           const n = Math.round(Number(el.value));
           if (!Number.isFinite(n) || n <= 0) {
-            toast(label + '必须是正整数（留空 = 等比 / 原尺寸）', 'warn');
+            toast(label + T('必须是正整数（留空 = 等比 / 原尺寸）'), 'warn');
             return undefined;
           }
           return Math.min(16384, n);
         };
-        const wReq = dimOf(widthIn, '宽');
+        const wReq = dimOf(widthIn, T('宽'));
         if (wReq === undefined) return;
-        const hReq = dimOf(heightIn, '高');
+        const hReq = dimOf(heightIn, T('高'));
         if (hReq === undefined) return;
         cancelFlag = false;
         running = true;
@@ -103,18 +104,18 @@ register({
         if (!outDir) {
           const firstDir = window.PathText.dirname(paths[0]);
           outDir = firstDir + '/hehe-processed';
-          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + window.api.errText(e), 'error'); }
-        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast('创建输出目录失败：' + window.api.errText(e), 'error'); } }
+          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast(T('创建输出目录失败：') + window.api.errText(e), 'error'); }
+        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast(T('创建输出目录失败：') + window.api.errText(e), 'error'); } }
         /* 建目录期间切页：不再清空预览/写状态，也不启动这一轮。 */
         if (batchToken !== batchRunSeq) return;
         let ok = 0, fail = 0;
         preview.innerHTML = '';
-        S.set(status, 'running', `处理中 0/${paths.length}…`);
+        S.set(status, 'running', T('处理中 0/{v0}…', { v0: paths.length }));
         try {
         for (let i = 0; i < paths.length; i++) {
           if (cancelFlag || batchToken !== batchRunSeq) break;   // 用户点了停止，或已离开页面
           prog.set((i + 1) / paths.length * 100);
-          S.set(status, 'running', `处理中 ${i + 1}/${paths.length}…`);
+          S.set(status, 'running', T('处理中 {v0}/{v1}…', { v0: i + 1, v1: paths.length }));
           const p = paths[i];
           try {
             const img = await loadImg(p);
@@ -140,10 +141,10 @@ register({
              * 面积只有 5 万，但 canvas 单边超过 Chromium 的 32767 上限，
              * width 赋值/编码会失败。先按单边拒绝，文案给出可操作建议。 */
             if (outW > 32767 || outH > 32767) {
-              throw new Error(`输出尺寸 ${outW}×${outH} 单边过大（超过 32767 像素），请调小宽高或缩放比例`);
+              throw new Error(T('输出尺寸 {v0}×{v1} 单边过大（超过 32767 像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
             }
             if (outW * outH > 268435456) {
-              throw new Error(`输出尺寸 ${outW}×${outH} 过大（超过 2.68 亿像素），请调小宽高或缩放比例`);
+              throw new Error(T('输出尺寸 {v0}×{v1} 过大（超过 2.68 亿像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
             }
             canvas.width = outW; canvas.height = outH;
             const ctx = canvas.getContext('2d');
@@ -208,11 +209,11 @@ register({
         /* 【点了停止就不能说"完成"】停在第 3 张也报"处理完成"会让人以为整批都做了 */
         if (cancelFlag) {
           const leftN = paths.length - ok - fail;
-          S.set(status, 'cancelled', `已停止：成功 ${ok}，失败 ${fail}，剩余 ${leftN} 张未处理，已输出的文件在 ${outDir}`);
-          toast(`已停止（已处理 ${ok + fail} 张，剩余 ${leftN} 张未处理）`, 'warn');
+          S.set(status, 'cancelled', T('已停止：成功 {v0}，失败 {v1}，剩余 {v2} 张未处理，已输出的文件在 {v3}', { v0: ok, v1: fail, v2: leftN, v3: outDir }));
+          toast(T('已停止（已处理 {v0} 张，剩余 {v1} 张未处理）', { v0: ok + fail, v1: leftN }), 'warn');
         } else {
-          S.set(status, 'done', `完成：成功 ${ok}，失败 ${fail}，输出目录 ${outDir}`);
-          toast(`处理完成（${ok} 成功 / ${fail} 失败）`, fail ? 'warn' : 'success');
+          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}，输出目录 {v2}', { v0: ok, v1: fail, v2: outDir }));
+          toast(T('处理完成（{v0} 成功 / {v1} 失败）', { v0: ok, v1: fail }), fail ? 'warn' : 'success');
         }
         } finally {
           // 无论成功、失败还是抛异常，都必须解锁列表并复位按钮状态，
@@ -235,7 +236,7 @@ register({
             stopBtn.disabled = true; prog.hide();
             startBtn.disabled = false;
             /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
-            if (running) S.set(status, 'left', '已离开页面，批量处理已停止');
+            if (running) S.set(status, 'left', T('已离开页面，批量处理已停止'));
             /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
             running = false;
             picker.setLocked(false);
@@ -255,7 +256,7 @@ register({
           stopBtn.disabled = true; prog.hide();
           startBtn.disabled = false;
           /* 正在跑的那轮要在状态行说清“已停止”，不要留着上一张的进度文案。 */
-          if (running) S.set(status, 'left', '已离开页面，批量处理已停止');
+          if (running) S.set(status, 'left', T('已离开页面，批量处理已停止'));
           /* 同 img-watermark：running / picker 锁必须复位，否则复用回来是死页 */
           running = false;
           picker.setLocked(false);
@@ -268,16 +269,16 @@ register({
           try { if (S.get(status) === 'left') S.clear(status); } catch (e) {}
         });
       }
-      page.appendChild(div('card', div('card-title', '选择图片'), picker.el));
-      page.appendChild(div('card', div('card-title', '处理参数'),
-        div('form-row', h('span', { class: 'form-label' }, '尺寸'), h('span', { class: 'field-hint' }, '缩放%'), scaleIn, ' 或 宽', widthIn, '×高', heightIn,
-          h('span', { class: 'field-hint' }, '（等比：只填一个）')),
-        div('form-row', h('span', { class: 'form-label' }, '旋转'), rotateSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '格式'), fmtSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '质量'), qualityIn, qualityHint),
-        div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
+      page.appendChild(div('card', div('card-title', T('选择图片')), picker.el));
+      page.appendChild(div('card', div('card-title', T('处理参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('尺寸')), h('span', { class: 'field-hint' }, T('缩放%')), scaleIn, T(' 或 宽'), widthIn, T('×高'), heightIn,
+          h('span', { class: 'field-hint' }, T('（等比：只填一个）'))),
+        div('form-row', h('span', { class: 'form-label' }, T('旋转')), rotateSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('格式')), fmtSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('质量')), qualityIn, qualityHint),
+        div('form-row', h('span', { class: 'form-label' }, T('输出')), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', stopBtn, prog.el, status)));
-      page.appendChild(div('card', div('card-title', '处理结果'), preview));
+      page.appendChild(div('card', div('card-title', T('处理结果')), preview));
       fmtSel.addEventListener('change', syncQuality);
       syncQuality();
     }

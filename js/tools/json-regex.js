@@ -5,18 +5,19 @@
   const { div, btn, toast, copyText, renderTable } = window.ui;
 
   /* ---------- JSON 格式化（含 JSON↔YAML/TOML 与 JSONPath） ---------- */
-  register({
+  const T = (zh, vars) => TT('jsonregex', zh, vars);
+  register({ i18n: true,
     id: 'json-format', name: 'JSON 格式化', nameEn: 'JSON Formatter', module: 'dev', icon: 'code',
     desc: 'JSON 格式化/校验、JSON↔YAML/TOML 互转、树形展开与 JSONPath 查询', descEn: 'Format and validate JSON, convert JSON↔YAML/TOML, browse a tree and test JSONPath',
     keywords: ['json', 'yaml', 'toml', 'jsonpath', '格式化', '校验', '美化', '转换'],
     render(page) {
-      const ta = h('textarea', { class: 'pane-ta', placeholder: '粘贴 JSON / YAML / TOML 字符串…', style: { minHeight: '220px' } });
+      const ta = h('textarea', { class: 'pane-ta', placeholder: T('粘贴 JSON / YAML / TOML 字符串…'), style: { minHeight: '220px' } });
       const out = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '220px' } });
-      const indentSel = h('select', { class: 'select input-sm' }, h('option', { value: '2' }, '2 空格'), h('option', { value: '4' }, '4 空格'), h('option', { value: '\t' }, 'Tab'));
-      const inFmtSel = h('select', { class: 'select input-sm', title: '输入格式' },
-        h('option', { value: 'json' }, '输入：JSON'), h('option', { value: 'yaml' }, '输入：YAML'), h('option', { value: 'toml' }, '输入：TOML'));
-      const outFmtSel = h('select', { class: 'select input-sm', title: '输出格式' },
-        h('option', { value: 'json' }, '输出：JSON'), h('option', { value: 'yaml' }, '输出：YAML'), h('option', { value: 'toml' }, '输出：TOML'));
+      const indentSel = h('select', { class: 'select input-sm' }, h('option', { value: '2' }, T('2 空格')), h('option', { value: '4' }, T('4 空格')), h('option', { value: '\t' }, 'Tab'));
+      const inFmtSel = h('select', { class: 'select input-sm', title: T('输入格式') },
+        h('option', { value: 'json' }, T('输入：JSON')), h('option', { value: 'yaml' }, T('输入：YAML')), h('option', { value: 'toml' }, T('输入：TOML')));
+      const outFmtSel = h('select', { class: 'select input-sm', title: T('输出格式') },
+        h('option', { value: 'json' }, T('输出：JSON')), h('option', { value: 'yaml' }, T('输出：YAML')), h('option', { value: 'toml' }, T('输出：TOML')));
       const sortChk = h('input', { type: 'checkbox', class: 'checkbox' });
       const status = h('span', { class: 'field-hint' }, '');
       let lastValid = null;
@@ -25,22 +26,22 @@
       const fmtName = (f) => (f === 'yaml' ? 'YAML' : f === 'toml' ? 'TOML' : 'JSON');
       function parseInput(text, fmt) {
         if (fmt === 'yaml') {
-          if (!window.YamlCodec) throw new Error('YAML 解析模块未加载');
+          if (!window.YamlCodec) throw new Error(T('YAML 解析模块未加载'));
           return window.YamlCodec.parse(text);
         }
         if (fmt === 'toml') {
-          if (!window.TomlCodec) throw new Error('TOML 解析模块未加载');
+          if (!window.TomlCodec) throw new Error(T('TOML 解析模块未加载'));
           return window.TomlCodec.parse(text);
         }
         return JSON.parse(text);
       }
       function stringifyOutput(obj, fmt) {
         if (fmt === 'yaml') {
-          if (!window.YamlCodec) throw new Error('YAML 序列化模块未加载');
+          if (!window.YamlCodec) throw new Error(T('YAML 序列化模块未加载'));
           return window.YamlCodec.stringify(obj, indentSel.value === '\t' ? 2 : parseInt(indentSel.value));
         }
         if (fmt === 'toml') {
-          if (!window.TomlCodec) throw new Error('TOML 序列化模块未加载');
+          if (!window.TomlCodec) throw new Error(T('TOML 序列化模块未加载'));
           return window.TomlCodec.stringify(obj);
         }
         return JSON.stringify(obj, null, indentSel.value === '\t' ? '\t' : parseInt(indentSel.value));
@@ -65,7 +66,7 @@
             out.value = stringifyOutput(obj, outFmtSel.value);
           } catch (convErr) {
             out.value = '';
-            status.textContent = '✓ 解析通过，但无法转为 ' + fmtName(outFmtSel.value) + '：' + window.api.errText(convErr);
+            status.textContent = T('✓ 解析通过，但无法转为 ') + fmtName(outFmtSel.value) + '：' + window.api.errText(convErr);
             status.style.color = 'var(--warning-text)';
             drawTree(obj);
             queryResults();
@@ -73,17 +74,17 @@
           }
           let desc;
           if (obj === null) desc = 'null';
-          else if (Array.isArray(obj)) desc = obj.length + ' 个元素';
-          else if (typeof obj === 'object') desc = Object.keys(obj).length + ' 个顶层键';
-          else desc = '标量';
-          status.textContent = '✓ 校验通过 · ' + desc + ' · ' + fmtName(inFmtSel.value) + ' → ' + fmtName(outFmtSel.value);
+          else if (Array.isArray(obj)) desc = obj.length + T(' 个元素');
+          else if (typeof obj === 'object') desc = Object.keys(obj).length + T(' 个顶层键');
+          else desc = T('标量');
+          status.textContent = T('✓ 校验通过 · ') + desc + ' · ' + fmtName(inFmtSel.value) + ' → ' + fmtName(outFmtSel.value);
           status.style.color = 'var(--success-text)';
           drawTree(obj);
           queryResults();
         } catch (e) {
           out.value = '';
           lastValid = null; hasValid = false;
-          status.textContent = '✗ ' + fmtName(inFmtSel.value) + ' 有误：' + window.api.errText(e);
+          status.textContent = '✗ ' + fmtName(inFmtSel.value) + T(' 有误：') + window.api.errText(e);
           status.style.color = 'var(--danger-text)';
           treeBox.innerHTML = '';
           treeCard.style.display = 'none';
@@ -115,7 +116,7 @@
           /* JSON 树全靠点这个小三角折叠/展开。键盘用户连"这个节点下面有什么"
            * 都看不到，更别说展开。补成可聚焦 + 回车/空格切换。
            * 读屏名称要带上键名，否则一串"折叠"分不清是哪个节点。 */
-          if (window.ui.makeButtonLike) window.ui.makeButtonLike(arrow, '展开或折叠 ' + key);
+          if (window.ui.makeButtonLike) window.ui.makeButtonLike(arrow, T('展开或折叠 ') + key);
           arrow.addEventListener('click', () => {
             const collapsed = children.style.display === 'none';
             children.style.display = collapsed ? '' : 'none';
@@ -135,8 +136,8 @@
         }
         return node;
       }
-      const pathIn = h('input', { class: 'input mono', value: '$', placeholder: '例如 $.tools[*] 或 $..name', style: { flex: '1' } });
-      const pathOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '查询命中结果（JSON 数组）…', style: { minHeight: '90px' } });
+      const pathIn = h('input', { class: 'input mono', value: '$', placeholder: T('例如 $.tools[*] 或 $..name'), style: { flex: '1' } });
+      const pathOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: T('查询命中结果（JSON 数组）…'), style: { minHeight: '90px' } });
       const pathStatus = h('span', { class: 'field-hint' }, '');
       ta.addEventListener('input', window.ui.debounce(fire, 300));
       indentSel.addEventListener('change', fire);
@@ -144,36 +145,36 @@
       inFmtSel.addEventListener('change', fire);
       outFmtSel.addEventListener('change', fire);
       pathIn.addEventListener('input', window.ui.debounce(() => queryResults(), 300));
-      page.appendChild(div('card', div('card-title', '输入', status),
+      page.appendChild(div('card', div('card-title', T('输入'), status),
         div('form-row',
-          h('span', { class: 'form-label' }, '格式'), inFmtSel, h('span', { class: 'field-hint' }, '→'), outFmtSel,
-          h('span', { class: 'form-label' }, '缩进'), indentSel,
-          h('label', { class: 'field-hint' }, sortChk, ' 键名排序')),
+          h('span', { class: 'form-label' }, T('格式')), inFmtSel, h('span', { class: 'field-hint' }, '→'), outFmtSel,
+          h('span', { class: 'form-label' }, T('缩进')), indentSel,
+          h('label', { class: 'field-hint' }, sortChk, T(' 键名排序'))),
         ta,
         div('form-row',
-          btn('格式化 / 转换', 'btn-sm btn-primary', fire),
-          btn('压缩为 JSON', 'btn-sm btn-secondary', () => {
+          btn(T('格式化 / 转换'), 'btn-sm btn-primary', fire),
+          btn(T('压缩为 JSON'), 'btn-sm btn-secondary', () => {
             /* 压缩失败时不能留着上一次的压缩结果：toast 只闪一下，
              * 结果框看起来仍像“这次压缩出来的”，复制按钮会复制旧内容。 */
             try {
               const obj = parseInput(ta.value.trim(), inFmtSel.value);
               outFmtSel.value = 'json';
               const min = JSON.stringify(obj);
-              if (min === undefined) throw new Error('该值无法压缩为 JSON');
+              if (min === undefined) throw new Error(T('该值无法压缩为 JSON'));
               out.value = min;
-            } catch (e) { out.value = ''; toast('解析有误：' + window.api.errText(e), 'error'); }
+            } catch (e) { out.value = ''; toast(T('解析有误：') + window.api.errText(e), 'error'); }
           }),
-          btn('示例', 'btn-sm btn-text', () => {
+          btn(T('示例'), 'btn-sm btn-text', () => {
             inFmtSel.value = 'json'; outFmtSel.value = 'json';
-            ta.value = '{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}';
+            ta.value = T('{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}');
             fire();
           }))));
-      page.appendChild(div('card', div('card-title', '转换 / 格式化结果'), out, div('form-row', btn('复制结果', 'btn-sm btn-secondary', () => copyText(out.value)))));
-      const pathCard = div('card', div('card-title', 'JSONPath 测试', pathStatus),
-        div('form-row', pathIn, btn('查询', 'btn-sm btn-secondary', () => queryResults())),
+      page.appendChild(div('card', div('card-title', T('转换 / 格式化结果')), out, div('form-row', btn(T('复制结果'), 'btn-sm btn-secondary', () => copyText(out.value)))));
+      const pathCard = div('card', div('card-title', T('JSONPath 测试'), pathStatus),
+        div('form-row', pathIn, btn(T('查询'), 'btn-sm btn-secondary', () => queryResults())),
         pathOut);
       page.appendChild(pathCard);
-      const treeCard = div('card', div('card-title', '树形查看'), treeBox);
+      const treeCard = div('card', div('card-title', T('树形查看')), treeBox);
       /* 还没解析出结构时不要留一张只有标题的空卡片 —— 页面刚打开就是这个状态 */
       treeCard.style.display = 'none';
       page.appendChild(treeCard);
@@ -195,7 +196,7 @@
         const expr = pathIn.value.trim();
         if (!expr) { pathOut.value = ''; return; }
         if (!window.JsonPath) {
-          pathStatus.textContent = 'JSONPath 模块未加载';
+          pathStatus.textContent = T('JSONPath 模块未加载');
           pathStatus.style.color = 'var(--danger-text)';
           pathOut.value = '';
           return;
@@ -203,7 +204,7 @@
         try {
           const hits = window.JsonPath.query(lastValid, expr);
           pathOut.value = JSON.stringify(hits, null, 2);
-          pathStatus.textContent = '✓ 命中 ' + hits.length + ' 项';
+          pathStatus.textContent = T('✓ 命中 ') + hits.length + T(' 项');
           pathStatus.style.color = 'var(--success-text)';
         } catch (e) {
           pathOut.value = '';
@@ -215,17 +216,17 @@
   });
 
   /* ---------- 正则测试 ---------- */
-  register({
+  register({ i18n: true,
     id: 'regex-test', name: '正则测试', nameEn: 'Regex Test', module: 'dev', icon: 'regex',
     desc: '正则匹配测试、分组提取、批量替换、常用模板', descEn: 'Test regular expressions with highlighting and captured groups',
     keywords: ['正则', 'regex', 'regexp', '匹配', '替换'],
     render(page) {
-      const patternIn = h('input', { class: 'input mono', placeholder: '输入正则表达式', value: '', style: { flex: '1' } });
-      const flagsIn = h('input', { class: 'input mono', value: 'g', style: { width: '70px' }, title: '标志位' });
-      const testTa = h('textarea', { class: 'pane-ta', placeholder: '输入测试文本…', style: { minHeight: '150px' } });
-      const matchOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '匹配结果…', style: { minHeight: '120px' } });
-      const replaceIn = h('input', { class: 'input mono', placeholder: '替换为（支持 $1 $2 分组引用），留空则仅测试', style: { flex: '1' } });
-      const replOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '替换结果…', style: { minHeight: '80px' } });
+      const patternIn = h('input', { class: 'input mono', placeholder: T('输入正则表达式'), value: '', style: { flex: '1' } });
+      const flagsIn = h('input', { class: 'input mono', value: 'g', style: { width: '70px' }, title: T('标志位') });
+      const testTa = h('textarea', { class: 'pane-ta', placeholder: T('输入测试文本…'), style: { minHeight: '150px' } });
+      const matchOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: T('匹配结果…'), style: { minHeight: '120px' } });
+      const replaceIn = h('input', { class: 'input mono', placeholder: T('替换为（支持 $1 $2 分组引用），留空则仅测试'), style: { flex: '1' } });
+      const replOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: T('替换结果…'), style: { minHeight: '80px' } });
       const status = h('span', { class: 'field-hint' }, '');
       const TEMPLATES = {
         '邮箱': '[\\w.-]+@[\\w-]+(\\.[\\w-]+)+',
@@ -237,6 +238,7 @@
         'HTML 标签': '<[^>]+>',
         '空白行': '^\\s*$\\n?'
       };
+      const TEMPLATE_LABELS = { '邮箱': T('邮箱'), '手机号': T('手机号'), 'URL': T('URL'), 'IPv4': T('IPv4'), '日期': T('日期'), '中文': T('中文'), 'HTML 标签': T('HTML 标签'), '空白行': T('空白行') };
       /* 【必须有规模上限】这个页面的输入完全由用户控制，而 fire() 是同步跑在
        * 渲染线程上的：一份 1MB 的日志配一个再普通不过的正则（\w+、\S+）就能
        * 得到几十万个匹配，每个还要 slice(1) 建分组数组、再拼成几十万行写进
@@ -287,26 +289,26 @@
           if (token !== runSeq) return;   // 过期一轮：输入已变，旧结果一律丢弃
           const notes = [];
           if (fullText.length > MAX_TEXT) {
-            notes.push(`文本过长，只测了前 ${MAX_TEXT.toLocaleString()} 个字符`);
+            notes.push(T('文本过长，只测了前 {v0} 个字符', { v0: MAX_TEXT.toLocaleString() }));
           }
-          if (result.truncated) notes.push(`匹配超过 ${MAX_MATCHES} 处，只列前 ${MAX_MATCHES} 处`);
+          if (result.truncated) notes.push(T('匹配超过 {v0} 处，只列前 {v1} 处', { v0: MAX_MATCHES, v1: MAX_MATCHES }));
           const note = notes.length ? '（' + notes.join('；') + '）' : '';
           truncHint.textContent = fullText.length > MAX_TEXT
-            ? `只处理了前 ${MAX_TEXT.toLocaleString()} 个字符：替换结果不包含后面的内容，不要直接拿它覆盖原文件。`
+            ? T('只处理了前 {v0} 个字符：替换结果不包含后面的内容，不要直接拿它覆盖原文件。', { v0: MAX_TEXT.toLocaleString() })
             : '';
       
           /* 【超时是"中止"不是"失败"】必须说清界面为什么停住了、以及该改什么，
            * 否则用户会以为工具坏了。 */
           if (result.timeout) {
-            status.textContent = '已中止：这个正则会灾难性回溯';
+            status.textContent = T('已中止：这个正则会灾难性回溯');
             status.style.color = 'var(--warning-text)';
             matchOut.value = result.err + '\n\n'
-              + '建议：去掉嵌套量词（(a+)+ → (a+)），'
-              + '或给「或」的分支消除公共前缀（(a|ab)+ → a(b?)+）。';
+              + T('建议：去掉嵌套量词（(a+)+ → (a+)），')
+              + T('或给「或」的分支消除公共前缀（(a|ab)+ → a(b?)+）。');
             return;
           }
           if (!result.ok) {
-            status.textContent = '正则无效：' + (result.err || '正则无效');
+            status.textContent = T('正则无效：') + (result.err || T('正则无效'));
             status.style.color = 'var(--danger-text)';
             return;
           }
@@ -328,27 +330,27 @@
             if (RW && typeof RW.replace === 'function') {
               RW.replace(patternIn.value, flags, text, replaceIn.value, { timeoutMs: 3000 }).then((rr) => {
                 if (token !== runSeq) return;
-                if (rr.timeout) { replOut.value = ''; status.textContent = '替换已中止：这个正则会灾难性回溯'; status.style.color = 'var(--warning-text)'; }
-                else if (!rr.ok) { replOut.value = ''; status.textContent = '替换失败：' + (rr.err || '未知错误'); status.style.color = 'var(--danger-text)'; }
+                if (rr.timeout) { replOut.value = ''; status.textContent = T('替换已中止：这个正则会灾难性回溯'); status.style.color = 'var(--warning-text)'; }
+                else if (!rr.ok) { replOut.value = ''; status.textContent = T('替换失败：') + (rr.err || T('未知错误')); status.style.color = 'var(--danger-text)'; }
                 else replOut.value = rr.text || '';
               });
             } else {
               try { replOut.value = text.replace(new RegExp(patternIn.value, flags), replaceIn.value); }
-              catch (e) { replOut.value = ''; status.textContent = '替换失败：' + window.api.errText(e); status.style.color = 'var(--danger-text)'; return; }
+              catch (e) { replOut.value = ''; status.textContent = T('替换失败：') + window.api.errText(e); status.style.color = 'var(--danger-text)'; return; }
             }
           }
           if (!matches.length) {
-            status.textContent = '无匹配' + note
-              + (warns.length ? '　注意：这个形态有回溯风险' : '');
+            status.textContent = T('无匹配') + note
+              + (warns.length ? T('　注意：这个形态有回溯风险') : '');
             status.style.color = warns.length ? 'var(--warning-text)' : '';
             return;
           }
-          status.textContent = `匹配 ${matches.length} 处` + note
-            + (warns.length ? '　注意：这个形态有回溯风险' : '');
+          status.textContent = T('匹配 {v0} 处', { v0: matches.length }) + note
+            + (warns.length ? T('　注意：这个形态有回溯风险') : '');
           status.style.color = warns.length ? 'var(--warning-text)' : 'var(--success-text)';
           matchOut.value = matches.map((m, i) => {
             const groups = (m.groups || [])
-              .map((g, gi) => (g != null ? `  组${gi + 1}: ${g}` : '')).join('');
+              .map((g, gi) => (g != null ? T('  组{v0}: {v1}', { v0: gi + 1, v1: g }) : '')).join('');
             return `[${i}] "${m.s}" @${m.i}${groups ? '\n' + groups : ''}`;
           }).join('\n');
         };
@@ -369,21 +371,21 @@
           return;
         }
       
-        status.textContent = '匹配中…';
+        status.textContent = T('匹配中…');
         window.RegexWorker.run(patternIn.value, flags, text, {
           max: MAX_MATCHES, timeoutMs: 3000,
         }).then(finishWith);
       }
-      const tplRow = div('form-row', h('span', { class: 'form-label' }, '模板'),
-        ...Object.entries(TEMPLATES).map(([n, p]) => btn(n, 'btn-sm btn-secondary', () => { patternIn.value = p; fire(); })));
-      page.appendChild(div('card', div('card-title', '表达式', status),
+      const tplRow = div('form-row', h('span', { class: 'form-label' }, T('模板')),
+        ...Object.entries(TEMPLATES).map(([n, p]) => btn(TEMPLATE_LABELS[n] || n, 'btn-sm btn-secondary', () => { patternIn.value = p; fire(); })));
+      page.appendChild(div('card', div('card-title', T('表达式'), status),
         div('form-row', patternIn, h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '/'), flagsIn),
         tplRow));
-      page.appendChild(div('card', div('card-title', '测试文本'), testTa));
-      page.appendChild(div('card', div('card-title', '匹配结果'),
+      page.appendChild(div('card', div('card-title', T('测试文本')), testTa));
+      page.appendChild(div('card', div('card-title', T('匹配结果')),
         matchOut,
-        div('form-row', h('span', { class: 'form-label' }, '替换'), replaceIn)));
-      page.appendChild(div('card', div('card-title', '替换结果'), replOut, truncHint, div('form-row', btn('复制替换结果', 'btn-sm btn-secondary', () => copyText(replOut.value)))));
+        div('form-row', h('span', { class: 'form-label' }, T('替换')), replaceIn)));
+      page.appendChild(div('card', div('card-title', T('替换结果')), replOut, truncHint, div('form-row', btn(T('复制替换结果'), 'btn-sm btn-secondary', () => copyText(replOut.value)))));
       window.PasteDrop.attach(page, {
         toolId: 'regex-test', accept: ['txt', 'log', 'json', 'csv', 'md', 'html', 'js', 'ts', 'css', 'xml', 'yaml', 'yml', 'ini', 'conf'], single: true,
         onFiles(entries) { testTa.value = entries[0].text; fire(); }

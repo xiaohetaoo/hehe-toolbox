@@ -93,7 +93,8 @@
     return imageData;
   }
 
-  register({
+  const T = (zh, vars) => TT('imgscramble', zh, vars);
+  register({ i18n: true,
     id: 'img-scramble', name: '图片混淆', nameEn: 'Image Scramble', module: MOD, icon: 'crop',
     desc: '用密钥把图片像素打乱/还原，防止随手查看（注意：视觉混淆不是加密）', descEn: 'Shuffle pixels with a key to keep casual eyes away (visual only, not encryption)',
     keywords: ['混淆', '还原', '打乱', '图片', 'scramble', '遮挡'],
@@ -134,16 +135,16 @@
       })
       };
       const picker = filePicker({
-        text: '拖入或选择要处理的图片（可多选）',
+        text: T('拖入或选择要处理的图片（可多选）'),
         filters: [IMG_FILTER],
         filter: (p) => isImgPath(p),
         multiple: true,
       });
 
-      const keyIn = h('input', { class: 'input input-sm', placeholder: '密钥（还原时必须一模一样）', style: { width: '260px' } });
+      const keyIn = h('input', { class: 'input input-sm', placeholder: T('密钥（还原时必须一模一样）'), style: { width: '260px' } });
       const modeSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'scramble' }, '混淆（打乱）'),
-        h('option', { value: 'restore' }, '还原'));
+        h('option', { value: 'scramble' }, T('混淆（打乱）')),
+        h('option', { value: 'restore' }, T('还原')));
       const prog = progressEl();
       prog.hide();
       const preview = div('');
@@ -153,10 +154,10 @@
        * 这个工具最危险的误用是"以为它是加密"。 */
       const warning = div('danger-banner');
       warning.style.marginTop = '12px';
-      warning.appendChild(div('danger-banner-title', icon('alert'), '视觉混淆不是加密'));
+      warning.appendChild(div('danger-banner-title', icon('alert'), T('视觉混淆不是加密')));
       warning.appendChild(div('danger-banner-text',
-        '混淆只打乱像素位置，图片的统计特征仍在，有意的攻击者可以恢复大致轮廓。'
-        + '真需要保密请用「文件加密解密」（AES-256）把整个文件加密。'));
+        T('混淆只打乱像素位置，图片的统计特征仍在，有意的攻击者可以恢复大致轮廓。')
+        + T('真需要保密请用「文件加密解密」（AES-256）把整个文件加密。')));
 
       /* 【开始处理必须防重入】
        * run() 里先弹「选输出目录」的模态框，再逐张解码写盘（几百张要几分钟）。
@@ -170,19 +171,19 @@
         before: () => { if (runBtn) runBtn.disabled = true; },
         after: () => { if (runBtn) runBtn.disabled = false; },
       });
-      runBtn = btn('开始处理', 'btn-primary', run, 'crop');
+      runBtn = btn(T('开始处理'), 'btn-primary', run, 'crop');
       /* 【停止按钮必须与其它批量页一致】
        * R17 给 img-batch / img-watermark / batch-ocr / img-dedup 都加了停止，
        * 但本页只加了 token（离开页面才中断）—— 用户处理几百张图时想中途停下，
        * 除了切走页面没有别的办法，而切走会丢掉所有结果。
        * 这里补显式停止：递增 token 让在跑的循环作废（与 cleanup 同一手段），
        * 已处理完的文件保留在磁盘上。本页没有独立状态行，停止结论写进进度条区域。 */
-      const stopBtn = btn('停止', 'btn-danger-plain', () => {
+      const stopBtn = btn(T('停止'), 'btn-danger-plain', () => {
         scrambleRunSeq++;
         stopBtn.disabled = true;
         /* 停止会让旧轮 finally 因序号过期跳过复位；这里必须自己解锁选择器并隐藏进度，否则页面卡死。 */
         try { prog.set(0); prog.hide(); picker.setLocked(false); } catch (e) {}
-        toast('已停止：已处理的结果已保留在输出目录', 'info', 4000);
+        toast(T('已停止：已处理的结果已保留在输出目录'), 'info', 4000);
       }, 'square');
       stopBtn.disabled = true;
 
@@ -199,7 +200,7 @@
       async function processOne(path, img, perm, inverse, outDir, token) {
         const w = img.naturalWidth, h0 = img.naturalHeight;
         /* 面积没超也可能单边超 32767（例如 50000×1），canvas 仍会失败。 */
-        if (w > 32767 || h0 > 32767 || w * h0 > MAX_PIXELS) throw new Error('图片过大（单边上限 32767 像素 / 超过 1600 万像素），请先压缩');
+        if (w > 32767 || h0 > 32767 || w * h0 > MAX_PIXELS) throw new Error(T('图片过大（单边上限 32767 像素 / 超过 1600 万像素），请先压缩'));
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h0;
         const ctx = canvas.getContext('2d');
@@ -234,9 +235,9 @@
          * 而 IIFE 包裹 + 无导出让"点一下"成为唯一能暴露它的方式。
          * 已在 test-img-scramble 里补了断言（锁的是"必须叫 paths"）。 */
         const files = picker.paths.slice();
-        if (!files.length) return toast('请先添加图片', 'warn');
+        if (!files.length) return toast(T('请先添加图片'), 'warn');
         const key = keyIn.value;
-        if (!key) return toast('请填写密钥', 'warn');
+        if (!key) return toast(T('请填写密钥'), 'warn');
         const inverse = modeSel.value === 'restore';
         /* 【序号必须选对话框之前领】
          * 原来 ++scrambleRunSeq 写在 OPEN 对话框返回之后。用户在「选输出目录」
@@ -251,7 +252,7 @@
         } catch (e) {
           /* guard 只保证按钮复位，不会替调用方吞异常；对话框 IPC 失败
            * 若不接，用户只会看到按钮闪一下，控制台留一条未捕获拒绝。 */
-          if (runToken === scrambleRunSeq) toast('打开目录选择框失败：' + window.api.errText(e), 'error');
+          if (runToken === scrambleRunSeq) toast(T('打开目录选择框失败：') + window.api.errText(e), 'error');
           return;
         }
         if (runToken !== scrambleRunSeq) return;   // 选目录期间离开了页面
@@ -277,7 +278,7 @@
             try {
               const img = await loadImg(files[i]);
               const n = img.naturalWidth * img.naturalHeight;
-              if (img.naturalWidth > 32767 || img.naturalHeight > 32767 || n > MAX_PIXELS) throw new Error('图片过大（单边上限 32767 像素 / 超过 1600 万像素）');
+              if (img.naturalWidth > 32767 || img.naturalHeight > 32767 || n > MAX_PIXELS) throw new Error(T('图片过大（单边上限 32767 像素 / 超过 1600 万像素）'));
               // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
               let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
               if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
@@ -292,8 +293,8 @@
             } catch (e) { errs.push(files[i].split(/[\\/]/).pop() + '：' + window.api.errText(e)); }
           }
           if (runToken !== scrambleRunSeq) return;   // 页面已离开，不 toast
-          if (ok) toast('完成 ' + ok + ' 张，输出：' + outDir[0], 'success');
-          if (errs.length) toast('失败 ' + errs.length + ' 张：' + errs.slice(0, 3).join('；'), 'error', 6000);
+          if (ok) toast(T('完成 ') + ok + T(' 张，输出：') + outDir[0], 'success');
+          if (errs.length) toast(T('失败 ') + errs.length + T(' 张：') + errs.slice(0, 3).join('；'), 'error', 6000);
         } finally {
           /* 只复位自己这一轮：旧轮不能在复用页面里关掉新一轮的停止按钮/进度。 */
           if (runToken === scrambleRunSeq) {
@@ -310,16 +311,16 @@
       }
 
       page.appendChild(div('card',
-        div('card-title', '选择图片'),
+        div('card-title', T('选择图片')),
         picker.el));
       page.appendChild(div('card',
-        div('card-title', '处理选项'),
-        div('form-row', h('span', { class: 'form-label' }, '模式'), modeSel),
-        div('form-row', h('span', { class: 'form-label' }, '密钥'), keyIn,
-          h('span', { class: 'field-hint' }, '同一张图必须用同一密钥才能还原')),
+        div('card-title', T('处理选项')),
+        div('form-row', h('span', { class: 'form-label' }, T('模式')), modeSel),
+        div('form-row', h('span', { class: 'form-label' }, T('密钥')), keyIn,
+          h('span', { class: 'field-hint' }, T('同一张图必须用同一密钥才能还原'))),
         warning,
         div('form-row', runBtn, ' ', stopBtn, prog.el)));
-      page.appendChild(div('card', div('card-title', '预览'), preview));
+      page.appendChild(div('card', div('card-title', T('预览')), preview));
     }
   });
 })();

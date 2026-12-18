@@ -70,7 +70,8 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
 
   window.PdfPages = { parseRange };
 
-  window.Registry.register({
+  const T = (zh, vars) => TT('pdfpages', zh, vars);
+  window.Registry.register({ i18n: true,
     id: 'pdf-pages',
     name: 'PDF 页面管理',
     nameEn: 'PDF Page Organizer',
@@ -102,7 +103,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
            * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
           try {
-            if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
+            if (S.isRunning(status)) S.set(status, 'left', T('已离开页面，处理已停止'));
           } catch (e) {}
       
           },
@@ -117,28 +118,28 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         /* 构建/保存是长任务：切页后旧轮因序号过期直接 return，
          * 状态行会永远停在“生成中…”。这里主动收掉临时文案。 */
         try {
-          if (S.isRunning(status)) S.set(status, 'left', '已离开页面，处理已停止');
+          if (S.isRunning(status)) S.set(status, 'left', T('已离开页面，处理已停止'));
         } catch (e) {}
       })
       };
 
-      const fileHint = div('field-hint', '未选择文件');
+      const fileHint = div('field-hint', T('未选择文件'));
       const pageList = div('pdfp-list');
       const status = div('field-hint', '');
       if (window.App.onEnter) {
         window.App.onEnter(() => {
-          try { if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始'); } catch (e) {}
+          try { if (S.get(status) === 'left') S.set(status, 'idle', T('上一次处理已停止，可重新开始')); } catch (e) {}
         });
       }
       const toolbar = div('form-row');
       const rangeInput = h('input', {
-        class: 'input input-sm', placeholder: '页码范围，如 1,3,5-8', style: { width: '200px' },
+        class: 'input input-sm', placeholder: T('页码范围，如 1,3,5-8'), style: { width: '200px' },
       });
 
       const picker = ui.filePicker({
-        text: '选择 PDF 文件',
+        text: T('选择 PDF 文件'),
         single: true,
-        emptyText: '还没有选择 PDF',
+        emptyText: T('还没有选择 PDF'),
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
         onChange: async (items) => {
           if (!items.length) { reset(); return; }
@@ -166,10 +167,10 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           if (myLoad !== loadSeq) return;
           doc = null; srcB64 = null; pageOrder = []; rotations = {};
           pageList.innerHTML = '';
-          toast('pdf-lib 未加载', 'error');
+          toast(T('pdf-lib 未加载'), 'error');
           return;
         }
-        S.set(status, 'running', '读取中…');
+        S.set(status, 'running', T('读取中…'));
         try {
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, pdfPath);
           /* 旧一次选择的结果晚到：直接丢，不能覆盖新文件。 */
@@ -186,7 +187,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
             doc = null; srcB64 = null; pageOrder = []; rotations = {};
             pageList.innerHTML = '';
             S.clear(status);
-            toast('该 PDF 已加密，请先用原软件取消密码保护后再处理', 'warn', 4000);
+            toast(T('该 PDF 已加密，请先用原软件取消密码保护后再处理'), 'warn', 4000);
             return;
           }
           /* 两个 await 都过了才一次性提交，避免中途失败留下半更新的现场。 */
@@ -195,7 +196,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           pageOrder = Array.from({ length: doc.getPageCount() }, (_, i) => i + 1);
           rotations = {};
           renderList();
-          S.set(status, 'done', '共 ' + doc.getPageCount() + ' 页');
+          S.set(status, 'done', T('共 ') + doc.getPageCount() + T(' 页'));
         } catch (e) {
           /* 【读失败必须把状态清干净，不能留半更新的现场】
            * 第四轮审查：原来先把 srcB64 赋上再 load，load 抛错时只弹 toast。
@@ -207,7 +208,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           doc = null; srcB64 = null; pageOrder = []; rotations = {};
           pageList.innerHTML = '';
           S.clear(status);
-          toast('读取失败：' + window.api.errText(e), 'error');
+          toast(T('读取失败：') + window.api.errText(e), 'error');
         }
       }
 
@@ -215,7 +216,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         /* 取消选择也要让在飞的旧读取作废，否则它仍会把文档塞回来。 */
         loadSeq++;
         doc = null; srcB64 = null; pdfPath = null; pageOrder = []; rotations = {};
-        fileHint.textContent = '未选择文件';
+        fileHint.textContent = T('未选择文件');
         pageList.innerHTML = '';
         S.clear(status);
       }
@@ -223,14 +224,14 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
       function renderList() {
         pageList.innerHTML = '';
         if (!pageOrder.length) {
-          pageList.appendChild(div('field-hint', '还没有页面'));
+          pageList.appendChild(div('field-hint', T('还没有页面')));
           return;
         }
         pageOrder.forEach((pg, idx) => {
           const row = div('pdfp-row');
           row.appendChild(div('pdfp-idx', String(idx + 1)));
-          row.appendChild(div('pdfp-origin', '原第 ' + pg + ' 页'
-            + (rotations[pg] ? ' · 旋转 ' + rotations[pg] + '°' : '')));
+          row.appendChild(div('pdfp-origin', T('原第 ') + pg + T(' 页')
+            + (rotations[pg] ? T(' · 旋转 ') + rotations[pg] + '°' : '')));
           const ops = div('pdfp-ops');
           /* 上移/下移：只改 pageOrder，不立刻写盘 —— 用户可能连做几步再保存 */
           const up = btn('↑', 'btn-sm btn-text', () => {
@@ -265,14 +266,14 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
       async function build() {
         try { await window.Vendor.ensure('pdf-lib'); } catch (e) { /* 由下面的未加载分支统一提示 */ }
         const PDFLib = window.PDFLib;
-        if (!PDFLib) throw new Error('pdf-lib 未加载');
-        if (!srcB64) throw new Error('请先选择 PDF');
-        if (!pageOrder.length) throw new Error('至少要保留一页');
+        if (!PDFLib) throw new Error(T('pdf-lib 未加载'));
+        if (!srcB64) throw new Error(T('请先选择 PDF'));
+        if (!pageOrder.length) throw new Error(T('至少要保留一页'));
         const src = await PDFLib.PDFDocument.load(srcB64, { ignoreEncryption: true });
         /* 二次拦截：srcB64 是外部可改的状态（只读页面的测试钩子、将来的批量入口），
          * 不能只赌 loadDoc 那一道闸。加密文档在这里也必须拒绝，
          * 否则这里会安静地产出一份空白 PDF。 */
-        if (src.isEncrypted) throw new Error('该 PDF 已加密，请先取消密码保护后再处理');
+        if (src.isEncrypted) throw new Error(T('该 PDF 已加密，请先取消密码保护后再处理'));
         const out = await PDFLib.PDFDocument.create();
         /* copyPages 按给定顺序返回副本，所以重排就是"按新顺序 copy" */
         const copied = await out.copyPages(src, pageOrder.map((n) => n - 1));
@@ -293,11 +294,11 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
       async function saveAs(defaultName) {
         const runToken = ++pagesRunSeq;
         try {
-          S.set(status, 'running', '生成中…');
+          S.set(status, 'running', T('生成中…'));
           const bytes = await build();
           if (runToken !== pagesRunSeq) return;   // 页面已离开
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, {
-            title: '保存处理后的 PDF',
+            title: T('保存处理后的 PDF'),
             defaultPath: String(pdfPath).replace(/\.pdf$/i, '') + (defaultName || '-edited') + '.pdf',
             filters: [{ name: 'PDF', extensions: ['pdf'] }],
           });
@@ -306,8 +307,8 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
           if (runToken !== pagesRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
           const before = srcB64.length * 0.75;
-          S.set(status, 'done', '已保存：' + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）');
-          toast('已保存：' + outPath, 'success', 4000);
+          S.set(status, 'done', T('已保存：') + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）');
+          toast(T('已保存：') + outPath, 'success', 4000);
         } catch (e) {
           if (runToken !== pagesRunSeq) return;   // 过期的失败不弹错
           S.clear(status);
@@ -326,15 +327,15 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         before: () => { saveBtn.disabled = true; },
         after: () => { saveBtn.disabled = false; },
       });
-      const saveBtn = btn('另存为…', 'btn-primary', () => saveGuarded('-edited'), 'save');
+      const saveBtn = btn(T('另存为…'), 'btn-primary', () => saveGuarded('-edited'), 'save');
 
-      const delRangeBtn = btn('删除这些页', 'btn-sm btn-secondary', () => {
+      const delRangeBtn = btn(T('删除这些页'), 'btn-sm btn-secondary', () => {
         /* 【两个状态都要判】读取失败后 srcB64 与 doc 必须同时为 null，
          * 但这里是调用点和状态之间的契约，别只赌 loadDoc 的清理 —— 
          * 任一为 null 都直接拦下，避免 doc.getPageCount() 抛 TypeError。 */
-        if (!srcB64 || !doc) return toast('请先选择 PDF（读取成功后可用）', 'warn');
+        if (!srcB64 || !doc) return toast(T('请先选择 PDF（读取成功后可用）'), 'warn');
         const list = parseRange(rangeInput.value, doc.getPageCount());
-        if (!list.length) return toast('请先填页码范围', 'warn');
+        if (!list.length) return toast(T('请先填页码范围'), 'warn');
         const kill = new Set(list);
         /* 【回滚必须恢复操作前的快照，不是 1..N 原始顺序】
          * 用户可能已经重排过、或删过几页；用原始顺序重建会把那些
@@ -345,22 +346,22 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           /* 全删光就没有 PDF 可存了 —— 回滚比留个空文档好 */
           pageOrder = prevOrder;
           renderList();
-          return toast('不能删掉所有页', 'warn');
+          return toast(T('不能删掉所有页'), 'warn');
         }
         renderList();
-        toast('已从列表移除 ' + list.length + ' 页（尚未写盘）', 'info');
+        toast(T('已从列表移除 ') + list.length + T(' 页（尚未写盘）'), 'info');
       });
 
-      const keepRangeBtn = btn('只保留这些页', 'btn-sm btn-secondary', () => {
-        if (!srcB64 || !doc) return toast('请先选择 PDF（读取成功后可用）', 'warn');
+      const keepRangeBtn = btn(T('只保留这些页'), 'btn-sm btn-secondary', () => {
+        if (!srcB64 || !doc) return toast(T('请先选择 PDF（读取成功后可用）'), 'warn');
         const list = parseRange(rangeInput.value, doc.getPageCount());
-        if (!list.length) return toast('请先填页码范围', 'warn');
+        if (!list.length) return toast(T('请先填页码范围'), 'warn');
         pageOrder = list.slice();
         renderList();
-        toast('已保留 ' + list.length + ' 页（尚未写盘）', 'info');
+        toast(T('已保留 ') + list.length + T(' 页（尚未写盘）'), 'info');
       });
 
-      const resetBtn = btn('恢复原顺序', 'btn-sm btn-text', () => {
+      const resetBtn = btn(T('恢复原顺序'), 'btn-sm btn-text', () => {
         if (!doc) return;
         pageOrder = Array.from({ length: doc.getPageCount() }, (_, i) => i + 1);
         rotations = {};
@@ -372,18 +373,18 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
       toolbar.appendChild(keepRangeBtn);
       toolbar.appendChild(resetBtn);
 
-      page.appendChild(div('card', div('card-title', '选择 PDF'), picker.el, fileHint));
-      page.appendChild(div('card', div('card-title', icon('layers'), '页面'),
+      page.appendChild(div('card', div('card-title', T('选择 PDF')), picker.el, fileHint));
+      page.appendChild(div('card', div('card-title', icon('layers'), T('页面')),
         toolbar,
-        h('div', { class: 'field-hint' }, '用 ↑↓ 调整顺序、⟳ 旋转 90°、× 移除。改完点「另存为」才写盘。'),
+        h('div', { class: 'field-hint' }, T('用 ↑↓ 调整顺序、⟳ 旋转 90°、× 移除。改完点「另存为」才写盘。')),
         pageList));
-      page.appendChild(div('card', div('card-title', '导出'), div('form-row', saveBtn), status));
-      page.appendChild(div('card', div('card-title', '注意'),
-        div('field-hint', '· 旋转只改显示角度，不重编码页面内容，速度快且无损；'
-          + '少数老旧阅读器可能忽略该标记。'),
-        div('field-hint', '· 受密码保护的 PDF 会被直接拒绝（载入、写盘前各校验一次），'
-          + '请先用阅读器的「取消密码保护」另存一份无密码副本再来处理。'),
-        div('field-hint', '· 所有处理都在本机完成，文件不上传。')));
+      page.appendChild(div('card', div('card-title', T('导出')), div('form-row', saveBtn), status));
+      page.appendChild(div('card', div('card-title', T('注意')),
+        div('field-hint', T('· 旋转只改显示角度，不重编码页面内容，速度快且无损；')
+          + T('少数老旧阅读器可能忽略该标记。')),
+        div('field-hint', T('· 受密码保护的 PDF 会被直接拒绝（载入、写盘前各校验一次），')
+          + T('请先用阅读器的「取消密码保护」另存一份无密码副本再来处理。')),
+        div('field-hint', T('· 所有处理都在本机完成，文件不上传。'))));
     },
   });
 })();

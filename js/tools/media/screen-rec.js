@@ -7,7 +7,8 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
-register({
+const T = (zh, vars) => TT('screenrec', zh, vars);
+register({ i18n: true,
     id: 'screen-rec', name: '屏幕录制', nameEn: 'Screen Record', module: MOD, icon: 'film',
     desc: '录制全屏或框选区域为 MP4，可选麦克风与摄像头画中画、暂停恢复、直出 GIF', descEn: 'Record the screen or a region, optionally with microphone and camera overlay',
     keywords: ['录制', '录屏', '屏幕', 'video', 'capture', '区域', '摄像头', '画中画', 'camera', 'webcam'],
@@ -18,24 +19,24 @@ register({
        * 全局设置只决定"第一次打开时默认是什么"。 */
       const defFps = String((window.Prefs && window.Prefs.get('recFps')) || 30);
       const fpsSel = h('select', { class: 'select input-sm' },
-        h('option', { value: '15' }, '15 帧（文件小）'), h('option', { value: '30' }, '30 帧（流畅）'), h('option', { value: '60' }, '60 帧（高帧率）'));
+        h('option', { value: '15' }, T('15 帧（文件小）')), h('option', { value: '30' }, T('30 帧（流畅）')), h('option', { value: '60' }, T('60 帧（高帧率）')));
       /* 用 select 已有选项匹配，避免配置值不在列表里（例如 45）时变成空选中 */
       fpsSel.value = [...fpsSel.options].some(o => o.value === defFps) ? defFps : '30';
       const audioSel = h('select', { class: 'select input-sm', style: { maxWidth: '220px' } },
-        h('option', { value: '' }, '不录声音'));
+        h('option', { value: '' }, T('不录声音')));
       const camSel = h('select', { class: 'select input-sm', style: { maxWidth: '220px' } },
-        h('option', { value: '' }, '不录摄像头'));
+        h('option', { value: '' }, T('不录摄像头')));
       const camPosSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'rb', selected: true }, '右下角'), h('option', { value: 'lb' }, '左下角'),
-        h('option', { value: 'rt' }, '右上角'), h('option', { value: 'lt' }, '左上角'));
+        h('option', { value: 'rb', selected: true }, T('右下角')), h('option', { value: 'lb' }, T('左下角')),
+        h('option', { value: 'rt' }, T('右上角')), h('option', { value: 'lt' }, T('左上角')));
       camPosSel.disabled = true;
       const camSizeSel = h('select', { class: 'select input-sm' },
-        h('option', { value: '0.15' }, '小（15%）'), h('option', { value: '0.25', selected: true }, '中（25%）'), h('option', { value: '0.35' }, '大（35%）'));
+        h('option', { value: '0.15' }, T('小（15%）')), h('option', { value: '0.25', selected: true }, T('中（25%）')), h('option', { value: '0.35' }, T('大（35%）')));
       camSizeSel.disabled = true;
       // 摄像头实时预览：选完就能看到画面，避免录完才发现角度/位置不对
       const camPreview = h('video', { autoplay: true, muted: true, playsinline: true,
         style: { width: '160px', height: '120px', objectFit: 'cover', borderRadius: '8px', background: '#000', display: 'none' } });
-      const camPreviewHint = h('span', { class: 'field-hint' }, '选择摄像头后在此预览');
+      const camPreviewHint = h('span', { class: 'field-hint' }, T('选择摄像头后在此预览'));
       let previewStream = null;
       /* 【页面是否已销毁 —— 序号方案堵不住的那条路】
        * generation 序号能挡住「同一个 startPreview 里迟到的 getUserMedia」，
@@ -109,14 +110,14 @@ register({
         /* stopPreview 已经递增过 generation，这里领当下的值 */
         const gen = previewGeneration;
         if (disposed) return;
-        if (!dshowName) { camPreviewHint.textContent = '选择摄像头后在此预览'; return; }
+        if (!dshowName) { camPreviewHint.textContent = T('选择摄像头后在此预览'); return; }
         try {
           const realId = await resolveDeviceId(dshowName);
           /* resolveDeviceId 里要等权限，可能已经离开页面/换过设备 */
           if (disposed || gen !== previewGeneration) return;
           if (!realId) {
             // 不静默回落到默认摄像头：那会预览一个跟录制不同的设备，比不预览更误导
-            camPreviewHint.textContent = '预览不可用：浏览器未匹配到该摄像头（名称不一致），录制不受影响';
+            camPreviewHint.textContent = T('预览不可用：浏览器未匹配到该摄像头（名称不一致），录制不受影响');
             return;
           }
           const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: realId } }, audio: false });
@@ -130,24 +131,24 @@ register({
           previewStream = stream;
           camPreview.srcObject = previewStream;
           camPreview.style.display = 'block';
-          camPreviewHint.textContent = '预览中（录制时叠加到画面角落）';
+          camPreviewHint.textContent = T('预览中（录制时叠加到画面角落）');
         } catch (e) {
-          camPreviewHint.textContent = '预览不可用：' + window.api.errText(e) + '（不影响录制）';
+          camPreviewHint.textContent = T('预览不可用：') + window.api.errText(e) + T('（不影响录制）');
         }
       }
-      const regionLabel = h('span', { class: 'field-hint' }, '全屏');
-      const regionBtn = btn('选择区域', 'btn-sm btn-secondary', pickRegion, 'crop');
+      const regionLabel = h('span', { class: 'field-hint' }, T('全屏'));
+      const regionBtn = btn(T('选择区域'), 'btn-sm btn-secondary', pickRegion, 'crop');
       // 按钮文案改成「清除区域」：原来叫「✕ 全屏」，而紧挨着的 regionLabel 也显示「全屏」，
       // 两个「全屏」并排重复，用户分不清哪个是按钮哪个是状态。
       // 另外这里必须放在 regionLabel 之后声明 —— 原来的箭头函数引用了后面的 const，
       // 属于暂时性死区，点击瞬间虽然能用，但顺序本身是不可靠的写法。
-      const clearRegionBtn = btn('清除区域', 'btn-sm btn-text', () => { region = null; regionLabel.textContent = '全屏'; });
+      const clearRegionBtn = btn(T('清除区域'), 'btn-sm btn-text', () => { region = null; regionLabel.textContent = T('全屏'); });
       const gifChk = h('input', { type: 'checkbox', class: 'checkbox' });
-      const status = h('div', { class: 'field-hint' }, '支持区域录制、麦克风、摄像头画中画、暂停恢复；停止后自动封装');
-      const startBtn = btn('开始录制', 'btn-primary', start, 'activity');
-      const pauseBtn = btn('暂停', 'btn-secondary', () => ctl(true), 'timer');
-      const resumeBtn = btn('继续', 'btn-secondary', () => ctl(false), 'play');
-      const stopBtn = btn('停止并保存', 'btn-danger-plain', stop, 'stop');
+      const status = h('div', { class: 'field-hint' }, T('支持区域录制、麦克风、摄像头画中画、暂停恢复；停止后自动封装'));
+      const startBtn = btn(T('开始录制'), 'btn-primary', start, 'activity');
+      const pauseBtn = btn(T('暂停'), 'btn-secondary', () => ctl(true), 'timer');
+      const resumeBtn = btn(T('继续'), 'btn-secondary', () => ctl(false), 'play');
+      const stopBtn = btn(T('停止并保存'), 'btn-danger-plain', stop, 'stop');
       pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
       /* region 现在被 onEnter 的 status 文案与区域标签读取，已不是"只赋值未使用"，
        * 所以不再需要 eslint-disable。 */
@@ -182,7 +183,7 @@ register({
          * 删掉之后 baseline 里只留下真正在生效的压制。 */
         const on = !!camSel.value;
         camPosSel.disabled = !on; camSizeSel.disabled = !on;
-        if (!on) { stopPreview(); camPreviewHint.textContent = '选择摄像头后在此预览'; }
+        if (!on) { stopPreview(); camPreviewHint.textContent = T('选择摄像头后在此预览'); }
         else startPreview(camSel.value);
         saveRecPrefs();
       };
@@ -261,12 +262,12 @@ register({
            * 用户只是连点了两次，看起来就像界面卡死了。 */
           if (!started || !started.ok) {
             S.set(status, 'error', started && started.busy
-              ? '已有截图正在进行，请先完成或取消后再试'
-              : '截图未能启动');
+              ? T('已有截图正在进行，请先完成或取消后再试')
+              : T('截图未能启动'));
             cleanup();
             return;
           }
-          S.set(status, 'running', '请在屏幕上框选录制区域…');
+          S.set(status, 'running', T('请在屏幕上框选录制区域…'));
           /* 【定时器与订阅都要能提前回收】
            * 主进程的 cancel 分支现在会立刻回一条 snip:region(null)（见 main.js），
            * 所以正常情况下不会等满 120 秒。但两道保险都要有：
@@ -289,9 +290,9 @@ register({
             _cleanup = () => { if (!settled) { settled = true; clearTimeout(t); try { unsub(); } catch (e2) {} resolve(null); } };
           });
           if (disposed) return;
-          if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; S.set(status, 'done', '已选择录制区域'); }
-          else if (rect) toast('区域太小，请重新选择', 'warn');
-          else S.set(status, 'done', '未选择区域（保持全屏）');
+          if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; S.set(status, 'done', T('已选择录制区域')); }
+          else if (rect) toast(T('区域太小，请重新选择'), 'warn');
+          else S.set(status, 'done', T('未选择区域（保持全屏）'));
         } catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
       }
       /* 【开始录制必须防重入】start 要跨 FFMPEG.STATUS / DIALOG.SAVE / stopPreview /
@@ -320,9 +321,9 @@ register({
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 每个 await 之后都要复查：过期就直接退出，不弹框、不改界面 */
         if (runToken !== recordingRunToken) return;
-        if (!st.ffmpeg) { toast('未安装 FFmpeg，请先前往「FFmpeg 环境」安装', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        if (!st.ffmpeg) { toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         try {
-          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: '录屏-' + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: T('录屏-') + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
           if (!p) return;
           if (runToken !== recordingRunToken) return;
           // 摄像头是独占设备：录制前必须先释放预览流，否则 ffmpeg 打不开设备
@@ -344,8 +345,8 @@ register({
           recording = true; paused = false;
           setControlsLocked(true);
           startBtn.disabled = true; pauseBtn.disabled = false; stopBtn.disabled = false;
-          S.set(status, 'running', '录制中…' + (region ? `（${region.w}×${region.h}）` : '（全屏）') + (audioSel.value ? ' + 麦克风' : '') + (camSel.value ? ' + 摄像头画中画' : ''));
-          camPreviewHint.textContent = '录制中（预览已让给录制）';
+          S.set(status, 'running', T('录制中…') + (region ? `（${region.w}×${region.h}）` : T('（全屏）')) + (audioSel.value ? T(' + 麦克风') : '') + (camSel.value ? T(' + 摄像头画中画') : ''));
+          camPreviewHint.textContent = T('录制中（预览已让给录制）');
         } catch (e) {
           /* 过期的请求不弹错（用户已经不在这一页了） */
           if (runToken !== recordingRunToken) return;
@@ -361,11 +362,11 @@ register({
           if (doPause) {
             await invoke(Channels.CHANNELS.REC.PAUSE);
             if (myToken !== recordingRunToken || !recording) return;
-            paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; S.set(status, 'running', '已暂停（分段保存，停止时自动拼接）');
+            paused = true; pauseBtn.disabled = true; resumeBtn.disabled = false; S.set(status, 'running', T('已暂停（分段保存，停止时自动拼接）'));
           } else {
             await invoke(Channels.CHANNELS.REC.RESUME);
             if (myToken !== recordingRunToken || !recording) return;
-            paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; S.set(status, 'running', '继续录制中…');
+            paused = false; pauseBtn.disabled = false; resumeBtn.disabled = true; S.set(status, 'running', T('继续录制中…'));
           }
         } catch (e) { if (myToken === recordingRunToken && recording) toast(window.api.errText(e), 'error'); }
       }
@@ -384,19 +385,19 @@ register({
         const myToken = recordingRunToken;
         let left = false;
         pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
-        S.set(status, 'running', '正在封装' + (gifChk.checked ? '（并生成 GIF）' : '') + '…');
+        S.set(status, 'running', T('正在封装') + (gifChk.checked ? T('（并生成 GIF）') : '') + '…');
         try {
           const r = await invoke(Channels.CHANNELS.REC.STOP, gifChk.checked);
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          S.set(status, 'done', `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : ''));
-          toast('录制完成：' + fmtBytes(r.size || 0), 'success');
+          S.set(status, 'done', T('✓ 已保存：{v0}（{v1}）', { v0: r.outPath, v1: fmtBytes(r.size || 0) }) + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? T('（GIF 生成失败：{v0}）', { v0: r.gifError }) : ''));
+          toast(T('录制完成：') + fmtBytes(r.size || 0), 'success');
           // 降级（分段合并失败、只保住第一段）必须明确告知用户，
           // 否则用户以为录到的是完整的，后半段其实丢了。
           if (r.degraded) {
             status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(r.degraded) + '</span>';
             S.set(status, 'error');
-            toast('录制不完整：' + r.degraded, 'error', 8000);
+            toast(T('录制不完整：') + r.degraded, 'error', 8000);
           }
         } catch (e) {
           recording = false; startBtn.disabled = false;
@@ -442,8 +443,8 @@ register({
             startBtn.disabled = false;
             pauseBtn.disabled = resumeBtn.disabled = stopBtn.disabled = true;
             paused = false;
-            if (S.get(status) === 'running') S.set(status, 'left', '已离开页面，录制已停止');
-            camPreviewHint.textContent = '已离开页面，预览已释放';
+            if (S.get(status) === 'running') S.set(status, 'left', T('已离开页面，录制已停止'));
+            camPreviewHint.textContent = T('已离开页面，预览已释放');
             setControlsLocked(false);
           } catch (e) {}
           return;
@@ -453,17 +454,17 @@ register({
           pauseBtn.disabled = true; resumeBtn.disabled = true; stopBtn.disabled = true;
           startBtn.disabled = false;
           paused = false;
-          S.set(status, 'left', '已离开页面，录制已停止');
+          S.set(status, 'left', T('已离开页面，录制已停止'));
           /* 【提示文案必须跟着复位】原来一直停在
            * 「录制中（预览已让给录制）」—— 而录制已经停了、预览也已经释放，
            * 复用回来后用户看到这句话会以为还在录。 */
-          camPreviewHint.textContent = '已离开页面，预览已释放';
+          camPreviewHint.textContent = T('已离开页面，预览已释放');
           setControlsLocked(false);
         } catch (e) {}
         invoke(Channels.CHANNELS.REC.STOP, false).catch((e) => {
           /* 【不能静默】停不下来意味着后台还在录 —— 这是必须让用户知道的事
            * （规则第 5 条：解决不了要报告）。用 toast 明示。 */
-          try { toast('停止录制失败：' + window.api.errText(e), 'error', 8000); } catch (e2) {}
+          try { toast(T('停止录制失败：') + window.api.errText(e), 'error', 8000); } catch (e2) {}
         });
       });
       /* 【复用回来时按真实状态重刷，并把摄像头预览恢复起来】
@@ -482,23 +483,23 @@ register({
             stopBtn.disabled = !on;
             pauseBtn.disabled = !on || paused;
             resumeBtn.disabled = !on || !paused;
-            if (!on && S.get(status) === 'running') S.set(status, 'left', '上次录制未完成，已停止');
-            if (S.get(status) === 'left') S.set(status, 'idle', '上次录制已停止');
+            if (!on && S.get(status) === 'running') S.set(status, 'left', T('上次录制未完成，已停止'));
+            if (S.get(status) === 'left') S.set(status, 'idle', T('上次录制已停止'));
             /* 恢复预览：录制没在跑时才恢复（录制要独占设备） */
             if (!on) {
               if (camSel.value) startPreview(camSel.value);
-              else camPreviewHint.textContent = '选择摄像头后在此预览';
+              else camPreviewHint.textContent = T('选择摄像头后在此预览');
             }
           } catch (e) {}
         });
       }
-      page.appendChild(div('card', div('card-title', '录制'),
-        div('form-row', h('span', { class: 'form-label' }, '帧率'), fpsSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '区域'), regionBtn, clearRegionBtn, regionLabel),
-        div('form-row', h('span', { class: 'form-label' }, '声音'), audioSel,
-          h('label', { class: 'field-hint' }, gifChk, ' 停止时同时导出 GIF')),
-        div('form-row', h('span', { class: 'form-label' }, '摄像头'), camSel, camPosSel, camSizeSel),
-        div('form-row', h('span', { class: 'form-label' }, '预览'), camPreview, camPreviewHint),
+      page.appendChild(div('card', div('card-title', T('录制')),
+        div('form-row', h('span', { class: 'form-label' }, T('帧率')), fpsSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('区域')), regionBtn, clearRegionBtn, regionLabel),
+        div('form-row', h('span', { class: 'form-label' }, T('声音')), audioSel,
+          h('label', { class: 'field-hint' }, gifChk, T(' 停止时同时导出 GIF'))),
+        div('form-row', h('span', { class: 'form-label' }, T('摄像头')), camSel, camPosSel, camSizeSel),
+        div('form-row', h('span', { class: 'form-label' }, T('预览')), camPreview, camPreviewHint),
         div('form-row', startBtn, ' ', pauseBtn, resumeBtn, ' ', stopBtn, status)));
     }
   })

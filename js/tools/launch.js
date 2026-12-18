@@ -39,7 +39,8 @@
     });
   }
 
-  register({
+  const T = (zh, vars) => TT('launch', zh, vars);
+  register({ i18n: true,
     id: 'quick-launch', name: '快捷启动栏', nameEn: 'Quick Launch', module: MOD, icon: 'zap',
     desc: '自定义添加软件、文件夹、网址，一键打开', descEn: 'A pinned bar of apps and commands, one click away',
     keywords: ['启动', '快捷方式', '软件', '网址'],
@@ -54,7 +55,7 @@
         let rawQuick;
         try { rawQuick = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []); }
         catch (e) {
-          if (my === loadSeq && alive()) toast('读取快捷启动失败：' + window.api.errText(e), 'error');
+          if (my === loadSeq && alive()) toast(T('读取快捷启动失败：') + window.api.errText(e), 'error');
           return;
         }
         if (my !== loadSeq) return;
@@ -63,7 +64,7 @@
          * 否则「有 N 项但全是坏数据」会得到一个空网格而不是空状态提示。 */
         const valid = items.filter((it) => it && typeof it === 'object');
         list.innerHTML = '';
-        if (!valid.length) { list.appendChild(div('empty-tip', '还没有快捷项，点「添加」创建一个')); return; }
+        if (!valid.length) { list.appendChild(div('empty-tip', T('还没有快捷项，点「添加」创建一个'))); return; }
         const grid = h('div', { class: 'tool-grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' } });
         for (const it of valid) {
           const targetText = String(it.target == null ? '' : it.target);
@@ -78,11 +79,11 @@
           card.appendChild(nameEl);
           card.appendChild(div('tc-desc', targetText.length > 40 ? targetText.slice(0, 40) + '…' : targetText));
           const ops = div('tool-card__ops');
-          ops.appendChild(btn('打开', 'btn-sm btn-primary', () => open(it)));
-          ops.appendChild(btn('删除', 'btn-sm btn-text', async () => {
+          ops.appendChild(btn(T('打开'), 'btn-sm btn-primary', () => open(it)));
+          ops.appendChild(btn(T('删除'), 'btn-sm btn-text', async () => {
             /* 删除类确认统一 danger：同页其它删除入口都是红色，
              * 这里用默认浅色会让「删快捷项」看起来像可撤销的操作。 */
-            if (!(await confirmBox({ title: '删除快捷项', message: `删除「${it.name}」？`, danger: true, okText: '删除' }))) return;
+            if (!(await confirmBox({ title: T('删除快捷项'), message: T('删除「{v0}」？', { v0: it.name }), danger: true, okText: T('删除') }))) return;
             if (!alive()) return;
             const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
             if (!alive()) return;
@@ -102,7 +103,7 @@
                * 变成未处理的 Promise rejection，界面既不刷新也不提示，
                * 用户点几次删除都"没反应"（实际每次都只改了内存副本）。
                * 与同页「命令收藏」的删除分支保持同一口径。 */
-              if (alive()) toast('删除失败：' + window.api.errText(e), 'error');
+              if (alive()) toast(T('删除失败：') + window.api.errText(e), 'error');
               return;
             }
             if (!alive()) return;
@@ -122,7 +123,7 @@
         try {
           if (it.type === 'url') await invoke(Channels.CHANNELS.SHELL.OPEN_URL, it.target);
           else await invoke(Channels.CHANNELS.FS.OPEN_PATH, it.target, { allowUnsafe: true });
-          if (alive()) toast('已打开：' + it.name, 'success', 1200);
+          if (alive()) toast(T('已打开：') + it.name, 'success', 1200);
         } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       }
       /* 【选择弹窗必须传 onClose —— 否则关掉窗口后 add() 永久挂起】
@@ -135,18 +136,18 @@
        * 因为「命令收藏」那个 register 也要用它，跨作用域引用会直接抛 ReferenceError。 */
       async function add() {
         try {
-          const type = await pickOne('添加快捷项 - 选择类型', [
-            ['app', '软件 / 文件'], ['dir', '文件夹'], ['url', '网址'],
+          const type = await pickOne(T('添加快捷项 - 选择类型'), [
+            ['app', T('软件 / 文件')], ['dir', T('文件夹')], ['url', T('网址')],
           ]);
           if (!type) return;   // 用户关掉了弹窗
           if (!alive()) return;
           let target = '';
           if (type === 'url') {
-            target = await promptBox({ title: '添加网址', label: '网址：', placeholder: 'https://' });
+            target = await promptBox({ title: T('添加网址'), label: T('网址：'), placeholder: 'https://' });
             if (!alive()) return;
             target = String(target || '').trim();
             // 提前校验协议，避免存进去之后点击「打开」才报错
-            if (target && !/^https?:\/\//i.test(target)) { toast('网址需以 http:// 或 https:// 开头', 'error'); return; }
+            if (target && !/^https?:\/\//i.test(target)) { toast(T('网址需以 http:// 或 https:// 开头'), 'error'); return; }
           } else {
             const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: type === 'dir' ? ['openDirectory'] : ['openFile'] });
             if (!alive()) return;
@@ -161,13 +162,13 @@
           let suggested = '';
           if (type === 'url') {
             const noQuery = rawTarget.replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
-            suggested = noQuery.split(/[\\/]/).pop() || '链接';
+            suggested = noQuery.split(/[\\/]/).pop() || T('链接');
           } else {
             suggested = rawTarget.split(/[\\/]/).filter(Boolean).pop() || '';
             const dot = suggested.lastIndexOf('.');
             if (dot > 0) suggested = suggested.slice(0, dot);
           }
-          const name = await promptBox({ title: '命名', label: '显示名称：', value: suggested || '快捷项' });
+          const name = await promptBox({ title: T('命名'), label: T('显示名称：'), value: suggested || T('快捷项') });
           if (!name) return;
           if (!alive()) return;
           const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
@@ -177,27 +178,27 @@
           items.push({ id: nextId('ql'), name, target, type });
           await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', items);
           if (!alive()) return;
-          toast('已添加', 'success');
+          toast(T('已添加'), 'success');
           load();
         } catch (e) {
           /* 外层兜底：invoke 失败曾经完全没有提示（add 里没有 try/catch），
            * 用户点「添加」后只有「什么都没发生」。 */
-          if (alive()) toast('添加失败：' + window.api.errText(e), 'error');
+          if (alive()) toast(T('添加失败：') + window.api.errText(e), 'error');
         }
       }
-      page.appendChild(div('card', div('card-title', '我的快捷启动', btn('添加', 'btn-primary', add, 'plus'))));
+      page.appendChild(div('card', div('card-title', T('我的快捷启动'), btn(T('添加'), 'btn-primary', add, 'plus'))));
       page.appendChild(div('card', list));
       load();
     }
   });
 
-  register({
+  register({ i18n: true,
     id: 'command-collection', name: '命令收藏', nameEn: 'Saved Commands', module: MOD, icon: 'terminal',
     desc: '保存常用 CMD / PowerShell 命令，一键执行并查看输出', descEn: 'Keep frequently used commands in one place and run them from the launcher',
     keywords: ['命令', 'cmd', 'powershell', 'shell'],
     render(page) {
       const list = div('');
-      const out = div('term', '执行输出将显示在这里');
+      const out = div('term', T('执行输出将显示在这里'));
       out.style.maxHeight = '300px';
       const alive = () => page.isConnected !== false;
       let current = null, unsubStream, unsubExit;
@@ -259,7 +260,7 @@
         let rawCmds;
         try { rawCmds = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []); }
         catch (e) {
-          if (my === loadSeq && alive()) toast('读取命令收藏失败：' + window.api.errText(e), 'error');
+          if (my === loadSeq && alive()) toast(T('读取命令收藏失败：') + window.api.errText(e), 'error');
           return;
         }
         if (my !== loadSeq) return;
@@ -269,20 +270,20 @@
           .filter((x) => x && typeof x === 'object' && typeof x.cmd === 'string' && x.cmd);
         list.innerHTML = '';
         execBtns = [];
-        if (!items.length) { list.appendChild(div('empty-tip', '还没有收藏命令')); return; }
+        if (!items.length) { list.appendChild(div('empty-tip', T('还没有收藏命令'))); return; }
         const table = renderTable({
           columns: [
-            { key: 'name', title: '名称', render: r => div(null, { style: { fontWeight: 500 } }, r.name) },
-            { key: 'cmd', title: '命令', render: r => div('mono', { style: { fontSize: '12px' } }, r.cmd) },
-            { key: 'type', title: '类型', width: '100px', render: r => h('span', { class: 'tag ' + (r.shell === 'ps' ? 'tag-blue' : 'tag-gray') }, r.shell === 'ps' ? 'PowerShell' : 'CMD') },
-            { key: 'act', title: '操作', width: '220px', render: (r, td) => {
-                const execBtn = btn('执行', 'btn-sm btn-primary', () => run(r), 'play');
+            { key: 'name', title: T('名称'), render: r => div(null, { style: { fontWeight: 500 } }, r.name) },
+            { key: 'cmd', title: T('命令'), render: r => div('mono', { style: { fontSize: '12px' } }, r.cmd) },
+            { key: 'type', title: T('类型'), width: '100px', render: r => h('span', { class: 'tag ' + (r.shell === 'ps' ? 'tag-blue' : 'tag-gray') }, r.shell === 'ps' ? 'PowerShell' : 'CMD') },
+            { key: 'act', title: T('操作'), width: '220px', render: (r, td) => {
+                const execBtn = btn(T('执行'), 'btn-sm btn-primary', () => run(r), 'play');
                 if (running) execBtn.disabled = true;
                 execBtns.push(execBtn);
                 td.appendChild(execBtn);
-                td.appendChild(btn('删除', 'btn-sm btn-text', async () => {
+                td.appendChild(btn(T('删除'), 'btn-sm btn-text', async () => {
                   /* 删除类操作统一确认 + danger：与快捷启动一致，避免误触直接删收藏。 */
-                  if (!(await confirmBox({ title: '删除命令', message: `删除「${r.name}」？`, danger: true, okText: '删除' }))) return;
+                  if (!(await confirmBox({ title: T('删除命令'), message: T('删除「{v0}」？', { v0: r.name }), danger: true, okText: T('删除') }))) return;
                   if (!alive()) return;
                   try {
                     const rawDel = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
@@ -299,7 +300,7 @@
                     await invoke(Channels.CHANNELS.STORE.SET, 'commands', curItems);
                     if (!alive()) return;
                     load();
-                  } catch (e) { if (alive()) toast('删除命令失败：' + window.api.errText(e), 'error'); }
+                  } catch (e) { if (alive()) toast(T('删除命令失败：') + window.api.errText(e), 'error'); }
                 }));
               } }
           ],
@@ -308,8 +309,8 @@
         list.appendChild(table);
       }
       async function run(r) {
-        if (!isDesktop) return toast('桌面端可用', 'warn');
-        if (running) return toast('上一条命令还在执行，请等它结束', 'warn');
+        if (!isDesktop) return toast(T('桌面端可用'), 'warn');
+        if (running) return toast(T('上一条命令还在执行，请等它结束'), 'warn');
         const runToken = ++cmdRunSeq;
         setExecBusy(true);
         out.innerHTML = `<div class="t-dim">$ ${escapeHtml(r.cmd)}</div>`;
@@ -328,7 +329,7 @@
           });
           unsubExit = window.api.on('job:exit', (d) => {
             if (runToken !== cmdRunSeq || d.id !== job) return;
-            appendOut(h('div', { class: 't-dim' }, `—— 退出码 ${d.code} ——`));
+            appendOut(h('div', { class: 't-dim' }, T('—— 退出码 {v0} ——', { v0: d.code })));
             /* 进程结束：放开执行按钮、退订（留着只会累积监听器） */
             current = null;
             dropSubs();
@@ -342,13 +343,13 @@
       }
       async function add() {
         try {
-          const name = await promptBox({ title: '添加命令', label: '名称：', placeholder: '如：查看IP' });
+          const name = await promptBox({ title: T('添加命令'), label: T('名称：'), placeholder: T('如：查看IP') });
           if (!name) return;
           if (!alive()) return;
-          const cmd = await promptBox({ title: '添加命令', label: '命令内容：', placeholder: 'ipconfig /all' });
+          const cmd = await promptBox({ title: T('添加命令'), label: T('命令内容：'), placeholder: 'ipconfig /all' });
           if (!cmd) return;
           if (!alive()) return;
-          const shell = await pickOne('选择执行环境', [['cmd', 'CMD'], ['ps', 'PowerShell']]);
+          const shell = await pickOne(T('选择执行环境'), [['cmd', 'CMD'], ['ps', 'PowerShell']]);
           if (!shell) return;   // 用户关掉了弹窗
           if (!alive()) return;
           const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'commands', []);
@@ -357,15 +358,15 @@
           items.push({ id: nextId('cmd'), name, cmd, shell });
           await invoke(Channels.CHANNELS.STORE.SET, 'commands', items);
           if (!alive()) return;
-          toast('已收藏', 'success');
+          toast(T('已收藏'), 'success');
           load();
         } catch (e) {
-          if (alive()) toast('收藏失败：' + window.api.errText(e), 'error');
+          if (alive()) toast(T('收藏失败：') + window.api.errText(e), 'error');
         }
       }
-      page.appendChild(div('card', div('card-title', '我的命令', btn('收藏命令', 'btn-primary', add, 'plus'))));
+      page.appendChild(div('card', div('card-title', T('我的命令'), btn(T('收藏命令'), 'btn-primary', add, 'plus'))));
       page.appendChild(div('card', list));
-      page.appendChild(div('card', div('card-title', '输出'), out));
+      page.appendChild(div('card', div('card-title', T('输出')), out));
       load();
     }
   });

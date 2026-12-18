@@ -7,7 +7,8 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
-register({
+const T = (zh, vars) => TT('avconvert', zh, vars);
+register({ i18n: true,
     id: 'av-convert', name: '音视频格式转换', nameEn: 'Media Convert', module: MOD, icon: 'film',
     desc: '批量转换格式、压缩、提取音频、转 GIF，参数可调', descEn: 'Convert audio and video between formats, choose codec, bitrate and resolution',
     keywords: ['转换', 'ffmpeg', '压缩', '音频', 'gif'],
@@ -16,37 +17,37 @@ register({
       const fmtSel = h('select', { class: 'select input-sm' },
         ...['mp4', 'mkv', 'webm', 'mp3', 'm4a', 'wav', 'flac', 'gif'].map(f => h('option', { value: f }, f.toUpperCase())));
       const vcodecSel = h('select', { class: 'select input-sm' },
-        h('option', { value: '' }, 'H.264（兼容最好）'), h('option', { value: 'libx265' }, 'H.265（体积更小）'), h('option', { value: 'copy' }, '直接复制不重编码'));
-      const crfIn = h('input', { type: 'number', class: 'input input-sm', value: '23', min: '14', max: '34', style: { width: '64px' }, title: '质量：越小越清晰、体积越大' });
+        h('option', { value: '' }, T('H.264（兼容最好）')), h('option', { value: 'libx265' }, T('H.265（体积更小）')), h('option', { value: 'copy' }, T('直接复制不重编码')));
+      const crfIn = h('input', { type: 'number', class: 'input input-sm', value: '23', min: '14', max: '34', style: { width: '64px' }, title: T('质量：越小越清晰、体积越大') });
       const scaleSel = h('select', { class: 'select input-sm' },
-        h('option', { value: '' }, '保持原分辨率'), h('option', { value: '1920' }, '1080p'), h('option', { value: '1280' }, '720p'), h('option', { value: '854' }, '480p'));
-      const fpsIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '帧率', style: { width: '64px' } });
+        h('option', { value: '' }, T('保持原分辨率')), h('option', { value: '1920' }, '1080p'), h('option', { value: '1280' }, '720p'), h('option', { value: '854' }, '480p'));
+      const fpsIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('帧率'), style: { width: '64px' } });
       const muteChk = h('input', { type: 'checkbox', class: 'checkbox' });
       const ssIn = h('input', { class: 'input input-sm mono', placeholder: '00:00', style: { width: '70px' } });
       const toIn = h('input', { class: 'input input-sm mono', placeholder: '00:30', style: { width: '70px' } });
       const gifWIn = h('input', { type: 'number', class: 'input input-sm', value: '480', style: { width: '64px' } });
-      const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空=源文件目录）', style: { flex: '1' } });
-      const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const outDirIn = h('input', { class: 'input input-sm', placeholder: T('输出目录（留空=源文件目录）'), style: { flex: '1' } });
+      const pickOutBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) outDirIn.value = d[0];
         } catch (e) {
-          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (outDirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const status = h('div', { class: 'field-hint' }, '');
       let running = false;
       let runJobId = null; // 本页任务的 job id：按 id 精确取消，避免 cancel-latest 取消到别的任务
       const picker = filePicker({
-        text: '拖入或选择要转换的音视频文件（可多选）',
-        emptyText: '还没有添加文件（支持 mp4 / mkv / webm / mp3 / m4a / wav / flac / gif）',
+        text: T('拖入或选择要转换的音视频文件（可多选）'),
+        emptyText: T('还没有添加文件（支持 mp4 / mkv / webm / mp3 / m4a / wav / flac / gif）'),
         // 转换中不允许增删：删掉正在转换的文件会让进度行与结果对不上
         beforeRemove: () => {
-          if (running) { toast('转换进行中，请先点「取消」再修改文件列表', 'warn'); return false; }
+          if (running) { toast(T('转换进行中，请先点「取消」再修改文件列表'), 'warn'); return false; }
           return true;
         },
         rowEnd: (item, i, row) => {
-          row.appendChild(h('span', { class: 'tag tag-gray av-tag', style: { width: '64px', justifyContent: 'center' } }, '等待中'));
+          row.appendChild(h('span', { class: 'tag tag-gray av-tag', style: { width: '64px', justifyContent: 'center' } }, T('等待中')));
           row.appendChild(h('span', { class: 'av-to field-hint', style: { fontSize: '11px' } }, '→ ' + fmtSel.value.toUpperCase()));
           const bar = div('progress', { style: { width: '140px' } });
           bar.appendChild(div('progress-fill'));
@@ -54,7 +55,7 @@ register({
           row.appendChild(h('span', { class: 'field-err av-err', style: { fontSize: '11px', maxWidth: '200px' } }, ''));
         }
       });
-      const startBtn = btn('开始转换', 'btn-primary', run, 'send');
+      const startBtn = btn(T('开始转换'), 'btn-primary', run, 'send');
       /* 【per-run 序号 + 页面级清理 + 后台续跑】
        * ① 用户取消/预检阶段离页：递增序号作废在飞 run()，已发出的任务立即 kill；
        * ② 长任务已进入主进程（jobStarted）后离页：按 JobQueue 分级保留任务，
@@ -91,14 +92,14 @@ register({
         adoptedId = id; runJobId = id; running = true; jobStarted = false;
         startBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
-        S.set(status, 'running', '检测到后台转换任务，正在接上进度…');
+        S.set(status, 'running', T('检测到后台转换任务，正在接上进度…'));
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('avc', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.stage === 'start') S.set(status, 'running', '后台转换中…');
-              else if (j.pct != null) S.set(status, 'running', '后台转换中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
-              else if (j.done) S.set(status, 'running', '后台转换中：已完成一项');
+              if (j.stage === 'start') S.set(status, 'running', T('后台转换中…'));
+              else if (j.pct != null) S.set(status, 'running', T('后台转换中：') + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
+              else if (j.done) S.set(status, 'running', T('后台转换中：已完成一项'));
             } catch (e) {}
           }, { claimId: id });
         }
@@ -108,7 +109,7 @@ register({
           try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
           if (adoptedId !== id || !onScreen) return;
           const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
-          if (!still) { finishAdopted('后台转换任务已结束'); return; }
+          if (!still) { finishAdopted(T('后台转换任务已结束')); return; }
           bgPoll = setTimeout(poll, 1500);
         };
         clearBgPoll();
@@ -127,7 +128,7 @@ register({
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
-          finishAdopted('已取消后台转换', 'cancelled');
+          finishAdopted(T('已取消后台转换'), 'cancelled');
           invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
           return;
         }
@@ -146,10 +147,10 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', '已取消'); tag.className = 'tag tag-gray av-tag'; }
+            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
             if (bar) bar.style.width = '0%';
           }
-          S.set(status, 'cancelled', '已取消转换，已完成的文件保留');
+          S.set(status, 'cancelled', T('已取消转换，已完成的文件保留'));
         } catch (e) {}
       }
       function pageCleanup(leftPage) {
@@ -162,7 +163,7 @@ register({
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
           if (!S.isFinished(status)) {
-            S.set(status, 'running', '转换在后台继续，可在顶栏任务中心查看进度');
+            S.set(status, 'running', T('转换在后台继续，可在顶栏任务中心查看进度'));
           }
           return;
         }
@@ -183,11 +184,11 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', '已取消'); tag.className = 'tag tag-gray av-tag'; }
+            if (tag && tag.dataset.state === 'running') { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
             if (bar) bar.style.width = '0%';
           }
           /* 【状态行必须说话】原来取消后状态行停在空白或上一轮的"完成：…" */
-          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，转换已取消' : '已取消转换，已完成的文件保留');
+          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，转换已取消') : T('已取消转换，已完成的文件保留'));
         } catch (e) {}
       }
       function enterPage() {
@@ -208,7 +209,7 @@ register({
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
       if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
+      const cancelBtn = btn(T('取消'), 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
       // 目标格式变了只刷新行上的「→ XXX」标签，不重建列表（重建会丢掉进度状态）
       /* 【按目标格式收敛参数区】音频容器（mp3/m4a/wav/flac）用不到视频编码、
@@ -227,7 +228,7 @@ register({
       fmtSel.addEventListener('change', () => { refreshFmt(); picker.list.refresh(); });
       refreshFmt();
       async function run() {
-        if (!picker.count) return toast('请先选择文件', 'warn');
+        if (!picker.count) return toast(T('请先选择文件'), 'warn');
         if (running) return;
         /* 【防重入标志必须在第一个 await 之前置位】
          * 原来 `running = true` 排在 `await invoke(FFMPEG.STATUS)` 之后 ——
@@ -250,7 +251,7 @@ register({
            * 过期的这趟还会弹"未安装 FFmpeg"并跳去安装页 —— 与用户此刻的操作无关。 */
           if (runToken !== convRunSeq) return;   // 预检期间被取消/切页
           if (!st.ffmpeg) {
-            toast('未安装 FFmpeg，请先前往「FFmpeg 环境」安装', 'warn');
+            toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn');
             window.App.openTool('ffmpeg-setup');
             return;
           }
@@ -283,9 +284,9 @@ register({
             if (!row) return;
             const tag = row.querySelector('.av-tag');
             const bar = row.querySelector('.progress-fill');
-            if (j.stage === 'start') { if (tag) { S.set(tag, 'running', '转换中'); tag.className = 'tag tag-orange av-tag'; } return; }
+            if (j.stage === 'start') { if (tag) { S.set(tag, 'running', T('转换中')); tag.className = 'tag tag-orange av-tag'; } return; }
             if (j.pct != null && bar) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { S.set(tag, j.ok ? 'done' : 'error', j.ok ? '✓ 完成' : '✗ 失败'); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
+            if (j.done && tag) { S.set(tag, j.ok ? 'done' : 'error', j.ok ? T('✓ 完成') : T('✗ 失败')); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
           } catch (e) {}
           });
           /* 【交给页面级清理，不在这里追加 App.onCleanup】见 pageCleanup 的说明 */
@@ -315,13 +316,13 @@ register({
             const row = picker.list.rowAt(i);
             if (row && !res.ok) {
               const tag = row.querySelector('.av-tag');
-              if (tag) { S.set(tag, 'error', '✗ 失败'); tag.className = 'tag tag-red av-tag'; }
+              if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
               const errEl = row.querySelector('.av-err'); if (errEl) errEl.textContent = res.err;
             }
           });
           const okN = r.results.filter(x => x.ok).length;
-          S.set(status, 'done', `完成：成功 ${okN} / 失败 ${r.results.length - okN}，输出目录 ${outDir}`);
-          if (onScreen) toast(`转换完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          S.set(status, 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: r.results.length - okN, v2: outDir }));
+          if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
           } catch (e) {
           /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */
@@ -344,17 +345,17 @@ register({
           if (pageUnsub === unsub) pageUnsub = null;
         }
       }
-      page.appendChild(div('card', div('card-title', '选择文件'), picker.el));
-      page.appendChild(div('card', div('card-title', '转换参数'),
-        div('form-row', h('span', { class: 'form-label' }, '目标格式'), fmtSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '视频编码'), vcodecSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '质量CRF'), crfIn),
-        div('form-row', h('span', { class: 'form-label' }, '分辨率'), scaleSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '帧率'), fpsIn,
-          h('label', { class: 'field-hint' }, muteChk, ' 移除音频')),
-        div('form-row', h('span', { class: 'form-label' }, '剪辑'), '从', ssIn, '时长', toIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, 'GIF宽度'), gifWIn),
-        div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
+      page.appendChild(div('card', div('card-title', T('选择文件')), picker.el));
+      page.appendChild(div('card', div('card-title', T('转换参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('目标格式')), fmtSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('视频编码')), vcodecSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('质量CRF')), crfIn),
+        div('form-row', h('span', { class: 'form-label' }, T('分辨率')), scaleSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('帧率')), fpsIn,
+          h('label', { class: 'field-hint' }, muteChk, T(' 移除音频'))),
+        div('form-row', h('span', { class: 'form-label' }, T('剪辑')), T('从'), ssIn, T('时长'), toIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('GIF宽度')), gifWIn),
+        div('form-row', h('span', { class: 'form-label' }, T('输出')), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', cancelBtn, status)));
       checkBackgroundJob();
     }

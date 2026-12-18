@@ -24,15 +24,16 @@
     });
 
   /* ---------- 网络信息查询 ---------- */
-  register({
+  const T = (zh, vars) => TT('nettools', zh, vars);
+  register({ i18n: true,
     id: 'net-info', name: '网络信息查询', nameEn: 'Network Info', module: MOD, icon: 'globe',
     desc: '内网 IP、网关、DNS、MAC、DHCP 与公网 IP 查询', descEn: 'List adapters, IPs, gateways and public IP',
     keywords: ['ip', '网络', 'dns', 'mac', '网关'],
     render(page) {
       const result = div('');
-      result.appendChild(window.ui.loadingBlock('读取网络配置…'));
-      const pubBtn = btn('查询公网 IP（联网）', 'btn-secondary btn-sm', async () => {
-        pubEl.textContent = '查询中…';
+      result.appendChild(window.ui.loadingBlock(T('读取网络配置…')));
+      const pubBtn = btn(T('查询公网 IP（联网）'), 'btn-secondary btn-sm', async () => {
+        pubEl.textContent = T('查询中…');
         try { const r = await invoke(Channels.CHANNELS.NET.PUBLIC_IP); pubEl.textContent = r.ip; }
         /* 【不能用 e.message】fetch 失败时它恒为 "fetch failed"（实测），
          * 真正的原因在 e.cause.code 里。用户看到中文界面里一句英文，
@@ -42,18 +43,18 @@
       const pubEl = h('span', { class: 'mono', style: { userSelect: 'text' } }, '-');
       invoke(Channels.CHANNELS.NET.INTERFACES).then(r => {
         result.innerHTML = '';
-        const card = div('card', div('card-title', '本机网络配置'));
-        card.appendChild(window.ui.kvGrid([['主机名', r.hostname]]));
+        const card = div('card', div('card-title', T('本机网络配置')));
+        card.appendChild(window.ui.kvGrid([[T('主机名'), r.hostname]]));
         for (const a of r.adapters) {
           if (!a.ipv4.length && !a.mac) continue;
-          card.appendChild(div('card-title', icon('wifi'), a.name || '适配器'));
+          card.appendChild(div('card-title', icon('wifi'), a.name || T('适配器')));
           card.appendChild(window.ui.kvGrid([
-            ['状态', a.status || '-'],
-            ['IPv4 地址', a.ipv4.join(', ') || '-'],
-            ['默认网关', a.gateway.join(', ') || '-'],
-            ['DNS 服务器', a.dns.join(', ') || '-'],
-            ['DHCP 服务器', a.dhcp || a.dhcpEnabled || '-'],
-            ['MAC 地址', a.mac || '-']
+            [T('状态'), a.status || '-'],
+            [T('IPv4 地址'), a.ipv4.join(', ') || '-'],
+            [T('默认网关'), a.gateway.join(', ') || '-'],
+            [T('DNS 服务器'), a.dns.join(', ') || '-'],
+            [T('DHCP 服务器'), a.dhcp || a.dhcpEnabled || '-'],
+            [T('MAC 地址'), a.mac || '-']
           ]));
         }
         result.appendChild(card);
@@ -63,13 +64,13 @@
         result.innerHTML = `<div class="field-err">${escapeHtml(window.NetError ? window.NetError.text(e) : e.message)}</div>`;
       });
       function icon(n) { const t = document.createElement('span'); t.innerHTML = window.iconSvg(n); return t.firstChild; }
-      page.appendChild(div('card', div('card-title', '公网 IP（需主动联网查询）'), pubBtn, ' ', pubEl));
+      page.appendChild(div('card', div('card-title', T('公网 IP（需主动联网查询）')), pubBtn, ' ', pubEl));
       page.appendChild(result);
     }
   });
 
   /* ---------- Ping 测试 ---------- */
-  register({
+  register({ i18n: true,
     id: 'ping-test', name: 'Ping 测试', nameEn: 'Ping', module: MOD, icon: 'activity',
     desc: '连续 Ping、丢包率统计、延迟实时曲线', descEn: 'Ping a host continuously and watch latency and loss',
     keywords: ['ping', '延迟', '丢包'],
@@ -135,8 +136,8 @@
        * （重复点「开始」的语义是"杀旧起新"），保留它只为与其它页的状态复位写法一致。 */
       let latencies = [], sent = 0, recv = 0, running = false;
       let unsubStream, unsubExit;
-      const startBtn = btn('开始 Ping', 'btn-primary', start, 'play');
-      const stopBtn = btn('停止 Ping', 'btn-danger-plain', stop, 'square');
+      const startBtn = btn(T('开始 Ping'), 'btn-primary', start, 'play');
+      const stopBtn = btn(T('停止 Ping'), 'btn-danger-plain', stop, 'square');
       stopBtn.disabled = true;
       function updateStats() {
         /* 不用 Math.max(...latencies)：ping 次数虽小，但「展开传参」这类写法
@@ -146,12 +147,12 @@
         const max = latencies.length ? latencies.reduce((a, b) => (a > b ? a : b), -Infinity) : 0;
         const avg = latencies.length ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0;
         statsEl.innerHTML = '';
-        for (const [k, v, u] of [['已发送', sent, ''], ['已接收', recv, ''], ['平均延迟', avg ? avg.toFixed(1) : '-', 'ms'], ['最小/最大', latencies.length ? `${min}/${max}` : '-', 'ms'], ['丢包率', sent ? ((1 - recv / sent) * 100).toFixed(1) : '-', '%']]) {
+        for (const [k, v, u] of [[T('已发送'), sent, ''], [T('已接收'), recv, ''], [T('平均延迟'), avg ? avg.toFixed(1) : '-', 'ms'], [T('最小/最大'), latencies.length ? `${min}/${max}` : '-', 'ms'], [T('丢包率'), sent ? ((1 - recv / sent) * 100).toFixed(1) : '-', '%']]) {
           statsEl.appendChild(div('', h('div', { class: 'field-hint' }, k), h('div', { class: 'stat-num', style: { fontSize: '20px' } }, String(v), u ? h('span', { class: 'stat-unit' }, u) : null)));
         }
       }
       async function start() {
-        if (!isDesktop) return toast('桌面端可用', 'warn');
+        if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         const host = hostIn.value.trim();
         if (!host) return;
         /* 【领序号】这一趟 ping 的有效凭证（见 pingRunSeq 的说明） */
@@ -236,17 +237,17 @@
         startBtn.disabled = false; stopBtn.disabled = true;
         if (dead) { try { await invoke(Channels.CHANNELS.JOB.KILL, dead); } catch (e) {} }
       }
-      page.appendChild(div('card', div('card-title', '目标'),
+      page.appendChild(div('card', div('card-title', T('目标')),
         div('form-row', hostIn, startBtn, ' ', stopBtn),
         statsEl,
-        div('field-hint', '延迟曲线（ms）'),
+        div('field-hint', T('延迟曲线（ms）')),
         canvas));
-      page.appendChild(div('card', div('card-title', '输出'), term));
+      page.appendChild(div('card', div('card-title', T('输出')), term));
     }
   });
 
   /* ---------- 路由追踪 ---------- */
-  register({
+  register({ i18n: true,
     id: 'tracert', name: '路由追踪', nameEn: 'Traceroute', module: MOD, icon: 'branch',
     desc: 'Traceroute 路径追踪，展示每跳延迟', descEn: 'Trace the network path to a host hop by hop',
     keywords: ['tracert', 'traceroute', '路由'],
@@ -260,7 +261,7 @@
        * 点停止完全无效，而 start 恢复后 token 未变 → tracert 照样起来。
        * tracert 单次跑几十秒且没有别的入口取消，所以这里要：递增序号、
        * 有 id 就杀、退订、立刻复位按钮。 */
-      const stopBtn = btn('停止追踪', 'btn-danger-plain', () => {
+      const stopBtn = btn(T('停止追踪'), 'btn-danger-plain', () => {
         traceRunSeq++;
         if (jobId) { invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {}); jobId = null; }
         if (unsubStream) { try { unsubStream(); } catch (e) {} unsubStream = null; }
@@ -312,8 +313,8 @@
           try { if (!jobId) { startBtn.disabled = false; stopBtn.disabled = true; } } catch (e) {}
         });
       }
-      const startBtn = btn('开始追踪', 'btn-primary', async () => {
-        if (!isDesktop) return toast('桌面端可用', 'warn');
+      const startBtn = btn(T('开始追踪'), 'btn-primary', async () => {
+        if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         const host = hostIn.value.trim();
         if (!host) return;
         /* 【领序号 + 杀掉上一个】tracert 单次会跑几十秒；重复点会在
@@ -365,19 +366,19 @@
           startBtn.disabled = false; stopBtn.disabled = true;
         });
       }, 'play');
-      page.appendChild(div('card', div('card-title', '目标'),
-        div('form-row', hostIn, h('label', { class: 'field-hint' }, noDns, ' 不解析域名（更快）'), startBtn, ' ', stopBtn)));
-      page.appendChild(div('card', div('card-title', '路径'), term));
+      page.appendChild(div('card', div('card-title', T('目标')),
+        div('form-row', hostIn, h('label', { class: 'field-hint' }, noDns, T(' 不解析域名（更快）')), startBtn, ' ', stopBtn)));
+      page.appendChild(div('card', div('card-title', T('路径')), term));
     }
   });
 
   /* ---------- 端口占用查询 ---------- */
-  register({
+  register({ i18n: true,
     id: 'port-occupy', name: '端口占用查询', nameEn: 'Port Occupied', module: MOD, icon: 'plug',
     desc: '查询本机端口占用的进程，一键结束释放端口', descEn: 'Find which process is holding a port and free it',
     keywords: ['端口', '占用', 'netstat', '杀进程'],
     render(page) {
-      const portIn = h('input', { class: 'input mono input-sm', placeholder: '端口号（留空显示全部监听）', style: { width: '220px' } });
+      const portIn = h('input', { class: 'input mono input-sm', placeholder: T('端口号（留空显示全部监听）'), style: { width: '220px' } });
       const result = div('');
       let querySeq = 0;
       async function query() {
@@ -385,7 +386,7 @@
         const wantPort = portIn.value.trim();
         try {
         result.innerHTML = '';
-        result.appendChild(window.ui.loadingBlock('查询 netstat…'));
+        result.appendChild(window.ui.loadingBlock(T('查询 netstat…')));
         const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat', args: ['-ano', '-p', 'tcp'], timeoutMs: 15000, allowNonZero: true });
         if (my !== querySeq || page.isConnected === false) return;
         const rows = [];
@@ -399,27 +400,27 @@
           rows.push({ proto, local, remote, state: state || '-', pid: parseInt(pid) });
         }
         result.innerHTML = '';
-        if (!rows.length) { result.appendChild(div('empty-tip', '没有匹配的端口占用')); return; }
+        if (!rows.length) { result.appendChild(div('empty-tip', T('没有匹配的端口占用'))); return; }
         // map pid to name
         const procs = await invoke(Channels.CHANNELS.PROC.LIST).catch(() => []);
         if (my !== querySeq || page.isConnected === false) return;
         const nameMap = new Map(procs.map(p => [p.pid, p.name]));
         const table = renderTable({
           columns: [
-            { key: 'proto', title: '协议', width: '70px' },
+            { key: 'proto', title: T('协议'), width: '70px' },
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-            { key: 'local', title: '本地地址', render: r => div('mono', null, r.local) },
+            { key: 'local', title: T('本地地址'), render: r => div('mono', null, r.local) },
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-            { key: 'state', title: '状态', width: '110px', render: r => h('span', { class: r.state === 'LISTENING' ? 'tag tag-green' : 'tag tag-blue' }, r.state) },
+            { key: 'state', title: T('状态'), width: '110px', render: r => h('span', { class: r.state === 'LISTENING' ? 'tag tag-green' : 'tag tag-blue' }, r.state) },
             { key: 'pid', title: 'PID', width: '80px' },
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-            { key: 'name', title: '进程', render: r => nameMap.get(r.pid) || '-' },
+            { key: 'name', title: T('进程'), render: r => nameMap.get(r.pid) || '-' },
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-            { key: 'act', title: '操作', width: '170px', render: (r, td) => {
-                const b1 = btn('任务管理器', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.EXEC.STREAM, { command: 'taskmgr.exe' }).catch(() => toast('启动失败', 'error')));
-                const b2 = btn('结束进程', 'btn-sm btn-danger-plain', async () => {
-                  if (!(await window.ui.confirmBox({ title: '结束进程', message: `结束 PID ${r.pid}（${nameMap.get(r.pid) || '未知'}）？这可能导致数据丢失。`, danger: true, okText: '结束' }))) return;
-                  try { await invoke(Channels.CHANNELS.PROC.KILL, r.pid); toast('已结束', 'success'); query(); }
+            { key: 'act', title: T('操作'), width: '170px', render: (r, td) => {
+                const b1 = btn(T('任务管理器'), 'btn-sm btn-text', () => invoke(Channels.CHANNELS.EXEC.STREAM, { command: 'taskmgr.exe' }).catch(() => toast(T('启动失败'), 'error')));
+                const b2 = btn(T('结束进程'), 'btn-sm btn-danger-plain', async () => {
+                  if (!(await window.ui.confirmBox({ title: T('结束进程'), message: T('结束 PID {v0}（{v1}）？这可能导致数据丢失。', { v0: r.pid, v1: nameMap.get(r.pid) || T('未知') }), danger: true, okText: T('结束') }))) return;
+                  try { await invoke(Channels.CHANNELS.PROC.KILL, r.pid); toast(T('已结束'), 'success'); query(); }
                   catch (e) { toast(window.api.errText(e), 'error'); }
                 });
                 td.appendChild(b1); td.appendChild(b2);
@@ -428,21 +429,21 @@
           rows: rows.slice(0, 300)
         });
         result.appendChild(table);
-        if (rows.length > 300) result.appendChild(div('field-hint', `共 ${rows.length} 条，仅显示前 300 条`));
+        if (rows.length > 300) result.appendChild(div('field-hint', T('共 {v0} 条，仅显示前 300 条', { v0: rows.length })));
         } catch (e) {
           if (my !== querySeq || page.isConnected === false) return;
           result.innerHTML = '';
-          result.appendChild(div('field-err', '查询失败：' + window.api.errText(e)));
+          result.appendChild(div('field-err', T('查询失败：') + window.api.errText(e)));
         }
       }
-      page.appendChild(div('card', div('card-title', '查询'),
-        div('form-row', portIn, btn('查询', 'btn-primary', query), h('span', { class: 'field-hint' }, 'Windows: netstat -ano'))));
+      page.appendChild(div('card', div('card-title', T('查询')),
+        div('form-row', portIn, btn(T('查询'), 'btn-primary', query), h('span', { class: 'field-hint' }, 'Windows: netstat -ano'))));
       page.appendChild(result);
     }
   });
 
   /* ---------- 端口连通性测试 ---------- */
-  register({
+  register({ i18n: true,
     id: 'port-test', name: '端口连通测试', nameEn: 'Port Test', module: MOD, icon: 'plug',
     desc: '测试远程主机指定端口是否开放', descEn: 'Check whether a specific port is reachable',
     keywords: ['端口', 'telnet', '连通'],
@@ -455,13 +456,13 @@
       async function test() {
         const my = ++testSeq;
         const host = hostIn.value.trim(), port = parseInt(portIn.value);
-        result.textContent = '测试中…';
+        result.textContent = T('测试中…');
         result.style.color = 'var(--text-3)';
         try {
           const r = await invoke(Channels.CHANNELS.NET.TCP_TEST, host, port, 5000);
           if (my !== testSeq || page.isConnected === false) return;
           result.style.color = r.open ? 'var(--success-text)' : 'var(--danger-text)';
-          result.textContent = r.open ? `✓ 端口开放（连接耗时 ${r.ms}ms）` : '✗ 端口不通或被拒绝';
+          result.textContent = r.open ? T('✓ 端口开放（连接耗时 {v0}ms）', { v0: r.ms }) : T('✗ 端口不通或被拒绝');
         } catch (e) {
           if (my !== testSeq || page.isConnected === false) return;
           /* 主进程这一路把 errno 写进了 message（connect ECONNREFUSED …），
@@ -470,22 +471,22 @@
           result.style.color = 'var(--danger-text)';
         }
       }
-      page.appendChild(div('card', div('card-title', '测试目标'),
+      page.appendChild(div('card', div('card-title', T('测试目标')),
         div('form-row', hostIn, h('span', { class: 'form-label', style: { minWidth: 'auto' } }, ':'), portIn,
-          btn('测试', 'btn-primary', test)), result));
+          btn(T('测试'), 'btn-primary', test)), result));
     }
   });
 
   /* ---------- 本机端口扫描 ---------- */
-  register({
+  register({ i18n: true,
     id: 'port-scan', name: '本机端口扫描', nameEn: 'Port Scan', module: MOD, icon: 'target',
     desc: '扫描本机/指定主机开放端口与常见服务', descEn: 'Scan common ports on a host to see what is open',
     keywords: ['扫描', '端口', 'scan'],
     render(page) {
       const hostIn = h('input', { class: 'input mono', value: '127.0.0.1', style: { width: '180px' } });
-      const rangeIn = h('input', { class: 'input mono input-sm', value: '', style: { flex: '1' }, placeholder: '如 80,443,8000-8100' });
+      const rangeIn = h('input', { class: 'input mono input-sm', value: '', style: { flex: '1' }, placeholder: T('如 80,443,8000-8100') });
       const preset = h('select', { class: 'select input-sm' },
-        h('option', { value: '' }, '常见端口'), h('option', { value: '1-1024' }, '1-1024'), h('option', { value: '1-65535' }, '1-65535（较慢）'));
+        h('option', { value: '' }, T('常见端口')), h('option', { value: '1-1024' }, '1-1024'), h('option', { value: '1-65535' }, T('1-65535（较慢）')));
       // 预设下拉默认是「常见端口」（value=''），但输入框默认 '1-1024'，
       // 而实际扫描范围只看 rangeIn —— 界面说扫常见端口，实际扫 1024 个。
       // 选择预设时把值同步进输入框，让两者始终一致。
@@ -494,7 +495,7 @@
       const result = div('');
       const status = h('span', { class: 'field-hint' }, '');
       const COMMON = [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 873, 993, 995, 1433, 1521, 2375, 3306, 3389, 5432, 5900, 6379, 8080, 8443, 8888, 9090, 9200, 27017, 28017];
-      const SERVICES = { 21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'SMTP', 53: 'DNS', 80: 'HTTP', 110: 'POP3', 135: 'RPC', 139: 'NetBIOS', 143: 'IMAP', 443: 'HTTPS', 445: 'SMB', 1433: 'SQL Server', 3306: 'MySQL', 3389: '远程桌面', 5432: 'PostgreSQL', 6379: 'Redis', 8080: 'HTTP-Alt', 8443: 'HTTPS-Alt', 9090: '管理面板', 9200: 'Elasticsearch', 27017: 'MongoDB' };
+      const SERVICES = { 21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'SMTP', 53: 'DNS', 80: 'HTTP', 110: 'POP3', 135: 'RPC', 139: 'NetBIOS', 143: 'IMAP', 443: 'HTTPS', 445: 'SMB', 1433: 'SQL Server', 3306: 'MySQL', 3389: T('远程桌面'), 5432: 'PostgreSQL', 6379: 'Redis', 8080: 'HTTP-Alt', 8443: 'HTTPS-Alt', 9090: T('管理面板'), 9200: 'Elasticsearch', 27017: 'MongoDB' };
       function parsePorts() {
         const v = rangeIn.value.trim();
         if (preset.value && v === preset.value) {
@@ -547,39 +548,39 @@
          * 输入为空或端口过多时直接 return，scanning 永远是 true：之后的
          * 「停止」按钮会一直以为有任务在跑（curJobId 为 null），提示
          * 「还没拿到任务号，请稍候」—— 而实际什么都没跑。 */
-        if (!ports.length) return toast('请输入端口范围', 'warn');
-        if (ports.length > 65535) return toast('端口数过多', 'warn');
+        if (!ports.length) return toast(T('请输入端口范围'), 'warn');
+        if (ports.length > 65535) return toast(T('端口数过多'), 'warn');
         const myToken = scanToken = 'ns' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         scanning = true;
-        status.textContent = `扫描中（${ports.length} 个端口）…`;
+        status.textContent = T('扫描中（{v0} 个端口）…', { v0: ports.length });
         scanUnsub = on('job:progress', (d) => {
           if (!d || d.kind !== 'ports' || d.token !== myToken) return;
           if (d.id) curJobId = d.id;
           const pct = d.total ? Math.round((d.done / d.total) * 100) : 0;
-          if (d.total === 0) status.textContent = '扫描中，正在准备…';
-          else status.textContent = `扫描中 ${d.done}/${d.total}（${pct}%），已开放 ${d.open || 0} 个…`;
+          if (d.total === 0) status.textContent = T('扫描中，正在准备…');
+          else status.textContent = T('扫描中 {v0}/{v1}（{v2}%），已开放 {v3} 个…', { v0: d.done, v1: d.total, v2: pct, v3: d.open || 0 });
         });
         try {
           const r = await invoke(Channels.CHANNELS.NET.SCAN, hostIn.value.trim(), ports, { concurrency: 400, timeout: 600, token: myToken });
           /* 旧轮的结果不许写进新一轮的界面（离页→回页复用同一个 DOM）。 */
           if (myToken !== scanToken) return;
-          status.textContent = `完成：开放 ${r.open.length} 个`;
+          status.textContent = T('完成：开放 {v0} 个', { v0: r.open.length });
           result.innerHTML = '';
-          if (!r.open.length) { result.appendChild(div('empty-tip', '未发现开放端口')); return; }
+          if (!r.open.length) { result.appendChild(div('empty-tip', T('未发现开放端口'))); return; }
           result.appendChild(renderTable({
             columns: [
-              { key: 'p', title: '端口', width: '100px' },
-              { key: 's', title: '服务' }
+              { key: 'p', title: T('端口'), width: '100px' },
+              { key: 's', title: T('服务') }
             ],
-            rows: r.open.map(p => ({ p, s: SERVICES[p] || '未知' }))
+            rows: r.open.map(p => ({ p, s: SERVICES[p] || T('未知') }))
           }));
         } catch (e) {
           if (myToken !== scanToken) return;   // 已离页/已开新一轮：不碰当前界面
           /* 用户主动停止时主进程抛「已取消」，不能显示成红色错误 */
           if (stopRequested) {
             stopRequested = false;
-            status.textContent = '已停止扫描';
-            toast('已停止扫描', 'info');
+            status.textContent = T('已停止扫描');
+            toast(T('已停止扫描'), 'info');
             return;
           }
           /* 端口扫描同样走 net 层（NET.SCAN），失败原文是英文 errno 串 */
@@ -598,20 +599,20 @@
         before: () => { scanBtn.disabled = true; stopBtn.disabled = false; },
         after: () => { scanBtn.disabled = false; stopBtn.disabled = true; },
       });
-      const scanBtn = btn('开始扫描', 'btn-primary', () => doScan());
-      const stopBtn = btn('停止', 'btn-danger-plain', async () => {
+      const scanBtn = btn(T('开始扫描'), 'btn-primary', () => doScan());
+      const stopBtn = btn(T('停止'), 'btn-danger-plain', async () => {
         if (!scanning || !curJobId) {
           /* 扫描已经收尾（哪怕结果刚画出来）时说清楚，而不是把状态改成"正在停止" */
-          return toast(scanning ? '还没拿到任务号，请稍候再点' : '扫描已经结束', 'warn');
+          return toast(scanning ? T('还没拿到任务号，请稍候再点') : T('扫描已经结束'), 'warn');
         }
         stopRequested = true;
         stopBtn.disabled = true;
-        status.textContent = '正在停止…';
+        status.textContent = T('正在停止…');
         const jid = curJobId;
         try { await invoke(Channels.CHANNELS.JOB.KILL, jid); }
         catch (e) { /* 任务可能刚好自己结束 */ }
         /* KILL 之后扫描线程若已经收尾，状态行会停在我们刚写的「正在停止…」 */
-        if (!scanning) status.textContent = '已停止扫描';
+        if (!scanning) status.textContent = T('已停止扫描');
       });
       stopBtn.disabled = true;
       /* 【离页必须停扫描】scanp 在 lib/job-queue 里是 kill 档（几十秒、
@@ -636,15 +637,15 @@
         ? window.registerPageLifecycle('net-ports', { onLeave: leavePorts })
         : null;
       if (!lcPorts) window.App.onCleanup(leavePorts);
-      page.appendChild(div('card', div('card-title', '扫描目标'),
-        div('form-row', h('span', { class: 'form-label' }, '主机'), hostIn, ' ', preset),
-        div('form-row', h('span', { class: 'form-label' }, '范围'), rangeIn, scanBtn, ' ', stopBtn), status));
+      page.appendChild(div('card', div('card-title', T('扫描目标')),
+        div('form-row', h('span', { class: 'form-label' }, T('主机')), hostIn, ' ', preset),
+        div('form-row', h('span', { class: 'form-label' }, T('范围')), rangeIn, scanBtn, ' ', stopBtn), status));
       page.appendChild(result);
     }
   });
 
   /* ---------- Hosts 编辑 ---------- */
-  register({
+  register({ i18n: true,
     id: 'hosts-edit', name: 'Hosts 编辑', nameEn: 'Hosts Editor', module: MOD, icon: 'file-text',
     desc: '快速编辑系统 Hosts，支持备份还原（写入需管理员权限）', descEn: 'Edit the hosts file with backup and one-click restore',
     keywords: ['hosts', '域名', '解析'],
@@ -664,52 +665,52 @@
           pathEl.textContent = r.path;
         } catch (e) { if (my === loadSeq && alive()) toast(window.api.errText(e), 'error'); }
       }
-      const saveBtn = btn('保存并刷新 DNS', 'btn-primary', async () => {
+      const saveBtn = btn(T('保存并刷新 DNS'), 'btn-primary', async () => {
         if (saving) return;
         saving = true; saveBtn.disabled = true;
         try {
           await invoke(Channels.CHANNELS.HOSTS.WRITE, ta.value);
           if (!alive()) return;
-          status.innerHTML = '<span class="status-ok">✓ 已保存并刷新 DNS 缓存</span>';
-          toast('Hosts 已保存', 'success');
+          status.innerHTML = '<span class="status-ok">✓ ' + T('已保存并刷新 DNS 缓存') + '</span>';
+          toast(T('Hosts 已保存'), 'success');
         } catch (e) {
           if (!alive()) return;
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>`;
-          toast('保存失败：' + window.api.errText(e), 'error');
+          status.innerHTML = T('<span class="status-err">✗ {v0}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>', { v0: escapeHtml(window.api.errText(e)) });
+          toast(T('保存失败：') + window.api.errText(e), 'error');
         } finally { saving = false; saveBtn.disabled = false; }
       }, 'save');
-      const bakBtn = btn('备份当前', 'btn-sm btn-secondary', async () => {
+      const bakBtn = btn(T('备份当前'), 'btn-sm btn-secondary', async () => {
         if (backing) return;
         backing = true; bakBtn.disabled = true;
-        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); if (alive()) toast('已备份：' + r.name, 'success'); }
+        try { const r = await invoke(Channels.CHANNELS.HOSTS.BACKUP); if (alive()) toast(T('已备份：') + r.name, 'success'); }
         catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         finally { backing = false; bakBtn.disabled = false; }
       });
-      const restoreBtn = btn('从备份还原…', 'btn-sm btn-secondary', async () => {
+      const restoreBtn = btn(T('从备份还原…'), 'btn-sm btn-secondary', async () => {
         if (restoring) return;
         restoring = true; restoreBtn.disabled = true;
         try {
           const list = await invoke(Channels.CHANNELS.HOSTS.BACKUPS);
           if (!alive()) return;
-          if (!list.length) return toast('没有备份', 'warn');
+          if (!list.length) return toast(T('没有备份'), 'warn');
           const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { defaultPath: list[0], properties: ['openFile'] });
           if (!alive() || !p || !p[0]) return;
           /* 【覆盖系统文件必须是危险确认】这是用一份备份整体替换 hosts，
            * 确认框要走 danger（红色主按钮）+ 说清"原内容会被覆盖"，
            * 与同页「保存」「备份」这类非破坏操作的浅色确认区分开。 */
           if (!(await window.ui.confirmBox({
-            title: '还原 Hosts',
-            message: '将用选中的备份文件整体覆盖当前 hosts（原内容会被替换，且不进回收站）。确定继续？',
-            danger: true, okText: '覆盖',
+            title: T('还原 Hosts'),
+            message: T('将用选中的备份文件整体覆盖当前 hosts（原内容会被替换，且不进回收站）。确定继续？'),
+            danger: true, okText: T('覆盖'),
           }))) return;
           if (!alive()) return;
           await invoke(Channels.CHANNELS.HOSTS.RESTORE, p[0]);
           if (!alive()) return;
-          toast('已还原', 'success'); load();
+          toast(T('已还原'), 'success'); load();
         } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         finally { restoring = false; restoreBtn.disabled = false; }
       });
-      page.appendChild(div('card', div('card-title', 'Hosts 文件', pathEl),
+      page.appendChild(div('card', div('card-title', T('Hosts 文件'), pathEl),
         div('form-row', saveBtn, bakBtn, restoreBtn),
         ta, status));
       load();
@@ -717,7 +718,7 @@
   });
 
   /* ---------- 网速测试 ---------- */
-  register({
+  register({ i18n: true,
     id: 'speedtest', name: '网速测试', nameEn: 'Speed Test', module: MOD, icon: 'wifi',
     desc: '下载/上传带宽测速（Cloudflare 节点，主动触发联网）', descEn: 'Measure download and upload speed',
     keywords: ['网速', '带宽', '测速'],
@@ -770,15 +771,15 @@
           downBtn.disabled = upBtn.disabled = false;
         });
       }
-      const downBtn = btn('测下载', 'btn-primary', () => run('down'), 'download');
-      const upBtn = btn('测上传', 'btn-secondary', () => run('up'), 'upload');
+      const downBtn = btn(T('测下载'), 'btn-primary', () => run('down'), 'download');
+      const upBtn = btn(T('测上传'), 'btn-secondary', () => run('up'), 'upload');
       async function run(dir) {
         if (disposed) return;
-        if (!isDesktop) return toast('桌面端可用（需联网）', 'warn');
+        if (!isDesktop) return toast(T('桌面端可用（需联网）'), 'warn');
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; } // 防连点：先退订上一轮
         const myRun = ++speedRunSeq;
         downBtn.disabled = upBtn.disabled = true;
-        status.textContent = '测试中…'; samples = [];
+        status.textContent = T('测试中…'); samples = [];
         /* job:stream 是全局通道，必须只认本次测速的 id，
            否则别的任务发来的 samples 会被画到这条曲线上。
          *
@@ -831,7 +832,7 @@
           if (disposed || myRun !== speedRunSeq) return;
           if (dir === 'down') downEl.textContent = mbps.toFixed(1);
           else upEl.textContent = mbps.toFixed(1);
-          status.textContent = `完成：${fmtBytes(r.bytes)} / ${r.elapsed.toFixed(1)}s`;
+          status.textContent = T('完成：{v0} / {v1}s', { v0: fmtBytes(r.bytes), v1: r.elapsed.toFixed(1) });
           if (r.samples && r.samples.length) { samples = r.samples.map(s => s.mbps); chart.draw(samples, { max: samples.reduce((a, b) => (a > b ? a : b), 10) * 1.3 }); }
         } catch (e) {
           /* 测速走 fetch，失败时 e.message 是 "fetch failed" —— 换成中文归因 */
@@ -847,18 +848,18 @@
           }
         }
       }
-      page.appendChild(div('card', div('card-title', '带宽测试'),
+      page.appendChild(div('card', div('card-title', T('带宽测试')),
         div('form-row', downBtn, ' ', upBtn, status),
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', margin: '12px 0' } },
-          div('', h('div', { class: 'field-hint' }, '下载速度 Mbps'), downEl),
-          div('', h('div', { class: 'field-hint' }, '上传速度 Mbps'), upEl)),
-        div('field-hint', '实时速率（Mbps）'), canvas,
-        div('field-hint', '默认使用 Cloudflare 测速节点，仅在你点击按钮时联网')));
+          div('', h('div', { class: 'field-hint' }, T('下载速度 Mbps')), downEl),
+          div('', h('div', { class: 'field-hint' }, T('上传速度 Mbps')), upEl)),
+        div('field-hint', T('实时速率（Mbps）')), canvas,
+        div('field-hint', T('默认使用 Cloudflare 测速节点，仅在你点击按钮时联网'))));
     }
   });
 
   /* ---------- WiFi 密码查看 ---------- */
-  register({
+  register({ i18n: true,
     id: 'wifi-password', name: 'WiFi 密码查看', nameEn: 'Wi-Fi Passwords', module: MOD, icon: 'wifi',
     desc: '列出本机已保存的 WiFi 并查看其连接密码', descEn: 'List saved Wi-Fi profiles and their keys',
     keywords: ['wifi', '密码', '无线', 'wlan'],
@@ -866,31 +867,31 @@
       const listBox = div('');
       const status = h('span', { class: 'field-hint' }, '');
       let loadSeq = 0;
-      const refreshBtn = btn('重新加载', 'btn-sm btn-secondary', load, 'refresh');
+      const refreshBtn = btn(T('重新加载'), 'btn-sm btn-secondary', load, 'refresh');
       async function load() {
         const my = ++loadSeq;
         listBox.innerHTML = '';
-        listBox.appendChild(window.ui.loadingBlock('读取已保存的 WiFi…'));
+        listBox.appendChild(window.ui.loadingBlock(T('读取已保存的 WiFi…')));
         try {
           const r = await invoke(Channels.CHANNELS.WIFI.PROFILES);
           if (my !== loadSeq) return;
           listBox.innerHTML = '';
-          status.textContent = `${r.names.length} 个配置文件`;
+          status.textContent = T('{v0} 个配置文件', { v0: r.names.length });
           for (const name of r.names) {
             const row = div('form-row',
               h('span', { class: 'mono', style: { flex: '1' } }, name),
               h('span', { class: 'field-hint wifi-key' }, '—'));
-            row.appendChild(btn('查看密码', 'btn-sm btn-text', async () => {
+            row.appendChild(btn(T('查看密码'), 'btn-sm btn-text', async () => {
               const keyEl = row.querySelector('.wifi-key');
               const myLoad = loadSeq;
-              keyEl.textContent = '查询中…';
+              keyEl.textContent = T('查询中…');
               try {
                 const k = await invoke(Channels.CHANNELS.WIFI.KEY, name);
                 if (myLoad !== loadSeq) return;
-                keyEl.textContent = k.key ? k.key : '（开放网络无密码）';
+                keyEl.textContent = k.key ? k.key : T('（开放网络无密码）');
                 // 反复点「查看密码」会重复追加「复制」按钮，一行里堆出好几个
                 if (k.key && !row.querySelector('.wifi-copy')) {
-                  row.appendChild(btn('复制', 'btn-sm btn-text wifi-copy', () => copyText(k.key)));
+                  row.appendChild(btn(T('复制'), 'btn-sm btn-text wifi-copy', () => copyText(k.key)));
                 }
               } catch (e) {
                 if (myLoad === loadSeq) keyEl.textContent = '✗ ' + window.api.errText(e);
@@ -904,32 +905,32 @@
           listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
-      page.appendChild(div('card', div('card-title', '已保存的 WiFi'),
+      page.appendChild(div('card', div('card-title', T('已保存的 WiFi')),
         div('form-row', refreshBtn, status), listBox,
-        div('field-hint', '密码来自 Windows 已保存的无线网络配置，仅在本机读取，不会上传')));
+        div('field-hint', T('密码来自 Windows 已保存的无线网络配置，仅在本机读取，不会上传'))));
       load();
     }
   });
 
   /* ---------- 文件下载器 ---------- */
-  register({
+  register({ i18n: true,
     id: 'downloader', name: '文件下载', nameEn: 'Downloader', module: MOD, icon: 'download',
     desc: '下载直链文件：断点续传、自动重试、实时进度', descEn: 'Download files with resume support and a progress bar',
     keywords: ['下载', 'download', '直链', 'url'],
     render(page) {
-      const urlIn = h('input', { class: 'input mono', placeholder: 'https://… 直链地址', style: { flex: '1' } });
-      const fileIn = h('input', { class: 'input input-sm', placeholder: '保存路径（留空 = 数据目录/文件名）', style: { flex: '1' } });
-      const pickBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const urlIn = h('input', { class: 'input mono', placeholder: T('https://… 直链地址'), style: { flex: '1' } });
+      const fileIn = h('input', { class: 'input input-sm', placeholder: T('保存路径（留空 = 数据目录/文件名）'), style: { flex: '1' } });
+      const pickBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, {});
           if (p) fileIn.value = p;
         } catch (e) {
-          if (fileIn.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+          if (fileIn.isConnected) toast(T('打开保存框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const prog = progressEl(); prog.hide();
       const status = h('span', { class: 'field-hint' }, '');
-      const startBtn = btn('开始下载', 'btn-primary', start, 'download');
+      const startBtn = btn(T('开始下载'), 'btn-primary', start, 'download');
       /* 【取消必须立刻生效】（同 Ping/追踪）
        * 原实现只 `if (jobId) kill`：在 await NET.DOWNLOAD 的窗口里 jobId
        * 还是 null，点取消失效；invoke 返回后 token 未变，下载照样开始。
@@ -952,10 +953,10 @@
         try {
           startBtn.disabled = false; stopBtn.disabled = true;
           prog.hide();
-          status.textContent = '已取消';
+          status.textContent = T('已取消');
         } catch (e) {}
       }
-      const stopBtn = btn('取消', 'btn-danger-plain', doCancel, 'square');
+      const stopBtn = btn(T('取消'), 'btn-danger-plain', doCancel, 'square');
       stopBtn.disabled = true;
       let jobId = null, unsub = null;
       /* 【一个页面同时最多一个订阅】
@@ -1013,7 +1014,7 @@
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         const runToken = ++downloadRunSeq;
         const url = urlIn.value.trim();
-        if (!/^https?:\/\//.test(url)) return toast('请输入 http(s) 直链', 'warn');
+        if (!/^https?:\/\//.test(url)) return toast(T('请输入 http(s) 直链'), 'warn');
         let out = fileIn.value.trim();
         if (!out) {
           const info = await invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null);
@@ -1026,7 +1027,7 @@
          * 永久残留并持有旧 DOM；而且这时还没动过进度条和按钮，直接退出即可，
          * 不能 hide/复位（可能已经是新一轮在用的进度条）。 */
         if (runToken !== downloadRunSeq) return;
-        prog.show(); status.textContent = '连接中…';
+        prog.show(); status.textContent = T('连接中…');
         startBtn.disabled = true; stopBtn.disabled = false;
         /* job:stream 是全局通道，TTS/卸载/媒体转换等任务结束时都会广播 {done:true}。
            而 net:download 的 id 要等 invoke 返回才有，注册监听时还拿不到 ——
@@ -1054,8 +1055,8 @@
             if (j.done) {
               startBtn.disabled = false; stopBtn.disabled = true; jobId = null;
               prog.hide();
-              status.textContent = j.ok ? `✓ 已保存：${j.out || out}` : '✗ ' + (j.error || '失败');
-              if (j.ok) toast('下载完成：' + (j.out || out), 'success');
+              status.textContent = j.ok ? T('✓ 已保存：{v0}', { v0: j.out || out }) : '✗ ' + (j.error || T('失败'));
+              if (j.ok) toast(T('下载完成：') + (j.out || out), 'success');
               /* 【任务结束必须退订】不论成功失败，这条下载已经不会再发事件；
                * 不退订就会一直挂着，累积成监听器泄漏。
                * 内联写法同 start 开头（避免依赖 start 外层的 dropSub）。 */
@@ -1096,8 +1097,8 @@
         } catch (err) {
           /* 过期的那趟不弹错（用户已经不在这一页了） */
           if (runToken !== downloadRunSeq) return;
-          status.textContent = '✗ ' + (window.api.errText ? window.api.errText(err) : (err && err.message) || '下载失败');
-          toast('下载失败：' + window.api.errText(err), 'error');
+          status.textContent = '✗ ' + (window.api.errText ? window.api.errText(err) : (err && err.message) || T('下载失败'));
+          toast(T('下载失败：') + window.api.errText(err), 'error');
         } finally {
           /* 无论成功失败都复位：这里的「成功」指的是**任务已受理**，
            * 真正的完成由 job:stream 的 j.done 分支处理（那时才隐藏进度条）。
@@ -1114,11 +1115,11 @@
           }
         }
       }
-      page.appendChild(div('card', div('card-title', '下载'),
+      page.appendChild(div('card', div('card-title', T('下载')),
         div('form-row', urlIn),
         div('form-row', fileIn, pickBtn),
         div('form-row', startBtn, ' ', stopBtn, prog.el, status),
-        div('field-hint', '支持断点续传与失败自动重试（6 次）')));
+        div('field-hint', T('支持断点续传与失败自动重试（6 次）'))));
     }
   });
 })();

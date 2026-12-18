@@ -7,7 +7,8 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'net';
 
-  register({
+  const T = (zh, vars) => TT('lanscan', zh, vars);
+  register({ i18n: true,
     id: 'lan-scan',
     name: '局域网设备', nameEn: 'LAN Scan',
     module: MOD,
@@ -18,14 +19,14 @@
       const state = { result: null, ip: null };
 
       page.appendChild(div('card',
-        div('card-title', '能看到什么'),
+        div('card-title', T('能看到什么')),
         div('field-hint',
-          '列出与本机在同一网段（/24）的设备：IP、MAC 地址、能反查到的主机名，并标出哪台是你自己。'),
+          T('列出与本机在同一网段（/24）的设备：IP、MAC 地址、能反查到的主机名，并标出哪台是你自己。')),
         div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
-          '⚠ 结果可能不全：本工具用的是 TCP 80 端口探测（Node 没有原生 ICMP），' +
-          '只对开着 80 端口的设备有效 —— 手机、打印机、以及防火墙后面的机器大多不回应，' +
-          '它们只能靠 ARP 缓存被发现，所以刚从休眠回来的设备可能不在列表里。' +
-          '只要设备在 ARP 表里就一定不会漏。')));
+          T('⚠ 结果可能不全：本工具用的是 TCP 80 端口探测（Node 没有原生 ICMP），') +
+          T('只对开着 80 端口的设备有效 —— 手机、打印机、以及防火墙后面的机器大多不回应，') +
+          T('它们只能靠 ARP 缓存被发现，所以刚从休眠回来的设备可能不在列表里。') +
+          T('只要设备在 ARP 表里就一定不会漏。'))));
 
       const prog = progressEl(); prog.hide();
       const status = h('div', { class: 'field-hint' }, '');
@@ -42,7 +43,7 @@
         state.result = null;
         resultBox.innerHTML = '';
         /* 这只是提示（没有任务在跑），状态必须是 idle：挂 running 会让 onLeave 误判为扫描中。 */
-        S.set(status, 'idle', '已切换到 ' + (ifaceSel.value || '（默认）') + '，点「开始扫描」重扫');
+        S.set(status, 'idle', T('已切换到 ') + (ifaceSel.value || T('（默认）')) + T('，点「开始扫描」重扫'));
       });
       const resultBox = div('');
 
@@ -82,7 +83,7 @@
         stopRequested = false;
         curJobId = null;
         prog.show(); prog.set(0);
-        S.set(status, 'running', '正在扫描本机所在网段…（约 10–30 秒）');
+        S.set(status, 'running', T('正在扫描本机所在网段…（约 10–30 秒）'));
         resultBox.innerHTML = '';
 
         /* 订阅进度：254 个地址分批扫，界面上要有推进感。
@@ -119,12 +120,12 @@
           if (d.phase === 'resolve') {
             const rp = d.total ? Math.round(d.done / d.total * 100) : 0;
             prog.set(rp);
-            S.set(status, 'running', '正在反查主机名 ' + d.done + '/' + d.total + '…（已发现 ' + (d.found || 0) + ' 台响应）');
+            S.set(status, 'running', T('正在反查主机名 ') + d.done + '/' + d.total + T('…（已发现 ') + (d.found || 0) + T(' 台响应）'));
             return;
           }
           const pct = d.total ? Math.round(d.done / d.total * 100) : 0;
           prog.set(pct);
-          S.set(status, 'running', '扫描中 ' + d.done + '/' + d.total + '，已发现 ' + (d.found || 0) + ' 台响应');
+          S.set(status, 'running', T('扫描中 ') + d.done + '/' + d.total + T('，已发现 ') + (d.found || 0) + T(' 台响应'));
         });
         /* 外层仍记「当前那一份」，供离开页面时统一退订；旧的一趟在
          * finally 里只碰自己的 myUnsub，不会把这里指向的新监听清掉。 */
@@ -140,14 +141,14 @@
           state.result = r;
           render();
           syncIfaceSel(r);
-          S.set(status, 'done', '完成：发现 ' + r.devices.length + ' 台设备');
+          S.set(status, 'done', T('完成：发现 ') + r.devices.length + T(' 台设备'));
         } catch (e) {
           if (runToken !== scanRunSeq) return;   // 过期的失败不弹错
           /* 用户主动点「停止」时主进程抛的是「已取消」，这不是错误 */
           if (stopRequested) {
             stopRequested = false;
-            S.set(status, 'cancelled', '已停止扫描');
-            toast('已停止扫描', 'info');
+            S.set(status, 'cancelled', T('已停止扫描'));
+            toast(T('已停止扫描'), 'info');
             return;
           }
           S.set(status, 'error', '✗ ' + window.api.errText(e));
@@ -177,7 +178,7 @@
         if (list.length < 2) { ifaceSel.style.display = 'none'; return; }
         for (const x of list) {
           const o = h('option', { value: x.ip },
-            x.ip + (x.adapter ? ' · ' + x.adapter : '') + (x.isPrivate ? '' : '（非内网段）'));
+            x.ip + (x.adapter ? ' · ' + x.adapter : '') + (x.isPrivate ? '' : T('（非内网段）')));
           ifaceSel.appendChild(o);
         }
         ifaceSel.value = r.selfIp || (list[0] && list[0].ip) || '';
@@ -192,24 +193,24 @@
         /* ---- 概览 ---- */
         const head = div('card');
         head.appendChild(div('card-title',
-          '本机 ' + r.selfIp + ' · 网段 ' + r.subnet.network + ' · 共扫描 ' + r.scanned + ' 个地址' +
-          (r.adapter ? '（网卡 ' + r.adapter + '）' : '')));
+          T('本机 ') + r.selfIp + T(' · 网段 ') + r.subnet.network + T(' · 共扫描 ') + r.scanned + T(' 个地址') +
+          (r.adapter ? T('（网卡 ') + r.adapter + '）' : '')));
         const stats = r.stats || {};
         const chips = div('form-row');
-        chips.appendChild(h('span', { class: 'tag tag-green' }, '发现 ' + (stats.total || 0) + ' 台'));
-        if (stats.arpOnly) chips.appendChild(h('span', { class: 'tag tag-orange' }, '仅 ARP: ' + stats.arpOnly));
-        if (stats.pingOnly) chips.appendChild(h('span', { class: 'tag' }, '仅 80 端口: ' + stats.pingOnly));
+        chips.appendChild(h('span', { class: 'tag tag-green' }, T('发现 ') + (stats.total || 0) + T(' 台')));
+        if (stats.arpOnly) chips.appendChild(h('span', { class: 'tag tag-orange' }, T('仅 ARP: ') + stats.arpOnly));
+        if (stats.pingOnly) chips.appendChild(h('span', { class: 'tag' }, T('仅 80 端口: ') + stats.pingOnly));
         head.appendChild(chips);
 
         const acts = div('form-row', { style: { marginTop: '8px' } });
-        acts.appendChild(btn('复制为表格', 'btn-sm btn-secondary', () => {
-          const lines = ['IP\tMAC\t主机名\t说明'];
+        acts.appendChild(btn(T('复制为表格'), 'btn-sm btn-secondary', () => {
+          const lines = [T('IP\tMAC\t主机名\t说明')];
           for (const d of r.devices) {
-            lines.push([d.ip, d.mac || '(未知)', d.name || '', d.isSelf ? '本机' : ''].join('\t'));
+            lines.push([d.ip, d.mac || T('(未知)'), d.name || '', d.isSelf ? T('本机') : ''].join('\t'));
           }
           copyText(lines.join('\n'));
         }));
-        acts.appendChild(btn('重新扫描', 'btn-sm btn-secondary', doScan));
+        acts.appendChild(btn(T('重新扫描'), 'btn-sm btn-secondary', doScan));
         head.appendChild(acts);
 
         /* ---- 局限说明：必须说清楚，否则用户会以为网里只有这几台 ---- */
@@ -222,36 +223,36 @@
 
         /* ---- 设备表 ---- */
         if (!r.devices.length) {
-          resultBox.appendChild(div('card', div('card-title', '没有发现设备'),
-            div('field-hint', '这不太正常 —— 至少应该能看到网关。若确实连不上网，请检查网络连接与防火墙。')));
+          resultBox.appendChild(div('card', div('card-title', T('没有发现设备')),
+            div('field-hint', T('这不太正常 —— 至少应该能看到网关。若确实连不上网，请检查网络连接与防火墙。'))));
           return;
         }
 
         const card = div('card');
-        card.appendChild(div('card-title', '设备列表'));
+        card.appendChild(div('card-title', T('设备列表')));
         card.appendChild(renderTable({
           columns: [
             {
-              key: 'ip', title: 'IP 地址', width: '150px',
+              key: 'ip', title: T('IP 地址'), width: '150px',
               render: (row) => {
                 const wrap = h('span', { style: { fontFamily: 'monospace', fontSize: '12px' } });
                 wrap.appendChild(h('span', null, row.ip));
-                if (row.isSelf) wrap.appendChild(h('span', { class: 'tag tag-green', style: { marginLeft: '6px' } }, '本机'));
+                if (row.isSelf) wrap.appendChild(h('span', { class: 'tag tag-green', style: { marginLeft: '6px' } }, T('本机')));
                 return wrap;
               },
             },
             {
-              key: 'mac', title: 'MAC 地址', width: '150px',
+              key: 'mac', title: T('MAC 地址'), width: '150px',
               render: (row) => h('span', {
                 style: { fontFamily: 'monospace', fontSize: '12px' },
-              }, row.mac || '（未知）'),
+              }, row.mac || T('（未知）')),
             },
             {
-              key: 'name', title: '主机名',
+              key: 'name', title: T('主机名'),
               render: (row) => h('span', { style: { fontSize: '12px' } }, row.name || '—'),
             },
             {
-              key: 'source', title: '发现方式', width: '110px',
+              key: 'source', title: T('发现方式'), width: '110px',
               render: (row) => {
                 /* 内部数据里这两个值仍叫 ping（历史字段名，改动会牵动合并逻辑与
                  * 单测），但界面上必须说清它其实是 TCP 80 端口探测 ——
@@ -259,10 +260,10 @@
                  * self 是 v0.9.2 起新增的：本机始终列出（防火墙拦 ICMP 时
                  * ARP/ping 都可能不命中本机，用户会找不到"哪一行是我"）。 */
                 const label = {
-                  'arp': '仅 ARP',
-                  'ping': '仅 80 端口',
-                  'arp+ping': 'ARP + 80 端口',
-                  'self': '本机',
+                  'arp': T('仅 ARP'),
+                  'ping': T('仅 80 端口'),
+                  'arp+ping': T('ARP + 80 端口'),
+                  'self': T('本机'),
                 }[row.source] || row.source;
                 const cls = row.source === 'arp' ? 'tag-orange'
                   : row.source === 'self' ? 'tag-blue' : 'tag-green';
@@ -272,22 +273,22 @@
           ],
           rows: r.devices,
           rowKey: (row) => row.ip,
-          empty: '无设备',
+          empty: T('无设备'),
         }));
         resultBox.appendChild(card);
       }
 
-      const scanBtn = btn('扫描局域网设备', 'btn-primary', doScan, 'wifi');
+      const scanBtn = btn(T('扫描局域网设备'), 'btn-primary', doScan, 'wifi');
       /* 【「停止」必须真的杀主进程任务】
        * net-lan.js 的 LAN.SCAN 注册了 job id 与 cancel 闭包（每批 ping 前检查
        * canceled），之前是渲染层误以为「阻塞式、没法 kill」才没有停止按钮：
        * 弱网/大量丢包时每批要等满 1.2s 超时，254 个地址能拖到半分钟以上，
        * 用户只能干等或者关窗口。job id 从 job:progress 里认领（见 doScanOnce）。 */
-      const stopBtn = btn('停止', 'btn-danger-plain', async () => {
-        if (!curJobId) return toast('还没有可停止的扫描', 'warn');
+      const stopBtn = btn(T('停止'), 'btn-danger-plain', async () => {
+        if (!curJobId) return toast(T('还没有可停止的扫描'), 'warn');
         stopRequested = true;
         stopBtn.disabled = true;
-        S.set(status, 'running', '正在停止…');
+        S.set(status, 'running', T('正在停止…'));
         const jid = curJobId;
         try { await invoke(Channels.CHANNELS.JOB.KILL, jid); }
         catch (e) { /* 任务可能刚好自己结束；stopRequested 留给 catch 分支判断 */ }
@@ -295,10 +296,10 @@
       stopBtn.disabled = true;
 
       page.appendChild(div('card',
-        div('card-title', '扫描'),
+        div('card-title', T('扫描')),
         div('form-row', scanBtn, ' ', stopBtn),
         div('form-row', { style: { marginTop: '8px' } },
-          h('span', { class: 'field-hint', style: { marginRight: '8px' } }, '扫描网卡：'), ifaceSel),
+          h('span', { class: 'field-hint', style: { marginRight: '8px' } }, T('扫描网卡：')), ifaceSel),
         status,
         prog.el));
       page.appendChild(resultBox);
@@ -332,7 +333,7 @@
               prog.hide();
               scanBtn.disabled = false;
               stopBtn.disabled = true;
-              if (wasRunning) S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
+              if (wasRunning) S.set(status, 'left', T('已离开页面，上一轮扫描已作废并停止'));
             } catch (e) {}
           },
           onEnter() {
@@ -343,7 +344,7 @@
               scanBtn.disabled = false;
               prog.hide();
               if (S.get(status) === 'left') {
-                S.set(status, 'cancelled', '上一次扫描已中断，可重新开始');
+                S.set(status, 'cancelled', T('上一次扫描已中断，可重新开始'));
               }
             } catch (e) {}
           },
@@ -361,7 +362,7 @@
           prog.hide();
           scanBtn.disabled = false;
           stopBtn.disabled = true;
-          S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
+          S.set(status, 'left', T('已离开页面，上一轮扫描已作废并停止'));
         } catch (e) {}
       });
       if (!lc && window.App.onEnter) {
@@ -371,7 +372,7 @@
             scanBtn.disabled = false;
             prog.hide();
             if (S.get(status) === 'left') {
-              S.set(status, 'cancelled', '上一次扫描已中断，可重新开始');
+              S.set(status, 'cancelled', T('上一次扫描已中断，可重新开始'));
             }
           } catch (e) {}
         });

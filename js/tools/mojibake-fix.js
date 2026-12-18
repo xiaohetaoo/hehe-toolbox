@@ -6,7 +6,8 @@
   const { invoke } = window.api;
   const MOD = 'text';
 
-  register({
+  const T = (zh, vars) => TT('mojibake', zh, vars);
+  register({ i18n: true,
     id: 'mojibake-fix',
     name: '乱码修复', nameEn: 'Fix Mojibake',
     module: MOD,
@@ -25,22 +26,22 @@
        * 于是显示「? → ?」，真正有用的编码名一个字都看不到。
        * 现在优先 to，退到 label / encodings，保证两种形状都能显示编码名。 */
       const labelOf = (c) => (c && (c.to || c.label || c.encodings)) || '?';
-      const fromOf = (c) => (c && c.from) || '原始';
+      const fromOf = (c) => (c && c.from) || T('原始');
 
       page.appendChild(div('card',
-        div('card-title', '为什么会出现乱码？'),
+        div('card-title', T('为什么会出现乱码？')),
         div('field-hint',
-          '同一段文字用 A 编码存、用 B 编码读，就会变成一堆认不出的字符。' +
-          '中文环境下最常见的是这三类：'),
+          T('同一段文字用 A 编码存、用 B 编码读，就会变成一堆认不出的字符。') +
+          T('中文环境下最常见的是这三类：')),
         div('field-hint', { style: { marginTop: '6px' } },
-          '① 「锟斤拷」—— UTF-8 文本被按 GBK 读，再转回 UTF-8 时产生的替换字符链。' +
-          '原始内容多半已经丢了，本工具只能恢复还能救回的部分。'),
+          T('① 「锟斤拷」—— UTF-8 文本被按 GBK 读，再转回 UTF-8 时产生的替换字符链。') +
+          T('原始内容多半已经丢了，本工具只能恢复还能救回的部分。')),
         div('field-hint', { style: { marginTop: '4px' } },
-          '② GBK / Big5 文本被当成 UTF-8 读 —— 表现为成片的问号、方块或怪字。' +
-          '这类通常能完整修复，因为原始字节还在。'),
+          T('② GBK / Big5 文本被当成 UTF-8 读 —— 表现为成片的问号、方块或怪字。') +
+          T('这类通常能完整修复，因为原始字节还在。')),
         div('field-hint', { style: { marginTop: '4px' } },
-          '③ 「烫烫烫 / 屯屯屯」—— 那是程序 bug 留下的未初始化内存，不是编码问题，' +
-          '没有任何办法还原。')));
+          T('③ 「烫烫烫 / 屯屯屯」—— 那是程序 bug 留下的未初始化内存，不是编码问题，') +
+          T('没有任何办法还原。'))));
 
       /* ---------------- 输入 ---------------- */
       /* 【类名要挂对】原来写的是 'textarea mono' —— `.textarea` 在样式表里根本
@@ -50,14 +51,14 @@
        * .mono 继续管等宽；高度仍由下面的内联 style 控制。 */
       const ta = h('textarea', {
         class: 'input mono',
-        placeholder: '把乱码文本粘贴到这里…（也可以直接选一个文件，按真实字节分析，更准）',
+        placeholder: T('把乱码文本粘贴到这里…（也可以直接选一个文件，按真实字节分析，更准）'),
         style: { width: '100%', height: '120px', resize: 'vertical' },
       });
 
       const picker = filePicker({
-        text: '或者选择一个文件（按原始字节探测编码，比粘贴文本更准）',
+        text: T('或者选择一个文件（按原始字节探测编码，比粘贴文本更准）'),
         single: true,
-        emptyText: '没有选择文件',
+        emptyText: T('没有选择文件'),
         onChange: (items) => { state.file = items.length ? items[0].path : null; },
       });
 
@@ -72,9 +73,9 @@
       async function analyzeOnce() {
         const text = ta.value;
         const useFile = state.file && !text.trim();
-        if (!useFile && !text.trim()) return toast('请粘贴乱码文本，或选择一个文件', 'warn');
+        if (!useFile && !text.trim()) return toast(T('请粘贴乱码文本，或选择一个文件'), 'warn');
 
-        resultBox.innerHTML = '<div class="card"><div class="field-hint">分析中…</div></div>';
+        resultBox.innerHTML = '<div class="card"><div class="field-hint">' + T('分析中…') + '</div></div>';
         try {
           const r = useFile
             ? await invoke(Channels.CHANNELS.TEXT.DETECT_ENCODING, state.file, { isFile: true })
@@ -85,11 +86,11 @@
         } catch (e) {
           if (!alive()) return;
           resultBox.innerHTML = '';
-          resultBox.appendChild(div('card', div('card-title', '分析失败'),
+          resultBox.appendChild(div('card', div('card-title', T('分析失败')),
             div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
-      const analyzeBtn = btn('分析编码', 'btn-primary', analyze, 'search');
+      const analyzeBtn = btn(T('分析编码'), 'btn-primary', analyze, 'search');
 
       function render() {
         resultBox.innerHTML = '';
@@ -99,20 +100,20 @@
         /* ---- 锟斤拷提示：这类乱码要先把「为什么救不全」说清 ---- */
         if (r.kuen) {
           resultBox.appendChild(div('card',
-            div('card-title', h('span', { class: 'tag tag-orange', style: { marginRight: '8px' } }, '锟斤拷')),
+            div('card-title', h('span', { class: 'tag tag-orange', style: { marginRight: '8px' } }, T('锟斤拷'))),
             div('field-hint', r.note || '')));
         }
 
         const cands = r.candidates || [];
         if (!cands.length) {
-          resultBox.appendChild(div('card', div('card-title', '没有可用结果')));
+          resultBox.appendChild(div('card', div('card-title', T('没有可用结果'))));
           return;
         }
 
         /* ---- 最优结果：单独一块，大字号，可直接复制 ---- */
         const best = r.best || cands[0];
         const bestCard = div('card');
-        bestCard.appendChild(div('card-title', '最可能的结果'));
+        bestCard.appendChild(div('card-title', T('最可能的结果')));
         const conv = div('form-row', { style: { marginBottom: '6px' } });
         conv.appendChild(h('span', { class: 'tag tag-green' },
           fromOf(best) + ' → ' + labelOf(best)));
@@ -124,10 +125,10 @@
             whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '220px',
             overflowY: 'auto', userSelect: 'text', fontSize: '13px',
           },
-        }, best.text || '（空）');
+        }, best.text || T('（空）'));
         bestCard.appendChild(bestBox);
         const acts = div('form-row', { style: { marginTop: '8px' } });
-        acts.appendChild(btn('复制结果', 'btn-sm btn-primary', () => copyText(best.text || '')));
+        acts.appendChild(btn(T('复制结果'), 'btn-sm btn-primary', () => copyText(best.text || '')));
         /* 「能不能无损转码」的判断：结果里若含替换字符，说明原始字节已丢，
          * 任何转码都救不回来 —— 提前告诉用户，比转完发现还是乱码好。
          * 【目标编码必须让用户选，不能写死 utf-8】
@@ -146,14 +147,14 @@
            * 源若是 UTF-8 就默认 GBK，反之默认 UTF-8。 */
           encSel.value = /utf-8/i.test(labelOf(best)) ? 'gbk' : 'utf-8';
           acts.appendChild(encSel);
-          acts.appendChild(btn('检查能否无损转码', 'btn-sm btn-secondary', async () => {
+          acts.appendChild(btn(T('检查能否无损转码'), 'btn-sm btn-secondary', async () => {
             try {
               const info = await invoke(Channels.CHANNELS.TEXT.CAN_REENCODE, best.text, encSel.value);
               if (alive()) toast(info.note, info.lossy ? 'warn' : 'info', 3000);
             } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           }));
         }
-        acts.appendChild(btn('用这个结果重新分析', 'btn-sm btn-secondary', () => {
+        acts.appendChild(btn(T('用这个结果重新分析'), 'btn-sm btn-secondary', () => {
           ta.value = best.text || '';
           /* 【必须推迟到本轮结束后再点】analyzeBtn 的处理器被 guard() 包着，
            * 而这段渲染正是在 analyzeOnce() 内部执行的 —— 此刻 state.busy 仍为 true。
@@ -167,41 +168,41 @@
         /* ---- 全部候选：让用户自己判断（有时最优解并非用户想要的那个） ---- */
         const others = cands.slice(0, 8);
         const listCard = div('card');
-        listCard.appendChild(div('card-title', '所有候选（按合理性排序）'));
+        listCard.appendChild(div('card-title', T('所有候选（按合理性排序）')));
         listCard.appendChild(renderTable({
           columns: [
             {
-              key: 'conv', title: '转换', width: '150px',
+              key: 'conv', title: T('转换'), width: '150px',
               render: (row) => h('span', { class: 'mono', style: { fontSize: '11px' } },
                 fromOf(row) + ' → ' + labelOf(row)),
             },
-            { key: 'score', title: '合理度', width: '80px', render: (row) => h('span', null, (row.score || 0).toFixed(0)) },
+            { key: 'score', title: T('合理度'), width: '80px', render: (row) => h('span', null, (row.score || 0).toFixed(0)) },
             {
-              key: 'text', title: '解码结果（节选）',
+              key: 'text', title: T('解码结果（节选）'),
               render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all' }, title: row.text || '' },
                 String(row.text || '').slice(0, 80) + (String(row.text || '').length > 80 ? '…' : '')),
             },
           ],
           rows: others,
           rowKey: (row) => fromOf(row) + labelOf(row),
-          empty: '无候选',
-          onRowClick: (row) => { ta.value = row.text || ''; toast('已填入输入框，可以重新分析或复制', 'info', 1600); },
+          empty: T('无候选'),
+          onRowClick: (row) => { ta.value = row.text || ''; toast(T('已填入输入框，可以重新分析或复制'), 'info', 1600); },
         }));
         listCard.appendChild(div('field-hint', { style: { padding: '6px 4px' } },
-          '「合理度」是综合评分：替换字符和控制字符越多分越低，汉字占比越高分越高。' +
-          '点任意一行可以把它的结果填回输入框，方便再试一次。'));
+          T('「合理度」是综合评分：替换字符和控制字符越多分越低，汉字占比越高分越高。') +
+          T('点任意一行可以把它的结果填回输入框，方便再试一次。')));
         resultBox.appendChild(listCard);
       }
 
       page.appendChild(div('card',
-        div('card-title', '输入'),
+        div('card-title', T('输入')),
         ta,
         div('form-row', { style: { marginTop: '8px' } }, analyzeBtn,
-          ' ', btn('清空', 'btn-sm btn-secondary', () => {
+          ' ', btn(T('清空'), 'btn-sm btn-secondary', () => {
             ta.value = ''; state.result = null; resultBox.innerHTML = '';
           }))));
 
-      page.appendChild(div('card', div('card-title', '或从文件分析'), picker.el));
+      page.appendChild(div('card', div('card-title', T('或从文件分析')), picker.el));
       page.appendChild(resultBox);
     },
   });

@@ -32,14 +32,15 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('图片解码失败'));
+      img.onerror = () => reject(new Error(T('图片解码失败')));
       invoke(Channels.CHANNELS.FS.READ_FILE_B64, path)
         .then((r) => { img.src = window.MediaShared.imgDataUrl(path, r.b64); })
         .catch((e) => reject(e));
     });
   }
 
-  register({
+  const T = (zh, vars) => TT('targetsize', zh, vars);
+  register({ i18n: true,
     id: 'target-size',
     name: '目标体积压缩', nameEn: 'Target Size Compress',
     module: MOD,
@@ -52,11 +53,11 @@
       let canceled = false;
 
       const picker = filePicker({
-        text: '拖入图片或音视频（可多选）',
+        text: T('拖入图片或音视频（可多选）'),
         filter: (x) => isImg(x) || isAv(x),
-        onReject: (n) => toast(`已忽略 ${n} 个不支持的类型（只收图片/音视频）`, 'warn'),
+        onReject: (n) => toast(T('已忽略 {v0} 个不支持的类型（只收图片/音视频）', { v0: n }), 'warn'),
         beforeRemove: () => {
-          if (running) { toast('正在处理中，请先等待完成或点停止', 'warn'); return false; }
+          if (running) { toast(T('正在处理中，请先等待完成或点停止'), 'warn'); return false; }
           return true;
         },
         onChange: (items) => { files = items.map((x) => x.path); },
@@ -64,8 +65,8 @@
           // 类型（图片/音视频）放进状态标签的 title，不再单独占一列 —— 行内横向空间要留给文件名
           const tag = h('span', {
             class: 'tag tag-gray ts-tag', style: { width: '64px', justifyContent: 'center' },
-            title: isImg(item.path) ? '图片' : '音视频'
-          }, '等待中');
+            title: isImg(item.path) ? T('图片') : T('音视频')
+          }, T('等待中'));
           row.appendChild(tag);
           const bar = div('progress', { style: { width: '110px', flex: 'none' } });
           const fill = div('progress-fill'); fill.classList.add('ts-fill');
@@ -78,15 +79,15 @@
       /* ---- 目标体积：快捷档位 或 指定 MB ---- */
       const tierSel = h('select', { class: 'select' });
       for (const t of [
-        { id: 'large', name: '大（原体积 80%）', v: 'ratio:0.8' },
-        { id: 'medium', name: '中（原体积 50%）', v: 'ratio:0.5' },
-        { id: 'small', name: '小（原体积 30%）', v: 'ratio:0.3' },
-        { id: 'tiny', name: '超小（原体积 15%）', v: 'ratio:0.15' }
+        { id: 'large', name: T('大（原体积 80%）'), v: 'ratio:0.8' },
+        { id: 'medium', name: T('中（原体积 50%）'), v: 'ratio:0.5' },
+        { id: 'small', name: T('小（原体积 30%）'), v: 'ratio:0.3' },
+        { id: 'tiny', name: T('超小（原体积 15%）'), v: 'ratio:0.15' }
       ]) tierSel.appendChild(h('option', { value: t.v }, t.name));
       const mbIn = h('input', { class: 'input input-sm mono', type: 'number', min: '0.1', step: '0.1', value: '10', style: { width: '90px' } });
       const modeRadios = [
-        { id: 'ratio', label: '按原体积比例' },
-        { id: 'abs', label: '指定大小（MB＝10⁶ 字节）' }
+        { id: 'ratio', label: T('按原体积比例') },
+        { id: 'abs', label: T('指定大小（MB＝10⁶ 字节）') }
       ];
       let mode = 'ratio';
       const modeBox = div('form-row');
@@ -103,8 +104,8 @@
       tierSel.disabled = false;
       mbIn.disabled = true;
 
-      const outDirIn = h('input', { class: 'input mono input-sm', placeholder: '留空则输出到源文件旁的 hehe-target 目录', style: { flex: '1' } });
-      const pickOut = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const outDirIn = h('input', { class: 'input mono input-sm', placeholder: T('留空则输出到源文件旁的 hehe-target 目录'), style: { flex: '1' } });
+      const pickOut = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (r && r[0] && page.isConnected !== false) outDirIn.value = r[0];
@@ -113,8 +114,8 @@
 
       const prog = progressEl(); prog.hide();
       const status = div('field-hint', '');
-      const startBtn = btn('开始压缩', 'btn-primary', run, 'send');
-      const cancelBtn = btn('停止', 'btn-danger-plain', () => {
+      const startBtn = btn(T('开始压缩'), 'btn-primary', run, 'send');
+      const cancelBtn = btn(T('停止'), 'btn-danger-plain', () => {
         canceled = true;
         /* 分级：目标体积反复试压属 bg 档，离页后继续跑完。 */
         /* 【用户点停止 → 无条件杀】分级只用于「离页」（被动离开）；
@@ -166,7 +167,7 @@
             /* 没有 runJobId 时保留订阅到首个事件：若 invoke 已发出但 accepted 尚在路上，
              * 回调的过期分支会拿 id 立刻 kill 并退订。 */
             /* 处理中离页：状态行也要跟着停，否则复用回来显示"处理中"但按钮已可用。 */
-            try { if (running) S.set(status, 'left', '已离开页面，处理已停止'); } catch (e) {}
+            try { if (running) S.set(status, 'left', T('已离开页面，处理已停止')); } catch (e) {}
             if (unlockRef) { try { unlockRef(); } catch (e) {} }
           },
         })
@@ -181,7 +182,7 @@
             if (avUnsub) { try { avUnsub(); } catch (e) {} avUnsub = null; }
             runJobId = null;
           }
-          try { if (running) S.set(status, 'left', '已离开页面，处理已停止'); } catch (e) {}
+          try { if (running) S.set(status, 'left', T('已离开页面，处理已停止')); } catch (e) {}
           if (unlockRef) { try { unlockRef(); } catch (e) {} }
         });
       }
@@ -189,7 +190,7 @@
         /* 复用回来：清掉离页临时状态，保留真正的完成/取消结果。 */
         App.onEnter(() => {
           try {
-            if (S.get(status) === 'left') S.set(status, 'idle', '上一次处理已停止，可重新开始');
+            if (S.get(status) === 'left') S.set(status, 'idle', T('上一次处理已停止，可重新开始'));
           } catch (e) {}
         });
       }
@@ -237,7 +238,7 @@
       async function compressImage(path, targetBytes, outDir, rowIdx) {
         const img = await loadImg(path);
         const srcBytes = (await invoke(Channels.CHANNELS.FS.STAT, path)).size;
-        if (canceled) return { ok: false, err: '已取消' };
+        if (canceled) return { ok: false, err: T('已取消') };
         const name = path.split(/[\\/]/).pop();
         const base = name.replace(/\.[^.]+$/, '');
         const ext = extOf(name);
@@ -245,13 +246,13 @@
         if (srcBytes <= targetBytes) {
           // 已达标：直接另存，不重编码
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, path);
-          if (canceled) return { ok: false, err: '已取消' };
+          if (canceled) return { ok: false, err: T('已取消') };
           const dst = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir + '/' + name);
-          if (canceled) return { ok: false, err: '已取消' };
+          if (canceled) return { ok: false, err: T('已取消') };
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, dst, r.b64);
           if (canceled) {
             try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, dst); } catch (e) {}
-            return { ok: false, err: '已取消' };
+            return { ok: false, err: T('已取消') };
           }
           return { ok: true, out: dst, srcSize: srcBytes, outSize: srcBytes, alreadyFits: true, rounds: 0 };
         }
@@ -262,14 +263,14 @@
         const iw = Math.max(1, img.naturalWidth || 1);
         const ih = Math.max(1, img.naturalHeight || 1);
         if (iw > 32767 || ih > 32767 || iw * ih > 268435456) {
-          return { ok: false, err: `图片尺寸 ${iw}×${ih} 过大（单边上限 32767 / 面积上限 2.68 亿像素），请先用「图片压缩」缩小再压缩到目标大小` };
+          return { ok: false, err: T('图片尺寸 {v0}×{v1} 过大（单边上限 32767 / 面积上限 2.68 亿像素），请先用「图片压缩」缩小再压缩到目标大小', { v0: iw, v1: ih }) };
         }
         const tmpDir = outDir; // 候选也写同目录，最终成功后改名；这里直接按轮次生成不同文件名
         let lastBytes = 0, lastErr = '';
         for (let round = 0; round < 8; round++) {
-          if (canceled) return { ok: false, err: '已取消' };
+          if (canceled) return { ok: false, err: T('已取消') };
           const plan = await invoke(Channels.CHANNELS.TARGET.PLAN_IMAGE, { round });
-          if (canceled) return { ok: false, err: '已取消' };
+          if (canceled) return { ok: false, err: T('已取消') };
           const scale = plan.scale || 1;
           const cw = Math.max(1, Math.round(img.naturalWidth * scale));
           const ch = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -281,25 +282,25 @@
           const mime = outExt === 'png' ? 'image/png' : 'image/jpeg';
           const dataUrl = canvas.toDataURL(mime, plan.quality);
           const b64 = String(dataUrl).split(',')[1] || '';
-          if (!b64) { lastErr = 'canvas 编码失败'; break; }
+          if (!b64) { lastErr = T('canvas 编码失败'); break; }
           // 先写候选，量体积，再决定去留
           const cand = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, tmpDir + '/' + base + `(ts${round}).${outExt}`);
-          if (canceled) return { ok: false, err: '已取消' };
+          if (canceled) return { ok: false, err: T('已取消') };
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, cand, b64);
           if (canceled) {
             try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
-            return { ok: false, err: '已取消' };
+            return { ok: false, err: T('已取消') };
           }
           const bytes = (await invoke(Channels.CHANNELS.FS.STAT, cand)).size;
           if (canceled) {
             try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
-            return { ok: false, err: '已取消' };
+            return { ok: false, err: T('已取消') };
           }
           lastBytes = bytes;
           const verdict = await invoke(Channels.CHANNELS.TARGET.EVAL_IMAGE, { outBytes: bytes, targetBytes, round });
           if (canceled) {
             try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
-            return { ok: false, err: '已取消' };
+            return { ok: false, err: T('已取消') };
           }
           if (verdict.ok) {
             // 达标：改成正式名
@@ -313,7 +314,7 @@
             catch (e) { finalPath = cand; }
             if (canceled) {
               try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, finalPath); } catch (e) {}
-              return { ok: false, err: '已取消' };
+              return { ok: false, err: T('已取消') };
             }
             return { ok: true, out: finalPath, srcSize: srcBytes, outSize: bytes, rounds: round + 1 };
           }
@@ -321,15 +322,15 @@
            * 失败也无所谓 —— 下一轮会换新名字，tmpDir 在任务结束时会整体清掉。 */
           try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {}
           setRow(rowIdx, { pct: ((round + 1) / 8) * 99 });
-          if (verdict.done) { lastErr = verdict.reason || '未能压到目标体积'; break; }
+          if (verdict.done) { lastErr = verdict.reason || T('未能压到目标体积'); break; }
         }
-        return { ok: false, err: lastErr || `未能压到目标体积（最后 ${fmtBytes(lastBytes)}）` };
+        return { ok: false, err: lastErr || T('未能压到目标体积（最后 {v0}）', { v0: fmtBytes(lastBytes) }) };
       }
 
       async function run() {
         if (running) return;
-        if (!files.length) return toast('请先选择文件', 'warn');
-        if (mode === 'abs' && !(parseFloat(mbIn.value) > 0)) return toast('请输入有效的目标大小（MB，1 MB = 1,000,000 字节）', 'warn');
+        if (!files.length) return toast(T('请先选择文件'), 'warn');
+        if (mode === 'abs' && !(parseFloat(mbIn.value) > 0)) return toast(T('请输入有效的目标大小（MB，1 MB = 1,000,000 字节）'), 'warn');
 
         running = true; canceled = false;
         /* 【per-run 序号】cleanup 会替在飞的那一趟解锁；用户回来可以立刻再压一批。
@@ -338,7 +339,7 @@
         const runToken = ++targetRunSeq;
         startBtn.disabled = true; cancelBtn.disabled = false;
         picker.dz.classList.add('busy');
-        prog.show(); S.set(status, 'running', '准备中…');
+        prog.show(); S.set(status, 'running', T('准备中…'));
         picker.setLocked(true);
 
         /* 【解锁必须走同一个出口】
@@ -368,7 +369,7 @@
           if (runToken !== targetRunSeq) return;
           unlockUi();
           setTimeout(() => { if (!running) prog.hide(); }, 800);
-          return toast('创建输出目录失败：' + (window.api.errText ? window.api.errText(e) : e.message), 'error');
+          return toast(T('创建输出目录失败：') + (window.api.errText ? window.api.errText(e) : e.message), 'error');
         }
 
         let okCount = 0, failCount = 0;
@@ -379,8 +380,8 @@
           for (let k = 0; k < imgs.length; k++) {
             if (canceled || runToken !== targetRunSeq) break;
             const idx = files.indexOf(imgs[k]);
-            setRow(idx, { tagText: '压缩中', tagClass: 'tag-orange' });
-            S.set(status, 'running', `处理中 ${k + 1}/${imgs.length}（图片）`);
+            setRow(idx, { tagText: T('压缩中'), tagClass: 'tag-orange' });
+            S.set(status, 'running', T('处理中 {v0}/{v1}（图片）', { v0: k + 1, v1: imgs.length }));
             try {
               const srcSize = (await invoke(Channels.CHANNELS.FS.STAT, imgs[k])).size;
               const target = targetOf(srcSize);
@@ -388,23 +389,23 @@
               if (r.ok) {
                 okCount++;
                 setRow(idx, {
-                  tagText: r.alreadyFits ? '已达标' : '✓ 完成',
+                  tagText: r.alreadyFits ? T('已达标') : T('✓ 完成'),
                   tagClass: r.alreadyFits ? 'tag-blue' : 'tag-green',
                   pct: 100,
                   rowText: `${fmtBytes(r.srcSize)} → ${fmtBytes(r.outSize)}`
                 });
               } else if (canceled && r.err === '已取消') {
-                setRow(idx, { tagText: '已停止', tagClass: 'tag-gray', pct: 100, rowText: '已停止' });
+                setRow(idx, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
               } else {
                 failCount++; failures.push(`${imgs[k]}: ${r.err}`);
-                setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: r.err });
+                setRow(idx, { tagText: T('✗ 失败'), tagClass: 'tag-red', rowText: r.err });
               }
             } catch (e) {
               if (canceled) {
-                setRow(idx, { tagText: '已停止', tagClass: 'tag-gray', pct: 100, rowText: '已停止' });
+                setRow(idx, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
               } else {
                 failCount++; failures.push(`${imgs[k]}: ${window.api.errText(e)}`);
-                setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: e.message });
+                setRow(idx, { tagText: T('✗ 失败'), tagClass: 'tag-red', rowText: e.message });
               }
             }
           }
@@ -450,7 +451,7 @@
                 const j = JSON.parse(d.data);
                 const idx = avs[j.i] ? files.indexOf(avs[j.i]) : -1;
                 if (idx < 0) return;
-                if (j.stage === 'probe') { setRow(idx, { tagText: '分析中', tagClass: 'tag-orange' }); return; }
+                if (j.stage === 'probe') { setRow(idx, { tagText: T('分析中'), tagClass: 'tag-orange' }); return; }
                 if (j.pct != null) setRow(idx, { pct: j.pct });
                 if (j.done) {
                   /* 【这里只改视觉，不计数】
@@ -458,13 +459,13 @@
                    * 两处都 ++ 就是双计：压 1 个文件、界面报「成功 2」，
                    * toast 还说"全部完成，共 2 个"。计数只认下面 results 那一段
                    * （它是权威结果，且事件丢失时不会漏记）。 */
-                  setRow(idx, { tagText: j.ok ? '✓ 完成' : '✗ 失败', tagClass: j.ok ? 'tag-green' : 'tag-red', pct: 100 });
+                  setRow(idx, { tagText: j.ok ? T('✓ 完成') : T('✗ 失败'), tagClass: j.ok ? 'tag-green' : 'tag-red', pct: 100 });
                 }
               } catch (e) {}
             });
             avUnsub = unsub;
             try {
-              S.set(status, 'running', `处理中（音视频 ${avs.length} 个）…`);
+              S.set(status, 'running', T('处理中（音视频 {v0} 个）…', { v0: avs.length }));
               const r = await invoke(Channels.CHANNELS.TARGET.COMPRESS_AV, {
                 items: avs, outDir: outDirBase,
                 targetBytes, mode, ratio
@@ -481,13 +482,13 @@
                   okCount++;
                   const already = item.alreadyFits;
                   setRow(idx, {
-                    tagText: already ? '已达标' : '✓ 完成',
+                    tagText: already ? T('已达标') : T('✓ 完成'),
                     tagClass: already ? 'tag-blue' : 'tag-green', pct: 100,
-                    rowText: `${fmtBytes(item.srcSize)} → ${fmtBytes(item.outSize)}（${item.rounds} 轮）`
+                    rowText: T('{v0} → {v1}（{v2} 轮）', { v0: fmtBytes(item.srcSize), v1: fmtBytes(item.outSize), v2: item.rounds })
                   });
                 } else {
                   failCount++;
-                  setRow(idx, { tagText: '✗ 失败', tagClass: 'tag-red', rowText: item.err || '' });
+                  setRow(idx, { tagText: T('✗ 失败'), tagClass: 'tag-red', rowText: item.err || '' });
                   if (item.err) failures.push(`${item.input}: ${item.err}`);
                 }
               }
@@ -495,7 +496,7 @@
             } catch (e) {
               /* 被取代的那一趟不弹错（任务多半是 cleanup 杀掉的） */
               if (runToken === targetRunSeq) {
-                toast('音视频压缩失败：' + (window.api.errText ? window.api.errText(e) : e.message), 'error');
+                toast(T('音视频压缩失败：') + (window.api.errText ? window.api.errText(e) : e.message), 'error');
                 failCount += avs.length;
               }
             } finally { try { unsub(); } catch (e) {} if (avUnsub === unsub) avUnsub = null; }
@@ -511,12 +512,12 @@
            * 一句话把两件事混起来，用户会以为停在了一个干净的状态，
            * 去核对磁盘时发现多出若干文件，反而更困惑。
            * 现在如实说明：请求已发出，已完成的保留。 */
-          if (canceled) S.set(status, 'cancelled', `已请求停止，已完成的文件仍保留：成功 ${okCount}，失败 ${failCount}`);
-          else S.set(status, 'done', `完成：成功 ${okCount}，失败 ${failCount}，输出到 ${outDirBase}`);
+          if (canceled) S.set(status, 'cancelled', T('已请求停止，已完成的文件仍保留：成功 {v0}，失败 {v1}', { v0: okCount, v1: failCount }));
+          else S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}，输出到 {v2}', { v0: okCount, v1: failCount, v2: outDirBase }));
 
-          if (canceled) toast(`已停止：已完成 ${okCount} 个文件仍保留`, 'warn');
-          else if (failCount === 0) toast(okCount ? `全部完成，共 ${okCount} 个` : '没有可处理的文件', 'success');
-          else if (failures.length) window.ui.alertBox(failures.join('\n'), '部分文件未能压到目标体积');
+          if (canceled) toast(T('已停止：已完成 {v0} 个文件仍保留', { v0: okCount }), 'warn');
+          else if (failCount === 0) toast(okCount ? T('全部完成，共 {v0} 个', { v0: okCount }) : T('没有可处理的文件'), 'success');
+          else if (failures.length) window.ui.alertBox(failures.join('\n'), T('部分文件未能压到目标体积'));
         } finally {
           if (runToken === targetRunSeq) { unlockUi(); unlockRef = null; }
           setTimeout(() => { if (!running) prog.hide(); }, 800);
@@ -524,15 +525,15 @@
       }
 
       /* ---- 页面组装 ---- */
-      page.appendChild(div('card', div('card-title', '选择文件'), picker.el));
-      const targetCard = div('card', div('card-title', '目标体积'),
+      page.appendChild(div('card', div('card-title', T('选择文件')), picker.el));
+      const targetCard = div('card', div('card-title', T('目标体积')),
         modeBox,
-        div('form-row', h('span', { class: 'form-label' }, '比例'), tierSel, ' ',
-          h('span', { class: 'form-label' }, '大小'), mbIn, h('span', { class: 'field-hint' }, 'MB')),
-        div('field-hint', '「按比例」= 每个文件各自按原体积的比例计算上限；「指定大小」= 每个文件都不超过该 MB。两者都是单文件上限，不是整批总和。'),
-        div('field-hint', '音视频采用两遍编码：先完整分析一遍画面复杂度，再按目标码率精确分配，因此体积更贴近上限（同体积下画质更好）。代价是分析阶段要额外过一遍文件，大文件会稍久。'));
-      const outCard = div('card', div('card-title', '输出位置'), div('form-row', outDirIn, pickOut));
-      const runCard = div('card', div('card-title', '执行'), div('form-row', startBtn, ' ', cancelBtn, prog.el), status);
+        div('form-row', h('span', { class: 'form-label' }, T('比例')), tierSel, ' ',
+          h('span', { class: 'form-label' }, T('大小')), mbIn, h('span', { class: 'field-hint' }, 'MB')),
+        div('field-hint', T('「按比例」= 每个文件各自按原体积的比例计算上限；「指定大小」= 每个文件都不超过该 MB。两者都是单文件上限，不是整批总和。')),
+        div('field-hint', T('音视频采用两遍编码：先完整分析一遍画面复杂度，再按目标码率精确分配，因此体积更贴近上限（同体积下画质更好）。代价是分析阶段要额外过一遍文件，大文件会稍久。')));
+      const outCard = div('card', div('card-title', T('输出位置')), div('form-row', outDirIn, pickOut));
+      const runCard = div('card', div('card-title', T('执行')), div('form-row', startBtn, ' ', cancelBtn, prog.el), status);
       page.appendChild(targetCard);
       page.appendChild(outCard);
       page.appendChild(runCard);

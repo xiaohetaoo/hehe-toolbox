@@ -11,40 +11,41 @@
   const OcrGuard = window.OcrGuard;
   const MOD = 'media';
 
-register({
+const T = (zh, vars) => TT('batchocr', zh, vars);
+register({ i18n: true,
     id: 'batch-ocr', name: '批量图片 OCR', nameEn: 'Batch Image OCR', module: MOD, icon: 'eye',
     desc: '整个文件夹的图片逐张识别文字，汇总导出为文本（本地引擎）', descEn: 'Run OCR over every image in a folder and export the text in one file (local engine)',
     keywords: ['批量', 'ocr', '识别', '文件夹'],
     render(page) {
       let dir = '';
       const langSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'chi_sim+eng' }, '中文+英文'), h('option', { value: 'chi_sim' }, '仅中文'), h('option', { value: 'eng' }, '仅英文'));
-      const dirLabel = h('span', { class: 'field-hint' }, '未选择');
-      const pickBtn = btn('选择文件夹…', 'btn-secondary', async () => {
+        h('option', { value: 'chi_sim+eng' }, T('中文+英文')), h('option', { value: 'chi_sim' }, T('仅中文')), h('option', { value: 'eng' }, T('仅英文')));
+      const dirLabel = h('span', { class: 'field-hint' }, T('未选择'));
+      const pickBtn = btn(T('选择文件夹…'), 'btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) { dir = d[0]; dirLabel.textContent = dir; }
         } catch (e) {
-          if (dirLabel.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (dirLabel.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const prog = progressEl(); prog.hide();
       const status = h('span', { class: 'field-hint' }, '');
-      const out = h('textarea', { class: 'pane-ta', placeholder: '识别结果（文件名 + 内容）…', style: { minHeight: '220px' } });
-      const saveBtn = btn('导出 TXT', 'btn-sm btn-secondary', async () => {
-        if (!out.value) return toast('还没有识别结果，请先点「开始批量识别」', 'warn');
+      const out = h('textarea', { class: 'pane-ta', placeholder: T('识别结果（文件名 + 内容）…'), style: { minHeight: '220px' } });
+      const saveBtn = btn(T('导出 TXT'), 'btn-sm btn-secondary', async () => {
+        if (!out.value) return toast(T('还没有识别结果，请先点「开始批量识别」'), 'warn');
         let p;
         try {
           p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'ocr-result.txt' });
         } catch (e) {
-          if (out.isConnected) toast('打开保存框失败：' + String((e && e.message) || e), 'error');
+          if (out.isConnected) toast(T('打开保存框失败：') + String((e && e.message) || e), 'error');
           return;
         }
         if (!p) return;
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
-          if (out.isConnected) toast('已导出：' + p, 'success');
-        } catch (e) { if (out.isConnected) toast('导出失败：' + window.api.errText(e), 'error'); }
+          if (out.isConnected) toast(T('已导出：') + p, 'success');
+        } catch (e) { if (out.isConnected) toast(T('导出失败：') + window.api.errText(e), 'error'); }
       });
       /* 【显式持有 worker】不用 Tesseract.recognize 便捷封装：它在内部创建
        * worker 并在 finally 才 terminate，外层拿不到句柄，用户点停止或离页后
@@ -71,7 +72,7 @@ register({
         if (cancelPending) {
           const rej = cancelPending;
           cancelPending = null;
-          rej(Object.assign(new Error('已取消'), { code: 'OCR_CANCELLED' }));
+          rej(Object.assign(new Error(T('已取消')), { code: 'OCR_CANCELLED' }));
         }
         const w = ocrWorker;
         ocrWorker = null;
@@ -113,29 +114,29 @@ register({
         ocrWorker = w;
         return w;
       }
-      const ocrRunBtn = btn('开始批量识别', 'btn-primary', run, 'search');
-      const ocrStopBtn = btn('停止', 'btn-danger-plain', () => { cancelWork(); ocrStopBtn.disabled = true; }, 'square');
+      const ocrRunBtn = btn(T('开始批量识别'), 'btn-primary', run, 'search');
+      const ocrStopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelWork(); ocrStopBtn.disabled = true; }, 'square');
       ocrStopBtn.disabled = true;
       async function run() {
-        if (!dir) return toast('请先选择文件夹', 'warn');
+        if (!dir) return toast(T('请先选择文件夹'), 'warn');
         /* 引擎按需加载期间可能离页：onLeave 已递增 ocrSeq，晚到后不再开跑。 */
         const startSeq = ocrSeq;
         /* 同 screenshot-ocr：OCR 引擎按需加载，失败时说清是引擎问题。 */
         if (!window.Tesseract && Vendor) {
           try { await Vendor.ensure('tesseract'); }
           catch (e) {
-            if (startSeq === ocrSeq) toast('OCR 引擎加载失败：' + window.api.errText(e), 'error');
+            if (startSeq === ocrSeq) toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error');
             return;
           }
         }
         if (startSeq !== ocrSeq) return;
-        if (!window.Tesseract) return toast('OCR 引擎未加载，请重启应用', 'error');
+        if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
         /* 【防重入，并且要说清楚「上一轮还活着」】
          * 原来是一个裸 `if (running) return;` —— 用户点了没反应、也没有任何提示。
          * 现在停止会立刻杀 worker；这里仍挡住并发启动，避免两批同时改 out。 */
         if (running) {
-          S.set(status, 'idle', '上一次识别仍在进行，请先点停止或等它结束');
-          toast('上一次识别仍在进行，请稍候', 'warn');
+          S.set(status, 'idle', T('上一次识别仍在进行，请先点停止或等它结束'));
+          toast(T('上一次识别仍在进行，请稍候'), 'warn');
           return;
         }
         /* 本轮必须锁定开始时的目录：识别期间用户还能点「选择文件夹…」，
@@ -157,16 +158,16 @@ register({
           const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
           if (myRun !== ocrSeq) return;
           const imgs = items.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name || x));
-          if (!imgs.length) { running = false; toast('该文件夹没有图片', 'warn'); return; }
+          if (!imgs.length) { running = false; toast(T('该文件夹没有图片'), 'warn'); return; }
           total = imgs.length;
-          S.set(status, 'running', '正在初始化 OCR 引擎…');
+          S.set(status, 'running', T('正在初始化 OCR 引擎…'));
           let worker = await startWorker(runLang, myRun);
           if (!worker) return;
           for (const it of imgs) {
             if (cancelFlag || myRun !== ocrSeq) break;   // 用户点了停止，或已离开页面
             const name = it.name || it;
             const p = (runDir.replace(/[\\/]+$/, '')) + '/' + name;
-            S.set(status, 'running', `识别中 ${done + 1}/${imgs.length}：` + name);
+            S.set(status, 'running', T('识别中 {v0}/{v1}：', { v0: done + 1, v1: imgs.length }) + name);
             try {
               const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
               if (cancelFlag || myRun !== ocrSeq) break;
@@ -186,7 +187,7 @@ register({
               if (myRun !== ocrSeq) return;
               if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) break;
               /* 失败原因走同一套归因，批量导出的文本里也要能看懂为什么失败。 */
-              out.value += `===== ${name} =====\n（识别失败：${OcrGuard.failReason(e)}）\n\n`;
+              out.value += T('===== {v0} =====\n（识别失败：{v1}）\n\n', { v0: name, v1: OcrGuard.failReason(e) });
               /* 超时/worker 报错后杀掉旧 worker，避免卡住的 worker 继续挂起下一张。 */
               const bad = ocrWorker; ocrWorker = null; terminateWorker(bad);
             }
@@ -198,17 +199,17 @@ register({
            * 「批量识别完成」—— 20 张停在第 3 张也报完成。停了就说停了，并给出
            * 已识别的张数（结果仍然可以导出）。 */
           if (cancelFlag) {
-            S.set(status, 'cancelled', `已停止：已识别 ${done} / ${imgs.length} 张，已识别的结果可导出`);
-            toast(`已停止（已识别 ${done} / ${imgs.length} 张）`, 'warn');
+            S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: done, v1: imgs.length }));
+            toast(T('已停止（已识别 {v0} / {v1} 张）', { v0: done, v1: imgs.length }), 'warn');
           } else {
-            S.set(status, 'done', `完成：${imgs.length} 张`);
-            toast('批量识别完成', 'success');
+            S.set(status, 'done', T('完成：{v0} 张', { v0: imgs.length }));
+            toast(T('批量识别完成'), 'success');
           }
         } catch (e) {
           if (myRun !== ocrSeq) return;
           if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) {
-            S.set(status, 'cancelled', `已停止：已识别 ${done} / ${total} 张，已识别的结果可导出`);
-            toast('已停止', 'warn');
+            S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: done, v1: total }));
+            toast(T('已停止'), 'warn');
           } else {
             S.set(status, 'error', '✗ ' + window.api.errText(e));
             toast(window.api.errText(e), 'error');
@@ -229,7 +230,7 @@ register({
           try {
             prog.hide(); ocrStopBtn.disabled = true;
             /* 显式持有的 worker 已在上一步 terminate，不用再留时间窗。 */
-            if (running) { S.set(status, 'left', '已离开页面，识别已停止'); }
+            if (running) { S.set(status, 'left', T('已离开页面，识别已停止')); }
             running = false;
             ocrRunBtn.disabled = false;
           } catch (e) {}
@@ -246,7 +247,7 @@ register({
         ocrSeq++;
         try {
           prog.hide(); ocrStopBtn.disabled = true;
-          if (running) { S.set(status, 'left', '已离开页面，识别已停止'); }
+          if (running) { S.set(status, 'left', T('已离开页面，识别已停止')); }
           running = false;
           ocrRunBtn.disabled = false;
         } catch (e) {}
@@ -255,12 +256,12 @@ register({
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
-            if (S.get(status) === 'left') S.set(status, 'idle', '上一次识别已停止，可重新开始');
+            if (S.get(status) === 'left') S.set(status, 'idle', T('上一次识别已停止，可重新开始'));
           } catch (e) {}
         });
       }
-      page.appendChild(div('card', div('card-title', '图片文件夹'), div('form-row', pickBtn, dirLabel, langSel)));
-      page.appendChild(div('card', div('card-title', '识别'),
+      page.appendChild(div('card', div('card-title', T('图片文件夹')), div('form-row', pickBtn, dirLabel, langSel)));
+      page.appendChild(div('card', div('card-title', T('识别')),
         div('form-row', ocrRunBtn, ocrStopBtn, prog.el, status),
         out, div('form-row', saveBtn)));
     }
