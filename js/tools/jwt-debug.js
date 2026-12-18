@@ -95,7 +95,16 @@
         if (!window.JwtDebug) { verifyStatus.textContent = T('JWT 模块未加载'); verifyStatus.style.color = 'var(--danger-text)'; return; }
         if (!keyIn.value.trim()) { verifyStatus.textContent = T('请输入验签密钥'); verifyStatus.style.color = 'var(--warning-text)'; return; }
         verifyStatus.textContent = T('验证中…');
-        const res = await window.JwtDebug.verify(tokenIn.value, keyIn.value);
+        /* 【verify 可能 reject】输入框改了令牌但 300ms 防抖还没跑（或库内部意外抛错）时，
+         * 若无 try/catch：未处理的 rejection + 状态永远停在「验证中…」。 */
+        let res;
+        try { res = await window.JwtDebug.verify(tokenIn.value, keyIn.value); }
+        catch (e) {
+          if (seq !== verifySeq) return;
+          verifyStatus.textContent = '✗ ' + T('验签失败：{e}', { e: window.api.errText(e) });
+          verifyStatus.style.color = 'var(--danger-text)';
+          return;
+        }
         if (seq !== verifySeq) return;
         let msg;
         if (res.ok) msg = T('签名验证通过');
@@ -103,7 +112,10 @@
         else if (res.reason === 'alg-mismatch') msg = T('令牌声明的算法与预期不一致');
         else if (res.reason === 'no-signature') msg = T('令牌没有签名段');
         else if (res.reason === 'bad-signature') msg = T('签名不匹配：密钥不对，或令牌被篡改');
-        else msg = T('验签失败：{e}', { e: res.message });
+        /* lib 返回的 message 自带「验签失败：」前缀（如 key-error / bad-token），再套一次
+         * T('验签失败：{e}') 会显示成「验签失败：验签失败：…」，所以直接用 res.message；
+         * 兜底沿用已登记的文案键，不新增 i18n 词条。 */
+        else msg = res.message || T('验签失败：{e}', { e: '' });
         verifyStatus.textContent = (res.ok ? '✓ ' : '✗ ') + msg;
         verifyStatus.style.color = res.ok ? 'var(--success-text)' : 'var(--danger-text)';
         verifyOut.textContent = res.ok ? T('算法：{alg}', { alg: res.alg }) : '';

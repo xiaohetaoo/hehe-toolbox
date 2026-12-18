@@ -509,10 +509,15 @@
               }
               if (entry) {
                 history.unshift(entry);
-                history = await trimHistory(history);
-                await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-                if (!watching || my !== watchGen) return;
-                render();
+                const nextHistory = await trimHistory(history);
+                /* 【trimHistory 里 await 了删图 IPC】期间用户可能点了「清空历史」：
+                 * 旧数组写回磁盘会把刚清空的历史整批复活（与文本分支同一处竞态）。 */
+                if (pollVersion === historyVersion) {
+                  history = nextHistory;
+                  await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+                  if (!watching || my !== watchGen) return;
+                  render();
+                }
               }
             } else if (!img) {
               /* 剪贴板被清空后重新复制同一内容也应被记录 */

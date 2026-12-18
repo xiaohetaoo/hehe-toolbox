@@ -83,6 +83,13 @@ t('JWT 时间声明检查：有效 / 过期 / 尚未生效 / 无 exp', () => {
     assert.strictEqual(noneRes.ok, false);
     assert.strictEqual(noneRes.reason, 'unsupported-alg');
   });
+  const badTok = await JWT.verify('not-a-jwt', 'x');
+  t('非法令牌验签返回结构化 bad-token 失败，不抛异常', () => {
+    assert.strictEqual(badTok.ok, false);
+    assert.strictEqual(badTok.reason, 'bad-token');
+    assert.ok(/令牌无法解析/.test(badTok.message));
+    assert.strictEqual(badTok.header, null);
+  });
   done();
 })().catch((e) => {
   console.error(e);

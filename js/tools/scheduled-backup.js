@@ -143,7 +143,8 @@
           srcText.textContent = src;
           srcText.style.color = '';
         } catch (e) {
-          if (srcText.isConnected) toast(T('打开目录选择框失败：{e}', { e: String((e && e.message) || e) }), 'error');
+          const msg = String((e && e.message) || e);
+          if (srcText.isConnected) toast(T('打开目录选择框失败：' + msg, 'Failed to open folder picker: ' + msg), 'error');
         }
       }
       async function pickDest() {
@@ -156,7 +157,8 @@
           destText.style.color = '';
           loadHistory();
         } catch (e) {
-          if (destText.isConnected) toast(T('打开目录选择框失败：{e}', { e: String((e && e.message) || e) }), 'error');
+          const msg = String((e && e.message) || e);
+          if (destText.isConnected) toast(T('打开目录选择框失败：' + msg, 'Failed to open folder picker: ' + msg), 'error');
         }
       }
 
