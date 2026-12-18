@@ -237,13 +237,7 @@
       async function exportCsv() {
         if (!files.length) return toast('请先添加文件', 'warn');
         if (useExif.checked) { await ensureExifTimes(); }
-        const esc = (v) => {
-          const t = String(v == null ? '' : v);
-          // 含逗号/引号/换行的字段要整体加引号，内部引号翻倍（RFC4180）
-          const needQuote = t.indexOf(',') >= 0 || t.indexOf('"') >= 0
-            || t.indexOf(String.fromCharCode(10)) >= 0 || t.indexOf(String.fromCharCode(13)) >= 0;
-          return needQuote ? '"' + t.split('"').join('""') + '"' : t;
-        };
+        /* 单元格转义/公式注入中和统一走 lib/csv-table.js 的 formatRows */
         const rows = [['原文件名', '新文件名', '完整路径']];
         for (let i = 0; i < files.length; i++) {
           const p = files[i];
@@ -251,7 +245,7 @@
           const base = (x) => x.split(/[\\/]/).pop();
           rows.push([base(p), base(nn), p]);
         }
-        const body = rows.map((r) => r.map(esc).join(',')).join(String.fromCharCode(13, 10));
+        const body = window.CsvTable.formatRows(rows, ',').split('\n').join(String.fromCharCode(13, 10));
         const csv = String.fromCharCode(0xFEFF) + body + String.fromCharCode(13, 10);
         try {
           const out = await invoke(Channels.CHANNELS.DIALOG.SAVE, {

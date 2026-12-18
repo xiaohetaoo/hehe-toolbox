@@ -246,25 +246,8 @@
        * 得到不同的行数。现在两边共用 parseRows 一份实现。
        * 保留这个名字只是为了让下面 fire() 的调用点不动。 */
       const parseCSV = (text, sep) => window.CsvTable.parseRows(text, sep);
-      function toCSV(arr, sep) {
-        /* 【转义判据不能用字符串拼正则 —— 制表符会被拼成字面量 "\t"】
-         * 原实现把分隔符拼进 new RegExp(...)：走 Tab 分支时插进正则的是
-         * **两个字符**（反斜杠 + 字母 t），于是字符类匹配的是引号、换行、
-         * 回车、反斜杠和字母 t，**唯独不匹配真正的制表符**。
-         * 后果：选 Tab 分隔导出时，字段里只要含制表符就不会被加引号，
-         * 那一行被多切一列，整张表错位（而用户选的正是 Tab 分隔，
-         * 内容里带 Tab 是极常见的）。
-         *
-         * 现在不用正则：直接判断「字段里是否含分隔符 / 引号 / 换行」，
-         * 全部用字符串的 indexOf，天然没有转义问题。 */
-        const esc = (v) => {
-          const s = v == null ? '' : String(v);
-          const need = s.indexOf(sep) >= 0 || s.indexOf('"') >= 0
-            || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0;
-          return need ? '"' + s.replace(/"/g, '""') + '"' : s;
-        };
-        return arr.map(r => r.map(esc).join(sep)).join('\n');
-      }
+      /* CSV 生成（RFC4180 引号转义 + 公式注入中和）统一收口到 lib/csv-table.js */
+      function toCSV(arr, sep) { return window.CsvTable.formatRows(arr, sep); }
       function fire() {
         out.value = '';
         hint.textContent = '';
@@ -328,7 +311,9 @@
           btn('JSON → CSV', 'btn-sm ' + (mode === 'json2csv' ? 'btn-primary' : 'btn-secondary'), () => { mode = 'json2csv'; ta.placeholder = '粘贴 JSON 数组…'; refreshMode(); fire(); })),
         div('form-row', h('span', { class: 'form-label' }, '分隔符'), sepSel),
         ta));
-      page.appendChild(div('card', div('card-title', '结果'), hint, out, div('form-row', btn('复制', 'btn-secondary btn-sm', () => copyText(out.value)))));
+      page.appendChild(div('card', div('card-title', '结果'), hint, out,
+        div('field-hint', '以 = + - @ 或制表符/回车开头的单元格会自动加前置单引号，防止在 Excel 中被当作公式执行'),
+        div('form-row', btn('复制', 'btn-secondary btn-sm', () => copyText(out.value)))));
       function refreshMode() {
         const btns = page.querySelectorAll('.card-title .btn');
         btns.forEach(b => { b.classList.remove('btn-primary'); b.classList.add('btn-secondary'); });
