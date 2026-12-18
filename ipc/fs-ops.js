@@ -120,6 +120,27 @@ handle(CH.FS.READ_FILE_B64, async (e, p, maxBytes) => {
     await fh.close();
   }
 });
+/* v0.12.5：按字节区间读文件（大 PDF 分片预览）。不整读大文件，单次上限 4MB。 */
+const READ_RANGE_LIMIT = 4 * 1024 * 1024;
+handle(CH.FS.READ_RANGE, async (e, p, start, length) => {
+  if (typeof p !== 'string' || !p.trim()) throw new Error('缺少路径');
+  const st = await fsp.stat(p);
+  if (!st.isFile()) throw new Error('只能读取文件');
+  const s = Math.max(0, Math.floor(Number(start) || 0));
+  const want = Math.floor(Number(length) || 0);
+  if (!Number.isFinite(want) || want <= 0) throw new Error('读取长度必须为正数');
+  if (want > READ_RANGE_LIMIT) throw new Error('单次读取不能超过 4MB');
+  if (s >= st.size) return { b64: '', size: st.size, start: s, bytesRead: 0 };
+  const n = Math.min(want, st.size - s);
+  const fh = await fsp.open(p, 'r');
+  try {
+    const buf = Buffer.alloc(n);
+    const { bytesRead } = await fh.read(buf, 0, n, s);
+    return { b64: buf.subarray(0, bytesRead).toString('base64'), size: st.size, start: s, bytesRead };
+  } finally {
+    await fh.close();
+  }
+});
 handle(CH.FS.WRITE_FILE_B64, async (e, p, b64) => {
   /* 【空内容必须拒绝：写成功一个 0 字节文件比报错更难查】
    * 调用方普遍是 `canvas.toDataURL(...).split(',')[1]` 或 arrayB64(bytes)。

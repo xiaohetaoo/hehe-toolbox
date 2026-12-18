@@ -1927,11 +1927,11 @@ t('R133-02 批量处理缩小比例不能算出 0 像素，画布面积要有上
 t('R134-01 文档预览离页要作废在飞渲染并释放 pdf worker', () => {
   const src = readSrc('js/tools/office.js');
   /* 锁的是：PDF 逐页渲染每页一次 await，离页不递增序号会继续画完整本。 */
-  assert.ok(/registerPageLifecycle\('office-doc-preview', \{ onLeave\(\) \{ previewSeq\+\+; \} \}\)/.test(src),
-    'doc-preview 没有离页作废渲染');
+  assert.ok(/registerPageLifecycle\('office-doc-preview', \{ onLeave\(\) \{ previewSeq\+\+; closePdfSession\(\); \} \}\)/.test(src),
+    'doc-preview 没有离页作废渲染并释放 pdf 会话');
   /* 锁的是：没有统一生命周期模块时的旧清理路径也要作废，不能只照顾新路径。 */
-  assert.ok(/if \(!lcDoc\) window\.App\.onCleanup\(\(\) => \{ previewSeq\+\+; \}\)/.test(src),
-    'doc-preview 的兜底清理没有作废渲染');
+  assert.ok(/if \(!lcDoc\) window\.App\.onCleanup\(\(\) => \{ previewSeq\+\+; closePdfSession\(\); \}\)/.test(src),
+    'doc-preview 的兜底清理没有作废渲染并释放 pdf 会话');
 });
 
 t('R135-01 相似图片阈值 0 不能被默认值 6 吃掉', () => {

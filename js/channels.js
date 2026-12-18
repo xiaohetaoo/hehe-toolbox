@@ -176,6 +176,7 @@
       OWN_DELETE: 'fs:own-delete',
       OWN_RENAME: 'fs:own-rename',
       READ_FILE_B64: 'fs:read-file-b64',
+      READ_RANGE: 'fs:read-range',
       READ_TEXT: 'fs:read-text',
       RENAME: 'fs:rename',
     COPY_TREE: 'fs:copy-tree',

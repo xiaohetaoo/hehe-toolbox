@@ -123,6 +123,8 @@
        写两份必然分叉，所以收成一份；主进程测试也能 require 它验归因逻辑。
        必须排在 js/tools/media/*.js 之前。 -->
   <script src="lib/ocr-guard.js"></script>
+  <!-- lib/pdf-range.js：大 PDF 分片读取的区间归一与 RangeTransport（UMD，挂 window.PdfRange）。 -->
+  <script src="lib/pdf-range.js"></script>
   <!-- lib/csv-table.js：CSV 表头 → 对象数组的组装（UMD 同上，挂 window.CsvTable）。
        抽出来是为了修一个静默丢列的缺陷：表头里有 `__proto__` 时，
        `o[表头] = 值` 改的是原型而不是加属性，那一列整个消失。

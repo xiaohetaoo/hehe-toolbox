@@ -33,6 +33,14 @@
     return bytes;
   }
 
+  async function readPdfRange(p, begin, len) {
+    const r = await invoke(Channels.CHANNELS.FS.READ_RANGE, p, begin, len);
+    if (!r || typeof r.b64 !== 'string') throw new Error('读取 PDF 分片失败：' + p);
+    const R = window.PdfRange;
+    if (!R) throw new Error('PDF 分片模块未加载');
+    return R.b64ToBytes(r.b64);
+  }
+
   /* ---------- PDF 基础处理 ---------- */
   register({
     id: 'pdf-tools', name: 'PDF 合并拆分', nameEn: 'PDF Merge & Split', module: MOD, icon: 'file-text',
@@ -432,14 +440,37 @@
     render(page) {
       let filePath = '';
       let previewSeq = 0;
-      /* 【离页要作废在飞的预览】PDF 预览是逐页渲染 + 每页一次 await；
-       * 用户切走后旧循环仍会继续画 canvas（页面保活，DOM 还在），
-       * 大文档会白占几十页画布。递增序号后，循环在下一页的检查点退出，
-       * finally 里的 pdf.destroy() 也随之释放 worker。 */
+      let activePdf = null;
+      /* 当前预览若来自 LibreOffice 转出的临时 PDF，文件要留到预览会话结束：
+       * 分页浏览会继续按需读它的后续字节，不能像以前那样一返回就删目录。 */
+      let activePreviewTmpDir = null;
+      function cleanupTmpDir(dir) {
+        if (!dir) return;
+        try {
+          const p = invoke(Channels.CHANNELS.FS.OWN_DELETE, dir, true);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) { /* 已删除或权限变化 */ }
+      }
+      /* 结束当前 PDF 预览会话：销毁 pdf.js 文档（含 worker），并删掉它独占的临时目录。
+       * 旧实现逐页画 20 页后才在 finally 销毁；现在分页复用同一个文档，
+       * 必须由离页/换文件/重新预览来触发这里，内存才保持 O(1)。 */
+      function closePdfSession() {
+        const old = activePdf;
+        activePdf = null;
+        const dir = activePreviewTmpDir;
+        activePreviewTmpDir = null;
+        const done = () => cleanupTmpDir(dir);
+        if (old) {
+          try { Promise.resolve(old.destroy()).then(done, done); return; } catch (e) { /* 继续删临时目录 */ }
+        }
+        done();
+      }
+      /* 【离页要作废并释放 PDF 预览】递增序号让在飞的读取/渲染作废，
+       * 同时销毁 pdf.js 文档释放 worker 与页面缓存。 */
       const lcDoc = window.registerPageLifecycle
-        ? window.registerPageLifecycle('office-doc-preview', { onLeave() { previewSeq++; } })
+        ? window.registerPageLifecycle('office-doc-preview', { onLeave() { previewSeq++; closePdfSession(); } })
         : null;
-      if (!lcDoc) window.App.onCleanup(() => { previewSeq++; });
+      if (!lcDoc) window.App.onCleanup(() => { previewSeq++; closePdfSession(); });
       const picker = filePicker({
         text: '拖入或选择文档（pdf / txt / md / doc(x) / xls(x) / ppt(x)）',
         single: true,
@@ -447,6 +478,7 @@
         onChange: (items) => {
           /* 换文件立刻作废在飞的预览：旧 canvas/旧文本不能继续往新文件名下画。 */
           previewSeq++;
+          closePdfSession();
           filePath = items.length ? items[0].path : '';
           try { view.innerHTML = ''; status.textContent = ''; } catch (e) {}
         }
@@ -458,6 +490,7 @@
          * 后续 await 再读 filePath 会把新文件塞进旧预览流程；旧渲染也必须停笔。 */
         const target = filePath;
         const mySeq = ++previewSeq;
+        closePdfSession();
         if (!target) return toast('请先选择文档', 'warn');
         view.innerHTML = '';
         const ext = target.split('.').pop().toLowerCase();
@@ -485,7 +518,12 @@
             const res = r.results && r.results[0];
             if (!res || !res.ok) throw new Error('转换失败：' + ((res && res.err) || '未知'));
             status.textContent = '转换完成，渲染中…';
-            return await renderPdf(res.out, mySeq);
+            const adopted = await renderPdf(res.out, mySeq);
+            if (adopted && previewTmpDir) {
+              activePreviewTmpDir = previewTmpDir;
+              previewTmpDir = null;
+            }
+            return adopted;
           }
           toast(`不支持预览 .${ext} 文件；可预览 PDF / TXT / MD / Word / Excel / PPT`, 'warn');
         } catch (e) {
@@ -517,31 +555,105 @@
           return;
         }
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-        const bytes = await readBytes(p);
+        const stat = await invoke(Channels.CHANNELS.FS.STAT, p);
+        if (seqToken != null && seqToken !== previewSeq) return;
+        const size = stat && Number(stat.size) || 0;
+        if (!size) throw new Error('PDF 文件为空或无法读取：' + p);
+        const PR = window.PdfRange;
+        const useRange = !!(PR && typeof window.pdfjsLib.PDFDataRangeTransport === 'function');
+        let bytes = null;
+        let transport = null;
+        if (useRange) {
+          const first = await readPdfRange(p, 0, Math.min(size, PR.CHUNK));
+          if (seqToken != null && seqToken !== previewSeq) return;
+          transport = PR.createTransport(window.pdfjsLib, {
+            size,
+            initialData: first,
+            readRange: (begin, len) => readPdfRange(p, begin, len),
+          });
+        }
+        if (!transport) bytes = await readBytes(p);
         if (seqToken != null && seqToken !== previewSeq) return;
         /* pdf.js 的 document 自带 worker 与页面缓存；预览换文件、离开页面
          * 或渲染中途被新预览顶掉时都必须 destroy，否则每预览一次留一份。 */
         let pdf = null;
+        let handedOff = false;
         try {
-          pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+          const src = transport
+            ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true }
+            : { data: bytes };
+          pdf = await window.pdfjsLib.getDocument(src).promise;
           if (seqToken != null && seqToken !== previewSeq) return;
-          const pages = Math.min(pdf.numPages, 20);
-          for (let i = 1; i <= pages; i++) {
-            if (seqToken != null && seqToken !== previewSeq) return;
-            const pg = await pdf.getPage(i);
-            if (seqToken != null && seqToken !== previewSeq) return;
-            const vp = pg.getViewport({ scale: 1.4 });
-            const canvas = document.createElement('canvas');
-            canvas.width = vp.width; canvas.height = vp.height;
-            canvas.style.cssText = 'display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff';
-            await pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-            if (seqToken != null && seqToken !== previewSeq) return;
-            view.appendChild(canvas);
-            status.textContent = `渲染 ${i}/${pages} 页`;
+          activePdf = pdf;
+          const total = pdf.numPages;
+          const bar = h('div', { class: 'form-row', style: { justifyContent: 'center', alignItems: 'center', margin: '0 0 8px' } });
+          const stage = h('div', { class: 'doc-preview-stage', style: { textAlign: 'center', minHeight: '40px' } });
+          const prevBtn = btn('上一页', 'btn-secondary btn-sm', () => showPage(cur - 1));
+          const nextBtn = btn('下一页', 'btn-secondary btn-sm', () => showPage(cur + 1));
+          const pageIn = h('input', { type: 'number', class: 'input input-sm mono', min: '1', max: String(total), value: '1', style: { width: '72px', textAlign: 'center' } });
+          pageIn.addEventListener('change', () => showPage(Number(pageIn.value)));
+          bar.append(prevBtn, pageIn, h('span', { class: 'field-hint' }, `/ ${total} 页`), nextBtn);
+          view.append(bar, stage);
+          let cur = 1;
+          let pageRenderSeq = 0;
+          let pageTask = null;
+          async function showPage(n) {
+            if (activePdf !== pdf) {
+              status.textContent = '预览已关闭，请重新点「预览」';
+              return;
+            }
+            const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
+            const my = ++pageRenderSeq;
+            cur = pageNo;
+            pageIn.value = String(pageNo);
+            prevBtn.disabled = pageNo <= 1;
+            nextBtn.disabled = pageNo >= total;
+            status.textContent = `渲染 ${pageNo}/${total} 页`;
+            if (pageTask) { try { pageTask.cancel(); } catch (e) { /* 已结束 */ } pageTask = null; }
+            /* 只保留当前页画布：旧页先清零再移除，内存不随页数累积。 */
+            const oldCanvas = stage.querySelector('canvas');
+            if (oldCanvas) { oldCanvas.width = 0; oldCanvas.height = 0; oldCanvas.remove(); }
+            try {
+              const pg = await pdf.getPage(pageNo);
+              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
+              let vp = pg.getViewport({ scale: 1.4 });
+              const maxPixels = 16 * 1024 * 1024;
+              if (vp.width * vp.height > maxPixels) {
+                const scale = 1.4 * Math.sqrt(maxPixels / (vp.width * vp.height));
+                vp = pg.getViewport({ scale });
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.floor(vp.width));
+              canvas.height = Math.max(1, Math.floor(vp.height));
+              canvas.style.cssText = 'display:block;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff;max-width:100%;height:auto';
+              const task = pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+              pageTask = task;
+              await task.promise;
+              if (pageTask === task) pageTask = null;
+              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) {
+                canvas.width = 0; canvas.height = 0;
+                return;
+              }
+              stage.appendChild(canvas);
+              status.textContent = `✓ 共 ${total} 页 · 第 ${pageNo} / ${total} 页`;
+            } catch (e) {
+              if (e && e.name === 'RenderingCancelledException') return;
+              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
+              status.textContent = '✗ ' + window.api.errText(e);
+              toast(window.api.errText(e), 'error');
+            }
           }
-          status.textContent = `✓ 共 ${pdf.numPages} 页${pdf.numPages > pages ? `（预览前 ${pages} 页）` : ''}`;
+          await showPage(1);
+          if (activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
+          handedOff = true;
+          return true;
         } finally {
-          if (pdf) { try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 异常退出 */ } }
+          /* 只有没交给分页会话（加载失败、被取消、或仍在旧的全量路径）才在这里销毁；
+           * 正常交给会话后由 closePdfSession() 在离页/换文件时释放。 */
+          if (pdf && !handedOff) {
+            if (activePdf === pdf) activePdf = null;
+            try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 异常退出 */ }
+          }
         }
       }
       async function renderText(p, isMd, seqToken) {
