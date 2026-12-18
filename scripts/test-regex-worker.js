@@ -191,6 +191,37 @@ ta('RW16 runMany：首个超时即中止，timedOutAt 指出是哪一条', async
   assert.strictEqual(r.results[2], null, '超时之后不该继续执行');
 });
 
+ta('RW17 replaceMany：支持捕获组替换且结果与入参同序', async () => {
+  const r = await W.replaceMany('(\\d+)-(\\d+)', 'g', ['12-34', '5-6'], '$2:$1');
+  assert.strictEqual(r.timedOutAt, null, '正常替换不该超时');
+  assert.strictEqual(r.results.length, 2, '结果条数应与入参一致');
+  assert.strictEqual(r.results[0].text, '34:12', '捕获组替换结果不对：' + JSON.stringify(r.results[0]));
+  assert.strictEqual(r.results[1].text, '6:5', '第二条替换结果不对：' + JSON.stringify(r.results[1]));
+});
+
+ta('RW18 replaceMany：首个超时即中止，timedOutAt 指出位置且后续不再跑', async () => {
+  const bad = 'a'.repeat(40) + '!';
+  const t0 = Date.now();
+  const r = await W.replaceMany('(a+)+$', 'g', ['ok-1', bad, 'after'], 'x', { timeoutMs: 600 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 3000, '超时中止太慢：' + ms + 'ms');
+  assert.strictEqual(r.timedOutAt, 1, '超时位置不对：' + r.timedOutAt);
+  assert.strictEqual(r.results[0].ok, true, '超时前的正常结果被丢了');
+  assert.strictEqual(r.results[0].text, 'ok-1', '正常结果被篡改');
+  assert.strictEqual(r.results[1].timeout, true, '超时项没标记 timeout');
+  assert.ok(/灾难性回溯/.test(r.results[1].err || ''), '超时说明没点出灾难性回溯');
+  assert.strictEqual(r.results[2], null, '超时后仍继续执行');
+});
+
+ta('RW19 replace：语义同 String.replace（非 g 只换第一处）且非法正则不抛错', async () => {
+  const one = await W.replace('a+', 'g', 'baaaac', 'X');
+  assert.strictEqual(one.ok, true, '正常替换失败：' + one.err);
+  assert.strictEqual(one.text, 'bXc', '非 g 替换应只换第一处：' + one.text);
+  const inv = await W.replace('[', 'g', 'abc', 'X');
+  assert.strictEqual(inv.ok, false, '非法正则应返回 ok=false');
+  assert.ok(inv.err && /Invalid regular expression/i.test(inv.err), '非法正则缺少可读错误：' + inv.err);
+});
+
 (async () => {
   for (const c of cases) {
     try { await c.fn(); console.log('PASS  ' + c.name); pass++; }

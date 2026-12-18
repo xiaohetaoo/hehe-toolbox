@@ -77,7 +77,7 @@ t('S6 时间戳转换：非法输入不能保留可复制的旧结果', () => {
 
 t('S7 JSON 压缩：解析失败不能保留上一次的压缩结果', () => {
   const s = src('js/tools/json-regex.js');
-  assert.ok(/btn\('压缩'[\s\S]{0,400}catch \(e\) \{ out\.value = '';/.test(s),
+  assert.ok(/btn\('压缩[^']*'[\s\S]{0,400}catch \(e\) \{ out\.value = '';/.test(s),
     '压缩失败时没有清空结果框');
 });
 
@@ -86,6 +86,7 @@ t('S8 批量重命名：灾难性回溯正则不能在渲染线程跑', () => {
   assert.ok(/RW\.audit\(findIn\.value\)\.length\) return path;/.test(s),
     'newName 没有用 RegexWorker.audit 拦住危险正则');
   assert.ok(/灾难性回溯/.test(s), '执行入口没有给用户明确提示');
+  assert.ok(/RW\.replaceMany\(findIn\.value, 'g', items/.test(s), '正则替换没有交给 Worker 批量执行');
 });
 
 done();

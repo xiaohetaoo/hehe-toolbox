@@ -319,15 +319,20 @@
            * 既然 worker 在 3 秒内跑完了这份（已被截到 20 万字符的）文本，
            * 同一正则再跑一遍 replace 的复杂度是同一量级，不会把界面卡死；
            * 超时 / 正则无效这两条早退路径已经在上面 return，不走这里。 */
-          if (replaceIn.value) {
-            try {
-              const re2 = new RegExp(patternIn.value, flags);
-              replOut.value = matches.length ? text.replace(re2, replaceIn.value) : '';
-            } catch (e) {
-              replOut.value = '';
-              status.textContent = '替换失败：' + window.api.errText(e);
-              status.style.color = 'var(--danger-text)';
-              return;
+          /* 替换也交给 Worker：与匹配同一正则、同样的 3 秒超时隔离，
+           * 避免在渲染线程里再跑一遍可能回溯的 replace。 */
+          if (replaceIn.value && matches.length) {
+            const RW = window.RegexWorker;
+            if (RW && typeof RW.replace === 'function') {
+              RW.replace(patternIn.value, flags, text, replaceIn.value, { timeoutMs: 3000 }).then((rr) => {
+                if (token !== runSeq) return;
+                if (rr.timeout) { replOut.value = ''; status.textContent = '替换已中止：这个正则会灾难性回溯'; status.style.color = 'var(--warning-text)'; }
+                else if (!rr.ok) { replOut.value = ''; status.textContent = '替换失败：' + (rr.err || '未知错误'); status.style.color = 'var(--danger-text)'; }
+                else replOut.value = rr.text || '';
+              });
+            } else {
+              try { replOut.value = text.replace(new RegExp(patternIn.value, flags), replaceIn.value); }
+              catch (e) { replOut.value = ''; status.textContent = '替换失败：' + window.api.errText(e); status.style.color = 'var(--danger-text)'; return; }
             }
           }
           if (!matches.length) {

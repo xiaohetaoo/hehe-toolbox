@@ -143,41 +143,48 @@
       const prog = progressEl();
       prog.hide();
 
-      function newName(path, idx) {
-        const parts = path.split(/[\\/]/);
-        const name = parts.pop();
-        const dot = name.lastIndexOf('.');
-        const base = dot > 0 ? name.slice(0, dot) : name;
-        const ext = dot > 0 ? name.slice(dot) : '';
+      let regexCache = new Map(), regexGen = 0;
+      function rawBase(path) {
+        const parts = path.split(/[\\/]/), name = parts.pop(), dot = name.lastIndexOf('.');
+        const base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
         let nb = base;
-        if (useExif.checked) {
-          const t = exifTimeCache.get(path);
-          // 用 EXIF 时间整体替换文件名主干；后面的前缀/序号仍然生效
-          if (t) {
-            const p2 = (n) => String(n).padStart(2, '0');
-            nb = t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) +
-                 '_' + p2(t.getHours()) + p2(t.getMinutes()) + p2(t.getSeconds());
-          }
-        }
+        if (useExif.checked) { const t = exifTimeCache.get(path); if (t) { const p2 = (n) => String(n).padStart(2, '0'); nb = t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) + '_' + p2(t.getHours()) + p2(t.getMinutes()) + p2(t.getSeconds()); } }
+        /* 用 PathText.dirname 保留 UNC/盘符根形态，直接拼 parts 会丢反斜杠。 */
+        const dir = (window.PathText && window.PathText.dirname(path)) || parts.join('\\');
+        return { nb, ext, dir };
+      }
+      function newName(path, idx) {
+        const b = rawBase(path);
+        let nb = b.nb;
         if (findIn.value) {
           const RW = /** @type {any} */ (window).RegexWorker;
           if (useRegex.checked && RW && RW.audit && RW.audit(findIn.value).length) return path;
-          try {
-            nb = useRegex.checked ? nb.replace(new RegExp(findIn.value, 'g'), replIn.value) : nb.split(findIn.value).join(replIn.value);
-          } catch (e) { /* invalid regex */ }
+          if (useRegex.checked) { const hit = regexCache.get(path + '\0' + b.nb); nb = hit !== undefined ? hit : b.nb; }
+          else nb = nb.split(findIn.value).join(replIn.value);
         }
         if (prefixIn.value) nb = prefixIn.value + nb;
         nb = nb + String(parseInt(startNum.value || '1') + idx);
         if (suffixIn.value) nb += suffixIn.value;
         if (caseSel.value === 'lower') nb = nb.toLowerCase();
         if (caseSel.value === 'upper') nb = nb.toUpperCase();
-        let ne = ext;
+        let ne = b.ext;
         if (extIn.value) ne = extIn.value.startsWith('.') ? extIn.value : '.' + extIn.value;
-        /* 不能把 split 后的 parts 用 '/' 拼回去：UNC 路径开头的两个反斜杠
-         * 会被压成一个，变成当前盘的根路径（\\server\share\a → /server/share/a）。
-         * 用 PathText.dirname 保留 UNC/盘符根的形态，再拼文件名。 */
-        const dir = (window.PathText && window.PathText.dirname(path)) || parts.join('\\');
-        return (dir ? dir.replace(/[\\/]+$/, '') + '\\' : '') + nb + ne;
+        return (b.dir ? b.dir.replace(/[\\/]+$/, '') + '\\' : '') + nb + ne;
+      }
+      const toastAlive = (msg, type, dur) => { if (page.isConnected !== false) toast(msg, type, dur); };
+      const replaceErrText = (r) => r.err ? r.err : (r.timedOutAt != null ? '这个正则可能造成灾难性回溯，请改写后再试' : '');
+      /* 正则替换交给 Worker 批量执行（3 秒超时），结果写入 regexCache 供同步 newName 读取。 */
+      async function prepareRegex() {
+        const gen = ++regexGen; if (!useRegex.checked || !findIn.value) { regexCache = new Map(); return true; }
+        const RW = /** @type {any} */ (window).RegexWorker, items = files.map((p) => rawBase(p).nb);
+        if (!RW || typeof RW.replaceMany !== 'function') {
+          try { const re = new RegExp(findIn.value, 'g'), m = new Map(); files.forEach((p, i) => m.set(p + '\0' + items[i], items[i].replace(re, replIn.value))); regexCache = m; return true; } catch (e) { toastAlive('替换规则里的正则无效：' + window.api.errText(e), 'error'); return false; }
+        }
+        const r = await RW.replaceMany(findIn.value, 'g', items, replIn.value, { timeoutMs: RW.DEFAULT_TIMEOUT_MS || 3000 });
+        if (gen !== regexGen) return false;
+        const why = replaceErrText(r); if (why) { toastAlive('正则替换已中止：' + why, 'error', 5000); return false; }
+        const m = new Map(); for (let i = 0; i < files.length; i++) { const it = r.results[i]; if (!it || !it.ok) { toastAlive('正则替换失败：' + ((it && it.err) || '未知错误'), 'error', 5000); return false; } m.set(files[i] + '\0' + items[i], it.text); }
+        regexCache = m; return true;
       }
       /* 预取 EXIF 时间。只读文件头 64KB —— EXIF 一定在 JPEG 开头，
        * 整份读进来再解析纯属浪费（一张 5MB 的照片 × 500 张 = 2.5GB IO）。
@@ -237,6 +244,7 @@
       async function exportCsv() {
         if (!files.length) return toast('请先添加文件', 'warn');
         if (useExif.checked) { await ensureExifTimes(); }
+        if (!(await prepareRegex())) return;
         /* 单元格转义/公式注入中和统一走 lib/csv-table.js 的 formatRows */
         const rows = [['原文件名', '新文件名', '完整路径']];
         for (let i = 0; i < files.length; i++) {
@@ -331,6 +339,7 @@
           await ensureExifTimes();
           if (myPrev !== previewSeq || page.isConnected === false) return; previewBox.innerHTML = '';
         }
+        if (!(await prepareRegex())) { if (myPrev !== previewSeq || page.isConnected === false) return; conflictIdx = new Set(); previewBox.appendChild(div('field-err', { style: { padding: '6px 2px' } }, '正则替换未通过超时或语法检查，请修改规则后重试')); setConflictCount(1); return; }
         const nextConflict = await detectConflicts(files); if (myPrev !== previewSeq || page.isConnected === false) return; conflictIdx = nextConflict;
         const table = renderTable({
           columns: [
@@ -370,6 +379,7 @@
         /* 正则替换在 newName 里静默吞错；执行前统一拦非法/灾难性回溯，给用户明确反馈。 */
         if (checkRegexRule()) return;
         if (useExif.checked) await ensureExifTimes();
+        if (!(await prepareRegex())) return;
         /* 【执行前重新算一次冲突】
          * 预览是"上一次渲染时"的快照：用户可能在预览之后又改了命名规则、
          * 或者外部程序恰好在这个间隙创建了同名文件。用这份新鲜结果兜底，
