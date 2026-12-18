@@ -5,10 +5,11 @@
   const { div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
   const S = window.Status;   // 状态行语义状态（js/status.js）
+  const T = (zh, vars) => TT('videoframes', zh, vars);
   const MOD = 'media';
 
 register({
-    id: 'video-frames', name: '视频截帧', nameEn: 'Video Frames', module: MOD, icon: 'crop',
+    id: 'video-frames', name: '视频截帧', nameEn: 'Video Frames', module: MOD, icon: 'crop', i18n: true,
     desc: '从视频抽取单帧图片，或按间隔批量导出帧序列（ffmpeg）', descEn: 'Extract a single frame or a frame sequence from a video (ffmpeg)',
     keywords: ['截帧', '视频', '帧', '截图', 'frames'],
     render(page) {
@@ -31,7 +32,7 @@ register({
             try {
               running = false;
               goBtn.disabled = false;
-              if (S.get(outLabel) === 'running') S.set(outLabel, 'left', '已离开页面，本次截帧结果不再写回');
+              if (S.get(outLabel) === 'running') S.set(outLabel, 'left', T('已离开页面，本次截帧结果不再写回'));
             } catch (e) {}
           },
         })
@@ -42,7 +43,7 @@ register({
           try {
             running = false;
             goBtn.disabled = false;
-            if (S.get(outLabel) === 'running') S.set(outLabel, 'left', '已离开页面，本次截帧结果不再写回');
+            if (S.get(outLabel) === 'running') S.set(outLabel, 'left', T('已离开页面，本次截帧结果不再写回'));
           } catch (e) {}
         });
       }
@@ -51,31 +52,31 @@ register({
         try { if (S.get(outLabel) === 'left') S.clear(outLabel); } catch (e) {}
       });
       const picker = filePicker({
-        text: '拖入或选择视频文件',
+        text: T('拖入或选择视频文件'),
         single: true,
-        emptyText: '还没有选择视频',
-        filters: [{ name: '视频', extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts'] }]
+        emptyText: T('还没有选择视频'),
+        filters: [{ name: T('视频'), extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts'] }]
       });
       const modeSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'single' }, '抽单帧（指定时间点）'),
-        h('option', { value: 'seq' }, '按间隔批量导出帧序列'));
-      const timeIn = h('input', { class: 'input input-sm mono', placeholder: '00:01:30', style: { width: '90px' }, title: '时:分:秒 或 秒数' });
-      const everyIn = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', style: { width: '64px' }, title: '每 N 秒导出一帧' });
-      const countIn = h('input', { type: 'number', class: 'input input-sm', value: '20', min: '1', max: '500', style: { width: '64px' }, title: '最多导出帧数' });
-      const wIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '原尺寸', style: { width: '80px' }, title: '限制宽度（px）' });
+        h('option', { value: 'single' }, T('抽单帧（指定时间点）')),
+        h('option', { value: 'seq' }, T('按间隔批量导出帧序列')));
+      const timeIn = h('input', { class: 'input input-sm mono', placeholder: '00:01:30', style: { width: '90px' }, title: T('时:分:秒 或 秒数') });
+      const everyIn = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', style: { width: '64px' }, title: T('每 N 秒导出一帧') });
+      const countIn = h('input', { type: 'number', class: 'input input-sm', value: '20', min: '1', max: '500', style: { width: '64px' }, title: T('最多导出帧数') });
+      const wIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('原尺寸'), style: { width: '80px' }, title: T('限制宽度（px）') });
       const outLabel = h('div', { class: 'field-hint' }, '');
-      const goBtn = btn('开始截帧', 'btn-primary', run, 'send');
+      const goBtn = btn(T('开始截帧'), 'btn-primary', run, 'send');
       const refresh = () => { timeIn.disabled = modeSel.value !== 'single'; everyIn.disabled = countIn.disabled = modeSel.value !== 'seq'; };
       modeSel.addEventListener('change', refresh); refresh();
       async function run() {
         if (running) return; // 防重入：双击会起两个 ffmpeg 抢同一输出
         const runToken = ++frameRunSeq;
         running = true; goBtn.disabled = true;
-        if (!picker.count) { running = false; goBtn.disabled = false; return toast('请先选择视频', 'warn'); }
+        if (!picker.count) { running = false; goBtn.disabled = false; return toast(T('请先选择视频'), 'warn'); }
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 预检期间切页：不能再弹环境提示或继续往下走。 */
         if (runToken !== frameRunSeq) return;
-        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast('未安装 FFmpeg', 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
         /* 【宽度框写错不能悄悄变成 1 像素】
          * 原来是 `Math.max(1, Math.round(+wIn.value) || 0) || null`：
@@ -88,7 +89,7 @@ register({
           if (!Number.isFinite(wv) || wv <= 0) {
             running = false;
             goBtn.disabled = false;
-            return toast('宽度必须是正整数（留空 = 原尺寸）', 'warn');
+            return toast(T('宽度必须是正整数（留空 = 原尺寸）'), 'warn');
           }
           widthParam = Math.min(7680, Math.max(8, wv));
         }
@@ -117,15 +118,15 @@ register({
           if (runToken !== frameRunSeq) return;
           running = false;
           goBtn.disabled = false;
-          S.set(outLabel, 'error', '✗ 打开目录选择框失败：' + window.api.errText(e));
-          toast('打开目录选择框失败', 'error');
+          S.set(outLabel, 'error', T('✗ 打开目录选择框失败：{e}', { e: window.api.errText(e) }));
+          toast(T('打开目录选择框失败'), 'error');
           return;
         }
         /* 选目录期间也可能已经切页：任何迟到返回都不能碰新一轮的状态机。 */
         if (runToken !== frameRunSeq) return;
         if (!picked || !picked[0]) { running = false; goBtn.disabled = false; return; }   // 用户取消：什么都不做
         const finalDir = picked[0];
-        S.set(outLabel, 'running', '处理中…');
+        S.set(outLabel, 'running', T('处理中…'));
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.FRAMES, {
             input: src, outDir: finalDir, mode: modeSel.value,
@@ -135,15 +136,15 @@ register({
           });
           if (runToken !== frameRunSeq) return;   // 页面已离开，结果不写回
           outLabel.textContent = modeSel.value === 'single'
-            ? `✓ 已导出：${r.first}`
-            : `✓ 帧序列 ${r.count} 张已导出到 ${r.outDir}` +
+            ? T('✓ 已导出：{first}', { first: r.first })
+            : T('✓ 帧序列 {count} 张已导出到 {outDir}', { count: r.count, outDir: r.outDir }) +
               /* 上次的帧被同名覆盖时必须说出来 —— 用户会以为那是「追加」，
                  实际旧的那几张已经没了。 */
-              (r.overwritten ? `（另有 ${r.overwritten} 张上次导出的同名帧被覆盖）` : '');
+              (r.overwritten ? T('（另有 {n} 张上次导出的同名帧被覆盖）', { n: r.overwritten }) : '');
           /* 写回终态：否则状态停在 running，用户离开页面时 cleanup 会把
            * 已经完成的「已导出」结果改写成「已离开页面，结果不再写回」。 */
           S.set(outLabel, 'done');
-          toast('截帧完成', 'success');
+          toast(T('截帧完成'), 'success');
         } catch (e) {
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错
           S.set(outLabel, 'error', '✗ ' + window.api.errText(e));
@@ -154,13 +155,13 @@ register({
           if (runToken === frameRunSeq) { goBtn.disabled = false; running = false; }
         }
       }
-      page.appendChild(div('card', div('card-title', '视频'), picker.el));
-      page.appendChild(div('card', div('card-title', '参数'),
-        div('form-row', h('span', { class: 'form-label' }, '模式'), modeSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '时间点'), timeIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '间隔（秒）'), everyIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '最多'), countIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '宽度'), wIn),
+      page.appendChild(div('card', div('card-title', T('视频')), picker.el));
+      page.appendChild(div('card', div('card-title', T('参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('模式')), modeSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('时间点')), timeIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('间隔（秒）')), everyIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('最多')), countIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('宽度')), wIn),
         div('form-row', goBtn, outLabel)));
     }
   })

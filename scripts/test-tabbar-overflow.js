@@ -46,10 +46,10 @@ chk(!css.includes('clamp(4px, 1.2vw, 12px)'),
 
 /* 锁的是：渐隐 mask 是「滚动条全局隐藏」下唯一的左向溢出提示载体；
  * jsdom 取不到 mask-image，规则丢失时用户对「左边还有标签」零感知。 */
-chk(/\.tabbar\.overflow-left\s*\{[^}]*mask-image:\s*linear-gradient\(to right, transparent 0, #000 18px\)/.test(css),
+chk(/\.tabbar\.overflow-left\s*\{[^}]*mask-image:\s*linear-gradient\(to right, transparent 0, (?:#000|var\(--mask-ink\)) 18px\)/.test(css),
   'CSS overflow-left 渐隐 mask 存在');
 /* 锁的是：同上，右向溢出提示；13 标签未溢出时看似无用，窄窗口下是唯一线索。 */
-chk(/\.tabbar\.overflow-right\s*\{[^}]*mask-image:\s*linear-gradient\(to left, transparent 0, #000 18px\)/.test(css),
+chk(/\.tabbar\.overflow-right\s*\{[^}]*mask-image:\s*linear-gradient\(to left, transparent 0, (?:#000|var\(--mask-ink\)) 18px\)/.test(css),
   'CSS overflow-right 渐隐 mask 存在');
 /* 锁的是：滚动到中间时两侧同时渐隐的组合规则；缺失则中间态退化为单侧提示，
  * 另一侧标签被静默裁掉。 */

@@ -204,7 +204,7 @@ t('R24-39 首页搜索具备展开态与 listbox', () => {
 const css = raw('css/app.css');
 t('R24-40 浅色 toast 文字对比度已加深', () => {
   /* 锁的是：R24-40 白字 on 状态色仅 2.57-3.71:1。 */
-  assert.ok(/toast-success \{ background: #036B26/.test(css) && /--danger-text: #C62828/.test(css));
+  assert.ok(/--toast-success-bg: #036B26/.test(css) && /--danger-text: #C62828/.test(css));
 });
 t('R24-41 toast 长文本可换行且有最大宽度', () => {
   /* 锁的是：R24-41 nowrap + 无 max-width 导致长路径被裁。 */

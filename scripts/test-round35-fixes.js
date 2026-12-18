@@ -1434,7 +1434,7 @@ t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理�
   /* 锁的是：宽度仍走 `+value || 0` 再 Math.max(1) —— 敲 `abc` 得到 1px。 */
   assert.ok(/if \(!Number\.isFinite\(wv\) \|\| wv <= 0\) \{/.test(vf), '抽帧宽度没有校验');
   /* 锁的是：校验了却没有中止（照样弹目录框、照样导出 1px 图）。 */
-  assert.ok(/return toast\('宽度必须是正整数（留空 = 原尺寸）', 'warn'\);/.test(vf), '抽帧宽度非法时没有中止');
+  assert.ok(/return toast\((?:T\()?'宽度必须是正整数（留空 = 原尺寸）'/.test(vf), '抽帧宽度非法时没有中止');
   /* 锁的是：只改校验、请求参数仍用旧表达式 —— 等于没改。 */
   assert.ok(/width: widthParam/.test(vf), '抽帧请求没有用校验后的宽度');
 

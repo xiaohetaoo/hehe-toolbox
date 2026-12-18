@@ -82,6 +82,36 @@
      引用但从未定义，未定义且无 fallback 会让整条 background 声明失效，
      预览区退回透明、失去层次。 */
   --bg-2: color-mix(in srgb, var(--page-bg) 70%, var(--card-bg));
+  /* ---- 组件级固定令牌（R290）----
+   * 原来散落在组件规则里的字面色值统一收到这里：语义集中、改一处生效，
+   * 也避免后续新增组件继续写裸色值。终端/提示条这类「不跟主题」的配色
+   * 同样集中，值与原字面完全一致，视觉零变化。 */
+  --on-solid: #FFFFFF;
+  --mask-ink: #000000;
+  --overlay-bg: rgba(29, 33, 41, 0.45);
+  --overlay-soft: rgba(29, 33, 41, 0.42);
+  --overlay-strong: rgba(0, 0, 0, 0.35);
+  --pick-overlay-bg: rgba(0, 0, 0, 0.25);
+  --shadow-pop: 0 10px 32px rgba(0, 0, 0, .2);
+  --shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16);
+  --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.35);
+  --shadow-drag: 0 14px 34px rgba(0, 0, 0, .22), 0 3px 8px rgba(0, 0, 0, .12);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --chip-ring: rgba(0, 0, 0, 0.12);
+  --chip-shadow: rgba(0, 0, 0, 0.18);
+  --danger-hover-strong: rgba(245, 63, 63, 0.10);
+  --danger-hover-soft: rgba(245, 63, 63, 0.08);
+  --tag-green-bg: rgba(0, 180, 42, 0.12);
+  --tag-orange-bg: rgba(255, 125, 0, 0.12);
+  --tag-red-bg: rgba(245, 63, 63, 0.12);
+  --toast-success-bg: #036B26;
+  --toast-error-bg: #B01717;
+  --toast-warn-bg: #9A4A00;
+  --term-bg: #1D2129;
+  --term-fg: #7EE787;
+  --term-hl: #6CB6FF;
+  --term-err: #FF7B72;
+  --term-dim: #8B949E;
 }
 
 /* ---- 语义层：深色 ---- */
@@ -541,7 +571,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-2);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, .2);
+  box-shadow: var(--shadow-pop);
 }
 .jt-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .jt-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
@@ -573,7 +603,7 @@ html.lite-mode *::after {
   transition-duration: .001ms !important;
   scroll-behavior: auto !important;
 }
-.tb-btn.close:hover { background: var(--danger-solid); color: #fff; }
+.tb-btn.close:hover { background: var(--danger-solid); color: var(--on-solid); }
 
 /* 标签栏
  *
@@ -656,16 +686,16 @@ html.lite-mode *::after {
  *   overflow-left  = 左侧还有内容（scrollLeft > 0）
  *   overflow-right = 右侧还有内容（scrollLeft + clientWidth < scrollWidth） */
 .tabbar.overflow-left {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px);
-  mask-image: linear-gradient(to right, transparent 0, #000 18px);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px);
+  mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px);
 }
 .tabbar.overflow-right {
-  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 18px);
-  mask-image: linear-gradient(to left, transparent 0, #000 18px);
+  -webkit-mask-image: linear-gradient(to left, transparent 0, var(--mask-ink) 18px);
+  mask-image: linear-gradient(to left, transparent 0, var(--mask-ink) 18px);
 }
 .tabbar.overflow-left.overflow-right {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px, var(--mask-ink) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px, var(--mask-ink) calc(100% - 18px), transparent 100%);
 }
 
 .tab:hover { color: var(--primary-text); background: var(--nav-hover); }
@@ -751,7 +781,7 @@ html.lite-mode *::after {
   border-radius: 10px;
   overflow: hidden;
   background: var(--card-bg);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-menu);
   border: 1px solid var(--border);
   /* 入场：从略小、略透明放大到位 —— 让"提起"这个动作有实感。
      120ms 足够短，不会拖慢跟手。 */
@@ -1010,7 +1040,7 @@ html.lite-mode *::after {
 }
 .fav-batch-checkbox:hover { border-color: var(--primary); }
 .fav-batch-checkbox.on,
-.fav-batch-checkbox.partial { background: var(--primary); border-color: var(--primary); color: #fff; }
+.fav-batch-checkbox.partial { background: var(--primary); border-color: var(--primary); color: var(--on-solid); }
 .fav-batch-checkbox .icon { width: 12px; height: 12px; }
 /* 键盘用户必须看得见焦点 —— 否则 Tab 到一个看不见的方框 */
 .fav-batch-checkbox:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -1030,7 +1060,7 @@ html.lite-mode *::after {
 .tool-card.selectable { cursor: pointer; }
 .tool-card.selectable:hover { transform: none; }   /* 选择态不位移，避免点偏 */
 .tool-card.checked { border-color: var(--primary); background: var(--hover-fill); }
-.tool-card.checked .tc-check { background: var(--primary); border-color: var(--primary); color: #fff; }
+.tool-card.checked .tc-check { background: var(--primary); border-color: var(--primary); color: var(--on-solid); }
 /* 选择态的卡片不再需要「打开工具」的悬停提示 */
 .tool-card.selectable .tc-name { color: var(--text-1); }
 /* 【选择态的名称要给勾选框让位】管理态下 CardMenu.decorate 不跑，
@@ -1239,10 +1269,10 @@ html.lite-mode *::after {
 .btn-secondary:hover:not(:disabled) { background: var(--primary-light); }
 .btn-text { color: var(--primary-text); padding: 0 8px; }
 .btn-text:hover:not(:disabled) { color: var(--primary-text); background: var(--primary-light); }
-.btn-danger { background: var(--danger-solid); color: #fff; }
+.btn-danger { background: var(--danger-solid); color: var(--on-solid); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-solid); filter: brightness(1.06); }
 .btn-danger-plain { background: transparent; color: var(--danger-text); }
-.btn-danger-plain:hover:not(:disabled) { background: rgba(245, 63, 63, 0.08); }
+.btn-danger-plain:hover:not(:disabled) { background: var(--danger-hover-soft); }
 .btn-sm { height: 26px; padding: 0 10px; font-size: 12px; }
 .btn-lg { height: 38px; padding: 0 22px; font-size: 15px; }
 
@@ -1431,7 +1461,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .file-list .fl-path { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-list .fl-size { flex: none; font-size: 11px; color: var(--text-3); min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .file-list .fl-del { flex: none; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
-.file-list .fl-del:hover:not(:disabled) { background: rgba(245, 63, 63, 0.1); color: var(--danger); }
+.file-list .fl-del:hover:not(:disabled) { background: var(--danger-hover-strong); color: var(--danger); }
 .file-list .fl-del:disabled { cursor: not-allowed; opacity: 0.35; }
 .file-list.locked .fl-row { opacity: 0.75; }
 /* 行内缩略图（长截图拼接用）：固定尺寸，避免原图尺寸把行撑高 */
@@ -1444,7 +1474,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
  * 深底/绿字/蓝高亮/红错误是所有终端的通用约定，用户对它有稳定预期；
  * 跟随主题反而在浅色主题下变成「白底绿字」没法读。 */
 .term {
-  background: #1D2129; color: #7EE787; font-family: Consolas, "Courier New", monospace; font-size: 12px;
+  background: var(--term-bg); color: var(--term-fg); font-family: Consolas, "Courier New", monospace; font-size: 12px;
   border-radius: 8px; padding: 12px; overflow: auto; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
   max-height: 380px; min-height: 120px; user-select: text; cursor: text;
   /* 【深色主题下要一条内描边】这个底是写死的 #1D2129，而深色主题的卡片底在
@@ -1453,9 +1483,9 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
    * 描边走 --text-3 混透明，浅色/深色都自适应。 */
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 20%, transparent);
 }
-.term .t-hl { color: #6CB6FF; }
-.term .t-err { color: #FF7B72; }
-.term .t-dim { color: #8B949E; }
+.term .t-hl { color: var(--term-hl); }
+.term .t-err { color: var(--term-err); }
+.term .t-dim { color: var(--term-dim); }
 
 /* 进度条 */
 .progress { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
@@ -1479,7 +1509,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .switch::before { content: ''; position: absolute; inset: -4px -2px; }
 .switch::after {
   content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%;
-  background: #fff; transition: transform 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+  background: var(--on-solid); transition: transform 0.2s; box-shadow: var(--shadow-knob);
 }
 .switch.on { background: var(--primary); }
 .switch.on::after { transform: translateX(20px); }
@@ -1491,9 +1521,9 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 /* 标签 tag */
 .tag { display: inline-flex; align-items: center; padding: 1px 8px; font-size: 12px; border-radius: 3px; line-height: 20px; }
 .tag-blue { background: var(--primary-light); color: var(--primary-text); }
-.tag-green { background: rgba(0, 180, 42, 0.12); color: var(--success-text); }
-.tag-orange { background: rgba(255, 125, 0, 0.12); color: var(--warning-text); }
-.tag-red { background: rgba(245, 63, 63, 0.12); color: var(--danger-text); }
+.tag-green { background: var(--tag-green-bg); color: var(--success-text); }
+.tag-orange { background: var(--tag-orange-bg); color: var(--warning-text); }
+.tag-red { background: var(--tag-red-bg); color: var(--danger-text); }
 .tag-gray { background: var(--page-bg); color: var(--text-3); }
 
 /* Toast */
@@ -1510,16 +1540,16 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
   /* 长路径/长错误不能 nowrap 裁掉（R24-41）。 */
   max-width: min(480px, 80vw); white-space: normal; word-break: break-all; text-align: left;
 }
-.toast.toast-success { background: #036B26; }
-.toast.toast-error { background: #B01717; }
-.toast.toast-warn { background: #9A4A00; }
+.toast.toast-success { background: var(--toast-success-bg); }
+.toast.toast-error { background: var(--toast-error-bg); }
+.toast.toast-warn { background: var(--toast-warn-bg); }
 .toast.leaving { animation: toastOut 0.25s ease forwards; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(-12px); } }
 
 /* 弹窗 */
 .modal-mask {
-  position: fixed; inset: 0; background: rgba(29, 33, 41, 0.45); z-index: 1500;
+  position: fixed; inset: 0; background: var(--overlay-bg); z-index: 1500;
   display: flex; align-items: center; justify-content: center; animation: fadeIn 0.15s ease;
 }
 .modal {
@@ -1543,7 +1573,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .loading-block .spinner { margin-right: 8px; }
 
 /* 取色放大镜 */
-.pick-overlay { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,0.25); cursor: crosshair; }
+.pick-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--pick-overlay-bg); cursor: crosshair; }
 .pick-magnifier { position: fixed; width: 160px; height: 160px; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow-modal); border: 2px solid var(--card-bg); pointer-events: none; z-index: 3001; image-rendering: pixelated; }
 .pick-info { position: fixed; z-index: 3001; background: var(--card-bg); border-radius: 6px; padding: 6px 10px; font-size: 12px; box-shadow: var(--shadow-modal); pointer-events: none; font-family: Consolas, monospace; }
 
@@ -2002,7 +2032,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .drop-overlay {
   position: fixed; inset: 0; z-index: 9000; display: flex;
   align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--primary) 10%, rgba(0, 0, 0, 0.35));
+  background: color-mix(in srgb, var(--primary) 10%, var(--overlay-strong));
   opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity 0.12s, visibility 0.12s;
 }
@@ -2015,7 +2045,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
    * 背景会退化为透明 —— 暗色主题下遮罩里只剩虚线框和文字浮在半透明黑上，
    * 卡片本身"消失"。面板分组标题 sticky 底色同理。 */
   background: var(--card-bg);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-dialog);
 }
 .drop-overlay-icon {
   width: 40px; height: 40px; border-radius: 50%;
@@ -2158,7 +2188,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .startup-name { width: 132px; flex: none; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
 .startup-bar { flex: 1; height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .startup-bar-fill { height: 100%; width: 0; border-radius: 3px; background: var(--primary); opacity: .55; }
-.startup-bar-fill.slow { opacity: 1; background: var(--warning, #d97706); }
+.startup-bar-fill.slow { opacity: 1; background: var(--warning); }
 .startup-ms { width: 68px; flex: none; text-align: right; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
 /* 配置导入预览 */
@@ -2174,8 +2204,8 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .env-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border-light); }
 .env-row:last-of-type { border-bottom: none; }
 .env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
-.env-dot.ok { background: var(--success, #16a34a); }
-.env-dot.bad { background: var(--danger-solid, #dc2626); }
+.env-dot.ok { background: var(--success); }
+.env-dot.bad { background: var(--danger-solid); }
 .env-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-1); }
 .env-state { font-size: 12px; color: var(--text-3); }
 .env-path { max-height: 90px; overflow: auto; white-space: pre-wrap; padding: 6px 8px; border-radius: 6px; background: var(--bg-2); }
@@ -2223,7 +2253,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
    用户从任何工具里唤起它，都不该被工具自己的弹窗压在下面。 */
 .cmdk-mask {
   position: fixed; inset: 0; z-index: 2000;
-  background: rgba(29, 33, 41, 0.42);
+  background: var(--overlay-soft);
   display: flex; align-items: flex-start; justify-content: center;
   padding-top: 14vh;
   opacity: 0; transition: opacity 0.14s ease;
@@ -2313,8 +2343,8 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 }
 .chain-report-name { flex-shrink: 0; min-width: 140px; color: var(--text-1); }
 .chain-report-ok { color: var(--text-3); word-break: break-all; }
-.chain-report-err { color: var(--danger-text, #C62828); word-break: break-all; }
-.chain-report-row.bad .chain-report-name { color: var(--danger-text, #C62828); }
+.chain-report-err { color: var(--danger-text); word-break: break-all; }
+.chain-report-row.bad .chain-report-name { color: var(--danger-text); }
 
 /* ============ Markdown 预览（.md-view）============
  *
@@ -2338,7 +2368,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   padding: 1px 5px; border-radius: 3px; font-size: 13px;
 }
 .md-view pre {
-  background: var(--code-bg); color: #7EE787;
+  background: var(--code-bg); color: var(--term-fg);
   padding: 12px; border-radius: 6px; overflow: auto;
   /* 【1px 内描边把边界说清楚】深色主题下代码块只比卡片深一档，光靠底色差别
    * 在低亮度屏上几乎看不出来。描边颜色走 --text-3 混透明，浅色/深色自适应，
@@ -2369,12 +2399,12 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   aspect-ratio: 1 / 1; border-radius: 6px; cursor: pointer;
   /* 描边用低透明度黑/白各一层：浅色块需要深边、深色块需要浅边，
      单一层会在另一种情况下看不见边界。 */
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12);
+  box-shadow: inset 0 0 0 1px var(--chip-ring);
   transition: transform 0.12s, box-shadow 0.12s;
 }
 .color-chip:hover {
   transform: scale(1.08);
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.18);
+  box-shadow: inset 0 0 0 1px var(--chip-ring), 0 2px 8px var(--chip-shadow);
 }
 .color-chip:focus-visible {
   outline: 2px solid var(--primary); outline-offset: 2px;
@@ -2524,7 +2554,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   pointer-events: none;
   /* 【必须留过渡】松手落位要滑回去，没有过渡会瞬间跳 */
   transition: transform 200ms cubic-bezier(.2,.8,.2,1), box-shadow 160ms ease;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, .22), 0 3px 8px rgba(0, 0, 0, .12);
+  box-shadow: var(--shadow-drag);
   will-change: transform;
   cursor: grabbing;
   /* 拖起来时略微提亮，和"拿在手上"的心理模型一致 */
@@ -2537,7 +2567,7 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
 .tool-card-placeholder {
   border: 2px dashed var(--primary);
   border-radius: 10px;
-  background: var(--primary-light, rgba(59, 130, 246, .06));
+  background: var(--primary-light);
   opacity: .6;
   /* 占位块出现时轻微淡入，不要突然冒出来 */
   animation: ph-in 140ms ease;
