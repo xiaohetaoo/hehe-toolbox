@@ -507,6 +507,17 @@
           /* 这一趟已被取代（切页后又开了一批）：界面属于新那趟，不再写 */
           if (runToken !== targetRunSeq) return;
 
+          if (canceled) {
+            for (let i = 0; i < files.length; i++) {
+              const row = picker.list.rowAt(i);
+              if (!row) continue;
+              const tag = row.querySelector('.ts-tag');
+              if (tag && /tag-(red|green|blue)/.test(tag.className)) continue;
+              const fill = row.querySelector('.ts-fill');
+              if (fill && parseFloat(fill.style.width) >= 100) continue;
+              setRow(i, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
+            }
+          }
           prog.set(100);
           /* 【「已请求停止」不等于「已停止」】
            * 原来这里写「已停止：成功 N」，但：
