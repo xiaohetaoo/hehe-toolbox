@@ -227,7 +227,7 @@
         sensitiveTouched = true;
         sensitiveTtl = v ? SENSITIVE_TTL_MIN : 0;
         try { await invoke(Channels.CHANNELS.STORE.SET, 'settings.clipSensitiveTtl', sensitiveTtl); } catch (e) {}
-        if (v) sweepSensitive();
+        if (v) sweepSensitive().catch(() => {});
         render();
       });
       /* 上次清理时间：开关开着时也要定期扫，不能只在进页面/切换开关时扫。

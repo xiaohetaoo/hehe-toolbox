@@ -209,7 +209,7 @@
               latencies.push(parseFloat(m[1]));
               if (latencies.length > 120) latencies.shift();
               el.className = 't-hl';
-            } else if (/超时|timed out|unreachable|失败/i.test(line)) { sent++; el.className = 't-err'; }
+            } else if (/超时|timed out|unreachable|失败|无法访问|不可达|找不到主机/i.test(line)) { sent++; el.className = 't-err'; }
             term.appendChild(el);
             if (term.children.length > 300) term.firstChild.remove();
             term.scrollTop = term.scrollHeight;

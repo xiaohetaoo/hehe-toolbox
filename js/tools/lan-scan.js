@@ -157,7 +157,7 @@
           if (myUnsub) { try { myUnsub(); } catch (e) {} }
           if (unsub === myUnsub) unsub = null;
           /* 进度条同理：旧的一趟收尾时不能把新一趟正在用的进度条藏掉。 */
-          if (runToken === scanRunSeq) prog.hide();
+          if (runToken === scanRunSeq) { prog.hide(); curJobId = null; }
           /* 【按钮必须在这里恢复】doScan 走了 guard：这个 async 函数返回后
            * guard 才解锁，但按钮的 disabled 是 doScanOnce 自己置的，
            * 没人恢复就会一直灰着 —— 用户以为扫描没结束。

@@ -99,7 +99,7 @@ t('R26-04 LAN 扫描并发：旧一趟收尾不能拆掉新一趟的订阅/进�
   /* 锁的是：外层当前订阅必须指向本趟句柄，页面 cleanup 才能退掉它。 */
   assert.ok(/unsub = myUnsub;/.test(src), '外层当前订阅没有指向本趟句柄');
   /* 锁的是：进度条只在仍是本趟时才隐藏，旧一趟不得遮住新一趟。 */
-  assert.ok(/if \(runToken === scanRunSeq\) prog\.hide\(\);/.test(src), '旧一趟仍会隐藏新一趟的进度条');
+  assert.ok(/if \(runToken === scanRunSeq\) \{ prog\.hide\(\); curJobId = null; \}/.test(src), '旧一趟仍会隐藏新一趟的进度条或扫完未清 job');
 });
 
 t('R26-05 HOSTS.BACKUP 与 WRITE/RESTORE 共用同一把串行锁', () => {

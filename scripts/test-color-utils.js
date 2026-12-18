@@ -14,6 +14,17 @@ t('HEX/RGB/HSL/HSV 基础互转与非法 HEX 报错', () => {
   assert.deepStrictEqual(C.hsvToRgb(240, 100, 100).map(Math.round), [0, 0, 255]);
   assert.throws(() => C.hexToRgb('#12'), /HEX/);
 });
+t('颜色输入解析严格：负数、尾随垃圾与多余分量都报错', () => {
+  assert.deepStrictEqual(C.parseRgb('22, 93, 255'), [22, 93, 255]);
+  assert.throws(() => C.parseRgb('-1, 0, 0'), /0–255/);
+  assert.throws(() => C.parseRgb('12, 34, 56, 78'), /RGB/);
+  assert.throws(() => C.parseRgb('12, 34, 56 junk'), /RGB/);
+  assert.deepStrictEqual(C.parseHsl('217, 100%, 55%'), [217, 100, 55]);
+  assert.throws(() => C.parseHsl('-30, 100%, 50%'), /色相/);
+  assert.throws(() => C.parseHsl('30, 100%, 50%, 9'), /HSL/);
+  assert.deepStrictEqual(C.parseHsv('218, 91%, 100%'), [218, 91, 100]);
+  assert.throws(() => C.parseCmyk('0, 91%, 100%, 0%, 1'), /CMYK/);
+});
 t('CMYK 换算', () => {
   assert.deepStrictEqual(C.rgbToCmyk(255, 0, 0), [0, 100, 100, 0]);
   assert.deepStrictEqual(C.rgbToCmyk(0, 0, 255), [100, 100, 0, 0]);
