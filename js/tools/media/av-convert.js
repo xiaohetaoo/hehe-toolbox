@@ -54,15 +54,118 @@ register({
         }
       });
       const startBtn = btn('开始转换', 'btn-primary', run, 'send');
-      /* 【per-run 序号 + 页面级清理】（同 video-press / video-trim 的三点理由）
-       * ① 取消/离开立刻递增序号；
-       * ② 清理在 render 时注册（原来在 await STATUS 之后才注册，切页窗口里
-       *    旧页面没有清理，稍后的注册会挂到新页面队列上）；
-       * ③ 离开页面必须 kill（与下载/搜索同一口径）。 */
+      /* 【per-run 序号 + 页面级清理 + 后台续跑】
+       * ① 用户取消/预检阶段离页：递增序号作废在飞 run()，已发出的任务立即 kill；
+       * ② 长任务已进入主进程（jobStarted）后离页：按 JobQueue 分级保留任务，
+       *    退订/序号都不动，原 run() 的进度与收尾继续写回保活页面，回页即接上；
+       * ③ 页面被保活淘汰后重建：回页查 JOB.LIST 认领仍在跑的 avc 任务，可看进度与取消。 */
       let convRunSeq = 0;
       let pageUnsub = null;
-      function pageCleanup(leftPage) {
+      let jobStarted = false;
+      let onScreen = true;
+      let adoptedId = null;
+      let bgPoll = null;
+      function resetConvUi() {
+        startBtn.disabled = false; cancelBtn.disabled = true;
+        try { picker.setLocked(false); } catch (e) {}
+      }
+      function clearBgPoll() {
+        if (bgPoll) { clearTimeout(bgPoll); bgPoll = null; }
+      }
+      function finishAdopted(msg) {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetConvUi();
+        if (msg) status.textContent = msg;
+      }
+      function detachAdopted() {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub({ retire: false }); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetConvUi();
+      }
+      function adoptJob(id) {
+        adoptedId = id; runJobId = id; running = true; jobStarted = false;
+        startBtn.disabled = true; cancelBtn.disabled = false;
+        try { picker.setLocked(true); } catch (e) {}
+        status.textContent = '检测到后台转换任务，正在接上进度…';
+        if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
+          pageUnsub = window.JobPrefix.subscribe('avc', (d) => {
+            try {
+              const j = JSON.parse(d.data || '{}');
+              if (j.stage === 'start') status.textContent = '后台转换中…';
+              else if (j.pct != null) status.textContent = '后台转换中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%';
+              else if (j.done) status.textContent = '后台转换中：已完成一项';
+            } catch (e) {}
+          }, { claimId: id });
+        }
+        const poll = async () => {
+          if (adoptedId !== id || !onScreen) return;
+          let list;
+          try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
+          if (adoptedId !== id || !onScreen) return;
+          const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
+          if (!still) { finishAdopted('后台转换任务已结束'); return; }
+          bgPoll = setTimeout(poll, 1500);
+        };
+        clearBgPoll();
+        bgPoll = setTimeout(poll, 1500);
+      }
+      async function checkBackgroundJob() {
+        if (adoptedId || running || !onScreen) return;
+        const JL = Channels.CHANNELS.JOB && Channels.CHANNELS.JOB.LIST;
+        if (!JL || !window.JobPrefix || typeof window.JobPrefix.belongsTo !== 'function') return;
+        let list;
+        try { list = await invoke(JL); } catch (e) { return; }
+        if (adoptedId || running || !onScreen) return;
+        const found = (Array.isArray(list) ? list : []).find(it => it && window.JobPrefix.belongsTo(String(it.id || ''), 'avc'));
+        if (found) adoptJob(String(found.id));
+      }
+      function cancelRun() {
+        if (adoptedId) {
+          const id = adoptedId;
+          finishAdopted('已取消后台转换');
+          invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
+          return;
+        }
         convRunSeq++;
+        jobStarted = false;
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
+          runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 没有 runJobId 时保留订阅：accepted 仍在路上时由回调的过期分支补杀。 */
+        running = false;
+        try {
+          resetConvUi();
+          for (let i = 0; i < picker.paths.length; i++) {
+            const row = picker.list.rowAt(i);
+            const tag = row && row.querySelector('.av-tag');
+            const bar = row && row.querySelector('.progress-fill');
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; }
+            if (bar) bar.style.width = '0%';
+          }
+          status.textContent = '已取消转换，已完成的文件保留';
+        } catch (e) {}
+      }
+      function pageCleanup(leftPage) {
+        onScreen = false;
+        if (adoptedId) { detachAdopted(); return; }
+        if (!running) return;
+        /* 长任务已在主进程运行且分级为可续跑（avc 是 long 档）：保留任务与订阅，
+         * 原 run() 收尾会继续更新这块保活 DOM；回页 onEnter 恢复按钮状态。 */
+        const keep = leftPage !== false && jobStarted
+          && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
+        if (keep) {
+          if (status.textContent && !/^完成|^✗/.test(status.textContent)) {
+            status.textContent = '转换在后台继续，可在顶栏任务中心查看进度';
+          }
+          return;
+        }
+        convRunSeq++;
+        jobStarted = false;
         if (runJobId) {
           invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {});
           runJobId = null;
@@ -72,39 +175,38 @@ register({
          * 保留订阅让回调收到首个事件后拿 id 去 kill 并自行退订；invoke 失败时由 finally 清理。 */
         running = false;
         try {
-          startBtn.disabled = false; cancelBtn.disabled = true;
-          picker.setLocked(false);
+          resetConvUi();
           /* 取消后行上还挂着「转换中」：任务已停，不会再有结果事件来改它 */
           for (let i = 0; i < picker.paths.length; i++) {
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray'; }
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; }
             if (bar) bar.style.width = '0%';
           }
           /* 【状态行必须说话】原来取消后状态行停在空白或上一轮的"完成：…" */
           if (!/^完成|^✗/.test(status.textContent || '')) status.textContent = leftPage !== false ? '已离开页面，转换已取消' : '已取消转换，已完成的文件保留';
         } catch (e) {}
       }
-      /* 【页面生命周期】pageCleanup 与 onEnter 的具体动作不变，只把
-       * 注册方式换成统一接入（模块缺失时是空壳，但 onLeave/onEnter 仍执行）。 */
+      function enterPage() {
+        onScreen = true;
+        try {
+          if (running && !adoptedId) { startBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
+          else if (!running) resetConvUi();
+          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+        } catch (e) {}
+        checkBackgroundJob();
+      }
+      /* 【页面生命周期】注册统一接入；模块缺失时退回 App 旧钩子。 */
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('av-convert', {
           onLeave() { pageCleanup(true); },
-          onEnter() {
-            try { if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
-            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
-          },
+          onEnter() { enterPage(); },
         })
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
-      if (!lc && window.App.onEnter) {
-        window.App.onEnter(() => {
-          try { if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
-        });
-      }
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { pageCleanup(false); }, 'square');
+      if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
+      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
       // 目标格式变了只刷新行上的「→ XXX」标签，不重建列表（重建会丢掉进度状态）
       /* 【按目标格式收敛参数区】音频容器（mp3/m4a/wav/flac）用不到视频编码、
@@ -138,6 +240,7 @@ register({
          * 所以先占位、再用 try/finally 保证每条早退路径都复位。 */
         const runToken = ++convRunSeq;
         running = true; startBtn.disabled = true;
+        jobStarted = false; adoptedId = null;
         let unsub = null;
         try {
           const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
@@ -178,15 +281,16 @@ register({
             if (!row) return;
             const tag = row.querySelector('.av-tag');
             const bar = row.querySelector('.progress-fill');
-            if (j.stage === 'start') { if (tag) { tag.textContent = '转换中'; tag.className = 'tag tag-orange'; } return; }
+            if (j.stage === 'start') { if (tag) { tag.textContent = '转换中'; tag.className = 'tag tag-orange av-tag'; } return; }
             if (j.pct != null && bar) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red'); }
+            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
           } catch (e) {}
           });
           /* 【交给页面级清理，不在这里追加 App.onCleanup】见 pageCleanup 的说明 */
           pageUnsub = unsub;
           if (runToken !== convRunSeq) return;
           const crfNum = parseInt(crfIn.value, 10);
+          jobStarted = true;
           try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.CONVERT, {
             items: picker.paths, outDir,
@@ -209,21 +313,22 @@ register({
             const row = picker.list.rowAt(i);
             if (row && !res.ok) {
               const tag = row.querySelector('.av-tag');
-              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red'; }
+              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red av-tag'; }
               const errEl = row.querySelector('.av-err'); if (errEl) errEl.textContent = res.err;
             }
           });
           const okN = r.results.filter(x => x.ok).length;
           status.textContent = `完成：成功 ${okN} / 失败 ${r.results.length - okN}，输出目录 ${outDir}`;
-          toast(`转换完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          if (onScreen) toast(`转换完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
           } catch (e) {
           /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */
           if (runToken !== convRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
-          toast(window.api.errText(e), 'error');
+          if (onScreen) toast(window.api.errText(e), 'error');
           }
         } finally {
+          jobStarted = false;
           /* 【过期的那趟不许改界面】（取消/切页后界面属于下一趟） */
           if (runToken === convRunSeq) {
             /* 【复位必须无条件执行】上面每一条早退路径（未选文件之外的：
@@ -248,6 +353,7 @@ register({
           h('span', { class: 'form-label', style: { minWidth: 'auto' } }, 'GIF宽度'), gifWIn),
         div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', cancelBtn, status)));
+      checkBackgroundJob();
     }
   })
 })();

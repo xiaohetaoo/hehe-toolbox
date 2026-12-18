@@ -229,19 +229,84 @@
       prog.hide();
       const status = div('field-hint', '');
       const goBtn = btn('开始裁剪', 'btn-primary', run, 'scissors');
-      /* 【per-run 序号 + 页面级清理】（同 video-press 的三点理由）
-       * ① 取消/离开立刻递增序号，在飞的 run() 在下一个检查点作废；
-       * ② 清理在 render 时就注册 —— 原来在 await STATUS / UNIQUE_PATH
-       *    之后才 App.onCleanup(unsub)，用户在这段窗口切页时旧页面没有
-       *    任何清理，稍后的注册会挂到**新页面**的队列上；
-       * ③ 离开页面必须 kill（与下载/搜索同一口径）。 */
+      /* 【per-run 序号 + 页面级清理 + 后台续跑】
+       * ① 取消/预检阶段离页：递增序号作废在飞 run()，已发出的任务立即 kill；
+       * ② 长任务已进入主进程（jobStarted）后离页：按 JobQueue 分级保留任务，
+       *    原 run() 的进度与收尾继续写回保活页面，回页即接上；
+       * ③ 页面被保活淘汰后重建：回页查 JOB.LIST 认领仍在跑的 vtr 任务。 */
       let trimRunSeq = 0;
       let pageUnsub = null;
-      function pageCleanup(leftPage) {
+      let jobStarted = false;
+      let onScreen = true;
+      let adoptedId = null;
+      let bgPoll = null;
+      function resetTrimUi() {
+        goBtn.disabled = false; cancelBtn.disabled = true;
+        try { picker.setLocked(false); } catch (e) {}
+      }
+      function clearBgPoll() {
+        if (bgPoll) { clearTimeout(bgPoll); bgPoll = null; }
+      }
+      function finishAdopted(msg) {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetTrimUi();
+        try { prog.hide(); prog.set(0); } catch (e) {}
+        if (msg) status.textContent = msg;
+      }
+      function detachAdopted() {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub({ retire: false }); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetTrimUi();
+      }
+      function adoptJob(id) {
+        adoptedId = id; runJobId = id; running = true; jobStarted = false;
+        goBtn.disabled = true; cancelBtn.disabled = false;
+        try { picker.setLocked(true); } catch (e) {}
+        try { prog.show(); prog.set(0); } catch (e) {}
+        status.textContent = '检测到后台裁剪任务，正在接上进度…';
+        status.style.color = '';
+        if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
+          pageUnsub = window.JobPrefix.subscribe('vtr', (d) => {
+            try {
+              const j = JSON.parse(d.data || '{}');
+              if (j.pct != null) { prog.set(j.pct); status.textContent = '后台裁剪中：' + Math.round(j.pct || 0) + '%'; }
+            } catch (e) {}
+          }, { claimId: id });
+        }
+        const poll = async () => {
+          if (adoptedId !== id || !onScreen) return;
+          let list;
+          try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
+          if (adoptedId !== id || !onScreen) return;
+          const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
+          if (!still) { finishAdopted('后台裁剪任务已结束'); return; }
+          bgPoll = setTimeout(poll, 1500);
+        };
+        clearBgPoll();
+        bgPoll = setTimeout(poll, 1500);
+      }
+      async function checkBackgroundJob() {
+        if (adoptedId || running || !onScreen) return;
+        const JL = Channels.CHANNELS.JOB && Channels.CHANNELS.JOB.LIST;
+        if (!JL || !window.JobPrefix || typeof window.JobPrefix.belongsTo !== 'function') return;
+        let list;
+        try { list = await invoke(JL); } catch (e) { return; }
+        if (adoptedId || running || !onScreen) return;
+        const found = (Array.isArray(list) ? list : []).find(it => it && window.JobPrefix.belongsTo(String(it.id || ''), 'vtr'));
+        if (found) adoptJob(String(found.id));
+      }
+      function cancelRun() {
+        if (adoptedId) {
+          const id = adoptedId;
+          finishAdopted('已取消后台裁剪');
+          invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
+          return;
+        }
         trimRunSeq++;
-        /* 预览正在播放时切页：DOM 摘除不会自动暂停 <video>，音轨会继续输出。
-         * 只 pause 不清 src —— 回页时用户还要看到原来的预览位置（R24-10）。 */
-        try { video.pause(); } catch (e) {}
+        jobStarted = false;
         if (runJobId) {
           invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
           if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
@@ -250,8 +315,41 @@
          * 由回调的过期分支拿到 id 后立即 kill 并退订；invoke 失败由 finally 清理。 */
         running = false;
         try {
-          goBtn.disabled = false; cancelBtn.disabled = true;
-          picker.setLocked(false);
+          resetTrimUi();
+          prog.hide(); prog.set(0);
+          status.textContent = '已取消裁剪（残片已清理）';
+          status.style.color = '';
+        } catch (e) {}
+      }
+      function pageCleanup(leftPage) {
+        onScreen = false;
+        /* 预览正在播放时切页：DOM 摘除不会自动暂停 <video>，音轨会继续输出。
+         * 只 pause 不清 src —— 回页时用户还要看到原来的预览位置（R24-10）。 */
+        try { video.pause(); } catch (e) {}
+        if (adoptedId) { detachAdopted(); return; }
+        if (!running) return;
+        /* 长任务已在主进程运行且分级为可续跑（vtr 是 long 档）：保留任务与订阅，
+         * 原 run() 收尾会继续更新这块保活 DOM；回页 onEnter 恢复按钮状态。 */
+        const keep = leftPage !== false && jobStarted
+          && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
+        if (keep) {
+          if (status.textContent && !/^完成|^失败/.test(status.textContent)) {
+            status.textContent = '裁剪在后台继续，可在顶栏任务中心查看进度';
+            status.style.color = '';
+          }
+          return;
+        }
+        trimRunSeq++;
+        jobStarted = false;
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 无 runJobId 时保留订阅到首个事件：accepted 可能在取消时仍在路上，
+         * 由回调的过期分支拿到 id 后立即 kill 并退订；invoke 失败由 finally 清理。 */
+        running = false;
+        try {
+          resetTrimUi();
           prog.hide(); prog.set(0);
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」。 */
           if (status.textContent && !/^完成|^失败/.test(status.textContent)) {
@@ -260,25 +358,25 @@
           }
         } catch (e) {}
       }
-      /* 【页面生命周期】pageCleanup(true) 与 onEnter 的动作不变，
-       * 只把注册方式换成统一接入（模块缺失时是空壳，但两者仍会执行）。 */
+      function enterPage() {
+        onScreen = true;
+        try {
+          if (running && !adoptedId) { goBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
+          else if (!running) resetTrimUi();
+          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+        } catch (e) {}
+        checkBackgroundJob();
+      }
+      /* 【页面生命周期】统一接入；模块缺失时退回 App 旧钩子。 */
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('video-trim', {
           onLeave() { pageCleanup(true); },
-          onEnter() {
-            try { if (!running) { goBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
-            try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
-          },
+          onEnter() { enterPage(); },
         })
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
-      if (!lc && window.App.onEnter) {
-        window.App.onEnter(() => {
-          try { if (!running) { goBtn.disabled = false; cancelBtn.disabled = true; } } catch (e) {}
-          try { if (/^已离开页面/.test(status.textContent || '')) status.textContent = ''; } catch (e) {}
-        });
-      }
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { pageCleanup(false); }, 'square');
+      if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
+      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
 
       async function run() {
@@ -293,6 +391,7 @@
          * 参数校验失败时也要复位，所以统一用 try/finally 收口。 */
         const runToken = ++trimRunSeq;
         running = true; goBtn.disabled = true;
+        jobStarted = false; adoptedId = null;
         let unsub = null;
         try {
           const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
@@ -345,6 +444,7 @@
            * 用户已切页时就成了新页面的负担。 */
           pageUnsub = unsub;
           if (runToken !== trimRunSeq) return;
+          jobStarted = true;
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.TRIM, {
             input: src, out, start, duration: du, mode
@@ -374,15 +474,16 @@
               + Math.abs(drift).toFixed(2) + ' 秒，快速模式会把起点吸附到最近的关键帧）';
             status.style.color = 'var(--warning-text)';
           }
-          toast('裁剪完成', 'success');
+          if (onScreen) toast('裁剪完成', 'success');
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
           status.textContent = '失败：' + window.api.errText(e);
           status.style.color = 'var(--danger-text)';
-          toast(window.api.errText(e), 'error');
+          if (onScreen) toast(window.api.errText(e), 'error');
         }
         } finally {
+          jobStarted = false;
           /* 【过期的那趟不许改界面】用户点了取消或切走了，界面属于下一趟。 */
           if (runToken === trimRunSeq) {
             /* 复位必须无条件执行 —— 包括"参数无效"这类早退路径，
@@ -415,6 +516,7 @@
           + '快速模式不重新编码，但起点会吸附到最近的关键帧，实际可能比设定早几秒，'
           + '且不能用于需要精确起点的场合。')),
         div('form-row', goBtn, ' ', cancelBtn, status, prog.el)));
+      checkBackgroundJob();
 
       page.appendChild(div('card', div('card-title', '说明'),
         div('field-hint', '输出为「原文件名_trim.扩展名」，保存在源文件所在目录；重复裁剪不会覆盖之前的成品。'),

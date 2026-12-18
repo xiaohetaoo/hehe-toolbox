@@ -88,6 +88,8 @@ function makeRunner(relPath, opts) {
     let convRunSeq = 0, pressRunSeq = 0, trimRunSeq = 0;
     /* 页面级清理相关的变量（run 里会写入 pageUnsub） */
     let pageUnsub = null;
+    /* 后台续跑状态（#115 起 run 里会读写这三个） */
+    let jobStarted = false, onScreen = true, adoptedId = null;
     /* video-trim 把开始按钮叫 goBtn，另外两个叫 startBtn —— 三个工具各自
      * 独立演进过命名。这里给个别名，免得为它单独开一套桩。 */
     const goBtn = startBtn;

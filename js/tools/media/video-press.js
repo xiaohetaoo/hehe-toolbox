@@ -67,18 +67,83 @@ register({
       const status = h('span', { class: 'field-hint' }, '');
       let running = false;
       let runJobId = null; // 本页任务的 job id：按 id 精确取消，避免 cancel-latest 取消到别的任务
-      /* 【per-run 序号 + 页面级清理】三件事必须一起做：
-       *   ① 序号：停止/取消立刻递增，让在飞的 run() 在下一个检查点作废；
-       *   ② 清理在**render 时**就注册（不能等 await STATUS 之后）——
-       *      否则用户在这段预检 await 期间切页时，旧页面没有任何 cleanup，
-       *      稍后 App.onCleanup(unsub) 会挂到**新页面**的全局队列里，
-       *      旧订阅没人退、新页面离开时还替旧页面退订，归属全乱；
-       *   ③ 离开页面必须 kill（与下载/搜索同一口径）——
-       *      否则切走后 ffmpeg 继续写盘，而页面已没有任何进度与取消入口。 */
+      /* 【per-run 序号 + 页面级清理 + 后台续跑】
+       * ① 用户取消/预检阶段离页：递增序号作废在飞 run()，已发出的任务立即 kill；
+       * ② 长任务已进入主进程（jobStarted）后离页：按 JobQueue 分级保留任务，
+       *    原 run() 的进度与收尾继续写回保活页面，回页即接上；
+       * ③ 页面被保活淘汰后重建：回页查 JOB.LIST 认领仍在跑的 prs 任务。 */
       let pressRunSeq = 0;
       let pageUnsub = null;       // 当前 job:stream 的退订函数（由 run 写入）
-      function pageCleanup(leftPage) {
-        pressRunSeq++;            // 在飞的 run() 到此作废
+      let jobStarted = false;
+      let onScreen = true;
+      let adoptedId = null;
+      let bgPoll = null;
+      function resetPressUi() {
+        startBtn.disabled = false; cancelBtn.disabled = true;
+        try { picker.setLocked(false); } catch (e) {}
+      }
+      function clearBgPoll() {
+        if (bgPoll) { clearTimeout(bgPoll); bgPoll = null; }
+      }
+      function finishAdopted(msg) {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetPressUi();
+        if (msg) status.textContent = msg;
+      }
+      function detachAdopted() {
+        clearBgPoll();
+        if (pageUnsub) { try { pageUnsub({ retire: false }); } catch (e) {} pageUnsub = null; }
+        adoptedId = null; running = false; jobStarted = false; runJobId = null;
+        resetPressUi();
+      }
+      function adoptJob(id) {
+        adoptedId = id; runJobId = id; running = true; jobStarted = false;
+        startBtn.disabled = true; cancelBtn.disabled = false;
+        try { picker.setLocked(true); } catch (e) {}
+        status.textContent = '检测到后台压制任务，正在接上进度…';
+        if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
+          pageUnsub = window.JobPrefix.subscribe('prs', (d) => {
+            try {
+              const j = JSON.parse(d.data || '{}');
+              if (j.stage === 'start') status.textContent = '后台压制中…';
+              else if (j.pct != null) status.textContent = '后台压制中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%';
+              else if (j.done) status.textContent = '后台压制中：已完成一项';
+            } catch (e) {}
+          }, { claimId: id });
+        }
+        const poll = async () => {
+          if (adoptedId !== id || !onScreen) return;
+          let list;
+          try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
+          if (adoptedId !== id || !onScreen) return;
+          const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
+          if (!still) { finishAdopted('后台压制任务已结束'); return; }
+          bgPoll = setTimeout(poll, 1500);
+        };
+        clearBgPoll();
+        bgPoll = setTimeout(poll, 1500);
+      }
+      async function checkBackgroundJob() {
+        if (adoptedId || running || !onScreen) return;
+        const JL = Channels.CHANNELS.JOB && Channels.CHANNELS.JOB.LIST;
+        if (!JL || !window.JobPrefix || typeof window.JobPrefix.belongsTo !== 'function') return;
+        let list;
+        try { list = await invoke(JL); } catch (e) { return; }
+        if (adoptedId || running || !onScreen) return;
+        const found = (Array.isArray(list) ? list : []).find(it => it && window.JobPrefix.belongsTo(String(it.id || ''), 'prs'));
+        if (found) adoptJob(String(found.id));
+      }
+      function cancelRun() {
+        if (adoptedId) {
+          const id = adoptedId;
+          finishAdopted('已取消后台压制');
+          invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
+          return;
+        }
+        pressRunSeq++;
+        jobStarted = false;
         if (runJobId) {
           invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
           if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
@@ -87,14 +152,48 @@ register({
          * 回调的过期分支会拿到 id 后立即 kill 并自行退订；invoke 失败由 finally 清理。 */
         running = false;
         try {
-          startBtn.disabled = false; cancelBtn.disabled = true;
-          picker.setLocked(false);
+          resetPressUi();
+          for (let i = 0; i < picker.paths.length; i++) {
+            const row = picker.list.rowAt(i);
+            const tag = row && row.querySelector('.av-tag');
+            const bar = row && row.querySelector('.progress-fill');
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
+            if (bar) bar.style.width = '0%';
+          }
+          status.textContent = '已取消压制，已完成的文件保留';
+        } catch (e) {}
+      }
+      function pageCleanup(leftPage) {
+        onScreen = false;
+        if (adoptedId) { detachAdopted(); return; }
+        if (!running) return;
+        /* 长任务已在主进程运行且分级为可续跑（prs 是 long 档）：保留任务与订阅，
+         * 原 run() 收尾会继续更新这块保活 DOM；回页 onEnter 恢复按钮状态。 */
+        const keep = leftPage !== false && jobStarted
+          && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
+        if (keep) {
+          if (status.textContent && !/^完成|^✗/.test(status.textContent)) {
+            status.textContent = '压制在后台继续，可在顶栏任务中心查看进度';
+          }
+          return;
+        }
+        pressRunSeq++;            // 在飞的 run() 到此作废
+        jobStarted = false;
+        if (runJobId) {
+          invoke(Channels.CHANNELS.JOB.KILL, runJobId).catch(() => {}); runJobId = null;
+          if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
+        }
+        /* 还没有 runJobId 时不退订：若 invoke 已发出、accepted 事件仍在路上，
+         * 回调的过期分支会拿到 id 后立即 kill 并自行退订；invoke 失败由 finally 清理。 */
+        running = false;
+        try {
+          resetPressUi();
           /* 取消后行上还挂着「压制中 · libx264」：任务已停，不会再有结果事件来改它 */
           for (let i = 0; i < picker.paths.length; i++) {
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray'; tag.title = ''; }
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
             if (bar) bar.style.width = '0%';
           }
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」，
@@ -102,33 +201,29 @@ register({
           if (status.textContent && !/^完成|^✗/.test(status.textContent)) status.textContent = leftPage !== false ? '已离开页面，压制已取消' : '已取消压制，已完成的文件保留';
         } catch (e) {}
       }
-      /* 【页面生命周期】pageCleanup(true) 与 onEnter 的动作不变，
-       * 只把注册方式换成统一接入（模块缺失时是空壳，但两者仍会执行）。 */
+      function enterPage() {
+        onScreen = true;
+        try {
+          if (running && !adoptedId) { startBtn.disabled = true; cancelBtn.disabled = false; picker.setLocked(true); }
+          else if (!running) resetPressUi();
+          if (!running && /^已离开页面/.test(status.textContent || '')) status.textContent = '';
+        } catch (e) {}
+        checkBackgroundJob();
+      }
+      /* 【页面生命周期】统一接入；模块缺失时退回 App 旧钩子。 */
       const lc = window.registerPageLifecycle
         ? window.registerPageLifecycle('video-press', {
           onLeave() { pageCleanup(true); },
-          onEnter() {
-            try {
-              if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; }
-              if (/^已离开页面/.test(status.textContent || '')) status.textContent = '';
-            } catch (e) {}
-          },
+          onEnter() { enterPage(); },
         })
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
-      if (!lc && window.App.onEnter) {
-        window.App.onEnter(() => {
-          try {
-            if (!running) { startBtn.disabled = false; cancelBtn.disabled = true; }
-            if (/^已离开页面/.test(status.textContent || '')) status.textContent = '';
-          } catch (e) {}
-        });
-      }
+      if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
       const startBtn = btn('开始压制', 'btn-primary', run, 'send');
       /* 【取消必须立刻生效】只在 runJobId 存在时才 kill 的话，
        * invoke 还没返回的那段时间点取消完全无效，而 run 恢复后 token 未变，
        * 任务照样起来。递增序号 + 复位界面 + 退订，三件一起做。 */
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { pageCleanup(false); }, 'square');
+      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
       function applyPreset() {
         const v = presetSel.value;
@@ -148,6 +243,7 @@ register({
         /* 【防重入标志必须在第一个 await 之前置位】理由见 av-convert.js 同一处：
          * 两次 IPC 往返回来之前按钮一直可点，连点会起两个 ffmpeg 任务。 */
         running = true; startBtn.disabled = true;
+        jobStarted = false; adoptedId = null;
         let unsub = null;
         try {
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
@@ -194,7 +290,7 @@ register({
                  * 不显示的话，那个开关就是个黑盒。 */
                 const hwName = j.hw ? (j.encoder || 'GPU') : null;
                 tag.textContent = hwName ? ('压制中 · ' + hwName) : '压制中';
-                tag.className = 'tag tag-orange';
+                tag.className = 'tag tag-orange av-tag';
                 tag.title = hwName ? ('正在用硬件编码器 ' + hwName) : '正在用 CPU 编码';
               }
               return;
@@ -202,11 +298,11 @@ register({
             /* 硬件编码中途失败、已自动改用 CPU：明确告诉用户，
              * 否则他会以为"硬件加速这么慢"，而真相是它没生效。 */
             if (j.notice === 'hw-fallback') {
-              if (tag) { tag.textContent = '压制中 · 已改用 CPU'; tag.className = 'tag tag-orange'; tag.title = '硬件编码失败，已自动改用 CPU，文件仍会正常完成'; }
+              if (tag) { tag.textContent = '压制中 · 已改用 CPU'; tag.className = 'tag tag-orange av-tag'; tag.title = '硬件编码失败，已自动改用 CPU，文件仍会正常完成'; }
               return;
             }
             if (j.pct != null && bar && !j.done) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red'); }
+            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
           } catch (e) {}
         });
         /* 【把订阅交给页面级清理，绝不在这里追加 App.onCleanup】
@@ -219,6 +315,7 @@ register({
         pageUnsub = unsub;
         if (runToken !== pressRunSeq) return;   // 注册订阅后再判一次
         const crfNum = parseInt(crfIn.value, 10);
+        jobStarted = true;
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PRESS, {
             items: picker.paths, outDir,
@@ -251,7 +348,7 @@ register({
                 sizeEl.textContent = `${fmtBytes(res.inSize)} → ${fmtBytes(res.outSize)}（-${pct}%）`;
               }
             } else {
-              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red'; }
+              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red av-tag'; }
               if (errEl) errEl.textContent = res.err;
             }
           });
@@ -262,14 +359,15 @@ register({
             ? `，硬件编码 ${hwN} 个${fallbackN ? `，回退 CPU ${fallbackN} 个` : ''}`
             : '';
           status.textContent = `完成：成功 ${okN} / ${r.results.length}${r.canceled ? '（已取消）' : ''}${hwInfo}，共节省 ${fmtBytes(saveB)}，输出目录 ${outDir}`;
-          toast(`压制完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          if (onScreen) toast(`压制完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
           status.textContent = '✗ ' + window.api.errText(e);
-          toast(window.api.errText(e), 'error');
+          if (onScreen) toast(window.api.errText(e), 'error');
         }
         } finally {
+          jobStarted = false;
           /* 【过期的那趟不许改界面】它已经不再是"当前任务"：
            * 用户点了取消或切走了，界面属于下一趟（或已复位成空闲）。
            * 只做自己这一份资源的释放（退订自己建的订阅）。 */
@@ -293,6 +391,7 @@ register({
         div('form-row', h('label', { class: 'field-hint' }, stripChk, ' 清除元数据（减少体积）')),
         div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', cancelBtn, status)));
+      checkBackgroundJob();
 
       /* ================= 参数方案 =================
        * 【解决什么】上面 8 个参数每次都要重调一遍，而用户长期就用那两三套。

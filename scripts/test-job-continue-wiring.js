@@ -47,6 +47,9 @@ const PAGES = [
   ['js/tools/dir-move.js', 'dir-move'],
   ['js/tools/scheduled-backup.js', 'scheduled-backup'],
   ['js/tools/net-tools.js', 'net-tools'],
+  ['js/tools/media/av-convert.js', 'av-convert'],
+  ['js/tools/media/video-press.js', 'video-press'],
+  ['js/tools/media/video-trim.js', 'video-trim'],
 ];
 
 for (const [rel, name] of PAGES) {
