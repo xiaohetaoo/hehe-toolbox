@@ -2,12 +2,11 @@
 /* 统一拖放组件（js/paste-drop.js）行为回归：
  * 文件读取、扩展名过滤、多文件/单文件、全局拖入队列消费、拖拽事件阻止冒泡。 */
 const assert = require('assert');
-const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { t, done } = require('./lib/harness');
+const { t, done, readSrc: readProject } = require('./lib/harness');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'js', 'paste-drop.js'), 'utf8');
+const SRC = readProject('js/paste-drop.js');
 
 function makeCtx() {
   const calls = { invoke: [], toast: [], read: [] };
@@ -119,13 +118,19 @@ t('PasteDrop drop 事件阻止冒泡、高亮开关与目录直传', async () =>
 t('PasteDrop 13 个目标工具页全部接入', () => {
   const targets = ['text-stats', 'text-batch', 'case-convert', 'csv-json', 'local-notes', 'json-format', 'regex-test', 'html-entity', 'unicode-convert', 'diff-tool', 'markdown-preview', 'diff3', 'img-dedup'];
   const files = ['js/tools/text-tools.js', 'js/tools/json-regex.js', 'js/tools/text-codec.js', 'js/tools/dev.js', 'js/tools/diff3.js', 'js/tools/media/img-dedup.js'];
-  const all = files.map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  const all = files.map((f) => readProject(f)).join('\n');
   for (const id of targets) {
+    /* 锁的是：13 个目标页都必须调用统一 PasteDrop.attach，防止漏接或复制旧实现。
+     * 只能用源码断言：要扫描多文件调用点，行为级验证需要逐页加载完整 DOM 与 IPC。 */
     assert.ok(all.includes("toolId: '" + id + "'"), id + ' 未接入 PasteDrop');
   }
-  const idx = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const idx = readProject('index.html', { raw: true });
+  /* 锁的是：index.html 必须加载 paste-drop.js，否则 13 个页面运行时会缺模块。
+   * 只能用源码断言：页面静态入口顺序无法在无 Electron 的单元测试里观察。 */
   assert.ok(idx.includes('js/paste-drop.js'), 'index.html 未引入 paste-drop.js');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  const app = readProject('js/app.js');
+  /* 锁的是：保活复用页必须消费 pendingDrop，否则拖入文件在复用页丢失。
+   * 只能用源码断言：复用分支需要完整标签页 DOM/IPC 才能驱动。 */
   assert.ok(app.includes('PasteDrop.consumePending(rec.el, v.toolId)'), 'app.js 保活复用未调用统一入口');
 });
 

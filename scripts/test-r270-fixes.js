@@ -15,10 +15,10 @@ const TOOLS = readTree('js/tools');
 const MEDIA = readTree('js/tools/media');
 
 t('R270-01 批量 OCR 读图返回后复查停止与批次', () => {
-  const iRec = MEDIA.indexOf('window.Tesseract.recognize(imgDataUrl');
+  const iRec = MEDIA.indexOf('worker.recognize(imgDataUrl(p, r.b64)');
   const iRead = MEDIA.lastIndexOf('FS.READ_FILE_B64, p)', iRec);
   const iGuard = MEDIA.indexOf('if (cancelFlag || myRun !== ocrSeq) break;', iRead);
-  /* 锁的是：读图返回后、启动 Tesseract 前必须复查停止标记与批次，避免停止/离页后仍跑当前图。 */
+  /* 锁的是：读图返回后、启动识别前必须复查停止标记与批次，避免停止/离页后仍跑当前图。 */
   assert.ok(iRead >= 0 && iGuard > iRead && iRec > iGuard,
     '批量 OCR 读图后缺少停止/批次守卫或值守卫位于识别之后');
   /* 锁的是：源码里的守卫必须跟在 READ_FILE_B64 调用同一轮循环内。 */

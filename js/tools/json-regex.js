@@ -133,6 +133,9 @@
         }
         return node;
       }
+      const pathIn = h('input', { class: 'input mono', value: '$', placeholder: '例如 $.tools[*] 或 $..name', style: { flex: '1' } });
+      const pathOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '查询命中结果（JSON 数组）…', style: { minHeight: '90px' } });
+      const pathStatus = h('span', { class: 'field-hint' }, '');
       ta.addEventListener('input', window.ui.debounce(fire, 300));
       indentSel.addEventListener('change', fire);
       sortChk.addEventListener('change', fire);
@@ -164,9 +167,6 @@
             fire();
           }))));
       page.appendChild(div('card', div('card-title', '转换 / 格式化结果'), out, div('form-row', btn('复制结果', 'btn-sm btn-secondary', () => copyText(out.value)))));
-      const pathIn = h('input', { class: 'input mono', value: '$', placeholder: '例如 $.tools[*] 或 $..name', style: { flex: '1' } });
-      const pathOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: '查询命中结果（JSON 数组）…', style: { minHeight: '90px' } });
-      const pathStatus = h('span', { class: 'field-hint' }, '');
       const pathCard = div('card', div('card-title', 'JSONPath 测试', pathStatus),
         div('form-row', pathIn, btn('查询', 'btn-sm btn-secondary', () => queryResults())),
         pathOut);

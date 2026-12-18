@@ -42,8 +42,8 @@
     let busy = false;
     let dragDepth = 0;
 
-    function toast(msg, type) {
-      if (root.ui && root.ui.toast) root.ui.toast(msg, type || 'info');
+    function toast(msg, type, ms) {
+      if (root.ui && root.ui.toast) root.ui.toast(msg, type || 'info', ms);
     }
     function showUnsupported(names) {
       const list = names.map(baseName).slice(0, 3).join('、');

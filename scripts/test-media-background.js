@@ -8,10 +8,8 @@
  *   4) 页面被保活淘汰后重建：从 job:list 认领仍在跑的同前缀任务，并能取消。
  * 全部用 vm 加载真实页面源码 + 假 DOM/IPC，不读源码文本做断言。
  */
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
-const { t, done, assert } = require('./lib/harness');
+const { t, done, assert, readSrc: readProject } = require('./lib/harness');
 const JobQueue = require('../lib/job-queue');
 
 class El {
@@ -207,7 +205,7 @@ function makeHarness(spec, opts) {
   sandbox.Event = function (type) { this.type = type; };
   sandbox.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 
-  const src = fs.readFileSync(path.join(__dirname, '..', spec.file), 'utf8');
+  const src = readProject(spec.file);
   vm.runInNewContext(src, sandbox, { filename: spec.file });
   const tool = state.tool;
   assert.ok(tool && typeof tool.render === 'function', spec.tool + ' 没有注册 render');

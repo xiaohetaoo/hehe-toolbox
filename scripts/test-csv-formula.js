@@ -2,9 +2,7 @@
 /* CSV 导出防 Excel 公式注入回归：lib/csv-table.js 的 escapeCell/formatRows
  * 以及对两个 CSV 导出点（csv-json / 批量重命名预览）的收口检查。 */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const { t, done } = require('./lib/harness');
+const { t, done, readSrc: readProject } = require('./lib/harness');
 const C = require('../lib/csv-table');
 
 t('危险前缀单元格加单引号中和（= + - @ / 前导空白 / Tab / CR）', () => {
@@ -37,10 +35,14 @@ t('formatRows 支持自定义分隔符并统一中和公式', () => {
 });
 
 t('两个 CSV 导出点都使用 lib/csv-table.js 的 formatRows', () => {
-  const textTools = fs.readFileSync(path.join(__dirname, '..', 'js', 'tools', 'text-tools.js'), 'utf8');
-  const fileTools = fs.readFileSync(path.join(__dirname, '..', 'js', 'tools', 'file-tools.js'), 'utf8');
+  const textTools = readProject('js/tools/text-tools.js', { raw: true });
+  const fileTools = readProject('js/tools/file-tools.js', { raw: true });
+  /* 锁的是：两处导出必须走同一个 formatRows，防止绕过公式注入中和。
+   * 只能用源码断言：导出点散落在两个工具页闭包里，行为测试需要完整 DOM/IPC。 */
   assert.ok(/window\.CsvTable\.formatRows\(arr, sep\)/.test(textTools), 'csv-json 未走统一 formatRows');
   assert.ok(/window\.CsvTable\.formatRows\(rows, ','\)/.test(fileTools), '重命名预览导出未走统一 formatRows');
+  /* 锁的是：csv-json 必须保留公式注入说明，防止后续重构删掉提示与策略注释。
+   * 只能用源码断言：说明文字是静态注释，行为测试观察不到。 */
   assert.ok(/公式注入中和/.test(textTools) || /公式注入/.test(textTools), 'csv-json 未说明转义策略');
 });
 

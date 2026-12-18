@@ -38,20 +38,20 @@ t('KA1 filePicker 把消费逻辑暴露成 consumePendingDrop 方法', () => {
     'render 路径仍应通过 setTimeout 消费（首次打开的场景）');
 });
 
-t('KA2 保活复用路径显式调用 consumePendingDrop', () => {
+t('KA2 保活复用路径显式调用统一 pending 消费入口', () => {
   const s = readSrc('js/app.js');
   /* 锁的是：复用分支的补挂调用被删 —— 缺陷复发（文件静默蒸发）。
-   * 用「keepAlive.has 命中分支内出现 consumePendingDrop」的结构特征，
+   * 用「keepAlive.has 命中分支内出现 PasteDrop.consumePending」的结构特征，
    * 而不是行号 —— 行号会随无关改动漂移。 */
   const at = s.indexOf('keepAlive.has(pageKey)');
   assert.ok(at >= 0, '找不到保活复用分支');
   const seg = s.slice(at, at + 2600);
-  /* 锁的是：复用分支的补挂调用被删 —— 缺陷 #1 复发（文件静默蒸发）。 */
-  assert.ok(/consumePendingDrop/.test(seg),
-    '保活复用分支应调用 consumePendingDrop（否则已打开的工具页接不到拖拽文件）');
+  /* 锁的是：复用分支的统一消费入口被删 —— 缺陷 #1 复发（文件静默蒸发）。 */
+  assert.ok(/PasteDrop\.consumePending\(rec\.el, v\.toolId\)/.test(seg),
+    '保活复用分支应调用 PasteDrop.consumePending（否则已打开的工具页接不到拖拽文件）');
   /* 锁的是：调用没有延迟到宏任务 —— rec.el 刚贴回 DOM，fileList 渲染
    * 未就绪时同步 add 会显示不出行（实测过同步 add 的时机问题）。 */
-  assert.ok(/setTimeout\(\(\) => \{[\s\S]*?consumePendingDrop/.test(seg),
+  assert.ok(/setTimeout\(\(\) => \{[\s\S]*?PasteDrop\.consumePending\(rec\.el, v\.toolId\)/.test(seg),
     '复用路径的调用应延迟到 setTimeout（等页面贴回 DOM）');
 });
 
@@ -210,8 +210,8 @@ t('KA11 保活复用必须显式传 v.toolId（第四轮审查：拿错 id 会�
    * 渲染过的工具上，takePending 判"不是我"→ 返回 null、队列不清空，
    * 文件躺 30 秒后静默蒸发（剪贴板那条一直是显式传的，只有拖拽漏了）。
    * 锁的是：调用点必须显式传 v.toolId。 */
-  assert.ok(/consumePendingDrop\(v\.toolId\)/.test(seg),
-    '保活复用路径必须 consumePendingDrop(v.toolId)，不能退回全局 __renderingTool');
+  assert.ok(/PasteDrop\.consumePending\(rec\.el, v\.toolId\)/.test(seg),
+    '保活复用路径必须 PasteDrop.consumePending(rec.el, v.toolId)，不能退回全局 __renderingTool');
 
   /* 锁的是：消费侧支持显式 id（否则上面的传参没有意义）。 */
   const di = ui.indexOf('function consumePendingDrop');

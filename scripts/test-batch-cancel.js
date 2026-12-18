@@ -64,7 +64,7 @@ t('BC4 三个工具的收尾都复位标志与按钮', () => {
 });
 
 t('BC5 批量 OCR 停止/离页会立即终止显式 worker（行为测试）', async () => {
-  const src = fs.readFileSync(path.join(ROOT, 'js/tools/media/batch-ocr.js'), 'utf8');
+  const src = read('js/tools/media/batch-ocr.js');
   const mkEl = (tag) => {
     const e = { tag, children: [], style: {}, disabled: false, value: '', textContent: '', isConnected: true, className: '',
       appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, hide() {}, show() {}, set() {} };

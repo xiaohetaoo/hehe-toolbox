@@ -185,7 +185,9 @@ t('两个未装 FFmpeg 的早退都会复位', () => {
 
 t('图片查重「没选文件夹」会复位', () => {
   const src = readTree('js/tools/media');
-  assert.ok(/if \(!dir\) \{ running = false; startBtn\.disabled = false; return toast\('请先选择文件夹'/.test(src),
+  /* 锁的是：没选目录且没有拖入图片的早退必须复位 running 与按钮，防止卡死。
+   * 支持拖放后条件多了 droppedFiles，但复位顺序不能变。 */
+  assert.ok(/if \(!dir && !droppedFiles\.length\) \{ running = false; startBtn\.disabled = false; return toast\('请先选择文件夹/.test(src),
     '图片查重的早退没复位');
 });
 

@@ -153,6 +153,15 @@ interface Window {
   TabOrder: any;
   DropRoute: any;
   Pinyin: any;
+  PasteDrop: any;
+  PdfRange: any;
+  YamlCodec: any;
+  TomlCodec: any;
+  JsonPath: any;
+  JwtDebug: any;
+  SubnetCalc: any;
+  CronExpr: any;
+  ColorUtils: any;
   ChainEngine: any;
   Diff3Align: any;
   ExifLib: any;
