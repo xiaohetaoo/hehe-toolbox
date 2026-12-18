@@ -1,8 +1,9 @@
 'use strict';
 /* 维护性棘轮：只允许变好，不允许悄悄变差。
  *
- * 四类指标：
+ * 五类指标：
  *   · 测试里的源码正则断言总量 —— 防止继续用「匹配源码文本」代替行为测试；
+ *   · 源码断言里锁中文文案的条数 —— 防止新断言把文案原文焊死（M5）；
  *   · 未标 i18n 的工具页数量 —— 只允许减少；
  *   · 巨型文件的行数上限 —— 只允许拆分后下降，不允许继续长胖；
  *   · 巨型文件里「过于复杂的函数」数量与最高复杂度 —— 只允许降。
@@ -22,6 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const acorn = require('acorn');
 const { readSrc } = require('./lib/harness');
+const assertScan = require('./lib/source-assert-scan');
 
 const ROOT = path.join(__dirname, '..');
 const BASE = path.join(__dirname, 'maintainability-baseline.json');
@@ -133,6 +135,21 @@ function measure() {
     if (!/i18n:\s*true/.test(src)) unI18n++;
   }
 
+  /* 源码断言里「匹配串本身含中文文案」的条数（M5）。
+   * 只看断言行去掉尾部错误说明之后的代码部分 —— 失败提示是中文不算。
+   * 错误说明是 assert.ok(…, '说明') 的最后一个实参，取行内最后一处 `, '`
+   * 之前的部分（不能用第一个：正则里常有 `, 'left',` 这样的状态实参）。
+   * 这类断言锁的是文案原文，改一个字就系列变红，也是 i18n 推进时
+   * 「每翻一条红一片」的来源；④ 起状态行改挂语义状态，这类断言应改锁状态。 */
+  let cjkSourceAssertions = 0;
+  for (const r of assertScan.scanAll()) {
+    for (const a of r.asserts) {
+      const cut = Math.max(a.text.lastIndexOf(", '"), a.text.lastIndexOf(', "'), a.text.lastIndexOf(', `'));
+      const code = cut > 0 ? a.text.slice(0, cut) : a.text;
+      if (/[\u4e00-\u9fff]/.test(code)) cjkSourceAssertions++;
+    }
+  }
+
   const files = {};
   const complexity = {};
   for (const rel of GIANT) {
@@ -144,7 +161,7 @@ function measure() {
       max: list.reduce((m, f) => Math.max(m, f.complexity), 0),
     };
   }
-  return { sourceAssertions, unI18nTools: unI18n, giantFiles: files, complexity };
+  return { sourceAssertions, unI18nTools: unI18n, cjkSourceAssertions, giantFiles: files, complexity };
 }
 
 function main() {
@@ -155,9 +172,9 @@ function main() {
     return;
   }
   const base = require(BASE);
-  let failed = 0;
+  let failed = 0, passed = 0;
   const t = (name, fn) => {
-    try { fn(); console.log('PASS  ' + name); }
+    try { fn(); passed++; console.log('PASS  ' + name); }
     catch (e) { failed++; console.log('FAIL  ' + name + '：' + e.message); }
   };
 
@@ -168,6 +185,15 @@ function main() {
   t('M2 未迁移 i18n 的工具页只减不增', () => {
     assert.ok(now.unI18nTools <= base.unI18nTools,
       `未标 i18n 的工具页从 ${base.unI18nTools} 增到 ${now.unI18nTools}`);
+  });
+  t('M5 源码断言里锁中文文案的条数只减不增', () => {
+    /* 锁的是：新写的源码断言拿中文文案原文当匹配串 —— 文案一改就红一片，
+     * 也是 i18n 推进时每翻一条红一片的来源。状态类断言改锁语义状态
+     * （'left' / 'running' 等），需要锁文案的应改写成行为断言。 */
+    if (typeof base.cjkSourceAssertions !== 'number') return;
+    assert.ok(now.cjkSourceAssertions <= base.cjkSourceAssertions,
+      `源码断言里匹配串含中文文案的从 ${base.cjkSourceAssertions} 增到 ${now.cjkSourceAssertions}；`
+      + '请改锁语义状态或写成行为断言');
   });
   t('M3 巨型文件不再变长', () => {
     for (const rel of GIANT) {
@@ -197,7 +223,7 @@ function main() {
     console.log(`结果: ${failed} 失败`);
     process.exit(1);
   }
-  console.log('结果: 4 通过 / 0 失败');
+  console.log(`结果: ${passed} 通过 / 0 失败`);
 }
 
 main();

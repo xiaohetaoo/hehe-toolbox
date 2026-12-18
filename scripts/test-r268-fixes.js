@@ -54,8 +54,8 @@ t('R268-03 笔记导出与朗读导出 WAV 防重入并离页守卫', () => {
     /finally \{ wavBusy = false; \}/.test(TOOLS),
     '朗读导出 WAV 未防重入');
   /* 锁的是：朗读导出 WAV 保存框返回与写盘完成都按页面存活守卫，离页后不再写状态或弹跨页提示。 */
-  assert.ok(/if \(!p \|\| page\.isConnected === false\) return;\s+S\.set\(status, 'running', '导出中…'\);/.test(TOOLS) &&
-    /await invoke\(Channels\.CHANNELS\.TTS\.WAV,[\s\S]{0,220}?if \(page\.isConnected === false\) return; S\.set\(status, 'done', '✓ 已导出：'/.test(TOOLS),
+  assert.ok(/if \(!p \|\| page\.isConnected === false\) return;\s+S\.set\(status, 'running', '[^']+'\);/.test(TOOLS) &&
+    /await invoke\(Channels\.CHANNELS\.TTS\.WAV,[\s\S]{0,220}?if \(page\.isConnected === false\) return; S\.set\(status, 'done', '[^']*' \+/.test(TOOLS),
     '朗读导出 WAV 缺少离页守卫');
 });
 

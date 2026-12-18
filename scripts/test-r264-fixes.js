@@ -23,7 +23,7 @@ t('R264-02 PDF 转图片读盘/写页前补轮次校验', () => {
   assert.ok(/pdf = await window\.pdfjsLib\.getDocument\(\{ data: bytes, isEvalSupported: false \}\)\.promise;\s+if \(runToken !== pdfImgRunSeq\) return;[\s\S]{0,260}FS\.MKDIR/.test(TOOLS),
     'PDF 转图片解析完成到建目录之间缺少轮次校验或未关闭 eval');
   /* 锁的是：UNIQUE_PATH 返回后、WRITE_FILE_B64 前判轮次，离页不写页图。 */
-  assert.ok(/FS\.UNIQUE_PATH, `\$\{outDir\}\/page-[\s\S]{0,160}if \(runToken !== pdfImgRunSeq\) \{ S\.set\(status, 'left', '已停止（离开页面）'\); return; \}\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64/.test(TOOLS),
+  assert.ok(/FS\.UNIQUE_PATH, `\$\{outDir\}\/page-[\s\S]{0,160}if \(runToken !== pdfImgRunSeq\) \{ S\.set\(status, 'left', '[^']+'\); return; \}\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64/.test(TOOLS),
     'PDF 转图片取唯一路径到写盘之间缺少轮次校验');
 });
 
@@ -32,7 +32,7 @@ t('R264-03 PDF 提取文字加载引擎前记录起始序号并守卫', () => {
   assert.ok(/const startSeq = txtRunSeq;\s+try \{ await ensurePdfJs\(\); \} catch \(e\) \{ if \(startSeq === txtRunSeq\) toast\(window\.api\.errText\(e\), 'error'\); return; \}\s+if \(startSeq !== txtRunSeq\) return;/.test(TOOLS),
     'PDF 提取文字 ensurePdfJs 阶段缺少起始序号守卫');
   /* 锁的是：起始序号校验通过后才递增 txtRunSeq 领取本轮序号并禁用按钮。 */
-  assert.ok(/if \(!window\.pdfjsLib\) \{ if \(startSeq === txtRunSeq\) toast\('pdf\.js 未加载', 'error'\); return; \}\s+S\.set\(status, 'running', '读取中…'\);\s+runBtn\.disabled = true;\s+const runToken = \+\+txtRunSeq;/.test(TOOLS),
+  assert.ok(/if \(!window\.pdfjsLib\) \{ if \(startSeq === txtRunSeq\) toast\('pdf\.js 未加载', 'error'\); return; \}\s+S\.set\(status, 'running', '[^']+'\);\s+runBtn\.disabled = true;\s+const runToken = \+\+txtRunSeq;/.test(TOOLS),
     'PDF 提取文字未在领取新轮次前完成引擎加载校验');
 });
 

@@ -185,7 +185,7 @@ t('R30-18 批量图片处理离页后不再追加旧结果/旧状态', () => {
   /* 锁的是：旧轮收尾的“完成/已停止”会盖掉复用页面的新一轮状态。 */
   assert.ok(/if \(batchToken !== batchRunSeq\) return;[\s\S]{0,80}?if \(cancelFlag\)/.test(src), '旧轮收尾仍会改写状态');
   /* 锁的是：离页时状态行还停在“处理中”，回来与可操作按钮矛盾。 */
-  assert.ok(/if \(running\) S\.set\(status, 'left', '已离开页面，批量处理已停止'\);/.test(src), '离页没有说明任务已停止');
+  assert.ok(/if \(running\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有说明任务已停止');
   /* 锁的是：回来仍显示“已离开页面”，按钮却已经可用。 */
   assert.ok(/App\.onEnter[\s\S]{0,180}?S\.get\(status\) === 'left'\) S\.clear\(status\)/.test(src), '回来没有清离页临时文案');
 });
@@ -200,9 +200,9 @@ t('R30-19 相似图片扫描离页后旧轮不再写结果', () => {
   /* 锁的是：切页后旧的逐张解码循环仍继续读完整个目录。 */
   assert.ok(/for \(let i = 0; i < imgs\.length; i\+\+\) \{[\s\S]{0,100}?if \(cancelFlag \|\| myRun !== runSeq\) break;/.test(src), '逐张解码没有判轮次');
   /* 锁的是：旧轮开始比对时把“比对中…”写进复用页面。 */
-  assert.ok(/if \(myRun !== runSeq\) return;[\s\S]{0,80}?S\.set\(status, 'running', '比对中…'\)/.test(src), '比对前没有判轮次');
+  assert.ok(/if \(myRun !== runSeq\) return;[\s\S]{0,80}?S\.set\(status, 'running', '[^']+'\)/.test(src), '比对前没有判轮次');
   /* 锁的是：离页后状态行仍停在“计算指纹/比对中”，与已复位的按钮矛盾。 */
-  assert.ok(/runSeq\+\+;[\s\S]{0,240}?if \(running\) S\.set\(status, 'left', '已离开页面，扫描已停止'\);/.test(src), '离页没有说明扫描已停止');
+  assert.ok(/runSeq\+\+;[\s\S]{0,240}?if \(running\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有说明扫描已停止');
   /* 锁的是：回来仍显示“已离开页面”，用户不知道该不该重新扫描。 */
   assert.ok(/App\.onEnter[\s\S]{0,180}?上一次扫描已停止/.test(src), '回来没有转成可重试状态');
 });
@@ -228,7 +228,7 @@ t('R30-20 水印/混淆写盘后也按轮次收口', () => {
 t('R30-21 目标体积处理离页后状态行也停下', () => {
   const src = readSrc('js/tools/target-size.js');
   /* 锁的是：离页时状态行仍显示“处理中”，与已解锁的按钮矛盾。 */
-  assert.ok(/if \(running\) S\.set\(status, 'left', '已离开页面，处理已停止'\);/.test(src), '离页没有改状态行');
+  assert.ok(/if \(running\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有改状态行');
   /* 锁的是：回来仍显示“已离开页面”，用户不知道可以重新开始。 */
   assert.ok(/App\.onEnter[\s\S]{0,200}?上一次处理已停止，可重新开始/.test(src), '回来没有转成可重试状态');
 });
@@ -248,7 +248,7 @@ t('R30-22 批量 OCR 离页后旧批结果不再追加', () => {
   assert.ok(/onLeave\(\) \{\s*cancelWork\(\);\s*ocrSeq\+\+;/.test(src), '离页没有调用 cancelWork 作废旧批');
   assert.ok(/if \(cancelFlag \|\| \(e && e\.code === 'OCR_CANCELLED'\)\) break;/.test(src), '单张等待没有响应取消信号');
   /* 锁的是：离页状态行还停在“识别中 x/N”，回来按钮已可用。 */
-  assert.ok(/if \(running\) \{ S\.set\(status, 'left', '已离开页面，识别已停止'\);/.test(src), '离页没有改状态行');
+  assert.ok(/if \(running\) \{ S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有改状态行');
 });
 
 t('R30-23 PDF 三个处理页离页后按钮与状态一起复位', () => {
@@ -266,17 +266,17 @@ t('R30-23 PDF 三个处理页离页后按钮与状态一起复位', () => {
 t('R30-24 PDF 转图片离页后不再假装还在渲染', () => {
   const src = readSrc('js/tools/office.js');
   /* 锁的是：离页后状态行仍停在“渲染中…”，复用回来像卡死。 */
-  assert.ok(/if \(rendering\) S\.set\(status, 'left', '已离开页面，渲染已停止'\);/.test(src), '离页没有改渲染状态');
+  assert.ok(/if \(rendering\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有改渲染状态');
   /* 锁的是：渲染中再点只 return，不给任何提示。 */
   assert.ok(/if \(rendering\) \{[\s\S]{0,120}?上一次渲染仍在进行，请稍候/.test(src), '重入时没有提示');
   /* 锁的是：回来没有告诉用户上一批仍在后台，也不知道何时能再点。 */
-  assert.ok(/if \(rendering\) \{ S\.set\(status, 'running', '上一次渲染仍在进行，完成后可再次开始'\); return; \}/.test(src), '回来没有说明上一批仍在跑');
+  assert.ok(/if \(rendering\) \{ S\.set\(status, 'running', '[^']+'\); return; \}/.test(src), '回来没有说明上一批仍在跑');
 });
 
 t('R30-25 PDF 页面处理离页后状态行不再停在“生成中”', () => {
   const src = readSrc('js/tools/pdf-pages.js');
   /* 锁的是：保存框/构建期间离开，旧轮因序号过期直接 return，状态行永远停住。 */
-  assert.ok(/if \(S\.isRunning\(status\)\) S\.set\(status, 'left', '已离开页面，处理已停止'\);/.test(src), '离页没有收掉生成中文案');
+  assert.ok(/if \(S\.isRunning\(status\)\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有收掉生成中文案');
   /* 锁的是：回来仍写“已离开页面”，没有可重试提示。 */
   assert.ok(/上一次处理已停止，可重新开始/.test(src), '回来没有转成可重试状态');
 });
