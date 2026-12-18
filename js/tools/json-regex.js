@@ -20,6 +20,8 @@
       const sortChk = h('input', { type: 'checkbox', class: 'checkbox' });
       const status = h('span', { class: 'field-hint' }, '');
       let lastValid = null;
+      /* 合法 JSON 文档可以就是 null：用独立标志区分「解析过 null」与「从来没解析成功」。 */
+      let hasValid = false;
       const fmtName = (f) => (f === 'yaml' ? 'YAML' : f === 'toml' ? 'TOML' : 'JSON');
       function parseInput(text, fmt) {
         if (fmt === 'yaml') {
@@ -54,10 +56,10 @@
         const text = ta.value.trim();
         status.textContent = '';
         status.style.color = '';
-        if (!text) { out.value = ''; treeBox.innerHTML = ''; treeCard.style.display = 'none'; lastValid = null; queryResults(); return; }
+        if (!text) { out.value = ''; treeBox.innerHTML = ''; treeCard.style.display = 'none'; lastValid = null; hasValid = false; queryResults(); return; }
         try {
           let obj = parseInput(text, inFmtSel.value);
-          lastValid = obj;
+          lastValid = obj; hasValid = true;
           if (sortChk.checked) obj = sortKey(obj);
           try {
             out.value = stringifyOutput(obj, outFmtSel.value);
@@ -80,7 +82,7 @@
           queryResults();
         } catch (e) {
           out.value = '';
-          lastValid = null;
+          lastValid = null; hasValid = false;
           status.textContent = '✗ ' + fmtName(inFmtSel.value) + ' 有误：' + window.api.errText(e);
           status.style.color = 'var(--danger-text)';
           treeBox.innerHTML = '';
@@ -189,7 +191,7 @@
         if (!pathOut) return;
         pathStatus.textContent = '';
         pathStatus.style.color = '';
-        if (lastValid === null) { pathOut.value = ''; return; }
+        if (!hasValid) { pathOut.value = ''; return; }
         const expr = pathIn.value.trim();
         if (!expr) { pathOut.value = ''; return; }
         if (!window.JsonPath) {

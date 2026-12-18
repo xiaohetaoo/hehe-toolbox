@@ -41,7 +41,8 @@
         state.ip = ifaceSel.value || null;
         state.result = null;
         resultBox.innerHTML = '';
-        S.set(status, 'running', '已切换到 ' + (ifaceSel.value || '（默认）') + '，点「开始扫描」重扫');
+        /* 这只是提示（没有任务在跑），状态必须是 idle：挂 running 会让 onLeave 误判为扫描中。 */
+        S.set(status, 'idle', '已切换到 ' + (ifaceSel.value || '（默认）') + '，点「开始扫描」重扫');
       });
       const resultBox = div('');
 
@@ -316,6 +317,9 @@
              * 只递增序号会让扫描继续跑完 10–30 秒、占着网络与主进程；界面却
              * 说「后台会自行收尾」，用户回来还以为是新一轮。这里按分级真杀。 */
             const jid = curJobId;
+            /* 只有真的在跑（拿到过 job id 或状态行处于 running）才说「上一轮作废」；
+             * 扫完看到结果后离开再回来，原状态应是「完成：发现 N 台设备」，不能被改写成中断。 */
+            const wasRunning = !!jid || S.get(status) === 'running';
             curJobId = null;
             if (jid && (!window.shouldKillJob || window.shouldKillJob(jid))) {
               invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
@@ -328,7 +332,7 @@
               prog.hide();
               scanBtn.disabled = false;
               stopBtn.disabled = true;
-              S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
+              if (wasRunning) S.set(status, 'left', '已离开页面，上一轮扫描已作废并停止');
             } catch (e) {}
           },
           onEnter() {

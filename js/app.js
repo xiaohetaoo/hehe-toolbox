@@ -109,18 +109,18 @@
    * 而重建触发的 applyTheme 同样会去读旧值。 */
   const prefsFromBroadcast = { accent: false, theme: false };
   function applyTheme() {
-    invoke(Channels.CHANNELS.STORE.GET, 'settings.theme', 'system').then(mode => {
+    /* 读配置失败时保持系统默认外观，不能抛成未处理的 Promise rejection。 */ invoke(Channels.CHANNELS.STORE.GET, 'settings.theme', 'system').then(mode => {
       if (prefsFromBroadcast.theme) return;   // 见上：广播已经给了更新的值
       setThemeAttr(mode);
-    });
+    }).catch(() => {});
     invoke(Channels.CHANNELS.STORE.GET, 'settings.accent', 'polar').then(accent => {
       if (prefsFromBroadcast.accent) return;
       setAccent(accent || 'polar');
-    });
+    }).catch(() => {});
     if (!schemeListenerBound) {
       schemeListenerBound = true;
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', async () => {
-        const mode = await invoke(Channels.CHANNELS.STORE.GET, 'settings.theme', 'system');
+        const mode = await invoke(Channels.CHANNELS.STORE.GET, 'settings.theme', 'system').catch(() => 'system');
         if (mode === 'system') setThemeAttr('system');
       });
     }
@@ -128,7 +128,7 @@
     themeListeners.push(on('settings.theme-changed', (isDark) => {
       invoke(Channels.CHANNELS.STORE.GET, 'settings.theme', 'system').then(m => {
         if (m === 'system') setThemeAttr('system');
-      });
+      }).catch(() => {});
     }));
   }
   function setAccent(accent) {

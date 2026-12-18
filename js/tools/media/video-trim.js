@@ -248,13 +248,14 @@
       function clearBgPoll() {
         if (bgPoll) { clearTimeout(bgPoll); bgPoll = null; }
       }
-      function finishAdopted(msg) {
+      function finishAdopted(msg, state) {
         clearBgPoll();
         if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
         adoptedId = null; running = false; jobStarted = false; runJobId = null;
         resetTrimUi();
         try { prog.hide(); prog.set(0); } catch (e) {}
-        if (msg) S.set(status, 'running', msg);
+        /* 收尾文案是终态（结束/已取消），不能挂 running：那会让状态行语义与事实相反。 */
+        if (msg) S.set(status, state || 'done', msg);
       }
       function detachAdopted() {
         clearBgPoll();
@@ -302,7 +303,7 @@
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
-          finishAdopted('已取消后台裁剪');
+          finishAdopted('已取消后台裁剪', 'cancelled');
           invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
           return;
         }
@@ -354,7 +355,8 @@
           prog.hide(); prog.set(0);
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」。 */
           if (!S.isFinished(status)) {
-            S.set(status, 'left', leftPage !== false ? '已离开页面，裁剪已取消' : '已取消裁剪（残片已清理）');
+            /* 手动取消记 cancelled：若记成 left，回来时 enterPage 会把「已取消裁剪」清掉。 */
+            S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，裁剪已取消' : '已取消裁剪（残片已清理）');
             status.style.color = '';
           }
         } catch (e) {}

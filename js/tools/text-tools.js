@@ -424,7 +424,8 @@
           it.addEventListener('click', () => openNote(n));
           sideList.appendChild(it);
         }
-        S.set(status, 'running', notes.length + ' 篇' + (q || tagNow ? '（已过滤）' : ''));
+        /* 列表计数是常驻信息，不是进行中的任务；挂 running 会让「正在运行」语义失真。 */
+        S.set(status, 'idle', notes.length + ' 篇' + (q || tagNow ? '（已过滤）' : ''));
       }
       async function openNote(n) {
         /* 【不能静默覆盖未保存的编辑】openNote 会直接把 ta.value 换成
@@ -516,7 +517,7 @@
              * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
              * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
             if (auto) {
-              if (page.isConnected !== false) S.set(status, 'running', '自动保存已跳过：无法确认同名笔记是否存在');
+              if (page.isConnected !== false) S.set(status, 'cancelled', '自动保存已跳过：无法确认同名笔记是否存在');
               return;
             }
             if (!quiet && page.isConnected !== false) toast('无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e), 'error', 5000);
@@ -524,7 +525,7 @@
           }
           if (exists) {
             if (auto) {
-              if (page.isConnected !== false) S.set(status, 'running', '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖');
+              if (page.isConnected !== false) S.set(status, 'cancelled', '自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖');
               return;
             }
             if (page.isConnected === false) return;
@@ -714,7 +715,9 @@
         resetUi();
         /* 空闲时离开不改状态行（别把"✓ 已导出"之类的结果冲掉） */
         if (leftPage && S.get(status) !== 'running') return;
-        S.set(status, 'left', leftPage ? '已离开页面，朗读已停止' : '已停止朗读');
+        /* 手动停止记 cancelled：若记成 left，回来时 onEnter 会把「已停止朗读」清掉；
+         * 只有真的因离开页面中断才用 left。 */
+        S.set(status, leftPage ? 'left' : 'cancelled', leftPage ? '已离开页面，朗读已停止' : '已停止朗读');
       }
       const stopBtn = btn('停止', 'btn-danger-plain', () => { doStop(false); }, 'square');
       stopBtn.disabled = true;

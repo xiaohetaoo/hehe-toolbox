@@ -86,12 +86,13 @@ register({
       function clearBgPoll() {
         if (bgPoll) { clearTimeout(bgPoll); bgPoll = null; }
       }
-      function finishAdopted(msg) {
+      function finishAdopted(msg, state) {
         clearBgPoll();
         if (pageUnsub) { try { pageUnsub(); } catch (e) {} pageUnsub = null; }
         adoptedId = null; running = false; jobStarted = false; runJobId = null;
         resetPressUi();
-        if (msg) S.set(status, 'running', msg);
+        /* 收尾文案是终态（结束/已取消），不能挂 running：那会让状态行语义与事实相反。 */
+        if (msg) S.set(status, state || 'done', msg);
       }
       function detachAdopted() {
         clearBgPoll();
@@ -139,7 +140,7 @@ register({
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
-          finishAdopted('已取消后台压制');
+          finishAdopted('已取消后台压制', 'cancelled');
           invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
           return;
         }
