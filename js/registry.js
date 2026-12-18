@@ -172,7 +172,7 @@
     ],
     dev: [
       // 开发调试最常打的两样
-      'json-format', 'regex-test',
+      'json-format', 'regex-test', 'jwt-debug',
       // 计算：表达式 → 单位
       'calculator', 'unit-convert',
       // 请求与本地服务

@@ -1,0 +1,90 @@
+'use strict';
+/* JWT 调试器纯逻辑回归：解析、时间声明、HS/RS/ES 验签。 */
+const assert = require('assert');
+const { t, done } = require('./lib/harness');
+const JWT = require('../lib/jwt-debug');
+
+const enc = (s) => new TextEncoder().encode(s);
+const b64 = (obj) => JWT.b64urlEncode(enc(JSON.stringify(obj)));
+const tokenOf = (header, payload, sig) => b64(header) + '.' + b64(payload) + '.' + (sig || '');
+
+t('JWT 解析三段结构并剥离 Bearer 前缀', () => {
+  const tok = tokenOf({ alg: 'HS256', typ: 'JWT' }, { sub: '1', name: '核' }, 'abc');
+  const got = JWT.parse('Bearer ' + tok);
+  assert.strictEqual(got.header.alg, 'HS256');
+  assert.strictEqual(got.payload.name, '核');
+  assert.strictEqual(got.signingInput, tok.slice(0, tok.lastIndexOf('.')));
+});
+t('JWT 解析非法输入抛出可读错误', () => {
+  assert.throws(() => JWT.parse(''), /请输入 JWT/);
+  assert.throws(() => JWT.parse('a.b'), /三段/);
+  assert.throws(() => JWT.parse('e30.bm90LWpzb24.eA'), /Payload/);
+});
+t('JWT 时间声明检查：有效 / 过期 / 尚未生效 / 无 exp', () => {
+  const now = 1_700_000_000_000;
+  const nowSec = now / 1000;
+  assert.strictEqual(JWT.inspectClaims({ exp: nowSec + 60 }, now).status, 'valid');
+  assert.strictEqual(JWT.inspectClaims({ exp: nowSec - 1 }, now).status, 'expired');
+  assert.strictEqual(JWT.inspectClaims({ nbf: nowSec + 30 }, now).status, 'not-yet-valid');
+  assert.strictEqual(JWT.inspectClaims({}, now).status, 'no-expiry');
+});
+
+(async () => {
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  assert.ok(subtle, '当前 Node 缺少 globalThis.crypto.subtle');
+
+  const secret = 'demo-secret';
+  const input = b64({ alg: 'HS256' }) + '.' + b64({ sub: '1' });
+  const hKey = await subtle.importKey('raw', enc(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await subtle.sign('HMAC', hKey, enc(input)));
+  const hsTok = input + '.' + JWT.b64urlEncode(sig);
+  const hsOk = await JWT.verify(hsTok, secret);
+  const hsBad = await JWT.verify(hsTok, 'wrong');
+  const hsTampered = await JWT.verify(b64({ alg: 'HS256' }) + '.' + b64({ sub: '2' }) + '.' + JWT.b64urlEncode(sig), secret);
+  t('HS256 验签：正确密钥通过，错误密钥/篡改载荷失败', () => {
+    assert.strictEqual(hsOk.ok, true, hsOk.message);
+    assert.strictEqual(hsOk.alg, 'HS256');
+    assert.strictEqual(hsBad.ok, false);
+    assert.strictEqual(hsBad.reason, 'bad-signature');
+    assert.strictEqual(hsTampered.ok, false);
+    assert.strictEqual(hsTampered.reason, 'bad-signature');
+  });
+
+  const rsPair = await subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const spki = new Uint8Array(await subtle.exportKey('spki', rsPair.publicKey));
+  const pem = '-----BEGIN PUBLIC KEY-----\n' + Buffer.from(spki).toString('base64').match(/.{1,64}/g).join('\n') + '\n-----END PUBLIC KEY-----';
+  const jwk = await subtle.exportKey('jwk', rsPair.publicKey);
+  const rsInput = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ sub: 'rs' });
+  const rsSig = new Uint8Array(await subtle.sign('RSASSA-PKCS1-v1_5', rsPair.privateKey, enc(rsInput)));
+  const rsTok = rsInput + '.' + JWT.b64urlEncode(rsSig);
+  const rsPem = await JWT.verify(rsTok, pem);
+  const rsJwk = await JWT.verify(rsTok, JSON.stringify(jwk));
+  const rsBad = await JWT.verify(b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ sub: 'changed' }) + '.' + JWT.b64urlEncode(rsSig), pem);
+  t('RS256 支持 PEM 与 JWK 公钥验签，篡改失败', () => {
+    assert.strictEqual(rsPem.ok, true, rsPem.message);
+    assert.strictEqual(rsJwk.ok, true, rsJwk.message);
+    assert.strictEqual(rsBad.ok, false);
+  });
+
+  const ecPair = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const ecSpki = new Uint8Array(await subtle.exportKey('spki', ecPair.publicKey));
+  const ecPem = '-----BEGIN PUBLIC KEY-----\n' + Buffer.from(ecSpki).toString('base64') + '\n-----END PUBLIC KEY-----';
+  const esInput = b64({ alg: 'ES256', typ: 'JWT' }) + '.' + b64({ sub: 'es' });
+  const esSig = new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ecPair.privateKey, enc(esInput)));
+  const esTok = esInput + '.' + JWT.b64urlEncode(esSig);
+  const esRes = await JWT.verify(esTok, ecPem);
+  t('ES256 公钥 PEM 验签通过', () => {
+    assert.strictEqual(esRes.ok, true, esRes.message);
+  });
+
+  const algNone = b64({ alg: 'none' }) + '.' + b64({ sub: '1' }) + '.';
+  const noneRes = await JWT.verify(algNone, 'x');
+  t('alg=none 被明确拒绝', () => {
+    assert.strictEqual(noneRes.ok, false);
+    assert.strictEqual(noneRes.reason, 'unsupported-alg');
+  });
+  done();
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
