@@ -140,7 +140,11 @@
           if (p) okPairs.push({ path: p, file: f });
         }
         if (!okPairs.length) { toast('无法获取拖入项目的路径', 'error'); return; }
-        await opts.onFiles(okPairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
+        try {
+          await opts.onFiles(okPairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
+        } catch (err) {
+          toast('处理拖入文件失败：' + (root.api && root.api.errText ? root.api.errText(err) : String(err)), 'error', 4200);
+        }
         return;
       }
       const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
@@ -162,7 +166,7 @@
       await acceptPaths(pending.paths, []);
     }
     page.__consumePendingDrop = consumePendingDrop;
-    setTimeout(() => { try { consumePendingDrop(toolId); } catch (e) { /* 交接失败不影响主功能 */ } }, 0);
+    setTimeout(() => { consumePendingDrop(toolId).catch(() => {}); }, 0);
     return { consumePendingDrop, acceptPaths };
   }
 

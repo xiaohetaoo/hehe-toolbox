@@ -350,4 +350,18 @@ t('设置页语言说明与实际已迁移范围一致', () => {
     '已迁移的文案域只有 ' + domainCount + ' 个，但设置页说明已经宣称覆盖多组工具，口径对不上');
 });
 
+/* ---- 9. 取消态不得用硬编码中文与 T() 结果比较 ---- */
+t('目标体积取消判定走 T()，音视频取消结果标 canceled 且不记失败', () => {
+  const C = '\u5df2\u53d6\u6d88';
+  const STOP = '\u5df2\u505c\u6b62';
+  const ts = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'target-size.js'), 'utf8');
+  const tCall = "r.err === T('" + C + "')";
+  const rawCall = "r.err === '" + C + "'";
+  assert.ok(ts.includes(tCall), 'image cancel branch must compare with translated text');
+  assert.ok(!ts.includes(rawCall), 'no hardcoded Chinese comparison');
+  assert.ok(ts.includes('if (item.canceled)') && ts.includes(STOP) && /else \{\s*failCount\+\+/.test(ts.slice(ts.indexOf('if (item.canceled)'), ts.indexOf('if (item.canceled)') + 500)), 'canceled AV items must show stopped without counting failure');
+  const mf = fs.readFileSync(path.join(ROOT, 'ipc', 'media-ffmpeg.js'), 'utf8');
+  assert.ok(mf.includes("canceled: state.cancel && lastErr === '" + C + "'"), 'main cancel result needs canceled flag');
+});
+
 done();

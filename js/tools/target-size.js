@@ -394,7 +394,7 @@
                   pct: 100,
                   rowText: `${fmtBytes(r.srcSize)} → ${fmtBytes(r.outSize)}`
                 });
-              } else if (canceled && r.err === '已取消') {
+              } else if (canceled && r.err === T('已取消')) {
                 setRow(idx, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
               } else {
                 failCount++; failures.push(`${imgs[k]}: ${r.err}`);
@@ -459,7 +459,8 @@
                    * 两处都 ++ 就是双计：压 1 个文件、界面报「成功 2」，
                    * toast 还说"全部完成，共 2 个"。计数只认下面 results 那一段
                    * （它是权威结果，且事件丢失时不会漏记）。 */
-                  setRow(idx, { tagText: j.ok ? T('✓ 完成') : T('✗ 失败'), tagClass: j.ok ? 'tag-green' : 'tag-red', pct: 100 });
+                  if (j.canceled) setRow(idx, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
+                  else setRow(idx, { tagText: j.ok ? T('✓ 完成') : T('✗ 失败'), tagClass: j.ok ? 'tag-green' : 'tag-red', pct: 100 });
                 }
               } catch (e) {}
             });
@@ -486,6 +487,8 @@
                     tagClass: already ? 'tag-blue' : 'tag-green', pct: 100,
                     rowText: T('{v0} → {v1}（{v2} 轮）', { v0: fmtBytes(item.srcSize), v1: fmtBytes(item.outSize), v2: item.rounds })
                   });
+                } else if (item.canceled) {
+                  setRow(idx, { tagText: T('已停止'), tagClass: 'tag-gray', pct: 100, rowText: T('已停止') });
                 } else {
                   failCount++;
                   setRow(idx, { tagText: T('✗ 失败'), tagClass: 'tag-red', rowText: item.err || '' });
