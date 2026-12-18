@@ -21,6 +21,7 @@
  * 立刻中止并报该步错误 —— 继续跑下去只会产生 50 条同样的错误。
  */
 (function () {
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('chain', zh, vars) : zh);
   const Channels = window.Channels;
   const { div, h, btn, toast } = window.ui;
   const { invoke } = window.api;
@@ -40,7 +41,7 @@
    * 用这个专用异常把"用户要求停止"和"这一步真失败了"分开：
    * 前者不是错误，不该给任何文件记 failed。 */
   class ChainStopped extends Error {
-    constructor() { super('已停止'); this.isChainStop = true; }
+    constructor() { super(T('已停止')); this.isChainStop = true; }
   }
   function checkStop(ctx) {
     if (ctx && ctx.shouldStop && ctx.shouldStop()) throw new ChainStopped();
@@ -49,9 +50,9 @@
   const OPERATIONS = [
     {
       id: 'compress-image',
-      name: '图片压缩',
-      desc: '按质量重新编码（JPG/PNG/WebP），输出到同目录',
-      params: [{ key: 'quality', label: '质量 1-100', type: 'number', value: 80, min: 10, max: 100 }],
+      name: T('图片压缩'),
+      desc: T('按质量重新编码（JPG/PNG/WebP），输出到同目录'),
+      params: [{ key: 'quality', label: T('质量 1-100'), type: 'number', value: 80, min: 10, max: 100 }],
       accepts: /\.(jpe?g|png|webp|bmp)$/i,
       async run(ctx) {
         const q = Math.max(10, Math.min(100, Number(ctx.params.quality) || 80)) / 100;
@@ -59,7 +60,7 @@
         for (let i = 0; i < ctx.files.length; i++) {
           const p = ctx.files[i];
           checkStop(ctx);   // 文件之间可停：切页后不再继续压剩下的图
-          ctx.onProgress(i, ctx.files.length, '压缩 ' + baseName(p));
+          ctx.onProgress(i, ctx.files.length, T('压缩 ') + baseName(p));
           /* 【图片压缩必须在渲染层做，没有 IPC 通道】
            * 全项目只有 ffmpeg:convert，而它是音视频专用（extMap 里全是
            * mp4/webm/mp3…，opts 里没有 image 概念）。img-compress 工具
@@ -90,15 +91,15 @@
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, du.split(',')[1]);
           out.push(outPath);
         }
-        ctx.onProgress(ctx.files.length, ctx.files.length, '完成');
-        return { files: out, note: out.length + ' 个图片已压缩（质量 ' + Math.round(q * 100) + '）' };
+        ctx.onProgress(ctx.files.length, ctx.files.length, T('完成'));
+        return { files: out, note: out.length + T(' 个图片已压缩（质量 ') + Math.round(q * 100) + '）' };
       },
     },
     {
       id: 'zip',
-      name: '打包 ZIP',
-      desc: '把这一批文件打成一个 ZIP',
-      params: [{ key: 'name', label: '包名（留空自动）', type: 'text', value: '' }],
+      name: T('打包 ZIP'),
+      desc: T('把这一批文件打成一个 ZIP'),
+      params: [{ key: 'name', label: T('包名（留空自动）'), type: 'text', value: '' }],
       async run(ctx) {
         const first = ctx.files[0];
         const dir = first ? window.PathText.dirname(first) : '';
@@ -112,31 +113,31 @@
          * 传对象会静默拼出错误的归档内容（参数错位），所以这里逐个对齐。 */
         const outZip = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, dir + '/' + safeName + '.zip');
         await invoke(Channels.CHANNELS.ZIP.COMPRESS, ctx.files, outZip);
-        return { files: [outZip], note: ctx.files.length + ' 个文件已打包' };
+        return { files: [outZip], note: ctx.files.length + T(' 个文件已打包') };
       },
     },
     {
       id: 'unzip',
-      name: '解压',
-      desc: '把这一批压缩包解到同目录',
+      name: T('解压'),
+      desc: T('把这一批压缩包解到同目录'),
       async run(ctx) {
         const out = [];
         for (let i = 0; i < ctx.files.length; i++) {
           const p = ctx.files[i];
           checkStop(ctx);   // 文件之间可停：切页后不再继续解剩下的包
-          ctx.onProgress(i, ctx.files.length, '解压 ' + baseName(p));
+          ctx.onProgress(i, ctx.files.length, T('解压 ') + baseName(p));
           /* 签名 zip:extract(zipPath, outDir) —— 同样两个位置参数 */
           const outDir = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, p.replace(/\.[^.\\/]+$/, ''));
           await invoke(Channels.CHANNELS.ZIP.EXTRACT, p, outDir);
           out.push(outDir);
         }
-        return { files: out, note: out.length + ' 个包已解压' };
+        return { files: out, note: out.length + T(' 个包已解压') };
       },
     },
     {
       id: 'hash',
-      name: '计算哈希',
-      desc: '对每个文件算 SHA-256（结果写进报告）',
+      name: T('计算哈希'),
+      desc: T('对每个文件算 SHA-256（结果写进报告）'),
       async run(ctx) {
         /* 签名 fs:hash-file-multi(path, algos) 是**单文件**版，
          * 不是一批。所以逐个调（哈希本身很快，串行足够）。 */
@@ -161,18 +162,18 @@
         }
         return {
           files: ctx.files.slice(),
-          note: done ? '已算 ' + done + ' 个 SHA-256' : '哈希完成',
+          note: done ? T('已算 ') + done + T(' 个 SHA-256') : T('哈希完成'),
           extras,
         };
       },
     },
     {
       id: 'rename-seq',
-      name: '批量重命名',
-      desc: '按 前缀-序号 重命名（保留扩展名）',
+      name: T('批量重命名'),
+      desc: T('按 前缀-序号 重命名（保留扩展名）'),
       params: [
-        { key: 'prefix', label: '前缀', type: 'text', value: 'file' },
-        { key: 'start', label: '起始序号', type: 'number', value: 1, min: 0 },
+        { key: 'prefix', label: T('前缀'), type: 'text', value: 'file' },
+        { key: 'start', label: T('起始序号'), type: 'number', value: 1, min: 0 },
       ],
       async run(ctx) {
         const prefix = String(ctx.params.prefix || 'file');
@@ -192,16 +193,16 @@
           out.push(uniq);
           n++;
         }
-        return { files: out, note: out.length + ' 个文件已重命名' };
+        return { files: out, note: out.length + T(' 个文件已重命名') };
       },
     },
     {
       id: 'to-pdf',
-      name: '图片转 PDF',
-      desc: '把这一批图片合成一个 PDF（pdf-lib 本地，webp/bmp 先转 PNG）',
+      name: T('图片转 PDF'),
+      desc: T('把这一批图片合成一个 PDF（pdf-lib 本地，webp/bmp 先转 PNG）'),
       async run(ctx) {
         const imgs = ctx.files.filter((p) => /\.(jpe?g|png|webp|bmp)$/i.test(p));
-        if (!imgs.length) throw new Error('这一批里没有图片');
+        if (!imgs.length) throw new Error(T('这一批里没有图片'));
         /* 【必须用 pdf-lib 本地合并，不能走 OFFICE.CONVERT】
          * 旧实现调 office:convert(target:'pdf')：① 它依赖 LibreOffice/Office，
          * 没装就整步失败，而图片合 PDF 本可以纯本地完成；② 它是**逐文件**转换，
@@ -210,13 +211,13 @@
          * 现在与 img2pdf 工具同一条链路：embedJpg/embedPng 逐张成页，
          * 一份文档装下全部图片。pdf-lib 只认 jpg/png，webp/bmp 先经 canvas 转 PNG。 */
         /* pdf-lib 不再随首屏同步加载；真正要合 PDF 时才拉。 */
-        try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error('pdf-lib 加载失败：' + window.api.errText(e)); }
+        try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error(T('pdf-lib 加载失败：') + window.api.errText(e)); }
         const PDFLib = window.PDFLib;
-        if (!PDFLib) throw new Error('pdf-lib 未加载');
+        if (!PDFLib) throw new Error(T('pdf-lib 未加载'));
         const doc = await PDFLib.PDFDocument.create();
         for (let i = 0; i < imgs.length; i++) {
           const p = imgs[i];
-          ctx.onProgress(i, imgs.length, '合页 ' + baseName(p));
+          ctx.onProgress(i, imgs.length, T('合页 ') + baseName(p));
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
           const ext = (p.match(/\.([^.\\/]+)$/) || [])[1].toLowerCase();
           let bytes;
@@ -242,8 +243,8 @@
         const chunk = 0x8000;
         for (let i = 0; i < outBytes.length; i += chunk) bin += String.fromCharCode.apply(null, outBytes.subarray(i, i + chunk));
         await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));
-        ctx.onProgress(imgs.length, imgs.length, '完成');
-        return { files: [outPath], note: imgs.length + ' 张图片已合成一个 PDF' };
+        ctx.onProgress(imgs.length, imgs.length, T('完成'));
+        return { files: [outPath], note: imgs.length + T(' 张图片已合成一个 PDF') };
       },
     },
   ];
@@ -260,7 +261,7 @@
     const iw = Math.max(1, img.naturalWidth || 1);
     const ih = Math.max(1, img.naturalHeight || 1);
     if (iw > 32767 || ih > 32767 || iw * ih > 268435456) {
-      throw new Error(`图片 ${label} 尺寸 ${iw}×${ih} 过大（单边上限 32767，面积上限 2.68 亿像素）`);
+      throw new Error(T('图片 {v0} 尺寸 {v1}×{v2} 过大（单边上限 32767，面积上限 2.68 亿像素）', { v0: label, v1: iw, v2: ih }));
     }
     return [iw, ih];
   }
@@ -280,7 +281,7 @@
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('图片无法解码'));
+      img.onerror = () => reject(new Error(T('图片无法解码')));
       img.src = src;
     });
   }
@@ -304,7 +305,7 @@
     try { snapshot = JSON.parse(JSON.stringify(list)); } catch (e) { snapshot = list; }
     const run = saveQueue.then(async () => {
       try { await invoke(Channels.CHANNELS.STORE.SET, STORE_KEY, snapshot); return true; }
-      catch (e) { toast('保存工具链失败：' + window.api.errText(e), 'error'); return false; }
+      catch (e) { toast(T('保存工具链失败：') + window.api.errText(e), 'error'); return false; }
     });
     saveQueue = run.catch(() => false);
     return run;
@@ -316,7 +317,7 @@
    * 而不是「第 2 步整体成功」。所以每个文件带一条状态链。 */
   async function runChain(chain, files, onProgress, shouldStop) {
     const steps = (chain.steps || []).map((id) => OP_BY_ID.get(id)).filter(Boolean);
-    if (!steps.length) throw new Error('这条工具链没有可用步骤');
+    if (!steps.length) throw new Error(T('这条工具链没有可用步骤'));
     /* 每个文件维护自己的当前路径与失败信息 */
     let state = files.map((p) => ({ orig: p, cur: p, failed: null, doneSteps: 0 }));
     let cur = state.map((s) => s.cur);
@@ -369,7 +370,7 @@
       if (!outFiles.length) {
         /* 空产出不是"合并"，是这一步什么都没做成 —— 如实记失败，
          * 否则 cur 会被赋成 undefined，下一步拿着 undefined 去读盘。 */
-        alive.forEach((s) => { s.failed = op.name + '：没有产出文件'; });
+        alive.forEach((s) => { s.failed = op.name + T('：没有产出文件'); });
         break;
       }
       if (outFiles.length === inputs.length) {
@@ -399,7 +400,7 @@
   window.ChainEngine = { OPERATIONS, OP_BY_ID, loadChains, saveChains, runChain };
 
   /* ============ 工具页 ============ */
-  register({
+  register({ i18n: true,
     id: 'tool-chain', name: '工具链', nameEn: 'Tool Chain', module: 'dev', icon: 'link',
     desc: '把多个文件操作串成流水线，一键批量跑完并出报告',
     descEn: 'Chain file operations into a pipeline and run them in one click',
@@ -440,8 +441,8 @@
       };
 
       const picker = window.ui.filePicker({
-        text: '拖入文件，或点击选择（这一步的输入）',
-        emptyText: '还没有选择文件',
+        text: T('拖入文件，或点击选择（这一步的输入）'),
+        emptyText: T('还没有选择文件'),
         onChange: (items) => { files = items.map((x) => x.path); paintFileCount(); },
       });
 
@@ -451,7 +452,7 @@
       const reportBox = div('');
 
       function paintFileCount() {
-        fileCount.textContent = files.length ? '共 ' + files.length + ' 个文件待处理' : '还没有选择文件';
+        fileCount.textContent = files.length ? T('共 ') + files.length + T(' 个文件待处理') : T('还没有选择文件');
       }
 
       async function reload(keepSel) {
@@ -468,17 +469,17 @@
       function paintList() {
         listBox.innerHTML = '';
         if (!chains.length) {
-          listBox.appendChild(div('field-hint', '还没有工具链。点下面的「新建」开始。'));
+          listBox.appendChild(div('field-hint', T('还没有工具链。点下面的「新建」开始。')));
           return;
         }
         chains.forEach((c, i) => {
           const row = div('chain-row' + (i === selected ? ' active' : ''));
-          row.appendChild(div('chain-name', c.name || ('工具链 ' + (i + 1))));
+          row.appendChild(div('chain-name', c.name || (T('工具链 ') + (i + 1))));
           row.appendChild(div('chain-steps', (c.steps || []).map((id) => (OP_BY_ID.get(id) || {}).name || id).join(' → ')));
           /* 点行选中；右侧单独一个删除按钮（避免"点一下删一条"的误操作） */
-          window.ui.makeButtonLike(row, '选择工具链 ' + (c.name || i + 1));
+          window.ui.makeButtonLike(row, T('选择工具链 ') + (c.name || i + 1));
           row.addEventListener('click', () => { selected = i; paintList(); paintEditor(); });
-          const del = btn('删除', 'btn-sm btn-text', async (e) => {
+          const del = btn(T('删除'), 'btn-sm btn-text', async (e) => {
             e.stopPropagation();
             chains.splice(i, 1);
             const ok = await saveChains(chains);
@@ -495,7 +496,7 @@
         editorBox.innerHTML = '';
         /* 没有选中链条时给一条空白编辑态：用户点「新建」之后才有 selected */
         if (selected < 0 || !chains[selected]) {
-          editorBox.appendChild(div('field-hint', '选一条工具链来编辑，或点「新建」。'));
+          editorBox.appendChild(div('field-hint', T('选一条工具链来编辑，或点「新建」。')));
           return;
         }
         const chain = chains[selected];
@@ -505,7 +506,7 @@
         nameInput.addEventListener('input', () => { chain.name = nameInput.value; saveChains(chains); paintList(); });
 
         editorBox.appendChild(div('form-row',
-          h('span', { class: 'form-label' }, '名称'), nameInput));
+          h('span', { class: 'form-label' }, T('名称')), nameInput));
 
         /* 步骤列表：可上下移动、可删除 */
         const stepBox = div('');
@@ -513,7 +514,7 @@
           const op = OP_BY_ID.get(id);
           const row = div('chain-step');
           row.appendChild(div('chain-step-idx', String(i + 1)));
-          row.appendChild(div('chain-step-name', op ? op.name : id + '（未知操作）'));
+          row.appendChild(div('chain-step-name', op ? op.name : id + T('（未知操作）')));
           if (op) row.appendChild(div('chain-step-desc', op.desc));
           const up = btn('↑', 'btn-sm btn-text', () => {
             if (i === 0) return;
@@ -539,7 +540,7 @@
         /* 加步骤：下拉选操作 + 「添加」 */
         const sel = h('select', { class: 'select input-sm' },
           ...OPERATIONS.map((o) => h('option', { value: o.id }, o.name + ' — ' + o.desc)));
-        const addBtn = btn('添加这一步', 'btn-sm btn-secondary', () => {
+        const addBtn = btn(T('添加这一步'), 'btn-sm btn-secondary', () => {
           chain.steps = chain.steps || [];
           chain.steps.push(sel.value);
           saveChains(chains); paintEditor(); paintList();
@@ -551,7 +552,7 @@
           .filter((op) => op.params && op.params.length);
         if (used.length) {
           chain.params = chain.params || {};
-          editorBox.appendChild(div('card-title', '参数'));
+          editorBox.appendChild(div('card-title', T('参数')));
           used.forEach((op) => {
             chain.params[op.id] = chain.params[op.id] || {};
             op.params.forEach((pdef) => {
@@ -577,12 +578,12 @@
 
       /* ---- 执行 ---- */
       const progressLine = div('field-hint', '');
-      const runBtn = btn('开始执行', 'btn-primary', async () => {
+      const runBtn = btn(T('开始执行'), 'btn-primary', async () => {
         if (running) return;
-        if (selected < 0 || !chains[selected]) return toast('先选一条工具链', 'warn');
-        if (!files.length) return toast('先选择要处理的文件', 'warn');
+        if (selected < 0 || !chains[selected]) return toast(T('先选一条工具链'), 'warn');
+        if (!files.length) return toast(T('先选择要处理的文件'), 'warn');
         const chain = chains[selected];
-        if (!(chain.steps || []).length) return toast('这条工具链还没有步骤', 'warn');
+        if (!(chain.steps || []).length) return toast(T('这条工具链还没有步骤'), 'warn');
         running = true;
         const runToken = ++chainRunSeq;
         runBtn.disabled = true;
@@ -594,18 +595,18 @@
              * 写回复用回来的页面（cleanup 已经清过一次进度行）。 */
             if (runToken !== chainRunSeq) return;
             const sub = p.subTotal ? '（' + p.subDone + '/' + p.subTotal + '）' : '';
-            progressLine.textContent = '第 ' + p.step + '/' + p.totalSteps + ' 步：' + p.label + sub;
+            progressLine.textContent = T('第 ') + p.step + '/' + p.totalSteps + T(' 步：') + p.label + sub;
           }, () => runToken !== chainRunSeq);
           if (runToken !== chainRunSeq) return;   // 页面已离开，结果不写回
           const secs = ((Date.now() - t0) / 1000).toFixed(1);
           const okCount = rep.state.filter((s) => !s.failed).length;
-          progressLine.textContent = '完成：' + okCount + '/' + rep.state.length + ' 个文件成功，耗时 ' + secs + ' 秒';
+          progressLine.textContent = T('完成：') + okCount + '/' + rep.state.length + T(' 个文件成功，耗时 ') + secs + T(' 秒');
           /* 逐文件报告：成功的给最终路径，失败的给「哪一步 + 原因」 */
           rep.state.forEach((s) => {
             const row = div('chain-report-row' + (s.failed ? ' bad' : ''));
             row.appendChild(div('chain-report-name', baseName(s.orig)));
             if (s.failed) row.appendChild(div('chain-report-err', '✗ ' + s.failed));
-            else if (s.mergedInto) row.appendChild(div('chain-report-ok', '✓ 已并入 ' + baseName(s.mergedInto)));
+            else if (s.mergedInto) row.appendChild(div('chain-report-ok', T('✓ 已并入 ') + baseName(s.mergedInto)));
             else row.appendChild(div('chain-report-ok', '✓ ' + s.cur));
             /* 附带明细（目前是哈希值）：一行一条，等宽字体便于比对/复制 */
             if (s.extras && s.extras.length) {
@@ -616,33 +617,33 @@
             }
             reportBox.appendChild(row);
           });
-          toast(okCount === rep.state.length ? '工具链执行完成' : '完成，但有条目失败', okCount === rep.state.length ? 'success' : 'warn');
+          toast(okCount === rep.state.length ? T('工具链执行完成') : T('完成，但有条目失败'), okCount === rep.state.length ? 'success' : 'warn');
         } catch (e) {
           if (runToken !== chainRunSeq) return;
           progressLine.textContent = '';
-          toast('执行失败：' + window.api.errText(e), 'error');
+          toast(T('执行失败：') + window.api.errText(e), 'error');
         } finally {
           running = false;
           runBtn.disabled = false;
         }
       });
 
-      const newBtn = btn('新建', 'btn-sm btn-secondary', async () => {
+      const newBtn = btn(T('新建'), 'btn-sm btn-secondary', async () => {
         /* 等首次读盘结束再新建：否则读盘结果回来会直接把刚建的链条覆盖掉。 */
         if (initDone) await initDone;
-        chains.push({ name: '工具链 ' + (chains.length + 1), steps: [], params: {} });
+        chains.push({ name: T('工具链 ') + (chains.length + 1), steps: [], params: {} });
         selected = chains.length - 1;
         const ok = await saveChains(chains);
         if (!ok) { await reload(); return; }
         paintList(); paintEditor();
       });
 
-      page.appendChild(div('card', div('card-title', '工具链'),
-        div('form-row', newBtn, h('span', { class: 'field-hint' }, '一条链 = 若干操作按顺序跑，上一步的输出作为下一步的输入')),
+      page.appendChild(div('card', div('card-title', T('工具链')),
+        div('form-row', newBtn, h('span', { class: 'field-hint' }, T('一条链 = 若干操作按顺序跑，上一步的输出作为下一步的输入'))),
         listBox));
-      page.appendChild(div('card', div('card-title', '编辑'), editorBox));
-      page.appendChild(div('card', div('card-title', '待处理文件'), picker.el, fileCount));
-      page.appendChild(div('card', div('card-title', '执行'), div('form-row', runBtn, progressLine), reportBox));
+      page.appendChild(div('card', div('card-title', T('编辑')), editorBox));
+      page.appendChild(div('card', div('card-title', T('待处理文件')), picker.el, fileCount));
+      page.appendChild(div('card', div('card-title', T('执行')), div('form-row', runBtn, progressLine), reportBox));
 
       initDone = reload();
     },

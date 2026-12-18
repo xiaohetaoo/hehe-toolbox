@@ -9,7 +9,7 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, copyText, filePicker, fmtBytes, renderTable } = window.ui;
   const { on } = window.api;
-  const T = (zh, vars) => TT('hash', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('hash', zh, vars) : zh);
 
   register({
     id: 'hash-tool', name: '哈希校验', nameEn: 'Hash Check', module: 'file', icon: 'hash', i18n: true,

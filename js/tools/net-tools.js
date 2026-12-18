@@ -24,7 +24,7 @@
     });
 
   /* ---------- 网络信息查询 ---------- */
-  const T = (zh, vars) => TT('nettools', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('nettools', zh, vars) : zh);
   register({ i18n: true,
     id: 'net-info', name: '网络信息查询', nameEn: 'Network Info', module: MOD, icon: 'globe',
     desc: '内网 IP、网关、DNS、MAC、DHCP 与公网 IP 查询', descEn: 'List adapters, IPs, gateways and public IP',

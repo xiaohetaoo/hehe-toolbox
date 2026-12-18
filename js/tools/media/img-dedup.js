@@ -8,7 +8,7 @@
   const MOD = 'media';
   const { loadImg } = window.MediaShared;
 
-const T = (zh, vars) => TT('imgdedup', zh, vars);
+const T = (zh, vars) => (typeof TT === 'function' ? TT('imgdedup', zh, vars) : zh);
 register({ i18n: true,
     id: 'img-dedup', name: '相似图片查找', nameEn: 'Similar Images', module: MOD, icon: 'image',
     desc: '感知哈希（dHash）找出内容相近的图片：改过尺寸/压缩过的也能找出', descEn: 'Find visually similar images with a perceptual hash (dHash)',

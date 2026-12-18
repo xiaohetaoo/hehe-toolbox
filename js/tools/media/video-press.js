@@ -7,23 +7,24 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
-register({
+const T = (zh, vars) => (typeof TT === 'function' ? TT('videopress', zh, vars) : zh);
+register({ i18n: true,
     id: 'video-press', name: '视频压制', nameEn: 'Video Compress', module: MOD, icon: 'film',
     desc: 'H.264/H.265 重编码瘦身：预设、CRF、分辨率、音频码率，压完看省了多少', descEn: 'Shrink video with CRF, resolution and encoder control (ffmpeg)',
     keywords: ['压制', '视频', '压缩', 'h265', 'hevc', '瘦身', '体积'],
     render(page) {
       /* 文件清单/删除由 filePicker 负责；压制进度与节省体积写回列表行 */
       const presetSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'balanced' }, '均衡推荐（H.264 · CRF23 · 中速）'),
-        h('option', { value: 'quality' }, '高画质（H.265 · CRF20 · 慢速）'),
-        h('option', { value: 'strong' }, '极限瘦身（H.265 · CRF28 · 中速）'),
-        h('option', { value: 'custom' }, '自定义'));
+        h('option', { value: 'balanced' }, T('均衡推荐（H.264 · CRF23 · 中速）')),
+        h('option', { value: 'quality' }, T('高画质（H.265 · CRF20 · 慢速）')),
+        h('option', { value: 'strong' }, T('极限瘦身（H.265 · CRF28 · 中速）')),
+        h('option', { value: 'custom' }, T('自定义')));
       const codecSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'libx264' }, 'H.264（兼容最好）'), h('option', { value: 'libx265' }, 'H.265（体积更小）'));
-      const crfIn = h('input', { type: 'number', class: 'input input-sm', value: '23', min: '14', max: '36', style: { width: '64px' }, title: '质量：越小越清晰、体积越大' });
+        h('option', { value: 'libx264' }, T('H.264（兼容最好）')), h('option', { value: 'libx265' }, T('H.265（体积更小）')));
+      const crfIn = h('input', { type: 'number', class: 'input input-sm', value: '23', min: '14', max: '36', style: { width: '64px' }, title: T('质量：越小越清晰、体积越大') });
       const speedSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'veryfast' }, '中速'), h('option', { value: 'ultrafast' }, '快速（体积略大）'),
-        h('option', { value: 'medium' }, '较慢（体积更小）'), h('option', { value: 'slow' }, '慢（体积最小）'));
+        h('option', { value: 'veryfast' }, T('中速')), h('option', { value: 'ultrafast' }, T('快速（体积略大）')),
+        h('option', { value: 'medium' }, T('较慢（体积更小）')), h('option', { value: 'slow' }, T('慢（体积最小）')));
       /* 【这三个值是「长边上限」，不是目标尺寸】见 ipc/media-ffmpeg.js 的 buildArgs：
        * 实际把画面等比装进「上限×上限」的方框里（force_original_aspect_ratio=decrease），
        * 源本来就小的时候**原样保留**，绝不放大；宽高强制取偶数避免编码失败。
@@ -31,33 +32,33 @@ register({
        * 出现控件孤行。详细规则放 title（悬停可见），正文只留「限 N p」。 */
       const scaleSel = h('select', {
         class: 'select input-sm',
-        title: '只缩小不放大：源比上限小时保持原尺寸；竖屏按高不超过上限；宽高自动取偶数',
+        title: T('只缩小不放大：源比上限小时保持原尺寸；竖屏按高不超过上限；宽高自动取偶数'),
       },
-      h('option', { value: '' }, '保持原分辨率'), h('option', { value: '1920' }, '限 1080p'),
-      h('option', { value: '1280' }, '限 720p'), h('option', { value: '854' }, '限 480p'));
-      const fpsIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '帧率', style: { width: '64px' } });
+      h('option', { value: '' }, T('保持原分辨率')), h('option', { value: '1920' }, T('限 1080p')),
+      h('option', { value: '1280' }, T('限 720p')), h('option', { value: '854' }, T('限 480p')));
+      const fpsIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('帧率'), style: { width: '64px' } });
       const audioSel = h('select', { class: 'select input-sm' },
-        h('option', { value: '128k' }, '音频重编码 128k'), h('option', { value: '96k' }, '音频重编码 96k'),
-        h('option', { value: 'copy' }, '音频直接复制'), h('option', { value: 'mute' }, '移除音频'));
+        h('option', { value: '128k' }, T('音频重编码 128k')), h('option', { value: '96k' }, T('音频重编码 96k')),
+        h('option', { value: 'copy' }, T('音频直接复制')), h('option', { value: 'mute' }, T('移除音频')));
       const stripChk = h('input', { type: 'checkbox', class: 'checkbox' }); stripChk.checked = true;
-      const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空 = 源文件目录/hehe-pressed）', style: { flex: '1' } });
-      const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const outDirIn = h('input', { class: 'input input-sm', placeholder: T('输出目录（留空 = 源文件目录/hehe-pressed）'), style: { flex: '1' } });
+      const pickOutBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) outDirIn.value = d[0];
         } catch (e) {
-          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (outDirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const picker = filePicker({
-        text: '拖入或选择要压制的视频（可多选）',
-        emptyText: '还没有添加视频',
+        text: T('拖入或选择要压制的视频（可多选）'),
+        emptyText: T('还没有添加视频'),
         beforeRemove: () => {
-          if (running) { toast('压制进行中，请先点「取消」再修改文件列表', 'warn'); return false; }
+          if (running) { toast(T('压制进行中，请先点「取消」再修改文件列表'), 'warn'); return false; }
           return true;
         },
         rowEnd: (item, i, row) => {
-          row.appendChild(h('span', { class: 'tag tag-gray av-tag', style: { width: '64px', justifyContent: 'center' } }, '等待中'));
+          row.appendChild(h('span', { class: 'tag tag-gray av-tag', style: { width: '64px', justifyContent: 'center' } }, T('等待中')));
           row.appendChild(h('span', { class: 'vp-size field-hint', style: { fontSize: '11px' } }, ''));
           const bar = div('progress', { style: { width: '120px' } });
           bar.appendChild(div('progress-fill'));
@@ -104,14 +105,14 @@ register({
         adoptedId = id; runJobId = id; running = true; jobStarted = false;
         startBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
-        S.set(status, 'running', '检测到后台压制任务，正在接上进度…');
+        S.set(status, 'running', T('检测到后台压制任务，正在接上进度…'));
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('prs', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.stage === 'start') S.set(status, 'running', '后台压制中…');
-              else if (j.pct != null) S.set(status, 'running', '后台压制中：' + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
-              else if (j.done) S.set(status, 'done', '后台压制中：已完成一项');
+              if (j.stage === 'start') S.set(status, 'running', T('后台压制中…'));
+              else if (j.pct != null) S.set(status, 'running', T('后台压制中：') + (j.name || '') + ' ' + Math.round(j.pct || 0) + '%');
+              else if (j.done) S.set(status, 'done', T('后台压制中：已完成一项'));
             } catch (e) {}
           }, { claimId: id });
         }
@@ -121,7 +122,7 @@ register({
           try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
           if (adoptedId !== id || !onScreen) return;
           const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
-          if (!still) { finishAdopted('后台压制任务已结束'); return; }
+          if (!still) { finishAdopted(T('后台压制任务已结束')); return; }
           bgPoll = setTimeout(poll, 1500);
         };
         clearBgPoll();
@@ -140,7 +141,7 @@ register({
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
-          finishAdopted('已取消后台压制', 'cancelled');
+          finishAdopted(T('已取消后台压制'), 'cancelled');
           invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
           return;
         }
@@ -159,10 +160,10 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
             if (bar) bar.style.width = '0%';
           }
-          S.set(status, 'cancelled', '已取消压制，已完成的文件保留');
+          S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
         } catch (e) {}
       }
       function pageCleanup(leftPage) {
@@ -175,7 +176,7 @@ register({
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
           if (!S.isFinished(status)) {
-            S.set(status, 'running', '压制在后台继续，可在顶栏任务中心查看进度');
+            S.set(status, 'running', T('压制在后台继续，可在顶栏任务中心查看进度'));
           }
           return;
         }
@@ -195,12 +196,12 @@ register({
             const row = picker.list.rowAt(i);
             const tag = row && row.querySelector('.av-tag');
             const bar = row && row.querySelector('.progress-fill');
-            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = '已取消'; tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
+            if (tag && /tag-orange/.test(tag.className)) { tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = ''; }
             if (bar) bar.style.width = '0%';
           }
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」，
            * 用户明明是自己点的取消，却被告知离开了页面。 */
-          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，压制已取消' : '已取消压制，已完成的文件保留');
+          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，压制已取消') : T('已取消压制，已完成的文件保留'));
         } catch (e) {}
       }
       function enterPage() {
@@ -221,11 +222,11 @@ register({
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
       if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
-      const startBtn = btn('开始压制', 'btn-primary', run, 'send');
+      const startBtn = btn(T('开始压制'), 'btn-primary', run, 'send');
       /* 【取消必须立刻生效】只在 runJobId 存在时才 kill 的话，
        * invoke 还没返回的那段时间点取消完全无效，而 run 恢复后 token 未变，
        * 任务照样起来。递增序号 + 复位界面 + 退订，三件一起做。 */
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
+      const cancelBtn = btn(T('取消'), 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
       function applyPreset() {
         const v = presetSel.value;
@@ -237,7 +238,7 @@ register({
       }
       presetSel.addEventListener('change', applyPreset); applyPreset();
       async function run() {
-        if (!picker.count) return toast('请先选择视频', 'warn');
+        if (!picker.count) return toast(T('请先选择视频'), 'warn');
         if (running) return;
         /* 【领序号（第一个 await 之前）】pageCleanup 与 cancelBtn 都会递增它，
          * 于是用户点取消/切页之后，本函数后续每个 checkPoint 都会发现自己过期。 */
@@ -253,7 +254,7 @@ register({
          * 但那时 token 已变，不能改界面）。 */
         if (runToken !== pressRunSeq) return;
         if (!st.ffmpeg) {
-          toast('未安装 FFmpeg，请先前往「FFmpeg 环境」安装', 'warn');
+          toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn');
           window.App.openTool('ffmpeg-setup');
           return;
         }
@@ -291,20 +292,20 @@ register({
                  * 显示 h264_nvenc 说明显卡在跑，显示 libx264 说明已退回 CPU。
                  * 不显示的话，那个开关就是个黑盒。 */
                 const hwName = j.hw ? (j.encoder || 'GPU') : null;
-                tag.textContent = hwName ? ('压制中 · ' + hwName) : '压制中';
+                tag.textContent = hwName ? (T('压制中 · ') + hwName) : T('压制中');
                 tag.className = 'tag tag-orange av-tag';
-                tag.title = hwName ? ('正在用硬件编码器 ' + hwName) : '正在用 CPU 编码';
+                tag.title = hwName ? (T('正在用硬件编码器 ') + hwName) : T('正在用 CPU 编码');
               }
               return;
             }
             /* 硬件编码中途失败、已自动改用 CPU：明确告诉用户，
              * 否则他会以为"硬件加速这么慢"，而真相是它没生效。 */
             if (j.notice === 'hw-fallback') {
-              if (tag) { tag.textContent = '压制中 · 已改用 CPU'; tag.className = 'tag tag-orange av-tag'; tag.title = '硬件编码失败，已自动改用 CPU，文件仍会正常完成'; }
+              if (tag) { tag.textContent = T('压制中 · 已改用 CPU'); tag.className = 'tag tag-orange av-tag'; tag.title = T('硬件编码失败，已自动改用 CPU，文件仍会正常完成'); }
               return;
             }
             if (j.pct != null && bar && !j.done) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { tag.textContent = j.ok ? '✓ 完成' : '✗ 失败'; tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
+            if (j.done && tag) { tag.textContent = j.ok ? T('✓ 完成') : T('✗ 失败'); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
           } catch (e) {}
         });
         /* 【把订阅交给页面级清理，绝不在这里追加 App.onCleanup】
@@ -350,7 +351,7 @@ register({
                 sizeEl.textContent = `${fmtBytes(res.inSize)} → ${fmtBytes(res.outSize)}（-${pct}%）`;
               }
             } else {
-              if (tag) { tag.textContent = '✗ 失败'; tag.className = 'tag tag-red av-tag'; }
+              if (tag) { tag.textContent = T('✗ 失败'); tag.className = 'tag tag-red av-tag'; }
               if (errEl) errEl.textContent = res.err;
             }
           });
@@ -358,10 +359,10 @@ register({
            * 「用了几个硬件的、几个退回 CPU 的」都写出来。用户据此判断
            * 那个开关到底有没有生效，也让"回退"这件事实不被淹没在"成功 N 个"里。 */
           const hwInfo = hwN || fallbackN
-            ? `，硬件编码 ${hwN} 个${fallbackN ? `，回退 CPU ${fallbackN} 个` : ''}`
+            ? T('，硬件编码 {v0} 个{v1}', { v0: hwN, v1: fallbackN ? T('，回退 CPU {v0} 个', { v0: fallbackN }) : '' })
             : '';
-          S.set(status, 'cancelled', `完成：成功 ${okN} / ${r.results.length}${r.canceled ? '（已取消）' : ''}${hwInfo}，共节省 ${fmtBytes(saveB)}，输出目录 ${outDir}`);
-          if (onScreen) toast(`压制完成（${okN}/${r.results.length}）`, okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          S.set(status, 'cancelled', T('完成：成功 {v0} / {v1}{v2}{v3}，共节省 {v4}，输出目录 {v5}', { v0: okN, v1: r.results.length, v2: r.canceled ? T('（已取消）') : '', v3: hwInfo, v4: fmtBytes(saveB), v5: outDir }));
+          if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
@@ -381,17 +382,17 @@ register({
           if (pageUnsub === unsub) pageUnsub = null;
         }
       }
-      page.appendChild(div('card', div('card-title', '选择视频'), picker.el));
-      page.appendChild(div('card', div('card-title', '压制参数'),
-        div('form-row', h('span', { class: 'form-label' }, '预设'), presetSel),
-        div('form-row', h('span', { class: 'form-label' }, '编码'), codecSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '质量CRF'), crfIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '速度'), speedSel),
-        div('form-row', h('span', { class: 'form-label' }, '分辨率'), scaleSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '帧率'), fpsIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '音频'), audioSel),
-        div('form-row', h('label', { class: 'field-hint' }, stripChk, ' 清除元数据（减少体积）')),
-        div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
+      page.appendChild(div('card', div('card-title', T('选择视频')), picker.el));
+      page.appendChild(div('card', div('card-title', T('压制参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('预设')), presetSel),
+        div('form-row', h('span', { class: 'form-label' }, T('编码')), codecSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('质量CRF')), crfIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('速度')), speedSel),
+        div('form-row', h('span', { class: 'form-label' }, T('分辨率')), scaleSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('帧率')), fpsIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('音频')), audioSel),
+        div('form-row', h('label', { class: 'field-hint' }, stripChk, T(' 清除元数据（减少体积）'))),
+        div('form-row', h('span', { class: 'form-label' }, T('输出')), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', cancelBtn, status)));
       checkBackgroundJob();
 
@@ -434,15 +435,15 @@ register({
       }
 
       const presetSelBox = h('select', { class: 'select input-sm', style: { minWidth: '170px' } },
-        h('option', { value: '' }, '（未选择）'));
-      const presetNameIn = h('input', { class: 'input input-sm', placeholder: '方案名，如「网课存档」', style: { width: '170px' } });
+        h('option', { value: '' }, T('（未选择）')));
+      const presetNameIn = h('input', { class: 'input input-sm', placeholder: T('方案名，如「网课存档」'), style: { width: '170px' } });
       let presetList = [];
       let presetsSeq = 0;
 
       function syncPresetOptions(selectName) {
         const keep = selectName || presetSelBox.value || '';
         presetSelBox.innerHTML = '';
-        presetSelBox.appendChild(h('option', { value: '' }, '（未选择）'));
+        presetSelBox.appendChild(h('option', { value: '' }, T('（未选择）')));
         for (const p of presetList) {
           presetSelBox.appendChild(h('option', { value: p.name }, p.name));
         }
@@ -458,14 +459,14 @@ register({
         syncPresetOptions();
       }
 
-      const savePresetBtn = btn('存为方案', 'btn-sm', async () => {
+      const savePresetBtn = btn(T('存为方案'), 'btn-sm', async () => {
         const P = window.Presets;
-        if (!P) { toast('方案模块未就绪', 'error'); return; }
-        const nm = presetNameIn.value.trim() || ('方案 ' + (presetList.length + 1));
+        if (!P) { toast(T('方案模块未就绪'), 'error'); return; }
+        const nm = presetNameIn.value.trim() || (T('方案 ') + (presetList.length + 1));
         const r = P.upsert(presetList, nm, readParams(), PRESET_FIELDS);
-        if (r.error === 'name-empty') { toast('方案名不能为空', 'warn'); return; }
-        if (r.error === 'no-values') { toast('当前没有可保存的参数', 'warn'); return; }
-        if (r.error === 'too-many') { toast('方案太多了（上限 ' + P.MAX_PRESETS + ' 个），先删掉不用的', 'warn', 4000); return; }
+        if (r.error === 'name-empty') { toast(T('方案名不能为空'), 'warn'); return; }
+        if (r.error === 'no-values') { toast(T('当前没有可保存的参数'), 'warn'); return; }
+        if (r.error === 'too-many') { toast(T('方案太多了（上限 ') + P.MAX_PRESETS + T(' 个），先删掉不用的'), 'warn', 4000); return; }
         /* 【写盘失败必须把内存里的方案列表退回去】原来先改 presetList 再
          * await STORE.SET：磁盘满/配置文件被占用时 toast 说"保存失败"，
          * 但下拉框里已经出现了这个方案 —— 用户以为存上了，重启后却消失；
@@ -475,30 +476,30 @@ register({
         presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
-          if (page.isConnected !== false) toast('方案「' + nm + '」已保存', 'success', 1800);
+          if (page.isConnected !== false) toast(T('方案「') + nm + T('」已保存'), 'success', 1800);
         } catch (e) {
           presetList = prevList;
           syncPresetOptions();
-          if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error', 5000);
+          if (page.isConnected !== false) toast(T('保存失败：') + window.api.errText(e), 'error', 5000);
           return;
         }
         syncPresetOptions(nm);
         presetNameIn.value = "";
       });
 
-      const applyPresetBtn = btn('套用', 'btn-sm btn-primary', () => {
+      const applyPresetBtn = btn(T('套用'), 'btn-sm btn-primary', () => {
         const nm = presetSelBox.value;
-        if (!nm) { toast('先选择一个方案', 'warn'); return; }
+        if (!nm) { toast(T('先选择一个方案'), 'warn'); return; }
         const P = window.Presets;
         const found = presetList.find((p) => p.name === nm);
-        if (!found) { toast('方案不存在（可能已被删除）', 'warn'); return; }
+        if (!found) { toast(T('方案不存在（可能已被删除）'), 'warn'); return; }
         writeParams(P ? P.valuesToApply(found, PRESET_FIELDS) : found.values);
-        toast('已套用方案「' + nm + '」', 'success', 1600);
+        toast(T('已套用方案「') + nm + '」', 'success', 1600);
       });
 
-      const delPresetBtn = btn('删除方案', 'btn-sm btn-danger-plain', async () => {
+      const delPresetBtn = btn(T('删除方案'), 'btn-sm btn-danger-plain', async () => {
         const nm = presetSelBox.value;
-        if (!nm) { toast('先选择一个方案', 'warn'); return; }
+        if (!nm) { toast(T('先选择一个方案'), 'warn'); return; }
         const P = window.Presets;
         const prevList = presetList;
         const prevSelected = presetSelBox.value;
@@ -506,18 +507,18 @@ register({
         presetsSeq++;
         try {
           await invoke(Channels.CHANNELS.STORE.SET, presetKey, presetList);
-          if (page.isConnected !== false) toast('已删除方案「' + nm + '」', 'success', 1600);
+          if (page.isConnected !== false) toast(T('已删除方案「') + nm + '」', 'success', 1600);
         } catch (e) {
           presetList = prevList;
           syncPresetOptions(prevSelected);
-          if (page.isConnected !== false) toast('删除失败：' + window.api.errText(e), 'error', 5000);
+          if (page.isConnected !== false) toast(T('删除失败：') + window.api.errText(e), 'error', 5000);
           return;
         }
         syncPresetOptions();
       });
 
-      page.appendChild(div('card', div('card-title', '参数方案'),
-        div('field-hint', '把当前这组参数存下来，下次一键套用。同名会覆盖。'),
+      page.appendChild(div('card', div('card-title', T('参数方案')),
+        div('field-hint', T('把当前这组参数存下来，下次一键套用。同名会覆盖。')),
         div('form-row', presetSelBox, ' ', applyPresetBtn, ' ', presetNameIn, ' ', savePresetBtn, ' ', delPresetBtn)));
       loadPresets();
       // 测试钩子：只在开发态挂载（同上）

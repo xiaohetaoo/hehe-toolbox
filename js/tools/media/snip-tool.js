@@ -8,7 +8,7 @@
   /* 文案取词（与 qr / hash / exif-view 同一套约定）：以中文原文作键，
    * 中文模式下 TT 直接返回调用点字面量、不查表，所以中文界面零行为改动。
    * 英文表在 js/tools/i18n.js 的 snip 域。 */
-  const T = (zh, vars) => TT('snip', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('snip', zh, vars) : zh);
 
 register({
     id: 'snip-tool', name: '截图标注', nameEn: 'Snip & Annotate', module: MOD, icon: 'crop', i18n: true,

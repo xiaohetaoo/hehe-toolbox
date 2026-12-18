@@ -6,7 +6,7 @@
   const { invoke } = window.api;
   const MOD = 'text';
 
-  const T = (zh, vars) => TT('mojibake', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('mojibake', zh, vars) : zh);
   register({ i18n: true,
     id: 'mojibake-fix',
     name: '乱码修复', nameEn: 'Fix Mojibake',

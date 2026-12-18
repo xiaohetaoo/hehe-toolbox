@@ -5,7 +5,7 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { div, btn, toast, renderTable, fmtBytes, guard } = window.ui;
   const { invoke } = window.api;
-  const T = (zh, vars) => TT('diskhealth', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('diskhealth', zh, vars) : zh);
   const MOD = 'system';
 
   /* 拿不到的字段统一显示这句 —— 绝不显示 0、绝不编数字。

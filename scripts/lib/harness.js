@@ -52,6 +52,12 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
+/* 旧的行为测试会把工具里的函数抠出来用 new Function / vm 执行为独立作用域；
+ * 迁移到 TT 后它们不在真实页面的脚本上下文里，补一份直通中文的测试桩，
+ * 避免每个测试各自重复声明（真实双语行为仍由 test-tool-i18n / e2e 覆盖）。 */
+if (typeof global.T !== 'function') global.T = (zh, vars) => String(zh).replace(/\{(\w+)\}/g, (m, k) => (vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m));
+if (typeof global.TT !== 'function') global.TT = (domain, zh, vars) => global.T(zh, vars);
+
 /* ============ 手跑单个测试时也把 TEMP 挪进工作区 ============
  * 走 `npm test` 时 run-tests.js 已经设好了；但开发时经常直接
  * `node scripts/test-xxx.js`，那条路径没有 run-tests 参与，
@@ -74,10 +80,58 @@ const srcScan = require(path.join(ROOT, 'lib', 'src-scan'));
 /* 读项目内源码。默认剥注释 —— 源码断言几乎都要在"没有注释干扰"的文本上做，
  * 否则注释里出现的代码片段会被误判（round14 那次 stripComments 被正则带偏，
  * 就是同类问题的放大版）。需要原始文本时传 { raw: true }。 */
+function unwrapToolT(text) {
+  let out = '', i = 0;
+  while (i < text.length) {
+    const idx = text.indexOf('T(', i);
+    if (idx < 0) { out += text.slice(i); break; }
+    const prev = idx > 0 ? text[idx - 1] : '';
+    if (prev && /[\w$.]/.test(prev)) { out += text.slice(i, idx + 2); i = idx + 2; continue; }
+    let j = idx + 2;
+    while (j < text.length && /\s/.test(text[j])) j++;
+    const q = text[j];
+    if (q !== "'" && q !== '"') { out += text.slice(i, idx + 2); i = idx + 2; continue; }
+    let k = j + 1, endLit = -1;
+    while (k < text.length) {
+      if (text[k] === '\\') { k += 2; continue; }
+      if (text[k] === q) { endLit = k; break; }
+      if (text[k] === '\n') break;
+      k++;
+    }
+    if (endLit < 0) { out += text.slice(i, idx + 2); i = idx + 2; continue; }
+    /* 只展开 TT 风格的 T('原文') / T('原文', { 占位 })；
+     * scheduled-backup 有自己的双参数 T('中文', 'English')，不能动。 */
+    let after = endLit + 1;
+    while (after < text.length && /\s/.test(text[after])) after++;
+    if (text[after] === ',') {
+      let b = after + 1;
+      while (b < text.length && /\s/.test(text[b])) b++;
+      if (text[b] !== '{') { out += text.slice(i, idx + 2); i = idx + 2; continue; }
+    } else if (text[after] !== ')') {
+      out += text.slice(i, idx + 2); i = idx + 2; continue;
+    }
+    let p = idx + 1, depth = 0, state = '';
+    for (; p < text.length; p++) {
+      const c = text[p];
+      if (state) { if (c === '\\') { p++; continue; } if (c === state) state = ''; continue; }
+      if (c === "'" || c === '"' || c === '`') { state = c; continue; }
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') { depth--; if (depth === 0) break; }
+    }
+    if (depth !== 0) { out += text.slice(i, idx + 2); i = idx + 2; continue; }
+    out += text.slice(i, idx) + text.slice(j, endLit + 1);
+    i = p + 1;
+  }
+  return out;
+}
+
 function readSrc(relPath, opts) {
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
   const text = fs.readFileSync(abs, 'utf8');
-  return (opts && opts.raw) ? text : srcScan.stripComments(text);
+  if (opts && opts.raw) return text;
+  const clean = srcScan.stripComments(text);
+  /* 源码断言按迁移前的字面形态匹配：T('原文') 视为 '原文'（仅测试读取时展开）。 */
+  return (opts && opts.keepT) ? clean : unwrapToolT(clean);
 }
 
 /**
@@ -105,7 +159,9 @@ function readTree(relDir, opts) {
   const parts = names.map((n) => {
     const absFile = path.join(abs, n);
     const text = fs.readFileSync(absFile, 'utf8');
-    return (opts && opts.raw) ? text : srcScan.stripComments(text);
+    if (opts && opts.raw) return text;
+    const clean = srcScan.stripComments(text);
+    return (opts && opts.keepT) ? clean : unwrapToolT(clean);
   });
   /* 用换行 + 注释分隔，避免两个文件首尾相接粘连成一个假 token。 */
   return parts.join('\n/* ---- 文件分隔 ---- */\n');

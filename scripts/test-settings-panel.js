@@ -205,7 +205,7 @@ t('SP15 高危横幅跟随真实开关状态（不能永远写“未启用”）
   assert.ok(/danger\.partial/.test(stripped) && /danger\.allEnabled/.test(stripped),
     '缺少部分启用/全部启用的文案分支');
   /* 锁的是：部分启用要有自己的说明，否则横幅标题与正文互相矛盾。 */
-  assert.ok(/T\('danger\.partialText'/.test(stripped),
+  assert.ok(/danger\.partialText/.test(stripped),
     '部分启用时仍复用“默认关闭”的说明会自相矛盾');
 });
 
@@ -280,7 +280,7 @@ t('SP20 清空数据时最近使用写成功、剪贴板写失败要回滚最近
 
 t('SP21 超级拖拽设置页可重新检测，偏好读取失败时不开放重置', () => {
   /* 锁的是：检测失败提示让用户「点右上角重新检测」，页面却没有按钮。 */
-  assert.ok(/const refreshBtn = btn\(T\('settings\.depsRefresh'\)/.test(stripped),
+  assert.ok(/const refreshBtn = btn\((?:T\()?'settings\.depsRefresh'\)?/.test(stripped),
     '超级拖拽设置页缺少重新检测按钮');
   /* 锁的是：偏好读取失败时仍允许恢复默认，会把读不到的原偏好清空。 */
   assert.ok(/if \(!prefReadOk\) resetBtn\.disabled = true/.test(stripped),

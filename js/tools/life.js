@@ -8,7 +8,8 @@
   const MOD = 'life';
 
   /* ---------- 番茄钟 / 倒计时 ---------- */
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('life', zh, vars) : zh);
+  register({ i18n: true,
     id: 'pomodoro', name: '番茄钟 / 倒计时', nameEn: 'Pomodoro', module: MOD, icon: 'timer',
     desc: '专注计时、正计时、倒计时，完成自动提醒', descEn: 'Pomodoro timer with focus and break cycles',
     keywords: ['番茄钟', '专注', '倒计时', '计时'],
@@ -19,7 +20,7 @@
       const display = h('div', { class: 'stat-num', style: { fontSize: '64px', textAlign: 'center', fontVariantNumeric: 'tabular-nums', position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)' } }, '25:00');
       /* 【状态文字用 --text-2】这是「专注模式 · 25 分钟」「休息 · 5 分钟」——
        * 用户靠它确认当前处于哪个阶段，13px 正文配 3.24:1 容易看漏。 */
-      const statusText = h('div', { style: { textAlign: 'center', color: 'var(--text-2)', marginBottom: '10px' } }, '专注模式 · 25 分钟');
+      const statusText = h('div', { style: { textAlign: 'center', color: 'var(--text-2)', marginBottom: '10px' } }, T('专注模式 · 25 分钟'));
       // 数字叠在圆环中央，作为一个整体呈现
       const ring = h('div', { style: { position: 'relative', display: 'flex', justifyContent: 'center', margin: '10px 0 18px' } });
       const canvas = h('canvas', { width: 220, height: 220 });
@@ -33,7 +34,7 @@
        * 原来是 h('span', ..., `已完成 ${pomodoros}`) —— 字符串在 render 时就定死了，
        * 之后 pomodoros 再变也不会刷新，用户永远看到「已完成 0」。 */
       const doneEl = h('span', { class: 'field-hint' }, '');
-      function paintDone() { doneEl.textContent = `已完成 ${pomodoros} / ${targetPomodoros}`; }
+      function paintDone() { doneEl.textContent = T('已完成 {v0} / {v1}', { v0: pomodoros, v1: targetPomodoros }); }
       /* 【「目标番茄数」输入框必须真的被读取】
        * countIn 原来创建后从未被读过，targetPomodoros 恒为 4 ——
        * 用户改成 8 也没用，toast 里永远显示 (1/4)。
@@ -97,7 +98,7 @@
           if (typeof Notification === 'undefined') return;
           /* 权限未授予时构造会直接抛（或被静默丢弃），先判一次更稳。 */
           if (Notification.permission === 'denied') return;
-          new Notification('核核工具箱', { body: body });
+          new Notification(T('核核工具箱'), { body: body });
         } catch (e) { /* 通知失败不影响计时 */ }
       }
       async function finishPhase() {
@@ -109,8 +110,8 @@
            * 这个动作，代码里也找不出任何理由解释它（不是粘贴、不是复制）。
            * 用户可能正好复制了一段要粘贴的内容，倒计时一响就没了。
            * 提醒本身已经由 toast + Notification 完成，不需要碰剪贴板。 */
-          toast('⏰ 倒计时结束！', 'success', 4000);
-          notify('倒计时结束！');
+          toast(T('⏰ 倒计时结束！'), 'success', 4000);
+          notify(T('倒计时结束！'));
           /* 【结束后必须把 remain 复位，否则再点「开始计时」会立刻又结束】
            * remain 此刻已经是 <= 0。start() 按
            *   startAt = Date.now() - (total - remain) * 1000
@@ -127,18 +128,18 @@
         if (phase === 'work') {
           pomodoros++;
           paintDone();
-          toast(`完成一个番茄！(${pomodoros}/${targetPomodoros})，休息一下`, 'success', 4000);
+          toast(T('完成一个番茄！({v0}/{v1})，休息一下', { v0: pomodoros, v1: targetPomodoros }), 'success', 4000);
           const restMin = readMinutes(restIn, 5, 60) / 60;
-          notify(`完成第 ${pomodoros} 个番茄，休息 ${restMin} 分钟`);
+          notify(T('完成第 {v0} 个番茄，休息 {v1} 分钟', { v0: pomodoros, v1: restMin }));
           phase = 'rest';
           total = restMin * 60;
-          statusText.textContent = `休息中 · ${restMin} 分钟`;
+          statusText.textContent = T('休息中 · {v0} 分钟', { v0: restMin });
         } else {
-          toast('休息结束，开始新番茄', 'success', 3000);
-          notify('休息结束，开始新的专注！');
+          toast(T('休息结束，开始新番茄'), 'success', 3000);
+          notify(T('休息结束，开始新的专注！'));
           phase = 'work';
           total = readMinutes(workIn, 25, 120);
-          statusText.textContent = `专注模式 · 第 ${pomodoros + 1} 个番茄`;
+          statusText.textContent = T('专注模式 · 第 {v0} 个番茄', { v0: pomodoros + 1 });
         }
         remain = total;
         resetDisplay();
@@ -178,7 +179,7 @@
           onLeave() {
           if (!running) return;
           stop();
-          toast('计时已暂停（离开页面会导致计时停止）', 'warn', 2600);
+          toast(T('计时已暂停（离开页面会导致计时停止）'), 'warn', 2600);
       
           },
         })
@@ -190,7 +191,7 @@
         window.App.onCleanup(() => {
         if (!running) return;
         stop();
-        toast('计时已暂停（离开页面会导致计时停止）', 'warn', 2600);
+        toast(T('计时已暂停（离开页面会导致计时停止）'), 'warn', 2600);
       })
       };
       function setMode(m) {
@@ -198,21 +199,21 @@
         mode = m;
         phase = 'work';
         swElapsed = 0; // 切模式/重置都要把秒表累计清零，否则「重置」后会从旧值接着走
-        if (m === 'pomodoro') { readTarget(); total = readMinutes(workIn, 25, 120); statusText.textContent = `专注模式 · 第 ${pomodoros + 1} 个番茄`; display.style.fontSize = '64px'; }
-        else if (m === 'countdown') { total = readMinutes(workIn, 25, 120); statusText.textContent = '倒计时模式'; display.style.fontSize = '64px'; }
-        else { statusText.textContent = '正计时（秒表）'; display.style.fontSize = '48px'; }
+        if (m === 'pomodoro') { readTarget(); total = readMinutes(workIn, 25, 120); statusText.textContent = T('专注模式 · 第 {v0} 个番茄', { v0: pomodoros + 1 }); display.style.fontSize = '64px'; }
+        else if (m === 'countdown') { total = readMinutes(workIn, 25, 120); statusText.textContent = T('倒计时模式'); display.style.fontSize = '64px'; }
+        else { statusText.textContent = T('正计时（秒表）'); display.style.fontSize = '48px'; }
         remain = total;
         resetDisplay();
       }
       const btns = {};
-      for (const [m, label, iconName] of [['pomodoro', '番茄钟', 'timer'], ['countdown', '倒计时', 'clock'], ['stopwatch', '正计时', 'activity']]) {
+      for (const [m, label, iconName] of [['pomodoro', T('番茄钟'), 'timer'], ['countdown', T('倒计时'), 'clock'], ['stopwatch', T('正计时'), 'activity']]) {
         btns[m] = btn(label, 'btn-sm btn-secondary', () => {
           setMode(m);
           Object.values(btns).forEach(b => b.className = 'btn btn-sm btn-secondary');
           btns[m].className = 'btn btn-sm btn-primary';
         }, iconName);
       }
-      const startBtn = btn('开始计时', 'btn-primary', () => {
+      const startBtn = btn(T('开始计时'), 'btn-primary', () => {
         if (mode === 'countdown') {
           total = readMinutes(workIn, 25, 120);
           /* 【改了时长要把 remain 拉回新上界】原先是 25 分钟倒计时暂停在
@@ -222,16 +223,16 @@
         }
         start();
       }, 'play');
-      const pauseBtn = btn('暂停', 'btn-secondary', () => { stop(); if (mode !== 'stopwatch') startTs = Date.now() - (total - remain) * 1000; }, 'timer');
-      const resetBtn = btn('重置', 'btn-secondary', () => { stop(); setMode(mode); }, 'refresh');
+      const pauseBtn = btn(T('暂停'), 'btn-secondary', () => { stop(); if (mode !== 'stopwatch') startTs = Date.now() - (total - remain) * 1000; }, 'timer');
+      const resetBtn = btn(T('重置'), 'btn-secondary', () => { stop(); setMode(mode); }, 'refresh');
       drawRing(1);
-      page.appendChild(div('card', div('card-title', '模式', ...Object.values(btns)),
+      page.appendChild(div('card', div('card-title', T('模式'), ...Object.values(btns)),
         statusText, ring,
         div('form-row', startBtn, pauseBtn, resetBtn)));
-      page.appendChild(div('card', div('card-title', '参数'),
-        div('form-row', h('span', { class: 'form-label' }, '专注时长（分）'), workIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '休息（分）'), restIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '目标番茄数'), countIn,
+      page.appendChild(div('card', div('card-title', T('参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('专注时长（分）')), workIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('休息（分）')), restIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('目标番茄数')), countIn,
           doneEl)));
       /* 首屏就把「已完成 0 / 目标 N」算出来（原来这里是一次性文本，永远是 0）。
        * 加 change 监听：用户改目标后立刻反映到文案上，不用等到开始计量。 */
@@ -241,7 +242,7 @@
   });
 
   /* ---------- 日历与农历 ---------- */
-  register({
+  register({ i18n: true,
     id: 'calendar-lunar', name: '日历与农历', nameEn: 'Calendar & Lunar', module: MOD, icon: 'calendar',
     desc: '公农历互转、月历视图、节日与节气查询', descEn: 'Solar and lunar date conversion with festivals and the 24 solar terms',
     keywords: ['日历', '农历', '节气', '黄历'],
@@ -261,9 +262,9 @@
         today = new Date();   // 跨零点后重绘 / 点「今天」都以最新日期为准
         header.innerHTML = '';
         header.appendChild(btn('‹', 'btn-sm btn-secondary', () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } draw(); }));
-        header.appendChild(h('span', { style: { fontWeight: 600, fontSize: '16px', minWidth: '140px', textAlign: 'center' } }, `${viewYear} 年 ${viewMonth + 1} 月`));
+        header.appendChild(h('span', { style: { fontWeight: 600, fontSize: '16px', minWidth: '140px', textAlign: 'center' } }, T('{v0} 年 {v1} 月', { v0: viewYear, v1: viewMonth + 1 })));
         header.appendChild(btn('›', 'btn-sm btn-secondary', () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } draw(); }));
-        header.appendChild(btn('今天', 'btn-sm btn-text', () => { const now = new Date(); viewYear = now.getFullYear(); viewMonth = now.getMonth(); draw(); }));
+        header.appendChild(btn(T('今天'), 'btn-sm btn-text', () => { const now = new Date(); viewYear = now.getFullYear(); viewMonth = now.getMonth(); draw(); }));
         grid.innerHTML = '';
         const first = new Date(viewYear, viewMonth, 1);
         const days = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -271,7 +272,7 @@
         const table = h('table', { style: { width: '100%', borderCollapse: 'collapse', textAlign: 'center' } });
         /* 【表头用 --text-2】星期几是用户对位日期的坐标轴（找「三」在哪一列），
          * 14px + --text-3（3.24:1）实测偏淡。值的部分已是 --text-1，层级区分足够。 */
-        const thead = h('thead', null, h('tr', null, ...['日', '一', '二', '三', '四', '五', '六'].map(d => h('th', { scope: 'col', style: { padding: '8px 4px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
+        const thead = h('thead', null, h('tr', null, ...[T('日'), T('一'), T('二'), T('三'), T('四'), T('五'), T('六')].map(d => h('th', { scope: 'col', style: { padding: '8px 4px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
         const tbody = h('tbody');
         let row = h('tr');
         /* 【整月一次取，不要逐日 await】
@@ -324,7 +325,7 @@
         grid.appendChild(table);
         /* 越界月份要说明「为什么格子只有公历」，而不是让用户以为农历丢了 */
         if (monthData && monthData.every((x) => !x)) {
-          grid.appendChild(div('field-hint', '这个月超出农历可换算范围（约 1900–2100 年），只显示公历。'));
+          grid.appendChild(div('field-hint', T('这个月超出农历可换算范围（约 1900–2100 年），只显示公历。')));
         }
       }
       // 详情请求同样要序号守卫：连续点 3 号、15 号时，若 3 号的 IPC 后返回，
@@ -339,39 +340,39 @@
           /* 【越界日期要如实说，不能拼 undefined】solarlunar 返回 -1 时
            * 原来会拼出「undefined年 undefinedundefined」这种卡片。 */
           if (!l || l === -1 || !l.yearCn) {
-            info.appendChild(div('field-hint', '这个日期超出农历可换算范围（约 1900–2100 年）。'));
+            info.appendChild(div('field-hint', T('这个日期超出农历可换算范围（约 1900–2100 年）。')));
             return;
           }
           const card = div('card');
           card.style.marginTop = '12px';
-          card.appendChild(div('card-title', `${y}-${pad2(m)}-${pad2(d)} 农历信息`));
+          card.appendChild(div('card-title', T('{v0}-{v1}-{v2} 农历信息', { v0: y, v1: pad2(m), v2: pad2(d) })));
           card.appendChild(window.ui.kvGrid([
-            ['农历', `${l.yearCn}年 ${l.monthCn}${l.dayCn}`],
-            ['生肖', l.animal], ['干支', `${l.gzYear}年 ${l.gzMonth}月 ${l.gzDay}日`],
-            ['节气', l.isTerm ? l.term : '无'], ['星期', l.ncWeek]
+            [T('农历'), T('{v0}年 {v1}{v2}', { v0: l.yearCn, v1: l.monthCn, v2: l.dayCn })],
+            [T('生肖'), l.animal], [T('干支'), T('{v0}年 {v1}月 {v2}日', { v0: l.gzYear, v1: l.gzMonth, v2: l.gzDay })],
+            [T('节气'), l.isTerm ? l.term : T('无')], [T('星期'), l.ncWeek]
           ]));
           info.appendChild(card);
         } catch (e) { if (token === infoSeq && alive()) toast(window.api.errText(e), 'error'); }
       }
       // 公历→农历 & 农历→公历 转换器
-      const convCard = div('card', div('card-title', '公历 ↔ 农历 互转'));
+      const convCard = div('card', div('card-title', T('公历 ↔ 农历 互转')));
       const sIn = h('input', { type: 'date', class: 'input input-sm' });
       sIn.value = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
-      const sBtn = btn('公历 → 农历', 'btn-sm btn-primary', async () => {
+      const sBtn = btn(T('公历 → 农历'), 'btn-sm btn-primary', async () => {
         try {
           /* 清空日期框后点按钮不能把 [0, undefined, undefined] 送进 IPC */
-          if (!sIn.value) return toast('请先选择公历日期', 'warn');
+          if (!sIn.value) return toast(T('请先选择公历日期'), 'warn');
           const [y, m, d] = sIn.value.split('-').map(Number);
-          if (!y || !m || !d) return toast('公历日期不完整', 'warn');
+          if (!y || !m || !d) return toast(T('公历日期不完整'), 'warn');
           const l = await invoke(Channels.CHANNELS.LUNAR.S2L, y, m, d);
           if (!alive()) return;
           /* solarlunar 对越界日期返回 -1（实测 1800-01-01）—— 直接取属性
            * 会显示「undefined年 undefinedundefined」 */
           if (!l || l === -1 || !l.yearCn) {
-            sOut.textContent = '这个日期超出农历可换算范围（约 1900–2100 年）';
+            sOut.textContent = T('这个日期超出农历可换算范围（约 1900–2100 年）');
             return;
           }
-          sOut.textContent = `${l.yearCn}年 ${l.monthCn}${l.dayCn}（${l.animal}年 · ${l.gzYear}${l.gzMonth}${l.gzDay}）`;
+          sOut.textContent = T('{v0}年 {v1}{v2}（{v3}年 · {v4}{v5}{v6}）', { v0: l.yearCn, v1: l.monthCn, v2: l.dayCn, v3: l.animal, v4: l.gzYear, v5: l.gzMonth, v6: l.gzDay });
         } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
       });
       const sOut = h('span', { style: { userSelect: 'text' } }, '');
@@ -379,17 +380,17 @@
       const lM = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', max: '12', style: { width: '60px' } });
       const lD = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', max: '30', style: { width: '60px' } });
       const lLeap = h('input', { type: 'checkbox', class: 'checkbox' });
-      const lBtn = btn('农历 → 公历', 'btn-sm btn-secondary', async () => {
+      const lBtn = btn(T('农历 → 公历'), 'btn-sm btn-secondary', async () => {
         try {
           const r = await invoke(Channels.CHANNELS.LUNAR.L2S, parseInt(lY.value), parseInt(lM.value), parseInt(lD.value), lLeap.checked);
           if (!alive()) return;
-          if (r === -1) { lOut.textContent = '无效的农历日期'; return; }
+          if (r === -1) { lOut.textContent = T('无效的农历日期'); return; }
           lOut.textContent = `${r.cYear}-${pad2(r.cMonth)}-${pad2(r.cDay)}`;
         } catch (e) { if (alive()) lOut.textContent = window.api.errText(e); }
       });
       const lOut = h('span', { style: { userSelect: 'text' } }, '');
       convCard.appendChild(div('form-row', sIn, sBtn, sOut));
-      convCard.appendChild(div('form-row', lY, '年 农历', lM, '月', lD, h('label', { class: 'field-hint' }, lLeap, '闰月'), lBtn, lOut));
+      convCard.appendChild(div('form-row', lY, T('年 农历'), lM, T('月'), lD, h('label', { class: 'field-hint' }, lLeap, T('闰月')), lBtn, lOut));
       page.appendChild(div('card', header, grid));
       page.appendChild(convCard);
       page.appendChild(info);
@@ -399,14 +400,14 @@
   });
 
   /* ---------- 便签 / 待办 ---------- */
-  register({
+  register({ i18n: true,
     id: 'notes', name: '便签 / 待办', nameEn: 'Sticky Notes & To-do', module: MOD, icon: 'note',
     desc: '桌面便签与待办清单，本地保存', descEn: 'Desktop sticky notes and a to-do list, saved locally',
     keywords: ['便签', '待办', 'todo', '清单'],
     render(page) {
       const alive = () => page.isConnected !== false;
       const list = div('');
-      const input = h('input', { class: 'input', placeholder: '记录一条待办 / 便签，回车添加…', style: { flex: '1' } });
+      const input = h('input', { class: 'input', placeholder: T('记录一条待办 / 便签，回车添加…'), style: { flex: '1' } });
       /* 坏 store 归一：notes 被手改成对象/字符串，或数组里混入 null/缺字段，
        * 下面任何一次 .length/.push/.find 都会抛。R24-02 的剩余点位之一。 */
       const asNotes = (raw) => (Array.isArray(raw) ? raw : [])
@@ -429,7 +430,7 @@
              * 这里必须说一次原因，并把异常继续往上传，让 add() 保留输入框。 */
             try {
               const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
-              if (alive()) toast('便签保存失败：' + msg, 'error', 5000);
+              if (alive()) toast(T('便签保存失败：') + msg, 'error', 5000);
             } catch (e2) {}
             throw e;
           }
@@ -448,13 +449,13 @@
         catch (e) {
           if (loadToken === loadSeq && alive()) {
             const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
-            toast('便签读取失败：' + msg, 'error', 5000);
+            toast(T('便签读取失败：') + msg, 'error', 5000);
           }
           return;
         }
         if (loadToken !== loadSeq || !alive()) return;
         list.innerHTML = '';
-        if (!items.length) { list.appendChild(div('empty-tip', '还没有便签，添加第一条吧')); return; }
+        if (!items.length) { list.appendChild(div('empty-tip', T('还没有便签，添加第一条吧'))); return; }
         for (const it of [...items].sort((a, b) => (a.done - b.done) || (b.time - a.time))) {
           const cb = h('input', { type: 'checkbox', class: 'checkbox', checked: it.done });
           cb.addEventListener('change', () => {
@@ -472,7 +473,7 @@
           const row = div('form-row', cb,
             h('span', { style: { flex: '1', textDecoration: it.done ? 'line-through' : 'none', color: it.done ? 'var(--text-3)' : 'var(--text-1)', userSelect: 'text' } }, it.text),
             h('span', { class: 'field-hint' }, fmtDate(it.time, false)),
-            btn('删除', 'btn-sm btn-text', () => {
+            btn(T('删除'), 'btn-sm btn-text', () => {
               mutate((cur) => {
                 const idx = cur.findIndex(x => x.id === it.id);
                 if (idx >= 0) cur.splice(idx, 1); // 重复点击时条目已删，避免 splice(-1) 误删末条
@@ -496,9 +497,9 @@
         if (ok) input.value = '';
       }
       input.addEventListener('keydown', (e) => { if (isEnterCommit(e)) add(); });
-      page.appendChild(div('card', div('card-title', '我的便签'),
-        div('form-row', input, btn('添加', 'btn-primary', add))));
-      page.appendChild(div('card', div('card-title', '清单'), list));
+      page.appendChild(div('card', div('card-title', T('我的便签')),
+        div('form-row', input, btn(T('添加'), 'btn-primary', add))));
+      page.appendChild(div('card', div('card-title', T('清单')), list));
       /* 离页时旧读取结果会被存活守卫丢弃，回到页面必须重读一次。 */
       const lcNotes = window.registerPageLifecycle
         ? window.registerPageLifecycle('notes', { onEnter() { load(); } })
@@ -509,16 +510,16 @@
   });
 
   /* ---------- 屏幕标尺 ---------- */
-  register({
+  register({ i18n: true,
     id: 'screen-ruler', name: '屏幕标尺', nameEn: 'Screen Ruler', module: MOD, icon: 'ruler',
     desc: '像素级透明悬浮标尺，横竖切换，实时读数', descEn: 'Measure pixels on screen with a horizontal or vertical ruler',
     keywords: ['标尺', '像素', '测量'],
     render(page) {
-      page.appendChild(window.ui.placeholder('ruler', '屏幕标尺', '点击下方按钮将打开一个透明悬浮的像素标尺窗口：支持横向 / 纵向切换；拖动标尺两端可伸长或缩短（最短 160 像素）；拖动标尺中部可挪位置；双击标尺或按 Esc 关闭。'));
-      const openBtn = btn('打开横向标尺', 'btn-primary btn-lg', () => openRuler('h'), 'ruler');
-      const openVBtn = btn('打开纵向标尺', 'btn-secondary btn-lg', () => openRuler('v'), 'ruler');
+      page.appendChild(window.ui.placeholder('ruler', T('屏幕标尺'), T('点击下方按钮将打开一个透明悬浮的像素标尺窗口：支持横向 / 纵向切换；拖动标尺两端可伸长或缩短（最短 160 像素）；拖动标尺中部可挪位置；双击标尺或按 Esc 关闭。')));
+      const openBtn = btn(T('打开横向标尺'), 'btn-primary btn-lg', () => openRuler('h'), 'ruler');
+      const openVBtn = btn(T('打开纵向标尺'), 'btn-secondary btn-lg', () => openRuler('v'), 'ruler');
       async function openRuler(dir) {
-        if (!isDesktop) return toast('桌面端可用', 'warn');
+        if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         try { await invoke(Channels.CHANNELS.WIN.RULER, dir); } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }
       page.appendChild(div('card', div('form-row', openBtn, ' ', openVBtn)));

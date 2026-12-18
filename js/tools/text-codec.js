@@ -6,7 +6,7 @@
   const MOD = 'text';
   /* 文案取词（与 qr / hash / exif / snip 同一套约定）：中文原文作键，
    * 中文模式直接返回调用点字面量、不查表，所以中文界面零行为改动。 */
-  const T = (zh, vars) => TT('codec', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('codec', zh, vars) : zh);
 
   function utf8ToBytes(str) { return new TextEncoder().encode(str); }
 

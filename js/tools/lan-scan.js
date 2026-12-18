@@ -7,7 +7,7 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'net';
 
-  const T = (zh, vars) => TT('lanscan', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('lanscan', zh, vars) : zh);
   register({ i18n: true,
     id: 'lan-scan',
     name: '局域网设备', nameEn: 'LAN Scan',

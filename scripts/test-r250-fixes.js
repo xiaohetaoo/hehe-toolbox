@@ -264,7 +264,7 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(IPC.includes('arch: process.arch'), 'APP.GET_INFO 未返回 process.arch');
   assert.ok(TOOLS.includes('arch: info && info.arch'), '反馈页未把 arch 传入诊断报告');
   /* 锁的是：软件库检测失败后把结果当空对象，整页伪装成「全部未安装」。 */
-  assert.ok(TOOLS.includes('let failed = false;') && TOOLS.includes("failed ? T('检测失败')"), '软件库检测失败未与未安装区分');
+  assert.ok(TOOLS.includes('let failed = false;') && TOOLS.includes("failed ? '检测失败'"), '软件库检测失败未与未安装区分');
   /* 锁的是：录屏页恢复旧偏好时不检查用户是否改动，迟到响应会覆盖选择并触发 camOn。 */
   assert.ok(MEDIA.includes('if (prefsTouched) return;') && MEDIA.includes('if (!disposed) camOn();'), '录屏偏好恢复缺少用户改动/离页守卫');
   /* 锁的是：节日纪念日写盘未串行、初始化读回覆盖用户刚做的改动、并发重绘重复塞行。 */

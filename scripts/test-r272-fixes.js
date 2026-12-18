@@ -55,7 +55,7 @@ t('R272-04 FFmpeg 环境刷新按轮次隔离且移除离页后闭嘴', () => {
     /catch \(e\) \{ if \(!disposed && my === refreshSeq\)/.test(MEDIA),
     'FFmpeg 环境 refresh 缺少轮次守卫');
   /* 锁的是：确认框/REMOVE 返回后页面已离开，不再 toast 或刷新。 */
-  assert.ok(/okText: T\('移除'\) \}\)\)\) return;\s+if \(disposed\) return;[\s\S]{0,160}?FFMPEG\.REMOVE\);\s+\} catch \(e\) \{[\s\S]{0,280}?if \(disposed\) return;\s+toast\(T\('已移除'\)/.test(MEDIA),
+  assert.ok(/okText: '移除' \}\)\)\) return;\s+if \(disposed\) return;[\s\S]{0,160}?FFMPEG\.REMOVE\);\s+\} catch \(e\) \{[\s\S]{0,280}?if \(disposed\) return;\s+toast\('已移除'/.test(MEDIA),
     'FFmpeg 移除流程缺少离页拦截');
 });
 

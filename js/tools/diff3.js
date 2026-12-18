@@ -27,7 +27,7 @@
   const MOD = 'office';
   /* 文案取词（与 qr / hash / exif / snip / codec 同一套约定）：中文原文作键，
    * 中文模式直接返回调用点字面量、不查表，所以中文界面零行为改动。 */
-  const T = (zh, vars) => TT('diff3', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('diff3', zh, vars) : zh);
 
   register({
     id: 'diff3',

@@ -70,7 +70,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
 
   window.PdfPages = { parseRange };
 
-  const T = (zh, vars) => TT('pdfpages', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('pdfpages', zh, vars) : zh);
   window.Registry.register({ i18n: true,
     id: 'pdf-pages',
     name: 'PDF 页面管理',

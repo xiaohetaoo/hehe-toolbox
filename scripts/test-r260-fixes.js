@@ -40,7 +40,7 @@ t('R260-03 批量 OCR 导出提示按页面存活守卫', () => {
 
 t('R260-04 节日横幅静音提示按页面存活守卫', () => {
   /* 锁的是：横幅静音写盘返回时已离开首页，仍弹全局提示。 */
-  assert.ok(/const alive = \(\) => !page \|\| page\.isConnected !== false;[\s\S]{0,320}if \(alive\(\)\) toast\(T\('festival\.mutedToday'\), 'success', 2400\);/.test(JS_ROOT),
+  assert.ok(/const alive = \(\) => !page \|\| page\.isConnected !== false;[\s\S]{0,320}if \(alive\(\)\) toast\('festival\.mutedToday', 'success', 2400\);/.test(JS_ROOT),
     '节日横幅静音提示缺少页面存活守卫');
 });
 

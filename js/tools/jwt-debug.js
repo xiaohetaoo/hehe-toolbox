@@ -2,7 +2,7 @@
 (function () {
   const { register } = window.Registry;
   const { div, btn, toast, copyText } = window.ui;
-  const T = (zh, vars) => TT('jwt', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('jwt', zh, vars) : zh);
 
   function fmtTime(sec) {
     if (typeof sec !== 'number' || !Number.isFinite(sec)) return '—';

@@ -6,7 +6,7 @@
   const { invoke } = window.api;
   const MOD = 'file';
 
-  const T = (zh, vars) => TT('dirmove', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('dirmove', zh, vars) : zh);
   register({ i18n: true,
     id: 'dir-move',
     name: '目录搬家', nameEn: 'Move Folder',

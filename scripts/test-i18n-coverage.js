@@ -8,8 +8,8 @@ const mainSrc = readMain({ raw: true });
  * 但它们是同一个界面、同一套 i18n 约束 —— 所以合并起来检查。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
-  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+  try { panel = readSrc('lib/settings-panel.js', { keepT: true }); } catch (e) { /* ignore */ }
+  return readSrc('js/app.js', { keepT: true }) + String.fromCharCode(10) + panel;
 };
 /* 英文界面的设置页不能有中文残留（P1-2 的回归测试）。
  *

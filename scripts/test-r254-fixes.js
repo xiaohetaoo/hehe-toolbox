@@ -26,7 +26,7 @@ t('R254-01 目标体积离页后迟到的音视频结果不再写旧界面', () 
 
 t('R254-02 目标体积取消后的收尾不报失败弹窗/成功 toast，进度条不误隐新一轮', () => {
   /* 锁的是：取消（零失败）仍走 failCount === 0 分支弹「全部完成」成功 toast。 */
-  assert.ok(/if \(canceled\) toast\(`已停止：已完成 \$\{okCount\} 个文件仍保留`, 'warn'\);\s*else if \(failCount === 0\)/.test(TOOLS),
+  assert.ok(/if \(canceled\) toast\('已停止：已完成 \{v0\} 个文件仍保留', 'warn'\);\s*else if \(failCount === 0\)/.test(TOOLS),
     '取消后的 toast 分支未与完成分支隔离');
   /* 锁的是：取消后仍弹出「部分文件未能压到目标体积」的失败 alertBox。 */
   assert.ok(/if \(canceled\) toast\([\s\S]{0,160}?else if \(failCount === 0\) toast\([\s\S]{0,160}?else if \(failures\.length\) window\.ui\.alertBox/.test(TOOLS),
@@ -44,7 +44,7 @@ t('R254-02 目标体积取消后的收尾不报失败弹窗/成功 toast，进�
 
 t('R254-03 环境安装取消等待 accepted 期间的状态收口', () => {
   /* 锁的是：取消意图尚未兑现时允许立即开第二次安装，新订阅会抢走旧任务 id。 */
-  assert.ok(TOOLS.includes("if (pendingKillEnv) return toast(T('正在取消上一次安装，请稍候'), 'warn');"),
+  assert.ok(TOOLS.includes("if (pendingKillEnv) return toast('正在取消上一次安装，请稍候', 'warn');"),
     'pending 取消期间未阻止新安装');
   /* 锁的是：安装入口无条件清零 pendingKillEnv，上一趟无人补杀。 */
   assert.ok(!/bindEnvProgress\(\);\s*pendingKillEnv = false;\s*const runToken = \+\+installRunSeq;/.test(TOOLS),

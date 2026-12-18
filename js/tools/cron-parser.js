@@ -2,7 +2,7 @@
 (function () {
   const { register } = window.Registry;
   const { div, btn } = window.ui;
-  const T = (zh, vars) => TT('cron', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('cron', zh, vars) : zh);
 
   register({
     id: 'cron-parser', name: 'Cron 表达式解析', nameEn: 'Cron Parser', module: 'dev', icon: 'clock', i18n: true,

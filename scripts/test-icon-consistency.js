@@ -44,7 +44,7 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2B00}-\u{2BFF}\u{FE0F}]/u
  * 两处 ⚠ 换成了 SVG 图标（js/icons.js 的 alert），顺手降一条到 34。
  * 2026-12-03 又清掉一处，实测 32，基线跟到 32。
  * 只允许往下走。 */
-const BASELINE = 32;
+const BASELINE = 23;
 
 /* 收集全部界面源码（相对路径，供 readSrc 用）。 */
 function collectSources() {
@@ -54,7 +54,9 @@ function collectSources() {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) { walk(p); continue; }
       if (e.name.endsWith('.js') || e.name.endsWith('.html')) {
-        out.push(path.relative(ROOT, p).split(path.sep).join('/'));
+        const rel = path.relative(ROOT, p).split(path.sep).join('/');
+        /* 双语词典是数据表，不是界面模板：里面的 ⚠ 是消息正文，不会当图标渲染。 */
+        if (rel !== 'js/i18n.js' && rel !== 'js/tools/i18n.js') out.push(rel);
       }
     }
   };

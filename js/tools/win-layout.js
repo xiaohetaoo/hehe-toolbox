@@ -169,7 +169,8 @@ function layoutPreviewSvg(kind, w, h, n) {
 
   window.LayoutCalc = { LAYOUTS, computeLayout, LAYOUT_CS, layoutPreviewSvg };
 
-  window.Registry.register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('winlayout', zh, vars) : zh);
+  window.Registry.register({ i18n: true,
     id: 'win-layout',
     name: '窗口布局',
     nameEn: 'Window Layout',
@@ -180,6 +181,15 @@ function layoutPreviewSvg(kind, w, h, n) {
     keywords: ['窗口', '布局', '分屏', '四宫格', '排列', '平铺', 'window', 'layout',
       'tile', 'split', 'grid', 'arrange'],
     render(page) {
+      const LAYOUT_LABELS = {
+        'v-split': () => T('左右分屏'),
+        'h-split': () => T('上下分屏'),
+        'grid-4': () => T('四宫格'),
+        'grid-3': () => T('三分（左大右两小）'),
+        'main-left': () => T('主窗左、其余右列'),
+        'stack': () => T('层叠（依次错开）'),
+      };
+      const layoutLabel = (k) => (LAYOUT_LABELS[k] ? LAYOUT_LABELS[k]() : (LAYOUTS[k] || {}).label);
       /* 状态放在本页闭包里：页面被丢弃重建时不会把上次的 hwnd/间距带到新页面。 */
       let chosen = [];
       let windows = [];
@@ -210,14 +220,14 @@ function layoutPreviewSvg(kind, w, h, n) {
         } catch (e) {
           if (my !== loadSeq || !listBox.isConnected) return;
           status.textContent = '';
-          toast('枚举窗口失败：' + window.api.errText(e), 'error');
+          toast(T('枚举窗口失败：') + window.api.errText(e), 'error');
         }
       }
 
       function renderList() {
         listBox.innerHTML = '';
         if (!windows.length) {
-          listBox.appendChild(div('field-hint', '还没有枚举窗口，点上面的「刷新」'));
+          listBox.appendChild(div('field-hint', T('还没有枚举窗口，点上面的「刷新」')));
           return;
         }
         windows.forEach((w) => {
@@ -238,8 +248,8 @@ function layoutPreviewSvg(kind, w, h, n) {
 
       function paintStatus() {
         status.textContent = chosen.length
-          ? '已选 ' + chosen.length + ' 个窗口，将按「' + (LAYOUTS[layout] || {}).label + '」排列'
-          : '勾选要排列的窗口（顺序即从左到右 / 从上到下的顺序）';
+          ? T('已选 ') + chosen.length + T(' 个窗口，将按「') + layoutLabel(layout) + T('」排列')
+          : T('勾选要排列的窗口（顺序即从左到右 / 从上到下的顺序）');
       }
 
       /* 【必须重绘进已挂载的容器】旧实现每次点击都 return 一个**新** box，
@@ -254,8 +264,8 @@ function layoutPreviewSvg(kind, w, h, n) {
            * 文字标签仍保留：读屏要念得出来，也方便"图上画的是哪种"对上号。 */
           const card = div('wl-layout-card' + (k === layout ? ' active' : ''));
           card.innerHTML = layoutPreviewSvg(k);
-          card.appendChild(div('wl-layout-name', v.label));
-          window.ui.makeButtonLike(card, '布局：' + v.label);
+          card.appendChild(div('wl-layout-name', layoutLabel(k)));
+          window.ui.makeButtonLike(card, T('布局：') + layoutLabel(k));
           card.addEventListener('click', () => {
             layout = k;
             renderLayouts();
@@ -266,15 +276,15 @@ function layoutPreviewSvg(kind, w, h, n) {
       }
       renderLayouts();
 
-      const applyBtn = btn('排列这些窗口', 'btn-primary', async () => {
+      const applyBtn = btn(T('排列这些窗口'), 'btn-primary', async () => {
         if (applyBtn.disabled) return;
         /* 快照本次排列的目标/布局/间距：await 期间用户改勾选或布局不能影响正在跑的这一批。 */
         const targets = chosen.slice();
-        if (!targets.length) return toast('先勾选要排列的窗口', 'warn');
+        if (!targets.length) return toast(T('先勾选要排列的窗口'), 'warn');
         const myLayout = layout, myGap = gap;
         const my = ++applySeq;
         applyBtn.disabled = true;
-        status.textContent = '排列中…';
+        status.textContent = T('排列中…');
         try {
           /* 可用区域 = 主显示器工作区（排除任务栏）。
            * 不去查每个窗口在哪台显示器：跨屏排列的预期本来就不明确，
@@ -293,8 +303,8 @@ function layoutPreviewSvg(kind, w, h, n) {
             } catch (e) { /* 单个失败不影响其余（有些窗口拒绝被移动） */ }
           }
           if (my !== applySeq) return;
-          status.textContent = '已排列 ' + ok + '/' + targets.length + ' 个窗口';
-          toast(ok === targets.length ? '已排列 ' + ok + ' 个窗口' : ok + ' 个成功、' + (targets.length - ok) + ' 个拒绝移动',
+          status.textContent = T('已排列 ') + ok + '/' + targets.length + T(' 个窗口');
+          toast(ok === targets.length ? T('已排列 ') + ok + T(' 个窗口') : ok + T(' 个成功、') + (targets.length - ok) + T(' 个拒绝移动'),
             ok === targets.length ? 'success' : 'warn');
         } catch (e) {
           if (my !== applySeq) return;
@@ -318,26 +328,26 @@ function layoutPreviewSvg(kind, w, h, n) {
         try { applyBtn.disabled = false; } catch (e) {}
       });
 
-      const refreshBtn = btn('刷新', 'btn-sm btn-secondary', loadWindows, 'refresh');
-      const allBtn = btn('全选', 'btn-sm btn-text', () => {
+      const refreshBtn = btn(T('刷新'), 'btn-sm btn-secondary', loadWindows, 'refresh');
+      const allBtn = btn(T('全选'), 'btn-sm btn-text', () => {
         chosen = Array.from(new Set(windows.map((w) => w.hwnd)));
         renderList(); paintStatus();
       });
-      const noneBtn = btn('清空选择', 'btn-sm btn-text', () => {
+      const noneBtn = btn(T('清空选择'), 'btn-sm btn-text', () => {
         chosen = []; renderList(); paintStatus();
       });
 
-      page.appendChild(div('card', div('card-title', icon('layout'), '布局'),
+      page.appendChild(div('card', div('card-title', icon('layout'), T('布局')),
         layoutsBox,
-        div('form-row', h('span', { class: 'form-label' }, '窗口间距'), gapInput,
-          h('span', { class: 'field-hint' }, '像素'))));
-      page.appendChild(div('card', div('card-title', '窗口'),
+        div('form-row', h('span', { class: 'form-label' }, T('窗口间距')), gapInput,
+          h('span', { class: 'field-hint' }, T('像素')))));
+      page.appendChild(div('card', div('card-title', T('窗口')),
         div('form-row', refreshBtn, allBtn, noneBtn),
         listBox));
-      page.appendChild(div('card', div('card-title', '应用'),
+      page.appendChild(div('card', div('card-title', T('应用')),
         div('form-row', applyBtn, status),
-        div('field-hint', '窗口会被摆到主显示器的工作区（不含任务栏）。'
-          + '最小化或最大化的窗口会先恢复再移动 —— 这是 Win32 的要求。')));
+        div('field-hint', T('窗口会被摆到主显示器的工作区（不含任务栏）。')
+          + T('最小化或最大化的窗口会先恢复再移动 —— 这是 Win32 的要求。'))));
       paintStatus();
       /* 【进页面就要有列表，不要逼用户先点「刷新」】renderList 的空状态文案
        * 只有在被调用时才出现，而 render 从不调用它 —— 实际表现是「窗口」卡

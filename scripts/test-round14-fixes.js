@@ -350,7 +350,7 @@ t('S7-4 定时卡片：提醒停止要说清、系统级定时说清已交给系
   /* 锁的是：判断写成 '提醒我' 而 arm 实际写 '提醒' —— 条件永不成立，
    * 离开页面后倒计时定格在假数值。 */
   assert.ok(!/mode === '提醒我'/.test(sys), "仍用永不成立的 mode === '提醒我' 判断");
-  assert.ok(/mode === '提醒'/.test(sys), "必须用 arm() 实际写入的 '提醒'");
+  assert.ok(/mode === 'remind'/.test(sys), "必须用 arm() 实际写入的规范键 'remind'");
   /* 锁的是：系统级定时被当成"停了"（其实还在系统里跑）。 */
   assert.ok(/已交给系统/.test(sys), '系统级定时必须说明已交给系统、切页不影响');
 });
@@ -469,7 +469,7 @@ t('S8-2 取消定时后必须清空 mode/targetTs，不得复活倒计时', asyn
 t('S8-3 提醒自然到点后必须清 state（不得被描述成"因离开而停止"）', () => {
   const s = readSrc('js/tools/sys-tools.js');
   /* 取 arm 的 interval 回调（含 已触发 文案那段） */
-  const iArm = s.indexOf('function arm(label, secs, fire)');
+  const iArm = s.indexOf('function arm(modeKey, secs, fire)');
   assert.ok(iArm > 0, '找不到 arm');
   const seg = s.slice(iArm, iArm + 1200);
   /* 锁的是：到点只写「已触发」却不清 mode/targetTs ——
@@ -488,7 +488,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
    * 定时卡片的 onEnter 里有 `if (!mode || mode === '提醒') return;`
    * 这一句，是它独有的（其它 onEnter 没有 mode 判断）。 */
   const s = readSrc('js/tools/sys-tools.js');
-  const marker = "if (!mode || mode === '\u63d0\u9192') return;";
+  const marker = "if (!mode || mode === 'remind') return;";
   const iEnter = s.indexOf(marker);
   assert.ok(iEnter > 0, '找不到定时卡片的 onEnter（mode 判断那一句）');
   /* 从这句往前退到 onEnter 起点，再取足够长的一段 */

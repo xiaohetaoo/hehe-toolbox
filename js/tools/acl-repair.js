@@ -6,7 +6,7 @@
   const { invoke } = window.api;
   const MOD = 'file';
 
-  const T = (zh, vars) => TT('aclrepair', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('aclrepair', zh, vars) : zh);
   register({ i18n: true,
     id: 'acl-repair',
     name: '权限修复', nameEn: 'Permission Repair',

@@ -13,7 +13,7 @@
   const { register } = window.Registry;
   const { div, btn, toast, copyText, icon } = window.ui;
   const { invoke } = window.api;
-  const T = (zh, vars) => TT('opencheck', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('opencheck', zh, vars) : zh);
   const MOD = 'file';
 
   const GROUP_LABEL = {

@@ -9,7 +9,7 @@
 const assert = require('assert');
 const { t, done, readTree } = require('./lib/harness');
 
-const TOOLS = readTree('js/tools');
+const TOOLS = readTree('js/tools', { keepT: true });
 
 t('R267-01 二维码解码按轮次与离页守卫，旧图不写结果不弹跨页提示', () => {
   /* 锁的是：decodeImage 入口绑定本轮序号与页面存活，旧图/隐藏页不再写识别结果。 */

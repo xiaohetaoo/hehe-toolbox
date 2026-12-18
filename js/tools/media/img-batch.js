@@ -8,7 +8,7 @@
   const MOD = 'media';
   const { isImgPath, IMG_FILTER, loadImg } = window.MediaShared;
 
-const T = (zh, vars) => TT('imgbatch', zh, vars);
+const T = (zh, vars) => (typeof TT === 'function' ? TT('imgbatch', zh, vars) : zh);
 register({ i18n: true,
     id: 'img-batch', name: '图片批量处理', nameEn: 'Batch Images', module: MOD, icon: 'image',
     desc: '批量缩放、旋转、格式转换（JPG/PNG/WebP）、压缩', descEn: 'Process a whole folder of images at once: resize, convert, rename',

@@ -2,7 +2,7 @@
 (function () {
   const { register } = window.Registry;
   const { div, btn, toast, copyText } = window.ui;
-  const T = (zh, vars) => TT('subnet', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('subnet', zh, vars) : zh);
 
   register({
     id: 'subnet-calc', name: 'IP / CIDR 子网计算', nameEn: 'IP / CIDR Subnet Calculator', module: 'net', icon: 'globe', i18n: true,

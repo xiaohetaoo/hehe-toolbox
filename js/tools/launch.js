@@ -39,7 +39,7 @@
     });
   }
 
-  const T = (zh, vars) => TT('launch', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('launch', zh, vars) : zh);
   register({ i18n: true,
     id: 'quick-launch', name: '快捷启动栏', nameEn: 'Quick Launch', module: MOD, icon: 'zap',
     desc: '自定义添加软件、文件夹、网址，一键打开', descEn: 'A pinned bar of apps and commands, one click away',

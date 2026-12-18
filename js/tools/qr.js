@@ -14,7 +14,7 @@
   const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'dev';
   const MAX_QR_PIXELS = 16 * 1000 * 1000;
-  const T = (zh, vars) => TT('qr', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('qr', zh, vars) : zh);
 
   register({
     id: 'qr-generate', name: '二维码生成', nameEn: 'QR Generate', module: MOD, icon: 'qr', i18n: true,

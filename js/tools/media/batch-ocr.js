@@ -11,7 +11,7 @@
   const OcrGuard = window.OcrGuard;
   const MOD = 'media';
 
-const T = (zh, vars) => TT('batchocr', zh, vars);
+const T = (zh, vars) => (typeof TT === 'function' ? TT('batchocr', zh, vars) : zh);
 register({ i18n: true,
     id: 'batch-ocr', name: '批量图片 OCR', nameEn: 'Batch Image OCR', module: MOD, icon: 'eye',
     desc: '整个文件夹的图片逐张识别文字，汇总导出为文本（本地引擎）', descEn: 'Run OCR over every image in a folder and export the text in one file (local engine)',

@@ -7,7 +7,7 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
-const T = (zh, vars) => TT('avconvert', zh, vars);
+const T = (zh, vars) => (typeof TT === 'function' ? TT('avconvert', zh, vars) : zh);
 register({ i18n: true,
     id: 'av-convert', name: '音视频格式转换', nameEn: 'Media Convert', module: MOD, icon: 'film',
     desc: '批量转换格式、压缩、提取音频、转 GIF，参数可调', descEn: 'Convert audio and video between formats, choose codec, bitrate and resolution',

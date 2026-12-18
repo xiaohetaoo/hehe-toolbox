@@ -27,7 +27,7 @@
   const { invoke } = window.api;
   const Holidays = window.Holidays;
   const MOD = 'life';
-  const T = (zh, vars) => TT('festival', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('festival', zh, vars) : zh);
   const isEn = () => !!(window.i18n && window.i18n.lang === 'en');
 
   const K_ENABLED = 'festival.enabled';

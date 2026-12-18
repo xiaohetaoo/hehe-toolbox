@@ -5,7 +5,7 @@
   const { div, btn, toast, filePicker } = window.ui;
   const { invoke } = window.api;
   const S = window.Status;   // 状态行语义状态（js/status.js）
-  const T = (zh, vars) => TT('videoframes', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('videoframes', zh, vars) : zh);
   const MOD = 'media';
 
 register({

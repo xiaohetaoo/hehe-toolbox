@@ -22,7 +22,7 @@
   const { invoke } = window.api;
   const Diag = window.DiagReport;
   const MOD = 'system';
-  const T = (zh, vars) => TT('feedback', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('feedback', zh, vars) : zh);
   const isEn = () => !!(window.i18n && window.i18n.lang === 'en');
 
   const TYPES = [

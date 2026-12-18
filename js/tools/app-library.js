@@ -23,7 +23,7 @@
   const { div, btn, h, icon, toast } = window.ui;
   const { invoke } = window.api;
   const MOD = 'system';
-  const T = (zh, vars) => TT('applib', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('applib', zh, vars) : zh);
   const isEn = () => !!(window.i18n && window.i18n.lang === 'en');
 
   register({

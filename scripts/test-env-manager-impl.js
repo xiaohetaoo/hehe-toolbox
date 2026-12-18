@@ -69,7 +69,7 @@ t('EM7 安装只接受运行时 id，路径与 URL 都由清单决定', () => {
 });
 
 t('EM8 界面：默认加入用户环境、检测警告、保留仅本工具与官方入口', () => {
-  const ui = readSrc('js/tools/env-manager.js');
+  const ui = readSrc('js/tools/env-manager.js', { keepT: true });
   /* 锁的是：默认模式被改成"仅本工具" —— 与用户确认的产品默认相反。 */
   assert.ok(ui.indexOf("value: 'user' }, T('安装后加入当前用户环境（推荐）')") !== -1, '默认必须是加入用户环境');
   /* 锁的是：检测到已有版本却不提示 —— 用户不知道新终端会换用其它版本。 */

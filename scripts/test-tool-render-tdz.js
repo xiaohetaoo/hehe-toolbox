@@ -250,7 +250,7 @@ t('TDZ2 「文件内容搜索」的搜索按钮确实绑到了 guard 包装后�
   /* 锁的是：为了让 TDZ1 变绿而把回调换成一个不做防重入的裸函数。 */
   assert.ok(/const start = guard\(startImpl\)/.test(seg), 'start 没有走 guard(startImpl)');
   /* 锁的是：按钮绑定的不是 start（例如绑了 startImpl，绕过防重入）。 */
-  assert.ok(/btn\('搜索',\s*'btn-primary',\s*start/.test(seg), '搜索按钮没有绑定 start');
+  assert.ok(/btn\((?:T\('搜索'\)|'搜索'),\s*'btn-primary',\s*start/.test(seg), '搜索按钮没有绑定 start');
   /* 锁的是：Enter 那条入口绕过了 guard —— 回车能并发进第二次。
    * 第八轮起条件换成 isEnterCommit(e)（过滤输入法选词的回车），但绑的函数
    * 必须仍是 guarded 的 start，不能借改条件顺手换成裸 startImpl。 */

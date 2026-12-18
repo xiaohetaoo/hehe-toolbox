@@ -193,7 +193,7 @@ t('图片查重「没选文件夹」会复位', () => {
 
 t('办公转换「非 PDF 转 DOCX」会复位', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'office.js'), 'utf8');
-  assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{ running = false; return toast\('转 DOCX/.test(src),
+  assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{ running = false; return toast\(T\('转 DOCX/.test(src),
     '办公转换的早退没复位');
 });
 
@@ -201,7 +201,7 @@ t('file-tools 加密/解密已收口到 guard', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'file-tools.js'), 'utf8');
   assert.ok(/const runGuarded = guard\(run\)/.test(src), '没有用 guard 收口');
   assert.ok(!/let running = false/.test(src), '还留着裸 running 标志');
-  assert.ok(/btn\('开始加密', 'btn-primary', \(\) => runGuarded\(\)\)/.test(src), '按钮没接到 guard 版本');
+  assert.ok(/btn\(T\('开始加密'\), 'btn-primary', \(\) => runGuarded\(\)\)/.test(src), '按钮没接到 guard 版本');
 });
 
 t('guard 已导出给所有工具用', () => {

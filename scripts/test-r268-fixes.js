@@ -17,7 +17,7 @@ t('R268-01 目录搬家预检按轮次与在飞状态作废旧结论', () => {
     /const wasBusy = checkBusy;\s+checkSeq\+\+;\s+checkBusy = false;\s+if \(!state\.precheck && !state\.moved && !wasBusy\) return;/.test(TOOLS),
     '目录搬家作废预检时未处理在飞校验');
   /* 锁的是：doCheckOnce 在发 PRECHECK 前领取序号并置在飞标记。 */
-  assert.ok(/const my = \+\+checkSeq;\s+checkBusy = true;\s+precheckBox\.innerHTML = '<div class="card"><div class="field-hint">校验中…<\/div><\/div>';/.test(TOOLS),
+  assert.ok(/const my = \+\+checkSeq;\s+checkBusy = true;\s+precheckBox\.innerHTML = '<div class="card"><div class="field-hint">' \+ '校验中…' \+ '<\/div><\/div>';/.test(TOOLS),
     '目录搬家预检未领取序号或在飞标记');
   /* 锁的是：PRECHECK 返回与失败后都按序号/离页守卫，过期结论不再写界面或放开按钮。 */
   assert.ok(/await invoke\(Channels\.CHANNELS\.DIR_MOVE\.PRECHECK, \{ src: state\.src, dst: state\.dst \}\);\s+if \(my !== checkSeq \|\| page\.isConnected === false\) return;\s+state\.precheck = r;/.test(TOOLS),
@@ -67,7 +67,7 @@ t('R268-04 其余迟到回调的离页守卫与保存快照', () => {
     'Markdown 预览页导出/打开缺少离页守卫');
   /* 锁的是：二维码生成保存先快照当前二维码，保存框返回后按存活决定写盘，写盘后不再跨页提示。 */
   assert.ok(/const snap = lastB64;\s+try \{\s+const p = await invoke\(Channels\.CHANNELS\.DIALOG\.SAVE, \{ defaultPath: 'qrcode\.png'/.test(TOOLS) &&
-    /if \(!p \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64, p, snap\);\s+if \(page\.isConnected !== false\) toast\(T\('已保存：\{p\}'/.test(TOOLS),
+    /if \(!p \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64, p, snap\);\s+if \(page\.isConnected !== false\) toast\('已保存：\{p\}'/.test(TOOLS),
     '二维码生成保存缺少快照或离页守卫');
   /* 锁的是：定时备份选择源/目标目录返回时页面已离开，不再写输入区或触发历史读取。 */
   assert.ok((TOOLS.match(/const r = await invoke\(Channels\.CHANNELS\.DIALOG\.OPEN, \{ properties: \['openDirectory'\] \}\);\s+if \(disposed\) return;/g) || []).length >= 2,

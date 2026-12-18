@@ -39,7 +39,7 @@
     });
   }
 
-  const T = (zh, vars) => TT('targetsize', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('targetsize', zh, vars) : zh);
   register({ i18n: true,
     id: 'target-size',
     name: '目标体积压缩', nameEn: 'Target Size Compress',

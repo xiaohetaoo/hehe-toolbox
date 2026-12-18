@@ -12,8 +12,8 @@
 const assert = require('assert');
 const { t, done, readTree } = require('./lib/harness');
 
-const JS = readTree('js');
-const LIB = readTree('lib');
+const JS = readTree('js', { keepT: true });
+const LIB = readTree('lib', { keepT: true });
 
 t('R247-01 输入中转站的多候选按钮直接打开所点工具，不再弹选择面板', () => {
   /* 锁的是：多候选时每个按钮都调 showPicker，点哪个都只弹选择面板，

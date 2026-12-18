@@ -5,7 +5,7 @@
   const { div, btn, toast, copyText, renderTable } = window.ui;
 
   /* ---------- JSON 格式化（含 JSON↔YAML/TOML 与 JSONPath） ---------- */
-  const T = (zh, vars) => TT('jsonregex', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('jsonregex', zh, vars) : zh);
   register({ i18n: true,
     id: 'json-format', name: 'JSON 格式化', nameEn: 'JSON Formatter', module: 'dev', icon: 'code',
     desc: 'JSON 格式化/校验、JSON↔YAML/TOML 互转、树形展开与 JSONPath 查询', descEn: 'Format and validate JSON, convert JSON↔YAML/TOML, browse a tree and test JSONPath',

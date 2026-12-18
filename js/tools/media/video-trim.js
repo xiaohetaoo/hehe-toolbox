@@ -59,7 +59,8 @@
     return NaN;
   }
 
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('videotrim', zh, vars) : zh);
+  register({ i18n: true,
     id: 'video-trim', name: '视频裁剪', nameEn: 'Video Trim', module: MOD, icon: 'scissors',
     desc: '按时间截取视频片段，带预览播放器、精确到帧（ffmpeg）',
     descEn: 'Cut a clip out of a video by time, with preview and frame-accurate start (ffmpeg)',
@@ -69,10 +70,10 @@
       let runJobId = null;
 
       const picker = filePicker({
-        text: '拖入或选择要裁剪的视频',
+        text: T('拖入或选择要裁剪的视频'),
         single: true,
-        emptyText: '还没有选择视频',
-        filters: [{ name: '视频', extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv', 'm4v', 'ts'] }],
+        emptyText: T('还没有选择视频'),
+        filters: [{ name: T('视频'), extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv', 'm4v', 'ts'] }],
         onChange: (items) => { if (items.length) loadVideo(items[0].path); else clearVideo(); }
       });
 
@@ -83,7 +84,7 @@
         preload: 'metadata',
         style: { width: '100%', maxHeight: '340px', background: '#000', borderRadius: '6px', display: 'none' }
       });
-      const videoInfo = div('field-hint', '选择视频后可以在这里预览并定位切点');
+      const videoInfo = div('field-hint', T('选择视频后可以在这里预览并定位切点'));
       const previewBox = div('');
 
       let meta = null;   // { duration, width, height, size }
@@ -94,7 +95,7 @@
         meta = null;
         video.removeAttribute('src');
         video.style.display = 'none';
-        videoInfo.textContent = '选择视频后可以在这里预览并定位切点';
+        videoInfo.textContent = T('选择视频后可以在这里预览并定位切点');
         previewBox.innerHTML = '';
         startIn.value = '00:00.000';
         durIn.value = '';
@@ -103,7 +104,7 @@
       async function loadVideo(p) {
         const my = ++loadSeq;
         previewBox.innerHTML = '';
-        videoInfo.textContent = '正在读取视频信息…';
+        videoInfo.textContent = T('正在读取视频信息…');
         meta = null;
         try {
           const m = await invoke(Channels.CHANNELS.FFMPEG.PROBE, p);
@@ -120,9 +121,9 @@
           };
           const bits = [
             fmtClock(meta.duration) + '（' + window.ui.fmtTime(meta.duration * 1000) + '）',
-            meta.width && meta.height ? meta.width + '×' + meta.height : '分辨率未知',
+            meta.width && meta.height ? meta.width + '×' + meta.height : T('分辨率未知'),
             fmtBytes(meta.size),
-            hasAudio ? '有音轨' : '无音轨'
+            hasAudio ? T('有音轨') : T('无音轨')
           ];
           videoInfo.textContent = bits.join(' · ');
           /* 时长的默认值：整段。用户不从整段开始改，而是先看到"整段"
@@ -139,7 +140,7 @@
           renderPreview();
         } catch (e) {
           if (my !== loadSeq) return;
-          videoInfo.textContent = '读取失败：' + window.api.errText(e);
+          videoInfo.textContent = T('读取失败：') + window.api.errText(e);
           video.style.display = 'none';
         }
       }
@@ -149,8 +150,8 @@
       const durIn = h('input', { class: 'input input-sm mono', placeholder: 'mm:ss.mmm', style: { width: '110px' } });
       const endShow = h('span', { class: 'field-hint mono' }, '—');
       const modeSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'encode' }, '精确模式（重新编码，起点精确到帧，较慢）'),
-        h('option', { value: 'copy' }, '快速模式（直接复制，几秒完成，起点可能提前）'));
+        h('option', { value: 'encode' }, T('精确模式（重新编码，起点精确到帧，较慢）')),
+        h('option', { value: 'copy' }, T('快速模式（直接复制，几秒完成，起点可能提前）')));
 
       /* 把「起点 + 时长」换算成「结束时间」显示给用户。
        * 用户心里的模型通常是「从 A 到 B」，而 ffmpeg 要的是「从 A 起 N 秒」，
@@ -163,12 +164,12 @@
         /* 越界检查放在这里而不是点按钮时：用户改一个数字就立刻知道对不对。 */
         if (meta && meta.duration > 0) {
           if (st >= meta.duration) {
-            endShow.textContent = '起点超过视频长度（' + fmtClock(meta.duration) + '）';
+            endShow.textContent = T('起点超过视频长度（') + fmtClock(meta.duration) + '）';
             endShow.style.color = 'var(--danger-text)';
             return;
           }
           if (st + du > meta.duration + 0.05) {
-            endShow.textContent = fmtClock(st + du) + '（超出片尾，将截到视频结束）';
+            endShow.textContent = fmtClock(st + du) + T('（超出片尾，将截到视频结束）');
             endShow.style.color = 'var(--warning-text)';
             return;
           }
@@ -180,22 +181,22 @@
 
       /* 播放器时间 → 起点。这是这个工具最常用的一步：
        * 「拖到合适的位置，点一下『设为起点』」。 */
-      const setStartBtn = btn('设为起点', 'btn-sm btn-secondary', () => {
-        if (video.style.display === 'none') return toast('请先选择视频', 'warn');
+      const setStartBtn = btn(T('设为起点'), 'btn-sm btn-secondary', () => {
+        if (video.style.display === 'none') return toast(T('请先选择视频'), 'warn');
         startIn.value = fmtClock(video.currentTime);
         updateEnd();
       }, 'clock');
-      const setEndBtn = btn('设为终点', 'btn-sm btn-secondary', () => {
-        if (video.style.display === 'none') return toast('请先选择视频', 'warn');
+      const setEndBtn = btn(T('设为终点'), 'btn-sm btn-secondary', () => {
+        if (video.style.display === 'none') return toast(T('请先选择视频'), 'warn');
         const st = parseClock(startIn.value);
-        if (!isFinite(st)) return toast('起点无效', 'warn');
+        if (!isFinite(st)) return toast(T('起点无效'), 'warn');
         const end = video.currentTime;
-        if (end <= st) return toast('终点必须晚于起点', 'warn');
+        if (end <= st) return toast(T('终点必须晚于起点'), 'warn');
         durIn.value = fmtClock(end - st);
         updateEnd();
       }, 'clock');
-      const setFullBtn = btn('整段', 'btn-sm btn-text', () => {
-        if (!meta) return toast('请先选择视频', 'warn');
+      const setFullBtn = btn(T('整段'), 'btn-sm btn-text', () => {
+        if (!meta) return toast(T('请先选择视频'), 'warn');
         startIn.value = '00:00.000';
         durIn.value = fmtClock(meta.duration);
         updateEnd();
@@ -210,15 +211,15 @@
         if (!isFinite(st) || !isFinite(du) || du <= 0) return;
         const card = div('card');
         card.style.border = '1px solid var(--border)';
-        card.appendChild(div('card-title', '将要截取的片段'));
+        card.appendChild(div('card-title', T('将要截取的片段')));
         card.appendChild(window.ui.kvGrid([
-          ['起点', fmtClock(st)],
-          ['终点', fmtClock(st + du)],
-          ['时长', fmtClock(du)],
+          [T('起点'), fmtClock(st)],
+          [T('终点'), fmtClock(st + du)],
+          [T('时长'), fmtClock(du)],
           /* 这里刻意不给"预计大小"：copy 模式大小与源文件成正比、可算，
            * 但 encode 模式完全取决于画面复杂度，估出来必然离谱。
            * 给一个错得离谱的数字比不给更糟 —— 用户会拿它做判断。 */
-          ['原文件', fmtBytes(meta.size)]
+          [T('原文件'), fmtBytes(meta.size)]
         ]));
         previewBox.appendChild(card);
       }
@@ -229,7 +230,7 @@
       const prog = progressEl();
       prog.hide();
       const status = div('field-hint', '');
-      const goBtn = btn('开始裁剪', 'btn-primary', run, 'scissors');
+      const goBtn = btn(T('开始裁剪'), 'btn-primary', run, 'scissors');
       /* 【per-run 序号 + 页面级清理 + 后台续跑】
        * ① 取消/预检阶段离页：递增序号作废在飞 run()，已发出的任务立即 kill；
        * ② 长任务已进入主进程（jobStarted）后离页：按 JobQueue 分级保留任务，
@@ -268,13 +269,13 @@
         goBtn.disabled = true; cancelBtn.disabled = false;
         try { picker.setLocked(true); } catch (e) {}
         try { prog.show(); prog.set(0); } catch (e) {}
-        S.set(status, 'running', '检测到后台裁剪任务，正在接上进度…');
+        S.set(status, 'running', T('检测到后台裁剪任务，正在接上进度…'));
         status.style.color = '';
         if (window.JobPrefix && typeof window.JobPrefix.subscribe === 'function') {
           pageUnsub = window.JobPrefix.subscribe('vtr', (d) => {
             try {
               const j = JSON.parse(d.data || '{}');
-              if (j.pct != null) { prog.set(j.pct); S.set(status, 'running', '后台裁剪中：' + Math.round(j.pct || 0) + '%'); }
+              if (j.pct != null) { prog.set(j.pct); S.set(status, 'running', T('后台裁剪中：') + Math.round(j.pct || 0) + '%'); }
             } catch (e) {}
           }, { claimId: id });
         }
@@ -284,7 +285,7 @@
           try { list = await invoke(Channels.CHANNELS.JOB.LIST); } catch (e) { list = null; }
           if (adoptedId !== id || !onScreen) return;
           const still = Array.isArray(list) && list.some(it => it && String(it.id || '') === id);
-          if (!still) { finishAdopted('后台裁剪任务已结束'); return; }
+          if (!still) { finishAdopted(T('后台裁剪任务已结束')); return; }
           bgPoll = setTimeout(poll, 1500);
         };
         clearBgPoll();
@@ -303,7 +304,7 @@
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
-          finishAdopted('已取消后台裁剪', 'cancelled');
+          finishAdopted(T('已取消后台裁剪'), 'cancelled');
           invoke(Channels.CHANNELS.JOB.KILL, id).catch(() => {});
           return;
         }
@@ -319,7 +320,7 @@
         try {
           resetTrimUi();
           prog.hide(); prog.set(0);
-          S.set(status, 'cancelled', '已取消裁剪（残片已清理）');
+          S.set(status, 'cancelled', T('已取消裁剪（残片已清理）'));
           status.style.color = '';
         } catch (e) {}
       }
@@ -336,7 +337,7 @@
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
         if (keep) {
           if (!S.isFinished(status)) {
-            S.set(status, 'running', '裁剪在后台继续，可在顶栏任务中心查看进度');
+            S.set(status, 'running', T('裁剪在后台继续，可在顶栏任务中心查看进度'));
             status.style.color = '';
           }
           return;
@@ -356,7 +357,7 @@
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」。 */
           if (!S.isFinished(status)) {
             /* 手动取消记 cancelled：若记成 left，回来时 enterPage 会把「已取消裁剪」清掉。 */
-            S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? '已离开页面，裁剪已取消' : '已取消裁剪（残片已清理）');
+            S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，裁剪已取消') : T('已取消裁剪（残片已清理）'));
             status.style.color = '';
           }
         } catch (e) {}
@@ -379,12 +380,12 @@
         : null;
       if (!lc) window.App.onCleanup(() => pageCleanup(true));
       if (!lc && window.App.onEnter) window.App.onEnter(() => enterPage());
-      const cancelBtn = btn('取消', 'btn-danger-plain', () => { cancelRun(); }, 'square');
+      const cancelBtn = btn(T('取消'), 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
 
       async function run() {
         if (running) return;
-        if (!picker.count) return toast('请先选择视频', 'warn');
+        if (!picker.count) return toast(T('请先选择视频'), 'warn');
         /* 【防重入标志必须在第一个 await 之前置位】
          * 本工具比另外两个媒体工具更危险：running=true 原来排在
          * FFMPEG.STATUS 与 FS.UNIQUE_PATH **两次** IPC 往返之后，
@@ -400,17 +401,17 @@
           const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
           if (runToken !== trimRunSeq) return;   // 预检期间被取消/切页
           if (!st.ffmpeg) {
-          toast('未安装 FFmpeg，请先前往「FFmpeg 环境」安装', 'warn');
+          toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn');
           window.App.openTool('ffmpeg-setup');
           return;
         }
           const src = picker.paths[0];
           const start = parseClock(startIn.value);
           const du = parseClock(durIn.value);
-          if (!isFinite(start) || start < 0) return toast('起点无效，请用 mm:ss.mmm 或秒数', 'warn');
-          if (!isFinite(du) || du <= 0) return toast('时长无效，请用 mm:ss.mmm 或秒数', 'warn');
+          if (!isFinite(start) || start < 0) return toast(T('起点无效，请用 mm:ss.mmm 或秒数'), 'warn');
+          if (!isFinite(du) || du <= 0) return toast(T('时长无效，请用 mm:ss.mmm 或秒数'), 'warn');
           if (meta && meta.duration > 0 && start >= meta.duration) {
-          return toast('起点超过了视频长度（' + fmtClock(meta.duration) + '）', 'warn');
+          return toast(T('起点超过了视频长度（') + fmtClock(meta.duration) + '）', 'warn');
         }
 
           /* 输出路径：源文件名 + _trim + 原扩展名，走 fs:unique-path 保证不覆盖。
@@ -426,7 +427,7 @@
 
           cancelBtn.disabled = false;
           picker.setLocked(true); prog.show(); prog.set(0);
-          S.set(status, 'running', '处理中…'); status.style.color = '';
+          S.set(status, 'running', T('处理中…')); status.style.color = '';
           runJobId = null;
           unsub = window.JobPrefix.subscribe('vtr', (d) => {
           const jid = String(d.id || '');
@@ -470,18 +471,18 @@
            * 现在用带符号差值：>0 长了、<0 短了、|差| < 0.15s 不提示。
            * 展示同时保留实际时长（actual）与请求时长（fmtClock(du)）。 */
           const drift = r.duration ? (r.duration - du) : 0;
-          S.set(status, 'done', '完成：' + actual + '，' + fmtBytes(r.size) + ' → ' + r.out);
+          S.set(status, 'done', T('完成：') + actual + '，' + fmtBytes(r.size) + ' → ' + r.out);
           if (Math.abs(drift) > 0.15) {
-            const dirWord = drift > 0 ? '长了' : '短了';
-            status.textContent += '（比请求的 ' + fmtClock(du) + ' ' + dirWord + ' '
-              + Math.abs(drift).toFixed(2) + ' 秒，快速模式会把起点吸附到最近的关键帧）';
+            const dirWord = drift > 0 ? T('长了') : T('短了');
+            status.textContent += T('（比请求的 ') + fmtClock(du) + ' ' + dirWord + ' '
+              + Math.abs(drift).toFixed(2) + T(' 秒，快速模式会把起点吸附到最近的关键帧）');
             status.style.color = 'var(--warning-text)';
           }
-          if (onScreen) toast('裁剪完成', 'success');
+          if (onScreen) toast(T('裁剪完成'), 'success');
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
-          S.set(status, 'error', '失败：' + window.api.errText(e));
+          S.set(status, 'error', T('失败：') + window.api.errText(e));
           status.style.color = 'var(--danger-text)';
           if (onScreen) toast(window.api.errText(e), 'error');
         }
@@ -500,30 +501,30 @@
         }
       }
 
-      page.appendChild(div('card', div('card-title', '选择视频'), picker.el));
-      page.appendChild(div('card', div('card-title', '预览与定位'),
+      page.appendChild(div('card', div('card-title', T('选择视频')), picker.el));
+      page.appendChild(div('card', div('card-title', T('预览与定位')),
         video, div('form-row', videoInfo), previewBox));
 
       const startRow = div('form-row',
-        h('span', { class: 'form-label' }, '起点'), startIn, setStartBtn,
-        h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '时长'), durIn, setEndBtn,
-        h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '终点'), endShow,
+        h('span', { class: 'form-label' }, T('起点')), startIn, setStartBtn,
+        h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('时长')), durIn, setEndBtn,
+        h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('终点')), endShow,
         setFullBtn);
-      page.appendChild(div('card', div('card-title', '裁剪范围'),
+      page.appendChild(div('card', div('card-title', T('裁剪范围')),
         startRow,
-        div('form-row', h('span', { class: 'form-label' }, '模式'), modeSel),
+        div('form-row', h('span', { class: 'form-label' }, T('模式')), modeSel),
         /* 把两种模式的代价写在界面上。用户选"快速"时应当知道自己在拿什么换速度，
          * 而不是切完之后发现画面从别处开始了才回来翻文档。 */
         div('form-row', h('span', { class: 'field-hint' },
-          '精确模式会重新编码（画质有极小损失、耗时与片段长度成正比）；'
-          + '快速模式不重新编码，但起点会吸附到最近的关键帧，实际可能比设定早几秒，'
-          + '且不能用于需要精确起点的场合。')),
+          T('精确模式会重新编码（画质有极小损失、耗时与片段长度成正比）；')
+          + T('快速模式不重新编码，但起点会吸附到最近的关键帧，实际可能比设定早几秒，')
+          + T('且不能用于需要精确起点的场合。'))),
         div('form-row', goBtn, ' ', cancelBtn, status, prog.el)));
       checkBackgroundJob();
 
-      page.appendChild(div('card', div('card-title', '说明'),
-        div('field-hint', '输出为「原文件名_trim.扩展名」，保存在源文件所在目录；重复裁剪不会覆盖之前的成品。'),
-        div('field-hint', '需要 FFmpeg。若提示未安装，请先到「FFmpeg 环境」页安装。')));
+      page.appendChild(div('card', div('card-title', T('说明')),
+        div('field-hint', T('输出为「原文件名_trim.扩展名」，保存在源文件所在目录；重复裁剪不会覆盖之前的成品。')),
+        div('field-hint', T('需要 FFmpeg。若提示未安装，请先到「FFmpeg 环境」页安装。'))));
 
       /* 测试钩子（只在开发态挂载，与其它媒体工具一致）。
        * 有了它，e2e 才能在不选文件对话框的前提下跑到真实裁剪路径。 */

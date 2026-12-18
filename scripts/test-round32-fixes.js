@@ -55,7 +55,7 @@ t('R32-03 音视频信息：探测中离页要把占位收掉', () => {
 });
 
 t('R32-04 EXIF 查看：分析中离页不能只留一片空白', () => {
-  const src = readSrc('js/tools/media/exif-view.js');
+  const src = readSrc('js/tools/media/exif-view.js', { keepT: true });
   /* 锁的是：没有「分析中」这个状态位，离页时就无从判断结果区该不该收。 */
   assert.ok(/let analyzing = false;/.test(src), '没有记录分析中状态');
   /* 锁的是：中断文案必须走 TT 词条，否则英文界面会突然冒出中文。 */

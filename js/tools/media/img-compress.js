@@ -13,34 +13,35 @@
   const MAX_CANVAS_SIDE = 32767;
   const MAX_CANVAS_AREA = 268435456;
 
-register({
+const T = (zh, vars) => (typeof TT === 'function' ? TT('imgcompress', zh, vars) : zh);
+register({ i18n: true,
     id: 'img-compress', name: '图片压缩', nameEn: 'Image Compress', module: MOD, icon: 'image',
     desc: '智能压缩 / 指定质量 / 压到目标体积，JPG·WebP·PNG 输出与前后大小对比', descEn: 'Shrink images with a quality slider and a size target',
     keywords: ['压缩', '图片', '体积', 'webp', '缩小', '瘦身'],
     render(page) {
       /* 文件清单/删除由 filePicker 负责；压缩进度与前后体积直接写回列表行 */
       const modeSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'smart' }, '智能压缩（推荐）'),
-        h('option', { value: 'target' }, '压到目标体积'),
-        h('option', { value: 'quality' }, '指定质量'));
+        h('option', { value: 'smart' }, T('智能压缩（推荐）')),
+        h('option', { value: 'target' }, T('压到目标体积')),
+        h('option', { value: 'quality' }, T('指定质量')));
       /* 【默认质量可配置】设置 → 通用 → 图片压缩默认质量（10~100）。
        * 取不到时用规格默认值 80 —— Prefs.get 保证不会返回 undefined。 */
       const defQuality = (window.Prefs && window.Prefs.get('imgCompressQuality')) || 80;
       const qualityIn = h('input', { type: 'number', class: 'input input-sm', value: String(defQuality), min: '10', max: '100', style: { width: '70px' } });
-      const targetIn = h('input', { type: 'number', class: 'input input-sm', value: '200', min: '5', style: { width: '80px' }, title: '每张压到不超过该体积（KB），质量逐级自动降低' });
-      const maxWIn = h('input', { type: 'number', class: 'input input-sm', placeholder: '不限', style: { width: '70px' }, title: '最大宽度（px），超出等比缩小' });
+      const targetIn = h('input', { type: 'number', class: 'input input-sm', value: '200', min: '5', style: { width: '80px' }, title: T('每张压到不超过该体积（KB），质量逐级自动降低') });
+      const maxWIn = h('input', { type: 'number', class: 'input input-sm', placeholder: T('不限'), style: { width: '70px' }, title: T('最大宽度（px），超出等比缩小') });
       const fmtSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'smart' }, '智能（透明→WebP，其余→JPG）'),
+        h('option', { value: 'smart' }, T('智能（透明→WebP，其余→JPG）')),
         h('option', { value: 'image/jpeg' }, 'JPG'),
         h('option', { value: 'image/webp' }, 'WebP'),
         h('option', { value: 'image/png' }, 'PNG'));
-      const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空 = 原图目录/hehe-compressed）', style: { flex: '1' } });
-      const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+      const outDirIn = h('input', { class: 'input input-sm', placeholder: T('输出目录（留空 = 原图目录/hehe-compressed）'), style: { flex: '1' } });
+      const pickOutBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) outDirIn.value = d[0];
         } catch (e) {
-          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (outDirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       /* 【PNG + 指定质量是个空转组合，要当面说清】
@@ -55,24 +56,24 @@ register({
         qualityIn.disabled = modeSel.value !== 'quality' || pngAtQuality;
         targetIn.disabled = modeSel.value !== 'target';
         pngQualityHint.textContent = pngAtQuality
-          ? 'PNG 是无损格式，质量数值对体积无效：要变小请改用「压到目标体积」，或把输出格式改为 WebP / JPG'
+          ? T('PNG 是无损格式，质量数值对体积无效：要变小请改用「压到目标体积」，或把输出格式改为 WebP / JPG')
           : '';
       };
       modeSel.addEventListener('change', refreshMode);
       fmtSel.addEventListener('change', refreshMode);
       refreshMode();
       const picker = filePicker({
-        text: '拖入或选择要压缩的图片（可多选）',
+        text: T('拖入或选择要压缩的图片（可多选）'),
         filters: [IMG_FILTER],
         filter: isImgPath,
-        onReject: (n) => toast(`已忽略 ${n} 个非图片文件`, 'warn'),
+        onReject: (n) => toast(T('已忽略 {v0} 个非图片文件', { v0: n }), 'warn'),
         beforeRemove: () => {
-          if (running) { toast('压缩进行中，请先等待完成再修改文件列表', 'warn'); return false; }
+          if (running) { toast(T('压缩进行中，请先等待完成再修改文件列表'), 'warn'); return false; }
           return true;
         },
         rowEnd: (item, i, row) => {
           row.appendChild(h('span', { class: 'comp-size field-hint', style: { fontSize: '11px' } }, '…'));
-          row.appendChild(h('span', { class: 'tag tag-gray', style: { minWidth: '64px', justifyContent: 'center' } }, '待压缩'));
+          row.appendChild(h('span', { class: 'tag tag-gray', style: { minWidth: '64px', justifyContent: 'center' } }, T('待压缩')));
           row.appendChild(h('span', { class: 'field-err comp-err', style: { fontSize: '11px', maxWidth: '200px' } }, ''));
         }
       });
@@ -98,7 +99,7 @@ register({
           startBtn.disabled = false; stopBtn.disabled = true;
           picker.setLocked(false);
           if (pageProg) pageProg.hide();
-          if (S.get(status) === 'running') S.set(status, 'left', '已离开页面，压缩已停止');
+          if (S.get(status) === 'running') S.set(status, 'left', T('已离开页面，压缩已停止'));
         } catch (e) {}
       }
       /* 【页面生命周期】离页/回页的「作废 + 清理」交给 lib/page-lifecycle。
@@ -138,8 +139,8 @@ register({
           });
         }
       }
-      const startBtn = btn('开始压缩', 'btn-primary', run, 'send');
-      const stopBtn = btn('停止', 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
+      const startBtn = btn(T('开始压缩'), 'btn-primary', run, 'send');
+      const stopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelFlag = true; stopBtn.disabled = true; }, 'square');
       stopBtn.disabled = true;
 
       /* 【页面内快捷键】批量压缩是"设好参数→点开始→等"的流程，
@@ -151,7 +152,7 @@ register({
           {
             id: 'start',
             combo: 'Ctrl+Enter',
-            label: '开始压缩',
+            label: T('开始压缩'),
             run: () => { if (!startBtn.disabled) startBtn.click(); },
           },
           {
@@ -159,7 +160,7 @@ register({
             /* 用 Ctrl+Shift+Enter 而不是 Ctrl+Escape（后者是系统保留键，
              * 到不了应用）或 Ctrl+.（标点不在识别表里，注册会被拒）。 */
             combo: 'Ctrl+Shift+Enter',
-            label: '停止压缩',
+            label: T('停止压缩'),
             run: () => { if (!stopBtn.disabled) stopBtn.click(); },
           },
         ]);
@@ -195,7 +196,7 @@ register({
             }
             const fr = new FileReader();
             fr.onload = () => resolve(String(fr.result || ''));
-            fr.onerror = () => reject(new Error('编码结果读取失败'));
+            fr.onerror = () => reject(new Error(T('编码结果读取失败')));
             fr.readAsDataURL(blob);
           }, mime, q);
         });
@@ -208,7 +209,7 @@ register({
         if (mw && w > mw) { h2 = h2 * mw / w; w = mw; }
         w = Math.max(1, Math.round(w)); h2 = Math.max(1, Math.round(h2));
         if (w > MAX_CANVAS_SIDE || h2 > MAX_CANVAS_SIDE || w * h2 > MAX_CANVAS_AREA) {
-          throw new Error(`输出尺寸 ${w}×${h2} 过大，请填写较小的「最大宽」或先缩小原图`);
+          throw new Error(T('输出尺寸 {v0}×{v1} 过大，请填写较小的「最大宽」或先缩小原图', { v0: w, v1: h2 }));
         }
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h2;
@@ -278,7 +279,7 @@ register({
         return drawTo(img, mime, 1, 0.05, maxW);
       }
       async function run() {
-        if (!picker.count) return toast('请先选择图片', 'warn');
+        if (!picker.count) return toast(T('请先选择图片'), 'warn');
         if (running) return;
         const runToken = ++imgRunSeq;
         cancelFlag = false;
@@ -311,8 +312,8 @@ register({
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
           /* 建目录失败是整批的根因，不能吞掉后让每张图各自报错（R24-32）。 */
           if (runToken === imgRunSeq) {
-            S.set(status, 'error', '✗ 输出目录不可写：' + window.api.errText(e));
-            toast('输出目录不可写：' + window.api.errText(e), 'error');
+            S.set(status, 'error', T('✗ 输出目录不可写：') + window.api.errText(e));
+            toast(T('输出目录不可写：') + window.api.errText(e), 'error');
             prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
             stopBtn.disabled = true;
             if (pageProg === prog) pageProg = null;
@@ -332,7 +333,7 @@ register({
           const row = picker.list.rowAt(i);
           if (row) {
             const t0 = row.querySelector('.tag');
-            if (t0) { S.set(t0, 'running', '压缩中'); t0.className = 'tag tag-orange'; }
+            if (t0) { S.set(t0, 'running', T('压缩中')); t0.className = 'tag tag-orange'; }
           }
           try {
             const img = await loadImg(p);
@@ -424,7 +425,7 @@ register({
                * 原来走 FS.DELETE：默认配置（高危开关关闭）下删除必然失败，
                * 用户目录里就留下一个比原图还大的"压缩结果"，而界面报的是失败。 */
               try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, outPath); } catch (e) {}
-              throw new Error(`压缩结果（${fmtBytes(newSize)}）比原图（${fmtBytes(orig)}）更大，已放弃`);
+              throw new Error(T('压缩结果（{v0}）比原图（{v1}）更大，已放弃', { v0: fmtBytes(newSize), v1: fmtBytes(orig) }));
             }
             /* 【target 模式未达目标：不能显示绿色成功】
              * encodeTarget 从 q95 往下找不到 ≤ 目标的档位时会返回"能压到的最小结果"，
@@ -451,22 +452,22 @@ register({
               const keptOriginalNotFits = useOrig && !alreadyFits && !targetMissed && !mustConvert;
               if (targetMissed) {
                 /* 橙色 + 实际体积：用户必须知道没达成，以及实际是多少 */
-                tagEl.textContent = '未达目标 ' + fmtBytes(newSize);
+                tagEl.textContent = T('未达目标 ') + fmtBytes(newSize);
                 tagEl.className = 'tag tag-orange';
                 const errEl = row && row.querySelector('.comp-err');
-                if (errEl) errEl.textContent = `目标 ${fmtBytes(targetBytesAbs)}，实际 ${fmtBytes(newSize)}（已降到最小可行质量仍超标）`;
-              } else if (alreadyFits) { tagEl.textContent = '已达标'; tagEl.className = 'tag tag-blue'; }
+                if (errEl) errEl.textContent = T('目标 {v0}，实际 {v1}（已降到最小可行质量仍超标）', { v0: fmtBytes(targetBytesAbs), v1: fmtBytes(newSize) });
+              } else if (alreadyFits) { tagEl.textContent = T('已达标'); tagEl.className = 'tag tag-blue'; }
               else if (mustConvert && newSize > orig) {
                 /* 用户要的格式导致变大：如实标橙色，不能说成功 */
-                tagEl.textContent = '转换后变大 +' + (-pct) + '%';
+                tagEl.textContent = T('转换后变大 +') + (-pct) + '%';
                 tagEl.className = 'tag tag-orange';
               } else if (keptOriginalNotFits) {
                 /* 候选压不更小 → 保留原图。用灰色"已保留原图"而不是绿色 -0%：
                  * 这不是"压缩成功"，而是"压不动所以没动"。 */
-                tagEl.textContent = '已保留原图';
+                tagEl.textContent = T('已保留原图');
                 tagEl.className = 'tag tag-gray';
                 const errEl = row && row.querySelector('.comp-err');
-                if (errEl) errEl.textContent = (decision.reason || '编码结果不比原图小') + '，已输出原文件';
+                if (errEl) errEl.textContent = (decision.reason || T('编码结果不比原图小')) + T('，已输出原文件');
               } else { tagEl.textContent = pct >= 0 ? `-${pct}%` : `+${-pct}%`; tagEl.className = 'tag ' + (pct >= 0 ? 'tag-green' : 'tag-orange'); }
               /* 【终态必须写回状态机】进入这一行时标签是 running（L335）。
                * 原实现只改 textContent/className，状态仍停在 running ——
@@ -496,7 +497,7 @@ register({
           for (let i = 0; i < paths.length; i++) {
             const row = picker.list.rowAt(i);
             const tagEl = row && row.querySelector('.tag');
-            if (tagEl && S.get(tagEl) === 'running') { S.set(tagEl, 'idle', '未处理'); tagEl.className = 'tag tag-gray'; }
+            if (tagEl && S.get(tagEl) === 'running') { S.set(tagEl, 'idle', T('未处理')); tagEl.className = 'tag tag-gray'; }
           }
         }
         prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
@@ -504,30 +505,30 @@ register({
         if (pageProg === prog) pageProg = null;
         if (stopped) {
           const leftN = paths.length - ok - fail;
-          S.set(status, 'cancelled', `已停止：已压缩 ${ok} 个，失败 ${fail} 个，剩余 ${Math.max(0, leftN)} 个未处理；已输出的文件保留在 ${outDir}`);
-          toast(`已停止（已压缩 ${ok} 个，剩余 ${Math.max(0, leftN)} 个未处理）`, 'warn');
+          S.set(status, 'cancelled', T('已停止：已压缩 {v0} 个，失败 {v1} 个，剩余 {v2} 个未处理；已输出的文件保留在 {v3}', { v0: ok, v1: fail, v2: Math.max(0, leftN), v3: outDir }));
+          toast(T('已停止（已压缩 {v0} 个，剩余 {v1} 个未处理）', { v0: ok, v1: Math.max(0, leftN) }), 'warn');
           return;
         }
         /* 【汇总行不能笼统说"完成"】若有文件未达目标，用户只看到绿色总数
          * 会以为全部达标。这里把未达标数单独列出来。 */
-        const missedNote = missCount ? `，其中 ${missCount} 个未达目标` : '';
+        const missedNote = missCount ? T('，其中 {v0} 个未达目标', { v0: missCount }) : '';
         if (totalBefore) {
-          S.set(status, 'done', `完成：成功 ${ok}，失败 ${fail}${missedNote}，合计 ${fmtBytes(totalBefore)} → ${fmtBytes(totalAfter)}（节省 ${fmtBytes(Math.max(0, totalBefore - totalAfter))}），输出目录 ${outDir}`);
+          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}{v2}，合计 {v3} → {v4}（节省 {v5}），输出目录 {v6}', { v0: ok, v1: fail, v2: missedNote, v3: fmtBytes(totalBefore), v4: fmtBytes(totalAfter), v5: fmtBytes(Math.max(0, totalBefore - totalAfter)), v6: outDir }));
         } else {
           S.clear(status);
         }
-        toast(`压缩完成（${ok} 成功 / ${fail} 失败${missedNote}）`, fail || missCount ? 'warn' : 'success');
+        toast(T('压缩完成（{v0} 成功 / {v1} 失败{v2}）', { v0: ok, v1: fail, v2: missedNote }), fail || missCount ? 'warn' : 'success');
       }
-      page.appendChild(div('card', div('card-title', '选择图片'), picker.el));
-      page.appendChild(div('card', div('card-title', '压缩参数'),
-        div('form-row', h('span', { class: 'form-label' }, '模式'), modeSel,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '质量'), qualityIn,
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '目标体积'), targetIn, h('span', { class: 'field-hint' }, 'KB'),
-          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '最大宽'), maxWIn),
-        div('form-row', h('span', { class: 'form-label' }, '输出格式'), fmtSel),
+      page.appendChild(div('card', div('card-title', T('选择图片')), picker.el));
+      page.appendChild(div('card', div('card-title', T('压缩参数')),
+        div('form-row', h('span', { class: 'form-label' }, T('模式')), modeSel,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('质量')), qualityIn,
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('目标体积')), targetIn, h('span', { class: 'field-hint' }, 'KB'),
+          h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('最大宽')), maxWIn),
+        div('form-row', h('span', { class: 'form-label' }, T('输出格式')), fmtSel),
         /* PNG + 指定质量时把「为什么滑杆灰了」写在格式行下面 */
         div('form-row', pngQualityHint),
-        div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
+        div('form-row', h('span', { class: 'form-label' }, T('输出')), outDirIn, pickOutBtn),
         div('form-row', startBtn, ' ', stopBtn, prog.el, status)));
       registerHotkeys();
       // 测试钩子：**只在开发态挂载**（打包版默认不挂，避免留下可注入的调试后门）。

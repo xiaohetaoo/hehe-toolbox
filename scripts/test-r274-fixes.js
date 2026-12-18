@@ -6,7 +6,7 @@
 const assert = require('assert');
 const { t, done, readTree } = require('./lib/harness');
 
-const TOOLS = readTree('js/tools');
+const TOOLS = readTree('js/tools', { keepT: true });
 
 t('R274-01 环境管理清单与检测加载按轮次守卫', () => {
   /* 锁的是：ENV.CATALOG 成功与失败都在新轮次开始后丢弃，旧清单不覆盖新清单。 */

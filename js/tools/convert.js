@@ -5,7 +5,7 @@
   const { div, btn, toast, copyText, fmtNum, pad2, fieldRow } = window.ui;
 
   /* ---------- 进制转换（支持大数 BigInt） ---------- */
-  const T = (zh, vars) => TT('convert', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('convert', zh, vars) : zh);
   register({ i18n: true,
     id: 'radix', name: '进制转换', nameEn: 'Radix Convert', module: 'text', icon: 'calculator',
     desc: '2/8/10/16 进制互转，支持任意大数（BigInt）', descEn: 'Convert between base 2 / 8 / 10 / 16, with BigInt for large numbers',

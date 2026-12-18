@@ -11,12 +11,12 @@
   /* PDF 两个库从首屏移出后，所有真正使用点都要先确保加载。
    * 失败时抛出可读错误，由调用方的 try/catch 统一 toast。 */
   async function ensurePdfLib() {
-    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
-    try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error('pdf-lib 加载失败：' + window.api.errText(e)); }
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error(T('第三方库加载器未加载'));
+    try { await window.Vendor.ensure('pdf-lib'); } catch (e) { throw new Error(T('pdf-lib 加载失败：') + window.api.errText(e)); }
   }
   async function ensurePdfJs() {
-    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error('第三方库加载器未加载');
-    try { await window.Vendor.ensure('pdfjs'); } catch (e) { throw new Error('pdf.js 加载失败：' + window.api.errText(e)); }
+    if (!window.Vendor || typeof window.Vendor.ensure !== 'function') throw new Error(T('第三方库加载器未加载'));
+    try { await window.Vendor.ensure('pdfjs'); } catch (e) { throw new Error(T('pdf.js 加载失败：') + window.api.errText(e)); }
   }
   /* 把文件读成字节。r.b64 缺失或为空时必须当场说清原因 ——
    * `atob(undefined)` 只会抛 "InvalidCharacterError"，用户看到的是一句
@@ -27,7 +27,7 @@
     const r = maxBytes
       ? await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p, maxBytes)
       : await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
-    if (!r || typeof r.b64 !== 'string' || !r.b64) throw new Error('读取文件失败（内容为空或不可读）：' + p);
+    if (!r || typeof r.b64 !== 'string' || !r.b64) throw new Error(T('读取文件失败（内容为空或不可读）：') + p);
     const bin = atob(r.b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -36,24 +36,25 @@
 
   async function readPdfRange(p, begin, len) {
     const r = await invoke(Channels.CHANNELS.FS.READ_RANGE, p, begin, len);
-    if (!r || typeof r.b64 !== 'string') throw new Error('读取 PDF 分片失败：' + p);
+    if (!r || typeof r.b64 !== 'string') throw new Error(T('读取 PDF 分片失败：') + p);
     const R = window.PdfRange;
-    if (!R) throw new Error('PDF 分片模块未加载');
+    if (!R) throw new Error(T('PDF 分片模块未加载'));
     return R.b64ToBytes(r.b64);
   }
 
   /* ---------- PDF 基础处理 ---------- */
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('office', zh, vars) : zh);
+  register({ i18n: true,
     id: 'pdf-tools', name: 'PDF 合并拆分', nameEn: 'PDF Merge & Split', module: MOD, icon: 'file-text',
     desc: 'PDF 合并、拆分、提取页面、旋转页面（pdf-lib 本地处理）', descEn: 'Merge, split and reorder PDF pages',
     keywords: ['pdf', '合并', '拆分', '旋转'],
     render(page) {
       /* 合并顺序 = 列表顺序，所以列表要能上下调序；删除/清空也归 picker */
       const picker = filePicker({
-        text: '拖入一个或多个 PDF 文件',
+        text: T('拖入一个或多个 PDF 文件'),
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
         filter: (x) => /pdf$/i.test(x),
-        onReject: (n) => toast(`已忽略 ${n} 个非 PDF 文件`, 'warn'),
+        onReject: (n) => toast(T('已忽略 {v0} 个非 PDF 文件', { v0: n }), 'warn'),
         rowEnd: (item, i, row) => {
           // 顺序有意义：合并按列表顺序进行，图片按此顺序成页
           const up = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveUp', '上移'), onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
@@ -83,11 +84,11 @@
        * 这里在拿到 doc 之后立刻拦下，给出可操作的说法。 */
       function rejectEncrypted(doc) {
         if (doc && doc.isEncrypted) {
-          throw new Error('该 PDF 已加密，请先用原软件取消密码保护后再处理');
+          throw new Error(T('该 PDF 已加密，请先用原软件取消密码保护后再处理'));
         }
       }
-      const mergeBtn = btn('合并为一个 PDF', 'btn-primary', guard(async () => {
-        if (picker.count < 2) return toast('合并至少需要 2 个 PDF', 'warn');
+      const mergeBtn = btn(T('合并为一个 PDF'), 'btn-primary', guard(async () => {
+        if (picker.count < 2) return toast(T('合并至少需要 2 个 PDF'), 'warn');
         const files = picker.paths.slice();
         try {
           picker.setLocked(true);
@@ -113,15 +114,15 @@
           /* 【状态行不能是摆设】这个 span 从第一版就创建并塞进「操作」卡片，
            * 但四个操作都只弹 toast、从没往里写过 —— 卡片底部永远留着一行空白，
            * 而 toast 几秒就消失，用户想再看一眼「存到哪了」已经没有依据。 */
-          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已合并 ${picker.count} 份</span> → ${escapeHtml(outPath)}`;
-          if (alive()) toast('合并完成：' + outPath, 'success');
-        } catch (e) { if (alive()) toast('合并失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = T('<span class="status-ok">✓ 已合并 {v0} 份</span> → {v1}', { v0: picker.count, v1: escapeHtml(outPath) });
+          if (alive()) toast(T('合并完成：') + outPath, 'success');
+        } catch (e) { if (alive()) toast(T('合并失败：') + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'link');
 
-      const pageIn = h('input', { class: 'input input-sm mono', placeholder: '页码范围，如 1-3,5', style: { width: '160px' } });
-      const extractBtn = btn('提取页面', 'btn-secondary', guard(async () => {
-        if (!picker.count) return toast('请先选择 PDF', 'warn');
+      const pageIn = h('input', { class: 'input input-sm mono', placeholder: T('页码范围，如 1-3,5'), style: { width: '160px' } });
+      const extractBtn = btn(T('提取页面'), 'btn-secondary', guard(async () => {
+        if (!picker.count) return toast(T('请先选择 PDF'), 'warn');
         const file = picker.paths[0];
         const rangeVal = pageIn.value;
         try {
@@ -132,8 +133,8 @@
           rejectEncrypted(src);
           const total = src.getPageCount();
           const parsed = parseRanges(rangeVal, total);
-          if (parsed.bad.length) return toast('页码无法识别：' + parsed.bad.join('、') + `（文档共 ${total} 页）`, 'warn');
-          if (!parsed.pages.length) return toast('请输入页码范围，如 1-3,5', 'warn');
+          if (parsed.bad.length) return toast(T('页码无法识别：') + parsed.bad.join('、') + T('（文档共 {v0} 页）', { v0: total }), 'warn');
+          if (!parsed.pages.length) return toast(T('请输入页码范围，如 1-3,5'), 'warn');
           const out = await PDFDocument.create();
           const pages = await out.copyPages(src, parsed.pages);
           pages.forEach(pg => out.addPage(pg));
@@ -142,15 +143,15 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'extracted.pdf' });
           if (!outPath || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
-          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已提取 ${parsed.pages.length} 页</span> → ${escapeHtml(outPath)}`;
-          if (alive()) toast(`已提取 ${parsed.pages.length} 页`, 'success');
-        } catch (e) { if (alive()) toast('提取失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = T('<span class="status-ok">✓ 已提取 {v0} 页</span> → {v1}', { v0: parsed.pages.length, v1: escapeHtml(outPath) });
+          if (alive()) toast(T('已提取 {v0} 页', { v0: parsed.pages.length }), 'success');
+        } catch (e) { if (alive()) toast(T('提取失败：') + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
 
       const splitEvery = h('input', { type: 'number', class: 'input input-sm', value: '1', min: '1', style: { width: '70px' } });
-      const splitBtn = btn('拆分 PDF', 'btn-secondary', guard(async () => {
-        if (!picker.count) return toast('请先选择 PDF', 'warn');
+      const splitBtn = btn(T('拆分 PDF'), 'btn-secondary', guard(async () => {
+        if (!picker.count) return toast(T('请先选择 PDF'), 'warn');
         const file = picker.paths[0];
         const per = Math.max(1, parseInt(splitEvery.value) || 1);
         try {
@@ -174,15 +175,15 @@
             const partPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${dir}/part-${String(i + 1).padStart(3, '0')}.pdf`);
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, partPath, arrayB64(bytes));
           }
-          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已拆分为 ${Math.ceil(n / per)} 个文件</span> → ${escapeHtml(dir)}`;
-          if (alive()) toast(`已拆分为 ${Math.ceil(n / per)} 个文件：${dir}`, 'success');
-        } catch (e) { if (alive()) toast('拆分失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = T('<span class="status-ok">✓ 已拆分为 {v0} 个文件</span> → {v1}', { v0: Math.ceil(n / per), v1: escapeHtml(dir) });
+          if (alive()) toast(T('已拆分为 {v0} 个文件：{v1}', { v0: Math.ceil(n / per), v1: dir }), 'success');
+        } catch (e) { if (alive()) toast(T('拆分失败：') + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'scissors');
 
       const rotSel = h('select', { class: 'select input-sm' }, h('option', { value: '90' }, '90°'), h('option', { value: '180' }, '180°'), h('option', { value: '270' }, '270°'));
-      const rotBtn = btn('旋转全部页面', 'btn-secondary', guard(async () => {
-        if (!picker.count) return toast('请先选择 PDF', 'warn');
+      const rotBtn = btn(T('旋转全部页面'), 'btn-secondary', guard(async () => {
+        if (!picker.count) return toast(T('请先选择 PDF'), 'warn');
         const file = picker.paths[0];
         const angle = parseInt(rotSel.value);
         try {
@@ -197,9 +198,9 @@
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: file.replace(/\.pdf$/i, '') + '-rotated.pdf' });
           if (!outPath || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, arrayB64(bytes));
-          if (alive()) status.innerHTML = `<span class="status-ok">✓ 已旋转 ${angle}°</span> → ${escapeHtml(outPath)}`;
-          if (alive()) toast('旋转完成', 'success');
-        } catch (e) { if (alive()) toast('旋转失败：' + window.api.errText(e), 'error'); }
+          if (alive()) status.innerHTML = T('<span class="status-ok">✓ 已旋转 {v0}°</span> → {v1}', { v0: angle, v1: escapeHtml(outPath) });
+          if (alive()) toast(T('旋转完成'), 'success');
+        } catch (e) { if (alive()) toast(T('旋转失败：') + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'refresh');
 
@@ -212,13 +213,13 @@
           const m = t.match(/^(\d+)\s*-\s*(\d+)$/);
           if (m) {
             let a = +m[1], b = +m[2];
-            if (a > b) { bad.push(t + '（范围起点大于终点）'); continue; } // 反向区间过去会静默产出空集
+            if (a > b) { bad.push(t + T('（范围起点大于终点）')); continue; } // 反向区间过去会静默产出空集
             if (maxPage) { a = Math.max(1, a); b = Math.min(maxPage, b); }
-            if (a > b) { bad.push(t + '（超出页数范围）'); continue; }
+            if (a > b) { bad.push(t + T('（超出页数范围）')); continue; }
             for (let i = a; i <= b; i++) set.push(i - 1);
           } else if (/^\d+$/.test(t)) {
             let n = +t;
-            if (n < 1 || (maxPage && n > maxPage)) { bad.push(t + '（超出页数范围 1-' + maxPage + '）'); continue; }
+            if (n < 1 || (maxPage && n > maxPage)) { bad.push(t + T('（超出页数范围 1-') + maxPage + '）'); continue; }
             set.push(n - 1);
           } else bad.push(t);
         }
@@ -233,18 +234,18 @@
         for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
         return btoa(bin);
       }
-      page.appendChild(div('card', div('card-title', '选择 PDF'), picker.el));
-      page.appendChild(div('card', div('card-title', '操作'),
+      page.appendChild(div('card', div('card-title', T('选择 PDF')), picker.el));
+      page.appendChild(div('card', div('card-title', T('操作')),
         div('form-row', mergeBtn),
-        div('form-row', h('span', { class: 'form-label' }, '提取'), pageIn, extractBtn),
-        div('form-row', h('span', { class: 'form-label' }, '拆分'), h('span', { class: 'field-hint' }, '每'), splitEvery, h('span', { class: 'field-hint' }, '页一个文件'), splitBtn),
-        div('form-row', h('span', { class: 'form-label' }, '旋转'), rotSel, rotBtn),
+        div('form-row', h('span', { class: 'form-label' }, T('提取')), pageIn, extractBtn),
+        div('form-row', h('span', { class: 'form-label' }, T('拆分')), h('span', { class: 'field-hint' }, T('每')), splitEvery, h('span', { class: 'field-hint' }, T('页一个文件')), splitBtn),
+        div('form-row', h('span', { class: 'form-label' }, T('旋转')), rotSel, rotBtn),
         status));
     }
   });
 
   /* ---------- 图片转 PDF ---------- */
-  register({
+  register({ i18n: true,
     id: 'img2pdf', name: '图片转 PDF', nameEn: 'Images to PDF', module: MOD, icon: 'image',
     desc: '多张图片合并为一个 PDF 文档', descEn: 'Turn a set of images into a single PDF',
     keywords: ['图片', 'pdf', '转换'],
@@ -252,10 +253,10 @@
       const alive = () => page.isConnected !== false;
       /* 图片顺序 = PDF 页序，列表支持上下调序 */
       const picker = filePicker({
-        text: '按顺序拖入图片（JPG/PNG）',
-        filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png'] }],
+        text: T('按顺序拖入图片（JPG/PNG）'),
+        filters: [{ name: T('图片'), extensions: ['jpg', 'jpeg', 'png'] }],
         filter: (x) => /(jpg|jpeg|png)$/i.test(x),
-        onReject: (n) => toast(`已忽略 ${n} 个非 JPG/PNG 文件`, 'warn'),
+        onReject: (n) => toast(T('已忽略 {v0} 个非 JPG/PNG 文件', { v0: n }), 'warn'),
         rowEnd: (item, i, row) => {
           // 顺序有意义：合并按列表顺序进行，图片按此顺序成页
           const up = h('button', { class: 'btn btn-text btn-sm', title: TT('common.moveUp', '上移'), onclick: (e) => { e.stopPropagation(); picker.move(i, -1); } }, '↑');
@@ -268,8 +269,8 @@
       });
       /* 【防重入】图片逐张读取 + pdf-lib 组装是大任务，连点会并发两份组装、
        * 还可能对同一输出路径弹两次保存框。与其他 PDF 操作共用 ui.guard() 约定。 */
-      const btn2 = btn('转换为 PDF', 'btn-primary', window.ui.guard(async () => {
-        if (!picker.count) return toast('请先选择图片', 'warn');
+      const btn2 = btn(T('转换为 PDF'), 'btn-primary', window.ui.guard(async () => {
+        if (!picker.count) return toast(T('请先选择图片'), 'warn');
         const files = picker.paths.slice();
         try {
           picker.setLocked(true);
@@ -291,16 +292,16 @@
           let bin = ''; const chunk = 0x8000;
           for (let i = 0; i < out.length; i += chunk) bin += String.fromCharCode(...out.subarray(i, i + chunk));
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, btoa(bin));
-          if (alive()) toast('已生成：' + outPath, 'success');
-        } catch (e) { if (alive()) toast('转换失败：' + window.api.errText(e), 'error'); }
+          if (alive()) toast(T('已生成：') + outPath, 'success');
+        } catch (e) { if (alive()) toast(T('转换失败：') + window.api.errText(e), 'error'); }
         finally { try { picker.setLocked(false); } catch (e) {} }
       }), 'file-text');
-      page.appendChild(div('card', div('card-title', '选择图片'), picker.el, div('form-row', btn2)));
+      page.appendChild(div('card', div('card-title', T('选择图片')), picker.el, div('form-row', btn2)));
     }
   });
 
   /* ---------- PDF 转图片 ---------- */
-  register({
+  register({ i18n: true,
     id: 'pdf2img', name: 'PDF 转图片', nameEn: 'PDF to Images', module: MOD, icon: 'image',
     desc: '将 PDF 页面渲染为 PNG 图片（pdf.js 本地渲染）', descEn: 'Render PDF pages into images',
     keywords: ['pdf', '图片', '转换', '渲染'],
@@ -318,35 +319,35 @@
             pdfImgRunSeq++;
             /* 渲染是长任务：离页时把状态改成"已停止"，但 rendering 闸先保留，
              * 旧循环到下一页会自己退出；等它退出后再允许下一批，避免两批同时渲染。 */
-            try { if (rendering) S.set(status, 'left', '已离开页面，渲染已停止'); } catch (e) {}
+            try { if (rendering) S.set(status, 'left', T('已离开页面，渲染已停止')); } catch (e) {}
           },
         })
         : null;
       if (!lcPdf) window.App.onCleanup(() => {
         pdfImgRunSeq++;
-        try { if (rendering) S.set(status, 'left', '已离开页面，渲染已停止'); } catch (e) {}
+        try { if (rendering) S.set(status, 'left', T('已离开页面，渲染已停止')); } catch (e) {}
       });
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           try {
-            if (rendering) { S.set(status, 'running', '上一次渲染仍在进行，完成后可再次开始'); return; }
-            if (S.get(status) === 'left') S.set(status, 'idle', '上一次渲染已停止，可重新开始');
+            if (rendering) { S.set(status, 'running', T('上一次渲染仍在进行，完成后可再次开始')); return; }
+            if (S.get(status) === 'left') S.set(status, 'idle', T('上一次渲染已停止，可重新开始'));
           } catch (e) {}
         });
       }
-      const info = div('field-hint', '未选择');
+      const info = div('field-hint', T('未选择'));
       const scaleIn = h('input', { type: 'number', class: 'input input-sm', value: '2', min: '1', max: '4', step: '0.5', style: { width: '80px' } });
       const list = div('');
       const status = h('span', { class: 'field-hint' }, '');
-      const renderBtn = btn('开始转换', 'btn-primary', render, 'image');
+      const renderBtn = btn(T('开始转换'), 'btn-primary', render, 'image');
       const picker = filePicker({
-        text: '选择 PDF 文件',
+        text: T('选择 PDF 文件'),
         single: true,
-        emptyText: '还没有选择 PDF',
+        emptyText: T('还没有选择 PDF'),
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
         onChange: (items) => {
           pdfPath = items.length ? items[0].path : null;
-          info.textContent = pdfPath || '未选择';
+          info.textContent = pdfPath || T('未选择');
           list.innerHTML = '';
         }
       });
@@ -354,10 +355,10 @@
         /* 防重入：渲染是长任务，连点会并发两个循环写同一目录、
          * 进度文案互相覆盖。与 pdf-office-convert 的 running 同一形态。 */
         if (rendering) {
-          S.set(status, 'idle', '上一次渲染仍在进行，请稍候（单页渲染完成时才能停）');
+          S.set(status, 'idle', T('上一次渲染仍在进行，请稍候（单页渲染完成时才能停）'));
           return;
         }
-        if (!pdfPath) return toast('请先选择 PDF', 'warn');
+        if (!pdfPath) return toast(T('请先选择 PDF'), 'warn');
         /* 引擎首次加载也要占住防重入锁并记住起始轮次：加载期间离页会由 cleanup 递增序号，
          * 返回后若仍拿新序号开跑会在已离开的页面继续渲染并写盘，期间连点也会并发两轮。 */
         const startSeq = pdfImgRunSeq;
@@ -371,12 +372,12 @@
         if (startSeq !== pdfImgRunSeq) { rendering = false; renderBtn.disabled = false; return; }
         if (!window.pdfjsLib) {
           rendering = false; renderBtn.disabled = false;
-          if (startSeq === pdfImgRunSeq) toast('pdf.js 未加载', 'error');
+          if (startSeq === pdfImgRunSeq) toast(T('pdf.js 未加载'), 'error');
           return;
         }
         const runToken = ++pdfImgRunSeq;
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-        S.set(status, 'running', '渲染中…');
+        S.set(status, 'running', T('渲染中…'));
         /* pdf.js 每个 document 都占一个 worker + 页面缓存；不 destroy 时
          * 连续转几个大 PDF 会一路堆到内存告警，离开页面也不释放。 */
         let pdf = null;
@@ -400,9 +401,9 @@
           const rawScale = parseFloat(scaleIn.value);
           const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(1, rawScale)) : 2;
           const scaleNote = Number.isFinite(rawScale) && (rawScale > 4 || rawScale < 1)
-            ? `（清晰度 ${rawScale} 倍超出 1-4 的范围，已按 ${scale} 倍渲染）` : '';
+            ? T('（清晰度 {v0} 倍超出 1-4 的范围，已按 {v1} 倍渲染）', { v0: rawScale, v1: scale }) : '';
           for (let i = 1; i <= pdf.numPages; i++) {
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
             /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             const page = await pdf.getPage(i);
             const viewport = page.getViewport({ scale });
@@ -410,16 +411,16 @@
             canvas.width = viewport.width; canvas.height = viewport.height;
             await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
             const b64 = canvas.toDataURL('image/png').split(',')[1];
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
             const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', '已停止（离开页面）'); return; }
+            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, pagePath, b64);
-            S.set(status, 'running', `渲染中… ${i}/${pdf.numPages}`);
+            S.set(status, 'running', T('渲染中… {v0}/{v1}', { v0: i, v1: pdf.numPages }));
           }
           if (runToken !== pdfImgRunSeq) return;   // 页面已离开，不 toast
-          status.innerHTML = `<span class="status-ok">✓ 完成</span> 共 ${pdf.numPages} 页，输出目录 ${escapeHtml(outDir)}` + escapeHtml(scaleNote);
+          status.innerHTML = T('<span class="status-ok">✓ 完成</span> 共 {v0} 页，输出目录 {v1}', { v0: pdf.numPages, v1: escapeHtml(outDir) }) + escapeHtml(scaleNote);
           S.set(status, 'done');
-          toast('PDF 转图片完成', 'success');
+          toast(T('PDF 转图片完成'), 'success');
         } catch (e) {
           if (runToken !== pdfImgRunSeq) return;
           S.set(status, 'error', '✗ ' + window.api.errText(e));
@@ -429,15 +430,15 @@
           if (pdf) { try { await pdf.destroy(); } catch (e) { /* worker 已退出时 destroy 会抛，忽略 */ } }
         }
       }
-      page.appendChild(div('card', div('card-title', '选择 PDF'), picker.el, info,
-        div('form-row', h('span', { class: 'form-label' }, '清晰度'), scaleIn, h('span', { class: 'field-hint' }, '倍渲染（2 = 约 192dpi）'),
+      page.appendChild(div('card', div('card-title', T('选择 PDF')), picker.el, info,
+        div('form-row', h('span', { class: 'form-label' }, T('清晰度')), scaleIn, h('span', { class: 'field-hint' }, T('倍渲染（2 = 约 192dpi）')),
           renderBtn, status)));
       page.appendChild(list);
     }
   });
 
   /* ---------- 文档预览 ---------- */
-  register({
+  register({ i18n: true,
     id: 'doc-preview', name: '文档预览', nameEn: 'Document Preview', module: MOD, icon: 'book',
     desc: 'PDF / TXT / Markdown 直接预览；Office 文档经 LibreOffice 转 PDF 后预览', descEn: 'Preview Office, PDF and text files without opening them externally',
     keywords: ['预览', 'preview', 'pdf', 'word', 'excel', '查看'],
@@ -476,9 +477,9 @@
         : null;
       if (!lcDoc) window.App.onCleanup(() => { previewSeq++; closePdfSession(); });
       const picker = filePicker({
-        text: '拖入或选择文档（pdf / txt / md / doc(x) / xls(x) / ppt(x)）',
+        text: T('拖入或选择文档（pdf / txt / md / doc(x) / xls(x) / ppt(x)）'),
         single: true,
-        emptyText: '还没有选择文档',
+        emptyText: T('还没有选择文档'),
         onChange: (items) => {
           /* 换文件立刻作废在飞的预览：旧 canvas/旧文本不能继续往新文件名下画。 */
           previewSeq++;
@@ -495,7 +496,7 @@
         const target = filePath;
         const mySeq = ++previewSeq;
         closePdfSession();
-        if (!target) return toast('请先选择文档', 'warn');
+        if (!target) return toast(T('请先选择文档'), 'warn');
         view.innerHTML = '';
         const ext = target.split('.').pop().toLowerCase();
         /* Office 预览要先转成 PDF。转换结果不能留在固定的 preview-tmp：
@@ -509,19 +510,19 @@
             const st = await invoke(Channels.CHANNELS.OFFICE.STATUS);
             if (mySeq !== previewSeq) return;
             if (!st.soffice) {
-              S.set(status, 'idle', 'Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）');
-              toast('未检测到 LibreOffice，无法预览 Office 文档', 'warn');
+              S.set(status, 'idle', T('Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）'));
+              toast(T('未检测到 LibreOffice，无法预览 Office 文档'), 'warn');
               return;
             }
-            S.set(status, 'running', '经 LibreOffice 转换中…（首次较慢）');
+            S.set(status, 'running', T('经 LibreOffice 转换中…（首次较慢）'));
             const tmpRoot = (await invoke(Channels.CHANNELS.APP.GET_INFO)).userData + '/preview-tmp';
             if (mySeq !== previewSeq) return;
             previewTmpDir = tmpRoot + '/run-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
             const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: [target], target: 'pdf', outDir: previewTmpDir });
             if (mySeq !== previewSeq) return;
             const res = r.results && r.results[0];
-            if (!res || !res.ok) throw new Error('转换失败：' + ((res && res.err) || '未知'));
-            S.set(status, 'running', '转换完成，渲染中…');
+            if (!res || !res.ok) throw new Error(T('转换失败：') + ((res && res.err) || T('未知')));
+            S.set(status, 'running', T('转换完成，渲染中…'));
             const adopted = await renderPdf(res.out, mySeq);
             if (adopted && previewTmpDir) {
               activePreviewTmpDir = previewTmpDir;
@@ -529,7 +530,7 @@
             }
             return adopted;
           }
-          toast(`不支持预览 .${ext} 文件；可预览 PDF / TXT / MD / Word / Excel / PPT`, 'warn');
+          toast(T('不支持预览 .{v0} 文件；可预览 PDF / TXT / MD / Word / Excel / PPT', { v0: ext }), 'warn');
         } catch (e) {
           if (mySeq !== previewSeq) return;
           S.set(status, 'error', '✗ ' + window.api.errText(e));
@@ -555,14 +556,14 @@
         }
         if (seqToken != null && seqToken !== previewSeq) return;
         if (!window.pdfjsLib) {
-          if (seqToken == null || seqToken === previewSeq) toast('pdf.js 未加载', 'error');
+          if (seqToken == null || seqToken === previewSeq) toast(T('pdf.js 未加载'), 'error');
           return;
         }
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         const stat = await invoke(Channels.CHANNELS.FS.STAT, p);
         if (seqToken != null && seqToken !== previewSeq) return;
         const size = stat && Number(stat.size) || 0;
-        if (!size) throw new Error('PDF 文件为空或无法读取：' + p);
+        if (!size) throw new Error(T('PDF 文件为空或无法读取：') + p);
         const PR = window.PdfRange;
         const useRange = !!(PR && typeof window.pdfjsLib.PDFDataRangeTransport === 'function');
         let bytes = null;
@@ -592,18 +593,18 @@
           const total = pdf.numPages;
           const bar = h('div', { class: 'form-row', style: { justifyContent: 'center', alignItems: 'center', margin: '0 0 8px' } });
           const stage = h('div', { class: 'doc-preview-stage', style: { textAlign: 'center', minHeight: '40px' } });
-          const prevBtn = btn('上一页', 'btn-secondary btn-sm', () => showPage(cur - 1));
-          const nextBtn = btn('下一页', 'btn-secondary btn-sm', () => showPage(cur + 1));
+          const prevBtn = btn(T('上一页'), 'btn-secondary btn-sm', () => showPage(cur - 1));
+          const nextBtn = btn(T('下一页'), 'btn-secondary btn-sm', () => showPage(cur + 1));
           const pageIn = h('input', { type: 'number', class: 'input input-sm mono', min: '1', max: String(total), value: '1', style: { width: '72px', textAlign: 'center' } });
           pageIn.addEventListener('change', () => showPage(Number(pageIn.value)));
-          bar.append(prevBtn, pageIn, h('span', { class: 'field-hint' }, `/ ${total} 页`), nextBtn);
+          bar.append(prevBtn, pageIn, h('span', { class: 'field-hint' }, T('/ {v0} 页', { v0: total })), nextBtn);
           view.append(bar, stage);
           let cur = 1;
           let pageRenderSeq = 0;
           let pageTask = null;
           async function showPage(n) {
             if (activePdf !== pdf) {
-              S.set(status, 'idle', '预览已关闭，请重新点「预览」');
+              S.set(status, 'idle', T('预览已关闭，请重新点「预览」'));
               return;
             }
             const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
@@ -612,7 +613,7 @@
             pageIn.value = String(pageNo);
             prevBtn.disabled = pageNo <= 1;
             nextBtn.disabled = pageNo >= total;
-            S.set(status, 'running', `渲染 ${pageNo}/${total} 页`);
+            S.set(status, 'running', T('渲染 {v0}/{v1} 页', { v0: pageNo, v1: total }));
             if (pageTask) { try { pageTask.cancel(); } catch (e) { /* 已结束 */ } pageTask = null; }
             /* 只保留当前页画布：旧页先清零再移除，内存不随页数累积。 */
             const oldCanvas = stage.querySelector('canvas');
@@ -639,7 +640,7 @@
                 return;
               }
               stage.appendChild(canvas);
-              S.set(status, 'done', `✓ 共 ${total} 页 · 第 ${pageNo} / ${total} 页`);
+              S.set(status, 'done', T('✓ 共 {v0} 页 · 第 {v1} / {v2} 页', { v0: total, v1: pageNo, v2: total }));
             } catch (e) {
               if (e && e.name === 'RenderingCancelledException') return;
               if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
@@ -662,7 +663,7 @@
       }
       async function renderText(p, isMd, seqToken) {
         const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p);
-        if (!r || typeof r.content !== 'string') throw new Error('读取文件失败：' + p);
+        if (!r || typeof r.content !== 'string') throw new Error(T('读取文件失败：') + p);
         if (seqToken != null && seqToken !== previewSeq) return;
         if (isMd && window.marked) {
           const box = div('md-view');
@@ -683,23 +684,23 @@
         }
         S.set(status, 'done', `✓ ${(r.size / 1024).toFixed(1)} KB`);
       }
-      page.appendChild(div('card', div('card-title', '文档'), picker.el,
-        div('form-row', btn('预览', 'btn-primary', preview, 'eye'), status)));
-      page.appendChild(div('card', div('card-title', '预览'), view));
+      page.appendChild(div('card', div('card-title', T('文档')), picker.el,
+        div('form-row', btn(T('预览'), 'btn-primary', preview, 'eye'), status)));
+      page.appendChild(div('card', div('card-title', T('预览')), view));
     }
   });
 
   /* ---------- 翻译工具 ---------- */
-  register({
+  register({ i18n: true,
     id: 'translate', name: '翻译工具', nameEn: 'Translate', module: MOD, icon: 'languages',
     desc: '整段互译（MyMemory 在线引擎，主动触发联网）', descEn: 'Translate text between languages',
     keywords: ['翻译', 'translate', '中英'],
     render(page) {
-      const langs = [['zh', '中文'], ['en', '英语'], ['ja', '日语'], ['ko', '韩语'], ['fr', '法语'], ['de', '德语'], ['ru', '俄语'], ['es', '西班牙语']];
+      const langs = [['zh', T('中文')], ['en', T('英语')], ['ja', T('日语')], ['ko', T('韩语')], ['fr', T('法语')], ['de', T('德语')], ['ru', T('俄语')], ['es', T('西班牙语')]];
       const fromSel = h('select', { class: 'select input-sm' }, ...langs.map(([v, n]) => h('option', { value: v }, n)));
       const toSel = h('select', { class: 'select input-sm' }, ...langs.map(([v, n]) => h('option', { value: v, selected: v === 'en' }, n)));
       fromSel.value = 'zh';
-      const ta = h('textarea', { class: 'pane-ta', placeholder: '输入要翻译的文本…', style: { minHeight: '140px' } });
+      const ta = h('textarea', { class: 'pane-ta', placeholder: T('输入要翻译的文本…'), style: { minHeight: '140px' } });
       const out = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '140px' } });
       /* 公共翻译接口返回的是 HTML 实体文本：只解 &amp;/&quot;/&#39; 会让
        * &lt;、&gt;、&#x27; 之类原样留在译文里。一次扫描全部解掉，避免
@@ -718,7 +719,7 @@
       }
       async function goRun() {
         if (!ta.value.trim()) return;
-        out.value = '翻译中…';
+        out.value = T('翻译中…');
         try {
           /* 【截断必须说出来】引擎按 GET 长度限制只吃前 4500 字符，
            * 原来直接 slice(0,4500) 且不提示：用户粘 8000 字，拿到一份
@@ -737,44 +738,44 @@
           } finally { clearTimeout(timer); }
           const j = await resp.json();
           if (j.responseData && j.responseData.translatedText) {
-            const cutNote = cutOff ? `（原文 ${srcText.length} 字，只翻译了前 4500 字）\n` : '';
+            const cutNote = cutOff ? T('（原文 {v0} 字，只翻译了前 4500 字）\n', { v0: srcText.length }) : '';
             out.value = cutNote + decodeEntities(j.responseData.translatedText);
-          } else out.value = '翻译失败：' + (j.responseDetails || '未知错误');
-        } catch (e) { out.value = '翻译失败（需要联网）：' + window.api.errText(e); }
+          } else out.value = T('翻译失败：') + (j.responseDetails || T('未知错误'));
+        } catch (e) { out.value = T('翻译失败（需要联网）：') + window.api.errText(e); }
       }
       /* 【防重入】8 秒超时窗口内连点会并发多个请求，返回顺序不定，
        * 译文区可能显示成上一次请求的结果。 */
       const go = window.ui.guard(goRun);
-      page.appendChild(div('card', div('card-title', '原文'),
-        div('form-row', h('span', { class: 'form-label' }, '语言'), fromSel, h('span', null, '→'), toSel,
-          btn('翻译', 'btn-primary', go, 'globe'), h('span', { class: 'field-hint' }, '使用公共翻译引擎，点击时才联网')),
+      page.appendChild(div('card', div('card-title', T('原文')),
+        div('form-row', h('span', { class: 'form-label' }, T('语言')), fromSel, h('span', null, '→'), toSel,
+          btn(T('翻译'), 'btn-primary', go, 'globe'), h('span', { class: 'field-hint' }, T('使用公共翻译引擎，点击时才联网'))),
         ta));
-      page.appendChild(div('card', div('card-title', '译文'), out, div('form-row', btn('复制', 'btn-sm btn-secondary', () => out.value && copyText(out.value)))));
+      page.appendChild(div('card', div('card-title', T('译文')), out, div('form-row', btn(T('复制'), 'btn-sm btn-secondary', () => out.value && copyText(out.value)))));
     }
   });
 
   /* ---------- Word/Excel/PPT ↔ PDF（LibreOffice / Office COM 双引擎） ---------- */
-  register({
+  register({ i18n: true,
     id: 'pdf-office-convert', name: 'Word/Excel ↔ PDF', nameEn: 'PDF ↔ Office', module: MOD, icon: 'file-text',
     desc: 'Office 文档与 PDF 互转（LibreOffice 优先，未装则用 Microsoft Office）', descEn: 'Convert between Word / Excel and PDF',
     keywords: ['word', 'excel', 'pdf', '转换', 'office'],
     render(page) {
       const OFFICE_RE = /(doc|docx|rtf|txt|xls|xlsx|csv|ppt|pptx|pdf)$/i;
       const picker = filePicker({
-        text: '拖入 Word / Excel / PPT / PDF 文件（可多选）',
+        text: T('拖入 Word / Excel / PPT / PDF 文件（可多选）'),
         filter: (x) => OFFICE_RE.test(x),
-        onReject: (n) => toast(`已忽略 ${n} 个不支持的文件`, 'warn')
+        onReject: (n) => toast(T('已忽略 {v0} 个不支持的文件', { v0: n }), 'warn')
       });
       const targetSel = h('select', { class: 'select input-sm' },
-        h('option', { value: 'pdf' }, '转换为 PDF'),
-        h('option', { value: 'docx' }, '转换为 DOCX（PDF→Word，需 Microsoft Word）'));
-      const outDirIn = h('input', { class: 'input input-sm', placeholder: '输出目录（留空=源文件目录）', style: { flex: '1' } });
-      const pickOutBtn = btn('选择…', 'btn-sm btn-secondary', async () => {
+        h('option', { value: 'pdf' }, T('转换为 PDF')),
+        h('option', { value: 'docx' }, T('转换为 DOCX（PDF→Word，需 Microsoft Word）')));
+      const outDirIn = h('input', { class: 'input input-sm', placeholder: T('输出目录（留空=源文件目录）'), style: { flex: '1' } });
+      const pickOutBtn = btn(T('选择…'), 'btn-sm btn-secondary', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) outDirIn.value = d[0];
         } catch (e) {
-          if (outDirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (outDirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const engineEl = h('div', { class: 'field-hint' }, '');
@@ -783,10 +784,10 @@
       invoke(Channels.CHANNELS.OFFICE.STATUS).then(r => {
         /* r 缺失时原来会 TypeError 被下面的 .catch 吞掉，engineEl 就永远空着 ——
          * 用户看到的是「有没有引擎」这行字都没有，而不是「不知道」。 */
-        if (!r) { engineEl.textContent = '无法读取引擎状态'; return; }
-        if (r.soffice) engineEl.innerHTML = '✓ 检测到 LibreOffice 引擎';
-        else if (r.office) engineEl.innerHTML = '✓ 检测到 Microsoft Office 引擎（COM）';
-        else engineEl.innerHTML = '<span class="status-warn">⚠ 未检测到 LibreOffice 或 Microsoft Office，请先安装其中之一</span>';
+        if (!r) { engineEl.textContent = T('无法读取引擎状态'); return; }
+        if (r.soffice) engineEl.innerHTML = T('✓ 检测到 LibreOffice 引擎');
+        else if (r.office) engineEl.innerHTML = T('✓ 检测到 Microsoft Office 引擎（COM）');
+        else engineEl.innerHTML = '<span class="status-warn">⚠ ' + T('未检测到 LibreOffice 或 Microsoft Office，请先安装其中之一') + '</span>';
       }).catch(() => {});
       let running = false; // 防重入标志：转换中禁止再次点击
       /* 【per-run 序号】OFFICE.CONVERT 是批量阻塞式（LibreOffice/COM 逐个转换），
@@ -800,38 +801,38 @@
       /* 离页后主进程的批量转换仍会跑完；复用时按钮若保持禁用，用户只会看到
        * 「点了没反应」。保留 running 闸（避免两批 COM 并发），但把入口恢复成
        * 可点，并在 run() 里明确提示「上一批仍在进行」（R24-09）。 */
-      const startBtn = btn('开始转换', 'btn-primary', run, 'send');
+      const startBtn = btn(T('开始转换'), 'btn-primary', run, 'send');
       if (window.App.onEnter) {
         window.App.onEnter(() => {
           if (!running) return;
           try {
             startBtn.disabled = false;
-            S.set(status, 'idle', '上一批转换仍在进行，完成后可再次开始');
+            S.set(status, 'idle', T('上一批转换仍在进行，完成后可再次开始'));
           } catch (e) {}
         });
       }
       async function run() {
-        if (running) { S.set(status, 'running', '上一批转换仍在进行，请稍候…'); return; }
+        if (running) { S.set(status, 'running', T('上一批转换仍在进行，请稍候…')); return; }
         const runToken = ++officeRunSeq;
         running = true;
-        if (!picker.count) { running = false; return toast('请先选择文件', 'warn'); }
-        if (targetSel.value === 'docx' && picker.paths.some(f => !f.toLowerCase().endsWith('.pdf'))) { running = false; return toast('转 DOCX 仅支持 PDF 来源（PDF→Word）', 'warn'); }
-        startBtn.disabled = true; S.set(status, 'running', '转换中…');
+        if (!picker.count) { running = false; return toast(T('请先选择文件'), 'warn'); }
+        if (targetSel.value === 'docx' && picker.paths.some(f => !f.toLowerCase().endsWith('.pdf'))) { running = false; return toast(T('转 DOCX 仅支持 PDF 来源（PDF→Word）'), 'warn'); }
+        startBtn.disabled = true; S.set(status, 'running', T('转换中…'));
         listBox.innerHTML = '';
         const outDir = outDirIn.value.trim() || window.PathText.dirname(picker.paths[0]);
         try {
           const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: picker.paths, target: targetSel.value, outDir });
           if (runToken !== officeRunSeq) return;   // 页面已离开，结果不写回
-          S.set(status, 'done', `完成（引擎：${r.engine}）：成功 ${r.results.filter(x => x.ok).length} / ${r.results.length}`);
+          S.set(status, 'done', T('完成（引擎：{v0}）：成功 {v1} / {v2}', { v0: r.engine, v1: r.results.filter(x => x.ok).length, v2: r.results.length }));
           for (const res of r.results) {
             const row = div('form-row',
-              h('span', { class: 'tag ' + (res.ok ? 'tag-green' : 'tag-red') }, res.ok ? '✓ 完成' : '✗ 失败'),
+              h('span', { class: 'tag ' + (res.ok ? 'tag-green' : 'tag-red') }, res.ok ? T('✓ 完成') : T('✗ 失败')),
               h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, res.input.split(/[\\/]/).pop()),
               h('span', { class: 'field-err', style: { fontSize: '11px', maxWidth: '260px' } }, res.err || ''),
-              res.ok ? btn('打开', 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, res.out).catch(() => {})) : '');
+              res.ok ? btn(T('打开'), 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, res.out).catch(() => {})) : '');
             listBox.appendChild(row);
           }
-          toast('转换完成', r.results.some(x => x.ok) ? 'success' : 'error');
+          toast(T('转换完成'), r.results.some(x => x.ok) ? 'success' : 'error');
         } catch (e) {
           if (runToken !== officeRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
@@ -841,15 +842,15 @@
           startBtn.disabled = false;
           running = false;
           /* 页面已离开又回来：结果不该 toast，但状态行不该永远停在「转换中…」 */
-          if (runToken !== officeRunSeq) { try { S.set(status, 'idle', '上一批转换已完成，可再次开始'); } catch (e) {} }
+          if (runToken !== officeRunSeq) { try { S.set(status, 'idle', T('上一批转换已完成，可再次开始')); } catch (e) {} }
         }
       }
-      page.appendChild(div('card', div('card-title', '选择文件'), picker.el, engineEl));
-      page.appendChild(div('card', div('card-title', '转换'),
-        div('form-row', h('span', { class: 'form-label' }, '目标格式'), targetSel),
-        div('form-row', h('span', { class: 'form-label' }, '输出'), outDirIn, pickOutBtn),
+      page.appendChild(div('card', div('card-title', T('选择文件')), picker.el, engineEl));
+      page.appendChild(div('card', div('card-title', T('转换')),
+        div('form-row', h('span', { class: 'form-label' }, T('目标格式')), targetSel),
+        div('form-row', h('span', { class: 'form-label' }, T('输出')), outDirIn, pickOutBtn),
         div('form-row', startBtn, status),
-        div('field-hint', '支持 doc/docx/rtf/xls/xlsx/csv/ppt/pptx → PDF；PDF → DOCX（需 Microsoft Word，Word 会自动解析 PDF 排版）。'),
+        div('field-hint', T('支持 doc/docx/rtf/xls/xlsx/csv/ppt/pptx → PDF；PDF → DOCX（需 Microsoft Word，Word 会自动解析 PDF 排版）。')),
         listBox));
     }
   });

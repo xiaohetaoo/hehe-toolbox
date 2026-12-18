@@ -7,7 +7,8 @@
   const { invoke } = window.api;
   const MOD = 'security';
 
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('security', zh, vars) : zh);
+  register({ i18n: true,
     id: 'password-gen', name: '密码生成器', nameEn: 'Password Generator', module: MOD, icon: 'key',
     desc: '自定义长度与字符集的高强度随机密码', descEn: 'Generate strong random passwords with custom length and character sets',
     keywords: ['密码', '随机', 'password'],
@@ -15,8 +16,8 @@
       const lenIn = h('input', { type: 'number', class: 'input input-sm', value: '16', min: '4', max: '128', style: { width: '80px' } });
       const countIn = h('input', { type: 'number', class: 'input input-sm', value: '5', min: '1', max: '50', style: { width: '70px' } });
       const sets = [
-        ['upper', '大写 A-Z', true], ['lower', '小写 a-z', true], ['digit', '数字 0-9', true],
-        ['symbol', '符号 !@#$%', true], ['noAmbiguous', '排除易混淆 (0O1lI)', false]
+        ['upper', T('大写 A-Z'), true], ['lower', T('小写 a-z'), true], ['digit', T('数字 0-9'), true],
+        ['symbol', T('符号 !@#$%'), true], ['noAmbiguous', T('排除易混淆 (0O1lI)'), false]
       ];
       const boxes = sets.map(([id, label, checked]) => {
         const el = h('label', { class: 'field-hint', style: { marginRight: '12px' } }, h('input', { type: 'checkbox', class: 'checkbox', checked, dataset: { set: id } }), ' ' + label);
@@ -39,7 +40,7 @@
         if (get('digit')) chars += '0123456789';
         if (get('symbol')) chars += '!@#$%^&*()-_=+[]{};:,.<>?/~';
         if (get('noAmbiguous')) chars = [...chars].filter(c => !'0O1lI|`'.includes(c)).join('');
-        if (!chars) { out.innerHTML = '<div class="field-err">请至少选择一种字符集</div>'; return; }
+        if (!chars) { out.innerHTML = '<div class="field-err">' + T('请至少选择一种字符集') + '</div>'; return; }
         const len = Math.min(128, Math.max(4, parseInt(lenIn.value) || 16));
         const n = Math.min(50, Math.max(1, parseInt(countIn.value) || 5));
         out.innerHTML = '';
@@ -73,23 +74,23 @@
           out.appendChild(div('form-row',
             h('span', { class: 'mono', style: { flex: '1', fontSize: '14px', userSelect: 'text' } }, pwd),
             strengthTag(strength),
-            btn('复制', 'btn-sm btn-text', () => copyText(pwd))));
+            btn(T('复制'), 'btn-sm btn-text', () => copyText(pwd))));
         }
       }
       function strengthTag(s) {
-        const map = [[30, '弱', 'tag-red'], [50, '中', 'tag-orange'], [70, '强', 'tag-blue'], [Infinity, '极强', 'tag-green']];
+        const map = [[30, T('弱'), 'tag-red'], [50, T('中'), 'tag-orange'], [70, T('强'), 'tag-blue'], [Infinity, T('极强'), 'tag-green']];
         const [, name, cls] = map.find(([min]) => s < min) || map[3];
         return h('span', { class: 'tag ' + cls, style: { width: '44px', justifyContent: 'center' } }, name);
       }
-      page.appendChild(div('card', div('card-title', '生成选项'),
-        div('form-row', h('span', { class: 'form-label' }, '长度'), lenIn, h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '数量'), countIn),
+      page.appendChild(div('card', div('card-title', T('生成选项')),
+        div('form-row', h('span', { class: 'form-label' }, T('长度')), lenIn, h('span', { class: 'form-label', style: { minWidth: 'auto' } }, T('数量')), countIn),
         div('form-row', ...boxes)));
-      page.appendChild(div('card', div('card-title', '密码列表'), btn('生成', 'btn-primary', gen, 'dice'), div('', out)));
+      page.appendChild(div('card', div('card-title', T('密码列表')), btn(T('生成'), 'btn-primary', gen, 'dice'), div('', out)));
       gen();
     }
   });
 
-  register({
+  register({ i18n: true,
     id: 'password-strength', name: '密码强度检测', nameEn: 'Password Strength', module: MOD, icon: 'shield',
     desc: '评估密码强度等级（熵值估算），给出优化建议', descEn: 'Estimate password strength and see what to improve',
     keywords: ['强度', '检测', '熵'],
@@ -97,7 +98,7 @@
       /* 【autocomplete / spellcheck 必须关掉】输入的是真实密码：
        * 浏览器自动填充会把密码存进用户资料，拼写检查会把它送进输入法的
        * 学习词库甚至云端候选；这一页只做本地熵估算，不该让密码离开这个框。 */
-      const pwdIn = h('input', { type: 'text', class: 'input', autocomplete: 'off', spellcheck: 'false', placeholder: '输入要检测的密码（仅本地计算，不上传）', style: { flex: '1', fontSize: '16px' } });
+      const pwdIn = h('input', { type: 'text', class: 'input', autocomplete: 'off', spellcheck: 'false', placeholder: T('输入要检测的密码（仅本地计算，不上传）'), style: { flex: '1', fontSize: '16px' } });
       const bar = div('progress', div('progress-fill'));
       bar.style.margin = '12px 0';
       const level = h('div', { style: { fontWeight: 600, fontSize: '18px' } }, '');
@@ -114,27 +115,27 @@
         if (/[^a-zA-Z0-9]/.test(p)) pool += 33;
         let entropy = p.length * Math.log2(Math.max(pool, 2));
         const tips = [];
-        if (commonList.includes(p.toLowerCase())) { entropy = Math.min(entropy, 10); tips.push('⚠ 这是常见弱密码，极易被字典破解'); }
-        if (/^(.)\1+$/.test(p)) { entropy = Math.min(entropy, 8); tips.push('⚠ 全部字符相同'); }
-        if (/^(012|123|234|345|456|567|678|789|abc|bcd|qwe|asd|zxc)/i.test(p)) { entropy *= 0.7; tips.push('⚠ 包含连续键盘/顺序序列'); }
-        if (p.length < 8) tips.push('长度不足 8 位，建议至少 12 位');
-        if (!/[A-Z]/.test(p)) tips.push('建议添加大写字母');
-        if (!/\d/.test(p)) tips.push('建议添加数字');
-        if (!/[^a-zA-Z0-9]/.test(p)) tips.push('建议添加特殊符号');
-        if (/^\d+$/.test(p)) tips.push('纯数字密码建议改用混合字符');
+        if (commonList.includes(p.toLowerCase())) { entropy = Math.min(entropy, 10); tips.push(T('⚠ 这是常见弱密码，极易被字典破解')); }
+        if (/^(.)\1+$/.test(p)) { entropy = Math.min(entropy, 8); tips.push(T('⚠ 全部字符相同')); }
+        if (/^(012|123|234|345|456|567|678|789|abc|bcd|qwe|asd|zxc)/i.test(p)) { entropy *= 0.7; tips.push(T('⚠ 包含连续键盘/顺序序列')); }
+        if (p.length < 8) tips.push(T('长度不足 8 位，建议至少 12 位'));
+        if (!/[A-Z]/.test(p)) tips.push(T('建议添加大写字母'));
+        if (!/\d/.test(p)) tips.push(T('建议添加数字'));
+        if (!/[^a-zA-Z0-9]/.test(p)) tips.push(T('建议添加特殊符号'));
+        if (/^\d+$/.test(p)) tips.push(T('纯数字密码建议改用混合字符'));
         const pct = Math.min(100, entropy / 100 * 100);
         bar.firstChild.style.width = pct + '%';
         let lv, color;
-        if (entropy < 35) { lv = '弱'; color = 'var(--danger-text)'; }
-        else if (entropy < 60) { lv = '中'; color = 'var(--warning-text)'; }
-        else if (entropy < 90) { lv = '强'; color = 'var(--primary-text)'; }
-        else { lv = '极强'; color = 'var(--success-text)'; }
-        level.textContent = `${lv}（熵约 ${Math.round(entropy)} bit）`;
+        if (entropy < 35) { lv = T('弱'); color = 'var(--danger-text)'; }
+        else if (entropy < 60) { lv = T('中'); color = 'var(--warning-text)'; }
+        else if (entropy < 90) { lv = T('强'); color = 'var(--primary-text)'; }
+        else { lv = T('极强'); color = 'var(--success-text)'; }
+        level.textContent = T('{v0}（熵约 {v1} bit）', { v0: lv, v1: Math.round(entropy) });
         level.style.color = color;
         bar.firstChild.style.background = color;
-        if (entropy >= 60) tips.unshift('✓ 暴力破解难度较高，可用于重要账户');
+        if (entropy >= 60) tips.unshift(T('✓ 暴力破解难度较高，可用于重要账户'));
         const crackTime = estimateCrack(entropy);
-        suggestions.appendChild(div('form-row', h('span', { class: 'field-hint' }, `暴力穷举估算（10¹¹ 次/秒 GPU 集群）：${crackTime}`)));
+        suggestions.appendChild(div('form-row', h('span', { class: 'field-hint' }, T('暴力穷举估算（10¹¹ 次/秒 GPU 集群）：{v0}', { v0: crackTime }))));
         for (const t of tips) suggestions.appendChild(div('form-row', h('span', { class: 'field-hint' }, t)));
       }
       function estimateCrack(bits) {
@@ -142,32 +143,32 @@
            （输入 157 位以上混合字符就会触发），显示「Infinity 亿年」；
            即使用 64 位这种常见长密码，也会给出「1.9e50 亿年」这种没法读的数字。 */
         const log10Seconds = bits * Math.LN2 / Math.LN10 - 11;
-        if (log10Seconds < 0) return '瞬间破解';
+        if (log10Seconds < 0) return T('瞬间破解');
         // 约 1.4e14 年 ≈ 宇宙年龄的 1 万倍，再往上给个上限文案即可
         const MAX_LOG10_SECONDS = Math.log10(1.4e14 * 86400 * 365);
-        if (log10Seconds > MAX_LOG10_SECONDS) return '远超宇宙年龄';
+        if (log10Seconds > MAX_LOG10_SECONDS) return T('远超宇宙年龄');
         const seconds = Math.pow(10, log10Seconds);
-        if (seconds < 3600) return Math.ceil(seconds / 60) + ' 分钟';
-        if (seconds < 86400) return Math.ceil(seconds / 3600) + ' 小时';
-        if (seconds < 86400 * 365) return Math.ceil(seconds / 86400) + ' 天';
+        if (seconds < 3600) return Math.ceil(seconds / 60) + T(' 分钟');
+        if (seconds < 86400) return Math.ceil(seconds / 3600) + T(' 小时');
+        if (seconds < 86400 * 365) return Math.ceil(seconds / 86400) + T(' 天');
         const years = seconds / 86400 / 365;
-        if (years < 1e4) return Math.ceil(years) + ' 年';
-        if (years < 1e8) return (years / 1e4).toFixed(1) + ' 万年';
-        return (years / 1e8).toFixed(1) + ' 亿年';
+        if (years < 1e4) return Math.ceil(years) + T(' 年');
+        if (years < 1e8) return (years / 1e4).toFixed(1) + T(' 万年');
+        return (years / 1e8).toFixed(1) + T(' 亿年');
       }
       pwdIn.addEventListener('input', window.ui.debounce(analyze, 200));
-      page.appendChild(div('card', div('card-title', '密码'), div('form-row', pwdIn), bar, level, suggestions));
+      page.appendChild(div('card', div('card-title', T('密码')), div('form-row', pwdIn), bar, level, suggestions));
     }
   });
 
-  register({
+  register({ i18n: true,
     id: 'clipboard-history', name: '剪贴板历史', nameEn: 'Clipboard History', module: MOD, icon: 'clipboard',
     desc: '自动记录文本/图片剪贴板历史，支持检索与一键复用', descEn: 'Keep a searchable history of copied text and images, filter by type',
     keywords: ['剪贴板', '历史', 'clipboard', '粘贴'],
     render(page) {
       const alive = () => page.isConnected !== false;
       const list = div('');
-      const searchIn = h('input', { class: 'input input-sm', placeholder: '搜索历史…', style: { flex: '1' } });
+      const searchIn = h('input', { class: 'input input-sm', placeholder: T('搜索历史…'), style: { flex: '1' } });
       /* 类型筛选。
        * 【第一版只有 全部/文本/图片 三档，仍然不够用】
        * 用户的实际诉求是"我想找上次复制的那段 JSON"或"那个网址"。
@@ -264,7 +265,7 @@
         /* 清理过程中用户可能点了「清空历史」：不要再用旧数组写回磁盘。 */
         if (myVersion !== historyVersion) return 0;
         await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-        try { if (alive()) toast('已自动清理 ' + r.drop.length + ' 条敏感记录（超过 ' + sensitiveTtl + ' 分钟）', 'info', 3000); } catch (e) {}
+        try { if (alive()) toast(T('已自动清理 ') + r.drop.length + T(' 条敏感记录（超过 ') + sensitiveTtl + T(' 分钟）'), 'info', 3000); } catch (e) {}
         return r.drop.length;
       }
       let watching = false, timer = null, lastClip = '', watchGen = 0;
@@ -428,7 +429,7 @@
         if (utf8Bytes(text) <= limit) return text;
         if (!limitWarned) {
           limitWarned = true;
-          try { toast(`单条文本超过 ${Math.round(limit / 1024)}KB，已跳过记录（避免历史库撑爆）`, 'warn', 4000); } catch (e) {}
+          try { toast(T('单条文本超过 {v0}KB，已跳过记录（避免历史库撑爆）', { v0: Math.round(limit / 1024) }), 'warn', 4000); } catch (e) {}
         }
         return null;
       }
@@ -504,7 +505,7 @@
               } catch (e) {
                 if (!imgSaveWarned) {
                   imgSaveWarned = true;
-                  try { if (alive()) toast('剪贴板图片保存失败，本条未记录', 'warn', 4000); } catch (e2) {}
+                  try { if (alive()) toast(T('剪贴板图片保存失败，本条未记录'), 'warn', 4000); } catch (e2) {}
                 }
               }
               if (entry) {
@@ -539,15 +540,15 @@
         list.innerHTML = '';
         const items = history
           .filter(x => typeFilter === 'all' || kindOf(x) === typeFilter)
-          .filter(x => !q || (x.type === 'text' && x.content.toLowerCase().includes(q)) || (x.type === 'image' && '图片 image 截图'.includes(q)))
+          .filter(x => !q || (x.type === 'text' && x.content.toLowerCase().includes(q)) || (x.type === 'image' && T('图片 image 截图').includes(q)))
           .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.time - a.time);
         if (!items.length) {
           // 有筛选条件时不能说"暂无记录"——记录其实有，只是被筛掉了，
           // 否则用户会以为历史丢了
           const filtered = typeFilter !== 'all' || q;
           list.appendChild(div('empty-tip', filtered
-            ? '没有符合当前筛选的记录'
-            : (watching ? '没有记录，复制点什么试试' : '开启上方开关开始记录剪贴板')));
+            ? T('没有符合当前筛选的记录')
+            : (watching ? T('没有记录，复制点什么试试') : T('开启上方开关开始记录剪贴板'))));
           return;
         }
         /* eslint-disable-next-line no-unused-vars -- 循环的解构变量只用了一部分。保留完整解构是为了让"这个循环在遍历什么"一眼可见；只取需要的字段会让读者看不出数据的形状。 */
@@ -556,20 +557,20 @@
           card.style.padding = '12px';
           card.style.border = '1px solid var(--border-light)';
           const head = div('form-row');
-          head.appendChild(h('span', { class: 'tag ' + (item.type === 'text' ? 'tag-blue' : 'tag-green') }, item.type === 'text' ? '文本' : '图片'));
-          if (item.pinned) head.appendChild(h('span', { class: 'tag tag-orange' }, '置顶'));
+          head.appendChild(h('span', { class: 'tag ' + (item.type === 'text' ? 'tag-blue' : 'tag-green') }, item.type === 'text' ? T('文本') : T('图片')));
+          if (item.pinned) head.appendChild(h('span', { class: 'tag tag-orange' }, T('置顶')));
           /* 敏感标记只给文本：图片无法在不解码的情况下判断内容，
            * 而把"所有截图都标敏感"会让标记失去意义。 */
           if (item.type === 'text') {
             try {
               if (window.Sensitive && window.Sensitive.isSensitive(item.content)) {
-                head.appendChild(h('span', { class: 'tag tag-red', title: window.Sensitive.inspect(item.content).why || '' }, '敏感'));
+                head.appendChild(h('span', { class: 'tag tag-red', title: window.Sensitive.inspect(item.content).why || '' }, T('敏感')));
               }
             } catch (e) { /* 判据失败不影响列表渲染 */ }
           }
           head.appendChild(h('span', { class: 'field-hint' }, fmtDate(item.time)));
           const btns = h('span', { style: { marginLeft: 'auto' } });
-          btns.appendChild(btn(item.pinned ? '取消置顶' : '置顶', 'btn-sm btn-text', async () => {
+          btns.appendChild(btn(item.pinned ? T('取消置顶') : T('置顶'), 'btn-sm btn-text', async () => {
             item.pinned = !item.pinned;
             /* 【写盘失败必须回滚】原来不接 catch：磁盘满/文件被占用时界面已经
              * 显示"已置顶"，而 hehe-data.json 没变，下次进页面又变回去。
@@ -579,14 +580,14 @@
             catch (e) {
               item.pinned = !item.pinned;
               if (!alive()) return;
-              toast('保存失败：' + window.api.errText(e), 'error');
+              toast(T('保存失败：') + window.api.errText(e), 'error');
               render();
               return;
             }
             if (alive()) render();
           }));
           const contentRef = item.content || null; // 图片：优先已有 dataURL，否则异步读文件
-          btns.appendChild(btn(item.type === 'text' ? '复制' : '复制图片', 'btn-sm btn-text', async () => {
+          btns.appendChild(btn(item.type === 'text' ? T('复制') : T('复制图片'), 'btn-sm btn-text', async () => {
             try {
               if (item.type === 'text') await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content);
               else {
@@ -596,13 +597,13 @@
                 /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
                  * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
                  * 直接落到下面的 toast('已复制') —— 剪贴板里其实什么都没变。 */
-                if (!du) { if (alive()) toast('图片文件已不存在，无法复制', 'warn'); return; }
+                if (!du) { if (alive()) toast(T('图片文件已不存在，无法复制'), 'warn'); return; }
                 await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du);
               }
-              if (alive()) toast('已复制', 'success', 1000);
+              if (alive()) toast(T('已复制'), 'success', 1000);
             } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           }));
-          btns.appendChild(btn('删除', 'btn-sm btn-text', async () => {
+          btns.appendChild(btn(T('删除'), 'btn-sm btn-text', async () => {
             const idx = history.indexOf(item);
             if (idx < 0) return;
             const backup = history.slice();
@@ -614,7 +615,7 @@
             catch (e) {
               history = backup;
               if (!alive()) return;
-              toast('删除失败：' + window.api.errText(e), 'error');
+              toast(T('删除失败：') + window.api.errText(e), 'error');
               render();
               return;
             }
@@ -627,7 +628,7 @@
             const pre = h('div', { class: 'mono', style: { fontSize: '12px', color: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '100px', overflow: 'hidden', userSelect: 'text' } },
               item.content.length > 500 ? item.content.slice(0, 500) + '…' : item.content);
             pre.addEventListener('dblclick', async () => {
-            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); if (alive()) toast('已复制', 'success', 1000); }
+            try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); if (alive()) toast(T('已复制'), 'success', 1000); }
             catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
           });
             card.appendChild(pre);
@@ -635,18 +636,18 @@
             /* 【不能给 src 传空串】src="" 会按文档 URL 解析，浏览器真的会去
              * 请求一次当前页面当图片（控制台报错、白占一次请求）。没有缓存时
              * 干脆不设 src，交给下面的异步读盘填。 */
-            const imgEl = h('img', { src: contentRef || undefined, alt: '剪贴板历史图片', style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
+            const imgEl = h('img', { src: contentRef || undefined, alt: T('剪贴板历史图片'), style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
             /* 点图片 = 把这张图重新写回剪贴板，这是图片条目**唯一**的操作入口。
              * 不接键盘的话，纯键盘用户能看见历史图片却一张都复用不了。 */
             imgEl.addEventListener('click', async () => {
               try {
                 let du = contentRef;
                 if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
-                if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); if (alive()) toast('已复制', 'success', 1000); }
-                else if (alive()) toast('图片文件已不存在，无法复制', 'warn');
+                if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); if (alive()) toast(T('已复制'), 'success', 1000); }
+                else if (alive()) toast(T('图片文件已不存在，无法复制'), 'warn');
               } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
             });
-            if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, '复制这张历史图片');
+            if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, T('复制这张历史图片'));
             if (window.ui.focusable) window.ui.focusable(imgEl);
             card.appendChild(imgEl);
             /* 【缩略图必须缓存，否则每 1.2 秒轮询都把全部历史图片重读一遍】
@@ -669,37 +670,37 @@
                   if (item.file) cacheThumb(item.file, du);
                   if (imgEl.isConnected) imgEl.src = du;
                 })
-                .catch(() => { if (imgEl.isConnected) card.appendChild(div('field-hint', '（图片文件已清理）')); });
+                .catch(() => { if (imgEl.isConnected) card.appendChild(div('field-hint', T('（图片文件已清理）'))); });
             }
           }
           list.appendChild(card);
         }
       }
       searchIn.addEventListener('input', render);
-      const clearBtn = btn('清空历史', 'btn-sm btn-danger-plain', async () => {
-        if (!(await window.ui.confirmBox({ title: '清空剪贴板历史', message: '确定清空全部剪贴板历史？图片文件也会一并删除。', danger: true, okText: '清空' }))) return;
+      const clearBtn = btn(T('清空历史'), 'btn-sm btn-danger-plain', async () => {
+        if (!(await window.ui.confirmBox({ title: T('清空剪贴板历史'), message: T('确定清空全部剪贴板历史？图片文件也会一并删除。'), danger: true, okText: T('清空') }))) return;
         if (!alive()) return;
         const old = history.slice();
         /* 【先落盘再清内存与删文件】原来先清空 history、再 await 写盘：
          * 写盘失败时界面已经空了、图片文件也被删掉，而磁盘上的历史还在 ——
          * 重启后整批记录"复活"，但图片已经打不开。 */
         try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', []); }
-        catch (e) { if (alive()) toast('清空失败：' + window.api.errText(e), 'error'); return; }
+        catch (e) { if (alive()) toast(T('清空失败：') + window.api.errText(e), 'error'); return; }
         historyVersion++;
         history = [];
         await dropImages(old);
         if (alive()) render();
       });
-      page.appendChild(div('card', div('card-title', '控制'),
-        div('form-row', h('span', { class: 'form-label' }, '自动记录'), watchSw, h('span', { class: 'field-hint' }, '开启后自动捕获复制的文本与图片（仅本机保存）')),
+      page.appendChild(div('card', div('card-title', T('控制')),
+        div('form-row', h('span', { class: 'form-label' }, T('自动记录')), watchSw, h('span', { class: 'field-hint' }, T('开启后自动捕获复制的文本与图片（仅本机保存）'))),
         /* 筛选按钮从三个扩到六个：文本太笼统，用户找的是"那段 JSON"或"那个网址"。
          * 分类判据复用 lib/clip-analyze.js 的 analyze()，与剪贴板动作面板
          * 用的是同一套规则 —— 两处规则必须一致，否则同样一段内容
          * 在面板里叫"网址"、在历史里被归到"文本"，用户会困惑。 */
         div('form-row', searchIn,
-          makeTypeBtn('all', '全部'), makeTypeBtn('text', '文本'),
-          makeTypeBtn('image', '图片'), makeTypeBtn('url', '网址'),
-          makeTypeBtn('json', 'JSON'), makeTypeBtn('misc', '哈希/令牌/颜色')),
+          makeTypeBtn('all', T('全部')), makeTypeBtn('text', T('文本')),
+          makeTypeBtn('image', T('图片')), makeTypeBtn('url', T('网址')),
+          makeTypeBtn('json', 'JSON'), makeTypeBtn('misc', T('哈希/令牌/颜色'))),
         /* 【清空按钮不能跟筛选项同一行】六个筛选按钮已经能占满窄窗一整行，
          * 清空会折到第二行、紧贴"哈希/令牌/颜色"，两个都带色块，误点一次
          * 就是全部历史（含图片文件）被删。危险操作单独一行、右对齐，
@@ -718,10 +719,10 @@
          * 【判据：两类】看内容形态（密码/密钥/token/私钥块/证件号），
          * 以及"用户在密码框里复制的"（拿不到来源，只能看内容）。 */
         div('form-row',
-          h('span', { class: 'form-label' }, '敏感内容自动清理'),
+          h('span', { class: 'form-label' }, T('敏感内容自动清理')),
           sensitiveSw,
-          h('span', { class: 'field-hint' }, '开启后，形如密码/密钥/令牌的记录 ' + SENSITIVE_TTL_MIN + ' 分钟后自动删除'))));
-      const pausedHint = div('field-hint', '剪贴板记录已暂停：设置 → 数据 → 「暂停记录剪贴板」关闭后才会继续采集。');
+          h('span', { class: 'field-hint' }, T('开启后，形如密码/密钥/令牌的记录 ') + SENSITIVE_TTL_MIN + T(' 分钟后自动删除')))));
+      const pausedHint = div('field-hint', T('剪贴板记录已暂停：设置 → 数据 → 「暂停记录剪贴板」关闭后才会继续采集。'));
       pausedHint.hidden = !window.__clipPaused;
       page.appendChild(pausedHint);
       page.appendChild(list);

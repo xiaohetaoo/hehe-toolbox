@@ -93,7 +93,7 @@
     return imageData;
   }
 
-  const T = (zh, vars) => TT('imgscramble', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('imgscramble', zh, vars) : zh);
   register({ i18n: true,
     id: 'img-scramble', name: '图片混淆', nameEn: 'Image Scramble', module: MOD, icon: 'crop',
     desc: '用密钥把图片像素打乱/还原，防止随手查看（注意：视觉混淆不是加密）', descEn: 'Shuffle pixels with a key to keep casual eyes away (visual only, not encryption)',

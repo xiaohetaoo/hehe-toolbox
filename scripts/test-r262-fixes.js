@@ -8,7 +8,7 @@
 const assert = require('assert');
 const { t, done, readTree } = require('./lib/harness');
 
-const TOOLS = readTree('js/tools');
+const TOOLS = readTree('js/tools', { keepT: true });
 
 t('R262-01 静态服务器回页重查状态且启停晚到按前台守卫', () => {
   /* 锁的是：首次 STATUS 在离页期间被丢弃后，保活回页不重查，界面永远显示未启动。 */

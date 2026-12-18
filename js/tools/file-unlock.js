@@ -8,7 +8,8 @@
   /* 同一压缩包目标目录的跨页面占闸：页面被保活/重建后仍要拦住上一次仍在进行的解压。 */
   const unzipDirs = new Set();
 
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('fileunlock', zh, vars) : zh);
+  register({ i18n: true,
     id: 'file-unlock',
     name: '文件占用解锁', nameEn: 'File Unlock',
     module: MOD,
@@ -23,23 +24,23 @@
        * 同类工具常号称「强制解锁」，实际是杀进程或强删句柄，
        * 两者都可能让占用方丢数据。这里明确说清手段与代价。 */
       page.appendChild(div('card',
-        div('card-title', '为什么删不掉？'),
+        div('card-title', T('为什么删不掉？')),
         div('field-hint',
-          'Windows 上文件被程序打开时无法删除或改名，系统只会提示「文件正在使用」。' +
-          '本工具用 Windows 自带的 Restart Manager 查出具体是哪个进程占着它。'),
+          T('Windows 上文件被程序打开时无法删除或改名，系统只会提示「文件正在使用」。') +
+          T('本工具用 Windows 自带的 Restart Manager 查出具体是哪个进程占着它。')),
         div('field-hint', { style: { marginTop: '6px' } },
-          '查到之后可以「结束它并解锁」—— 这是 Windows 上唯一可靠的解锁手段：' +
-          '实测文件被独占打开时，删除 / 改名 / 清空内容全部返回「设备忙」，' +
-          '只有结束持有它的进程才能真正解开。所以这里不提供"静默强删"，' +
-          '而是把要结束谁、为什么结束摆在你面前。'),
+          T('查到之后可以「结束它并解锁」—— 这是 Windows 上唯一可靠的解锁手段：') +
+          T('实测文件被独占打开时，删除 / 改名 / 清空内容全部返回「设备忙」，') +
+          T('只有结束持有它的进程才能真正解开。所以这里不提供"静默强删"，') +
+          T('而是把要结束谁、为什么结束摆在你面前。')),
         div('field-hint', { style: { marginTop: '6px', display: 'flex', alignItems: 'flex-start', gap: '6px' } },
           window.ui.icon('alert', { size: 14, style: { flex: '0 0 auto', marginTop: '2px' } }),
           h('span', null,
-            '强制结束进程会让占用方丢失未保存的数据。请先确认那确实是你在用的程序，' +
-            '系统服务与系统关键进程会被拒绝。'))));
+            T('强制结束进程会让占用方丢失未保存的数据。请先确认那确实是你在用的程序，') +
+            T('系统服务与系统关键进程会被拒绝。')))));
 
       const picker = filePicker({
-        text: '选择或拖入被占用的文件 / 目录',
+        text: T('选择或拖入被占用的文件 / 目录'),
         multiple: true,
         /* 【requestBoth：真的能选文件、也能选文件夹】
          * dropzone 里 props 的取法是：
@@ -92,7 +93,7 @@
         /* ---------- 还没查：只显示已选目标 ---------- */
         if (!state.lockers.length && !state.notes.length) {
           const card = div('card');
-          card.appendChild(div('card-title', '已选 ' + state.items.length + ' 项'));
+          card.appendChild(div('card-title', T('已选 ') + state.items.length + T(' 项')));
           for (const it of state.items) {
             card.appendChild(div('form-row',
               h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, it.path)));
@@ -104,11 +105,11 @@
         /* ---------- 没查到占用 ---------- */
         if (!state.lockers.length) {
           resultBox.appendChild(div('card',
-            div('card-title', '没有检测到占用进程'),
+            div('card-title', T('没有检测到占用进程')),
             div('field-hint',
-              '这通常意味着：① 文件其实已经没被占用了（重新试一次删除即可）；' +
-              '② 占用来自权限不足而非进程占用；' +
-              '③ 占用方是驱动或杀毒软件的实时扫描（Restart Manager 看不到这类）。')));
+              T('这通常意味着：① 文件其实已经没被占用了（重新试一次删除即可）；') +
+              T('② 占用来自权限不足而非进程占用；') +
+              T('③ 占用方是驱动或杀毒软件的实时扫描（Restart Manager 看不到这类）。'))));
           for (const n of state.notes) {
             resultBox.appendChild(div('field-hint', { style: { padding: '2px 6px' } }, n));
           }
@@ -117,42 +118,42 @@
 
         /* ---------- 查到占用：表格 + 每个进程一个结束按钮 ---------- */
         const card = div('card');
-        card.appendChild(div('card-title', '占用进程（' + state.lockers.length + ' 个）'));
+        card.appendChild(div('card-title', T('占用进程（') + state.lockers.length + T(' 个）')));
         card.appendChild(renderTable({
           columns: [
             { key: 'pid', title: 'PID', width: '80px' },
             {
-              key: 'name', title: '进程',
+              key: 'name', title: T('进程'),
               render: (row) => {
                 const wrap = h('span');
-                wrap.appendChild(h('span', null, row.name || row.procName || '（未知）'));
+                wrap.appendChild(h('span', null, row.name || row.procName || T('（未知）')));
                 if (row.type === 'service') {
-                  wrap.appendChild(h('span', { class: 'tag tag-orange', style: { marginLeft: '6px' } }, '服务'));
+                  wrap.appendChild(h('span', { class: 'tag tag-orange', style: { marginLeft: '6px' } }, T('服务')));
                 }
                 return wrap;
               },
             },
             {
-              key: 'path', title: '可执行文件',
+              key: 'path', title: T('可执行文件'),
               render: (row) => h('span', { title: row.path || '', style: { fontSize: '11px', wordBreak: 'break-all' } }, row.path || '—'),
             },
             {
-              key: 'files', title: '占用的文件',
+              key: 'files', title: T('占用的文件'),
               render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all' }, title: row.files.join('\n') },
                 row.files.length === 1
                   ? String(row.files[0]).split(/[\\/]/).pop()
-                  : row.files.length + ' 项'),
+                  : row.files.length + T(' 项')),
             },
           ],
           rows: state.lockers,
           rowKey: (row) => row.pid,
-          empty: '没有占用进程',
+          empty: T('没有占用进程'),
         }));
 
         /* 操作区：逐行一个按钮，文案带进程名，避免「结束进程 ×N」分不清谁是谁 */
         const ops = div('form-row');
         for (const row of state.lockers) {
-          const label = '结束「' + (row.name || row.procName || ('PID ' + row.pid)) + '」并解锁';
+          const label = T('结束「') + (row.name || row.procName || ('PID ' + row.pid)) + T('」并解锁');
           ops.appendChild(btn(label, 'btn-sm btn-danger-plain', () => unlockOne(row)));
         }
         /* 【一次性解锁全部：这是用户最想要的入口】
@@ -162,7 +163,7 @@
          * 但仍然走同一条后台通道（通道里逐 pid 过安全判据）。
          * 文案里写明数量，让用户在点之前就知道会影响几个进程。 */
         if (state.lockers.length > 1) {
-          ops.appendChild(btn('全部结束（' + state.lockers.length + ' 个）并解锁', 'btn-sm btn-danger-plain',
+          ops.appendChild(btn(T('全部结束（') + state.lockers.length + T(' 个）并解锁'), 'btn-sm btn-danger-plain',
             () => unlockOne(null)));
         }
         card.appendChild(ops);
@@ -172,8 +173,8 @@
           resultBox.appendChild(div('field-hint', { style: { padding: '4px 6px' } }, n));
         }
         resultBox.appendChild(div('field-hint', { style: { padding: '8px 6px' } },
-          '建议：先回到占用它的那个程序里保存并关闭，再重新删除。' +
-          '只有确认那是你自己的程序、且没有未保存内容时，才用上面的「结束并解锁」。'));
+          T('建议：先回到占用它的那个程序里保存并关闭，再重新删除。') +
+          T('只有确认那是你自己的程序、且没有未保存内容时，才用上面的「结束并解锁」。')));
       }
 
       /* 解锁：结束占用进程 → 复核 → 自动重查。
@@ -188,22 +189,22 @@
         /* 服务类先在界面上挡一层：后台也会挡，但提前说清能少一次无谓的确认 */
         const svc = targets.filter((x) => x.type === 'service');
         if (row && svc.length) {
-          return toast('这是系统服务，请到「服务管理」里停止它，不要直接结束', 'warn');
+          return toast(T('这是系统服务，请到「服务管理」里停止它，不要直接结束'), 'warn');
         }
         const my = state.seq;
         const paths = state.items.map((it) => it.path);
         unlocking = true;
         try {
           const ok = await confirmBox({
-            title: targets.length === 1 ? '结束进程并解锁' : '结束 ' + targets.length + ' 个进程并解锁',
-            message: '将要结束：' + names.join('、') + '。\n\n' +
-              '注意：如果它们正在处理你的文件，未保存的数据会丢失。\n' +
-              '系统关键进程与服务会被自动拒绝。\n\n' +
-              '结束后会自动重查一次，确认文件是否真的解开了。',
-            danger: true, okText: '结束并解锁',
+            title: targets.length === 1 ? T('结束进程并解锁') : T('结束 ') + targets.length + T(' 个进程并解锁'),
+            message: T('将要结束：') + names.join('、') + '。\n\n' +
+              T('注意：如果它们正在处理你的文件，未保存的数据会丢失。\n') +
+              T('系统关键进程与服务会被自动拒绝。\n\n') +
+              T('结束后会自动重查一次，确认文件是否真的解开了。'),
+            danger: true, okText: T('结束并解锁'),
           });
           if (!ok) return;
-          if (my !== state.seq) return toast('页面状态已变化，已取消本次解锁', 'warn');
+          if (my !== state.seq) return toast(T('页面状态已变化，已取消本次解锁'), 'warn');
           if (!resultBox.isConnected) return;
           try {
             const r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
@@ -218,29 +219,29 @@
             }
             const notes = [];
             if (r && r.missing && r.missing.length) {
-              notes.push('这些进程已经自行退出，无需结束：' + r.missing.join('、') +
-                '（文件现在应该可以删了，可以再试一次原操作）');
+              notes.push(T('这些进程已经自行退出，无需结束：') + r.missing.join('、') +
+                T('（文件现在应该可以删了，可以再试一次原操作）'));
             }
             for (const b of (r && r.blocked) || []) {
-              notes.push('未结束「' + b.name + '」（PID ' + b.pid + '）：' + b.reason);
+              notes.push(T('未结束「') + b.name + '」（PID ' + b.pid + '）：' + b.reason);
             }
             for (const f of (r && r.failed) || []) {
-              notes.push('结束「' + f.name + '」（PID ' + f.pid + '）失败：' + (f.error || '未知原因'));
+              notes.push(T('结束「') + f.name + '」（PID ' + f.pid + T('）失败：') + (f.error || T('未知原因')));
             }
             if (r && r.stillLocked) {
-              notes.push('文件仍然被占用' + (r.remaining && r.remaining.length
+              notes.push(T('文件仍然被占用') + (r.remaining && r.remaining.length
                 ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
-                : '') + '。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。');
+                : '') + T('。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。'));
             }
             if (r && r.recheckFailed && !r.stillLocked) {
-              notes.push('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），'
-                + '请直接试一次删除 / 改名确认是否真的解开了。');
+              notes.push(T('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），')
+                + T('请直接试一次删除 / 改名确认是否真的解开了。'));
             }
             if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
             state.notes = notes;
           } catch (e) {
             if (my !== state.seq || !resultBox.isConnected) return;
-            toast(window.api.errText ? window.api.errText(e) : (e && e.message) || '解锁失败', 'error');
+            toast(window.api.errText ? window.api.errText(e) : (e && e.message) || T('解锁失败'), 'error');
             state.notes = [];
           }
           if (my !== state.seq || !resultBox.isConnected) return;
@@ -300,7 +301,7 @@
        * 一律走 ui.guard()：并发时第二次直接挡掉，任何 return/throw 都复位。
        * （scan 的调用点有两处：按钮，以及解锁成功后自动重查。） */
       async function scanOnce() {
-        if (!state.items.length) return toast('请先选择文件或目录', 'warn');
+        if (!state.items.length) return toast(T('请先选择文件或目录'), 'warn');
 
         /* 【整轮扫描只认这一份快照】
          * resolveTypes 有 await，期间用户完全可能又改了选择（onChange 会整体
@@ -319,7 +320,7 @@
         if (changed) {
           resultBox.innerHTML = '';
           state.lockers = [];
-          state.notes = ['选择在查询过程中发生了变化，请重新点「查出占用它的进程」。'];
+          state.notes = [T('选择在查询过程中发生了变化，请重新点「查出占用它的进程」。')];
           renderResult();
           return;
         }
@@ -348,9 +349,9 @@
 
         const notes = [];
         if (skipped.length) {
-          notes.push('有 ' + skipped.length + ' 个条目查不出是文件还是目录（可能已被移走或没有访问权限），已跳过：'
+          notes.push(T('有 ') + skipped.length + T(' 个条目查不出是文件还是目录（可能已被移走或没有访问权限），已跳过：')
             + skipped.slice(0, 5).map((it) => it.name || it.path).join('、')
-            + (skipped.length > 5 ? ' 等' : ''));
+            + (skipped.length > 5 ? T(' 等') : ''));
         }
         if (!tasks.length) {
           state.lockers = [];
@@ -377,7 +378,7 @@
           const one = settled[i];
           const src = taskItems[i];
           if (!one.ok) {
-            failed.push({ name: (src && (src.name || src.path)) || '（未知条目）', msg: one.e ? window.api.errText(one.e) : '' });
+            failed.push({ name: (src && (src.name || src.path)) || T('（未知条目）'), msg: one.e ? window.api.errText(one.e) : '' });
             continue;
           }
           const r = one.r || {};
@@ -387,15 +388,15 @@
             }
             byPid.get(l.pid).files.push(src ? src.path : '');
           }
-          if (r.missing && r.missing.length) notes.push('路径不存在：' + r.missing.join('、'));
-          if (r.scanned != null && r.total != null) notes.push('目录扫描 ' + r.scanned + '/' + r.total + ' 项');
+          if (r.missing && r.missing.length) notes.push(T('路径不存在：') + r.missing.join('、'));
+          if (r.scanned != null && r.total != null) notes.push(T('目录扫描 ') + r.scanned + '/' + r.total + T(' 项'));
           if (r.advice) notes.push(r.advice);
         }
         if (failed.length) {
-          notes.push(failed.length + ' 个条目查询失败：'
+          notes.push(failed.length + T(' 个条目查询失败：')
             + failed.slice(0, 5).map((f) => f.name + (f.msg ? '（' + String(f.msg).slice(0, 60) + '）' : '')).join('；')
-            + (failed.length > 5 ? ' 等' : '')
-            + '。其余 ' + (settled.length - failed.length) + ' 个条目已查询，结果见上。');
+            + (failed.length > 5 ? T(' 等') : '')
+            + T('。其余 ') + (settled.length - failed.length) + T(' 个条目已查询，结果见上。'));
         }
 
         state.lockers = [...byPid.values()];
@@ -404,8 +405,8 @@
       }
 
       const scan = guard(scanOnce);
-      const scanBtn = btn('查出占用它的进程', 'btn-primary', scan, 'search');
-      const clearBtn = btn('清空', 'btn-sm btn-secondary', () => {
+      const scanBtn = btn(T('查出占用它的进程'), 'btn-primary', scan, 'search');
+      const clearBtn = btn(T('清空'), 'btn-sm btn-secondary', () => {
         state.seq++;
         state.items = [];
         state.lockers = [];
@@ -415,7 +416,7 @@
       });
 
       page.appendChild(div('card',
-        div('card-title', '选择目标'),
+        div('card-title', T('选择目标')),
         picker.el,
         div('form-row', scanBtn, ' ', clearBtn)));
 
@@ -428,24 +429,24 @@
    * 不能继续塞新功能；本文件同属「文件处理」，且原本就是未迁移正文的
    * 中文工具页，不会额外增加「未标 i18n」文件数。拖拽分流规则在
    * js/tools/archive-tools.js，ZIP 与 7z 两页共用。 */
-  register({
+  register({ i18n: true,
     id: 'zip-tool', name: '压缩解压', nameEn: 'Zip Tool', module: MOD, icon: 'box',
     desc: 'ZIP 压缩与解压（不支持密码与分卷；需要密码请用「7z 压缩包」工具）', descEn: 'Create and extract zip archives with a preview',
     keywords: ['压缩', '解压', 'zip'],
     render(page) {
       const zipPicker = filePicker({
-        text: '选择或拖入要压缩的文件/文件夹',
-        emptyText: '还没有添加文件或文件夹',
+        text: T('选择或拖入要压缩的文件/文件夹'),
+        emptyText: T('还没有添加文件或文件夹'),
         /* 本页有两个文件入口，必须等两个都建好后按扩展名分流；
          * 否则第一个「压缩」picker 会把拖进来的 zip 先取走。 */
         autoPending: false,
         // 允许把文件夹拖/选进来：压缩对象本来就可能是目录
         pickProps: ['openFile', 'openDirectory', 'multiSelections']
       });
-      const zipName = h('input', { class: 'input input-sm', placeholder: '输出 zip 路径（留空自动命名）', style: { flex: '1' } });
-      const cBtn = btn('压缩', 'btn-primary', guard(async () => {
+      const zipName = h('input', { class: 'input input-sm', placeholder: T('输出 zip 路径（留空自动命名）'), style: { flex: '1' } });
+      const cBtn = btn(T('压缩'), 'btn-primary', guard(async () => {
         const cPaths = zipPicker.paths;
-        if (!cPaths.length) return toast('请先选择文件', 'warn');
+        if (!cPaths.length) return toast(T('请先选择文件'), 'warn');
         try {
           let out = zipName.value.trim();
           if (!out) {
@@ -470,14 +471,14 @@
             out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, out.endsWith('.zip') ? out : out + '.zip');
           }
           const r = await invoke(Channels.CHANNELS.ZIP.COMPRESS, cPaths, out);
-          if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');
+          if (page.isConnected !== false) toast(T('压缩完成：') + fmtBytes(r.size), 'success');
         } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
       }));
       /* 单文件槽位：选到就解压（保持原来的「拖进去立刻解压」交互） */
       const zipUnPicker = filePicker({
-        text: '选择或拖入 zip 文件解压',
+        text: T('选择或拖入 zip 文件解压'),
         single: true,
-        emptyText: '还没有选择 zip',
+        emptyText: T('还没有选择 zip'),
         /* 解压槽只认 zip：手动拖入 .rar 等格式时给出「已忽略」提示，
          * 而不是把非 zip 路径塞进 ZIP.EXTRACT。 */
         filter: (p) => /\.zip$/i.test(p),
@@ -489,19 +490,19 @@
           const dir = zip.replace(/\.zip$/i, '') + '-extracted';
           /* 同一个包再拖一次会并发写同一个目标目录；不同包目标不同，可以并行。
            * 用目标目录集合占闸，而不是一个全局 busy —— 后者会把用户换包也挡掉。 */
-          if (unzipDirs.has(dir)) return toast('这个压缩包正在解压，请稍候', 'warn');
+          if (unzipDirs.has(dir)) return toast(T('这个压缩包正在解压，请稍候'), 'warn');
           unzipDirs.add(dir);
           try {
             await invoke(Channels.CHANNELS.ZIP.EXTRACT, zip, dir);
-            if (page.isConnected !== false) toast('解压完成：' + dir, 'success');
+            if (page.isConnected !== false) toast(T('解压完成：') + dir, 'success');
           } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
           finally { unzipDirs.delete(dir); }
         }
       });
       /* 解压放前面：拖入的压缩包绝大多数是已经压好的文件，用户点开这个
        * 工具的第一诉求是解压；压缩入口仍然保留在下面，需要压缩时向下走。 */
-      page.appendChild(div('card', div('card-title', '解压 ZIP'), zipUnPicker.el));
-      page.appendChild(div('card', div('card-title', '压缩为 ZIP'), zipPicker.el,
+      page.appendChild(div('card', div('card-title', T('解压 ZIP')), zipUnPicker.el));
+      page.appendChild(div('card', div('card-title', T('压缩为 ZIP')), zipPicker.el,
         div('form-row', zipName, cBtn)));
       /* 本页所有 picker 都关掉自动消费后，由这里一次性分流：
        * zip 进解压槽，普通文件/文件夹进压缩槽。 */

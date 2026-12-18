@@ -93,8 +93,8 @@ t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async ()
     else if (applyBody[k] === '}') { depth--; if (depth === 0) { end = k + 1; break; } }
   }
   assert.ok(end > tryStart, 'shutdown 分支花括号不配平');
-  /* 从 try 块起点取到 `arm(confirmMsg` 之后的 status 赋值结束 */
-  const armIdx = applyBody.indexOf('arm(confirmMsg', tryStart);
+  /* 从 try 块起点取到 `arm(` 之后的 status 赋值结束 */
+  const armIdx = applyBody.indexOf('arm(m,', tryStart);
   assert.ok(armIdx > tryStart, '找不到 arm 调用');
   const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
   const seg = applyBody.slice(tryStart, statusEnd + 1);
@@ -145,7 +145,7 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
   const applyBody = extractFn(src, 'async function apply()');
   const iRun = applyBody.indexOf('shutdown /');
   const tryStart = applyBody.lastIndexOf('try {', iRun);
-  const armIdx = applyBody.indexOf('arm(confirmMsg', tryStart);
+  const armIdx = applyBody.indexOf('arm(m,', tryStart);
   const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
   const seg = applyBody.slice(tryStart, statusEnd + 1);
   const armed = [], toasts = [];
@@ -169,7 +169,7 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
     makeS()
   );
   assert.strictEqual(armed.length, 0, '页面已离开仍然 arm（interval 无人清理）');
-  assert.strictEqual(out.mode, '关机', '计划已排上却没记下 mode（回来后无法取消）');
+  assert.strictEqual(out.mode, 'shutdown', '计划已排上却没记下 mode（回来后无法取消）');
   assert.ok(out.targetTs > Date.now(), '计划已排上却没记下 targetTs');
   assert.strictEqual(out.text, '', '页面已离开仍然改写了状态行');
 });
@@ -283,7 +283,7 @@ t('C2-1 取消失败时不得显示"已取消"，且必须保留可操作状态'
   const calls = [];
   const { api, ui } = buildCancel(
     async (ch) => { calls.push(ch); throw new Error('拒绝访问'); },
-    { mode: '关机', targetTs: Date.now() + 600000 }
+    { mode: 'shutdown', targetTs: Date.now() + 600000 }
   );
   await api.cancel();
 
@@ -299,7 +299,7 @@ t('C2-1 取消失败时不得显示"已取消"，且必须保留可操作状态'
   assert.ok(!calls.includes('sched:list'), '关机模式下不该去清一次性定时列表');
   /* 锁的是：失败后倒计时静帧 —— clearInterval 之后没有重挂展示 interval。 */
   assert.strictEqual(ui.arms.length, 1, '取消失败后没有重挂倒计时（界面定格）');
-  assert.strictEqual(api.st().mode, '关机', '取消失败却清了 mode');
+  assert.strictEqual(api.st().mode, 'shutdown', '取消失败却清了 mode');
   assert.strictEqual(ui.countdownCls, 'tag tag-red', '失败后倒计时标签不是红色');
 });
 
@@ -314,7 +314,7 @@ t('C2-4 睡眠定时：shutdown /a 返回 1116（无计划）必须算取消成�
       if (ch === 'sched:rm') { removed.push('o1'); return { ok: true }; }
       return null;
     },
-    { mode: '睡眠', targetTs: Date.now() + 60000, onceId: 'o1' }
+    { mode: 'sleep', targetTs: Date.now() + 60000, onceId: 'o1' }
   );
   await api.cancel();
   assert.ok(/已取消定时任务/.test(ui.statusText), '1116 被当成失败：' + ui.statusText);
@@ -334,7 +334,7 @@ t('C2-5 睡眠定时：只撤本页建的那条，列表里其它定时保留', 
       if (ch === 'sched:rm') { removed.push(id); return { ok: true }; }
       return null;
     },
-    { mode: '锁屏', targetTs: Date.now() + 60000, onceId: 'b' }
+    { mode: 'lock', targetTs: Date.now() + 60000, onceId: 'b' }
   );
   await api.cancel();
   /* 锁的是：按整张列表全撤 —— 把与本页倒计时无关的定时也删了。 */
@@ -352,7 +352,7 @@ t('C2-7 睡眠定时：本页那条已不在列表里 → 不发撤销、按成�
       if (ch === 'sched:rm') { removed.push(id); return { ok: true }; }
       return null;
     },
-    { mode: '睡眠', targetTs: Date.now() + 60000, onceId: 'gone' }
+    { mode: 'sleep', targetTs: Date.now() + 60000, onceId: 'gone' }
   );
   await api.cancel();
   assert.strictEqual(removed.length, 0, '把别人的定时也撤了');
@@ -365,7 +365,7 @@ t('C2-6 取消提醒：纯应用内计时，不发任何 IPC', async () => {
   const calls = [];
   const { api, ui } = buildCancel(
     async (ch) => { calls.push(ch); return null; },
-    { mode: '提醒', targetTs: Date.now() + 60000 }
+    { mode: 'remind', targetTs: Date.now() + 60000 }
   );
   await api.cancel();
   assert.strictEqual(calls.length, 0, '取消提醒却发了 IPC：' + calls.join(','));
@@ -390,7 +390,7 @@ t('C2-2 部分一次性定时撤销失败也必须如实报告', async () => {
       return null;
     },
     /* onceId 未知 → 退回"全撤"（旧路径，必须仍然逐条尝试、逐条记账） */
-    { mode: '睡眠', targetTs: Date.now() + 60000 }
+    { mode: 'sleep', targetTs: Date.now() + 60000 }
   );
   await api.cancel();
 
@@ -412,7 +412,7 @@ t('C2-8 睡眠定时：shutdown /a 抛错不改变"定时已取消"的结论', a
       if (ch === 'sched:rm') return { ok: true };
       return null;
     },
-    { mode: '睡眠', targetTs: Date.now() + 60000, onceId: 'o1' }
+    { mode: 'sleep', targetTs: Date.now() + 60000, onceId: 'o1' }
   );
   await api.cancel();
   assert.ok(/已取消定时任务/.test(ui.statusText), ui.statusText);
@@ -429,7 +429,7 @@ t('C2-3 全部成功时正常显示已取消并清空状态机', async () => {
       if (ch === 'sched:list') return [];
       return null;
     },
-    { mode: '关机', targetTs: Date.now() + 600000 }
+    { mode: 'shutdown', targetTs: Date.now() + 600000 }
   );
   await api.cancel();
   /* 锁的是：成功路径被"加严"改坏（永远报失败）。 */

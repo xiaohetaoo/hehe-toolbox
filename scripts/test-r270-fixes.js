@@ -69,12 +69,12 @@ t('R270-05 批量重命名崩溃恢复弹框与提示补离页守卫', () => {
 
 t('R270-06 其余异步提示补离页守卫', () => {
   /* 锁的是：纪念日添加的重复/上限/成功提示都在页面存活时弹出。 */
-  assert.ok(/if \(alive\(\)\) toast\(T\('这一条已经在列表里了'\), 'warn'\);/.test(TOOLS) &&
-    /if \(alive\(\)\) toast\(T\('最多只能保存 40 条纪念日'\), 'warn'\);/.test(TOOLS) &&
-    /if \(alive\(\)\) toast\(T\('已添加：\{name\}', \{ name: name \}\), 'success', 2200\);/.test(TOOLS),
+  assert.ok(/if \(alive\(\)\) toast\('这一条已经在列表里了', 'warn'\);/.test(TOOLS) &&
+    /if \(alive\(\)\) toast\('最多只能保存 40 条纪念日', 'warn'\);/.test(TOOLS) &&
+    /if \(alive\(\)\) toast\('已添加：\{name\}', 'success', 2200\);/.test(TOOLS),
     '纪念日添加提示缺少离页守卫');
   /* 锁的是：打开检查复制失败提示与软件库官网打开失败提示均按页面存活守卫。 */
-  assert.ok(/if \(page\.isConnected !== false && window\.ui && window\.ui\.toast\) \{\s+toast\(T\('复制失败：/.test(TOOLS) &&
+  assert.ok(/if \(page\.isConnected !== false && window\.ui && window\.ui\.toast\) \{\s+toast\('复制失败：/.test(TOOLS) &&
     /invoke\(Channels\.CHANNELS\.SHELL\.OPEN_URL, url\)\.catch\(\(e\) => \{ if \(pageAlive\) toast\(window\.api\.errText\(e\), 'error'\); \}\);/.test(TOOLS),
     '打开检查/环境管理失败提示缺少离页守卫');
 });

@@ -8,7 +8,8 @@
   const MOD = 'dev';
 
   /* ---------- 颜色转换器 ---------- */
-  register({
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('dev', zh, vars) : zh);
+  register({ i18n: true,
     id: 'color-convert', name: '颜色转换器', nameEn: 'Color Converter', module: MOD, icon: 'droplet',
     desc: 'HEX / RGB / HSL / HSV 互转与预览，配套取色器使用', descEn: 'Convert and preview HEX / RGB / HSL / HSV, pairs with the color picker',
     keywords: ['颜色', 'hex', 'rgb', 'hsl', 'hsv'],
@@ -29,24 +30,24 @@
           if (from === 'hex') rgb = C.hexToRgb(raw);
           else if (from === 'rgb') {
             const m = raw.match(/(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error('RGB 需要「r, g, b」三个数字');
+            if (!m) throw new Error(T('RGB 需要「r, g, b」三个数字'));
             rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
-            if (rgb.some(x => !Number.isFinite(x) || x < 0 || x > 255)) throw new Error('RGB 每个分量必须在 0–255 之间');
+            if (rgb.some(x => !Number.isFinite(x) || x < 0 || x > 255)) throw new Error(T('RGB 每个分量必须在 0–255 之间'));
             rgb = rgb.map(Math.round);
           } else if (from === 'hsl' || from === 'hsv') {
             const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error('请输入「数字, 数字, 数字」');
+            if (!m) throw new Error(T('请输入「数字, 数字, 数字」'));
             const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
             if (![a, b, c].every(Number.isFinite) || b < 0 || b > 100 || c < 0 || c > 100) {
-              throw new Error('百分比分量必须在 0–100 之间');
+              throw new Error(T('百分比分量必须在 0–100 之间'));
             }
             const got = from === 'hsl' ? C.hslToRgb(a, b, c) : C.hsvToRgb(a, b, c);
             rgb = got.map((x) => C.clampByte(x));
           } else if (from === 'cmyk') {
             const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error('CMYK 需要「c, m, y, k」四个数字');
+            if (!m) throw new Error(T('CMYK 需要「c, m, y, k」四个数字'));
             const vals = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
-            if (vals.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) throw new Error('CMYK 分量必须在 0–100 之间');
+            if (vals.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) throw new Error(T('CMYK 分量必须在 0–100 之间'));
             rgb = C.cmykToRgb(vals[0], vals[1], vals[2], vals[3]).map((x) => C.clampByte(x));
           }
           const [r, g, b] = rgb;
@@ -61,7 +62,7 @@
           if (from !== 'hsl') inputs.hsl.value = `${hh}, ${ss}%, ${ll}%`;
           if (from !== 'hsv') inputs.hsv.value = `${hv}, ${sv}%, ${vv}%`;
           if (from !== 'cmyk') inputs.cmyk.value = `${cc}%, ${mm}%, ${yy}%, ${kk}%`;
-          lumEl.textContent = `亮度参考文本 · 对比度自检（点击色块可复制）`;
+          lumEl.textContent = T('亮度参考文本 · 对比度自检（点击色块可复制）');
           lumEl.style.color = hex;
           renderDerived(rgb);
         } catch (e) {
@@ -69,19 +70,19 @@
            * `#12`、RGB 写成 `999,0,0` 时，预览仍停在上一组颜色、亮度文本
            * 也仍是上一组的颜色 —— 看起来像“输入生效了”，实际什么都没变。
            * 明确说格式不对，避免照着旧值去复制。 */
-          lumEl.textContent = '格式不正确：' + (e && e.message ? e.message : 'HEX 用 #RRGGBB，RGB/HSL/HSV/CMYK 用逗号分隔数字');
+          lumEl.textContent = T('格式不正确：') + (e && e.message ? e.message : T('HEX 用 #RRGGBB，RGB/HSL/HSV/CMYK 用逗号分隔数字'));
           lumEl.style.color = 'var(--danger-text, #C62828)';
         }
         updating = false;
       }
       const defs = [['hex', 'HEX', '#165DFF'], ['rgb', 'RGB', '22, 93, 255'], ['hsl', 'HSL', '217, 100%, 55%'], ['hsv', 'HSV', '218, 91%, 100%'], ['cmyk', 'CMYK', '0%, 91%, 100%, 0%']];
-      const card = div('card', div('card-title', '颜色'), preview, lumEl);
+      const card = div('card', div('card-title', T('颜色')), preview, lumEl);
       for (const [key, label, def] of defs) {
         const inp = h('input', { class: 'input mono input-sm', value: def, style: { width: '200px' } });
         inputs[key] = inp;
         inp.addEventListener('input', () => update(key, inp.value));
         card.appendChild(div('form-row', h('span', { class: 'form-label' }, label), inp,
-          btn('复制', 'btn-sm btn-text', () => copyText(inp.value))));
+          btn(T('复制'), 'btn-sm btn-text', () => copyText(inp.value))));
       }
       page.appendChild(card);
 
@@ -96,8 +97,8 @@
         const hexEl = h('div', { class: 'mono', style: { fontSize: '11px', color: 'var(--text-2)' } }, hex);
         meta.appendChild(nameEl); meta.appendChild(hexEl);
         box.appendChild(color); box.appendChild(meta);
-        box.title = '点击复制 ' + hex;
-        box.addEventListener('click', () => { copyText(hex); toast('已复制 ' + hex, 'success'); });
+        box.title = T('点击复制 ') + hex;
+        box.addEventListener('click', () => { copyText(hex); toast(T('已复制 ') + hex, 'success'); });
         return box;
       }
 
@@ -106,19 +107,19 @@
       contrastPreview.style.gap = '10px';
       const contrastEl = div('field-hint', '');
       contrastEl.style.whiteSpace = 'pre-wrap';
-      const contrastCard = div('card', div('card-title', 'WCAG 对比度'),
-        div('form-row', h('span', { class: 'form-label' }, '对比色'), targetIn,
-          btn('复制', 'btn-sm btn-text', () => copyText(targetIn.value))),
+      const contrastCard = div('card', div('card-title', T('WCAG 对比度')),
+        div('form-row', h('span', { class: 'form-label' }, T('对比色')), targetIn,
+          btn(T('复制'), 'btn-sm btn-text', () => copyText(targetIn.value))),
         contrastPreview, contrastEl);
       page.appendChild(contrastCard);
 
       const paletteBox = div('form-row');
       paletteBox.style.cssText = 'flex-wrap:wrap;gap:8px;';
-      page.appendChild(div('card', div('card-title', '色板（点击色块复制 HEX）'), paletteBox));
+      page.appendChild(div('card', div('card-title', T('色板（点击色块复制 HEX）')), paletteBox));
 
       const blindBox = div('form-row');
       blindBox.style.cssText = 'flex-wrap:wrap;gap:8px;';
-      page.appendChild(div('card', div('card-title', '色盲视觉模拟（点击色块复制 HEX）'), blindBox));
+      page.appendChild(div('card', div('card-title', T('色盲视觉模拟（点击色块复制 HEX）')), blindBox));
 
       function updateContrast() {
         contrastPreview.innerHTML = '';
@@ -130,19 +131,19 @@
           const baseHex = C.rgbToHex(...currentRgb);
           const targetHex = C.rgbToHex(r, g, b);
           const sample = (bg, fg) => {
-            const s = div('', '示例文字 Aa');
+            const s = div('', T('示例文字 Aa'));
             s.style.cssText = 'flex:1;min-height:64px;display:flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid var(--border);font-weight:600;background:' + bg + ';color:' + fg + ';';
             return s;
           };
           contrastPreview.appendChild(sample(baseHex, targetHex));
           contrastPreview.appendChild(sample(targetHex, baseHex));
           const mark = (ok) => ok ? '✓' : '✗';
-          contrastEl.textContent = '对比度 ' + ratio.toFixed(2) + ' : 1　'
-            + 'AA 正文 ' + mark(lv.aaNormal) + '　AA 大字 ' + mark(lv.aaLarge)
-            + '　AAA 正文 ' + mark(lv.aaaNormal) + '　AAA 大字 ' + mark(lv.aaaLarge);
+          contrastEl.textContent = T('对比度 ') + ratio.toFixed(2) + ' : 1　'
+            + T('AA 正文 ') + mark(lv.aaNormal) + T('　AA 大字 ') + mark(lv.aaLarge)
+            + T('　AAA 正文 ') + mark(lv.aaaNormal) + T('　AAA 大字 ') + mark(lv.aaaLarge);
           contrastEl.style.color = lv.aaNormal ? 'var(--success-text)' : 'var(--warning-text)';
         } catch (e) {
-          contrastEl.textContent = '对比色格式不正确：' + (e && e.message ? e.message : 'HEX 用 #RRGGBB');
+          contrastEl.textContent = T('对比色格式不正确：') + (e && e.message ? e.message : T('HEX 用 #RRGGBB'));
           contrastEl.style.color = 'var(--danger-text, #C62828)';
         }
       }
@@ -152,10 +153,10 @@
         for (const item of C.palette(rgb)) paletteBox.appendChild(swatch(item.hex, item.name));
         blindBox.innerHTML = '';
         const labels = {
-          protanopia: '红色盲 Protanopia',
-          deuteranopia: '绿色盲 Deuteranopia',
-          tritanopia: '蓝色盲 Tritanopia',
-          achromatopsia: '全色盲 Achromatopsia',
+          protanopia: T('红色盲 Protanopia'),
+          deuteranopia: T('绿色盲 Deuteranopia'),
+          tritanopia: T('蓝色盲 Tritanopia'),
+          achromatopsia: T('全色盲 Achromatopsia'),
         };
         for (const type of C.COLOR_BLIND_TYPES) {
           const sim = C.simulateColorBlind(rgb, type);
@@ -170,7 +171,7 @@
   });
 
   /* ---------- 屏幕取色器 ---------- */
-  register({
+  register({ i18n: true,
     id: 'color-picker', name: '屏幕取色器', nameEn: 'Screen Color Picker', module: MOD, icon: 'target',
     desc: '截取屏幕后放大取色，支持 HEX/RGB 复制', descEn: 'Capture the screen, zoom in and copy the HEX / RGB value',
     keywords: ['取色', '拾色', '截屏', '颜色'],
@@ -321,7 +322,7 @@
       function paintHistory() {
         historyBox.innerHTML = '';
         if (!history.length) {
-          historyBox.appendChild(div('field-hint', '取到的颜色会出现在这里，最多保留 ' + HISTORY_MAX + ' 个'));
+          historyBox.appendChild(div('field-hint', T('取到的颜色会出现在这里，最多保留 ') + HISTORY_MAX + T(' 个')));
           return;
         }
         history.forEach((c) => {
@@ -329,7 +330,7 @@
           chip.style.background = c.hex;
           chip.title = (c.hex || rgbToHex(c.r, c.g, c.b))
             + ' · rgb(' + c.r + ', ' + c.g + ', ' + c.b + ')';
-          window.ui.makeButtonLike(chip, '颜色 ' + c.hex);
+          window.ui.makeButtonLike(chip, T('颜色 ') + c.hex);
           /* 点击回填到主取色区，方便"再取一个对比"或复制别的格式 */
           chip.addEventListener('click', () => {
             /* 回填到主取色区：只有 preview 与 valEl 两个展示位，
@@ -337,7 +338,7 @@
             preview.style.background = c.hex;
             valEl.innerHTML = '<span class="mono" style="user-select:text">'
               + c.hex + ' · rgb(' + c.r + ', ' + c.g + ', ' + c.b + ')</span> ';
-            valEl.appendChild(btn('复制 HEX', 'btn-sm btn-text', () => copyText(c.hex)));
+            valEl.appendChild(btn(T('复制 HEX'), 'btn-sm btn-text', () => copyText(c.hex)));
             paintFormats(c.hex, c.r, c.g, c.b);
           });
           historyBox.appendChild(chip);
@@ -355,19 +356,19 @@
           ['rgb()', 'rgb(' + r + ', ' + g + ', ' + b + ')'],
           ['hsl()', 'hsl(' + hslOf(r, g, b).replace(/,\s*/g, ' ').replace(/%,\s*/g, '%, ').replace(', ', ', ') + ')'],
           ['hsv()', 'hsv(' + hh + ', ' + ss + '%, ' + vv + '%)'],
-          ['CSS 变量', cssVarOf(hex)],
+          [T('CSS 变量'), cssVarOf(hex)],
           ['Win32 COLORREF', colorRefOf(r, g, b)],
         ];
         for (const [label, val] of rows) {
           formatsBox.appendChild(div('form-row',
             h('span', { class: 'form-label', style: { minWidth: '110px' } }, label),
             h('code', { class: 'mono', style: { flex: '1', userSelect: 'text' } }, val),
-            btn('复制', 'btn-sm btn-text', () => copyText(val))));
+            btn(T('复制'), 'btn-sm btn-text', () => copyText(val))));
         }
       }
 
       async function pick() {
-        if (!isDesktop) return toast('桌面端可用（需要屏幕捕获）', 'warn');
+        if (!isDesktop) return toast(T('桌面端可用（需要屏幕捕获）'), 'warn');
         if (picking) return;
         picking = true;
         const my = ++pickSeq;
@@ -387,11 +388,11 @@
             setTimeout(resolve, 800);
           });
           if (my !== pickSeq) return;
-          if (!shot.naturalWidth || !shot.naturalHeight) throw new Error('屏幕截图加载失败（图片为空或格式不受支持）');
+          if (!shot.naturalWidth || !shot.naturalHeight) throw new Error(T('屏幕截图加载失败（图片为空或格式不受支持）'));
           const canvas = h('canvas');
           canvas.width = shot.naturalWidth; canvas.height = shot.naturalHeight;
           const c2d = canvas.getContext('2d');
-          if (!c2d) throw new Error('屏幕截图无法创建画布');
+          if (!c2d) throw new Error(T('屏幕截图无法创建画布'));
           c2d.drawImage(shot, 0, 0);
           shot.remove();
           shot = null;
@@ -399,12 +400,12 @@
           const mask = div('pick-overlay');
           const mag = h('canvas', { class: 'pick-magnifier' });
           mag.width = 160; mag.height = 160;
-          const info = div('pick-info', '移动鼠标取色，点击确认，Esc 取消');
+          const info = div('pick-info', T('移动鼠标取色，点击确认，Esc 取消'));
           document.body.appendChild(mask); document.body.appendChild(mag); document.body.appendChild(info);
           const ctx = mag.getContext('2d');
           if (!ctx) {
             mask.remove(); mag.remove(); info.remove();
-            throw new Error('放大镜无法创建画布');
+            throw new Error(T('放大镜无法创建画布'));
           }
           const dpr = cap.display.scaleFactor;
           let cur = null;
@@ -435,7 +436,7 @@
             info.style.left = mx + 'px';
             info.style.top = Math.min(myTop + 172, Math.max(8, vh - 28)) + 'px';
             if (!pt.inRange) {
-              info.textContent = '已超出屏幕范围（鼠标在其他显示器上）';
+              info.textContent = T('已超出屏幕范围（鼠标在其他显示器上）');
               return;
             }
             try {
@@ -448,7 +449,7 @@
             if (!cur) return;
             /* 越界时不要取色：那个点根本不在截图里，getImageData 给的是
              * 画布边缘的残留像素（或是黑的），拿它当结果会误导用户。 */
-            if (!cur.inRange) { toast('已超出屏幕范围，请把鼠标移到被截取的显示器上', 'warn'); return; }
+            if (!cur.inRange) { toast(T('已超出屏幕范围，请把鼠标移到被截取的显示器上'), 'warn'); return; }
             try {
               const d = ctx.getImageData(80, 80, 1, 1).data;
               const hex = '#' + [d[0], d[1], d[2]].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -462,8 +463,8 @@
                * 每取一个就覆盖上一个的话，用户必须"取一个粘一个"。 */
               pushHistory(hex, d[0], d[1], d[2]);
               valEl.innerHTML = `<span class="mono" style="user-select:text">${hex} · rgb(${d[0]}, ${d[1]}, ${d[2]})</span> `;
-              valEl.appendChild(btn('复制 HEX', 'btn-sm btn-text', () => copyText(hex)));
-            } catch (err) { toast('取色失败', 'error'); }
+              valEl.appendChild(btn(T('复制 HEX'), 'btn-sm btn-text', () => copyText(hex)));
+            } catch (err) { toast(T('取色失败'), 'error'); }
             cleanup();
           }
           function onKey(e) { if (e.key === 'Escape') cleanup(); }
@@ -486,17 +487,17 @@
           if (my === pickSeq) picking = false;
         }
       }
-      page.appendChild(div('card', div('card-title', '取色'),
-        btn('开始取色', 'btn-primary btn-lg', pick, 'target'),
+      page.appendChild(div('card', div('card-title', T('取色')),
+        btn(T('开始取色'), 'btn-primary btn-lg', pick, 'target'),
         div('form-row', preview, valEl),
-        div('field-hint', '点击后截取当前屏幕，在放大镜中选取像素颜色，按 Esc 退出')));
-      page.appendChild(div('card', div('card-title', '复制为'),
-        div('field-hint', '取色后这里会出现各种可直接粘贴的写法'),
+        div('field-hint', T('点击后截取当前屏幕，在放大镜中选取像素颜色，按 Esc 退出'))));
+      page.appendChild(div('card', div('card-title', T('复制为')),
+        div('field-hint', T('取色后这里会出现各种可直接粘贴的写法')),
         formatsBox));
-      page.appendChild(div('card', div('card-title', '历史色板'),
-        div('field-hint', '点色块可回填到上方并查看各格式'),
+      page.appendChild(div('card', div('card-title', T('历史色板')),
+        div('field-hint', T('点色块可回填到上方并查看各格式')),
         historyBox,
-        div('form-row', btn('清空历史', 'btn-sm btn-text', () => {
+        div('form-row', btn(T('清空历史'), 'btn-sm btn-text', () => {
           history.length = 0;
           paintHistory();
         }))));
@@ -508,7 +509,7 @@
   });
 
   /* ---------- 屏幕坐标拾取 ---------- */
-  register({
+  register({ i18n: true,
     id: 'coords-picker', name: '屏幕坐标拾取', nameEn: 'Screen Coordinates', module: MOD, icon: 'crosshair',
     desc: '实时获取鼠标屏幕坐标（DIP 与物理像素）', descEn: 'Read the live mouse position in DIPs and physical pixels',
     keywords: ['坐标', '鼠标', '屏幕'],
@@ -534,7 +535,7 @@
       if (!lcTimer) window.App.onCleanup(stopTimer);
       const sw = window.ui.switchEl(false, (v) => {
         if (v) {
-          if (!isDesktop) { sw.set(false); return toast('桌面端可用', 'warn'); }
+          if (!isDesktop) { sw.set(false); return toast(T('桌面端可用'), 'warn'); }
           const my = ++timerSeq;
           timer = setInterval(async () => {
             try {
@@ -552,16 +553,16 @@
       const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '16px' } });
       grid.appendChild(div('', h('div', { class: 'field-hint' }, 'X (DIP)'), xEl));
       grid.appendChild(div('', h('div', { class: 'field-hint' }, 'Y (DIP)'), yEl));
-      grid.appendChild(div('', h('div', { class: 'field-hint' }, 'X (物理像素)'), pxEl));
-      grid.appendChild(div('', h('div', { class: 'field-hint' }, 'Y (物理像素)'), pyEl));
-      page.appendChild(div('card', div('card-title', '实时坐标'),
-        div('form-row', h('span', { class: 'form-label' }, '开始'), sw, h('span', { class: 'field-hint' }, '开启后移动鼠标查看实时坐标')),
+      grid.appendChild(div('', h('div', { class: 'field-hint' }, T('X (物理像素)')), pxEl));
+      grid.appendChild(div('', h('div', { class: 'field-hint' }, T('Y (物理像素)')), pyEl));
+      page.appendChild(div('card', div('card-title', T('实时坐标')),
+        div('form-row', h('span', { class: 'form-label' }, T('开始')), sw, h('span', { class: 'field-hint' }, T('开启后移动鼠标查看实时坐标'))),
         grid));
     }
   });
 
   /* ---------- 随机生成器 ---------- */
-  register({
+  register({ i18n: true,
     id: 'random-gen', name: '随机生成器', nameEn: 'Random Generator', module: MOD, icon: 'dice',
     desc: 'UUID、随机数字、随机字符串、手机号测试数据', descEn: 'Generate random numbers, strings and UUIDs',
     keywords: ['随机', 'uuid', '测试数据'],
@@ -615,7 +616,7 @@
             /* 首次进入字符串分支时按总量上限收紧条数（见 STR_TOTAL_CAP 的说明） */
             const maxByCap = Math.max(1, Math.floor(STR_TOTAL_CAP / len));
             if (i === 0 && n > maxByCap) {
-              toast(`长度 ${len} 时最多生成 ${maxByCap} 条（总量 200 万字符），已按上限截断`, 'warn', 3000);
+              toast(T('长度 {v0} 时最多生成 {v1} 条（总量 200 万字符），已按上限截断', { v0: len, v1: maxByCap }), 'warn', 3000);
               n = maxByCap;
             }
             const cs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -628,7 +629,7 @@
             /* 【提示只能弹一次】原来这句在 1000 次的循环体里：长度填 10 万时
              * 每生成一条就 toast 一次「长度上限 65536」，屏幕被同一条提示糊满、
              * 生成过程也被拖慢。只在第一条时提示。 */
-            if (i === 0 && wantLen > len) toast('长度上限 65536', 'warn');
+            if (i === 0 && wantLen > len) toast(T('长度上限 65536'), 'warn');
             lines.push([...arr].map(x => cs[x % cs.length]).join(''));
           } else if (kind === 'phone') {
             const prefixes = ['130','131','132','133','135','136','137','138','139','150','151','152','155','157','158','159','170','176','177','178','180','181','182','185','186','187','188','189','191','198'];
@@ -643,23 +644,23 @@
         out.innerHTML = '';
         const ta = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '220px' } });
         ta.value = lines.join('\n');
-        out.appendChild(div('form-row', btn('复制全部', 'btn-sm btn-secondary', () => copyText(ta.value)), h('span', { class: 'field-hint' }, `${lines.length} 条`)));
+        out.appendChild(div('form-row', btn(T('复制全部'), 'btn-sm btn-secondary', () => copyText(ta.value)), h('span', { class: 'field-hint' }, T('{v0} 条', { v0: lines.length }))));
         out.appendChild(ta);
       }
-      page.appendChild(div('card', div('card-title', '数量'), countIn));
-      page.appendChild(div('card', div('card-title', '生成'),
+      page.appendChild(div('card', div('card-title', T('数量')), countIn));
+      page.appendChild(div('card', div('card-title', T('生成')),
         div('form-row', btn('UUID', 'btn-secondary', () => gen('uuid')),
-          btn('随机数字', 'btn-secondary', () => gen('num')), rangeA, '~', rangeB),
-        div('form-row', btn('随机字符串', 'btn-secondary', () => gen('str')), h('span', { class: 'field-hint' }, '长度'), lenIn),
-        div('form-row', btn('随机手机号', 'btn-secondary', () => gen('phone')),
-          btn('随机姓名', 'btn-secondary', () => gen('name')))));
-      page.appendChild(div('card', div('card-title', '结果'), out));
+          btn(T('随机数字'), 'btn-secondary', () => gen('num')), rangeA, '~', rangeB),
+        div('form-row', btn(T('随机字符串'), 'btn-secondary', () => gen('str')), h('span', { class: 'field-hint' }, T('长度')), lenIn),
+        div('form-row', btn(T('随机手机号'), 'btn-secondary', () => gen('phone')),
+          btn(T('随机姓名'), 'btn-secondary', () => gen('name')))));
+      page.appendChild(div('card', div('card-title', T('结果')), out));
       gen('uuid');
     }
   });
 
   /* ---------- 简易 HTTP 客户端 ---------- */
-  register({
+  register({ i18n: true,
     id: 'http-client', name: 'HTTP 客户端', nameEn: 'HTTP Client', module: MOD, icon: 'send',
     desc: 'GET/POST/PUT/DELETE 请求，自定义 Header 与请求体', descEn: 'Send HTTP requests and inspect status, headers and body',
     keywords: ['http', '请求', 'api', 'post', 'get'],
@@ -667,9 +668,9 @@
       const methodSel = h('select', { class: 'select' }, ...['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'].map(m => h('option', { value: m }, m)));
       const urlIn = h('input', { class: 'input mono', placeholder: 'https://api.example.com/...', style: { flex: '1' } });
       const headersTa = h('textarea', { class: 'pane-ta', placeholder: '{"Content-Type": "application/json"}', style: { minHeight: '80px' } });
-      const bodyTa = h('textarea', { class: 'pane-ta', placeholder: '请求体（JSON 或文本）…', style: { minHeight: '100px' } });
+      const bodyTa = h('textarea', { class: 'pane-ta', placeholder: T('请求体（JSON 或文本）…'), style: { minHeight: '100px' } });
       const respStatus = h('span', { class: 'field-hint' }, '');
-      const respTa = h('textarea', { class: 'pane-ta readonly mono', readonly: true, placeholder: '响应…', style: { minHeight: '260px' } });
+      const respTa = h('textarea', { class: 'pane-ta readonly mono', readonly: true, placeholder: T('响应…'), style: { minHeight: '260px' } });
       /* 【send 必须防重入】HTTP 请求动辄几秒，用户看不到进度就会连点「发送」；
        * 两个请求并发返回时，后完成的覆盖先完成的 —— 界面上响应区显示的
        * 可能是第一次请求的结果，而状态行写着第二次的状态，请求与响应对不上。
@@ -677,7 +678,7 @@
        * 这类 bug 历史上出现过 7 次，见 ui.js guard 的说明。 */
       const send = window.ui.guard(async () => {
         const url = urlIn.value.trim();
-        if (!url) return toast('请输入 URL', 'warn');
+        if (!url) return toast(T('请输入 URL'), 'warn');
         let headers = {};
         /* 【状态行要在校验之后才写"请求中…"】
          * 原来先写「请求中…」再解析 Header，解析失败时直接 return ——
@@ -686,9 +687,9 @@
           if (headersTa.value.trim()) headers = JSON.parse(headersTa.value);
         } catch (e) {
           respStatus.textContent = '';
-          return toast('Header JSON 无效', 'error');
+          return toast(T('Header JSON 无效'), 'error');
         }
-        respStatus.textContent = '请求中…';
+        respStatus.textContent = T('请求中…');
         const method = methodSel.value;
         try {
           const r = await invoke(Channels.CHANNELS.NET.HTTP, { method, url, headers, body: bodyTa.value, timeoutMs: 30000 });
@@ -701,35 +702,35 @@
           respTa.value = '';
         }
       });
-      page.appendChild(div('card', div('card-title', '请求'),
-        div('form-row', methodSel, urlIn, btn('发送', 'btn-primary', send, 'send')),
+      page.appendChild(div('card', div('card-title', T('请求')),
+        div('form-row', methodSel, urlIn, btn(T('发送'), 'btn-primary', send, 'send')),
         div('form-row', h('span', { class: 'form-label' }, 'Headers'), headersTa),
         div('form-row', h('span', { class: 'form-label' }, 'Body'), bodyTa)));
-      page.appendChild(div('card', div('card-title', '响应', respStatus), respTa, div('form-row', btn('复制响应', 'btn-sm btn-secondary', () => copyText(respTa.value)))));
+      page.appendChild(div('card', div('card-title', T('响应'), respStatus), respTa, div('form-row', btn(T('复制响应'), 'btn-sm btn-secondary', () => copyText(respTa.value)))));
     }
   });
 
   /* ---------- 本地静态服务器 ---------- */
-  register({
+  register({ i18n: true,
     id: 'static-server', name: '本地静态服务器', nameEn: 'Static Server', module: MOD, icon: 'server',
     desc: '一键将目录变为 HTTP 服务，用于前端页面预览', descEn: 'Serve a folder over HTTP for quick local testing',
     keywords: ['服务器', '静态', 'http', 'localhost'],
     render(page) {
-      const dirIn = h('input', { class: 'input', placeholder: '要服务的目录', style: { flex: '1' } });
-      const pickBtn = btn('选择目录', 'btn-secondary btn-sm', async () => {
+      const dirIn = h('input', { class: 'input', placeholder: T('要服务的目录'), style: { flex: '1' } });
+      const pickBtn = btn(T('选择目录'), 'btn-secondary btn-sm', async () => {
         try {
           const d = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
           if (d && d[0]) dirIn.value = d[0];
         } catch (e) {
-          if (dirIn.isConnected) toast('打开目录选择框失败：' + String((e && e.message) || e), 'error');
+          if (dirIn.isConnected) toast(T('打开目录选择框失败：') + String((e && e.message) || e), 'error');
         }
       });
       const portIn = h('input', { class: 'input input-sm', type: 'number', value: '8128', style: { width: '100px' } });
-      const statusEl = h('span', { class: 'field-hint' }, '未启动');
+      const statusEl = h('span', { class: 'field-hint' }, T('未启动'));
       const logEl = div('term', '');
       let running = false;
-      const startBtn = btn('启动服务', 'btn-primary', start, 'play');
-      const stopBtn = btn('停止服务', 'btn-danger-plain', stop, 'square');
+      const startBtn = btn(T('启动服务'), 'btn-primary', start, 'play');
+      const stopBtn = btn(T('停止服务'), 'btn-danger-plain', stop, 'square');
       stopBtn.disabled = true;
       /* 把「运行中」的界面状态收成一处，启动/停止/回填都走它 ——
        * 否则三处各写一遍，很容易像原来那样漏掉某条路径的按钮状态。 */
@@ -737,7 +738,7 @@
         running = true;
         startBtn.disabled = true; stopBtn.disabled = false;
         if (r && r.url) {
-          statusEl.innerHTML = `<span class="status-ok">● 运行中</span> <a href="#" id="srv-link" style="color:var(--primary-text)">${escapeHtml(r.url)}</a>`;
+          statusEl.innerHTML = T('<span class="status-ok">● 运行中</span> <a href="#" id="srv-link" style="color:var(--primary-text)">{v0}</a>', { v0: escapeHtml(r.url) });
           const link = statusEl.querySelector('#srv-link');
           if (link) link.addEventListener('click', (e) => {
             e.preventDefault();
@@ -745,24 +746,24 @@
             catch (err) { toast(window.api.errText(err), 'error'); }
           });
         } else {
-          statusEl.innerHTML = `<span class="status-ok">● 运行中</span>`;
+          statusEl.innerHTML = T('<span class="status-ok">● 运行中</span>');
         }
       }
       function paintStopped() {
         running = false;
-        statusEl.textContent = '已停止';
+        statusEl.textContent = T('已停止');
         startBtn.disabled = false; stopBtn.disabled = true;
       }
       async function start() {
-        if (!dirIn.value.trim()) return toast('请先选择目录', 'warn');
+        if (!dirIn.value.trim()) return toast(T('请先选择目录'), 'warn');
         /* 【防重入】SERVER.START 是一次 await；连点两下会发两次启动，
          * 第二次必然报「已有服务在运行」，看起来像出了错。 */
-        if (running) return toast('服务已在运行', 'warn');
+        if (running) return toast(T('服务已在运行'), 'warn');
         const pRaw = parseInt(portIn.value, 10);
         const port = Number.isFinite(pRaw) ? pRaw : 8128;
         /* 0、负数和 65536 以上都不是合法端口；不要交给主进程去 listen
          * 再抛一句难懂的 EACCES/EADDRINUSE，先在界面上说清楚。 */
-        if (port < 1 || port > 65535) return toast('端口必须在 1–65535 之间', 'warn');
+        if (port < 1 || port > 65535) return toast(T('端口必须在 1–65535 之间'), 'warn');
         running = true;
         startBtn.disabled = true;
         try {
@@ -787,7 +788,7 @@
           paintStopped();
         } catch (e) {
           if (!pageAlive) return;
-          toast('停止服务失败：' + window.api.errText(e), 'error');
+          toast(T('停止服务失败：') + window.api.errText(e), 'error');
         }
       }
       /* 【日志订阅要能停、也要能接回】
@@ -826,8 +827,8 @@
            * 拿到「已有服务在运行」，而停止按钮是禁用的 —— 正是注释里那个死局。
            * 至少要把「查不到」如实显示出来，别让用户以为自己看到的是确定状态。 */
           if (!pageAlive || !dirIn.isConnected) return;
-          statusEl.textContent = '状态查询失败：' + String((e && e.message) || e);
-          toast('无法查询本地服务状态：' + String((e && e.message) || e), 'warn');
+          statusEl.textContent = T('状态查询失败：') + String((e && e.message) || e);
+          toast(T('无法查询本地服务状态：') + String((e && e.message) || e), 'warn');
           /* 【给用户一条退路】查不到状态时若仍让「启动」可点、把「停止」禁用，
            * 服务实际在跑的话就会卡在「启动报已有服务、停止点不了」。
            * 保持未知态：禁止再启动，但允许点停止（对没在跑的服务是空操作）。 */
@@ -860,21 +861,21 @@
         window.App.onCleanup(() => { pageAlive = false; stopLog(); });
       }
       syncServerStatus();
-      page.appendChild(div('card', div('card-title', '服务配置'),
+      page.appendChild(div('card', div('card-title', T('服务配置')),
         div('form-row', dirIn, pickBtn),
-        div('form-row', h('span', { class: 'form-label' }, '端口'), portIn, startBtn, ' ', stopBtn, statusEl)));
-      page.appendChild(div('card', div('card-title', '访问日志'), logEl));
+        div('form-row', h('span', { class: 'form-label' }, T('端口')), portIn, startBtn, ' ', stopBtn, statusEl)));
+      page.appendChild(div('card', div('card-title', T('访问日志')), logEl));
     }
   });
 
   /* ---------- Markdown 预览 ---------- */
-  register({
+  register({ i18n: true,
     id: 'markdown-preview', name: 'Markdown 预览', nameEn: 'Markdown Preview', module: 'office', icon: 'book',
     desc: 'Markdown 实时渲染预览，支持导出 HTML', descEn: 'Render Markdown with a live preview pane',
     keywords: ['markdown', 'md', '预览'],
     render(page) {
       const alive = () => page.isConnected !== false;
-      const ta = h('textarea', { class: 'pane-ta', placeholder: '在这里输入 Markdown，右侧实时预览…', style: { minHeight: '380px' } });
+      const ta = h('textarea', { class: 'pane-ta', placeholder: T('在这里输入 Markdown，右侧实时预览…'), style: { minHeight: '380px' } });
       const view = h('div', {
         class: 'md-view', style: {
           minHeight: '380px', padding: '18px', border: '1px solid var(--border)', borderRadius: '6px',
@@ -886,7 +887,7 @@
        * 而 office.js 的 Markdown 预览与 text-tools.js 的笔记预览用的是同一个
        * 类名：用户没打开过本页时，那两处的标题/代码块/表格全是浏览器默认样式。
        * 收进全局样式表后三处一致，这里不再注入。 */      function renderMd() {
-        if (!window.marked) { view.innerHTML = '<span class="field-err">marked 库未加载</span>'; return; }
+        if (!window.marked) { view.innerHTML = '<span class="field-err">' + T('marked 库未加载') + '</span>'; return; }
         if (!window.DOMPurify) { view.textContent = ta.value; return; }  // 降级：无 sanitizer 时不渲染 HTML
         try { view.innerHTML = DOMPurify.sanitize(window.marked.parse(ta.value || '')); }
         catch (e) { view.innerHTML = '<span class="field-err">' + escapeHtml(e.message) + '</span>'; }
@@ -903,9 +904,9 @@
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'document.html' });
           if (!p || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, html);
-          if (alive()) toast('已导出：' + p, 'success');
+          if (alive()) toast(T('已导出：') + p, 'success');
         } catch (e) {
-          if (alive()) toast('导出失败：' + window.api.errText(e), 'error');
+          if (alive()) toast(T('导出失败：') + window.api.errText(e), 'error');
         }
       }
       async function openFile() {
@@ -918,32 +919,32 @@
           ta.value = r.content;
           renderMd();
         } catch (e) {
-          if (alive()) toast('打开失败：' + window.api.errText(e), 'error');
+          if (alive()) toast(T('打开失败：') + window.api.errText(e), 'error');
         }
       }
       ta.addEventListener('input', window.ui.debounce(renderMd, 200));
-      page.appendChild(div('card', div('card-title', 'Markdown 源文本',
-        btn('打开文件', 'btn-sm btn-secondary', openFile), ' ',
-        btn('导出 HTML', 'btn-sm btn-secondary', exportHtml)),
+      page.appendChild(div('card', div('card-title', T('Markdown 源文本'),
+        btn(T('打开文件'), 'btn-sm btn-secondary', openFile), ' ',
+        btn(T('导出 HTML'), 'btn-sm btn-secondary', exportHtml)),
         ta));
-      page.appendChild(div('card', div('card-title', '预览'), view));
+      page.appendChild(div('card', div('card-title', T('预览')), view));
       window.PasteDrop.attach(page, {
         toolId: 'markdown-preview', accept: ['md', 'markdown', 'txt'], single: true,
         onFiles(entries) { ta.value = entries[0].text; renderMd(); }
       });
-      ta.value = '# 核核工具箱\n\n**Markdown 实时预览**\n\n- 支持 `代码`\n- 支持表格\n\n| 工具 | 状态 |\n|---|---|\n| 预览 | ✅ |\n\n> 即开即用，无广告\n';
+      ta.value = T('# 核核工具箱\n\n**Markdown 实时预览**\n\n- 支持 `代码`\n- 支持表格\n\n| 工具 | 状态 |\n|---|---|\n| 预览 | ✅ |\n\n> 即开即用，无广告\n');
       renderMd();
     }
   });
 
   /* ---------- 文档对比 ---------- */
-  register({
+  register({ i18n: true,
     id: 'diff-tool', name: '文档对比', nameEn: 'Document Diff', module: 'office', icon: 'git-compare',
     desc: '两个文本/代码文件逐行差异对比，高亮增删', descEn: 'Compare two texts or documents line by line',
     keywords: ['对比', 'diff', '差异'],
     render(page) {
-      const ta1 = h('textarea', { class: 'pane-ta mono', placeholder: '原始文本（或打开文件）…', style: { minHeight: '140px' } });
-      const ta2 = h('textarea', { class: 'pane-ta mono', placeholder: '修改后文本…', style: { minHeight: '140px' } });
+      const ta1 = h('textarea', { class: 'pane-ta mono', placeholder: T('原始文本（或打开文件）…'), style: { minHeight: '140px' } });
+      const ta2 = h('textarea', { class: 'pane-ta mono', placeholder: T('修改后文本…'), style: { minHeight: '140px' } });
       const result = div('');
       function openTo(ta) {
         return async () => {
@@ -955,7 +956,7 @@
             if (!ta.isConnected) return;
             ta.value = r.content;
           } catch (e) {
-            if (ta.isConnected) toast('打开文件失败：' + String((e && e.message) || e), 'error');
+            if (ta.isConnected) toast(T('打开文件失败：') + String((e && e.message) || e), 'error');
           }
         };
       }
@@ -963,7 +964,7 @@
         // LCS diff（超过 4000x4000 时截断，避免 O(n*m) 内存爆炸）
         const CAP = 4000;
         if (aLines.length > CAP || bLines.length > CAP) {
-          window.ui.toast('文件较大，仅对比前 ' + CAP + ' 行', 'warn');
+          window.ui.toast(T('文件较大，仅对比前 ') + CAP + T(' 行'), 'warn');
           aLines = aLines.slice(0, CAP);
           bLines = bLines.slice(0, CAP);
         }
@@ -988,9 +989,9 @@
         const ops = diff(ta1.value.split(/\r?\n/), ta2.value.split(/\r?\n/));
         const adds = ops.filter(o => o[0] === '+').length, dels = ops.filter(o => o[0] === '-').length;
         result.appendChild(div('form-row',
-          h('span', { class: 'tag tag-green' }, `+ ${adds} 行新增`),
-          h('span', { class: 'tag tag-red' }, `- ${dels} 行删除`),
-          btn('复制结果', 'btn-sm btn-secondary', () => copyText(ops.map(([t, l]) => (t === '+' ? '+ ' : t === '-' ? '- ' : '  ') + l).join('\n')))));
+          h('span', { class: 'tag tag-green' }, T('+ {v0} 行新增', { v0: adds })),
+          h('span', { class: 'tag tag-red' }, T('- {v0} 行删除', { v0: dels })),
+          btn(T('复制结果'), 'btn-sm btn-secondary', () => copyText(ops.map(([t, l]) => (t === '+' ? '+ ' : t === '-' ? '- ' : '  ') + l).join('\n')))));
         const box = div('term');
         box.style.maxHeight = '460px';
         for (const [type, line] of ops) {
@@ -1002,9 +1003,9 @@
         }
         result.appendChild(box);
       }
-      page.appendChild(div('card', div('card-title', '文本 A', btn('打开文件', 'btn-sm btn-secondary', openTo(ta1))), ta1));
-      page.appendChild(div('card', div('card-title', '文本 B', btn('打开文件', 'btn-sm btn-secondary', openTo(ta2))), ta2));
-      page.appendChild(div('card', div('card-title', '差异对比'), div('form-row', btn('开始对比', 'btn-primary', run)), result));
+      page.appendChild(div('card', div('card-title', T('文本 A'), btn(T('打开文件'), 'btn-sm btn-secondary', openTo(ta1))), ta1));
+      page.appendChild(div('card', div('card-title', T('文本 B'), btn(T('打开文件'), 'btn-sm btn-secondary', openTo(ta2))), ta2));
+      page.appendChild(div('card', div('card-title', T('差异对比')), div('form-row', btn(T('开始对比'), 'btn-primary', run)), result));
       window.PasteDrop.attach(page, {
         toolId: 'diff-tool',
         accept: ['txt', 'md', 'markdown', 'json', 'csv', 'log', 'js', 'ts', 'py', 'java', 'c', 'cpp', 'h', 'css', 'html', 'xml', 'yaml', 'yml', 'ini', 'conf'],

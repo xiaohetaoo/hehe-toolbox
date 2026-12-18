@@ -7,7 +7,7 @@
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'media';
 
-const T = (zh, vars) => TT('screenrec', zh, vars);
+const T = (zh, vars) => (typeof TT === 'function' ? TT('screenrec', zh, vars) : zh);
 register({ i18n: true,
     id: 'screen-rec', name: '屏幕录制', nameEn: 'Screen Record', module: MOD, icon: 'film',
     desc: '录制全屏或框选区域为 MP4，可选麦克风与摄像头画中画、暂停恢复、直出 GIF', descEn: 'Record the screen or a region, optionally with microphone and camera overlay',

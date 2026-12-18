@@ -9,7 +9,7 @@
   /* 文案取词（与 qr / hash 同一套约定）：以中文原文作键，
    * 中文模式下 TT 直接返回调用点字面量、不查表，所以中文界面零行为改动。
    * 英文表在 js/tools/i18n.js 的 exif 域。 */
-  const T = (zh, vars) => TT('exif', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('exif', zh, vars) : zh);
 
 register({
     id: 'exif-view', name: 'EXIF 信息查看', nameEn: 'EXIF Viewer', module: MOD, icon: 'eye', i18n: true,

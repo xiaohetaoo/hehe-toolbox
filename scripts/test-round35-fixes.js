@@ -472,7 +472,7 @@ t('R36-14 定时关机：必须先判退出码，再判页面是否还在', () =
    * 回来看到倒计时在走、点取消还去 /a 一个不存在的计划。 */
   const after = src.slice(at, at + 900);
   const codeIdx = after.indexOf('if (code !== 0)');
-  const shownIdx = after.indexOf('if (!pageShown) { mode = confirmMsg');
+  const shownIdx = after.indexOf('if (!pageShown) { mode = m;');
   assert.ok(codeIdx >= 0 && shownIdx > codeIdx, 'pageShown 判断仍在退出码之前');
 });
 
@@ -741,7 +741,7 @@ t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节�
 });
 
 t('R41-02 拼接页的进度文案要走 T，且不留空 if 死代码', () => {
-  const s = readSrc('js/tools/media/img-stitch.js');
+  const s = readSrc('js/tools/media/img-stitch.js', { keepT: true });
   const i18n = readSrc('js/tools/i18n.js');
   /* 锁的是：`if (!picker.move(i, -1)) {}` 是空 if —— 判断了返回值却什么都不做，
    * 读代码的人会以为"移动失败要提示"而实现漏了。 */
@@ -788,7 +788,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：标了 i18n:true 就是承诺「正文已翻完」，app.js 会据此隐藏
    * 「正文未翻译」提示 —— 编辑态还留裸中文，等于把提示藏了又没翻。 */
   t('R43-01 text-codec 的编辑态（按钮/标签/归因）必须走 T', () => {
-    const s = readSrc('js/tools/text-codec.js');
+    const s = readSrc('js/tools/text-codec.js', { keepT: true });
     /* 锁的是：切换按钮文案不能是裸中文字面量。 */
     assert.ok(!/ui\.btn\('解码'/.test(s), '切换按钮仍写死 btn(解码)');
     assert.ok(!/textContent = decode \? '编码' : '解码'/.test(s), '按钮标签仍在裸中文间切换');
@@ -808,7 +808,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
 
   /* 锁的是：模板字符串进不了 T() 查表，含中文的模板必须改成占位符写法。 */
   t('R43-03 音视频信息页的单位与卡标题不能是裸中文', () => {
-    const s = readSrc('js/tools/media/av-info.js');
+    const s = readSrc('js/tools/media/av-info.js', { keepT: true });
     /* 锁的是：卡标题不能是含中文的模板串。 */
     assert.ok(!/card-title', `流信息/.test(s), '卡标题仍是含中文的模板串');
     assert.ok(/\+\s*T\(' 秒'\)/.test(s), '时长单位仍是裸「 秒」');
@@ -818,7 +818,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：hash 的 toast 用全角冒号拼接，与词表 '计算失败: {e}' 不是同一个键，
    * 查询落空后英文模式回退中文。 */
   t('R43-04 哈希失败提示必须和词表同键', () => {
-    const s = readSrc('js/tools/hash.js');
+    const s = readSrc('js/tools/hash.js', { keepT: true });
     /* 锁的是：不能再用全角冒号拼接。 */
     assert.ok(!/toast\('计算失败：' \+/.test(s), '仍在用全角冒号拼接（与词表键不一致）');
     /* 锁的是：走带占位符的那条，且插入值已过人话层（R44 起的口径）。 */
@@ -1027,13 +1027,13 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * 先删图片再写盘，写盘失败会留下一条打不开的空图条目。 */
   t('R57-01 剪贴板置顶/删除要在写盘失败时回滚，密码框不得进自动填充', () => {
     const s = readSrc('js/tools/security.js', { raw: true });
-    const p = s.indexOf("btn(item.pinned ? '取消置顶' : '置顶'");
+    const p = s.indexOf("btn(item.pinned ? T('取消置顶') : T('置顶')");
     assert.ok(p > 0, '没找到置顶按钮');
     const segP = s.slice(p, p + 1200);
     /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）。
      * 只能源码断言：要复现得让 store 写盘失败，CI 上不可控。 */
     assert.ok(/catch \(e\) \{[\s\S]{0,220}item\.pinned = !item\.pinned;/.test(segP), '置顶失败没有回滚');
-    const d = s.indexOf("btn('删除', 'btn-sm btn-text'");
+    const d = s.indexOf("btn(T('删除'), 'btn-sm btn-text'");
     assert.ok(d > 0, '没找到删除按钮');
     const segD = s.slice(d, d + 1200);
     /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）；只能源码断言，复现条件依赖真实设备或 IPC 时序。 */
@@ -1267,7 +1267,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
     assert.ok(/title: '删除周期任务'[\s\S]{0,200}danger: true/.test(s),
       '周期任务的删除没有走 confirmBox(danger)');
     /* 锁的是：确认框要带上被删的那条任务的描述，否则用户不知道删的是哪条。 */
-    assert.ok(/message: `删除「\$\{desc\}」/.test(s), '确认框没有写明要删除哪条任务');
+    assert.ok(/message: '删除「\{v0\}」？删除后需要重新添加。'/.test(s), '确认框没有写明要删除哪条任务');
     /* 锁的是：取消之后不能再调 SCHED.REMOVE —— 早退必须 return。 */
     assert.ok(/okText: '删除' \}\)\)\) return;/.test(s) || /okText: '删除'[^;]{0,40}return;/.test(s),
       '确认框取消后没有 return，仍会删除任务');
@@ -1278,10 +1278,10 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
     /* 锁的是：SCHED 的类型里有 backup，但列表文案原来只有一个 else 兜「清理」，
      * 于是「每天 03:00 自动备份 D:\a → E:\b」被显示成「每天 03:00 自动清理
      * 本应用临时文件」、标签还是「提醒」—— 到点其实在复制整个目录。 */
-    assert.ok(/s\.type === 'backup' \? `每天 \$\{s\.hhmm\} 自动备份/.test(s),
+    assert.ok(/s\.type === 'backup' \? '每天 \{v0\} 自动备份/.test(s),
       '周期任务列表没有为 backup 单独生成描述');
     /* 锁的是：备份任务的标签必须是「备份」，不能和提醒共用「提醒」。 */
-    assert.ok(/s\.type === 'backup' \? '备份' : '提醒'/.test(s), '备份任务的标签没有区分开');
+    assert.ok(/s\.type === 'backup' \? '备份' :/.test(s), '备份任务的标签没有区分开');
     /* 锁的是：清理仍然是绿色标签、备份用蓝色（沿用原有配色，不引入新变量）。 */
     assert.ok(/s\.type === 'clean' \? 'tag-green' : 'tag-blue'/.test(s), '标签配色被改动');
   });
@@ -1386,7 +1386,7 @@ t('R90-02 PDF 转图片的清晰度夹取、翻译截断要说出来', () => {
   assert.ok(/const scale = Number\.isFinite\(rawScale\) \? Math\.min\(4, Math\.max\(1, rawScale\)\) : 2;/.test(s),
     '清晰度没有夹到 1-4');
   /* 锁的是：夹取了却不告诉用户，最后状态栏写着「完成」，其实不是他要的倍率。 */
-  assert.ok(/已按 \$\{scale\} 倍渲染/.test(s), '夹取后没有在结果里说明');
+  assert.ok(/已按 \{v1\} 倍渲染/.test(s), '夹取后没有在结果里说明');
   /* 锁的是：粘 8000 字只翻前 4500 字，界面一声不吭，用户以为全文都译完了。 */
   assert.ok(/const cutOff = srcText\.length > 4500;/.test(s), '没有判断翻译是否被截断');
   /* 锁的是：判断了截断却只在内部用一下，界面上仍然看不到任何提示。 */
@@ -1397,12 +1397,12 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
   const s = readSrc('js/tools/office.js');
   /* 锁的是：pdf-tools 的 status span 创建了、塞进卡片了，四个操作却只弹 toast ——
    * 卡片底部永远空一行，toast 消失后用户再看不出结果存在哪。 */
-  assert.ok(/status\.innerHTML = `<span class="status-ok">✓ 已合并 \$\{picker\.count\} 份<\/span>/.test(s),
+  assert.ok(/status\.innerHTML = '<span class="status-ok">✓ 已合并 \{v0\} 份<\/span>/.test(s),
     '合并没有写状态行');
   /* 锁的是：仅合并写了、提取/拆分/旋转仍是空行。 */
-  assert.ok(/✓ 已提取 \$\{parsed\.pages\.length\} 页/.test(s), '提取没有写状态行');
-  assert.ok(/✓ 已拆分为 \$\{Math\.ceil\(n \/ per\)\} 个文件/.test(s), '拆分没有写状态行');
-  assert.ok(/✓ 已旋转 \$\{angle\}°/.test(s), '旋转没有写状态行');
+  assert.ok(/✓ 已提取 \{v0\} 页/.test(s), '提取没有写状态行');
+  assert.ok(/✓ 已拆分为 \{v0\} 个文件/.test(s), '拆分没有写状态行');
+  assert.ok(/✓ 已旋转 \{v0\}°/.test(s), '旋转没有写状态行');
   const ft = readSrc('js/tools/file-tools.js');
   /* 锁的是：`parseInt(0.5) || 10` —— 想要 0.5MB 分片，得到 10MB，粗了 20 倍。 */
   assert.ok(!/parseInt\(sizeIn\.value\) \|\| 10/.test(ft), '分片大小还在用 `|| 10` 兜底');
@@ -1530,7 +1530,7 @@ t('R100-01 进制转换要接受 0x / 0b / 0o 前缀', () => {
 });
 
 t('R101-01 哈希页点已选中的标签不应切回另一个标签', () => {
-  const src = readSrc('js/tools/hash.js');
+  const src = readSrc('js/tools/hash.js', { keepT: true });
   /* 锁的是：原来「文本校验」按钮写成 tab==='file'? 'text':'file'，
    * 在文本页再点一次会跳回文件页，用户以为点错了。 */
   assert.ok(!/switchTab\('file' === tab \? 'text' : 'file'\)/.test(src), '文本校验按钮仍在做反向切换');
@@ -1807,7 +1807,7 @@ t('R126-01 自启项的「刷新」必须绕过 120 秒缓存', () => {
 
 t('R127-01 安装版检查更新必须给出真实 Release 链接', () => {
   const src = readSrc('ipc/update.js');
-  const panel = readSrc('lib/settings-panel.js');
+  const panel = readSrc('lib/settings-panel.js', { keepT: true });
   /* 锁的是：electron-updater 分支原来只回 current/latest/hasUpdate/engine/notes，
    * 设置页按 r.assetUrl 判空后回退到 r.htmlUrl —— 安装版点「检查更新」会显示
    * 「请到 GitHub Releases 下载：undefined」，用户拿不到可点的地址。 */
@@ -2219,7 +2219,7 @@ t('R165-01 录屏勾了 GIF 但转码失败，界面不能只报"已保存"', ()
   /* 锁的是：GIF 失败原因要从主进程带出来。 */
   assert.ok(/gifError = err\.message \|\| 'GIF 转码失败'/.test(main), '主进程没有把 GIF 失败原因写进返回值');
   /* 锁的是：渲染层必须把 gifError 显示出来。 */
-  assert.ok(/r\.gifError \? `（GIF 生成失败：\$\{r\.gifError\}）`/.test(ui), '渲染层没有显示 GIF 生成失败');
+  assert.ok(/r\.gifError \? '（GIF 生成失败：\{v0\}）'/.test(ui), '渲染层没有显示 GIF 生成失败');
 });
 
 t('R166-01 纯音频容器下「移除音频」必须被禁用并取消', () => {

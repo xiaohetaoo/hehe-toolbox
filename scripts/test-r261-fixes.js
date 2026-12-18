@@ -23,7 +23,7 @@ t('R261-01 视频截帧过期轮次不再复位新一轮状态', () => {
 
 t('R261-02 EXIF 清除保存副本的唯一路径异常与离页收口', () => {
   /* 锁的是：UNIQUE_PATH 在 try 外，reject 会变成未处理拒绝且界面无提示。 */
-  assert.ok(/const cleanBtn = btn\(T\('清除 EXIF 并保存副本'\)[\s\S]{0,420}try \{\s+const out = await invoke\(Channels\.CHANNELS\.FS\.UNIQUE_PATH/.test(MEDIA),
+  assert.ok(/const cleanBtn = btn\('清除 EXIF 并保存副本', 'btn-danger-plain', async \(\) => \{[\s\S]{0,420}try \{\s+const out = await invoke\(Channels\.CHANNELS\.FS\.UNIQUE_PATH/.test(MEDIA),
     'EXIF 唯一路径调用未纳入 try');
   /* 锁的是：等唯一路径/写盘期间换图或离页，仍写副本或把提示弹到别的页面。 */
   assert.ok(/UNIQUE_PATH[\s\S]{0,220}if \(my !== analyzeSeq \|\| !result\.isConnected\) return;[\s\S]{0,420}if \(my === analyzeSeq && result\.isConnected\) toast\(/.test(MEDIA),
@@ -32,7 +32,7 @@ t('R261-02 EXIF 清除保存副本的唯一路径异常与离页收口', () => {
 
 t('R261-03 FFmpeg 环境手动导入与图片拼接保存提示按存活收口', () => {
   /* 锁的是：选完 ffmpeg.exe 返回时已离页，仍刷新旧页或弹跨页提示。 */
-  assert.ok(/FFMPEG\.PICK\);\s+if \(disposed\) return;[\s\S]{0,200}if \(r\.picked && r\.picked\.length\) \{ toast\(T\('已导入：'\) \+ r\.picked\.join\('、'\), 'success'\); refresh\(\); \}/.test(MEDIA) &&
+  assert.ok(/FFMPEG\.PICK\);\s+if \(disposed\) return;[\s\S]{0,200}if \(r\.picked && r\.picked\.length\) \{ toast\('已导入：' \+ r\.picked\.join\('、'\), 'success'\); refresh\(\); \}/.test(MEDIA) &&
     /catch \(e\) \{ if \(!disposed\) toast\(String\(\(e && e\.message\) \|\| e\), 'error'\); \}/.test(MEDIA),
     'FFmpeg 手动导入缺少离页守卫');
   /* 锁的是：图片拼接保存框/写盘返回时已离页，仍写盘或把成功/失败提示弹到别的页面。 */

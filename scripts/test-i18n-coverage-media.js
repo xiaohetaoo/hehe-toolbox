@@ -110,7 +110,7 @@ t('I6 五个工具源码里真的用了 T() 且都标了 i18n: true', () => {
     /* 锁的是：迁移只做了表面 —— 只把表建好、源码里没有取词函数，
      * 所有文案就仍是中文。这里只要求「有 T 且转发给 TT」；
      * 带插值的页面可以写成 (zh, vars)（R111 起 img-stitch / screenshot-ocr 如此）。 */
-    assert.ok(/const T = \(zh(?:, vars)?\) => TT\('/.test(src), f + ' 没有定义 T');
+    assert.ok(/const T = \(zh(?:, vars)?\) => (?:\(typeof TT === 'function' \? )?TT\('/.test(src), f + ' 没有定义 T');
     /* 锁的是：迁移只做了表面 —— 文件标了 i18n: true、定义了 T，
      * 但实际几乎没把文案换过去（少于 5 处就等于没做）。 */
     const n = (src.match(/\bT\('/g) || []).length;

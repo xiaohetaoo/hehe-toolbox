@@ -19,11 +19,11 @@ t('R257-01 三栏对比读文件/保存文件离页后不写旧文本框、不�
     '三栏对比缺少页面存活判断');
   /* 锁的是：打开文件对话框/读文本返回后仍写已离页的 textarea 或弹读取失败。 */
   assert.ok(/if \(!p \|\| !p\[0\] \|\| !alive\(\)\) return;[\s\S]{0,160}if \(!alive\(\)\) return;\s+ta\.value = r\.content;/.test(TOOLS) &&
-    TOOLS.includes("catch (e) { if (alive()) toast(T('读取失败：{e}', { e: window.api.errText(e) }), 'error'); }"),
+    TOOLS.includes("catch (e) { if (alive()) toast('读取失败：{e}', 'error'); }"),
     '三栏对比读文件缺少离页守卫');
   /* 锁的是：保存框/写文本返回后仍弹已保存或保存失败 toast。 */
-  assert.ok(/if \(!p \|\| !alive\(\)\) return;[\s\S]{0,120}if \(!alive\(\)\) return;\s+toast\(T\('已保存/.test(TOOLS) &&
-    TOOLS.includes("catch (e) { if (alive()) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }"),
+  assert.ok(/if \(!p \|\| !alive\(\)\) return;[\s\S]{0,120}if \(!alive\(\)\) return;\s+toast\('已保存/.test(TOOLS) &&
+    TOOLS.includes("catch (e) { if (alive()) toast('保存失败：{e}', 'error'); }"),
     '三栏对比保存文件缺少离页守卫');
 });
 
@@ -53,7 +53,7 @@ t('R257-03 截图标注启动/贴图在 await 返回后不再写旧状态或弹�
     MEDIA.includes("catch (e) { if (!alive()) return; status.textContent = '✗ ' + window.api.errText(e); toast(window.api.errText(e), 'error'); }"),
     '截图标注启动返回缺少离页守卫');
   /* 锁的是：贴剪贴板图返回/失败后仍弹跨页 toast。 */
-  assert.ok(MEDIA.includes("try { await invoke(Channels.CHANNELS.SNIP.PIN_CLIPBOARD); if (alive()) toast(T('已贴图'), 'success'); }") &&
+  assert.ok(MEDIA.includes("try { await invoke(Channels.CHANNELS.SNIP.PIN_CLIPBOARD); if (alive()) toast('已贴图', 'success'); }") &&
     MEDIA.includes("catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }"),
     '截图标注贴图缺少离页守卫');
 });

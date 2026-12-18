@@ -147,6 +147,20 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/media/screen-rec.js',
   'js/tools/target-size.js',
   'js/tools/net-tools.js',
+  'js/tools/media/img-compress.js',
+  'js/tools/media/video-trim.js',
+  'js/tools/media/video-press.js',
+  'js/tools/file-unlock.js',
+  'js/tools/life.js',
+  'js/tools/chain.js',
+  'js/tools/win-layout.js',
+  'js/tools/pdf-plus.js',
+  'js/tools/security.js',
+  'js/tools/text-tools.js',
+  'js/tools/office.js',
+  'js/tools/dev.js',
+  'js/tools/file-tools.js',
+  'js/tools/sys-tools.js',
 ];
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，

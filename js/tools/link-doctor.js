@@ -1,5 +1,6 @@
 /* 模块：文件处理 —— 链接体检（目录联接 / 符号链接） */
 (function () {
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('linkdoctor', zh, vars) : zh);
   const Channels = window.Channels;   // IPC 通道名常量表（见 lib/channels.js）
   const { register } = window.Registry;
   const { div, btn, toast, confirmBox, renderTable, guard } = window.ui;
@@ -21,7 +22,6 @@
   };
   const ORDER = ['dead', 'loop', 'system', 'crossvol', 'opaque', 'ok'];
 
-  const T = (zh, vars) => TT('linkdoctor', zh, vars);
   register({ i18n: true,
     id: 'link-doctor',
     name: '链接体检', nameEn: 'Link Doctor',

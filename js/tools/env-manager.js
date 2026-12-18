@@ -14,7 +14,7 @@
   const { register } = window.Registry;
   const { div, btn, icon, toast, confirmBox, fmtBytes } = window.ui;
   const { invoke } = window.api;
-  const T = (zh, vars) => TT('env', zh, vars);
+  const T = (zh, vars) => (typeof TT === 'function' ? TT('env', zh, vars) : zh);
   const MOD = 'dev';
 
   register({

@@ -77,7 +77,7 @@ t('R269-03 快捷启动与命令收藏的迟到回调守卫并补命令删除确
     /if \(alive\(\)\) toast\('收藏失败：'/.test(TOOLS),
     '命令收藏添加流程缺少离页守卫');
   /* 锁的是：命令删除补确认框（danger）与失败兜底提示，和快捷项删除一致。 */
-  assert.ok(/title: '删除命令', message: `删除「\$\{r\.name\}」？`, danger: true, okText: '删除'/.test(TOOLS) &&
+  assert.ok(/title: '删除命令', message: '删除「\{v0\}」？', danger: true, okText: '删除'/.test(TOOLS) &&
     /if \(alive\(\)\) toast\('删除命令失败：'/.test(TOOLS),
     '命令删除缺少确认框或失败提示');
 });
