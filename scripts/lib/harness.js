@@ -207,6 +207,7 @@ function createSuite(opts) {
   const failSep = (opts && opts.failSep) || '  -> ';
   const order = (opts && opts.order === 'sequential') ? 'sequential' : 'deferred';
   let pass = 0, fail = 0;
+  let registered = 0, finished = false;
 
   /* deferred 模式的异步队列；sequential 模式的串行链。 */
   const pending = [];
@@ -222,6 +223,7 @@ function createSuite(opts) {
   };
 
   const t = (name, fn) => {
+    registered++;
     if (order === 'sequential') {
       /* 所有用例（含同步的）都串到同一条链上，严格按注册顺序出结果。 */
       chain = chain.then(() => {
@@ -251,6 +253,7 @@ function createSuite(opts) {
    * 【坑】原写法 `process.exit(...)` 会立刻终止 —— 若照搬同步 exit，
    * 异步用例根本跑不完，输出会静默少若干条而 FAIL 仍为 0。 */
   async function doneAsync() {
+    finished = true;
     if (pending.length) {
       await Promise.all(pending);
       pending.length = 0;
@@ -287,6 +290,16 @@ function createSuite(opts) {
       process.exit(1);
     });
   };
+
+  /* 注册过用例却从不调用 done() 时，Node 会按自然退出码 0 结束：
+   * 失败的用例打印了 FAIL 却被进程退出码掩盖，runner 与 CI 都会当成通过。 */
+  process.on('exit', () => {
+    if (!finished && registered > 0) {
+      console.log('FAIL  套件注册了 ' + registered + ' 条用例但没有调用 done()' + failSep +
+        '请在文件末尾调用 done()，否则用例结果与退出码不会被统计');
+      process.exitCode = 1;
+    }
+  });
 
   return { t, done, counts: () => ({ pass, fail }) };
 }

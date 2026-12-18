@@ -76,6 +76,18 @@ done();
   chk(extra.length === 0, '错误消息里的换行被折掉了，没有独立成行');
 }
 
+/* ---- 4b. 注册了用例却没调用 done() 必须判失败，不能静默退出 0 ---- */
+{
+  const script = `
+const H = require(${JSON.stringify(path.join(__dirname, 'lib', 'harness'))});
+const { t } = H;
+t('同步通过但漏调 done', () => {});
+`;
+  const r = cp.spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
+  chk(/^FAIL  套件注册了 1 条用例但没有调用 done\(\)/m.test(r.stdout), '漏调 done() 时打印 FAIL 收尾提示');
+  chk(r.status === 1, '漏调 done() 时退出码必须为 1，实际 ' + r.status);
+}
+
 /* ---- 5. readSrc 默认剥注释，raw 可选 ---- */
 {
   const code = H.readSrc('lib/expr-eval.js');
