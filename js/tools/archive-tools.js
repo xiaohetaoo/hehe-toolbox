@@ -10,6 +10,16 @@
  */
 (function () {
   const { toast } = window.ui;
+  function tr(key, fallback) {
+    try {
+      const i = window.i18n;
+      if (i && typeof i.t === 'function') {
+        const v = i.t(key);
+        if (v && v !== key) return v;
+      }
+    } catch (e) {}
+    return fallback;
+  }
 
   /* 把全局拖拽送来的文件按「压缩包 / 普通文件」分流到同一页的两个入口。
    *
@@ -47,7 +57,7 @@
         if (archives.length) {
           archivePicker.add(archives[0]);
           if (archives.length > 1) {
-            toast('一次只能解压一个压缩包，已放入第一个', 'info', 2500);
+            toast(tr('archiveTools.oneArchive', '一次只能解压一个压缩包，已放入第一个'), 'info', 2500);
           }
         }
         if (others.length) otherPicker.add(others);

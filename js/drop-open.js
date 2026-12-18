@@ -24,13 +24,25 @@
   let overlay = null;     // 拖拽时的全屏提示层
   let busy = false;       // 正在处理上一批，忽略新的
 
+  function tr(key, vars, fallback) {
+    try {
+      const i = window.i18n;
+      if (i && typeof i.t === 'function') {
+        const v = i.t(key, vars);
+        if (v && v !== key) return v;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+  function sep() { return (window.i18n && window.i18n.lang === 'en') ? ', ' : '、'; }
+
   function ensureOverlay() {
     if (overlay && overlay.isConnected) return overlay;
     overlay = document.createElement('div');
     overlay.className = 'drop-overlay';
     overlay.innerHTML = '<div class="drop-overlay-inner">'
       + '<div class="drop-overlay-icon"></div>'
-      + '<div class="drop-overlay-title">松开以打开</div>'
+      + '<div class="drop-overlay-title"></div>'
       + '<div class="drop-overlay-sub"></div>'
       + '</div>';
     document.body.appendChild(overlay);
@@ -41,7 +53,7 @@
     const o = ensureOverlay();
     const t = o.querySelector('.drop-overlay-title');
     const s = o.querySelector('.drop-overlay-sub');
-    if (t) t.textContent = text || '松开以打开';
+    if (t) t.textContent = text || tr('dropOpen.release', null, '松开以打开');
     if (s) s.textContent = sub || '';
     o.classList.add('on');
   }
@@ -88,7 +100,7 @@
       if (!hasFiles) return;
       e.preventDefault();
       const n = countItems(e.dataTransfer);
-      showOverlay('松开以打开', n > 0 ? (n + ' 个项目') : '');
+      showOverlay(tr('dropOpen.release', null, '松开以打开'), n > 0 ? tr('dropOpen.itemCount', { n }, n + ' 个项目') : '');
     }, false);
 
     document.addEventListener('dragenter', (e) => {
@@ -120,7 +132,7 @@
         /* 识别上一批还没结束时，新的拖拽会被丢掉；必须告诉用户，
          * 否则看起来像「拖了没反应」。 */
         if (window.ui && window.ui.toast) {
-          window.ui.toast('正在识别上一批文件，请稍候再拖入', 'warn', 2500);
+          window.ui.toast(tr('dropOpen.busy', null, '正在识别上一批文件，请稍候再拖入'), 'warn', 2500);
         }
         return;
       }
@@ -131,7 +143,7 @@
       try {
         await handleFiles(files);
       } catch (err) {
-        if (window.ui && window.ui.toast) window.ui.toast('打开失败：' + window.api.errText(err), 'error');
+        if (window.ui && window.ui.toast) window.ui.toast(tr('dropOpen.openFail', { e: window.api.errText(err) }, '打开失败：' + window.api.errText(err)), 'error');
       } finally {
         busy = false;
       }
@@ -150,7 +162,7 @@
     const ui = window.ui;
     const paths = files.map((f) => { try { return api.getPathForFile(f); } catch (e) { return null; } }).filter(Boolean);
     if (!paths.length) {
-      if (ui) ui.toast('无法获取文件路径（可能是从网络拖入的）', 'error');
+      if (ui) ui.toast(tr('dropOpen.noPath', null, '无法获取文件路径（可能是从网络拖入的）'), 'error');
       return;
     }
 
@@ -170,8 +182,8 @@
         if (shown === true) return;
       } catch (e) {
         /* 超级拖拽自己出错时不能把文件吞掉：继续走老路由。 */
-        if (ui) ui.toast('说明卡打开失败，改用工具路由：'
-          + (window.api.errText ? window.api.errText(e) : String((e && e.message) || e)), 'warn', 4000);
+        const em = window.api.errText ? window.api.errText(e) : String((e && e.message) || e);
+        if (ui) ui.toast(tr('dropOpen.superFail', { e: em }, '说明卡打开失败，改用工具路由：' + em), 'warn', 4000);
       }
     }
     await handleRoute(paths);
@@ -197,7 +209,7 @@
        * 走同一份配置），所以这里不再需要知道上限是多少。 */
       const notice = ui.expandNotice ? ui.expandNotice(expanded) : '';
       if (notice) ui.toast(notice, 'warn', 5000);
-      else ui.toast('已从 ' + expanded.dirs + ' 个文件夹展开 ' + real.length + ' 个文件', 'info', 2500);
+      else ui.toast(tr('dropzone.expanded', { dirs: expanded.dirs, files: real.length }, '已从 ' + expanded.dirs + ' 个文件夹展开 ' + real.length + ' 个文件'), 'info', 2500);
     }
 
     const Route = window.DropRoute;
@@ -205,8 +217,8 @@
     const r = Route.route(real);
 
     if (!r.candidates.length) {
-      const exts = r.exts.length ? r.exts.join('、') : '（无扩展名）';
-      ui.toast('没有工具能处理这个类型：' + exts, 'warn', 4000);
+      const exts = r.exts.length ? r.exts.join(sep()) : tr('dropOpen.noExt', null, '（无扩展名）');
+      ui.toast(tr('dropOpen.unsupported', { e: exts }, '没有工具能处理这个类型：' + exts), 'warn', 4000);
       return;
     }
 
@@ -247,7 +259,7 @@
        * 会再补一条「这个工具不支持拖入文件」的矛盾提示。 */
       try { window.__pendingDrop = null; } catch (e2) {}
       const ui = window.ui;
-      if (ui) ui.toast('打开工具失败：' + window.api.errText(e), 'error');
+      if (ui) ui.toast(tr('dropOpen.toolOpenFail', { e: window.api.errText(e) }, '打开工具失败：' + window.api.errText(e)), 'error');
       return;
     }
     /* 【没被取走就必须说出来】
@@ -269,8 +281,8 @@
       window.__pendingDrop = null;
       const ui = window.ui;
       if (ui) {
-        ui.toast('这个工具不支持拖入文件，打开后请手动选择或粘贴（'
-          + (p.exts.join('、') || '路径') + '）', 'warn', 5000);
+        const ex2 = p.exts.join(sep()) || tr('dropOpen.pathWord', null, '路径');
+        ui.toast(tr('dropOpen.notSupported', { e: ex2 }, '这个工具不支持拖入文件，打开后请手动选择或粘贴（' + ex2 + '）'), 'warn', 5000);
       }
     }, 1500);
   }
@@ -281,11 +293,11 @@
     const R = window.Registry;
     if (!ui || !R) return;
 
-    const exts = r.exts.join('、');
+    const exts = r.exts.join(sep());
     const body = document.createElement('div');
 
     body.appendChild(ui.div('field-hint',
-      '共 ' + paths.length + ' 个文件（' + exts + '），有以下工具可以处理。选择要打开的那个：'));
+      tr('dropOpen.pickTitle', { n: paths.length, exts }, '共 ' + paths.length + ' 个文件（' + exts + '），有以下工具可以处理。选择要打开的那个：')));
 
     const listWrap = ui.div('drop-pick-list');
     /* 【按扩展名分组展示候选】用户拖了混合类型时（比如 png + pdf），
@@ -295,7 +307,7 @@
       for (const ext of r.exts) {
         const cands = r.byExt[ext] || [];
         if (!cands.length) continue;
-        listWrap.appendChild(ui.div('drop-pick-group', '扩展名 .' + ext));
+        listWrap.appendChild(ui.div('drop-pick-group', tr('dropOpen.extGroup', { ext }, '扩展名 .' + ext)));
         for (const id of cands) {
           listWrap.appendChild(makeRow(id, paths, r));
         }
@@ -360,12 +372,12 @@
     }
 
     const m = ui.modal({
-      title: '用什么工具打开？',
+      title: tr('dropOpen.pickTitleBar', null, '用什么工具打开？'),
       width: 460,
       body: body,
       foot: [
-        ui.btn('取消', 'btn-secondary', () => m.close()),
-        ui.btn('打开', 'btn-primary', confirm, 'external'),
+        ui.btn(tr('dialog.cancel', null, '取消'), 'btn-secondary', () => m.close()),
+        ui.btn(tr('super.open', null, '打开'), 'btn-primary', confirm, 'external'),
       ],
     });
     refreshSel();
@@ -387,10 +399,10 @@
      * 用户判断"该选哪个"的主要依据。 */
     const handled = r.exts.filter((e) => (r.byExt[e] || []).indexOf(toolId) >= 0);
     info.appendChild(ui.div('drop-pick-row-desc',
-      (handled.length ? '可处理 .' + handled.join('、.') + '　' : '')
+      (handled.length ? tr('dropOpen.handles', { exts: handled.map((e) => '.' + e).join(sep()) }, '可处理 ' + handled.map((e) => '.' + e).join(sep()) + '　') : '')
       + ((t && (R.toolDesc ? R.toolDesc(t) : t.desc)) || '')));
     row.appendChild(info);
-    if (ui.makeButtonLike) ui.makeButtonLike(row, '用「' + ((t && t.name) || toolId) + '」打开');
+    if (ui.makeButtonLike) ui.makeButtonLike(row, tr('dropOpen.openWith', { name: (R.toolName ? R.toolName(t) : (t && t.name)) || toolId }, '用「' + ((t && t.name) || toolId) + '」打开'));
     return row;
   }
 

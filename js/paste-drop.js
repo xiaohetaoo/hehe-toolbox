@@ -34,6 +34,18 @@
     return !!(types && Array.prototype.indexOf.call(types, 'Files') >= 0);
   }
 
+  function tr(key, vars, fallback) {
+    try {
+      const i = root.i18n;
+      if (i && typeof i.t === 'function') {
+        const v = i.t(key, vars);
+        if (v && v !== key) return v;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+  function sep() { return (root.i18n && root.i18n.lang === 'en') ? ', ' : '、'; }
+
   function attach(page, opts) {
     if (!page || !opts || typeof opts.onFiles !== 'function') return null;
     const toolId = opts.toolId || root.__renderingTool || '';
@@ -46,10 +58,10 @@
       if (root.ui && root.ui.toast) root.ui.toast(msg, type || 'info', ms);
     }
     function showUnsupported(names) {
-      const list = names.map(baseName).slice(0, 3).join('、');
-      const support = acc.label ? ('（支持：' + acc.label + '）') : '';
+      const list = names.map(baseName).slice(0, 3).join(sep());
+      const support = acc.label ? tr('pasteDrop.support', { label: acc.label }, '（支持：' + acc.label + '）') : '';
       if (opts.onUnsupported) opts.onUnsupported(list, acc.label);
-      else toast('不支持的文件类型：' + list + support, 'warn', 4200);
+      else toast(tr('pasteDrop.unsupported', { files: list }, '不支持的文件类型：' + list) + support, 'warn', 4200);
     }
     async function readEntry(file, path) {
       if (path) {
@@ -59,17 +71,17 @@
       if (file && typeof file.text === 'function') {
         if (file.size > MAX_TEXT_BYTES) throw new Error('文件超过 8MB 限制');
         const text = await file.text();
-        return { path: '', name: file.name || '拖入文本', text, size: file.size, encoding: 'utf8' };
+        return { path: '', name: file.name || tr('pasteDrop.textName', null, '拖入文本'), text, size: file.size, encoding: 'utf8' };
       }
       throw new Error('无法读取拖入的文件路径');
     }
 
     async function acceptPaths(paths, fileObjs) {
-      if (busy) { toast('正在读取上一批文件，请稍候再拖入', 'warn', 2200); return; }
+      if (busy) { toast(tr('pasteDrop.busy', null, '正在读取上一批文件，请稍候再拖入'), 'warn', 2200); return; }
       const objs = fileObjs || [];
       const raw = (paths || []).map((p, i) => ({ path: p, file: objs[i] || null, name: baseName(p) }));
       if (!raw.length && objs.length) {
-        for (const f of objs) raw.push({ path: '', file: f, name: f.name || '拖入文件' });
+        for (const f of objs) raw.push({ path: '', file: f, name: f.name || tr('pasteDrop.fileName', null, '拖入文件') });
       }
       if (!raw.length) return;
       const ok = raw.filter((x) => acc.test(x.name));
@@ -77,7 +89,7 @@
       if (!ok.length) { showUnsupported(badNames); return; }
       if (badNames.length) showUnsupported(badNames);
       const chosen = multiple ? ok : ok.slice(0, 1);
-      if (!multiple && ok.length > 1) toast('一次只读取一个文件，已使用第一个：' + chosen[0].name, 'info', 2600);
+      if (!multiple && ok.length > 1) toast(tr('pasteDrop.single', { name: chosen[0].name }, '一次只读取一个文件，已使用第一个：' + chosen[0].name), 'info', 2600);
       busy = true;
       try {
         const entries = [];
@@ -86,7 +98,9 @@
             const entry = await readEntry(item.file, item.path);
             if (acc.test(entry.name)) entries.push(entry);
           } catch (e) {
-            toast('读取失败（' + (item.name || '文件') + '）：' + (root.api && root.api.errText ? root.api.errText(e) : String(e)), 'error', 4200);
+            const nm = item.name || tr('pasteDrop.fileWord', null, '文件');
+            const em = root.api && root.api.errText ? root.api.errText(e) : String(e);
+            toast(tr('pasteDrop.readFail', { name: nm, e: em }, '读取失败（' + nm + '）：' + em), 'error', 4200);
           }
         }
         if (!entries.length) return;
@@ -94,10 +108,12 @@
         const ret = await opts.onFiles(entries);
         if (ret === false) return;
         if (page.isConnected !== false && !opts.silent && entries.length) {
-          toast(opts.loadedText || ('已载入：' + entries.map((x) => x.name).join('、')), 'success', 1800);
+          const names = entries.map((x) => x.name).join(sep());
+          toast(opts.loadedText || tr('pasteDrop.loaded', { names }, '已载入：' + names), 'success', 1800);
         }
       } catch (e) {
-        toast('处理拖入文件失败：' + (root.api && root.api.errText ? root.api.errText(e) : String(e)), 'error', 4200);
+        const em = root.api && root.api.errText ? root.api.errText(e) : String(e);
+        toast(tr('pasteDrop.handleFail', { e: em }, '处理拖入文件失败：' + em), 'error', 4200);
       } finally {
         busy = false;
       }
@@ -139,11 +155,12 @@
           try { p = root.api.getPathForFile(f); } catch (err) { p = ''; }
           if (p) okPairs.push({ path: p, file: f });
         }
-        if (!okPairs.length) { toast('无法获取拖入项目的路径', 'error'); return; }
+        if (!okPairs.length) { toast(tr('pasteDrop.noPath', null, '无法获取拖入项目的路径'), 'error'); return; }
         try {
           await opts.onFiles(okPairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
         } catch (err) {
-          toast('处理拖入文件失败：' + (root.api && root.api.errText ? root.api.errText(err) : String(err)), 'error', 4200);
+          const em = root.api && root.api.errText ? root.api.errText(err) : String(err);
+          toast(tr('pasteDrop.handleFail', { e: em }, '处理拖入文件失败：' + em), 'error', 4200);
         }
         return;
       }

@@ -23,6 +23,20 @@
 (function () {
   'use strict';
 
+  function tr(key, vars, fallback) {
+    try {
+      const i = window.i18n;
+      if (i && typeof i.t === 'function') {
+        const v = i.t(key, vars);
+        if (v && v !== key) return v;
+      }
+    } catch (e) {}
+    return fallback;
+  }
+  function actLabel(act) {
+    return tr('clipAct.act.' + act.id, null, act.label);
+  }
+
   let modalEl = null;
 
   /** 取剪贴板内容：先试文本，再试图片。 */
@@ -100,7 +114,8 @@
             out = window.PathText.dirname(p) || p;
           }
           await api.invoke(Ch.CLIP.WRITE_TEXT, out);
-          ui.toast('已复制：' + (out.length > 40 ? out.slice(0, 40) + '…' : out), 'success');
+          const shown = out.length > 40 ? out.slice(0, 40) + '…' : out;
+          ui.toast(tr('clipAct.copied', { out: shown }, '已复制：' + shown), 'success');
           close();
           return;
         }
@@ -115,25 +130,26 @@
           return;
         }
         if (actionId === 'imgSave') {
-          const out = await api.invoke(Ch.DIALOG.SAVE, { title: '保存剪贴板图片', defaultPath: 'clipboard.png' });
+          const out = await api.invoke(Ch.DIALOG.SAVE, { title: tr('clipAct.saveTitle', null, '保存剪贴板图片'), defaultPath: 'clipboard.png' });
           if (!out) return;
           const du = clip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(clip.text) : '');
-          if (!du) { ui.toast('没有可保存的图片', 'error'); return; }
+          if (!du) { ui.toast(tr('clipAct.noImage', null, '没有可保存的图片'), 'error'); return; }
           const b64 = String(du).split(',')[1] || '';
           await api.invoke(Ch.FS.WRITE_FILE_B64, out, b64);
-          ui.toast('已保存：' + out, 'success');
+          ui.toast(tr('clipAct.saved', { out }, '已保存：' + out), 'success');
           close();
           return;
         }
         if (actionId === 'hashNone') {
           /* 剪贴板里本来就是哈希值，用户多半是想拿它比对某个文件。
            * 这里给一句说明而不是假装能做什么 —— 误导比不提供更糟。 */
-          ui.toast('剪贴板里是 ' + (analysis.raw && analysis.raw.algo) + ' 值。用它比对文件请打开「哈希校验」工具', 'info', 4000);
+          const algo = (analysis.raw && analysis.raw.algo) || '';
+          ui.toast(tr('clipAct.hashHint', { algo }, '剪贴板里是 ' + algo + ' 值。用它比对文件请打开「哈希校验」工具'), 'info', 4000);
           close();
           return;
         }
       } catch (e) {
-        ui.toast('操作失败：' + window.api.errText(e), 'error');
+        ui.toast(tr('clipAct.opFail', { e: window.api.errText(e) }, '操作失败：' + window.api.errText(e)), 'error');
         return;
       }
     }
@@ -190,27 +206,27 @@
      * 迟到的属性面板不能再凭空弹出或顶掉当前面板。 */
     if (modalEl !== myOwner) return;
     const rows = [];
-    rows.push(['路径', p]);
+    rows.push([tr('clipAct.propPath', null, '路径'), p]);
     if (st) {
-      rows.push(['类型', st.isDir ? '文件夹' : '文件']);
-      if (!st.isDir && st.size != null) rows.push(['大小', ui.fmtBytes(st.size)]);
-      if (st.mtime) rows.push(['修改时间', ui.fmtDate(st.mtime)]);
+      rows.push([tr('clipAct.propType', null, '类型'), st.isDir ? tr('clipAct.propDir', null, '文件夹') : tr('clipAct.propFile', null, '文件')]);
+      if (!st.isDir && st.size != null) rows.push([tr('clipAct.propSize', null, '大小'), ui.fmtBytes(st.size)]);
+      if (st.mtime) rows.push([tr('clipAct.propMtime', null, '修改时间'), ui.fmtDate(st.mtime)]);
     } else {
-      rows.push(['说明', '路径不存在或无法访问']);
+      rows.push([tr('clipAct.propNote', null, '说明'), tr('clipAct.propMissing', null, '路径不存在或无法访问')]);
     }
     const body = document.createElement('div');
     body.appendChild(ui.kvGrid(rows));
     if (modalEl) { modalEl.close(); modalEl = null; }
     const m = ui.modal({
-      title: '路径属性',
+      title: tr('clipAct.propsTitle', null, '路径属性'),
       width: 520,
       body,
       /* 锁的是：没有 onClose 时，Esc/点遮罩关掉后 modalEl 仍指向已销毁的
        * 实例；下一次 Ctrl+Shift+V 会走「再按一次就收起」分支，面板打不开。 */
       onClose: () => { if (modalEl === m) modalEl = null; },
-      foot: [ui.btn('在资源管理器打开', 'btn-secondary', async () => {
+      foot: [ui.btn(tr('clipAct.reveal', null, '在资源管理器打开'), 'btn-secondary', async () => {
         try { await api.invoke(Ch.FS.SHOW_ITEM, p); } catch (e) {}
-      }, 'folder'), ui.btn('关闭', 'btn-primary', () => { if (modalEl) modalEl.close(); })],
+      }, 'folder'), ui.btn(tr('dialog.close', null, '关闭'), 'btn-primary', () => { if (modalEl) modalEl.close(); })],
     });
     modalEl = m;
   }
@@ -239,7 +255,7 @@
       /* readClipboard 目前内部会吞掉单次 IPC 失败并返回 null；这里兜的是
        * 将来改动或 Image 构造等同步异常。不能让它变成未处理 rejection，
        * 否则用户按快捷键只会看到「没反应」，控制台里才有错误。 */
-      try { ui.toast('读取剪贴板失败：' + window.api.errText(e), 'error'); } catch (err) {}
+      try { ui.toast(tr('clipAct.readFail', { e: window.api.errText(e) }, '读取剪贴板失败：' + window.api.errText(e)), 'error'); } catch (err) {}
       return;
     } finally {
       opening = false;                  // 只挡 IPC 往返窗口，后续同步建 DOM 不再放行第二次
@@ -269,7 +285,7 @@
       body.appendChild(pre);
       if (clipText.length > 600) {
         body.appendChild(ui.div('field-hint',
-          '预览只显示前 600 字（全文 ' + clipText.length + ' 字）；下面的动作会用完整内容'));
+          tr('clipAct.previewHint', { n: clipText.length }, '预览只显示前 600 字（全文 ' + clipText.length + ' 字）；下面的动作会用完整内容')));
       }
     } else if (analysis.kind === 'color') {
       /* 颜色值给个色块，比一行 #RRGGBB 直观 */
@@ -279,13 +295,13 @@
     }
 
     if (analysis.kind === 'empty') {
-      body.appendChild(ui.div('empty-tip', '剪贴板里没有可用内容。先复制点什么再按 Ctrl+Shift+V。'));
+      body.appendChild(ui.div('empty-tip', tr('clipAct.empty', null, '剪贴板里没有可用内容。先复制点什么再按 Ctrl+Shift+V。')));
       modalEl = ui.modal({
-        title: '剪贴板动作', width: 520, body,
+        title: tr('clipAct.title', null, '剪贴板动作'), width: 520, body,
         /* 同上：空剪贴板这一屏也必须清掉 modalEl，否则 Esc 关闭后
          * 快捷键只会走「收起」分支，永远弹不出下一次面板。 */
         onClose: () => { modalEl = null; },
-        foot: [ui.btn('关闭', 'btn-primary', () => close())],
+        foot: [ui.btn(tr('dialog.close', null, '关闭'), 'btn-primary', () => close())],
       });
       return;
     }
@@ -300,14 +316,14 @@
       const act = C.ACTIONS[id];
       if (!act) continue;
       shownIds.push(id);
-      const b = ui.btn(act.label, 'btn-secondary clip-act-btn', async () => {
+      const b = ui.btn(actLabel(act), 'btn-secondary clip-act-btn', async () => {
         await runAction(id, clip || {}, analysis);
       }, act.icon);
       /* 第一个是"最推荐"的，用主色强调 */
       if (!firstBtn) { b.className = 'btn btn-primary clip-act-btn'; firstBtn = b; }
       list.appendChild(b);
     }
-    body.appendChild(ui.div('clip-act-hint', '按数字键 1-9 直接执行，Esc 关闭'));
+    body.appendChild(ui.div('clip-act-hint', tr('clipAct.hint', null, '按数字键 1-9 直接执行，Esc 关闭')));
     body.appendChild(list);
 
     /* ---- 数字键快捷执行 ---- */
@@ -321,11 +337,11 @@
     });
 
     modalEl = ui.modal({
-      title: '剪贴板动作',
+      title: tr('clipAct.title', null, '剪贴板动作'),
       width: 560,
       body,
       onClose: () => { modalEl = null; },
-      foot: [ui.btn('关闭', 'btn-secondary', () => close())],
+      foot: [ui.btn(tr('dialog.close', null, '关闭'), 'btn-secondary', () => close())],
     });
     setTimeout(() => { try { body.setAttribute('tabindex', '0'); body.focus(); } catch (e) {} }, 0);
   }
