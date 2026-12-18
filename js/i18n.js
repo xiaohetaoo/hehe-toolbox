@@ -1,12 +1,8 @@
-/* 轻量 i18n：只在「界面外壳」提供中英切换，不翻译 93 个工具正文。
+/* 轻量 i18n：界面外壳与工具页正文都支持中英切换。
  *
- * 【为什么是这个范围】
- * 工具页文案有 20094 个中文字符（含说明、错误、按钮），逐条翻译并维护
- * 两份文案的成本远超收益，而且改一处逻辑要同步改两处文案，很容易漏。
- * 外壳（导航、首页、设置、状态栏、危险门禁提示、通用按钮）是每个用户
- * 每次都会看到的，先把它做扎实。
- *
- * 工具正文保持中文 —— 这一点会在设置页明确写出来，不让用户期待落空。
+ * 【覆盖范围】
+ * 外壳文案走本文件的 DICT；工具页文案由 js/tools/i18n.js 的 TOOL_TEXT 提供，
+ * 缺少英文条目时回退中文原文，不让用户看到空白或键名。
  *
  * 【取词方式】t('nav.home') 以点号键名取词，缺失时回退中文再回退键名本身，
  * 保证任何一条漏翻都不会显示成空白或 undefined。
@@ -339,11 +335,8 @@
   'settings.hotkeyNeedMod': '必须带 Ctrl / Alt / Shift 至少一个，否则会干扰正常输入',
   'settings.hotkeyDup': '这个组合已经分配给别的动作了',
   'settings.hotkeyBad': '认不出这个组合键，换一个试试',
-  /* 【文案长度有硬约束】这段原文 77 字，实测在 1440 窗口下占 3 行、
-   * 把这一行撑到 103px，而右侧下拉框只有 89px 宽 —— 视觉上头重脚轻。
-   * 详细清单（哪些工具页有英文正文）改放到工具页里已有的
-   * tool.bodyNotTranslated 提示上，这里只留一句结论。 */
-  'settings.languageDesc': '界面文字与全部工具的名称、描述都跟随此设置；部分工具页正文仍为中文',
+  /* 全部工具页已迁移，这里只保留一句结论，避免撑高设置行。 */
+  'settings.languageDesc': '界面文字、全部工具的名称、描述与工具页正文都跟随此设置',
       'settings.startup': '启动性能',
       'settings.startupDesc': '查看主进程与页面各阶段耗时；低配机可开启轻量模式减少动画与预热',
       'settings.startupLite': '轻量模式',
@@ -1098,11 +1091,9 @@
   'settings.hotkeyNeedMod': 'Include Ctrl, Alt or Shift, otherwise typing would trigger it',
   'settings.hotkeyDup': 'That combination is already assigned to another action',
   'settings.hotkeyBad': 'That combination is not recognised — try another',
-      /* 【与中文版同一条诚实边界】test-tool-i18n 会校验这段文案：
-       * 必须以 "Covers" 开头、提到 names and descriptions、写明 remain in Chinese。
-       * 那条断言锁的是「说明与实际迁移范围不能脱节」—— 用户投诉的来源。
-       * 所以英文版保留这些关键词，只是把原来 140 字的清单压掉。 */
-      'settings.languageDesc': 'Covers all UI text and the names and descriptions of every tool; other tool pages remain in Chinese',
+      /* 【与中文版同一条口径】test-tool-i18n 会校验这段文案：
+       * 必须以 "Covers" 开头、提到 names and descriptions 与 every tool page。 */
+      'settings.languageDesc': 'Covers all UI text, the names and descriptions of every tool, and every tool page',
       'settings.startup': 'Startup performance',
       'settings.startupDesc': 'See time spent in each main-process and page stage; enable lite mode on slower machines',
       'settings.startupLite': 'Lite mode',

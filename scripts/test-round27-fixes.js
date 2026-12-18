@@ -7,7 +7,7 @@
  * 这里锁住 1→1 的事件接线和 2 侧的即时重画，避免以后又把二次渲染删掉。
  */
 const assert = require('assert');
-const { t, readSrc } = require('./lib/harness');
+const { t, done, readSrc } = require('./lib/harness');
 
 t('R27-01 三个辅助窗的偏好广播都派发 hehe-lang 事件', () => {
   for (const f of ['js/auxwin/pin-1.js', 'js/auxwin/ruler-1.js', 'js/auxwin/snip-1.js']) {
@@ -99,3 +99,5 @@ t('R27-07 局域网扫描进度按本轮 token 过滤，旧一趟不能覆盖新
    * 第三条是扫描开跑时立刻发的 0 进度（让渲染层第一时间拿到 job id），同样要带 token。 */
   assert.strictEqual((ipc.match(/kind: 'lan', token/g) || []).length, 3, 'LAN 进度的三条事件没有都带 token');
 });
+
+done();

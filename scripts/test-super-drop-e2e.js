@@ -285,8 +285,17 @@ const probe = `(async () => {
   const rowCount = (card, p) => card
     ? [...card.querySelectorAll('.fl-row')].filter(r => r.dataset.path === p).length
     : -1;
-  const cardByTitle = (title) => [...document.querySelectorAll('.card')]
-    .find(c => ((c.querySelector('.card-title') || {}).textContent || '').trim() === title);
+  const EN_CARD_TITLES = {
+    '解压 ZIP': 'Extract ZIP',
+    '压缩为 ZIP': 'Compress to ZIP',
+    '解压': 'Extract',
+    '压缩为 7z': 'Compress to 7z',
+  };
+  const cardByTitle = (title) => {
+    const names = [title, EN_CARD_TITLES[title]].filter(Boolean);
+    return [...document.querySelectorAll('.card')]
+      .find(c => names.includes(((c.querySelector('.card-title') || {}).textContent || '').trim()));
+  };
 
   window.__pendingDrop = {
     toolId: 'zip-tool', paths: [${JSON.stringify(zip)}], exts: ['zip'], at: Date.now(),

@@ -6,7 +6,7 @@
  * 这里锁住序号与"提交前再判一次"的接线，避免以后又退回无条件写状态。
  */
 const assert = require('assert');
-const { t, readSrc } = require('./lib/harness');
+const { t, done, readSrc } = require('./lib/harness');
 
 t('R28-01 磁盘分析页离开/返回后不会把扫描按钮永久锁死', () => {
   const src = readSrc('js/tools/sys-tools.js');
@@ -106,7 +106,7 @@ t('R28-08 网络实时速率 5 个指标在窄窗自动落列', () => {
 
 t('R28-09 同一个 zip 重复拖入不会并发解压到同一目录', () => {
   /* ZIP 页已迁到 file-unlock.js；7z 页仍留在 file-tools.js。 */
-  const src = readSrc('js/tools/file-unlock.js', { raw: true });
+  const src = readSrc('js/tools/file-unlock.js');
   /* 锁的是：onChange 自动解压，同一个包连续触发会并发写同一个 -extracted
    * 目标目录；不同包目标不同，不能用一个全局 busy 把换包也挡掉。 */
   assert.ok(/const unzipDirs = new Set\(\);/.test(src), '自动解压没有按目标目录占闸');
@@ -122,3 +122,5 @@ t('R28-10 三栏 diff 的列允许收缩，长行不撑破页面', () => {
   assert.ok((src.match(/gridTemplateColumns: '44px minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(0, 1fr\)'/g) || []).length >= 2,
     'diff3 仍有可被长行撑开的 1fr 列');
 });
+
+done();

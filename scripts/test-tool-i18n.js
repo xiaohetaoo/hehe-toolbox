@@ -321,24 +321,26 @@ t('设置页语言说明与实际已迁移范围一致', () => {
   assert.ok(zhStart > 0, '找不到 settings.languageDesc（中文）');
   const zhSeg = app.slice(zhStart, app.indexOf("',", zhStart + 30));
 
-  /* 【不写死「二维码/哈希」这两个工具名】
-   * 原断言要求说明里点到「二维码」和「哈希」，那是只有两个工具迁移时的事实。
-   * 每迁一批就得回来改这句，而它并不真正检查「说明与实际是否一致」。
-   * 现在改成两条更本质的要求：
-   *   ① 说明里必须提到工具「名称/描述」也已双语 —— 这是覆盖全部工具的那部分；
-   *   ② 说明里必须写明「其余工具页正文仍为中文」—— 诚实边界不能悄悄扩大。 */
+  /* 【全部工具页迁完后口径更新】
+   * ① 设置页说明必须提到工具「名称/描述」与工具页正文都跟随语言设置；
+   * ② 不能再残留「仍为中文」这类已过期的边界描述。 */
   assert.ok(/名称/.test(zhSeg),
-    '中文说明没有提到工具名称/描述也已双语（这是覆盖全部工具的那部分）：' + zhSeg);
-  assert.ok(/仍为中文/.test(zhSeg), '中文说明没有写明其余工具页正文仍为中文：' + zhSeg);
+    '中文说明没有提到工具名称/描述也已双语：' + zhSeg);
+  assert.ok(/工具页正文/.test(zhSeg),
+    '中文说明没有提到工具页正文也已双语：' + zhSeg);
+  assert.ok(!/仍为中文/.test(zhSeg), '全部工具页已迁移，中文说明不应再写「仍为中文」：' + zhSeg);
 
   const enStart = app.indexOf("'settings.languageDesc': 'Covers");
   assert.ok(enStart > 0, '英文说明没有更新（若仍是 "tool pages stay in Chinese" 则与实际不符）');
   const enSeg = app.slice(enStart, app.indexOf("',", enStart + 30));
+  /* 锁的是：设置页英文说明必须写明工具名称/描述与所有工具页都已双语，静态文案无行为等价物。 */
   assert.ok(/names and descriptions/.test(enSeg),
     '英文说明没有提到工具名称/描述也已双语：' + enSeg);
-  /* 锁的是：设置页说明必须写明「其余工具页正文仍为中文」——口径失真才是用户投诉来源。
-   * 只能用源码断言：这是给用户看的静态文案，行为层没有可观测的等价物。 */
-  assert.ok(/remain in Chinese/.test(enSeg), '英文说明没有写明其余工具页正文仍为中文：' + enSeg);
+  /* 锁的是：设置页英文说明必须覆盖所有工具页正文，防止沿用旧的「仅外壳」口径。 */
+  assert.ok(/every tool page|all tool pages/.test(enSeg),
+    '英文说明没有提到所有工具页正文也已双语：' + enSeg);
+  /* 锁的是：全部工具页已迁移，英文说明不得残留 remain in Chinese。 */
+  assert.ok(!/remain in Chinese/.test(enSeg), '全部工具页已迁移，英文说明不应再写 remain in Chinese：' + enSeg);
 
   /* 与真实迁移规模对账：已迁移的域至少要像说明里讲的那样多。
    * 这条能抓住「又迁了一批但忘了改说明」—— 否则说明会一直停在旧口径。 */

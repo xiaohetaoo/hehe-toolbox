@@ -83,10 +83,16 @@ const PROBE = `
   log('added', { count: picker.count, rows: document.querySelectorAll('.file-list .fl-row').length });
 
   // 输出目录填到临时目录，避免写到源文件旁边
-  const outIn = [...document.querySelectorAll('input.input')].find((i) => (i.placeholder || '').includes('输出目录'));
+  const outIn = [...document.querySelectorAll('input.input')].find((i) => {
+    const ph = i.placeholder || '';
+    return ph.includes('输出目录') || ph.includes('Output folder');
+  });
   if (outIn) { outIn.value = window.__OUTDIR; outIn.dispatchEvent(new Event('input', { bubbles: true })); }
 
-  const startBtn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('开始压缩'));
+  const startBtn = [...document.querySelectorAll('button')].find((b) => {
+    const label = (b.textContent || '').trim();
+    return label === '开始压缩' || label === 'Start compressing';
+  });
   if (!startBtn) return { fatal: '找不到「开始压缩」按钮' };
 
   // 运行中列表应被锁定
@@ -201,7 +207,7 @@ else {
   chk(by.added && by.added.count === 2 && by.added.rows === 2, '两个图片进入列表并渲染两行');
   chk(by['locked-during'] && by['locked-during'].delDisabled, '压缩过程中列表被锁定（不能删文件）');
   chk(by.finished && !by.finished.stillBusy, '压缩在超时前跑完（' + (by.finished && by.finished.waitedMs) + 'ms）');
-  chk(by['rows-after'] && by['rows-after'].tags.every((t) => /完成|-|%|已保留原图|已达标|未达目标/.test(t)),
+  chk(by['rows-after'] && by['rows-after'].tags.every((t) => /完成|Done|已保留原图|Original kept|已达标|Target met|未达目标|Missed target|-|%/.test(t)),
       '每行状态都被写回（不是一直「待压缩」）: ' + JSON.stringify(by['rows-after'] && by['rows-after'].tags));
   chk(by['rows-after'] && by['rows-after'].sizes.every((s) => /\d/.test(s) && s.includes('→')),
       '每行都显示了压缩前后体积: ' + JSON.stringify(by['rows-after'] && by['rows-after'].sizes));

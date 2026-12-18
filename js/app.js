@@ -12,7 +12,7 @@
   const CardGrid = /** @type {any} */ (window).CardGrid || null;
   const KeepAlivePolicy = /** @type {any} */ (window).KeepAlivePolicy || null;
   const canKeepAlive = (v) => (KeepAlivePolicy ? KeepAlivePolicy.shouldKeepAlive(v) : !!(v && v.type === 'tool' && v.toolId));
-  /* 取词：外壳文案统一走 i18n，工具正文保持中文。
+  /* 取词：外壳文案统一走 i18n；工具正文走 js/tools/i18n.js 的 TT。
      用简写 T 是为了让下面几百处调用不至于被 `window.i18n.t(...)` 撑得太长。 */
   const T = (k, v) => (window.i18n ? window.i18n.t(k, v) : k);
   const MN = (m) => (R.modName ? R.modName(m) : (m && m.name) || '');
@@ -2227,17 +2227,10 @@ function renderModulePage(page, moduleId) {
     const starBtn = btn(starred ? T('tool.favorited') : T('tool.favorite'), 'btn-secondary btn-sm th-star', () => toggleFavorite(toolId), 'star');
     head.appendChild(starBtn);
     page.appendChild(head);
-    /* 【英文模式下的「正文未翻译」提示】
-     * 界面外壳（导航/首页/设置）是双语的，但 40 个工具文件里只有 3 个接了 TT()。
-     * 英文用户切到 English 后点进任何一个工具，看到的是整片中文 ——
-     * 第一反应是「功能坏了」，而不是「还没翻译完」。
-     *
-     * 设置页里其实写了这条说明（settings.languageDesc），但用户是在**工具页**
-     * 困惑的，说明藏在设置里等于没说。所以在工具页顶部显式提示一次。
-     *
-     * 判据用 tool.i18n 标记而不是写死 id 名单：
-     * 名单会随翻译进度变化，写死必然过期（过期表现为「明明翻译了却还提示」）。
-     * 接了 i18n 的工具在 register 时打 i18n:true，这里据此判断。 */
+    /* 【英文模式下的「正文未翻译」兜底提示】
+     * 全部现有工具都已在 register 时打 i18n:true，正常不会走到这里；
+     * 保留该判断是为了将来新增工具若漏接 TT() 时，英文用户能立刻知道
+     * 正文未翻译，而不是误以为功能坏了。 */
     if (lang === 'en' && !t.i18n) {
       page.appendChild(div('tool-i18n-note', T('tool.bodyNotTranslated')));
     }
@@ -2665,8 +2658,7 @@ function renderModulePage(page, moduleId) {
   /* ============ 状态 ============ */
   function setStatus(text) { statusText.textContent = text; }
 
-  /* ============ 界面语言 ============   * 语言只影响外壳（导航/首页/设置/状态栏等）。工具页正文保持中文，
-   * 这一点在设置页有明确说明，不让用户以为「切了英文但工具还是中文」是 bug。
+  /* ============ 界面语言 ============   * 语言影响外壳与全部工具页正文，切换后工具页与外壳一起重建。
    *
    * 切换后必须整壳重建：导航项、搜索框 placeholder、状态栏、面包屑
    * 都是在 buildShell / render 时一次性写入 DOM 的，不重建就会有旧语言残留。

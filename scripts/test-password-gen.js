@@ -82,7 +82,10 @@ const PROBE = `
   window.App.openTool('password-gen');
   await tick(400);
 
-  const genBtn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('生成'));
+  const genBtn = [...document.querySelectorAll('button')].find((b) => {
+    const label = (b.textContent || '').trim();
+    return label === '生成' || label === 'Generate';
+  });
   if (!genBtn) return { fatal: '找不到「生成」按钮' };
 
   const before = document.querySelectorAll('.pw-item, .mono').length;
@@ -184,7 +187,7 @@ if (R.fatal) {
       '密码互不重复（' + (by.lengths && by.lengths.unique) + '/5 唯一）');
 
   chk(by.generated && by.generated.tagCount >= 5
-      && by.generated.tags.every((t) => /弱|中|强|极强/.test(t)),
+      && by.generated.tags.every((t) => /弱|中|强|极强|Weak|Medium|Strong|Very strong/.test(t)),
       '每条都带强度评级（' + (by.generated && by.generated.tagCount) + ' 个）: '
       + JSON.stringify(by.generated && by.generated.tags));
 
