@@ -112,9 +112,12 @@ t('K16 系统保留键被拒', () => {
 });
 
 t('K17 无法识别的写法被拒', () => {
-  const r = H.validate({ x: 'Ctrl+NotAKey' });
-  assert.ok(!r.ok);
-  assert.strictEqual(r.errors[0].reason, 'unrecognized');
+  for (const bad of ['Ctrl+NotAKey', 'Ctrl+F13', 'Ctrl+F99']) {
+    const r = H.validate({ x: bad });
+    assert.ok(!r.ok, bad + ' 不该通过');
+    assert.strictEqual(r.errors[0].reason, 'unrecognized');
+  }
+  assert.strictEqual(H.normalizeString('Ctrl+f12'), 'Ctrl+F12');
 });
 
 t('K18 空值动作被忽略（表示"不绑定"）', () => {

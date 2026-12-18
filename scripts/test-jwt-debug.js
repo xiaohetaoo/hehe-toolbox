@@ -79,9 +79,12 @@ t('JWT 时间声明检查：有效 / 过期 / 尚未生效 / 无 exp', () => {
 
   const algNone = b64({ alg: 'none' }) + '.' + b64({ sub: '1' }) + '.';
   const noneRes = await JWT.verify(algNone, 'x');
-  t('alg=none 被明确拒绝', () => {
+  const protoRes = await JWT.verify(b64({ alg: 'constructor' }) + '.' + b64({ sub: '1' }) + '.eA', 'x');
+  t('alg=none 与原型链属性名都被明确拒绝', () => {
     assert.strictEqual(noneRes.ok, false);
     assert.strictEqual(noneRes.reason, 'unsupported-alg');
+    assert.strictEqual(protoRes.ok, false);
+    assert.strictEqual(protoRes.reason, 'unsupported-alg');
   });
   const badTok = await JWT.verify('not-a-jwt', 'x');
   t('非法令牌验签返回结构化 bad-token 失败，不抛异常', () => {

@@ -27,6 +27,15 @@ t('YAML 解析引号、流式结构与块标量', () => {
     a: "it's", b: 'line\nnext', c: [1, 2, 'x'], d: { k: 'v', n: 3 }, text: 'hello\nworld',
   });
 });
+t('YAML 块标量保留空行、注释样内容与折叠段落', () => {
+  const literal = 'a: |\n  # not comment\n  one\n\n  two\nb: 1\n';
+  assert.deepStrictEqual(YAML.parse(literal), { a: '# not comment\none\n\ntwo\n', b: 1 });
+  const folded = 't: >\n  line1\n  line2\n\n  para2\n';
+  assert.deepStrictEqual(YAML.parse(folded), { t: 'line1 line2\npara2\n' });
+  const keep = 'items:\n  - |+\n    x\n\n  - key: |\n      y\n  - z\n';
+  assert.deepStrictEqual(YAML.parse(keep), { items: ['x\n\n', { key: 'y\n' }, 'z'] });
+});
+
 t('YAML 非法缩进抛出可读错误', () => {
   assert.throws(() => YAML.parse('a:\n   b: 1\n  c: 2\n'), /YAML/);
 });
@@ -34,6 +43,11 @@ t('YAML 序列化再解析保持结构', () => {
   const value = { name: 'demo tool', nums: [1, 2], nested: { ok: true, list: ['a', 'b'] } };
   const text = YAML.stringify(value);
   assert.deepStrictEqual(YAML.parse(text), value);
+});
+t('YAML 顶层标量与数组里的空容器往返不丢数据', () => {
+  for (const v of ['a b', 123, true, [{}], [[]], [{}, 1], { list: [{}] }]) {
+    assert.deepStrictEqual(YAML.parse(YAML.stringify(v)), v, 'YAML 往返：' + JSON.stringify(v));
+  }
 });
 
 t('TOML 解析标量、字符串与数组', () => {
@@ -52,12 +66,20 @@ t('TOML 解析表、点号键与数组表', () => {
 });
 t('TOML 多行字符串与重复键错误', () => {
   assert.deepStrictEqual(TOML.parse('s = """\nhello\nworld"""\n'), { s: 'hello\nworld' });
+  assert.deepStrictEqual(TOML.parse('s = """a""""\n'), { s: 'a"' });
   assert.throws(() => TOML.parse('a = 1\na = 2\n'), /重复/);
+  for (const bad of ['a = "x" "y"\n', 'a = "x"y"\n', 'a = \'x\' \'y\'\n', 'a = """x""" """y"""\n']) {
+    assert.throws(() => TOML.parse(bad), /TOML/, '非法字符串拼接应报错：' + bad);
+  }
 });
 t('TOML 序列化再解析保持结构', () => {
   const value = { title: 'demo', server: { host: '127.0.0.1', port: 8080 }, items: [{ name: 'a' }, { name: 'b' }] };
   const text = TOML.stringify(value);
   assert.deepStrictEqual(TOML.parse(text), value);
+});
+t('TOML 顶层空表不会被序列化丢掉', () => {
+  assert.deepStrictEqual(TOML.parse(TOML.stringify({ empty: {} })), { empty: {} });
+  assert.deepStrictEqual(TOML.parse(TOML.stringify({ empty: {}, x: 1 })), { empty: {}, x: 1 });
 });
 
 const DOC = {
@@ -88,6 +110,7 @@ t('JSONPath 过滤表达式与逻辑组合', () => {
   assert.deepStrictEqual(JP.query(DOC, '$.store.book[?(@.author.name == "Ann")].title'), ['A', 'C']);
   assert.deepStrictEqual(JP.query(DOC, '$.store.book[?(@.price >= 20 && @.tags.length > 0)].title'), ['B']);
   assert.deepStrictEqual(JP.query(DOC, '$.store.book[?(@.title =~ /^[AB]$/)].title'), ['A', 'B']);
+  assert.deepStrictEqual(JP.query(['a', 'a', 'a'], '$[?(@ =~ /a/g)]'), ['a', 'a', 'a']);
 });
 t('JSONPath 非法路径抛错', () => {
   assert.throws(() => JP.query(DOC, 'store.book'), /必须以 \$ 开头/);

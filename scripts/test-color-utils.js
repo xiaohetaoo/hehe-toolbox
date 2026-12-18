@@ -56,5 +56,8 @@ t('色盲模拟确定性且全色盲输出灰阶', () => {
   const gray = C.simulateColorBlind([123, 200, 45], 'achromatopsia');
   assert.ok(gray[0] === gray[1] && gray[1] === gray[2], '全色盲应输出相同三通道：' + gray.join(','));
   assert.throws(() => C.simulateColorBlind(red, 'unknown'), /未知/);
+  for (const inherited of ['constructor', 'toString', '__proto__']) {
+    assert.throws(() => C.simulateColorBlind(red, inherited), /未知/);
+  }
 });
 done();
