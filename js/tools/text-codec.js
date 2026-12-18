@@ -170,7 +170,11 @@
            * 解码失败（裸 %、非法 UTF-8 序列）时输出框直接清空，没有任何提示。
            * base64 半边对同类问题有三类中文归因（decodeErrHint），
            * URL 半边也复用它 —— 同一文件两套标准是明显的不一致。 */
-          const hint = decodeErrHint(e);
+          /* decodeURIComponent 抛 URIError("URI malformed")，直接交 decodeErrHint 会被
+           * /malformed/ 判成「不是合法 UTF-8，多半是 GBK」——对 %ZZ 这类转义残缺说反了方向。 */
+          const hint = (e && e.name === 'URIError')
+            ? T('URL 解码失败：百分号转义不完整或字节序列不是合法的 UTF-8（例如 %ZZ，或 % 后不足两位十六进制数）。')
+            : decodeErrHint(e);
           out.value = T('注意：') + hint;
         }
       }

@@ -523,7 +523,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
            * 而真正该做的是去用 OCR。这条提示是整个功能的关键一环。 */
           if (allEmpty) {
             const body = div('');
-            body.appendChild(div('field-hint', '这个 PDF 很可能**是扫描件**（页面里只有图片、没有文字层）。'));
+            body.appendChild(div('field-hint', '这个 PDF 很可能是扫描件（页面里只有图片、没有文字层）。'));
             body.appendChild(div('field-hint', '要提取这类文件的文字，需要用 OCR：先用「PDF 转图片」导出页面，再用「截图 OCR」或「批量图片 OCR」识别。'));
             const m = ui.modal({
               title: '这个 PDF 没有文字层',
@@ -557,7 +557,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         div('card-title', '提取'),
         div('form-row', h('span', { class: 'form-label' }, '页码范围'), pageRange,
           h('label', { class: 'form-label' }, withPageMark, ' 标注页号'), runBtn, status),
-        div('field-hint', '只能提取 PDF 里**本来就有的文字层**。扫描件是图片、没有文字层，请用 OCR 工具。')));
+        div('field-hint', '只能提取 PDF 里本来就有的文字层。扫描件是图片、没有文字层，请用 OCR 工具。')));
       page.appendChild(div('card',
         div('card-title', '结果'),
         div('form-row',

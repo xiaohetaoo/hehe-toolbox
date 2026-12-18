@@ -29,6 +29,10 @@
           const prefix = from === 16 ? /^0x/i : from === 8 ? /^0o/i : from === 2 ? /^0b/i : null;
           if (prefix && prefix.test(raw)) raw = raw.slice(2);
           if (!raw || !/^[0-9a-fA-F]+$/.test(raw)) throw new Error('包含非法字符');
+          /* 字符集要与所选进制匹配：二进制里出现 2、十进制里出现 a 时，旧实现会交给
+           * BigInt 抛英文 SyntaxError（Cannot convert … to a BigInt），用户看不懂。 */
+          const baseOk = from === 2 ? /^[01]+$/ : from === 8 ? /^[0-7]+$/ : from === 10 ? /^[0-9]+$/ : /^[0-9a-fA-F]+$/;
+          if (!baseOk.test(raw)) throw new Error('包含非法字符');
           // 注意：BigInt('-0xFF') / BigInt('-0b101') 按规范是 SyntaxError（带符号的字符串只允许十进制）。
           // 所以必须先按进制取绝对值，再取反。
           const abs = BigInt((from === 16 ? '0x' : from === 8 ? '0o' : from === 2 ? '0b' : '') + raw);

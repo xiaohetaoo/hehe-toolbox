@@ -150,6 +150,12 @@ module.exports = function register(ctx) {
     }
     // Office COM 引擎
     for (const f of files) {
+      /* COM 分支逐条转换，单个条目的类型错误只记失败不拖垮整批：原来 path.extname(非字符串)
+       * 会抛 TypeError 冲出循环，整次 IPC 直接失败，前面已转好的结果也一起丢了。 */
+      if (typeof f !== 'string' || !f.trim()) {
+        results.push({ input: String(f), out: null, ok: false, err: '文件路径不合法' });
+        continue;
+      }
       const ext = path.extname(f).toLowerCase();
       const isInPdf = ext === '.pdf';
       const isMsDoc = ['.doc', '.docx', '.rtf', '.txt'].includes(ext);

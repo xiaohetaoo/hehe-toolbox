@@ -146,6 +146,8 @@
       'These bytes are not valid UTF-8. If the original text was Chinese it is probably GBK (packet captures, legacy systems and Notepad "ANSI" saves are all GBK); this tool only handles UTF-8.',
     '无效的十六进制输入：只能是 0-9 / a-f，且每字节两位（长度必须是偶数）':
       'Invalid hex input: only 0-9 / a-f are allowed, two characters per byte (the length must be even)',
+    'URL 解码失败：百分号转义不完整或字节序列不是合法的 UTF-8（例如 %ZZ，或 % 后不足两位十六进制数）。':
+      'URL decoding failed: incomplete percent-escape or an invalid UTF-8 byte sequence (for example %ZZ, or fewer than two hex digits after %).',
     },
     /* 三栏对比：v0.4.2 迁正文。插值占位与 js/i18n.js 一致用 {名}。 */
     diff3: {
@@ -167,8 +169,8 @@
       '仅 B 改 {n} 行': 'B only: {n} line(s)',
       '两边改成一样 {n} 行': 'Both changed the same way: {n} line(s)',
       '行数不一致 {n} 行': 'Line count mismatch: {n} line(s)',
-      '三份文本的行数不同。本工具**按行号对齐**，行数不一致的位置已标橙——那种情况下后面的行可能整体错位，建议先让三份文本行数一致再比。':
-        'The three texts have different line counts. This tool aligns **by line number**, and mismatched rows are marked in orange — after that point the rest may be shifted, so it is best to make the line counts match first.',
+      '三份文本的行数不同。本工具按行号对齐，行数不一致的位置已标橙——那种情况下后面的行可能整体错位，建议先让三份文本行数一致再比。':
+        'The three texts have different line counts. This tool aligns by line number, and mismatched rows are marked in orange — after that point the rest may be shifted, so it is best to make the line counts match first.',
       /* 按内容对齐（LCS）之后新增的两条说明，以及空格位的占位文案。 */
       '文本行数过多，没有做内容对齐（按行号逐行比较）：插入/删除行之后的部分可能整体错位，建议拆小后再比。':
         'Too many lines to align by content (comparing line by line instead): anything after an inserted or deleted line may be shifted, so compare smaller pieces.',
