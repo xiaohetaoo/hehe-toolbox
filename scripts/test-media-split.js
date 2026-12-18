@@ -128,28 +128,25 @@ t('shared.js 导出 MediaShared，且每个用到它的文件都真的解构了'
   assert.deepStrictEqual(missing, [], missing.join('\n'));
 });
 
-/* ---- 5. index.html 顺序：shared 必须最先，且 16 个全在 ---- */
-t('index.html：shared.js 在其余媒体文件之前，且每个工具文件都被引入', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  const at = html.indexOf('js/tools/media/shared.js');
-  assert.ok(at > 0, 'index.html 没有引入媒体 shared.js');
+/* ---- 5. 按需加载清单：每个媒体工具都登记，且加载器保证 shared 先于其余文件 ---- */
+t('tool-manifest：每个媒体工具文件都登记，且加载器会先加载 shared.js', () => {
+  const helper = require('./lib/tool-manifest-helper');
+  const files = helper.files();
+  const loader = helper.loadToolLoader();
   const missing = [];
-  let laterCount = 0;
+  let count = 0;
   for (const n of mediaFiles()) {
     if (n === 'shared.js') continue;
-    const i = html.indexOf('js/tools/media/' + n);
-    if (i < 0) { missing.push(n); continue; }
-    if (i < at) missing.push(n + '（排在 shared.js 之前，会解构到 undefined）');
-    laterCount++;
+    const rel = 'js/tools/media/' + n;
+    if (!files.has(rel)) missing.push(n + '（不在懒加载清单里）');
+    if (!loader.depsFor(rel).includes('js/tools/media/shared.js')) missing.push(n + '（加载器未先加载 shared.js）');
+    count++;
   }
   assert.deepStrictEqual(missing, [], '这些问题会让工具页一打开就报错：\n  ' + missing.join('\n  '));
-  /* 用 >= 而不是 ===：新增媒体工具不该让这条守卫变红 ——
-   * 它要守的是「每个文件都被 index.html 引入了」，不是「恰好 16 个」。
-   * 用 === 的后果是每次新增工具都要改这里，改的人往往直接改数字了事，
-   * 反而弱化了这条检查（原本缺一个文件也能靠"少一个"发现）。 */
+  /* 用 >= 而不是 ===：新增媒体工具不该让这条守卫变红。 */
   const wantAtLeast = 16 + ADDED_AFTER_SPLIT.length;
-  assert.ok(laterCount >= wantAtLeast,
-    '媒体工具文件数应至少 ' + wantAtLeast + '，实际 ' + laterCount);
+  assert.ok(count >= wantAtLeast,
+    '媒体工具文件数应至少 ' + wantAtLeast + '，实际 ' + count);
 });
 
 /* ---- 6. 不再有指向旧路径的**真实读取**（测试/CI/脚本都得跟着改） ---- */

@@ -24,6 +24,9 @@
       "main.js",
       "preload.js",
       "index.html",
+      "js/tool-manifest.js",
+      "js/tool-loader.js",
+      "scripts/gen-tool-manifest.js",
       "lib/job-id.js",
       "lib/store-schema.js",
       "lib/boot-snapshot.js",
@@ -205,6 +208,7 @@
       "test-tray-real.js",
       "test-dedupe-delete.js",
       "test-onboarding-entry.js",
+          "test-tool-loader.js",
       "test-gate-selfcheck.js"
     ]
   },

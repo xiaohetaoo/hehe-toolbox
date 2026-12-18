@@ -22,14 +22,14 @@ const t = (name, fn) => {
   catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
 };
 
-t('PW1 js/page-hotkeys.js 已加载且早于工具脚本', () => {
+t('PW1 js/page-hotkeys.js 已加载且早于按需加载器', () => {
   /* 锁的是：模块没加载 —— 工具页调 window.PageHotkeys 得到 undefined，
    * 快捷键静默不生效（用户按了没反应，也不知道为什么）。 */
   const iSelf = html.indexOf('<script src="js/page-hotkeys.js">');
-  const iTool = html.indexOf('<script src="js/tools/media/img-compress.js">');
+  const iTool = html.indexOf('<script src="js/tool-loader.js">');
   assert.ok(iSelf > 0, '没有加载 page-hotkeys.js');
-  assert.ok(iTool > 0, '找不到工具脚本');
-  assert.ok(iSelf < iTool, 'page-hotkeys.js 必须早于工具脚本');
+  assert.ok(iTool > 0, '找不到 tool-loader.js');
+  assert.ok(iSelf < iTool, 'page-hotkeys.js 必须早于按需加载器');
 });
 
 t('PW2 它早于 lib/hotkey.js 之后、js/app.js 之前', () => {

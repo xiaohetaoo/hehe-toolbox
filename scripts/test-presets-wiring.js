@@ -21,14 +21,14 @@ const ROOT = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const vp = readSrc('js/tools/media/video-press.js');
 
-t('V1 lib/presets.js 已加载且早于工具脚本', () => {
+t('V1 lib/presets.js 已加载且 video-press 已登记懒加载', () => {
   /* 锁的是：模块没引入 —— 工具页调 window.Presets 得到 undefined，
    * 点「存为方案」只弹一句"方案模块未就绪"。 */
   const iLib = html.indexOf('<script src="lib/presets.js">');
-  const iTool = html.indexOf('<script src="js/tools/media/video-press.js">');
+  const iTool = html.indexOf('<script src="js/tool-loader.js">');
   assert.ok(iLib > 0, 'index.html 没有加载 lib/presets.js');
-  assert.ok(iTool > 0, '找不到 video-press 的 script 标签');
-  assert.ok(iLib < iTool, 'presets.js 必须早于 video-press.js（' + iLib + ' vs ' + iTool + '）');
+  assert.ok(require('./lib/tool-manifest-helper').hasFile('js/tools/media/video-press.js'), 'tool-manifest 需登记 video-press.js');
+  assert.ok(iLib < iTool, 'presets.js 必须早于按需加载器（' + iLib + ' vs ' + iTool + '）');
 });
 
 t('V2 工具页声明了字段白名单（防止把无关字段存进方案）', () => {

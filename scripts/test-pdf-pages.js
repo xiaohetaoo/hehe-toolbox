@@ -131,10 +131,9 @@ t('PP8 三张登记表都有 pdf-pages', () => {
   assert.ok(feat.pdf.tests.includes('test-pdf-pages.js'), 'features.pdf.tests 应含本测试');
 });
 
-t('PP9 index.html 引入了 pdf-pages.js', () => {
-  const html = read('index.html');
-  /* 锁的是：脚本没被加载 → 工具注册不上去、页面空白。 */
-  assert.ok(html.indexOf('js/tools/pdf-pages.js') > 0, 'index.html 需引入 pdf-pages.js');
+t('PP9 pdf-pages.js 已登记到懒加载清单', () => {
+  /* 锁的是：脚本不在清单里 → 工具注册不上去、页面空白。 */
+  assert.ok(require('./lib/tool-manifest-helper').hasFile('js/tools/pdf-pages.js'), 'tool-manifest 需登记 js/tools/pdf-pages.js');
 });
 
 t('PP10 读取失败必须把 doc/srcB64/页序一起清空（第四轮审查）', () => {

@@ -131,14 +131,14 @@ t('NE8 五处网络错误都用上了这份归因（不是各写各的）', () =
   assert.ok(!/'✗ ' \+ e\.message;/.test(src), '仍有地方直接贴 e.message');
 });
 
-t('NE9 index.html 引入了 lib/net-error.js 且在工具脚本之前', () => {
+t('NE9 index.html 引入了 lib/net-error.js 且早于按需加载器', () => {
   const html = readSrc('index.html', { raw: true });
   const iLib = html.indexOf('lib/net-error.js');
   /* 锁的是：忘了挂 —— 渲染层 window.NetError 未定义，四处全部退回英文。 */
   assert.ok(iLib > 0, 'index.html 没有引入 lib/net-error.js');
-  const iTool = html.indexOf('js/tools/net-tools.js');
-  /* 锁的是：引入顺序反了 —— 工具脚本先跑，那时 NetError 还不存在。 */
-  assert.ok(iTool > iLib, 'lib/net-error.js 必须排在 js/tools/net-tools.js 之前');
+  const iTool = html.indexOf('js/tool-loader.js');
+  /* 锁的是：引入顺序反了 —— 工具脚本运行时注入，那时 NetError 还不存在。 */
+  assert.ok(iTool > iLib, 'lib/net-error.js 必须排在 js/tool-loader.js 之前');
 });
 
 done();

@@ -103,7 +103,7 @@ scripts/test-lib.js | A=1 | B=0 | exact:A=1：readAny() 助手读项目源码遍
 scripts/test-links.js | A=2 | B=37 | exact:同上：迁移来的 read() 助手读 lib/links.js 与 js/tools/link-doctor.js 源码，与文件原有的助手风格一致
 scripts/test-markdown-sanitize.js | A=1 | B=0 | exact:读 office.js/dev.js/text-tools.js 原文核对 marked.parse 调用点的守卫与退化路径、index.html 的 DOMPurify 加载。XSS 防御深度无法用行为断言验证（DOMPurify 缺失才会走退化路径，正常环境不会触发）。
 scripts/test-media-ffmpeg.js | A=1 | B=2 | exact:rec:start 覆盖语义与系统闸门的分离，只能看源码形态（真开录要 ffmpeg+桌面捕获），行为面由 test-destructive 的 rec:stop 覆盖
-scripts/test-media-split.js | A=6 | B=3 | legacy-source-assertion
+scripts/test-media-split.js | A=5 | B=3 | legacy-source-assertion
 scripts/test-modal-close.js | A=1 | B=0 | exact:迁移自 round15 的 10a/10b。modal 的 onClose 是否被传、是否被 try/catch 包住，只能看源码（要验行为得真点弹窗）；10c 用 Promise.race 把「永不 settle」变成可判定失败。
 scripts/test-module-intro.js | A=1 | B=0 | exact:读 js/registry.js 的 MODULES 原文核对 intro/introEn 的条数、长度、是否抄了 desc、英文里有无中文。这些都是对源码文本的判定；卡片真的显示介绍由 CDP 真机走查覆盖（4 项 + 深浅色截图）。
 scripts/test-mojibake.js | A=3 | B=0 | exact:第 1 处读 lib/mojibake 源码（legacy-read 同理）；另两处读 scripts/fixtures/mojibake-golden.json 与 mojibake-corpus.json —— 那是测试夹具（预存的外部编码器结果与语料快照），不是项目源码，也没有注释要剥

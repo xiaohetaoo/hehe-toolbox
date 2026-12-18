@@ -2206,19 +2206,17 @@ function renderModulePage(page, moduleId) {
     page.appendChild(card);
     if (grid.children.length) attachCardDrag(grid, moduleId);
   }
+  async function ensureToolScript(t) { if (t.lazy && t.file && window.ToolLoader) await window.ToolLoader.ensure(t.file); }
   async function renderToolPage(page, toolId) {
     const t = R.get(toolId);
     if (!t) {
-      /* 【整页空态不能用 empty-tip】empty-tip 是「卡片内的一行小字」
-       * （padding 20px、无图标），用在整页上会是一行字孤零零漂在中间，
-       * 用户既看不出出了什么事，也没有回到首页的路 —— 实测截图里就是这样。
-       * 这里改用 placeholder（图标 + 标题 + 说明）并给一个回首页按钮，
-       * 与「工具页渲染失败」的兜底保持一致。 */
+      /* 整页空态用 placeholder（图标+标题+说明+回首页按钮），不能用 card 内的一行小字 empty-tip；与渲染失败兜底一致。 */
       const box = window.ui.placeholder('alert', T('tool.notFound'), T('tool.notFoundHint'));
       box.appendChild(btn(T('tool.backHome'), 'btn-primary', () => showView({ type: 'home' }), 'home'));
       page.appendChild(box);
       return;
     }
+    await ensureToolScript(t);
     const head = div('tool-header');
     head.appendChild(div('th-icon', iconLg(t.icon)));
     const info = div('');

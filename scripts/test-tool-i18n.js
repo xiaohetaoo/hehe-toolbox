@@ -270,14 +270,16 @@ t('英文表里没有用不到的孤儿条目', () => {
     '这些英文条目没有任何调用点在用（删掉，或把调用点补上）：\n  ' + orphans.join('\n  '));
 });
 
-/* ---- 7. 加载顺序：index.html 必须在工具文件之前引入 ---- */
-t('index.html 在 js/tools/*.js 之前引入 js/tools/i18n.js', () => {
+/* ---- 7. 加载顺序：i18n 先于按需加载器，工具脚本清单覆盖 qr / hash ---- */
+t('js/tools/i18n.js 早于按需加载器，且 qr / hash 在懒加载清单里', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const at = html.indexOf('js/tools/i18n.js');
   assert.ok(at > 0, 'index.html 没有引入 js/tools/i18n.js');
+  const loaderAt = html.indexOf('js/tool-loader.js');
+  assert.ok(loaderAt > at, 'js/tool-loader.js 在 i18n.js 之前加载 —— 工具脚本运行时会引用全局 TT');
+  const helper = require('./lib/tool-manifest-helper');
   for (const f of ['js/tools/qr.js', 'js/tools/hash.js']) {
-    const i = html.indexOf(f);
-    assert.ok(i > at, f + ' 在 i18n.js 之前加载 —— 它定义时就引用全局 TT，会直接 ReferenceError');
+    assert.ok(helper.hasFile(f), f + ' 不在 tool-manifest 里 —— 懒加载器不会加载它');
   }
 });
 

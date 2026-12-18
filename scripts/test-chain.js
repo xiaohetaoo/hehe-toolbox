@@ -123,13 +123,12 @@ t('CH9 报告逐文件给成功/失败两条路径', () => {
   assert.ok(/chain-report-ok/.test(s), '成功要有独立样式');
 });
 
-t('CH10 index.html 引入 chain.js', () => {
+t('CH10 chain.js 已登记到懒加载清单且加载器排在 ui.js 之后', () => {
   const html = read('index.html');
-  /* 锁的是：脚本真的被加载。漏了就是"工具注册了但页面空白"。 */
-  assert.ok(html.indexOf('js/tools/chain.js') > 0, 'index.html 需引入 js/tools/chain.js');
-  /* 锁的是：加载顺序在 ui.js 之后（它解构 window.ui 与 window.Channels，
-   * 提前加载会拿到 undefined 并在注册时就抛错）。 */
-  assert.ok(html.indexOf('js/ui.js') < html.indexOf('js/tools/chain.js'), 'chain.js 应在 ui.js 之后');
+  /* 锁的是：脚本不在清单里 → 工具注册不上去、页面空白。 */
+  assert.ok(require('./lib/tool-manifest-helper').hasFile('js/tools/chain.js'), 'tool-manifest 需登记 js/tools/chain.js');
+  /* 锁的是：加载器晚于 ui.js（工具脚本在运行时注入，依赖 ui.js 先就绪）。 */
+  assert.ok(html.indexOf('js/ui.js') < html.indexOf('js/tool-loader.js'), 'tool-loader.js 应在 ui.js 之后');
 });
 
 t('CH11 哈希结果必须逐文件带进报告（不是只拼一句计数）', () => {

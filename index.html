@@ -161,12 +161,16 @@
   <!-- 状态行语义状态（window.Status）：工具页用它判断「在跑 / 已完成 / 已离开」，
        不再拿中文文案做正则匹配。必须排在所有 js/tools/*.js 之前。 -->
   <script src="js/status.js"></script>
+  <!-- 按工具懒加载：元数据清单必须先于 registry.js 注册成 stub；
+       loader 在打开工具页时按需注入对应脚本。 -->
+  <script src="js/tool-manifest.js"></script>
   <script src="js/registry.js"></script>
   <!-- 工具页文案的双语表（任务 4）：工具文件里用 TT('域', '中文原文') 取词。
        必须在各 js/tools/*.js 之前加载 —— 它们定义时就引用全局 TT。
        中文模式下 TT 直接返回字面量、不查表，所以「中文零行为改动」
        是结构上保证的；英文表漏翻时回退中文，不会出现空白或键名。 -->
   <script src="js/tools/i18n.js"></script>
+  <script src="js/tool-loader.js"></script>
   <!-- 拖拽路由表（纯数据+纯函数，无 UI）：扩展名 → 能处理的工具。
        必须在 js/drop-open.js 与各工具页之前 —— 两边都要查它。 -->
   <script src="lib/drop-route.js"></script>
@@ -205,86 +209,10 @@
        必须排在 lib/settings-panel.js 之前：drawAbout 读 window.OnboardingEntry。 -->
   <script src="lib/onboarding-entry.js"></script>
 
-  <!-- 工具模块 -->
-  <script src="js/tools/text-codec.js"></script>
-  <script src="js/tools/mojibake-fix.js"></script>
-  <script src="js/tools/text-tools.js"></script>
-  <script src="js/tools/convert.js"></script>
-  <script src="js/tools/json-regex.js"></script>
-  <script src="js/tools/hash.js"></script>
-  <!-- ZIP 页与 7z 页的拖拽分流器：file-tools.js 与 file-unlock.js 都会调用
-       window.ArchiveTools.routePending；必须先于这两个文件加载。 -->
-  <script src="js/tools/archive-tools.js"></script>
-  <!-- 重复文件页的「逐个删除」流程（UMD，挂 window.DedupeDelete）。
-       必须排在 js/tools/file-tools.js 之前：renderGroups 读 window.DedupeDelete。
-       抽到 lib 是因为 file-tools.js 顶着巨型文件棘轮 1554 行，加防重入/
-       进度/汇总 toast 会撞红；顺带可用假 invoke 在 Node 里单测。 -->
+  <!-- 工具模块：启动时只加载元数据清单（首页/搜索/模块页用）。各工具脚本由
+       js/tool-loader.js 在首次打开对应工具页时按需加载；media/shared 与 archive-tools
+       等跨文件依赖由加载器自动先加载，不再在启动时执行 50+ 个工具脚本。 -->
   <script src="lib/dedupe-delete.js"></script>
-  <script src="js/tools/file-tools.js"></script>
-  <script src="js/tools/file-unlock.js"></script>
-  <script src="js/tools/open-check.js"></script>
-  <script src="js/tools/acl-repair.js"></script>
-  <script src="js/tools/link-doctor.js"></script>
-  <script src="js/tools/dir-move.js"></script>
-  <script src="js/tools/security.js"></script>
-  <script src="js/tools/dev.js"></script>
-  <script src="js/tools/jwt-debug.js"></script>
-  <script src="js/tools/cron-parser.js"></script>
-<script src="js/tools/env-manager.js"></script>
-  <!-- 工具链：把文件操作串成流水线。依赖 ui.filePicker 与 Channels。 -->
-  <script src="js/tools/chain.js"></script>
-  <script src="js/tools/diff3.js"></script>
-  <script src="js/tools/net-tools.js"></script>
-  <script src="js/tools/subnet-calc.js"></script>
-  <script src="js/tools/lan-scan.js"></script>
-  <script src="js/tools/sys-tools.js"></script>
-  <!-- 软件库与反馈：两个只读/安装型页面，不碰高危能力，所以按普通工具加载。
-       app-library 复用设置页的 installCatalogApp（window.AppSettings）。 -->
-  <script src="js/tools/app-library.js"></script>
-  <script src="js/tools/feedback.js"></script>
-  <!-- 定时备份：按计划把目录完整复制到备份位置。与「定时任务」分开成独立页，
-       因为它的逻辑（选源/选目标/进度/历史/中止回滚）比一行提醒复杂得多。 -->
-  <script src="js/tools/scheduled-backup.js"></script>
-  <!-- 窗口布局预设（分屏/四宫格/层叠）。依赖 winmgr:place 通道。 -->
-  <script src="js/tools/win-layout.js"></script>
-  <script src="js/tools/disk-health.js"></script>
-  <script src="js/tools/qr.js"></script>
-  <!-- 多媒体工具（任务 9 从 media.js 拆成 17 个文件）。
-       shared.js **必须排第一个**：其余文件在定义 IIFE 那一刻就会解构
-       window.MediaShared。顺序由 scripts/test-media-split.js 校验。 -->
-  <script src="js/tools/media/shared.js"></script>
-  <script src="js/tools/media/img-batch.js"></script>
-  <script src="js/tools/media/img-watermark.js"></script>
-  <script src="js/tools/media/img-stitch.js"></script>
-  <script src="js/tools/media/img-compress.js"></script>
-  <script src="js/tools/media/img-dedup.js"></script>
-  <script src="js/tools/media/img-scramble.js"></script>
-  <script src="js/tools/media/exif-view.js"></script>
-  <script src="js/tools/media/screenshot-ocr.js"></script>
-  <script src="js/tools/media/batch-ocr.js"></script>
-  <script src="js/tools/media/snip-tool.js"></script>
-  <script src="js/tools/media/screen-rec.js"></script>
-  <script src="js/tools/media/ffmpeg-setup.js"></script>
-  <script src="js/tools/media/av-info.js"></script>
-  <script src="js/tools/media/av-convert.js"></script>
-  <script src="js/tools/media/video-press.js"></script>
-  <script src="js/tools/media/video-trim.js"></script>
-  <script src="js/tools/media/video-frames.js"></script>
-  <script src="js/tools/media/audio-cut.js"></script>
-  <script src="js/tools/target-size.js"></script>
-  <script src="js/tools/office.js"></script>
-  <!-- PDF 增强三件套（水印页码 / 提取文字 / 瘦身）。
-       单开一个文件而不是塞进 office.js：那里已有 4 个 PDF/Office 工具，
-       再塞会让文件超 500 行；而且这三项的实现方式各不相同。 -->
-  <script src="js/tools/pdf-plus.js"></script>
-  <!-- PDF 页面管理（删除/重排/旋转/提取）。首次操作前由工具页
-       await window.Vendor.ensure('pdf-lib')，与 pdf-plus 同源。 -->
-  <script src="js/tools/pdf-pages.js"></script>
-  <script src="js/tools/launch.js"></script>
-  <script src="js/tools/life.js"></script>
-  <!-- 节日与纪念日：判定逻辑在 lib/holidays.js，这一页只负责画与写盘。 -->
-  <script src="js/tools/festival.js"></script>
-
   <!-- 全局拖拽：把文件拖到窗口任意位置 → 路由到能处理的工具。
        排在 app.js 之前（它要用 App.openTool / ui.modal，这些在运行时才有，
        加载顺序只要不早于 ui.js / registry.js 即可）。 -->

@@ -77,6 +77,16 @@
   }
 
   const tools = [];
+  /* 渲染层按工具懒加载：manifest 先登记全部工具的元数据（id/名称/描述/图标/关键词），
+   * 首页、搜索与模块页读这份清单；真正打开某页时才由 ToolLoader 加载对应脚本，
+   * 脚本里的 register({...}) 再原地把懒条目替换成带 render 的真实工具。 */
+  if (typeof window !== 'undefined' && Array.isArray(window.TOOL_MANIFEST)) {
+    for (const m of window.TOOL_MANIFEST) {
+      if (m && typeof m.id === 'string' && typeof m.name === 'string') {
+        tools.push(Object.assign({}, m, { lazy: true }));
+      }
+    }
+  }
   function register(tool) {
     // 必填字段校验：漏写 name 时 search() 里的 t.name.toLowerCase() 会抛 TypeError，
     // 而那个异常发生在 debounce 的 setTimeout 里，会逃出调用栈让搜索框整个失效且无提示。
@@ -84,7 +94,16 @@
     if (typeof tool.id !== 'string' || !tool.id) { console.error('工具注册失败：缺少 id', tool); return; }
     if (typeof tool.name !== 'string' || !tool.name) { console.error('工具注册失败：缺少 name', tool.id); return; }
     if (typeof tool.render !== 'function') { console.error('工具注册失败：缺少 render', tool.id); return; }
-    if (tools.find(t => t.id === tool.id)) { console.warn('重复工具 id:', tool.id); return; }
+    const existing = tools.find(t => t.id === tool.id);
+    if (existing) {
+      if (existing.lazy) {
+        delete existing.lazy;
+        for (const k of Object.keys(tool)) existing[k] = tool[k];
+        return;
+      }
+      console.warn('重复工具 id:', tool.id);
+      return;
+    }
     tools.push(tool);
   }
   /* ============ 卡片展示顺序 ============

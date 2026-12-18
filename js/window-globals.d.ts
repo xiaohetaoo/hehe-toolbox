@@ -59,6 +59,8 @@ interface Window {
   i18n: any;
   Channels: any;
   Registry: any;
+  TOOL_MANIFEST: any[];
+  ToolLoader: any;
   AppCatalog: any;
   OpenCheck: any;
   FileKind: any;
