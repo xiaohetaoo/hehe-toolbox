@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, readTree } = require('./lib/harness');
 /* 任务 4（选 B）：工具页 i18n 机制的行为测试。
  *
  * 【为什么这些必须是行为测试】
@@ -354,7 +354,7 @@ t('设置页语言说明与实际已迁移范围一致', () => {
 t('目标体积取消判定走 T()，音视频取消结果标 canceled 且不记失败', () => {
   const C = '\u5df2\u53d6\u6d88';
   const STOP = '\u5df2\u505c\u6b62';
-  const ts = readSrc('js/tools/target-size.js', { raw: true });
+  const ts = readTree('js/tools', { raw: true });
   const tCall = "r.err === T('" + C + "')";
   const rawCall = "r.err === '" + C + "'";
   /* 锁的是：英文界面取消态曾被硬编码中文比较误判成失败，不能退回裸字符串比较。 */
@@ -363,7 +363,7 @@ t('目标体积取消判定走 T()，音视频取消结果标 canceled 且不记
   assert.ok(!ts.includes(rawCall), 'no hardcoded Chinese comparison');
   /* 锁的是：音视频取消条目不得被计入失败，且未完成行要标已停止。 */
   assert.ok(ts.includes('if (item.canceled)') && ts.includes(STOP) && /else \{\s*failCount\+\+/.test(ts.slice(ts.indexOf('if (item.canceled)'), ts.indexOf('if (item.canceled)') + 500)), 'canceled AV items must show stopped without counting failure');
-  const mf = readSrc('ipc/media-ffmpeg.js', { raw: true });
+  const mf = readTree('ipc', { raw: true });
   /* 锁的是：主进程取消结果必须带 canceled 标记，界面才能区分停止与失败。 */
   assert.ok(mf.includes("canceled: state.cancel && lastErr === '" + C + "'"), 'main cancel result needs canceled flag');
 });
