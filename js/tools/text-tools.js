@@ -763,7 +763,7 @@
               /* 已过期：界面属于下一趟（或已被停止/离开复位），不改 */
               if (runToken !== speakSeq) return;
               resetUi();
-              S.set(status, 'running', '✓ 朗读结束');
+              S.set(status, 'done', '✓ 朗读结束');
             }
           } catch (e) {}
         });
@@ -783,6 +783,7 @@
           dropSub();
           resetUi();
           status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(window.api.errText(e)) + '</span>';
+          S.set(status, 'error');
         }
       }
       page.appendChild(div('card', div('card-title', '文本'),

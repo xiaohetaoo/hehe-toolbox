@@ -260,9 +260,9 @@ register({
            * 会一直等到 120 秒超时，状态行停在「请在屏幕上框选录制区域…」。
            * 用户只是连点了两次，看起来就像界面卡死了。 */
           if (!started || !started.ok) {
-            status.textContent = started && started.busy
+            S.set(status, 'error', started && started.busy
               ? '已有截图正在进行，请先完成或取消后再试'
-              : '截图未能启动';
+              : '截图未能启动');
             cleanup();
             return;
           }
@@ -289,7 +289,7 @@ register({
             _cleanup = () => { if (!settled) { settled = true; clearTimeout(t); try { unsub(); } catch (e2) {} resolve(null); } };
           });
           if (disposed) return;
-          if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; status.textContent = '已选择录制区域'; }
+          if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; S.set(status, 'done', '已选择录制区域'); }
           else if (rect) toast('区域太小，请重新选择', 'warn');
           else S.set(status, 'done', '未选择区域（保持全屏）');
         } catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
@@ -389,18 +389,20 @@ register({
           const r = await invoke(Channels.CHANNELS.REC.STOP, gifChk.checked);
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
-          S.set(status, 'running', `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : ''));
+          S.set(status, 'done', `✓ 已保存：${r.outPath}（${fmtBytes(r.size || 0)}）` + (r.gif ? ` · GIF：${r.gif}` : '') + (r.gifError ? `（GIF 生成失败：${r.gifError}）` : ''));
           toast('录制完成：' + fmtBytes(r.size || 0), 'success');
           // 降级（分段合并失败、只保住第一段）必须明确告知用户，
           // 否则用户以为录到的是完整的，后半段其实丢了。
           if (r.degraded) {
             status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(r.degraded) + '</span>';
+            S.set(status, 'error');
             toast('录制不完整：' + r.degraded, 'error', 8000);
           }
         } catch (e) {
           recording = false; startBtn.disabled = false;
           if (myToken !== recordingRunToken) { left = true; return; }
           status.innerHTML = '<span class="status-err">✗ ' + escapeHtml(window.api.errText(e)) + '</span>';
+          S.set(status, 'error');
         } finally {
           /* 离页时 cleanup 已经把按钮/锁/预览全部复位过了，这里再动一遍
            * 只会把「已离开页面」的提示覆盖掉、并重新占用摄像头。 */

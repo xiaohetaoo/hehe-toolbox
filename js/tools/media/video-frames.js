@@ -140,6 +140,9 @@ register({
               /* 上次的帧被同名覆盖时必须说出来 —— 用户会以为那是「追加」，
                  实际旧的那几张已经没了。 */
               (r.overwritten ? `（另有 ${r.overwritten} 张上次导出的同名帧被覆盖）` : '');
+          /* 写回终态：否则状态停在 running，用户离开页面时 cleanup 会把
+           * 已经完成的「已导出」结果改写成「已离开页面，结果不再写回」。 */
+          S.set(outLabel, 'done');
           toast('截帧完成', 'success');
         } catch (e) {
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错

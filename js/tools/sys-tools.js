@@ -206,7 +206,7 @@
         S.set(status, 'running', '加载中…');
         try {
           procs = await invoke(Channels.CHANNELS.PROC.LIST);
-          S.set(status, 'running', `共 ${procs.length} 个进程`);
+          S.set(status, 'done', `共 ${procs.length} 个进程`);
           draw();
         } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
       }
@@ -323,7 +323,7 @@
         try {
           const items = await invoke(Channels.CHANNELS.AUTOSTART.LIST);
           const disabled = await invoke(Channels.CHANNELS.AUTOSTART.DISABLED_LIST);
-          S.set(status, 'running', `${items.length} 个自启项，${disabled.length} 个已禁用`);
+          S.set(status, 'done', `${items.length} 个自启项，${disabled.length} 个已禁用`);
           if (!items.length) { box.appendChild(div('empty-tip', '没有开机自启项')); return; }
           const table = renderTable({
             columns: [
@@ -769,10 +769,10 @@
           const r = await invoke(Channels.CHANNELS.SYS.RESTORE_LIST, { force: !!force });
           points = r.points || [];
           rstrui = r.rstrui || '';
-          if (r.note) S.set(status, 'running', r.note);
-          else status.textContent = points.length
+          if (r.note) S.set(status, 'done', r.note);
+          else S.set(status, 'done', points.length
             ? `${points.length} 个还原点（系统盘 ${r.systemDrive || '?'}）`
-            : '没有还原点（可能系统保护未启用，或从未创建过）';
+            : '没有还原点（可能系统保护未启用，或从未创建过）');
           /* 存储占用单独取：它需要管理员，取不到也要如实说 */
           let st = null;
           try { st = await invoke(Channels.CHANNELS.SYS.RESTORE_STORAGE, { force: !!force }); } catch (e) { st = null; }
@@ -995,7 +995,7 @@
           const groups = await invoke(Channels.CHANNELS.CTXMENU.LIST);
           const total = groups.reduce((s, g) => s + g.items.length, 0);
           const disabledN = groups.reduce((s, g) => s + g.items.filter(i => i.disabled).length, 0);
-          S.set(status, 'running', `共 ${total} 项，${disabledN} 项已禁用`);
+          S.set(status, 'done', `共 ${total} 项，${disabledN} 项已禁用`);
           for (const g of groups) {
             if (!g.items.length) continue;
             const card = div('card');
@@ -1102,7 +1102,7 @@
         try {
           const rows = await invoke(Channels.CHANNELS.WINMGR.LIST, { force: !!force });
           listBox.innerHTML = '';
-          S.set(status, 'running', `${rows.length} 个窗口`);
+          S.set(status, 'done', `${rows.length} 个窗口`);
           for (const w of rows) {
             const row = div('form-row',
               h('span', { class: 'tag ' + (w.topmost ? 'tag-orange' : 'tag-gray'), style: { width: '52px', justifyContent: 'center' } }, w.topmost ? '置顶' : '普通'),
@@ -1151,13 +1151,13 @@
       const svcStatus = h('span', { class: 'field-hint' }, '');
       let allSvc = [];
       async function loadSvc() {
-        svcBox.innerHTML = '';
+        svcBox.innerHTML = ''; S.set(svcStatus, 'running', '读取中…');
         svcBox.appendChild(window.ui.loadingBlock('读取服务列表…'));
         try {
           allSvc = await invoke(Channels.CHANNELS.SVC.LIST);
-          svcStatus.textContent = `${allSvc.length} 个服务`;
+          S.set(svcStatus, 'done', `${allSvc.length} 个服务`);
           renderSvc();
-        } catch (e) { svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
+        } catch (e) { S.set(svcStatus, 'error', '读取失败'); svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
       }
       function renderSvc() {
         const q = svcFilter.value.trim().toLowerCase();
@@ -1324,7 +1324,7 @@
               mode = ''; targetTs = 0;
               countdown.textContent = '已触发（已结束）';
               countdown.className = 'tag tag-green';
-              S.set(status, 'running', '定时已到点执行完毕');
+              S.set(status, 'done', '定时已到点执行完毕');
               return;
             }
             const label = mode;
@@ -1337,7 +1337,7 @@
                 countdown.textContent = '已触发（已结束）'; countdown.className = 'tag tag-green';
                 /* 到点清状态机：同 arm 的说明，避免被 cleanup 误描述成"已停止" */
                 mode = ''; targetTs = 0;
-                S.set(status, 'running', '定时已到点执行完毕');
+                S.set(status, 'done', '定时已到点执行完毕');
               } else {
                 countdown.textContent = `${label} ${fmtLeft(left)}`;
               }
@@ -1573,11 +1573,11 @@
           if (!hadMode) ok = planAborted ? '已中止系统里遗留的关机计划' : '没有正在倒计时的定时，系统里也没有待执行的关机计划';
           else if (isShutdownPlan) ok += planAborted ? '（系统关机计划已中止）' : '（系统里已没有待执行的关机计划）';
           if (sideNote) ok += '；' + sideNote + '，如排过关机请手动运行 shutdown /a';
-          S.set(status, 'running', ok);
+          S.set(status, 'cancelled', ok);
           return;
         }
         /* 有失败：不清 mode/targetTs（计划可能仍在），把问题如实摆出来 */
-        status.innerHTML = '<span class="status-err">✗ 取消失败，计划可能仍在生效</span>';
+        status.innerHTML = '<span class="status-err">✗ 取消失败，计划可能仍在生效</span>'; S.set(status, 'error');
         countdown.className = 'tag tag-red';
         /* 【失败后倒计时必须继续跳】上面已经 clearInterval；不重挂的话界面会停在
          * 红色的"关机"两个字上一动不动，看起来像卡死。重挂展示用的 interval

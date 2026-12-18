@@ -468,12 +468,17 @@ register({
                 const errEl = row && row.querySelector('.comp-err');
                 if (errEl) errEl.textContent = (decision.reason || '编码结果不比原图小') + '，已输出原文件';
               } else { tagEl.textContent = pct >= 0 ? `-${pct}%` : `+${-pct}%`; tagEl.className = 'tag ' + (pct >= 0 ? 'tag-green' : 'tag-orange'); }
+              /* 【终态必须写回状态机】进入这一行时标签是 running（L335）。
+               * 原实现只改 textContent/className，状态仍停在 running ——
+               * 用户中途点「停止」时，上面"停止后把 running 标签复位成未处理"
+               * 会把已经压完的每一行也一并改成「未处理」。 */
+              S.set(tagEl, 'done');
             }
           } catch (e) {
             fail++;
             if (row) {
               const tagEl2 = row.querySelector('.tag');
-              if (tagEl2) { tagEl2.textContent = '✗'; tagEl2.className = 'tag tag-red'; }
+              if (tagEl2) { tagEl2.textContent = '✗'; tagEl2.className = 'tag tag-red'; S.set(tagEl2, 'error'); }
               const errEl = row.querySelector('.comp-err');
               if (errEl) errEl.textContent = window.api.errText(e);
             }

@@ -326,6 +326,7 @@ register({
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */
           if (runToken !== convRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+          S.set(status, 'error');
           if (onScreen) toast(window.api.errText(e), 'error');
           }
         } finally {

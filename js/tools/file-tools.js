@@ -676,10 +676,10 @@
           const ch = mode === 'encrypt' ? Channels.CHANNELS.FS.ENCRYPT_FILE : Channels.CHANNELS.FS.DECRYPT_FILE;
           const r = await invoke(ch, srcPath, out, pwd);
           status.innerHTML = `<span class="status-ok">✓ 完成</span> 输出：${escapeHtml(r.outPath)}（${fmtBytes(r.size)}）`;
-          if (r.legacy) status.appendChild(div('field-hint', '旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。'));
+          S.set(status, 'done'); if (r.legacy) status.appendChild(div('field-hint', '旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。'));
           if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');
         } catch (e) {
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; S.set(status, 'error');
           if (page.isConnected !== false) toast(window.api.errText(e), 'error');
         } finally { prog.hide(); unsub(); }
       }
@@ -830,7 +830,7 @@
       let dedupeBusy = false;
       let dedupeSeq = 0;
       /* 主进程 DEDUPE 生成的 job id，从 job:progress 里认领；「停止」靠它杀任务。 */
-      let dedupeJobId = null;
+      let dedupeJobId = null, dedupeUnsub = null;
       const scanBtn = btn('开始扫描', 'btn-primary', async () => {
         if (dedupeBusy) return; // 双击/回车+点击会并发两次扫描并互相覆盖进度与结果
         dedupeBusy = true;
@@ -846,16 +846,16 @@
          * 【顺手从第一条进度里认领 job id】
          * 主进程 DEDUPE 会先发一条 {id:'dedupe<n>',kind:'dedupe'} 再开扫，
          * 认领到它「停止」才有东西可杀 —— 否则几十万文件的目录只能干等。 */
-        const unsub = window.api.on('job:progress', (d) => {
+        const unsub = dedupeUnsub = window.api.on('job:progress', (d) => {
           if (mySeq !== dedupeSeq) return;
           if (d.kind === 'dedupe') {
             if (d.id) dedupeJobId = d.id;
             /* 【哈希阶段换文案】主进程在快筛/全量 MD5 阶段会带 phase:'hash' 与 hashed。
              * 原来这两个阶段一条进度都不发，状态行停在「已检查 N 个文件」上几分钟不动，
              * 看起来像卡死 —— 实际是在算哈希。 */
-            status.textContent = d.phase === 'hash'
+            S.set(status, 'running', d.phase === 'hash'
               ? `已扫描 ${d.files || 0} 个文件，正在比对内容… 已比对 ${d.hashed || 0} 个`
-              : `扫描中… 已检查 ${d.files || 0} 个文件`;
+              : `扫描中… 已检查 ${d.files || 0} 个文件`);
           }
         });
         try {
@@ -864,28 +864,28 @@
           groups = r.groups;
           status.innerHTML = groups.length
             ? `发现 <b>${groups.length}</b> 组重复文件，可释放 <b>${fmtBytes(r.totalWasted)}</b>`
-            : '未发现重复文件 ✓';
+            : '未发现重复文件 ✓'; S.set(status, 'done');
           renderGroups();
-        } catch (e) { if (mySeq === dedupeSeq) status.textContent = '✗ ' + window.api.errText(e); }
-        finally { unsub(); if (mySeq === dedupeSeq) { dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true; dedupeJobId = null; } }
+        } catch (e) { if (mySeq === dedupeSeq) S.set(status, 'error', '✗ ' + window.api.errText(e)); }
+        finally { try { unsub(); } catch (err) {} if (dedupeUnsub === unsub) dedupeUnsub = null; if (mySeq === dedupeSeq) { dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true; dedupeJobId = null; } }
       });
-      /* 【大目录必须能中止】按内容查重是逐个文件算 MD5，几十万文件要跑几分钟；
-       * 原来只有「开始扫描」、且扫描期间它自己是 disabled，用户只能干等
-       * 或者干脆关窗口。与同页「内容搜索」的停止按钮保持一致。
-       * 点下去先作废本轮（dedupeSeq++，迟到的结果不再写界面），再杀主进程任务：
-       * 主进程 walkDir 收 _cancelRef，会在下一个文件处跳出。 */
+      /* 【大目录必须能中止】查重逐个算 MD5 要几分钟；停止与离页共用 stopDedupe：作废本轮、退订、杀主进程任务、复位界面。 */
+      function stopDedupe(state, text) {
+        if (!dedupeBusy) return null;
+        dedupeSeq++; dedupeBusy = false; scanBtn.disabled = false; stopDedupeBtn.disabled = true;
+        const jid = dedupeJobId; dedupeJobId = null;
+        if (dedupeUnsub) { try { dedupeUnsub(); } catch (err) {} dedupeUnsub = null; }
+        S.set(status, state, text); return jid;
+      }
       const stopDedupeBtn = btn('停止', 'btn-danger-plain', async () => {
-        if (!dedupeBusy) return;
-        dedupeSeq++;
-        dedupeBusy = false;
-        scanBtn.disabled = false;
-        stopDedupeBtn.disabled = true;
-        const jid = dedupeJobId;
-        dedupeJobId = null;
-        S.set(status, 'cancelled', '已停止扫描');
+        const jid = stopDedupe('cancelled', '已停止扫描');
         if (jid) { try { await invoke(Channels.CHANNELS.JOB.KILL, jid); } catch (e) { /* 任务可能刚好自己结束 */ } }
       });
       stopDedupeBtn.disabled = true;
+      const killDedupe = (state, text) => { const jid = stopDedupe(state, text); if (jid) { try { invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {}); } catch (e) {} } };
+      if (window.registerPageLifecycle) window.registerPageLifecycle('dedupe', { onLeave: () => killDedupe('left', '已离开页面，扫描已停止') });
+      else if (window.App.onCleanup) window.App.onCleanup(() => killDedupe('left', '已离开页面，扫描已停止'));
+      if (window.App.onEnter) window.App.onEnter(() => { try { if (S.get(status) === 'left') S.clear(status); } catch (e) {} });
       /* 按大小 / 按文件名 只是「疑似重复」，内容可能完全不同。
          这两种模式下绝不能给出「保留第一个，删除其余」这种一键删除，
          也不能把非首个文件默认勾选 —— 否则用户一路点下去就把

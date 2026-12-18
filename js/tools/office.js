@@ -418,6 +418,7 @@
           }
           if (runToken !== pdfImgRunSeq) return;   // 页面已离开，不 toast
           status.innerHTML = `<span class="status-ok">✓ 完成</span> 共 ${pdf.numPages} 页，输出目录 ${escapeHtml(outDir)}` + escapeHtml(scaleNote);
+          S.set(status, 'done');
           toast('PDF 转图片完成', 'success');
         } catch (e) {
           if (runToken !== pdfImgRunSeq) return;
@@ -508,7 +509,7 @@
             const st = await invoke(Channels.CHANNELS.OFFICE.STATUS);
             if (mySeq !== previewSeq) return;
             if (!st.soffice) {
-              S.set(status, 'running', 'Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）');
+              S.set(status, 'idle', 'Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）');
               toast('未检测到 LibreOffice，无法预览 Office 文档', 'warn');
               return;
             }
@@ -602,7 +603,7 @@
           let pageTask = null;
           async function showPage(n) {
             if (activePdf !== pdf) {
-              S.set(status, 'running', '预览已关闭，请重新点「预览」');
+              S.set(status, 'idle', '预览已关闭，请重新点「预览」');
               return;
             }
             const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
@@ -834,6 +835,7 @@
         } catch (e) {
           if (runToken !== officeRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+          S.set(status, 'error');
           toast(window.api.errText(e), 'error');
         } finally {
           startBtn.disabled = false;

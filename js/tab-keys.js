@@ -31,10 +31,33 @@
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', active ? 'true' : 'false');
     tab.tabIndex = active ? 0 : -1;
+    /* 按工具 id 在栏里现找标签：激活/关闭都会让 renderTabs 把整栏 innerHTML 清空重画，
+     * 闭包里 captured 的 DOM 节点随即脱离文档。对已摘除的元素 focus() 不生效，
+     * 焦点会掉回 body —— 键盘用户按一次方向键或关一个标签就"走丢"。 */
+    const listTabs = () => {
+      try { return Array.prototype.slice.call(bar.querySelectorAll('.tab')); } catch (err) { return []; }
+    };
+    const findById = (id) => {
+      const all = listTabs();
+      for (let k = 0; k < all.length; k++) {
+        if (all[k] && all[k].dataset && all[k].dataset.toolId === id) return all[k];
+      }
+      return null;
+    };
+    /* 同步重画时第一次就能找到；若调用方是异步重画，下一拍再找一次。 */
+    const focusWhenFound = (pick, tries) => {
+      const el = pick();
+      if (el && el.isConnected !== false) {
+        try { el.focus(); } catch (err) { /* 元素又被重画，放弃 */ }
+        return true;
+      }
+      if (tries > 0) setTimeout(() => focusWhenFound(pick, tries - 1), 0);
+      return false;
+    };
     tab.addEventListener('keydown', (e) => {
       /* 只处理落在标签自身上的按键：里面的关闭按钮有自己的处理。 */
       if (e.target !== tab) return;
-      const tabs = Array.prototype.slice.call(bar.querySelectorAll('.tab'));
+      const tabs = listTabs();
       const i = tabs.indexOf(tab);
       if (i < 0) return;
       let next = null;
@@ -42,14 +65,23 @@
       else if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
       else if (e.key === 'Home') next = tabs[0];
       else if (e.key === 'End') next = tabs[tabs.length - 1];
-      else if (e.key === 'Delete') { e.preventDefault(); close(); return; }
+      else if (e.key === 'Delete') {
+        e.preventDefault();
+        close();
+        /* 关掉之后同样要把焦点交给重画后的当前标签（roving tabindex = 0 的那个），
+         * 否则连续用 Delete 关多个标签每次都要重新 Tab 进标签栏。 */
+        focusWhenFound(() => listTabs().find((x) => x && x.tabIndex === 0) || null, 1);
+        return;
+      }
       if (!next) return;
       e.preventDefault();
       /* 邻居的 id 在事件发生时从 DOM 读：标签会随开合重排，
        * 闭包里存下的旧索引会指向已经不在那儿的元素。 */
-      const nextId = next.dataset.toolId;
-      if (nextId) activate(nextId);
-      try { next.focus(); } catch (err) { /* 元素被重画，焦点交给浏览器 */ }
+      const nextId = next.dataset && next.dataset.toolId;
+      if (nextId) {
+        activate(nextId);
+        focusWhenFound(() => findById(nextId), 1);
+      }
     });
   }
 

@@ -91,4 +91,41 @@ t('标签内部元素（关闭按钮）的按键不被这里处理', () => {
   assert.deepStrictEqual(opened, []);
 });
 
+t('激活会重画标签栏：焦点必须落到重画后的新节点，不能留在被摘掉的旧节点上', () => {
+  /* 锁的是：renderTabs 每次激活都 innerHTML='' 重建整栏 —— 旧代码对闭包里的
+   * 旧节点调 focus()，节点已脱离文档、聚焦无效，焦点掉回 body。 */
+  const TabKeys = loadTabKeys();
+  const oldA = makeEl('a'), oldB = makeEl('b');
+  let live = [oldA, oldB];
+  const bar = { querySelectorAll: () => live };
+  TabKeys.bind(oldA, bar, true, (id) => {
+    /* 模拟 showView → renderTabs：旧节点作废，整栏换成新节点 */
+    oldA.isConnected = false; oldB.isConnected = false;
+    const nA = makeEl('a'), nB = makeEl('b');
+    live = [nA, nB];
+    TabKeys.bind(nA, bar, id === 'a', () => {}, () => {});
+    TabKeys.bind(nB, bar, id === 'b', () => {}, () => {});
+  }, () => {});
+  oldA.fire('keydown', { key: 'ArrowRight', target: oldA, preventDefault() {} });
+  assert.strictEqual(live[1].focused, 1, '焦点没有跟到重画后的 b 标签');
+  assert.strictEqual(oldB.focused, 0, '焦点不应落在已摘除的旧节点上');
+});
+
+t('Delete 关闭后焦点回到当前标签（重画后的 active 标签）', () => {
+  const TabKeys = loadTabKeys();
+  const a = makeEl('a'), b = makeEl('b');
+  let live = [a, b];
+  const bar = { querySelectorAll: () => live };
+  let closed = 0;
+  TabKeys.bind(a, bar, true, () => {}, () => {
+    closed++;
+    /* 关掉 a：重画后 b 成为当前标签（tabIndex=0） */
+    const nB = makeEl('b'); nB.tabIndex = 0;
+    live = [nB];
+  });
+  a.fire('keydown', { key: 'Delete', target: a, preventDefault() {} });
+  assert.strictEqual(closed, 1);
+  assert.strictEqual(live[0].focused, 1, '关闭后焦点没有交给新的当前标签');
+});
+
 done();
