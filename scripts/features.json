@@ -450,6 +450,8 @@
     "src": [
       "js/clip-actions.js",
       "lib/clip-analyze.js",
+      "lib/clip-thumbs.js",
+      "lib/clip-exit.js",
       "lib/sensitive.js"
     ],
     "tests": [

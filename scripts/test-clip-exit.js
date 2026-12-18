@@ -52,7 +52,8 @@ t('CE2 开关打开时先删图片，再清空历史', () => {
     ],
   });
   clearHistoryOnExit(deps);
-  assert.deepStrictEqual(deleted.sort(), [IN('a.png'), IN('b.png')].sort());
+  const TH = (n) => path.join(CLIP_DIR, 'thumbs', n);
+  assert.deepStrictEqual(deleted.sort(), [IN('a.png'), IN('b.png'), TH('a.png'), TH('b.png')].sort());
   assert.deepStrictEqual(store.clipHistory, []);
 });
 
@@ -136,7 +137,9 @@ t('CE7 clipHistory 不是数组时只清空，不遍历', () => {
       clipHistory: [{ type: 'image', file: IN('A.PNG') }],
     });
     clearHistoryOnExit(deps);
-    assert.strictEqual(deleted.length, 1);
+    assert.ok(deleted.includes(IN('A.PNG')), '原图未删除');
+    assert.ok(deleted.includes(path.join(CLIP_DIR, 'thumbs', 'A.png')), '缩略图未同步删除');
+    assert.strictEqual(deleted.length, 2);
   });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

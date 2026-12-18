@@ -88,6 +88,7 @@
     CLIP: {
       READ_IMAGE: 'clip:read-image',
       READ_TEXT: 'clip:read-text',
+      READ_THUMB: 'clip:read-thumb',
       REMOVE_IMAGES: 'clip:remove-images',
       SAVE_IMAGE: 'clip:save-image',
       WRITE_IMAGE: 'clip:write-image',

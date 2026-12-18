@@ -325,7 +325,7 @@
             : ext === 'gif' ? 'image/gif' : 'image/png';
         return 'data:' + mime + ';base64,' + b64;
       }
-      const THUMB_CACHE_MAX = 40;
+      const THUMB_CACHE_MAX = 120;
       function cacheThumb(file, dataUrl) {
         if (!file) return;
         if (thumbCache.size >= THUMB_CACHE_MAX && !thumbCache.has(file)) {
@@ -585,8 +585,8 @@
             try {
               if (item.type === 'text') await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content);
               else {
-                /* 先看缩略图缓存：render 时已经读过一次的数据不用再读 */
-                let du = contentRef || (item.file ? thumbCache.get(item.file) : null);
+                /* 复制必须读原图：缩略图缓存只用于列表显示，不能拿来写剪贴板 */
+                let du = contentRef;
                 if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
                 /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
                  * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
@@ -656,9 +656,15 @@
             const cachedThumb = item.file ? thumbCache.get(item.file) : null;
             if (cachedThumb) imgEl.src = cachedThumb;
             if (!contentRef && item.file && !cachedThumb) {
-              invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file)
-                .then((r) => { const du = fileDataUrl(item.file, r.b64); cacheThumb(item.file, du); imgEl.src = du; })
-                .catch(() => { card.appendChild(div('field-hint', '（图片文件已清理）')); });
+              /* 主进程返回 320px 缩略图 data URL（旧数据首次读取时懒生成），
+               * 不再把整张原图 base64 读进渲染层。 */
+              invoke(Channels.CHANNELS.CLIP.READ_THUMB, item.file)
+                .then((du) => {
+                  if (!du) throw new Error('empty');
+                  if (item.file) cacheThumb(item.file, du);
+                  if (imgEl.isConnected) imgEl.src = du;
+                })
+                .catch(() => { if (imgEl.isConnected) card.appendChild(div('field-hint', '（图片文件已清理）')); });
             }
           }
           list.appendChild(card);

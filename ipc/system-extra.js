@@ -5,11 +5,12 @@
  * 模块不 require main.js。高危门禁仍在 main.js 的 handle 包装层。
  */
 const CH = require('../lib/channels').CHANNELS;
+const ClipThumbs = require('../lib/clip-thumbs');
 
 module.exports = function register(deps) {
   const {
     handle, app, BrowserWindow, dialog, hardenWindow, senderWindow,
-    pathGuard, fs, fsp, path, writeFileAtomic, runCmd, spawnDetached,
+    pathGuard, fs, fsp, path, writeFileAtomic, runCmd, spawnDetached, nativeImage,
   } = deps;
 
 
@@ -132,8 +133,11 @@ handle(CH.CLIP.SAVE_IMAGE, async (e, dataUrl) => {
   const dir = path.join(app.getPath('userData'), 'clip-img');
   await fsp.mkdir(dir, { recursive: true });
   const name = 'clip-' + Date.now() + '-' + (++clipImgSeq) + '.' + ext;
-  await fsp.writeFile(path.join(dir, name), buf);
-  return { path: path.join(dir, name) };
+  const fullPath = path.join(dir, name);
+  await fsp.writeFile(fullPath, buf);
+  /* 顺手生成列表用缩略图；失败不影响原图保存，读取时会懒生成兜底 */
+  try { await ClipThumbs.ensureThumb({ nativeImage, fsp, clipImgDir: dir, file: fullPath }); } catch (e) {}
+  return { path: fullPath };
 });
 let clipImgSeq = 0;
 // 删除剪贴板历史图片文件。只允许删 clip-img 目录内的文件，防止越权删除任意路径
@@ -144,11 +148,28 @@ function isClipImgPath(p) {
     return abs.startsWith(dir + path.sep) && /\.(?:png|jpe?g|webp|gif)$/i.test(abs);
   } catch (e) { return false; }
 }
+/* 列表显示用：优先返回 clip-img/thumbs 下的小缩略图；旧数据首次读取时懒生成。
+ * 生成失败（旧格式/不支持解码）退回原图，保证历史列表仍能显示。 */
+handle(CH.CLIP.READ_THUMB, async (e, p) => {
+  if (typeof p !== 'string' || !isClipImgPath(p)) throw new Error('只允许读取剪贴板图片目录内的图片');
+  const dir = clipImgDir();
+  try {
+    const tp = await ClipThumbs.ensureThumb({ nativeImage, fsp, clipImgDir: dir, file: p });
+    const buf = await fsp.readFile(tp);
+    return 'data:' + ClipThumbs.mimeOfExt(tp) + ';base64,' + buf.toString('base64');
+  } catch (err) {
+    const buf = await fsp.readFile(p);
+    return 'data:' + ClipThumbs.mimeOfExt(p) + ';base64,' + buf.toString('base64');
+  }
+});
+
 handle(CH.CLIP.REMOVE_IMAGES, async (e, files) => {
   let removed = 0, failed = 0;
   for (const f of (Array.isArray(files) ? files : [files])) {
     if (!f || !isClipImgPath(f)) { failed++; continue; }
     try { await fsp.unlink(f); removed++; } catch (err) { if (err.code !== 'ENOENT') failed++; }
+    /* 原图删除时同步回收缩略图，避免 thumbs 目录无限堆积 */
+    await ClipThumbs.removeThumb(fsp, clipImgDir(), f);
   }
   return { removed, failed };
 });

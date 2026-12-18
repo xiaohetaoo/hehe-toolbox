@@ -19,7 +19,8 @@ const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const AdmZip = require('adm-zip');
 const solarlunar = require('solarlunar');
-const archiveGuard = require('./lib/archive-guard'); // 解压安全预检（路径穿越/ADS/设备名/限额）
+const archiveGuard = require('./lib/archive-guard');
+const ClipThumbs = require('./lib/clip-thumbs'); // 剪贴板历史缩略图路径/清扫 // 解压安全预检（路径穿越/ADS/设备名/限额）
 /* archiveProcess 不再在 main.js 里用：它的调用点随「7z 压缩包」域搬到了
  * ipc/seven-zip.js（那个模块自己 require）。留在这里会让 ESLint 报
  * no-unused-vars —— 与 lanScanLib / onceSchedule 同理，这是好事，
@@ -2323,7 +2324,7 @@ handle(CH.SEVEN.LIST, async (e, { archive, password }) => {
 /* ================= 笔记 PDF / 剪贴板图片 / Win11 右键菜单（已搬到 ipc/system-extra.js） ================= */
 require('./ipc/system-extra')({
   handle, app, BrowserWindow, dialog, hardenWindow, senderWindow,
-  pathGuard, fs, fsp, path, writeFileAtomic, runCmd, spawnDetached,
+  pathGuard, fs, fsp, path, writeFileAtomic, runCmd, spawnDetached, nativeImage,
 });
 
 
@@ -2465,7 +2466,7 @@ async function sweepClipImages() {
       if (used.has(full.toLowerCase())) continue;
       try { await fsp.unlink(full); removed++; } catch (e) {}
     }
-    return removed;
+    await ClipThumbs.sweepThumbDir(fsp, ClipThumbs.thumbDirOf(dir), used); return removed;
   } catch (e) { return 0; }
 }
 
