@@ -40,6 +40,7 @@ const fsp = fs.promises;
 const path = require('path');
 const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
+const { verifyDownloadedSha256, collectZipTargets } = require('../lib/ffmpeg-integrity');
 /* 火后不理的 taskkill 必须挂 error 监听：见 lib/spawn-detached.js 顶部说明。
  * 这个域原来有 6 处裸 spawn('taskkill', …)，与 main.js 里已修的那批同款 ——
  * 但这里拿不到 main.js 的局部助手，于是「修了一半」。 */
@@ -471,12 +472,16 @@ handle(CH.FFMPEG.PICK, async (e) => {
   }
   return { picked: copied, binDir: binDir() };
 });
+/* 下载源固定版本并带实测 SHA-256：下载后先校验摘要，匹配才允许解压执行（升级时同步 URL 与 sha256）。 */
 const FFMPEG_SOURCES = {
-  npmmirror: { name: 'npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）', type: 'gz-pair', base: 'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1' },
-  gyan: { name: 'gyan.dev 官方整合包（约 114MB，含 ffprobe）', url: 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip', type: 'zip' },
-  btbn: { name: 'BtbN GitHub 构建（约 90MB，含 ffprobe）', url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip', type: 'zip' }
+  npmmirror: { name: 'npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）', type: 'gz-pair', items: [
+    { url: 'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64.gz', exe: 'ffmpeg.exe', sha256: '8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77' },
+    { url: 'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffprobe-win32-x64.gz', exe: 'ffprobe.exe', sha256: 'f309e6223ad89d2fe54bccd420a7709b66fd27540674e92309578ed491a43c8d' } ] },
+  gyan: { name: 'gyan.dev 官方 9.0.2 整合包（约 109MB，含 ffprobe）', type: 'zip',
+    url: 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip', sha256: '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba' },
+  btbn: { name: 'BtbN 固定构建（约 196MB，含 ffprobe）', type: 'zip',
+    url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-17-12-44/ffmpeg-N-130109-g56e11dfd4e-win64-gpl.zip', sha256: 'd2dc94a644b9f9fbaa443c6eae7672af47ed34c7dfd4d2ec5f1889d83c7a614b' },
 };
-
 handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
   const src = FFMPEG_SOURCES[sourceId] || FFMPEG_SOURCES.npmmirror;
   /* 【允许渲染层预先指定 id】下载按钮点击时就生成 job id，用户在上传/下载
@@ -510,26 +515,34 @@ handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
   setLatestCancelable(() => ctrl.abort());
   try {
     if (src.type === 'gz-pair') {
-      const files = [['ffmpeg-win32-x64.gz', 'ffmpeg.exe'], ['ffprobe-win32-x64.gz', 'ffprobe.exe']];
+      const files = src.items || [];
       let idx = 0;
-      for (const [gzName, exeName] of files) {
+      for (const item of files) {
         idx++;
+        const exeName = item.exe;
+        const gzName = String(item.url || '').split('/').pop();
         /* 临时名必须带 job id/随机串：两个窗口同时点下载时，固定
          * %TEMP%/hehe-ffmpeg-win32-x64.gz 会互相覆盖，线程 A 还没 gunzip
          * 完，线程 B 已把文件截断成自己的半成品。 */
         const tmp = tempNames.tempPathFor(path.join(tempDir(), gzName), 'ffdl' + id);
         const emitLabel = () => send('job:stream', { id, data: JSON.stringify({ stage: 'label', label: `文件 ${idx}/2：${exeName}` }) });
         emitLabel();
-        await downloadToFile(src.base + '/' + gzName, tmp, id, ctrl, `文件 ${idx}/2：${exeName}`);
-        send('job:stream', { id, data: JSON.stringify({ stage: 'extract', label: `解压 ${exeName}` }) });
+        await downloadToFile(item.url, tmp, id, ctrl, `文件 ${idx}/2：${exeName}`);
+        send('job:stream', { id, data: JSON.stringify({ stage: 'verify', label: `校验 ${exeName} 完整性` }) });
         /* 【解压失败的临时 gz 必须清掉】
          * 原来 gunzip 抛错（下载被截断 / 镜像给了 HTML 错误页）时直接
          * 冒到 handler 的 catch，而 fs.rmSync(tmp) 写在成功路径末尾 ——
          * 几十 MB 的 .gz 永远留在 %TEMP%。现在用 try/finally 收口。 */
         try {
+          await verifyDownloadedSha256(tmp, item.sha256, exeName);
+          send('job:stream', { id, data: JSON.stringify({ stage: 'extract', label: `解压 ${exeName}` }) });
           /* 同步读写 30MB gz（解出 ~80MB）会冻住主进程几百毫秒：改异步读 + 线程池解压 + 异步写 */
           const gz = await fsp.readFile(tmp);
-          const out = await new Promise((res, rej) => zlib.gunzip(gz, (e, d) => (e ? rej(e) : res(d))));
+          const MAX_EXE_BYTES = 300 * 1024 * 1024;
+          const out = await new Promise((res, rej) => zlib.gunzip(gz, { maxOutputLength: MAX_EXE_BYTES }, (e, d) => (e ? rej(e) : res(d))));
+          if (!out || out.length < 64 || out[0] !== 0x4d || out[1] !== 0x5a) {
+            throw new Error(exeName + ' 解压结果不是有效的 Windows 可执行文件，已拒绝写入');
+          }
           /* 先写同目录临时名再改名：半截 exe 会被 findFfmpeg 认成可用；rename 只动元数据，保持同步 */
           const dest = path.join(binDir(), exeName);
           const wtmp = tempNames.writeTmp(dest, 'ffdl' + process.pid + '-' + Date.now());
@@ -551,30 +564,16 @@ handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
     const zipPath = tempNames.tempPathFor(path.join(tempDir(), 'ffmpeg-pack.zip'), 'ffdl' + id);
     try {
       await downloadToFile(src.url, zipPath, id, ctrl, '整合包');
+      send('job:stream', { id, data: JSON.stringify({ stage: 'verify', label: '校验安装包完整性' }) });
+      await verifyDownloadedSha256(zipPath, src.sha256, 'FFmpeg 安装包');
       send('job:stream', { id, data: JSON.stringify({ stage: 'extract' }) });
       const zip = new AdmZip(zipPath);
-      let found = 0;
-      for (const entry of zip.getEntries()) {
-        const n = String(entry.entryName || '').replace(/\\/g, '/');
-        /* 只取 exe，但名字仍可能是 `../../ffmpeg.exe`。extractEntryTo 会按
-         * 条目名拼目标路径，构造包可借它写到 binDir 之外；先做与项目
-         * archive-guard 同口径的穿越检查。 */
-        if (!n || n.startsWith('/') || /^[A-Za-z]:/.test(n) || n.split('/').includes('..')) {
-          throw new Error('ffmpeg 安装包包含不安全路径：' + n);
-        }
-        if (n === 'ffmpeg.exe' || n === 'ffprobe.exe' || n.endsWith('/ffmpeg.exe') || n.endsWith('/ffprobe.exe')) {
-          const declared = Number(entry.header && entry.header.size);
-          if (!Number.isFinite(declared) || declared > 300 * 1024 * 1024) {
-            throw new Error('ffmpeg 安装包条目大小异常，已拒绝解压');
-          }
-          zip.extractEntryTo(entry, binDir(), false, true);
-          found++;
-        }
-      }
-      if (!found) throw new Error('压缩包中未找到 ffmpeg.exe / ffprobe.exe');
+      const targets = collectZipTargets(zip.getEntries());
+      for (const entry of targets) zip.extractEntryTo(entry, binDir(), false, true);
+      if (!targets.length) throw new Error('压缩包中未找到 ffmpeg.exe / ffprobe.exe');
       const ffmpeg = findFfmpeg();
       send('job:stream', { id, data: JSON.stringify({ stage: 'done' }) });
-      return { ok: true, ffmpeg, ffprobe: findFfprobe(), found };
+      return { ok: true, ffmpeg, ffprobe: findFfprobe(), found: targets.length };
     } finally { await fsp.rm(zipPath, { force: true }).catch(() => {}); }
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('下载已取消');

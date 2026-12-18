@@ -148,6 +148,12 @@ function referenced() {
   const RE = /['"`]([a-z][a-z0-9]*(?:[-:][a-z0-9]+)*)['"`]/gi;
   for (const f of files) {
     if (CONST_TABLE_FILES.has(f)) continue;
+    /* preload.js 的 MAIN_EVENTS 白名单列的是推送事件名，不是 invoke 通道。
+     * 它会被上面的正则当成“渲染层字面量引用”，但主进程实际是以 CH 常量
+     * send 的（pushedChannels 只认字面量 send），导致误报 4 条推送事件
+     * 未注册/未推送。preload 的通道来源是 lib/channels 常量表，由
+     * test-ipc-allowlist 与「双向都在」两条断言单独保护。 */
+    if (path.basename(f) === 'preload.js') continue;
     /* 剥注释再扫 —— 理由见本函数上方注释。 */
     const src = strip(fs.readFileSync(f, 'utf8'));
     for (const m of src.matchAll(RE)) {

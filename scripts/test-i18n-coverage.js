@@ -426,7 +426,7 @@ t('DANGEROUS_CAPS 的名称/描述中英双语，且随语言切换', () => {
     ' return { caps: DANGEROUS_CAPS, ids: DANGEROUS_CAP_IDS, capText, setLang(l){ uiLang = l; } };');
   const m = mk();
   const IDS = ['file-delete', 'junk-clean', 'recycle-empty', 'process-kill', 'service-stop',
-    'system-power', 'hosts-edit', 'registry-edit', 'dir-move', 'acl-repair', 'restore-point-delete'];
+    'system-power', 'hosts-edit', 'registry-edit', 'dir-move', 'acl-repair', 'restore-point-delete', 'shell-command'];
   assert.deepStrictEqual(m.ids, IDS, '能力清单的项或顺序变了（设置页顺序由它决定）');
   assert.strictEqual(m.caps['acl-repair'].name, '取得所有权 / 修复权限', 'zh 名称不对');
   m.setLang('en');

@@ -106,8 +106,8 @@ register({
       }
       const srcSel = h('select', { class: 'select input-sm', style: { flex: '1' } },
         h('option', { value: 'npmmirror' }, T('npmmirror 国内镜像（推荐，约 59MB，含 ffprobe）')),
-        h('option', { value: 'gyan' }, T('gyan.dev 官方整合包（约 114MB）')),
-        h('option', { value: 'btbn' }, T('BtbN GitHub 构建（约 90MB）')));
+        h('option', { value: 'gyan' }, T('gyan.dev 官方 9.0.2 整合包（约 109MB）')),
+        h('option', { value: 'btbn' }, T('BtbN 固定构建（约 196MB）')));
       const dlBtn = btn(T('一键下载安装'), 'btn-primary', async () => {
         if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         if (disposed) return;

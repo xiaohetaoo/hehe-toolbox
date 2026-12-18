@@ -98,6 +98,9 @@ function chk(name, ok, detail) {
    * 这是 S2 的配对 —— 少了它，把 CSP 改成 'unsafe-eval' 也能让 E1 变绿。 */
   chk("S3 不含 'unsafe-eval'（只开 wasm，不放开任意求值）",
     !/['"\s]unsafe-eval['"\s]/.test(csp), csp);
+  /* 锁的是：网速测试迁到主进程后，渲染层 CSP 仍留着 speed.cloudflare.com 这个
+   * 不安全的外联通道（XSS 时可当数据外带出口）。 */
+  chk('S3b connect-src 不再放行 speed.cloudflare.com', !/speed\.cloudflare\.com/.test(csp), csp);
   /* OCR 工具必须真的用到那个守卫 —— 否则 CSP 修好了、卡死仍然会卡死 */
   const ocrSrc = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'media', 'screenshot-ocr.js'), 'utf8');
   const batchSrc = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'media', 'batch-ocr.js'), 'utf8');

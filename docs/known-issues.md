@@ -59,6 +59,51 @@
     现状：R205 已给 `tmpDir` 加唯一随机后缀，残留目录不会再与新任务撞名；旧残留的自动清理仍缺，仍需要用户手动删除（删除前必须确认目录内只有上次复制产物，不能凭前缀误删）。
     验收：给 `tmpDir` 加唯一随机后缀，或在确认目录内只有上次复制产物后清理；用测试覆盖“残留临时目录不进入正式备份”。
 
+## 安全审计残留与已修复（2026-12-18，0.12.6）
+
+### 已修复并移出
+
+- PDF.js 高危机载：`js/tools/office.js`、`js/tools/pdf-plus.js` 的 `getDocument` 全部显式 `isEvalSupported:false`；CSP 仍无 `'unsafe-eval'`，`test-csp-wasm.js` 真机验证 `new Function` 被拒。
+- 依赖告警：`dompurify` 升至 `^3.5.1`；`electron-updater` 的传递依赖 `semver` 通过 `overrides` 固定到 `^7.8.6`（以实际 `npm audit` 结果为准）。
+- Electron 权限边界：`lib/window-security.js` 集中维护 `PERMISSION_ALLOWED`（media/notifications/fullscreen），仅主应用 `index.html` 可申请，`media` 只允许 `video` 且 `requestingUrl` 必须仍是主页面，辅助窗/其他页面一律拒绝。
+- preload / IPC 边界：`preload.js` 按页面角色白名单放行通道与事件（pin/ruler/snip/splash/aux 各自最小集），未知页面 fail-closed；`currentPageName()` 每次调用懒解析，避免顶层缓存绕过。
+- 命令执行边界：`ipc/exec-process.js` 新增 `shell-command` 高危能力；内置 ping/tracert/taskmgr/netstat/shutdown 走 System32 绝对路径白名单，其余命令与自定义 shellType 必须开启 `shell-command`。
+- FFmpeg 安装供应链：三个下载源固定版本 URL 与实测 SHA-256；下载后先流式校验摘要再解压/执行；gz 解压限 300MB 并校验 MZ 头，zip 限 5000 条目/单条 300MB/累计 1GB、拒绝路径穿越与重复同名 exe；拆分到 `lib/ffmpeg-integrity.js` 以守住巨型文件棘轮。
+- 静态服务器：`ipc/static-server.js` 校验 Host/Origin（DNS rebinding 与跨站请求 403），仅 GET/HEAD，响应带 `X-Content-Type-Options: nosniff`，增加请求与连接超时。
+- 更新与下载：`lib/update-file.js` 强制提供并严格匹配 64 位 SHA-256 digest，缺失即拒绝；`lib/download.js` 导出 `assertHttpUrl`，入口与重定向最终 URL 都只允许 http/https。
+- 截图与缩略图：`ipc/snip.js` 的 `SNIP.SAVE` 严格校验 PNG data URL、PNG 魔数与 32MB 上限；`WIN.THUMBNAIL` 的 rect 统一夹取，完全在内容区外直接判 invalid。
+- 配置导入与超级拖拽：`lib/config-bundle.js` / `lib/super-drop-prefs.js` 归一化 `superDropApps`，`store:set` 整表校验并拒绝子路径写入；导入预览逐条显示自定义程序路径并附警告/确认文案。
+- 低风险项：CSP 移除主进程网速测试并不需要的 `speed.cloudflare.com`；`ipc/fs-ops.js` 旧 `HEHEENC1` CBC 解密分支标记弃用并输出告警，新加密继续使用 GCM。
+
+### 残余风险（保留并说明）
+
+1. **`pdfjs-dist` 仍为 3.11.174**
+   现象：`npm audit --omit=dev` 仍报 7 项（`pdfjs-dist` 直接 high，及其可选 `canvas` 分支的 `@mapbox/node-pre-gyp`/`canvas`/`tar`/`glob`/`rimraf`，以及 `semver` moderate）；`npm ls` 显示实际安装树未装入 `canvas`/`tar`（只在可选或开发依赖元数据中）。
+   不改原因：`pdfjs-dist@4.x` 为 ESM-only（无 UMD 构建），直接升级需要改 `vendor-loader.js`、worker 与打包配置并做 PDF 全链路回归；本轮以 `isEvalSupported:false` + CSP 无 `'unsafe-eval'` 缓解，风险可控但未清零。
+   验收：单独一轮评估升级 pdfjs 4.x（同步打包与离线 worker）或移除可选 canvas 分支，使 `npm audit --omit=dev` 清零。
+
+2. **Electron 窗口仍保留 `sandbox:false`**
+   现象：主窗与辅助窗的 `webPreferences` 均为 `contextIsolation:true, nodeIntegration:false, sandbox:false`。
+   不改原因：现有 preload 与部分渲染层依赖非沙箱 preload 能力（诊断、路径与 Electron API 桥接），直接开启会导致功能回归。
+   现状：已通过角色化 preload 白名单、权限白名单与输入校验收窄边界；渲染层仍按受信任本地代码对待，不加载远程页面。
+   验收：逐窗验证沙箱兼容后开启 `sandbox:true`（或引入 utilityProcess 承接高权限能力）。
+
+3. **CSP 的 `connect-src` 保留 `cdn.jsdelivr.net` 与 `api.mymemory.translated.net`**
+   不改原因：翻译与部分按需资源仍依赖这两个域名；已移除主进程网速测试实际不用的 `speed.cloudflare.com`。
+   验收：把翻译请求迁到主进程或自建代理后，把 `connect-src` 收回到 `'self' blob:`。
+
+4. **更新完整性依赖 Release 附带的 digest**
+   现象：`lib/update-file.js` 现在强制 `assetSha256` 且必须匹配下载文件，但 digest 本身来自更新元数据；元数据通道被劫持时无法提供独立签名保证。
+   验收：若 GitHub Release 流程允许，增加对更新元数据的签名校验或固定发布者公钥。
+
+5. **旧 `HEHEENC1` CBC 密文仅保留兼容读取**
+   现象：`ipc/fs-ops.js` 仍能解开旧 CBC 格式，只是输出弃用告警；CBC 不提供 GCM 级别完整性保证。
+   现状：新加密一律 GCM；旧文件需用户重新保存/迁移后才会升级格式。
+   验收：统计旧格式文件并提供一次性迁移/重新加密入口，确认无用户数据后移除兼容分支。
+
+6. **静态服务器仅面向本机回环**
+   现状：只监听 `127.0.0.1` 并通过 Host/Origin 白名单；若后续需求要局域网共享，需要单独设计访问控制与鉴权，不能直接放开监听地址。
+
 ## 本轮已修复并移出（2026-12-18，0.12.5）
 
 - 大 PDF 预览整读/逐页堆 canvas：改为 `fs:read-range` 分片读取 + 单页翻页，离页销毁 pdf.js 文档并清理临时目录。

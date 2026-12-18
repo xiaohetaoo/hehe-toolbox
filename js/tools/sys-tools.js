@@ -1389,7 +1389,7 @@
             /* allowNonZero：非零退出也要拿到 { code, stdout, stderr }。
              * 不传的话主进程会 reject，而退出码（数字）不会随 IPC 错误回到这里
              * —— 下面按 code 分支的逻辑就成了永远走不到的死代码。 */
-            runRes = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: `shutdown /${m === 'shutdown' ? 's' : 'r'} /t ${mins * 60}`, shellType: 'cmd', allowNonZero: true });
+            runRes = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown', args: ['/' + (m === 'shutdown' ? 's' : 'r'), '/t', String(mins * 60)], allowNonZero: true });
           } catch (e) {
             /* 被高危门禁拦住时只弹一句 toast 是不够的 —— 用户根本不知道
              * 「系统电源操作」这个开关在哪，只会以为是坏了。
@@ -1517,7 +1517,7 @@
         /* ---- ② 系统关机计划（兜底，总是试一次） ---- */
         let planAborted = false;
         try {
-          const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown /a', shellType: 'cmd', allowNonZero: true });
+          const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown', args: ['/a'], allowNonZero: true });
           const code = r && typeof r.code === 'number' ? r.code : 0;
           planAborted = code === 0;
           /* 1116 = "没有正在进行的关机"：对"取消"而言就是目标状态，算成功。 */

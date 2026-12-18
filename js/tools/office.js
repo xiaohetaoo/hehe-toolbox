@@ -381,7 +381,9 @@
         let pdf = null;
         try {
           const bytes = await readBytes(pdfPath);
-          pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+          /* isEvalSupported:false 是防恶意 PDF 利用 eval / Function 构造器的必需项，
+           * 不能只依赖渲染层 CSP。 */
+          pdf = await window.pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
           if (runToken !== pdfImgRunSeq) return;   // 等待读文件/解析期间已离页，不建空输出目录
           // 输出目录带时间戳：固定目录名 + 固定 page-NNN.png 会让第二次渲染
           // 静默覆盖上一次的结果，不同 PDF 的输出还会混进同一目录。
@@ -580,8 +582,8 @@
         let handedOff = false;
         try {
           const src = transport
-            ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true }
-            : { data: bytes };
+            ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true, isEvalSupported: false }
+            : { data: bytes, isEvalSupported: false };
           pdf = await window.pdfjsLib.getDocument(src).promise;
           if (seqToken != null && seqToken !== previewSeq) return;
           activePdf = pdf;

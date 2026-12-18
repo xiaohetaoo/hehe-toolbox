@@ -163,17 +163,21 @@ t('CB15 mergeSettings 对 prefs / hotkeys / superDropApps 按键合并，保留�
     theme: 'dark',
     prefs: { liteMode: true, keepAlive: 6 },
     hotkeys: { search: 'Ctrl+K', onlyLocal: 'Ctrl+Alt+L' },
-    superDropApps: { '.zip': 'C:/local/7z.exe' },
+    superDropApps: { video: 'potplayer', image: { type: 'custom', path: 'D:/Apps/Honeyview.exe', name: 'Honeyview' } },
   }, {
     theme: 'light',
     prefs: { liteMode: false, clipHistoryLimit: 300 },
     hotkeys: { search: 'Ctrl+P' },
-    superDropApps: { '.rar': 'C:/other/winrar.exe' },
+    superDropApps: { audio: 'foobar2000', '.zip': 'C:/evil/7z.exe', video: { type: 'custom', path: 'relative/evil.exe', name: 'Evil' } },
   });
   assert.strictEqual(merged.theme, 'light');
   assert.deepStrictEqual(merged.prefs, { liteMode: false, keepAlive: 6, clipHistoryLimit: 300 });
   assert.deepStrictEqual(merged.hotkeys, { search: 'Ctrl+P', onlyLocal: 'Ctrl+Alt+L' });
-  assert.deepStrictEqual(merged.superDropApps, { '.zip': 'C:/local/7z.exe', '.rar': 'C:/other/winrar.exe' });
+  assert.deepStrictEqual(merged.superDropApps, {
+    video: 'potplayer',
+    audio: 'foobar2000',
+    image: { type: 'custom', path: 'D:/Apps/Honeyview.exe', name: 'Honeyview' },
+  });
 });
 
 t('CB16 手改包里的 __proto__ / constructor 键不会污染结果对象', () => {

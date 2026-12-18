@@ -37,25 +37,33 @@ function executable() {
   const bytes=Buffer.alloc(128); bytes.write('MZ'); bytes.writeUInt32LE(64,0x3c); bytes.write('PE\0\0',64); return bytes;
 }
 async function fixture(fn) { const root=fs.mkdtempSync(path.join(os.tmpdir(),'hehe-update-test-')); try{await fn(root);}finally{rmDir(root);} }
-t('无摘要的旧版更新也必须满足可信大小和 PE 格式',()=>fixture(async root=>{
-  const file=path.join(root,'new.exe'); fs.writeFileSync(file,executable());
-  const result=await verifyUpdateFile(file,{assetSize:128,assetSha256:null});
-  assert.strictEqual(result.size,128); assert.strictEqual(result.sha256,crypto.createHash('sha256').update(executable()).digest('hex'));
-  fs.writeFileSync(file,''); await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128}),/体积/);
-  fs.writeFileSync(file,Buffer.alloc(128)); await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128}),/可执行/);
+t('缺少或无效的 SHA-256 摘要一律拒绝安装',()=>fixture(async root=>{
+  const file=path.join(root,'new.exe'); const bytes=executable(); fs.writeFileSync(file,bytes);
+  const realHash=crypto.createHash('sha256').update(bytes).digest('hex');
+  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:null}),/SHA-256/);
+  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:''}),/SHA-256/);
+  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:'not-a-hash'}),/SHA-256/);
+  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128}),/SHA-256/);
+  const ok=await verifyUpdateFile(file,{assetSize:128,assetSha256:realHash});
+  assert.strictEqual(ok.size,128); assert.strictEqual(ok.sha256,realHash);
+  const emptyHash=crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+  fs.writeFileSync(file,''); await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:emptyHash}),/体积/);
+  const zeroHash=crypto.createHash('sha256').update(Buffer.alloc(128)).digest('hex');
+  fs.writeFileSync(file,Buffer.alloc(128)); await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:zeroHash}),/可执行/);
 }));
 t('缺失大小、错误 PE 偏移和错误摘要均拒绝',()=>fixture(async root=>{
   const file=path.join(root,'new.exe'); const bytes=executable(); fs.writeFileSync(file,bytes);
   await assert.rejects(()=>verifyUpdateFile(file,{}),/大小/);
   await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:'a'.repeat(64)}),/SHA-256/);
-  bytes.writeUInt32LE(0xffffffff,0x3c); fs.writeFileSync(file,bytes);
-  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128}),/PE 头/);
+  const bad=Buffer.from(bytes); bad.writeUInt32LE(0xffffffff,0x3c); fs.writeFileSync(file,bad);
+  const badHash=crypto.createHash('sha256').update(bad).digest('hex');
+  await assert.rejects(()=>verifyUpdateFile(file,{assetSize:128,assetSha256:badHash}),/PE 头/);
 }));
 t('页面不能改写更新元数据或通过原型路径注入元数据',()=>{
   let handler; const writes=[];
-  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion',segFromHandler(readSrc('main.js',{raw:true}),'store:set')+');')(
+  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion','SuperDropPrefs',segFromHandler(readSrc('main.js',{raw:true}),'store:set')+');')(
     (ch,fn)=>{handler=fn;},require('../lib/channels').CHANNELS,(key,val)=>{writes.push([key,val]);return true;},()=>{},
-    {assertWritable(){}}, false, 0);
+    {assertWritable(){}}, false, 0, require('../lib/super-drop-prefs'));
   for(const key of ['updateCache','updateCache.payload','__proto__.updateCache','constructor.prototype.updateCache']) {
     assert.throws(()=>handler({},key,{assetSize:128}),/主进程/);
   }
@@ -90,13 +98,15 @@ t('真实更新预检绑定主进程元数据；校验失败不生成脚本',()=
     isQuittingRef: { get: () => false, set: noop },
   };
   const fn = require('../ipc/update')(ctx).updateApplyImpl;
-  await assert.rejects(()=>fn({newExe:file,dryRun:true}),/体积/);
+  await assert.rejects(()=>fn({newExe:file,dryRun:true}),/SHA-256/);
   assert.strictEqual(fs.existsSync(path.join(update,'apply-update.ps1')),false);
-  fs.writeFileSync(file,executable());
+  const exeBytes=executable(); const exeHash=crypto.createHash('sha256').update(exeBytes).digest('hex');
+  fs.writeFileSync(file,exeBytes);
   metadata={...metadata,assetSha256:'f'.repeat(64)};
-  await assert.rejects(()=>fn({newExe:file,expectSha256:null,dryRun:true}),/SHA-256/);
-  metadata={...metadata,assetSha256:null};
-  const result=await fn({newExe:file,dryRun:true}); assert.strictEqual(result.dryRun,true);
+  await assert.rejects(()=>fn({newExe:file,expectSha256:'f'.repeat(64),dryRun:true}),/SHA-256/);
+  metadata={...metadata,assetSha256:exeHash};
+  /* 渲染层传入的 expectSha256 不参与信任判断：主进程元数据说了算。 */
+  const result=await fn({newExe:file,expectSha256:'e'.repeat(64),dryRun:true}); assert.strictEqual(result.dryRun,true);
   // Only inspect generated text; do not run the PowerShell replacement script.
   const script=await fs.promises.readFile(result.script,'utf8');
   // 锁的是校验后文件被替换的回归；真实替换会退出应用、覆盖程序，因此只检查生成脚本中的预检及顺序。

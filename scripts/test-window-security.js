@@ -57,9 +57,24 @@ t('窗口拒绝所有页面发起的导航，权限只授予应用页面', () =>
     assert.strictEqual(denied,true);
   }
   assert.strictEqual(events.open().action,'deny');
-  assert.strictEqual(permissions.check(wc,'media'),true);
+  const indexUrl = page('index.html');
+  assert.strictEqual(permissions.check(wc,'media',null,{mediaTypes:['video']}),true);
+  assert.strictEqual(permissions.check(wc,'media',null,{mediaTypes:['audio']}),false);
+  assert.strictEqual(permissions.check(wc,'media',null,{mediaTypes:['video','audio']}),false);
+  assert.strictEqual(permissions.check(wc,'media',null,{requestingUrl:page('pin.html'),mediaTypes:['video']}),false);
+  assert.strictEqual(permissions.check(wc,'clipboard-read',null,{}),false);
+  let granted=null;
+  permissions.request(wc,'media',g=>{granted=g;},{requestingUrl:indexUrl,mediaTypes:['video']});
+  assert.strictEqual(granted,true);
+  permissions.request(wc,'media',g=>{granted=g;},{requestingUrl:page('snip.html'),mediaTypes:['video']});
+  assert.strictEqual(granted,false);
+  permissions.request(wc,'media',g=>{granted=g;},{requestingUrl:indexUrl,mediaTypes:['audio']});
+  assert.strictEqual(granted,false);
+  wc.url=page('pin.html');
+  assert.strictEqual(permissions.check(wc,'media',null,{mediaTypes:['video']}),false);
   wc.url=page('untrusted.html');
   assert.strictEqual(permissions.check(wc,'media'),false);
-  permissions.request(wc,'media',granted=>assert.strictEqual(granted,false));
+  permissions.request(wc,'media',g=>{granted=g;},{requestingUrl:indexUrl,mediaTypes:['video']});
+  assert.strictEqual(granted,false);
 });
 done();

@@ -6,6 +6,7 @@
  * （例如"所有窗口都调了 hardenWindow"这种事没有运行时观测量）。
  */
 const assert = require('assert');
+const path = require('path');
 const { t, done, readSrc } = require('./lib/harness');
 /* 笔记导出 PDF / Win11 右键菜单已搬到 ipc/system-extra.js。这些断言的语义是
  * 「主进程里有这个实现」，与它住在哪个文件无关；只读 main.js 会永久假红。 */
@@ -90,30 +91,33 @@ t('MD2 关弹窗一律走 close()，不许 closest().remove()', () => {
 t('SC1 hardenWindow 装了权限请求 / 权限检查两个 handler', () => {
   /* 锁的是：Electron 默认批准所有权限请求。本项目页面渲染大量用户可控文本
    * （Markdown、笔记、OCR 结果、diff），默认全开等于给内容注入准备放大器。
-   * 两个 handler 口径必须一致 —— 只装 request 会出现"请求被拒但检查通过"。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
-  /* 锁的是：权限 handler 缺失 —— Electron 默认批准所有权限请求 */
-  assert.ok(/setPermissionRequestHandler/.test(s), '没有 setPermissionRequestHandler');
-  /* 锁的是：权限 handler 缺失 —— Electron 默认批准所有权限请求 */
-  assert.ok(/setPermissionCheckHandler/.test(s), '没有 setPermissionCheckHandler');
+   * 两个 handler 口径必须一致 —— 只装 request 会出现"请求被拒但检查通过"。
+   * 权限绑定已迁到 lib/window-security.js，这里直接验证绑定结果。 */
+  const sec = require('../lib/window-security');
+  const seen = {};
+  sec.bindSessionPermissions({
+    setPermissionRequestHandler(fn) { seen.req = fn; },
+    setPermissionCheckHandler(fn) { seen.check = fn; },
+  }, path.resolve(__dirname, '..'));
+  assert.strictEqual(typeof seen.req, 'function', '没有 setPermissionRequestHandler');
+  assert.strictEqual(typeof seen.check, 'function', '没有 setPermissionCheckHandler');
+  let granted = null;
+  seen.req({ getURL: () => 'file:///untrusted.html' }, 'media', (g) => { granted = g; }, { requestingUrl: 'file:///untrusted.html', mediaTypes: ['video'] });
+  assert.strictEqual(granted, false, '未知页面不应获得 media');
 });
 
 t('SC2 权限白名单只放行本应用真的要用的几项', () => {
   /* 锁的是：白名单被写成"什么都放行"（例如 callback(true) 无判断），
    * 或者顺手把 geolocation / midi 也加进去。
-   * 本应用真正需要的：media（录音/摄像头/设备枚举）、notifications、
-   * clipboard-read、fullscreen。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
-  /* 锁的是：权限白名单缺失或放行了不该放行的权限 */
-  const m = s.match(/const ALLOWED = new Set\(\[([^\]]*)\]\)/);
-  assert.ok(m, '找不到权限白名单 ALLOWED');
-  const list = m[1].split(',').map((x) => x.trim().replace(/['"]/g, '')).filter(Boolean);
-  for (const need of ['media', 'notifications', 'clipboard-read', 'fullscreen']) {
-  /* 锁的是：权限白名单缺失或放行了不该放行的权限 */
+   * 本应用真正需要的：media（仅主页面 video）、notifications、fullscreen；
+   * clipboard-read 已收紧为拒绝（复制/读取走 IPC）。 */
+  const sec = require('../lib/window-security');
+  const list = sec.PERMISSION_ALLOWED;
+  assert.ok(Array.isArray(list), 'window-security 未导出权限白名单');
+  for (const need of ['media', 'notifications', 'fullscreen']) {
     assert.ok(list.includes(need), '白名单缺少必需权限：' + need);
   }
-  for (const deny of ['geolocation', 'midi', 'midiSysex', 'usb', 'serial', 'hid']) {
-  /* 锁的是：权限白名单缺失或放行了不该放行的权限 */
+  for (const deny of ['geolocation', 'midi', 'midiSysex', 'usb', 'serial', 'hid', 'clipboard-read']) {
     assert.ok(!list.includes(deny), '白名单不该放行：' + deny);
   }
 });

@@ -29,6 +29,7 @@ const targetSize = require('./lib/target-size');     // 目标体积压缩的多
 const errorInfo = require('./lib/errors');           // 结构化错误（稳定错误码 + 建议操作）
 const pathGuard = require('./lib/path-guard');       // 破坏性操作的路径安全网（删/写/覆盖）
 const windowSecurity = require('./lib/window-security');
+const SuperDropPrefs = require('./lib/super-drop-prefs');
 const updateFile = require('./lib/update-file');
 const downloadLib = require('./lib/download');
 /* startupInventory / restorePoint / diskHealth / timeStamp 不再在 main.js 里用：
@@ -715,6 +716,10 @@ const CAP_TEXT = {
     /* 还原点删除会连带清掉该卷上的其它卷影副本（备份软件、文件历史也可能用），
      * 且不可恢复 —— 所以它是独立能力，不借用 file-delete。 */
     'restore-point-delete': ['删除系统还原点', '删除卷影副本（系统还原点）；不可恢复，且会同时清掉该卷上的其它卷影副本'],
+    /* EXEC.RUN / EXEC.STREAM 只默许工具内置的系统命令（ping/tracert/netstat/
+     * taskmgr/shutdown 等，且强制走 System32 绝对路径）；任意 CMD/PowerShell
+     * 命令行与第三方程序需要显式开启本能力，避免渲染层一旦被注入即可任意执行。 */
+    'shell-command': ['自定义 Shell 命令', '执行自定义 CMD / PowerShell 或任意外部程序（命令收藏页及自定义命令）；工具内置系统命令不受影响'],
   },
   en: {
     'file-delete': ['Delete files', 'Delete duplicate files, empty folders, notes, clipboard images, etc. (bypassing the Recycle Bin)'],
@@ -728,13 +733,14 @@ const CAP_TEXT = {
     'dir-move': ['Folder move (with link)', 'Move a folder elsewhere and leave a directory junction behind; a failed run may leave a broken link'],
     'acl-repair': ['Take ownership / repair permissions', 'Change the owner and grant full control; widens access for that path and everything under it'],
     'restore-point-delete': ['Delete restore points', 'Delete shadow copies (restore points); cannot be undone and also clears other shadow copies on that volume'],
+    'shell-command': ['Custom shell commands', 'Run custom CMD / PowerShell commands or arbitrary external programs (Saved Commands and custom commands); built-in system tools are not affected'],
   },
 };
 /* 清单顺序即设置页展示顺序（显式列出，不靠对象键顺序）。 */
 const DANGEROUS_CAP_IDS = [
   'file-delete', 'junk-clean', 'recycle-empty', 'process-kill', 'service-stop',
   'system-power', 'hosts-edit', 'registry-edit', 'dir-move', 'acl-repair',
-  'restore-point-delete',
+  'restore-point-delete', 'shell-command',
 ];
 function capText(id) {
   const pack = CAP_TEXT[uiLang] || CAP_TEXT.zh;
@@ -863,6 +869,7 @@ const TOOL_DANGEROUS_CAPS = {
   'quick-ops': ['system-power', 'recycle-empty'],
   'hosts-edit': ['hosts-edit'],
   'autostart': ['registry-edit'],
+  'command-collection': ['shell-command'],
   'win-classic-menu': ['registry-edit'],
   'dir-move': ['dir-move'],
   'link-doctor': ['file-delete'],
@@ -1049,32 +1056,13 @@ function hardenWindow(w) {
     // links are untrusted too; a new document would inherit this window's preload.
     w.webContents.on('will-navigate', ev => ev.preventDefault());
     w.webContents.on('will-frame-navigate', ev => ev.preventDefault());
-    /* ③ 权限：白名单放行，其余拒绝。
-     *    · media            —— 录屏要麦克风/摄像头，OCR 要枚举设备 label
-     *    · notifications    —— 番茄钟、定时提醒
-     *    · clipboard-read   —— 剪贴板历史要读系统剪贴板
-     *    · clipboard-sanitized-write —— copyText 走的是渲染层 API，
-     *      不需要这条；留注释说明为什么没列它，避免以后乱加。
-     *    · fullscreen       —— 截图/贴图窗口进入全屏
-     *    其余（geolocation / midi / midiSysex / hid / serial / usb /
-     *    background-sync / accelerometer 等）一律拒绝并记一条日志。 */
-    const ALLOWED = new Set(['media', 'notifications', 'clipboard-read', 'fullscreen']);
+    /* ③ 权限：三重最小授权（页面 + 权限类型 + 媒体类型）在 window-security
+     *    里统一判定；media 只给主 index.html 的 video，辅助窗和音频一律拒绝。 */
     const ses = w.webContents.session;
-    /* 【session 是共享的】主窗与各辅助窗用的是同一个 defaultSession，
-     * 所以这两个 handler 只需要装一次；重复装会覆盖，行为仍然一致。
-     * 用标记位避免每个窗口都重装一遍（重装本身无害，但会让"到底装了几次"
-     * 变得说不清）。 */
+    /* session 是共享的：用标记位避免每个窗口重复装 handler。 */
     if (!ses.__hehePermBound) {
       ses.__hehePermBound = true;
-      ses.setPermissionRequestHandler((wc, permission, callback) => {
-        const granted = !!wc && windowSecurity.isTrustedPage(wc.getURL(), __dirname) && ALLOWED.has(permission);
-        if (!granted) console.warn('[security] 拒绝权限请求：', permission);
-        callback(granted);
-      });
-      /* 【必须有 checkHandler，而且口径要与 requestHandler 一致】
-       * 只装 request 不装 check 会出现"请求被拒但检查通过"的矛盾状态
-       * （Chromium 有些路径先问 check 再决定要不要发 request）。 */
-      ses.setPermissionCheckHandler((wc, permission) => !!wc && windowSecurity.isTrustedPage(wc.getURL(), __dirname) && ALLOWED.has(permission));
+      windowSecurity.bindSessionPermissions(ses, __dirname);
     }
   } catch (e) {
     console.warn('[security] 窗口加固失败：', fmtErr(e));
@@ -1373,10 +1361,9 @@ handle(CH.WIN.THUMBNAIL, async (e, rect) => {
   const w = senderWindow();
   if (!w) return null;
   try {
-    const opts = (rect && rect.width > 0 && rect.height > 0)
-      ? { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) }
-      : undefined;
-    const img = await w.webContents.capturePage(opts);
+    const cr = windowSecurity.clampCaptureRect(w.getContentSize(), rect);
+    if (cr.invalid) return null;
+    const img = await w.webContents.capturePage(cr.opts);
     if (!img || img.isEmpty()) return null;
     /* 缩到 360px 宽：够看清是哪个工具页，又不至于让 IPC 传几百 KB。
      * 高度按比例，不裁剪 —— 预览图长宽比与真实页面一致才像"缩略图"。 */
@@ -1429,6 +1416,8 @@ handle(CH.STORE.SET, (e, key, val) => {
   if (owned || parts.some(part => ['__proto__', 'constructor', 'prototype'].includes(part))) {
     throw new Error('该存储路径由主进程管理，不能从页面修改');
   }
+  /* superDropApps 子路径拒绝、整表写入先经白名单归一化（防绕过 UI 注入）。 */
+  val = SuperDropPrefs.normalizeStoreWrite(key, val);
   const r = storeSet(key, val);
   /* 【偏好值改动要广播给所有窗口】
    * 主窗口改 set，独立工具窗口的 Prefs 缓存不会自动更新 —— 用户会认为
@@ -2200,6 +2189,9 @@ function downloadToFile(url, dest, id, ctrl, label) {
 }
 /* ================= IPC: 通用文件下载（断点续传） ================= */
 handle(CH.NET.DOWNLOAD, async (e, { url, out }) => {
+  /* 协议白名单放在路径检查之前：file:/data: 等协议在 fetch 层也能读到内容，
+   * 提前拒绝，不进入覆盖检查与任务登记。 */
+  downloadLib.assertHttpUrl(url);
   /* 【下载前必须查覆盖】downloadToFile 最后是 fsp.rename(tmp, dest)，
    * 而 Windows 上 rename 目标已存在会直接覆盖 —— 用户手输的保存路径
    * 一旦撞上已有文件，那个文件会被静默抹掉，界面上只显示「下载完成」。

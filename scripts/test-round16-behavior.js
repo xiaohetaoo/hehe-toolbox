@@ -181,10 +181,10 @@ t('C1-2 shutdown 失败提示必须带退出码与原因', () => {
    行为断言需要真实执行 shutdown（会真的关机），只能在源码层面锁契约。 */
 t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透传给 runCmd', () => {
   const sys = readSrc('js/tools/sys-tools.js', { raw: true });
-  /* 锁的是：排期调用（模板字符串拼 /s 或 /r）丢掉 allowNonZero → 退出码分支变死代码。 */
-  assert.ok(/shutdown \/\$\{m === 'shutdown' \? 's' : 'r'\}[^\n]*allowNonZero:\s*true/.test(sys), '排期调用没带 allowNonZero');
+  /* 锁的是：排期调用（直接命令 + /s 或 /r 参数）丢掉 allowNonZero → 退出码分支变死代码。 */
+  assert.ok(/cmd:\s*'shutdown'[^\n]*args:\s*\['\/' \+ \(m === 'shutdown' \? 's' : 'r'\)[^\n]*allowNonZero:\s*true/.test(sys), '排期调用没带 allowNonZero');
   /* 锁的是：取消调用（/a）丢掉 allowNonZero → 1116（无计划）会被当 reject 记成失败。 */
-  assert.ok(/shutdown \/a'[^\n]*allowNonZero:\s*true/.test(sys), '取消调用没带 allowNonZero');
+  assert.ok(/cmd:\s*'shutdown'[^\n]*args:\s*\['\/a'\][^\n]*allowNonZero:\s*true/.test(sys), '取消调用没带 allowNonZero');
   /* 【EXEC.RUN 的 handler 已随 exec/process 域搬到 ipc/exec-process.js】
    * 这里用 raw 读法（保留注释），所以搬走的那份也要用 raw 读，
    * 否则两边格式不一致、indexOf 定位不到。 */

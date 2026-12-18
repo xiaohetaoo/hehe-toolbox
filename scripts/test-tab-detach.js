@@ -85,7 +85,7 @@ let store = { 'settings.dangerousCaps': [] };
  * 比 globalThis 可靠（实测 globalThis 在两个 handler 间不共享）。 */
 const openReqs = [];
 module.exports = {
-  'store:get': (e,k,d) => ({ ok:true, data: (k in store) ? store[k] : d }),
+  'store:get': (e,k,d) => ({ ok:true, data: k === 'test:openReqs' ? openReqs : ((k in store) ? store[k] : d) }),
   'store:set': (e,k,v) => { store[k]=v; return { ok:true, data:true }; },
   'store:health': () => ({ ok:true, data:{ ok:true } }),
   'dangerous:list': () => ({ ok:true, data:{ caps: [], enabled: [] } }),
@@ -150,8 +150,10 @@ const PROBE_MAIN = `(async function(){
   /* 【注意取值方式】window.api.invoke 会把主进程的 { ok, data } 信封剥掉，
    * 直接返回 data。所以这里拿到的就是数组本身，不能再取 .data ——
    * 那样会得到 undefined（实测踩过）。 */
+  /* 测试探针计数走真实白名单通道 store:get：preload 收窄后，
+   * 自定义通道 test:open-reqs 会被 index 页拒绝。 */
   const reqCount = async () => {
-    const r = await window.api.invoke('test:open-reqs');
+    const r = await window.api.invoke('store:get', 'test:openReqs');
     return Array.isArray(r) ? r : [];
   };
   const before = (await reqCount()).length;

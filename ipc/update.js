@@ -167,9 +167,10 @@ module.exports = function register(ctx) {
       const latest = (j.tag_name || '').replace(/^v/, '');
       const asset = (j.assets || []).find(a => /^hehe-toolbox-Portable-.*\.exe$/.test(a.name));
       /* GitHub 现在会给每个 Release 资产带上 digest 字段（形如 "sha256:<hex>"）。
-       * 拿它做下载后完整性校验：体积相同但内容被替换（中间人、CDN 缓存污染、
-       * 上传时截断）都能被发现。拿不到时 assetSha256 为 null，
-       * 应用阶段仍校验可信体积与 PE 头，并固定本次文件的摘要供替换前复查。 */
+       * 用做下载后完整性与发布信任锚点：体积相同但内容被替换（中间人、CDN
+       * 缓存污染、上传时截断）都能被发现。2026-12-18 安全加固起，缺失 digest
+       * 的资产仍可被浏览到，但 update:apply 会直接拒绝安装（见 lib/update-file.js），
+       * 不允许“只有体积 + PE 头”的弱校验放过更新包。 */
       const rawDigest = (asset && asset.digest) || '';
       const mDigest = /^sha256:([0-9a-f]{64})$/.exec(rawDigest);
       const assetSha256 = mDigest ? mDigest[1] : null;

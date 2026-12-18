@@ -18,7 +18,11 @@ async function probe(root, appRoot) {
   const harden = new Function('fmtErr', 'windowSecurity', '__dirname',
     extractFn(source, 'function hardenWindow(') + ';return hardenWindow;')(String, security, appRoot);
   let calls = 0;
-  handle('review:ping', () => { calls++; return { value: 'pong' }; });
+  /* 必须用 preload 白名单里真实存在的通道：index.html 页面只放行
+   * lib/channels.js 登记过的通道，自造的 review:ping 会被 preload 直接拒绝，
+   * 测不到主进程 sender 校验这一层。 */
+  const REVIEW_CH = require(path.join(root, 'lib/channels')).CHANNELS.STORE.GET;
+  handle(REVIEW_CH, () => { calls++; return { value: 'pong' }; });
   app.setPath('userData', path.join(appRoot, 'profile'));
   await app.whenReady();
   const win = new BrowserWindow({ show: false, webPreferences: {
@@ -26,7 +30,7 @@ async function probe(root, appRoot) {
   } });
   harden(win);
   await win.loadFile(path.join(appRoot, 'index.html'));
-  const trusted = await win.webContents.executeJavaScript('window.hehe.invoke("review:ping")');
+  const trusted = await win.webContents.executeJavaScript('window.hehe.invoke(' + JSON.stringify(REVIEW_CH) + ')');
   const original = win.webContents.getURL();
   await win.webContents.executeJavaScript('document.querySelector("a").click()');
   await new Promise(resolve => setTimeout(resolve, 200));
@@ -36,7 +40,10 @@ async function probe(root, appRoot) {
   const dataBlocked = win.webContents.getURL() === original;
   // Main-process loads are intentionally allowed; IPC must still reject a foreign page.
   await win.loadFile(path.join(appRoot, 'foreign.html'));
-  const foreign = await win.webContents.executeJavaScript('window.hehe.invoke("review:ping")');
+  /* 外部页面在 preload 白名单层就被 reject；executeJavaScript 会把它当
+   * 未处理拒绝抛出，这里在页面内 catch 成结果对象再回传，才能验证 code。 */
+  const foreign = await win.webContents.executeJavaScript(
+    'window.hehe.invoke(' + JSON.stringify(REVIEW_CH) + ').then(function(r){return r;},function(e){return {ok:false,code:e&&e.code,message:e&&e.message};})');
   process.stdout.write(JSON.stringify({ trusted, fileBlocked, dataBlocked, foreign, calls }) + '\n');
   win.destroy(); app.quit();
 }
@@ -63,7 +70,14 @@ t('真实隐藏 Electron 窗口拒绝 file/data 跳转，外部页面不能调�
     const result = JSON.parse(stdout.trim().split(/\r?\n/).find(line => line.startsWith('{')));
     assert.strictEqual(result.trusted.ok, true);
     assert.strictEqual(result.fileBlocked, true); assert.strictEqual(result.dataBlocked, true);
-    assert.strictEqual(result.foreign.code, 'UNTRUSTED_SENDER'); assert.strictEqual(result.calls, 1);
+    /* 外部页在 preload 白名单这一层就被拒（CHANNEL_DENIED）；主进程的
+     * UNTRUSTED_SENDER 兜底由 test-window-security 单测覆盖。两条任一都证明
+     * 外部页拿不到 IPC 调用结果，且 calls 必须仍是 1。 */
+    /* contextBridge 跨隔离世界拒绝时只保留 message，自定义 code 可能被剥掉；
+     * 因此 code 或明确文案任一命中都算被 preload 拒绝。 */
+    assert.ok(['CHANNEL_DENIED', 'UNTRUSTED_SENDER'].includes(result.foreign.code) || /未授权/.test(String(result.foreign.message || '')),
+      '外部页 IPC 应被拒绝，实际：' + JSON.stringify(result.foreign));
+    assert.strictEqual(result.calls, 1);
   } finally { rmDir(temp); }
 });
 done();

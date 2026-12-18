@@ -457,7 +457,7 @@
           const bin = atob(r.b64);
           const arr = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          pdf = await window.pdfjsLib.getDocument({ data: arr }).promise;
+          pdf = await window.pdfjsLib.getDocument({ data: arr, isEvalSupported: false }).promise;
           if (runToken !== txtRunSeq) return;   // 页面已离开
           const total = pdf.numPages;
 

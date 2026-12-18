@@ -18,9 +18,10 @@ t('R264-01 PDF 转图片加载引擎前占锁并校验起始序号', () => {
 });
 
 t('R264-02 PDF 转图片读盘/写页前补轮次校验', () => {
-  /* 锁的是：getDocument 返回后、MKDIR 前判轮次，离页不建空输出目录。 */
-  assert.ok(/pdf = await window\.pdfjsLib\.getDocument\(\{ data: bytes \}\)\.promise;\s+if \(runToken !== pdfImgRunSeq\) return;[\s\S]{0,260}FS\.MKDIR/.test(TOOLS),
-    'PDF 转图片解析完成到建目录之间缺少轮次校验');
+  /* 锁的是：getDocument 返回后、MKDIR 前判轮次，离页不建空输出目录；同时锁住
+   * PDF 解析必须显式 isEvalSupported:false（恶意 PDF 禁 eval）。 */
+  assert.ok(/pdf = await window\.pdfjsLib\.getDocument\(\{ data: bytes, isEvalSupported: false \}\)\.promise;\s+if \(runToken !== pdfImgRunSeq\) return;[\s\S]{0,260}FS\.MKDIR/.test(TOOLS),
+    'PDF 转图片解析完成到建目录之间缺少轮次校验或未关闭 eval');
   /* 锁的是：UNIQUE_PATH 返回后、WRITE_FILE_B64 前判轮次，离页不写页图。 */
   assert.ok(/FS\.UNIQUE_PATH, `\$\{outDir\}\/page-[\s\S]{0,160}if \(runToken !== pdfImgRunSeq\) \{ status\.textContent = '已停止（离开页面）'; return; \}\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64/.test(TOOLS),
     'PDF 转图片取唯一路径到写盘之间缺少轮次校验');

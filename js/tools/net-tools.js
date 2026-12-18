@@ -386,7 +386,7 @@
         try {
         result.innerHTML = '';
         result.appendChild(window.ui.loadingBlock('查询 netstat…'));
-        const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat -ano -p tcp', shellType: 'cmd', timeoutMs: 15000 });
+        const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat', args: ['-ano', '-p', 'tcp'], timeoutMs: 15000, allowNonZero: true });
         if (my !== querySeq || page.isConnected === false) return;
         const rows = [];
         for (const line of r.stdout.split(/\r?\n/)) {

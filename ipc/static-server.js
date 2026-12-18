@@ -44,15 +44,38 @@ module.exports = function register(ctx) {
      * UI 传的是 parseInt 结果，但 IPC 入口不能依赖调用方（R24-15）。 */
     const pnum = Number(port);
     const p = (Number.isInteger(pnum) && pnum >= 1 && pnum <= 65535) ? pnum : 8128;
+    /* Host 白名单：服务只监听 127.0.0.1，但浏览器允许网页把任意域名解析到
+     * 本地地址（DNS rebinding）。请求里的 Host 头仍是攻击者域名，若服务器
+     * 不校验，恶意网页就能以同源身份读走共享目录。只接受本机回环地址 +
+     * 实际端口；没有 Host 的 HTTP/1.0 请求也一律拒绝。 */
+    const allowedHosts = new Set([`127.0.0.1:${p}`, `localhost:${p}`]);
+    if (p === 80) { allowedHosts.add('127.0.0.1'); allowedHosts.add('localhost'); }
+    const allowedOrigins = new Set([`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+    const isAllowedHost = (h) => allowedHosts.has(String(h || '').trim().toLowerCase());
+    const isAllowedOrigin = (o) => {
+      if (!o) return true;
+      const v = String(o).trim().toLowerCase();
+      return allowedOrigins.has(v);
+    };
     const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
       /* 【下面这些原来缺失，浏览器会按 octet-stream 处理而拒绝加载】
        * .wasm 必须 application/wasm，否则 WebAssembly.instantiateStreaming 直接失败；
        * .webmanifest / .map / .csv / .xml / .yaml 同理会影响 PWA 与 sourcemap 调试。 */
       '.wasm': 'application/wasm', '.avif': 'image/avif', '.webmanifest': 'application/manifest+json', '.map': 'application/json', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml', '.yaml': 'text/yaml; charset=utf-8', '.yml': 'text/yaml; charset=utf-8', '.otf': 'font/otf', '.m4a': 'audio/mp4', '.webm': 'video/webm', '.ogg': 'audio/ogg' };
     const srv = http.createServer(async (req, res) => {
+      /* 先验 Host / Origin：DNS rebinding 与跨站请求必须在读取路径之前被拦下。
+       * Origin 仅在浏览器发送时检查；同源导航/子资源通常不带 Origin，主要依赖 Host。 */
+      const host = req.headers && req.headers.host;
+      const origin = req.headers && req.headers.origin;
+      if (!isAllowedHost(host) || !isAllowedOrigin(origin)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.end('403 Forbidden Host');
+        try { send('server:log', { time: Date.now(), text: `403  ${req.method} 非法Host/Origin` }); } catch (e) {}
+        return;
+      }
       /* 静态站点只读：拒绝写方法；HEAD 只回头不传正文。 */
       if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD' });
+        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD', 'X-Content-Type-Options': 'nosniff' });
         res.end('405 Method Not Allowed');
         return;
       }
@@ -119,7 +142,12 @@ module.exports = function register(ctx) {
           return;
         }
         fp = realFp;
-        const headers = { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size };
+        const headers = {
+          'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream',
+          'Content-Length': st.size,
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+        };
         res.writeHead(200, headers);
         if (req.method === 'HEAD') {
           res.end();
@@ -146,6 +174,9 @@ module.exports = function register(ctx) {
         send('server:log', { time: Date.now(), text: `200  ${req.method} ${urlPath}  ${st.size}B` });
       } catch (err) { res.writeHead(500); res.end('500'); }
     });
+    srv.maxHeadersCount = 64;
+    srv.headersTimeout = 15000;
+    srv.requestTimeout = 15000;
     await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(p, '127.0.0.1', () => resolve()); });
     serverMap.set('s', srv);
     /* 记下真实根目录与端口：server:status 要能据此回填界面（见该 handler 的说明） */

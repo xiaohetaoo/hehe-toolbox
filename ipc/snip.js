@@ -223,11 +223,22 @@ module.exports = function register(ctx) {
       return { ok: true };
     }
     const file = snipTmp();
+    /* 落盘前按剪贴板图片同口径严格校验 data URL：只接受 base64 PNG，
+     * 并限制 32MB，避免畸形/超大输入占内存或写出坏文件。 */
+    const m = typeof dataUrl === 'string'
+      ? /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim())
+      : null;
+    if (!m) throw new Error('截图数据格式不合法（仅支持 PNG data URL）');
+    const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
+    if (buf.length < 8 || buf.length > 32 * 1024 * 1024 ||
+        !buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+      throw new Error('截图数据为空、超过 32MB 或不是有效 PNG');
+    }
     /* 用异步写：4K 标注后的 PNG 有十几 MB，writeFileSync 会在主进程上
      * 同步阻塞几十到上百毫秒 —— 那期间所有窗口的 IPC 都停住（进度条不动、
      * 取消按钮点不动）。上面 snipStart 存原图走的就是 fsp.writeFile，
      * 这里与它保持一致。 */
-    await fsp.writeFile(file, Buffer.from(dataUrl.split(',')[1] || '', 'base64'));
+    await fsp.writeFile(file, buf);
     if (action === 'pin') {
       await new Promise(r => setTimeout(r, 120));
       try {

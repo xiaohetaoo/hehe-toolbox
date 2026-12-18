@@ -1,4 +1,78 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { CHANNELS } = require('./lib/channels');
+
+/* ================= IPC 通道 / 事件白名单 =================
+ * 原来的 bridge 直接把 channel / event 字符串透传给 ipcRenderer，任何受信任
+ * 页面（包括贴图、标尺、截图、开屏等辅助页）都能调任意 IPC 通道。
+ * 现在按页面角色收窄：
+ *   · index.html（主窗 + 独立工具窗）：允许 lib/channels.js 中登记的全部 invoke 通道；
+ *   · pin / ruler / snip / splash：只允许自身窗口控制所需的少量通道与事件；
+ *   · 未知页面：全部拒绝（fail closed）。
+ * 事件同样只放行主进程实际会推的事件。新增 IPC 后需要在这里或
+ * scripts/test-security-hardening.js 同步登记，否则测试会红。 */
+const ALL_CHANNELS = Object.freeze((() => {
+  const out = [];
+  const walk = (obj) => {
+    for (const v of Object.values(obj || {})) {
+      if (typeof v === 'string') out.push(v);
+      else if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(CHANNELS);
+  return out;
+})());
+
+const MAIN_EVENTS = Object.freeze([
+  'job:progress', 'job:stream', 'job:exit', 'sys:stats', 'snip:ocr', 'snip:region',
+  'app:open-tool', 'app:already-running', 'app:ui-prefs-changed',
+  'app:store-fail', 'sched:fire', 'sched:once-fired', 'tray:err', 'server:log',
+  'win:maximized', 'hotkey:pressed', 'settings.theme-changed', 'update:available',
+  'update:auto-state-push', 'super:install-progress',
+]);
+
+const AUX_ACCENT_EVENTS = ['aux:accent', 'app:ui-prefs-changed'];
+const PAGE_RULES = {
+  'pin.html': {
+    invoke: [CHANNELS.WIN.PIN_MOVE, CHANNELS.WIN.PIN_RESIZE, CHANNELS.WIN.PIN_CLOSE],
+    events: AUX_ACCENT_EVENTS,
+  },
+  'ruler.html': {
+    invoke: [CHANNELS.WIN.RULER_RESIZE, CHANNELS.WIN.RULER_MOVE, CHANNELS.WIN.RULER_CLOSE, CHANNELS.WIN.RULER],
+    events: AUX_ACCENT_EVENTS,
+  },
+  'snip.html': {
+    invoke: [CHANNELS.SNIP.FINISH],
+    events: AUX_ACCENT_EVENTS,
+  },
+  'splash.html': {
+    invoke: [],
+    events: ['splash:step', 'splash:done'],
+  },
+};
+function currentPageName() {
+  try {
+    /* 在 preload 顶层求值时页面可能还处于初始导航（about:blank）或
+     * location 尚未就绪；改为每次 invoke/on 时按当前文档路径解析，
+     * 否则 index.html 也会被误判成未知页面而全部拒绝。 */
+    const g = typeof globalThis !== 'undefined' ? globalThis : {};
+    const loc = (g.window && g.window.location) ? g.window.location : (g.location || null);
+    let pn = loc ? String(loc.pathname || '') : '';
+    if (!pn && loc && loc.href) pn = new URL(String(loc.href)).pathname;
+    return decodeURIComponent(String(pn).replace(/\\/g, '/').split('/').pop() || '').toLowerCase();
+  } catch (e) { return ''; }
+}
+function resolvePageRule() {
+  const page = currentPageName();
+  if (page === 'index.html') {
+    return { invoke: new Set(ALL_CHANNELS), events: new Set(MAIN_EVENTS) };
+  }
+  const aux = PAGE_RULES[page];
+  if (aux) return { invoke: new Set(aux.invoke), events: new Set(aux.events) };
+  return { invoke: new Set(), events: new Set() };
+}
+function channelDenied(channel) {
+  return Object.assign(new Error('未授权的 IPC 通道：' + String(channel)), { code: 'CHANNEL_DENIED' });
+}
 
 /* 是否为开发态（未打包）。渲染层用它决定要不要挂测试钩子。
  * process.env.HEHE_TEST_HOOKS=1 可在打包版里临时开启（供打包态 E2E 使用），
@@ -47,8 +121,14 @@ try {
 }
 
 contextBridge.exposeInMainWorld('hehe', {
-  invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+  invoke: (channel, ...args) => {
+    if (typeof channel !== 'string' || !resolvePageRule().invoke.has(channel)) {
+      return Promise.reject(channelDenied(channel));
+    }
+    return ipcRenderer.invoke(channel, ...args);
+  },
   on: (event, cb) => {
+    if (typeof event !== 'string' || !resolvePageRule().events.has(event)) throw channelDenied(event);
     const handler = (_e, data) => cb(data);
     ipcRenderer.on(event, handler);
     return () => ipcRenderer.removeListener(event, handler);

@@ -15,12 +15,12 @@
                                    见 screenshot-ocr.js / batch-ocr.js 的 workerPath/corePath，
                                    但语言包没有本地替代品。）
          · api.mymemory.translated.net —— PDF/文档翻译工具的外呼（office.js）。
-         · speed.cloudflare.com —— 网速测试的下载/上传端点（在主进程发，仍列出以便将来迁移）。
+         · speed.cloudflare.com —— 网速测试在主进程（ipc/net-lan.js）发请求，渲染层不需要该源（R281 安全加固后已从 CSP 移除）。
        blob: 保留：OCR 的 wasm 与 tesseract 的 worker 用 blob URL 通信。
 
        【不要为了省事加回裸 https:】要看新增了哪个外呼，就把域名加进来。 -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: https://cdn.jsdelivr.net https://api.mymemory.translated.net https://speed.cloudflare.com; media-src 'self' blob: file:">
+        content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: https://cdn.jsdelivr.net https://api.mymemory.translated.net; media-src 'self' blob: file:">
   <title>核核工具箱</title>
   <link rel="stylesheet" href="css/app.css">
   <link rel="icon" href="assets/icon32.png">

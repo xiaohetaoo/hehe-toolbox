@@ -14,6 +14,7 @@
  */
 
 const { spawn } = require('child_process');
+const path = require('path');
 const powerGate = require('../lib/power-gate');
 const netParse = require('../lib/net-parse');
 const jobId = require('../lib/job-id');
@@ -50,17 +51,16 @@ module.exports = function register(ctx) {
   const nextJobSeq = () => jobSeqRef.inc();
 
   /* ================= IPC: exec / process ================= */
-  /* 危险系统命令的识别：exec:run 是通用命令通道，本身不设高危门禁（快捷启动等功能要用它），
-   * 但**关机/重启/休眠**这类不可逆操作必须走 system-power 门禁 ——
-   * 否则用户没开「系统电源操作」开关，也能通过「定时任务」工具里的
-   * `shutdown /s /t 60` 把机器关掉，等于门禁形同虚设。
+  /* 危险系统命令的识别：EXEC.RUN / EXEC.STREAM 是受控的命令入口。
+   *  · 关机/重启/休眠仍走 system-power 门禁（见 lib/power-gate.js）。
+   *  · 工具内置的少数系统命令（ping / tracert / taskmgr / netstat / shutdown）
+   *    默认放行，但强制解析到 System32 绝对路径，避免 PATH/当前目录劫持；
+   *  · 任意 CMD / PowerShell 命令行（shellType）与其它外部程序统一要求开启
+   *    「自定义 Shell 命令」高危能力。这样即使渲染层发生 XSS，也无法不经
+   *    用户显式开启开关就随手启动 powershell/cmd/任意 exe。
    *
-   * 注意 `shutdown /a`（取消已安排的关机）是**无害的恢复操作**，必须放行 ——
-   * 否则用户没法取消自己刚排的关机。
-   *
-   * 【实现已抽到 lib/power-gate.js】原因：这段判定原来只存在于本文件，
-   * 单元测试为了测它把同样的正则抄了一份，导致 main.js 改动后测试仍全绿（假绿）。
-   * 现在 main.js 与 test-powergate.js 都 require 同一个实现，改一处两边同步。 */
+   * 注意 `shutdown /a`（取消已安排的关机）是**无害的恢复操作**，power-gate
+   * 会放行；shutdown.exe 本身在允许列表中，但仍受系统电源闸门约束。 */
   /* eslint-disable-next-line no-unused-vars -- isPowerCommand 在本文件内没有调用点，但保留有实际用途：它是这个文件对外提供的能力之一，删掉会让读者以为功能不存在；而且已有测试按名字搜它，删名字要同步改断言。这类该由重构解决，不该顺手删。 */
   function isPowerCommand(cmd) {
     return powerGate.isPowerCommand(cmd);
@@ -83,6 +83,35 @@ module.exports = function register(ctx) {
       throw e;
     }
   }
+  const DIRECT_EXEC_ALLOW = new Set(['ping', 'tracert', 'taskmgr', 'netstat', 'shutdown']);
+  function denyShellCommand() {
+    /** @type {any} */
+    const e = new Error(dangerousDenied('shell-command'));
+    e.code = 'CAP_DENIED';
+    throw e;
+  }
+  /* 校验并规范化命令；返回可直接交给 runCmd/spawn 的系统可执行文件绝对路径。
+   * 允许列表外的命令、带路径的疑似伪装程序、shellType 一律要求 shell-command 能力。 */
+  function assertExecAllowed(rawCmd, shellType) {
+    const allowShell = dangerousEnabled('shell-command');
+    const raw = String(rawCmd == null ? '' : rawCmd).trim();
+    if (shellType) {
+      if (!allowShell) denyShellCommand();
+      return raw;
+    }
+    const base = raw.replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.exe$/i, '');
+    if (DIRECT_EXEC_ALLOW.has(base)) {
+      const sysDir = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const sysExe = path.join(sysDir, base + '.exe');
+      const hasSep = /[\\/]/.test(raw);
+      if (!hasSep) return sysExe;
+      try {
+        if (path.dirname(path.resolve(raw)).toLowerCase() === path.dirname(sysExe).toLowerCase()) return raw;
+      } catch (e) {}
+    }
+    if (!allowShell) denyShellCommand();
+    return raw;
+  }
   handle(CH.EXEC.RUN, async (e, { cmd, args, shellType, cwd, timeoutMs, allowNonZero }) => {
     /* 关机/重启/休眠必须先在设置里开启「系统电源操作」。
      * 【必须拿「整条命令」判，不能把 cmd 与 args 分开判】
@@ -97,6 +126,7 @@ module.exports = function register(ctx) {
      * 这条门禁存在的唯一理由就是拦住它。 */
     const flatArgs = Array.isArray(args) ? args.map((a) => String(a == null ? '' : a)) : [];
     assertPowerAllowed([String(cmd == null ? '' : cmd), ...flatArgs].join(' '));
+    const execCmd = assertExecAllowed(cmd, shellType);
     /* 【allowNonZero：让调用方自己看退出码】
      * runCmd 默认"非零即 reject"，而且非零退出码（数字）不会随 IPC 错误载荷回到
      * 渲染层（lib/errors.js 只透传字符串 code）—— 渲染层拿到的永远是
@@ -108,18 +138,19 @@ module.exports = function register(ctx) {
     if (shellType === 'cmd') {
       return await runCmd('cmd.exe', ['/c', cmd], { cwd, timeout: timeoutMs || 30000, encoding: 'gbk', allowNonZero: nn });
     }
-    return await runCmd(cmd, args || [], { cwd, timeout: timeoutMs || 30000, encoding: 'gbk', allowNonZero: nn });
+    return await runCmd(execCmd, args || [], { cwd, timeout: timeoutMs || 30000, encoding: 'gbk', allowNonZero: nn });
   });
   handle(CH.EXEC.STREAM, (e, { command, args, cwd }) => {
-    // 流式通道同样要过电源门禁（理由见 exec:run 上方注释：必须整条判）
+    // 流式通道同样要过电源门禁与可执行文件白名单（理由见 exec:run 上方注释）
     const flatArgs = Array.isArray(args) ? args.map((a) => String(a == null ? '' : a)) : [];
     assertPowerAllowed([String(command == null ? '' : command), ...flatArgs].join(' '));
+    const execCmd = assertExecAllowed(command, '');
     /* 【不要复用 'job' 前缀】'job' 在 lib/job-id.js 里指的是「哈希计算」。
      * 这里原来是 `'job' + (++jobSeq)`，于是 `ping -t` 这类持续进程在任务指示器里
      * 显示成"哈希计算"，分级也走哈希那条（bg，离页继续跑）——
      * 而持续 ping 恰恰应该跟着页面走。用独立的 'exec' 前缀区分开。 */
     const id = 'exec' + nextJobSeq();
-    const proc = spawn(normalizePowerShell(command), args || [], { windowsHide: true, cwd });
+    const proc = spawn(normalizePowerShell(execCmd), args || [], { windowsHide: true, cwd });
     jobs.set(id, {
       /* proc.pid 在 spawn 失败（ENOENT）时是 undefined，`String(undefined)` 会让
        * taskkill 报「找不到进程 undefined」并被空 catch 吞掉 —— 用户以为取消了，

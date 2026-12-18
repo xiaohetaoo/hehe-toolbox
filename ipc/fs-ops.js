@@ -931,6 +931,13 @@ async function cryptStream(p, outPath, password, decrypt) {
         srcEnd = st.size - 17;
       } else {
         if (!head.subarray(0, 8).equals(ENC_MAGIC)) throw new Error('不是有效的核核加密文件（缺少文件头）');
+        /* 【弃用兼容路径】HEHEENC1 是早期 AES-256-CBC 格式，没有完整性认证：
+         * 密文被篡改或密码错误时可能解出一份“看似成功”的乱码。仅为了不让
+         * 老文件永远打不开而保留；新加密一律写 HEHEENC2（AES-256-GCM）。
+         * 渲染层会依据返回的 legacy 标记给出警告，这里再留一条主进程日志。 */
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[security] 正在解密已弃用的旧版 AES-CBC 文件（无完整性认证），请重新加密升级');
+        }
         cipher = crypto.createDecipheriv('aes-256-cbc', deriveKey(password, head.subarray(8, 24)), head.subarray(24, 40));
       }
     } finally { await fh.close().catch(() => {}); }
