@@ -187,18 +187,10 @@
        * 用户能看见一次闪色。 */
       if (p.accent) { prefsFromBroadcast.accent = true; applyAccent(p.accent); }
       if (p.theme) { prefsFromBroadcast.theme = true; setThemeAttr(p.theme); }
-      /* 【偏好值也要跟着广播走】
-       * 独立工具窗口的 Prefs 缓存是各自一份。主窗口改了「图片压缩默认质量」
-       * 之后，已开着的独立窗口仍用旧值 —— 用户会认为设置没生效。
-       * 收到广播就重跑 load()，把缓存对齐到 store 里的真实值。
-       *
-       * 注意：不在这里重绘页面。工具页里的本页输入框不该被"别人改了设置"
-       * 而刷掉（那是用户正在编辑的内容）；只在下次读 Prefs.get 时用新值。 */
+      /* 独立窗口把缓存对齐到 store；本窗口改偏好时设置页控件已显示新值，
+       * 不再整页 render()，避免页面闪一下、焦点丢失与滚动跳回顶部。 */
       if (p.prefs && typeof p.prefs === 'object' && window.Prefs && window.Prefs.applyFromStore) {
         try { window.Prefs.applyFromStore(p.prefs); } catch (e) { /* 缓存对齐失败不影响外观 */ }
-        /* 独立窗口没有设置页，但主窗口有：设置页正处于「工具默认值」分区时
-         * 重新画一次，否则滑杆显示的还是旧位置。 */
-        if (state.view.type === 'settings') render();
       }
       if (p.lang && window.i18n && window.i18n.normalize(p.lang) && p.lang !== lang) {
         applyLang(p.lang);
@@ -327,13 +319,12 @@
     }
     toast(i >= 0 ? T('toast.favRemoved') : T('toast.favAdded'), 'success', 1000);
     // 原地更新星标：不重建工具页，避免清空用户未保存的输入/结果
+    const isOn = state.favorites.includes(toolId);
     const starBtn = document.querySelector('.tool-header .th-star');
-    if (starBtn && state.view.type === 'tool' && state.view.toolId === toolId) {
-      /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-      const on = state.favorites.includes(toolId);
-      starBtn.replaceChildren(icon('star'), on ? T('tool.favorited') : T('tool.favorite'));
-    }
-    if (state.view.type === 'fav') render(); // 收藏页需刷新列表
+    if (starBtn && state.view.type === 'tool' && state.view.toolId === toolId) starBtn.replaceChildren(icon('star'), isOn ? T('tool.favorited') : T('tool.favorite'));
+    /* 卡片星标同样原地同步，否则首页/模块页点了星标却不变色。 */
+    document.querySelectorAll('.tc-star').forEach((el) => { const c = /** @type {any} */ (el.closest('.tool-card')); if (c && c.dataset && c.dataset.toolId === toolId) { el.classList.toggle('on', isOn); el.setAttribute('aria-label', T(isOn ? 'tool.favorited' : 'tool.favorite')); } });
+    if (state.view.type === 'fav') rerenderKeepScroll(); // 收藏页需刷新列表，同时保住滚动位置
     else renderNav();
   }
   async function pushRecent(toolId) {
@@ -814,16 +805,19 @@
     // 所以首页收起标题栏搜索，离开首页再显示。
     if (searchWrapEl) searchWrapEl.classList.toggle('hidden', state.view.type === 'home');
   }
+  // 同页重绘并保住滚动位置：renderContent 会把 contentEl.scrollTop 归零
+  function rerenderKeepScroll() {
+    const keepTop = contentEl ? (contentEl.scrollTop || 0) : 0;
+    render();
+    if (contentEl && keepTop > 0) { contentEl.scrollTop = keepTop; requestAnimationFrame(() => { if (contentEl) contentEl.scrollTop = keepTop; }); }
+  }
   // 刷新：先同步高危能力状态，再重绘，保证卡片红/灰与实际开关一致
   async function refresh() {
-    /* 同页刷新不应把用户甩回顶部（例如在较长的首页/模块页里隐藏卡片后）。 */
-    const keepTop = contentEl ? (contentEl.scrollTop || 0) : 0;
     await loadDangerousState();
-    render();
-    if (contentEl && keepTop > 0) {
-      contentEl.scrollTop = keepTop;
-      requestAnimationFrame(() => { if (contentEl) contentEl.scrollTop = keepTop; });
-    }
+    /* 设置页用局部分区重绘：全量 render 会让异步设置页闪一下并跳回顶部。 */
+    const S = window.AppSettings;
+    if (state.view.type === 'settings' && S && typeof S.redrawSection === 'function' && S.redrawSection()) return;
+    rerenderKeepScroll();
   }
   function renderNav() {
     /* 【独立窗口没有侧栏】它只显示一个工具，没有可高亮的导航项。
@@ -2146,9 +2140,9 @@
   }
   /* 收藏批量管理：逻辑与批量态都在 lib/fav-batch-ui.js（见该文件头）。 */
   function renderFavPage(page) {
-    if (window.LazyLib) return window.LazyLib.renderFavPage(page, { toolCard, render, T, div });
+    if (window.LazyLib) return window.LazyLib.renderFavPage(page, { toolCard, render: rerenderKeepScroll, T, div });
     const U = /** @type {any} */ (window).FavBatchUI;
-    if (U) U.renderFavPage(page, { toolCard, onRender: () => render() });
+    if (U) U.renderFavPage(page, { toolCard, onRender: () => rerenderKeepScroll() });
     else page.appendChild(div('card', div('empty-tip', T('fav.empty'))));
   }
 
@@ -2632,8 +2626,10 @@ function renderModulePage(page, moduleId) {
   /* 设置页依赖（配置迁移、设置扩展、设置面板、新手引导）约 160 KB，首次打开设置时才由 LazyLib 按顺序加载并注册。 */
   function settingsCtx() {
     return {
-      T, Channels, state, render, applyLang, applyLangLabels, KEEPALIVE_MIN, KEEPALIVE_MAX_LIMIT,
+      T, Channels, state, applyLang, applyLangLabels, KEEPALIVE_MIN, KEEPALIVE_MAX_LIMIT,
       applyKeepAliveLimit, Prefs, MN, changeTheme, ACCENTS, setAccent, refresh, syncDangerousState: loadDangerousState, showView,
+      /* 设置模块里的 render() 只做当前分区的原地重绘，不再触发整壳重建。 */
+      render: () => { const S = window.AppSettings; if (S && typeof S.redrawSection === 'function') S.redrawSection(); },
       makeButtonLike, invoke, isDesktop, on, div, iconLg, h, icon, toast, switchEl, btn,
       confirmBox, requestAnimationFrame, fmtBytes, settingsSectionGetter: () => settingsSection,
       settingsSectionSetter: (v) => { settingsSection = v; },

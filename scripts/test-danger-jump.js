@@ -96,7 +96,14 @@ const CAPS = [
 const enabledSet = () => new Set(Array.isArray(store['settings.dangerousCaps']) ? store['settings.dangerousCaps'] : []);
 module.exports = {
   'store:get': (e,k,d) => ({ ok:true, data: (k in store) ? store[k] : d }),
-  'store:set': (e,k,v) => { store[k]=v; return { ok:true, data:true }; },
+  'store:set': (e,k,v) => {
+    store[k]=v;
+    /* 模拟主进程在 settings.prefs 写入后的 UI 偏好广播（含发给本窗口）。 */
+    if (typeof k === 'string' && k.startsWith('settings.prefs.') && e && e.sender) {
+      try { e.sender.send('app:ui-prefs-changed', { lang: 'zh', accent: '', theme: 'light', prefs: { [k.slice('settings.prefs.'.length)]: v } }); } catch (err) {}
+    }
+    return { ok:true, data:true };
+  },
   'store:health': () => ({ ok:true, data:{ ok:true } }),
   'dangerous:list': () => ({ ok:true, data:{ caps: CAPS.map(c => Object.assign({}, c, { enabled: enabledSet().has(c.id) })) } }),
   'dangerous:set': (e, id, on) => {
@@ -208,6 +215,98 @@ const PROBE = `(async function(){
   chk('C14 开关后横幅原地更新',
     !!bannerTitleEl && bannerTitleEl.isConnected && bannerTitleEl.textContent !== beforeTitle,
     'before=' + beforeTitle + ' after=' + (bannerTitleEl ? bannerTitleEl.textContent : ''));
+
+  // ---- 设置页 App.refresh 只原地重画分区，不重建外壳、不跳回顶部 ----
+  const wrapNode = document.querySelector('.settings-wrap');
+  if (content) content.scrollTop = 240;
+  await tick(60);
+  const beforeRefreshTop = content ? content.scrollTop : -1;
+  await window.App.refresh();
+  await tick(500);
+  chk('C15 设置页 App.refresh 只原地重画分区并保住滚动',
+    !!wrapNode && document.querySelector('.settings-wrap') === wrapNode && !!content
+      && beforeRefreshTop > 50 && Math.abs(content.scrollTop - beforeRefreshTop) <= 2,
+    'wrapSame=' + (document.querySelector('.settings-wrap') === wrapNode)
+      + ' before=' + beforeRefreshTop + ' after=' + (content ? content.scrollTop : -1));
+
+  // ---- 偏好广播不重建设置页（改偏好时不应闪屏/跳回顶部） ----
+  const secBody = document.querySelector('.settings-body');
+  if (content) content.scrollTop = 240;
+  await tick(60);
+  const beforePrefTop = content ? content.scrollTop : -1;
+  await window.Prefs.set('recentLimit', 12);
+  await tick(250);
+  chk('C16 修改偏好触发广播后设置页不整页重建',
+    !!secBody && document.querySelector('.settings-body') === secBody && secBody.isConnected,
+    'settings-body 被重建或脱离文档');
+  chk('C17 修改偏好后滚动位置保持不变',
+    !!content && beforePrefTop > 50 && Math.abs(content.scrollTop - beforePrefTop) <= 2,
+    'before=' + beforePrefTop + ' after=' + (content ? content.scrollTop : -1));
+
+  // ---- 切换设置分区回到顶部 ----
+  const genNav = document.querySelector('.settings-nav-item[data-sid="general"]');
+  if (genNav) genNav.click();
+  await tick(250);
+  chk('C18 切换设置分区后滚动归零', !!content && content.scrollTop === 0,
+    'scrollTop=' + (content ? content.scrollTop : -1));
+
+  // ---- 模块页星标原地切换（不重绘页面、不丢滚动） ----
+  window.App.showView({ type: 'module', moduleId: 'file' });
+  await tick(350);
+  const modContent = document.querySelector('.content');
+  const modPage = document.querySelector('.content .page');
+  const st0 = document.querySelector('.tool-card .tc-star');
+  if (modPage) modPage.style.paddingBottom = '800px';
+  if (modContent) modContent.scrollTop = 120;
+  await tick(60);
+  const modTop = modContent ? modContent.scrollTop : -1;
+  if (st0) st0.click();
+  await tick(400);
+  chk('C19 模块页点星标后星标原地点亮', !!st0 && st0.classList.contains('on'), st0 ? st0.className : 'no star');
+  chk('C20 模块页点星标不重绘页面且保持滚动',
+    !!modPage && modTop > 50 && document.querySelector('.content .page') === modPage && !!modContent && Math.abs(modContent.scrollTop - modTop) <= 2,
+    'before=' + modTop + ' after=' + (modContent ? modContent.scrollTop : -1));
+
+  // ---- 收藏页取消收藏不跳回顶部 ----
+  const favIds = window.Registry.all.slice(0, 24).map((t) => t.id);
+  window.App.state.favorites = favIds;
+  window.App.showView({ type: 'fav' });
+  await tick(1400);
+  const favContent = document.querySelector('.content');
+  const favPage = document.querySelector('.content .page');
+  if (favPage) favPage.style.paddingBottom = '800px';
+  if (favContent) favContent.scrollTop = 160;
+  await tick(60);
+  const favTop = favContent ? favContent.scrollTop : -1;
+  const firstFavStar = document.querySelector('.tool-card .tc-star');
+  const beforeFavLen = window.App.state.favorites.length;
+  if (firstFavStar) firstFavStar.click();
+  await tick(600);
+  chk('C21 收藏页取消收藏后数量减少',
+    window.App.state.favorites.length === beforeFavLen - 1,
+    'before=' + beforeFavLen + ' after=' + window.App.state.favorites.length);
+  chk('C22 收藏页取消收藏不跳回顶部',
+    !!favContent && favTop > 50 && Math.abs(favContent.scrollTop - favTop) <= 2,
+    'before=' + favTop + ' after=' + (favContent ? favContent.scrollTop : -1));
+
+  // ---- 设置内刷新按钮走局部分区重绘（不重建外壳、不跳回顶部） ----
+  window.App.openSettings('superdrop');
+  await tick(700);
+  const spWrap = document.querySelector('.settings-wrap');
+  const spBody = document.querySelector('.settings-body');
+  const spContent = document.querySelector('.content');
+  if (spBody) spBody.style.minHeight = '1200px';
+  if (spContent) spContent.scrollTop = 200;
+  await tick(60);
+  const spTop = spContent ? spContent.scrollTop : -1;
+  const spBtn = [...document.querySelectorAll('.settings-body .set-row button')].find((b) => /刷新|Refresh/i.test(b.textContent || ''));
+  if (spBtn) spBtn.click();
+  await tick(700);
+  chk('C23 设置内刷新按钮不重建外壳并保住滚动',
+    !!spWrap && !!spContent && spTop > 50 && document.querySelector('.settings-wrap') === spWrap
+      && Math.abs(spContent.scrollTop - spTop) <= 2,
+    'wrapSame=' + (document.querySelector('.settings-wrap') === spWrap)
+      + ' btn=' + !!spBtn + ' before=' + spTop + ' after=' + (spContent ? spContent.scrollTop : -1));
 
   return JSON.stringify(out);
 })()`;
