@@ -546,9 +546,9 @@
           // 有筛选条件时不能说"暂无记录"——记录其实有，只是被筛掉了，
           // 否则用户会以为历史丢了
           const filtered = typeFilter !== 'all' || q;
-          list.appendChild(div('empty-tip', filtered
+          list.appendChild(div('card', div('empty-tip', filtered
             ? T('没有符合当前筛选的记录')
-            : (watching ? T('没有记录，复制点什么试试') : T('开启上方开关开始记录剪贴板'))));
+            : (watching ? T('没有记录，复制点什么试试') : T('开启上方开关开始记录剪贴板')))));
           return;
         }
         /* eslint-disable-next-line no-unused-vars -- 循环的解构变量只用了一部分。保留完整解构是为了让"这个循环在遍历什么"一眼可见；只取需要的字段会让读者看不出数据的形状。 */

@@ -31,13 +31,13 @@
       const listBox = div('');
       async function load() {
         listBox.innerHTML = '';
-        listBox.appendChild(loadingBlock(T('读取操作记录…')));
+        listBox.appendChild(div('card', loadingBlock(T('读取操作记录…'))));
         let list = [];
         try { list = await J.load(); } catch (e) { list = []; }
         if (!alive()) return;
         listBox.innerHTML = '';
         if (!list.length) {
-          listBox.appendChild(div('empty-tip', T('还没有操作记录。保存 Hosts、禁用自启项、切换右键菜单等操作后会出现在这里。')));
+          listBox.appendChild(div('card', div('empty-tip', T('还没有操作记录。保存 Hosts、禁用自启项、切换右键菜单等操作后会出现在这里。'))));
           return;
         }
         for (const e of list) {

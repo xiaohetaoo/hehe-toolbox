@@ -855,8 +855,35 @@ html.lite-mode *::after {
   background: var(--card-bg); border-radius: 8px; box-shadow: var(--shadow-card);
   padding: 24px; margin-bottom: 14px;
 }
-.card-title { font-size: 14px; font-weight: 500; color: var(--text-1); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-title { font-size: 15px; font-weight: 600; color: var(--text-1); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; line-height: 1.4; }
 .card-title .icon { color: var(--primary); }
+.card-title-meta { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+/* 卡片内结果区：与顶部操作区用一条细分隔线分层，避免“控件 + 结果”糊成一团 */
+.card-slot { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-light); }
+.card-slot:empty { display: none; }
+/* 信息列表：主标题 / 副说明 / 右侧操作三层，行间细线分隔（自启项、建议、只读来源共用） */
+.info-list { display: flex; flex-direction: column; margin-top: 12px; }
+.info-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; min-width: 0; }
+.info-row + .info-row { border-top: 1px solid var(--border-light); }
+.info-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.info-row-title { font-size: 13px; font-weight: 500; color: var(--text-1); overflow-wrap: anywhere; }
+.info-row-sub { font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; word-break: break-all; }
+.info-row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.info-list-more { margin-top: 10px; }
+/* 开机加速建议：先给三档统计，再列明细；说明只出现一次，不在每行重复 */
+.advice-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 2px 0 10px; }
+.advice-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-light); border-left-width: 3px; border-radius: 8px; background: var(--page-bg); min-width: 0; }
+.advice-stat strong { font-size: 20px; font-weight: 600; line-height: 1.15; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.advice-stat span { font-size: 12px; color: var(--text-2); }
+.advice-stat--keep { border-left-color: var(--success-text); }
+.advice-stat--optional { border-left-color: var(--text-3); }
+.advice-stat--review { border-left-color: var(--warning-text); }
+.advice-legend { display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--page-bg); }
+.advice-legend-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.advice-legend-row .tag { flex: none; }
+.advice-legend-row .field-hint { flex: 1; line-height: 1.5; }
+.advice-foot { margin-top: 10px; }
+.autostart-actions { margin-top: 12px; margin-bottom: 0; }
 /* 【卡片等高】grid 默认只会让「同一行」等高（stretch），不同行仍然各高各的，
    截图里左列两行描述、右列一行描述，一行行参差不齐。
    grid-auto-rows: 1fr 让所有隐式行平分同一份高度 —— 容器高度不确定时，
@@ -1211,6 +1238,9 @@ html.lite-mode *::after {
  * 这类**下一步指引** —— 用户必须读懂才知道该做什么，不是装饰。
  * 13px 正文尺寸配 --text-3（3.24~4.05:1）低于 AA 标准。 */
 .empty-tip { text-align: center; color: var(--text-2); padding: 20px 0; font-size: 13px; }
+.card > .empty-tip { padding: 10px 0 4px; }
+.card-slot > .form-row + .form-row { padding-top: 12px; border-top: 1px solid var(--border-light); }
+.card-slot > .form-row:last-child { margin-bottom: 0; }
 
 /* ============ 工具页通用 ============ */
 /* 【窄窗要能换行】标题 + 说明 + 收藏按钮原来是一条不许折的 flex 行：
@@ -1219,7 +1249,7 @@ html.lite-mode *::after {
 .tool-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .tool-header > div:not(.th-icon):not(.th-star) { min-width: 0; flex: 1 1 160px; }
 .tool-header .th-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--primary-light); color: var(--primary); display: flex; align-items: center; justify-content: center; }
-.tool-header h2 { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.tool-header h2 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
 /* 【工具页副标题用 --text-2】这是每个工具页标题下的一句话说明
  * （「硬件信息、进程管理、磁盘分析、系统维护」），属于正文级内容 ——
  * 用户读它来确认「这个工具是不是我要的」。12px + --text-3（3.5:1）不达标。 */

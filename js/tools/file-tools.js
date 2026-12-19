@@ -961,7 +961,7 @@
         h('option', { value: '100' }, T('100 条')), h('option', { value: '300', selected: true }, T('300 条')), h('option', { value: '1000' }, T('1000 条')));
       const engTag = h('span', { class: 'tag tag-gray' }, T('就绪'));
       const statsLine = h('span', { class: 'field-hint' }, '');
-      const listBox = div('');
+      const listBox = div('card-slot');
       const quickBtn = btn(T('快速扫描（无需管理员）'), 'btn-secondary btn-sm', startQuick, 'folder');
       let env = null, builtInfo = {}, searchTimer = /** @type {any} */ (0), quickJob = null, quickUnsub = null, seq = 0;
       /* 快扫的 per-run 序号（见 startQuick 里的说明）。每次开跑 +1，
@@ -1238,7 +1238,7 @@
       }
       const stopBtn = btn(T('停止'), 'btn-danger-plain', doStop, 'square');
       stopBtn.disabled = true;
-      const listBox = div('');
+      const listBox = div('card-slot');
       let jobId = null, unsub = null;
       /* 【per-run token】同快扫：每次搜索领一个序号，
        * 异步返回时序号不符就杀掉刚建出来的任务（旧方案 pageDead 复位后
@@ -1380,8 +1380,7 @@
         div('form-row', inBox,
           h('label', { class: 'field-hint' }, regexChk, T(' 正则')),
           h('label', { class: 'field-hint' }, ciChk, T(' 忽略大小写')), startBtn, ' ', stopBtn),
-        div('form-row', extIn, status)));
-      page.appendChild(listBox);
+        div('form-row', extIn, status), listBox));
     }
   });
 

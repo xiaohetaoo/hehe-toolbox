@@ -2213,7 +2213,7 @@ function renderModulePage(page, moduleId) {
     page.appendChild(card);
     if (grid.children.length) attachCardDrag(grid, moduleId);
   }
-  async function ensureToolScript(t) { if (t.lazy && t.file && window.ToolLoader) await window.ToolLoader.ensure(t.file); }
+  async function ensureToolScript(t) { if (t.file && window.ToolLoader && (t.lazy || lang === 'en')) await window.ToolLoader.ensure(t.file); }
   async function renderToolPage(page, toolId) {
     const t = R.get(toolId);
     if (!t) {

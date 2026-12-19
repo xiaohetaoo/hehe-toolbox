@@ -164,7 +164,7 @@
       async function loadCatalog(force) {
         const my = ++loadSeq;
         listBox.innerHTML = '';
-        listBox.appendChild(window.ui.loadingBlock(T('读取环境清单…')));
+        listBox.appendChild(div('card', window.ui.loadingBlock(T('读取环境清单…'))));
         try {
           const next = await invoke(Channels.CHANNELS.ENV.CATALOG);
           if (my !== loadSeq) return;
@@ -172,7 +172,7 @@
         } catch (e) {
           if (my !== loadSeq) return;
           listBox.innerHTML = '';
-          listBox.appendChild(div('empty-tip', T('读取失败：') + window.api.errText(e)));
+          listBox.appendChild(div('card', div('empty-tip', T('读取失败：') + window.api.errText(e))));
           return;
         }
         draw();
@@ -182,7 +182,7 @@
       async function loadDetect(force) {
         const my = loadSeq;
         detectBox.innerHTML = '';
-        detectBox.appendChild(window.ui.loadingBlock(T('检测本机已有环境…')));
+        detectBox.appendChild(div('card', window.ui.loadingBlock(T('检测本机已有环境…'))));
         try {
           const next = (await invoke(Channels.CHANNELS.ENV.DETECT, !!force)).detected || [];
           if (my !== loadSeq) return;

@@ -439,7 +439,7 @@
     keywords: ['端口', '占用', 'netstat', '杀进程'],
     render(page) {
       const portIn = h('input', { class: 'input mono input-sm', placeholder: T('端口号（留空显示全部监听）'), style: { width: '220px' } });
-      const result = div('');
+      const result = div('card-slot');
       let querySeq = 0;
       async function query() {
         const my = ++querySeq;
@@ -497,8 +497,7 @@
         }
       }
       page.appendChild(div('card', div('card-title', T('查询')),
-        div('form-row', portIn, btn(T('查询'), 'btn-primary', query), h('span', { class: 'field-hint' }, 'Windows: netstat -ano'))));
-      page.appendChild(result);
+        div('form-row', portIn, btn(T('查询'), 'btn-primary', query), h('span', { class: 'field-hint' }, 'Windows: netstat -ano')), result));
     }
   });
 
@@ -552,7 +551,7 @@
       // 选择预设时把值同步进输入框，让两者始终一致。
       preset.value = '';
       preset.addEventListener('change', () => { rangeIn.value = preset.value; });
-      const result = div('');
+      const result = div('card-slot');
       const status = h('span', { class: 'field-hint' }, '');
       const COMMON = [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 873, 993, 995, 1433, 1521, 2375, 3306, 3389, 5432, 5900, 6379, 8080, 8443, 8888, 9090, 9200, 27017, 28017];
       const SERVICES = { 21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'SMTP', 53: 'DNS', 80: 'HTTP', 110: 'POP3', 135: 'RPC', 139: 'NetBIOS', 143: 'IMAP', 443: 'HTTPS', 445: 'SMB', 1433: 'SQL Server', 3306: 'MySQL', 3389: T('远程桌面'), 5432: 'PostgreSQL', 6379: 'Redis', 8080: 'HTTP-Alt', 8443: 'HTTPS-Alt', 9090: T('管理面板'), 9200: 'Elasticsearch', 27017: 'MongoDB' };
@@ -699,8 +698,7 @@
       if (!lcPorts) window.App.onCleanup(leavePorts);
       page.appendChild(div('card', div('card-title', T('扫描目标')),
         div('form-row', h('span', { class: 'form-label' }, T('主机')), hostIn, ' ', preset),
-        div('form-row', h('span', { class: 'form-label' }, T('范围')), rangeIn, scanBtn, ' ', stopBtn), status));
-      page.appendChild(result);
+        div('form-row', h('span', { class: 'form-label' }, T('范围')), rangeIn, scanBtn, ' ', stopBtn), status, result));
     }
   });
 

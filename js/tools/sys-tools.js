@@ -189,7 +189,7 @@
     keywords: ['进程', 'task', '结束进程'],
     render(page) {
       const searchIn = h('input', { class: 'input input-sm', placeholder: T('搜索进程名…'), style: { flex: '1' } });
-      const box = div('');
+      const box = div('card-slot');
       const status = h('span', { class: 'field-hint' }, '');
       let procs = [], sortKey = 'cpuPct', sortDir = -1;
       async function refresh() {
@@ -293,8 +293,7 @@
         });
       }
       page.appendChild(div('card', div('card-title', T('进程列表'), status),
-        div('form-row', searchIn, refreshBtn, h('label', { class: 'field-hint' }, autoSw, T(' 自动刷新(4s)')))));
-      page.appendChild(box);
+        div('form-row', searchIn, refreshBtn, h('label', { class: 'field-hint' }, autoSw, T(' 自动刷新(4s)'))), box));
       refresh();
     }
   });
@@ -305,21 +304,22 @@
     desc: '查看注册表自启项（可禁用/删除），并只读汇总启动文件夹、计划任务与自启服务', descEn: 'Manage registry startup entries; read-only view of Startup folders, scheduled tasks and auto services',
     keywords: ['自启', '启动项', '开机', '启动文件夹', '计划任务', '服务'],
     render(page) {
-      const box = div('');
+      const tableBox = div('card-slot');
+      const disabledBox = div('');
       const status = h('span', { class: 'field-hint' }, '');
       async function load() {
-        box.innerHTML = '';
+        tableBox.innerHTML = ''; disabledBox.innerHTML = '';
         S.set(status, 'running', T('读取注册表…'));
         try {
           const items = await invoke(Channels.CHANNELS.AUTOSTART.LIST);
           const disabled = await invoke(Channels.CHANNELS.AUTOSTART.DISABLED_LIST);
           S.set(status, 'done', T('{v0} 个自启项，{v1} 个已禁用', { v0: items.length, v1: disabled.length }));
-          if (!items.length) { box.appendChild(div('empty-tip', T('没有开机自启项'))); return; }
+          if (!items.length) { tableBox.appendChild(div('empty-tip', T('没有开机自启项'))); return; }
           const table = renderTable({
             columns: [
-              { key: 'name', title: T('名称'), render: r => h('span', { style: { fontWeight: 500 } }, r.name) },
+              { key: 'name', title: T('名称'), width: '150px', render: r => h('span', { style: { fontWeight: 500 } }, r.name) },
               { key: 'label', title: T('范围'), width: '90px', render: r => h('span', { class: 'tag tag-gray' }, r.label) },
-              { key: 'cmd', title: T('命令'), render: r => div('mono', { style: { fontSize: '11px' } }, r.cmd) },
+              { key: 'cmd', title: T('命令'), render: r => div('mono', { style: { fontSize: '11px', wordBreak: 'break-all' } }, r.cmd) },
               { key: 'act', title: T('操作'), width: '220px', render: (r, td) => {
                   td.appendChild(btn(T('禁用'), 'btn-sm btn-text', async () => {
                     // 禁用 = 把注册表项移到本应用的备份区（可恢复），但仍是写注册表，
@@ -350,10 +350,9 @@
             ],
             rows: items
           });
-          box.appendChild(table);
+          tableBox.appendChild(table);
           if (disabled.length) {
             const dCard = div('card');
-            dCard.style.marginTop = '12px';
             dCard.appendChild(div('card-title', T('已禁用（可恢复启用）')));
             for (const d of disabled) {
               dCard.appendChild(div('form-row', h('span', { style: { flex: '1' } }, d.name), h('span', { class: 'field-hint' }, d.label),
@@ -362,7 +361,7 @@
                   catch (e) { toast(window.api.errText(e), 'error'); }
                 })));
             }
-            box.appendChild(dCard);
+            disabledBox.appendChild(dCard);
           }
         } catch (e) { S.set(status, 'error', '✗ ' + window.api.errText(e)); }
       }
@@ -382,8 +381,8 @@
         }
         await AE.loadExtra(extraBox, force, { div, h, btn, toast, invoke, Channels, T, ui: window.ui, errText: window.api.errText });
       }
-      page.appendChild(div('card', div('card-title', T('自启项'), btn(T('刷新'), 'btn-sm btn-secondary', () => { load(); loadExtra(true); }, 'refresh')), status));
-      page.appendChild(box);
+      page.appendChild(div('card', div('card-title', T('自启项'), btn(T('刷新'), 'btn-sm btn-secondary', () => { load(); loadExtra(true); }, 'refresh')), status, tableBox));
+      page.appendChild(disabledBox);
       page.appendChild(extraBox);
       load();
       loadExtra();
@@ -647,7 +646,7 @@
     desc: '扫描临时文件、缓存、安装包与系统日志，勾选后一键清理（含回收站；本应用临时文件 24 小时内保留）', descEn: 'Scan temp files, caches, installers and system logs, then clean selected ones (incl. Recycle Bin; own temp files newer than 24h are kept)',
     keywords: ['垃圾', '清理', '缓存', '临时文件', '安装包', '更新缓存', '日志'],
     render(page) {
-      const box = div('');
+      const box = div('card-slot');
       const status = h('span', { class: 'field-hint' }, '');
       let items = [];
       const scanBtn = btn(T('开始扫描'), 'btn-primary', async () => {
@@ -699,8 +698,7 @@
         catch (e) { toast(window.api.errText(e), 'error'); }
       });
       page.appendChild(div('card', div('card-title', T('扫描与清理')), div('form-row', scanBtn, cleanBtn, rbBtn),
-        div('form-row', status)));
-      page.appendChild(box);
+        div('form-row', status), box));
     }
   });
 
@@ -712,7 +710,7 @@
     render(page) {
       const status = h('span', { class: 'field-hint' }, '');
       const storageEl = div('field-hint', '');
-      const box = div('');
+      const box = div('card-slot');
       const descIn = h('input', { class: 'input input-sm', value: T('核核工具箱手动还原点'), maxlength: '100', style: { flex: '1' } });
       let points = [];
       let rstrui = '';
@@ -796,8 +794,7 @@
         div('form-row', descIn, createBtn, enableBtn, openBtn),
         div('form-row', delOldBtn, delAllBtn),
         status, storageEl,
-        div('field-hint', T('说明：列表与创建需要系统保护已开启；删除卷影副本需要管理员权限，且会清除该卷上的其它卷影副本。'))));
-      page.appendChild(box);
+        div('field-hint', T('说明：列表与创建需要系统保护已开启；删除卷影副本需要管理员权限，且会清除该卷上的其它卷影副本。')), box));
       load();
     }
   });
@@ -818,7 +815,7 @@
         }
       });
       const status = h('span', { class: 'field-hint' }, '');
-      const box = div('');
+      const box = div('card-slot');
       let dirs = [];
       let scanningDirs = false;
       /* 删除进行中标志（见 delBtn 的说明）：与 scanningDirs 分开，
@@ -894,8 +891,7 @@
       });
       page.appendChild(div('card', div('card-title', T('目标目录')),
         div('form-row', dirIn, pickBtn), div('form-row', scanBtn, delBtn),
-        div('form-row', status)));
-      page.appendChild(box);
+        div('form-row', status), box));
     }
   });
   /* ---------- 系统快捷操作 ---------- */
