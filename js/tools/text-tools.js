@@ -308,9 +308,9 @@
       sepSel.addEventListener('change', fire);
       page.appendChild(div('card',
         div('card-title', T('输入'),
-          btn('CSV → JSON', 'btn-sm ' + (mode === 'csv2json' ? 'btn-primary' : 'btn-secondary'), () => { mode = 'csv2json'; ta.placeholder = T('粘贴 CSV 文本（首行为表头）…'); refreshMode(); fire(); }),
+          btn('CSV → JSON', 'btn-sm btn-seg ' + (mode === 'csv2json' ? 'btn-primary' : 'btn-secondary'), () => { mode = 'csv2json'; ta.placeholder = T('粘贴 CSV 文本（首行为表头）…'); refreshMode(); fire(); }),
           ' ',
-          btn('JSON → CSV', 'btn-sm ' + (mode === 'json2csv' ? 'btn-primary' : 'btn-secondary'), () => { mode = 'json2csv'; ta.placeholder = T('粘贴 JSON 数组…'); refreshMode(); fire(); })),
+          btn('JSON → CSV', 'btn-sm btn-seg ' + (mode === 'json2csv' ? 'btn-primary' : 'btn-secondary'), () => { mode = 'json2csv'; ta.placeholder = T('粘贴 JSON 数组…'); refreshMode(); fire(); })),
         div('form-row', h('span', { class: 'form-label' }, T('分隔符')), sepSel),
         ta));
       page.appendChild(div('card', div('card-title', T('结果')), hint, out,

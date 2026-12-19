@@ -1976,6 +1976,10 @@
     page.appendChild(hero);
 
     const browse = div('home-browse');
+    const guideSlot = div('home-guide-slot');
+    browse.appendChild(guideSlot);
+    const HomeGuide = /** @type {any} */ (window).HomeGuide;
+    if (HomeGuide) HomeGuide.mount(guideSlot);
 
     let hlIndex = -1;
     let current = [];

@@ -23,13 +23,14 @@
        * 于是在「文本校验」页再点一次「文本校验」，画面跳回「文件校验」——
        * 用户只会以为点错了或界面在抽风。两个标签页各自只负责切到自己。 */
       const tabText = btn(T('文本校验'), 'btn-sm btn-secondary', () => switchTab('text'));
+      tabFile.classList.add('btn-seg'); tabText.classList.add('btn-seg');
       function switchTab(t) {
         if (tab === t) return;   // 已经在目标标签页：什么都不用做
         tab = t;
         fileCard.style.display = t === 'file' ? '' : 'none';
         textCard.style.display = t === 'text' ? '' : 'none';
-        tabFile.className = 'btn btn-sm ' + (t === 'file' ? 'btn-primary' : 'btn-secondary');
-        tabText.className = 'btn btn-sm ' + (t === 'text' ? 'btn-primary' : 'btn-secondary');
+        tabFile.className = 'btn btn-sm btn-seg ' + (t === 'file' ? 'btn-primary' : 'btn-secondary');
+        tabText.className = 'btn btn-sm btn-seg ' + (t === 'text' ? 'btn-primary' : 'btn-secondary');
       }
 
       /* 文件模式 */

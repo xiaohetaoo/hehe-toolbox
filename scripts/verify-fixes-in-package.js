@@ -1017,6 +1017,12 @@ const CHECKS_BY_VERSION = {
       (s2) => /op-history|opHistory/.test(s2)],
     ['lib/net-diagnose.js', '保留 R303 网络体检与开机建议模块',
       (s2) => /diagnose|NO_INTERNET/.test(s2)],
+    ['lib/home-guide.js', 'R312 首页新手引导卡模块随包发布',
+      (s2) => /MAX_VIEWS\s*=\s*3/.test(s2) && /onboard\.homeGuide/.test(s2)],
+    ['css/app.css', 'R312 分段按钮锁定 30px 与首页引导卡样式',
+      (s2) => /\.btn-sm\.btn-seg/.test(s2) && /\.home-guide-grid/.test(s2)],
+    ['lib/store-schema.js', 'R312 onboard.homeGuide 加入存储白名单',
+      (s2) => /sub:\s*\['guide',\s*'homeGuide'\]/.test(s2)],
   ],
 };
 

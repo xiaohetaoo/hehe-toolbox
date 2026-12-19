@@ -20,7 +20,7 @@ t('登记过的命名空间可写', () => {
     'favorites', 'recents', 'quicklaunch', 'commands', 'clipHistory', 'notes',
     'autostartBackup', 'toolOrder', 'renameStaged',
     'festival.enabled', 'festival.anniversaries', 'festival.mute',
-    'onboard.guide', 'toolParams.hash-tool',
+    'onboard.guide', 'onboard.homeGuide', 'toolParams.hash-tool',
   ];
   for (const k of ok) assert.strictEqual(S.isWritableKey(k), true, k);
   assert.deepStrictEqual(S.writableKeyParts('toolParams.hash-tool'), ['toolParams', 'hash-tool']);
@@ -76,7 +76,7 @@ t('渲染层真正在用的 store 键全部通过白名单', () => {
    * 新增命名空间时必须同步加进 lib/store-schema.js 与本清单。 */
   const constants = [
     'festival.enabled', 'festival.anniversaries', 'festival.mute',   // js/holiday-banner.js、js/tools/festival.js
-    'onboard.guide',                                                 // js/onboarding.js
+    'onboard.guide', 'onboard.homeGuide',                           // js/onboarding.js、lib/home-guide.js
     'settings.chains',                                               // js/tools/chain.js
     'settings.superDropApps',                                        // lib/super-drop-prefs.js
     'hiddenTools',                                                   // lib/card-menu.js

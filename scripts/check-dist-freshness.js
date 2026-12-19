@@ -93,6 +93,7 @@ const MUST_EXIST = [
   'lib/op-journal.js',
   'lib/startup-advice.js',
   'lib/autostart-extra.js',
+  'lib/home-guide.js',
   'lib/net-diagnose.js',
   'js/op-journal.js',
   'js/tools/op-history.js',

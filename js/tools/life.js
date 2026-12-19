@@ -209,9 +209,10 @@
       for (const [m, label, iconName] of [['pomodoro', T('番茄钟'), 'timer'], ['countdown', T('倒计时'), 'clock'], ['stopwatch', T('正计时'), 'activity']]) {
         btns[m] = btn(label, 'btn-sm btn-secondary', () => {
           setMode(m);
-          Object.values(btns).forEach(b => b.className = 'btn btn-sm btn-secondary');
-          btns[m].className = 'btn btn-sm btn-primary';
+          Object.values(btns).forEach(b => b.className = 'btn btn-sm btn-seg btn-secondary');
+          btns[m].className = 'btn btn-sm btn-seg btn-primary';
         }, iconName);
+        btns[m].classList.add('btn-seg');
       }
       const startBtn = btn(T('开始计时'), 'btn-primary', () => {
         if (mode === 'countdown') {

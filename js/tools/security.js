@@ -204,9 +204,10 @@
       function makeTypeBtn(key, label) {
         const b = btn(label, 'btn-sm btn-secondary', () => {
           typeFilter = key;
-          for (const [k, el] of Object.entries(typeBtns)) el.className = 'btn btn-sm ' + (k === key ? 'btn-primary' : 'btn-secondary');
+          for (const [k, el] of Object.entries(typeBtns)) el.className = 'btn btn-sm btn-seg ' + (k === key ? 'btn-primary' : 'btn-secondary');
           render();
         });
+        b.classList.add('btn-seg');
         typeBtns[key] = b;
         return b;
       }

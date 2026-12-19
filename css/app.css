@@ -1127,6 +1127,25 @@ html.lite-mode *::after {
   border: 1px solid var(--border); border-radius: 4px; padding: 2px 7px; background: var(--page-bg);
 }
 
+/* 首页新手引导卡：前三次启动出现，不遮挡搜索；三条入口 + 撤回说明。 */
+.home-guide { margin-top: 16px; margin-bottom: 14px; padding: 16px 18px; border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border)); background: color-mix(in srgb, var(--primary) 5%, var(--card-bg)); }
+.home-guide-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.home-guide-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text-1); line-height: 1.4; }
+.home-guide-title .icon { color: var(--primary); }
+.home-guide-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.home-guide-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--card-bg); border: 1px solid var(--border-light); }
+.home-guide-ico { flex: none; display: flex; color: var(--primary); margin-top: 1px; }
+.home-guide-item-body { min-width: 0; }
+.home-guide-item-title { font-size: 13px; font-weight: 600; color: var(--text-1); line-height: 1.4; }
+.home-guide-item-desc { margin-top: 4px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.home-guide-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.home-guide-undo { flex: 1; min-width: 220px; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.home-guide-undo .icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+.home-guide-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 900px) {
+  .home-guide-grid { grid-template-columns: 1fr; }
+}
+
 /* 搜索结果列表 */
 .home-results { display: none; margin-top: 18px; }
 .home-results.show { display: block; animation: fadeIn 0.15s ease; }
@@ -1310,6 +1329,12 @@ html.lite-mode *::after {
 .btn-primary.btn-sm, .btn-danger.btn-sm { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; }
 .btn-secondary.btn-sm, .btn-danger-plain.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
 .btn-text.btn-sm { height: 26px; padding: 0 8px; font-size: 12px; }
+/* 标签页/分段切换：同组按钮锁定同一高度（30px），选中态只靠底色、描边与字重区分，
+ * 避免从次要切到主按钮时整行高度 28→30 跳动。 */
+.btn-sm.btn-seg, .btn-sm.btn-seg.btn-primary, .btn-sm.btn-seg.btn-secondary { height: 30px; padding: 0 12px; font-size: 13px; }
+.btn-sm.btn-seg.btn-primary { font-weight: 600; }
+.btn-sm.btn-seg.btn-secondary { font-weight: 500; }
+.btn-sm.btn-seg .icon { width: 14px; height: 14px; }
 .btn-lg { height: 40px; padding: 0 24px; font-size: 15px; font-weight: 600; }
 .btn-sm .icon { width: 13px; height: 13px; }
 .btn-lg .icon { width: 18px; height: 18px; }

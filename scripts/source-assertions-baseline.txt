@@ -20,6 +20,7 @@ scripts/check-installer-name.js | A=1 | B=7 | build-meta
 scripts/check-regressions.js | A=2 | B=0 | exact:读的是自己生成的 regress.txt / rcount.txt，不是项目源码。同 patrol-runtime。
 scripts/check-release-ready.js | A=1 | B=0 | exact:读的是 package.json（JSON 配置，用 JSON.parse 取 version），不是项目源码。SA-3 的意图是「别用源码字符串断言替代行为测试」，与读配置无关。
 scripts/check-runtime-func.js | A=2 | B=0 | exact:读的是自己生成的 func.txt / fcount.txt，不是项目源码。同 patrol-runtime。
+scripts/release-preflight.js | A=3 | B=0 | exact:发版预检读的是文档记录/配置/校验表与 dist 二进制（更新历史、项目记录、package/lock、verify 条目、商店提交提示、appx 哈希），只做同步比对，不对源码做正则断言。
 scripts/check-store-ready.js | A=5 | B=0 | exact:读的全是打包产物 —— 解包后的 AppxManifest.xml（要按 XML 结构校验 Identity/能力/图标引用）与 PNG 前 24 字节（取 IHDR 宽高）。SA-3 针对「用源码字符串断言替代行为测试」，与读产物无关；而且这些是 XML/二进制，无法用会剥注释的 readSrc 处理。
 scripts/coverage-report.js | A=2 | B=0 | exact:覆盖率收集器，不做任何源码断言。一处读 V8 落盘的 coverage JSON（测试副产物），一处读源码原文是为了把 V8 的字节偏移映射成行号 —— readSrc 默认剥注释会让偏移整体错位，映射出来的覆盖率就不可信。
 scripts/ensure-electron.js | A=2 | B=0 | legacy-source-assertion

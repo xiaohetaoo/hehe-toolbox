@@ -219,6 +219,9 @@
        引导默认不自动弹（见 js/onboarding.js），想看的用户从这里或 Ctrl+K 打开。
        必须排在 lib/settings-panel.js 之前：drawAbout 读 window.OnboardingEntry。 -->
   <script src="lib/onboarding-entry.js"></script>
+  <!-- 首页新手引导卡：前几次启动在首页搜索框下显示三条常用入口与撤回说明。
+       UMD，挂 window.HomeGuide；app.js 的 renderHome 会调用 mount。 -->
+  <script src="lib/home-guide.js"></script>
 
   <!-- 工具模块：启动时只加载元数据清单（首页/搜索/模块页用）。各工具脚本由
        js/tool-loader.js 在首次打开对应工具页时按需加载；media/shared 与 archive-tools

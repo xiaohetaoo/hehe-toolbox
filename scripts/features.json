@@ -93,6 +93,8 @@
       "scripts/gen-lint-audit.js",
       "lib/regex-worker.js",
       "scripts/check-release-ready.js",
+      "scripts/release-preflight.js",
+      "lib/home-guide.js",
       "lib/query-cache.js",
       "build-appx.js",
       "verify-appx-icons.js",
@@ -228,10 +230,12 @@
       "lib/tool-help.js",
       "lib/card-menu.js",
       "js/onboarding.js",
-      "lib/onboarding-state.js"
+      "lib/onboarding-state.js",
+      "lib/home-guide.js"
     ],
     "tests": [
       "test-status.js",
+      "test-home-guide.js",
       "test-home-search.js",
       "test-tabbar-*",
       "test-tab-*",

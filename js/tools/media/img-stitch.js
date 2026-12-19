@@ -221,9 +221,10 @@ register({
        * 用户看到的T('当前方向')与实际拼接方向不一致。 */
       vBtn = btn(T('纵向拼接 ↓'), 'btn-sm btn-primary', () => { direction = 'v'; paintDir(); stitch(); });
       hBtn = btn(T('横向拼接 →'), 'btn-sm btn-secondary', () => { direction = 'h'; paintDir(); stitch(); });
+      vBtn.classList.add('btn-seg'); hBtn.classList.add('btn-seg');
       function paintDir() {
-        vBtn.className = 'btn btn-sm ' + (direction === 'v' ? 'btn-primary' : 'btn-secondary');
-        hBtn.className = 'btn btn-sm ' + (direction === 'h' ? 'btn-primary' : 'btn-secondary');
+        vBtn.className = 'btn btn-sm btn-seg ' + (direction === 'v' ? 'btn-primary' : 'btn-secondary');
+        hBtn.className = 'btn btn-sm btn-seg ' + (direction === 'h' ? 'btn-primary' : 'btn-secondary');
       }
       page.appendChild(div('card', div('card-title', T('添加图片')), picker.el));
       page.appendChild(div('card', div('card-title', T('拼接')),
