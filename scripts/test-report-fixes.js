@@ -234,10 +234,11 @@ t('9a parsePsDate 三种形态', () => {
 t('9b 渲染层不再渲染出 NaN', () => {
   const code = stripComments(read('js/tools/sys-tools.js'));
   assert.ok(/function fmtBoot/.test(code), '没有 fmtBoot 防御');
-  const i = code.indexOf('function fmtBoot');
-  const seg = code.slice(i, i + 900);
-  assert.ok(/Number\.isFinite/.test(seg), 'flat 地调 fmtDate 会把 NaN 渲染成 NaN-NaN-NaN');
-  assert.ok(/'-'/.test(seg), '取不到时应显示 -');
+  /* R300 把 fmtBoot 的日期校验拆到 lib/sys-format.js：直接调用真实现验行为，
+   * 不再依赖它留在 sys-tools 源码同一个函数体里。 */
+  const SF = require('../lib/sys-format');
+  assert.strictEqual(SF.fmtBoot('not-a-date', () => 'rendered'), '-', 'flat 地调 fmtDate 会把 NaN 渲染成 NaN-NaN-NaN');
+  assert.strictEqual(SF.fmtBoot(null, () => 'rendered'), '-', '取不到时应显示 -');
   /* 旧的直算写法必须消失 */
   assert.ok(!/fmtDate\(new Date\(info\.os\.LastBootUpTime\)\.getTime\(\)\)/.test(code),
     '仍在直接 new Date(...).getTime() 传给 fmtDate');

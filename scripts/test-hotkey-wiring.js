@@ -69,13 +69,13 @@ t('H5 保存前走 validate 校验（三类非法组合都被拦）', () => {
   /* 三类理由都要有对应提示。
    * 文案集中在 hotkeyErrorText，位置在 HKEY_ACTIONS 之前，所以按整份源码
    * 查词条，而不是只查 6000 字符的动作段。 */
-  assert.ok(/hotkeyReserved/.test(app), '缺保留键提示');
-  /* 锁的是：下面这条描述的那个回归 —— 源码里应该有（或不该有）这个写法。
-   * 只能源码断言：真实触发要跑 Electron 并模拟完整交互时序。 */
-  assert.ok(/hotkeyNeedMod/.test(app), '缺"必须有修饰键"提示');
-  /* 锁的是：下面这条描述的那个回归 —— 源码里应该有（或不该有）这个写法。
-   * 只能源码断言：真实触发要跑 Electron 并模拟完整交互时序。 */
-  assert.ok(/hotkeyDup/.test(app), '缺冲突提示');
+  /* 三类理由都要有对应提示。R300 把 hotkeyErrorText 文案映射抽到
+   * lib/settings-format.js：直接调用真实现验证保留/需修饰/冲突三类错误，
+   * 不再要求词条字符串留在 settings-panel 源码里。 */
+  const SF = require('../lib/settings-format');
+  assert.strictEqual(SF.hotkeyErrorText([{ reason: 'reserved' }], (k) => k), 'settings.hotkeyReserved', '缺保留键提示');
+  assert.strictEqual(SF.hotkeyErrorText([{ reason: 'needs-modifier' }], (k) => k), 'settings.hotkeyNeedMod', '缺"必须有修饰键"提示');
+  assert.strictEqual(SF.hotkeyErrorText([{ reason: 'duplicate-with:x' }], (k) => k), 'settings.hotkeyDup', '缺冲突提示');
 });
 
 t('H6 配置存到主进程 store（跨重启保留），不是 localStorage', () => {

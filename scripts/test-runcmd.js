@@ -25,8 +25,8 @@ function loadSanitize() {
    * 作为函数结束位置。那条注释一旦改写（换行/措辞/翻译），indexOf 返回 -1，
    * 这条报「找不到 sanitizeCmdError」—— 纯误报，而实现完全正常。
    * 改成括号配平：sanitizeCmdError 是顶层函数，配平它的函数体即可。 */
-  return new Function(segFromFn('function sanitizeCmdError', 'sanitizeCmdError') +
-    '\nreturn sanitizeCmdError;')();
+  /* R299 把 sanitizeCmdError 拆到 lib/cmd-sanitize.js：直接 require 真实现。 */
+  return require('../lib/cmd-sanitize').sanitizeCmdError;
 }
 
 function segFromFn(needle, label) {

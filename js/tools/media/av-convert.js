@@ -316,17 +316,34 @@ register({ i18n: true,
            * 写回去只是无效操作；但 status 与 toast 是页面级元素，会直接弹到
            * 用户正在看的新页面上（"完成：成功 3/3" —— 而他根本没在跑）。 */
           if (runToken !== convRunSeq) return;
+          /* 【取消条目不能计入失败】任务中心点了取消时 CONVERT 仍会 resolve：
+           * 最后一个未完成条目带 canceled:true、err='已取消'。旧代码把它按
+           * 通用失败路径标红并计入失败数，状态行还写「完成：…失败 1」——
+           * 用户明明停了任务却看到一条“失败”。现在取消条目标灰「已取消」，
+           * 不计失败；整批被取消时状态语义为 cancelled，不再写成功完成。 */
           r.results.forEach((res, i) => {
             const row = picker.list.rowAt(i);
-            if (row && !res.ok) {
-              const tag = row.querySelector('.av-tag');
-              if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
-              const errEl = row.querySelector('.av-err'); if (errEl) errEl.textContent = res.err;
+            if (!row) return;
+            const tag = row.querySelector('.av-tag');
+            const errEl = row.querySelector('.av-err');
+            if (res.ok) { if (tag) { S.set(tag, 'done', T('✓ 完成')); tag.className = 'tag tag-green av-tag'; } return; }
+            if (res.canceled) {
+              if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
+              if (errEl) errEl.textContent = '';
+              return;
             }
+            if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
+            if (errEl) errEl.textContent = res.err;
           });
           const okN = r.results.filter(x => x.ok).length;
-          S.set(status, 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: r.results.length - okN, v2: outDir }));
-          if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          const failN = r.results.filter(x => !x.ok && !x.canceled).length;
+          if (r.canceled) {
+            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: failN }));
+            if (onScreen) toast(T('已停止转换：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
+          } else {
+            S.set(status, failN ? 'error' : 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: failN, v2: outDir }));
+            if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          }
           } catch (e) {
           /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
            * 更不该把红字与 toast 印到用户已经切到的页面上。 */

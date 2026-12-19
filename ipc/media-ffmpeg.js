@@ -946,7 +946,7 @@ handle(CH.FFMPEG.CONVERT, async (e, { items, outDir, opts }) => {
         proc.on('exit', (code) => resolve({ code, errOut }));
         proc.on('error', (err) => resolve({ code: -1, errOut: err.message }));
       });
-      if (state.cancel) { try { await fsp.rm(out, { force: true }); } catch (err) {} results.push({ input, out: null, ok: false, err: '已取消' }); break; }
+      if (state.cancel) { try { await fsp.rm(out, { force: true }); } catch (err) {} results.push({ input, out: null, ok: false, canceled: true, err: '已取消' }); break; }
       const ok = r.code === 0 && await pathExists(out);
       if (!ok) { try { await fsp.rm(out, { force: true }); } catch (err) {} } // 清理半成品
       results.push({ input, out: ok ? out : null, ok, err: ok ? '' : (r.errOut.split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' ') || ('退出码 ' + r.code)) });
@@ -1053,7 +1053,7 @@ handle(CH.FFMPEG.PRESS, async (e, { items, outDir, opts }) => {
         },
         notify: () => send('job:stream', { id, data: JSON.stringify({ i, name: path.basename(input), notice: 'hw-fallback' }) }),
       });
-      if (state.cancel) { try { await fsp.rm(out, { force: true }); } catch (err) {} results.push({ input, out: null, ok: false, err: '已取消' }); break; }
+      if (state.cancel) { try { await fsp.rm(out, { force: true }); } catch (err) {} results.push({ input, out: null, ok: false, canceled: true, err: '已取消' }); break; }
       const ok = r.code === 0 && await pathExists(out);
       if (!ok) { try { await fsp.rm(out, { force: true }); } catch (err) {} } // 清理半成品
       let inSize = 0, outSize = 0;

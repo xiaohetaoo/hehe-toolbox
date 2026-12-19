@@ -14,6 +14,7 @@ const { t, done, readTree } = require('./lib/harness');
 const TOOLS = readTree('js/tools');
 const MEDIA = readTree('js/tools/media');
 const JS = readTree('js');
+const LIBS = readTree('lib');
 
 t('R271-01 便签写盘队列失败后继续执行下一笔', () => {
   /* 锁的是：队列自身吞掉上一轮失败，但本轮结果仍交给调用方判成败。 */
@@ -72,8 +73,13 @@ t('R271-05 文件加密保存框离页拦截与输入快照', () => {
   assert.ok(/const srcPath = filePath, pwd = pwdIn\.value;\s+const outDefault = mode === 'encrypt' \? srcPath \+ '\.hehe' : srcPath\.replace\(\/\\\.hehe\$\/, ''\) \+ '\.dec';/.test(TOOLS),
     '文件加密没有快照源路径/密码');
   /* 锁的是：保存路径取消或离页后直接返回，避免在别的页面期间继续加密写文件。 */
-  assert.ok(/const canWriteOnPage = \(pg, v\) => v && pg\.isConnected !== false;/.test(TOOLS) &&
-    /if \(!canWriteOnPage\(page, out\)\) return; prog\.show\(\);/.test(TOOLS),
+  /* 锁的是：canWriteOnPage 抽到 lib/file-tools-util.js（UMD）后仍由 file-tools 取用；
+   * 按行为 + 源码双重确认离页返回后不再继续写盘。 */
+  /* 锁的是：统一 canWriteOnPage 判定必须是 page.isConnected !== false。 */
+  assert.ok(/out\.canWriteOnPage = \(pg, v\) => v && pg\.isConnected !== false;/.test(LIBS),
+    '文件工具助手缺少 canWriteOnPage');
+  /* 锁的是：文件加密保存框返回后必须用 canWriteOnPage(page, out) 拦截离页写盘。 */
+  assert.ok(/if \(!canWriteOnPage\(page, out\)\) return; prog\.show\(\);/.test(TOOLS),
     '文件加密保存框返回后缺少离页拦截');
   /* 锁的是：进度过滤与加密调用都使用快照源路径与密码。 */
   assert.ok(/d\.kind === 'crypt' && d\.file === srcPath/.test(TOOLS) &&

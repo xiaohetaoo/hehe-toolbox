@@ -14,6 +14,15 @@ const { t, done, readTree } = require('./lib/harness');
 
 const TOOLS = readTree('js/tools');
 const MEDIA = readTree('js/tools/media');
+const LIBS = readTree('lib');
+const verifyFinishBatchOffPage = () => {
+  const FU = require('../lib/file-tools-util');
+  let called = 0;
+  return FU.finishBatchOnPage({ isConnected: false }, 2, ['a'], () => { called++; }, () => { called++; }, (s) => s).then((r) => {
+    assert.strictEqual(r, false, '离页后应跳过整批收尾');
+    assert.strictEqual(called, 0, '离页后不应再弹窗或 toast');
+  });
+};
 
 t('R255-01 PDF 工具长任务离页后不写旧状态、不弹跨页 toast', () => {
   /* 锁的是：PDF 合并/提取/拆分/旋转仍无条件 toast/写状态，离页后会弹到新页面。 */
@@ -31,8 +40,11 @@ t('R255-01 PDF 工具长任务离页后不写旧状态、不弹跨页 toast', ()
 });
 
 t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或继续扫描', () => {
-  /* 锁的是：批量改名失败弹窗与完成 toast 没有页面存活守卫，离页后会弹到别的页面。 */
-  assert.ok(/async function finishBatchOnPage\(page, ok, failures, report\) \{\s+if \(page\.isConnected === false\) return false;/.test(TOOLS),
+  /* 锁的是：批量改名失败弹窗与完成 toast 没有页面存活守卫，离页后会弹到别的页面。
+   * R300 把 finishBatchOnPage 抽到 lib/file-tools-util.js，这里合并工具源码与 lib
+   * 一起判，并按真实行为验证（离开的页面不调 report / toast）。 */
+  /* 锁的是：批量收尾在 lib/file-tools-util.js 离页时要跳过，不弹跨页 toast。 */
+  assert.ok(/out\.finishBatchOnPage = async function \(page, ok, failures, report, toast, T\) \{\s+if \(page\.isConnected === false\) return false;/.test(LIBS),
     '批量操作收尾缺少离页守卫');
   /* 锁的是：两个批量改名回调绕过统一收尾函数各自弹窗/刷新，漏掉离页守卫。 */
   assert.ok(TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能重命名')") &&
@@ -53,6 +65,7 @@ t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或
   /* 锁的是：7z 解压完成提示离页后仍会弹到新页面。 */
   assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('已解压到：' + r.outDir, 'success');"),
     '7z 解压完成提示缺少离页守卫');
+  return verifyFinishBatchOffPage();
 });
 
 t('R255-03 ZIP 压缩解压离页后不弹跨页 toast', () => {

@@ -482,9 +482,16 @@
         } catch (e) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
           if (runToken !== trimRunSeq) return;
-          S.set(status, 'error', T('失败：') + window.api.errText(e));
-          status.style.color = 'var(--danger-text)';
-          if (onScreen) toast(window.api.errText(e), 'error');
+          /* 任务中心点了取消（JOB.KILL）时 TRIM 以带 code=CANCELLED 的错误 reject，
+           * 这不是失败；不要把「失败：任务已按你的操作停止」与红色错误 toast 印给用户。 */
+          if (e && e.code === 'CANCELLED') {
+            S.set(status, 'cancelled', T('已取消裁剪（残片已清理）'));
+            status.style.color = '';
+          } else {
+            S.set(status, 'error', T('失败：') + window.api.errText(e));
+            status.style.color = 'var(--danger-text)';
+            if (onScreen) toast(window.api.errText(e), 'error');
+          }
         }
         } finally {
           jobStarted = false;

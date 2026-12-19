@@ -44,7 +44,7 @@ t('R273-04 批量重命名/改后缀离页后停止执行', () => {
     /if \(!\(await confirmBox\(\{ title: '执行重命名'[\s\S]{0,160}?\)\)\) return; if \(!canWriteOnPage\(page, true\)\) return;/.test(TOOLS),
     '批量重命名执行前缺少离页拦截');
   /* 锁的是：改后缀的快照判断抽成低复杂度 helper，执行前与循环内同样拦截离页。 */
-  assert.ok(/const snapMatches = \(s, d, f, t, r\) => !!\(s && s\.dir === d && s\.from === f && s\.to === t && s\.rec === r\);/.test(TOOLS) &&
+  assert.ok(/out\.snapMatches = \(s, d, f, t, r\) => !!\(s && s\.dir === d && s\.from === f && s\.to === t && s\.rec === r\);/.test(readTree('lib', { raw: true })) &&
     /if \(!\(await confirmBox\(\{ title: '批量改后缀'[\s\S]{0,160}?\)\)\) return; if \(!canWriteOnPage\(page, true\)\) return;/.test(TOOLS) &&
     /for \(const p of plan\) \{ if \(!canWriteOnPage\(page, true\)\) break;/.test(TOOLS),
     '批量改后缀执行/循环缺少离页拦截或快照判断未抽出');

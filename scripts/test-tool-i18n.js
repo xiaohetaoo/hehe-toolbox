@@ -111,6 +111,9 @@ t('中英文占位符集合一致', () => {
  * 都只看这三个文件，新迁的文件既不校验也不计入。
  * 【更好的做法是从源码自动发现「用了 TT 的文件」】见文件末尾那条断言：
  * 它拿 MIGRATED 与自动扫描结果比对，漏登记会直接红。 */
+/* R300 从工具页拆出的 lib 助手：它们不自己声明域，而是使用调用方传进来的 T；
+ * 这里登记 (文件, 域) 供「调用点齐全」与「无孤儿词条」检查使用。 */
+const MIGRATED_LIB = [{ rel: 'lib/file-tools-util.js', domain: 'filetools' }];
 const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-view.js', 'js/tools/media/snip-tool.js', 'js/tools/text-codec.js', 'js/tools/diff3.js', 'js/tools/env-manager.js',
   'js/tools/media/av-info.js',
   'js/tools/media/audio-cut.js',
@@ -162,6 +165,13 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/file-tools.js',
   'js/tools/sys-tools.js',
 ];
+function fileCallSites(rel, forcedDomain) {
+  const src = stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+  const unescapeJs = (t) => t.replace(/\\(.)/g, (mm, c) => (c === 'n' ? '\n' : c === 't' ? '\t' : c === 'r' ? '\r' : (c === '\\' || c === "'" || c === '"' ? c : c)));
+  const out = [];
+  for (const m of src.matchAll(/\bT\('((?:[^'\\]|\\.)*)'/g)) out.push(unescapeJs(m[1]));
+  return { domain: forcedDomain, sites: out };
+}
 function callSites(rel) {
   /* 先剥注释：文件头那段说明里就写着 TT('qr', '中文原文')，
    * 不剥的话「中文原文」这个占位词会被当成一条真实调用点。
@@ -257,6 +267,11 @@ t('已迁移的每个调用点原文都在英文表里', () => {
       if (!sb.ToolI18n.has(domain, zh)) missing.push(rel + ' → ' + domain + ' → ' + zh);
     }
   }
+  for (const it of MIGRATED_LIB) {
+    assert.ok(sb.ToolI18n.TOOL_TEXT[it.domain], it.rel + ' 的域 ' + it.domain + ' 不在表里');
+    const { sites } = fileCallSites(it.rel, it.domain);
+    for (const zh of sites) if (!sb.ToolI18n.has(it.domain, zh)) missing.push(it.rel + ' → ' + it.domain + ' → ' + zh);
+  }
   assert.deepStrictEqual(missing, [],
     '这些调用点在英文模式下会漏成中文（补进 js/tools/i18n.js）：\n  ' + missing.join('\n  '));
 });
@@ -270,6 +285,11 @@ t('英文表里没有用不到的孤儿条目', () => {
     if (!domain) continue;
     used[domain] = used[domain] || new Set();
     for (const zh of sites) used[domain].add(zh);
+  }
+  for (const it of MIGRATED_LIB) {
+    const { sites } = fileCallSites(it.rel, it.domain);
+    used[it.domain] = used[it.domain] || new Set();
+    for (const zh of sites) used[it.domain].add(zh);
   }
   const orphans = [];
   /* 【哪些条目允许"看起来是孤儿"】
@@ -316,7 +336,7 @@ t('js/tools/i18n.js 早于按需加载器，且 qr / hash 在懒加载清单里'
 
 /* ---- 8. 设置页与 README 的说法必须一致（诚实边界） ---- */
 t('设置页语言说明与实际已迁移范围一致', () => {
-  const app = fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8');
+  const app = readTree('js', { raw: true, keepT: true }); // settings.languageDesc lives in js/i18n.js; readTree avoids bare fs read
   const zhStart = app.indexOf("'settings.languageDesc': '");
   assert.ok(zhStart > 0, '找不到 settings.languageDesc（中文）');
   const zhSeg = app.slice(zhStart, app.indexOf("',", zhStart + 30));

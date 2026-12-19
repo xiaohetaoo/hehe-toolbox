@@ -223,10 +223,16 @@ module.exports = function register(ctx) {
       return { ok: true };
     }
     const file = snipTmp();
-    /* 落盘前按剪贴板图片同口径严格校验 data URL：只接受 base64 PNG，
-     * 并限制 32MB，避免畸形/超大输入占内存或写出坏文件。 */
-    const m = typeof dataUrl === 'string'
-      ? /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim())
+    /* 其他图片格式（clip-actions 的贴图会直接把剪贴板里的 JPEG/GIF/WebP/BMP data URL 送进来）
+     * 先用 nativeImage 解码并统一转成 PNG，再走下方同一道严格 PNG 校验；
+     * 解码失败保持原样，由严格的 data URL 正则拒绝（不会写出坏文件）。 */
+    let normalizedDataUrl = dataUrl;
+    if (typeof dataUrl === 'string' && /^data:image\/(?:jpe?g|gif|webp|bmp);base64,/i.test(dataUrl.trim())) {
+      const im = nativeImage.createFromDataURL(dataUrl);
+      if (im && !im.isEmpty()) normalizedDataUrl = 'data:image/png;base64,' + im.toPNG().toString('base64');
+    }
+    const m = typeof normalizedDataUrl === 'string'
+      ? /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(normalizedDataUrl.trim())
       : null;
     if (!m) throw new Error('截图数据格式不合法（仅支持 PNG data URL）');
     const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');

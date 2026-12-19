@@ -324,4 +324,44 @@ t('BG-媒体列表状态标签更新后仍保留 av-tag 类（后续事件能继
   }
 });
 
+
+t('BG-取消任务中心取消：已完成保留、占位条目不记失败，状态为已取消', async () => {
+  for (const spec of PAGES.slice(0, 2)) {
+    const h = makeHarness(spec);
+    await flush();
+    h.startBtn().click();
+    await flush(); await flush();
+    const jid = spec.prefix + '9';
+    h.emit(jid, { i: 0, stage: 'start', name: 'a.mp4' });
+    h.emit(jid, { i: 0, name: 'a.mp4', pct: 100, done: true, ok: true });
+    h.state.longResolve({ id: jid, canceled: true, results: [{ input: 'C:/tmp/a.mp4', out: 'x', ok: true, inSize: 100, outSize: 50 }, { input: 'C:/tmp/b.mp4', out: null, ok: false, canceled: true, err: '已取消' }] });
+    await flush(); await flush();
+    let statusEl = null;
+    walk(h.page, (n) => { if (!statusEl && n.__st && /field-hint/.test(n.className || '')) statusEl = n; });
+    assert.ok(statusEl, spec.tool + ' 找不到状态行');
+    assert.strictEqual(statusEl.__st, 'cancelled', spec.tool + ' 取消后状态应为 cancelled');
+    assert.ok(/已停止/.test(statusEl.textContent), spec.tool + ' 取消后状态文案应显示已停止，实际：' + statusEl.textContent);
+    const cancelTag = h.rows()[1] && h.rows()[1].querySelector('.av-tag');
+    assert.ok(cancelTag && /已取消/.test(cancelTag.textContent) && !/失败/.test(cancelTag.textContent), spec.tool + ' 取消占位条目不应标为失败');
+  }
+});
+
+
+t('BG-正常完成：video-press 状态必须是 done 而非 cancelled', async () => {
+  const h = makeHarness(PAGES[1]);
+  await flush();
+  h.startBtn().click();
+  await flush(); await flush();
+  const jid = 'prs10';
+  h.emit(jid, { i: 0, stage: 'start', name: 'a.mp4' });
+  h.emit(jid, { i: 0, name: 'a.mp4', pct: 50 });
+  h.state.longResolve({ id: jid, canceled: false, results: [{ input: 'C:/tmp/a.mp4', out: 'x', ok: true, inSize: 100, outSize: 50, hw: false, fellBack: false }] });
+  await flush(); await flush();
+  let st = null;
+  walk(h.page, (n) => { if (n.__st && /field-hint/.test(n.className || '')) st = n; });
+  assert.ok(st, '找不到状态行');
+  assert.strictEqual(st.__st, 'done', '正常完成应标 done，实际：' + st.__st);
+  assert.ok(/完成/.test(st.textContent), '状态文案应为完成：' + st.textContent);
+});
+
 done();

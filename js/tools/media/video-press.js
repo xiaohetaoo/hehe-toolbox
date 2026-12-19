@@ -354,8 +354,12 @@ register({ i18n: true,
                 const pct = Math.max(0, Math.round((1 - res.outSize / res.inSize) * 100));
                 sizeEl.textContent = `${fmtBytes(res.inSize)} → ${fmtBytes(res.outSize)}（-${pct}%）`;
               }
+            } else if (res.canceled) {
+              /* 取消产生的占位条目不是失败：标灰已取消，不计入失败数。 */
+              if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
+              if (errEl) errEl.textContent = '';
             } else {
-              if (tag) { tag.textContent = T('✗ 失败'); tag.className = 'tag tag-red av-tag'; }
+              if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
               if (errEl) errEl.textContent = res.err;
             }
           });
@@ -365,13 +369,26 @@ register({ i18n: true,
           const hwInfo = hwN || fallbackN
             ? T('，硬件编码 {v0} 个{v1}', { v0: hwN, v1: fallbackN ? T('，回退 CPU {v0} 个', { v0: fallbackN }) : '' })
             : '';
-          S.set(status, 'cancelled', T('完成：成功 {v0} / {v1}{v2}{v3}，共节省 {v4}，输出目录 {v5}', { v0: okN, v1: r.results.length, v2: r.canceled ? T('（已取消）') : '', v3: hwInfo, v4: fmtBytes(saveB), v5: outDir }));
-          if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          const total = r.results.filter(x => !x.canceled).length;
+          /* 【状态必须区分正常完成与取消】R284 把这里写死成 'cancelled'：
+           * 正常的全部成功也被标成取消态，与文案「完成：成功 N / N」矛盾。
+           * 按返回的 r.canceled 分支；取消时不弹“压制完成（N/N）”的 success。 */
+          if (r.canceled) {
+            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: total - okN }));
+            if (onScreen) toast(T('已停止压制：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
+          } else {
+            S.set(status, okN === total ? 'done' : 'error', T('完成：成功 {v0} / {v1}{v2}，共节省 {v3}，输出目录 {v4}', { v0: okN, v1: total, v2: hwInfo, v3: fmtBytes(saveB), v4: outDir }));
+            if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: total }), okN === total ? 'success' : (okN ? 'warn' : 'error'));
+          }
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
-          S.set(status, 'error', '✗ ' + window.api.errText(e));
-          if (onScreen) toast(window.api.errText(e), 'error');
+          if (e && e.code === 'CANCELLED') {
+            S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
+          } else {
+            S.set(status, 'error', '✗ ' + window.api.errText(e));
+            if (onScreen) toast(window.api.errText(e), 'error');
+          }
         }
         } finally {
           jobStarted = false;
