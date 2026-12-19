@@ -1292,19 +1292,27 @@ html.lite-mode *::after {
 .btn .btn-label { white-space: nowrap; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary { background: var(--primary); color: var(--on-primary); }
+/* 按钮层级：主操作（实心、较大、加粗）> 次操作（描边、中等）> 轻操作（文字、较小）
+ * 尺寸与字重一起拉开，避免一屏按钮看起来一样重。 */
+.btn-primary { height: 34px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--primary); color: var(--on-primary); }
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-primary:active:not(:disabled) { background: var(--primary-active); }
-.btn-secondary { background: var(--card-bg); border-color: var(--primary); color: var(--primary-text); }
-.btn-secondary:hover:not(:disabled) { background: var(--primary-light); }
-.btn-text { color: var(--primary-text); padding: 0 8px; }
+.btn-secondary { height: 30px; padding: 0 13px; font-size: 13px; font-weight: 500; background: var(--card-bg); border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); color: var(--primary-text); }
+.btn-secondary:hover:not(:disabled) { background: var(--primary-light); border-color: var(--primary); }
+.btn-text { height: 28px; padding: 0 8px; font-size: 13px; font-weight: 400; color: var(--primary-text); }
 .btn-text:hover:not(:disabled) { color: var(--primary-text); background: var(--primary-light); }
-.btn-danger { background: var(--danger-solid); color: var(--on-solid); }
+.btn-danger { height: 34px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--danger-solid); color: var(--on-solid); }
 .btn-danger:hover:not(:disabled) { background: var(--danger-solid); filter: brightness(1.06); }
-.btn-danger-plain { background: transparent; color: var(--danger-text); }
+.btn-danger-plain { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500; background: transparent; color: var(--danger-text); }
 .btn-danger-plain:hover:not(:disabled) { background: var(--danger-hover-soft); }
-.btn-sm { height: 26px; padding: 0 10px; font-size: 12px; }
-.btn-lg { height: 38px; padding: 0 22px; font-size: 15px; }
+.btn-sm { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 400; gap: 4px; }
+/* 即使主按钮加了 btn-sm 也保留三档尺寸：主 30 > 次 28 > 轻 26，不能主次一样大 */
+.btn-primary.btn-sm, .btn-danger.btn-sm { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.btn-secondary.btn-sm, .btn-danger-plain.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.btn-text.btn-sm { height: 26px; padding: 0 8px; font-size: 12px; }
+.btn-lg { height: 40px; padding: 0 24px; font-size: 15px; font-weight: 600; }
+.btn-sm .icon { width: 13px; height: 13px; }
+.btn-lg .icon { width: 18px; height: 18px; }
 
 /* 表单 */
 .form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
