@@ -511,63 +511,7 @@ function runCmd(cmd, args, opts = {}) {
  * 也就必然出现在 err.message 中。这个 message 会经 handle() 原样返回渲染层，
  * 渲染层再 toast 出来 —— 等于把密码弹在屏幕上。
  * 这里统一把 -p<非空白> 与 password= / token= 之类抹成 ***。 */
-function sanitizeCmdError(err, args) {
-  const msg = String((err && err.message) || err || '');
-  /* 脱敏规则收成一个函数：message 与 stack 都要过一遍。
-   * 【为什么 stack 也必须过】execFile 的 err.stack 第一行就是 err.message
-   * （实测：`Error: Command failed: ... -pmy secret pass`）。原实现只清理了
-   * message，然后把**未清理的** err.stack 原样赋给新错误 ——
-   * lib/errors.js 的 toPayload 会把 err.stack 塞进 detail 字段（注释写的是
-   * 「可展开技术详情用于排查」）。今天 detail 还没回传到界面，但这是一颗
-   * 埋着的雷：谁把 detail 接出去，密码就跟着出去了。既然清理只要一行，就别留。 */
-  const mask = (text) => {
-    let s = String(text == null ? '' : text);
-    /* 【顺序是硬的：先按 args 原文精确替换，再跑正则】
-     * 反过来的话，`\s-p\S+` 会先把 `-pmy secret pass` 啃成 `-p*** secret pass`，
-     * 之后 `s.includes('-pmy secret pass')` 永远为假 —— 补丁看着写了、实际无效。
-     * 实测踩过这个坑（改完仍泄漏后半个密码）。 */
-    for (const a of (args || [])) {
-      const v = String(a);
-      if (v.length <= 2) continue;
-      if (/^-p./i.test(v)) {
-        if (s.includes(v)) s = s.split(v).join('-p***');
-        continue;
-      }
-      const mPwd = /^(--pass(?:word)?=)(.+)$/i.exec(v);
-      if (mPwd && mPwd[2] && s.includes(v)) s = s.split(v).join(mPwd[1] + '***');
-    }
-    /* 【分离形态：`['--password', 'my secret pass']`】值里有空格，既不匹配
-     * `--password=...`，也过不了下面那条「无空格长串」规则，而正则
-     * `\s--password[=\s]\S+` 只吃掉第一个词 —— 后半个密码会留在 message/stack 里。
-     * 当前全项目没有这种调用点（7z 走 -p<密码> 单参数），属纵深防御。
-     * 只在「值紧跟在开关后面」时替换，避免把整条报错里同名的普通词也抹掉。 */
-    const SENSITIVE_FLAGS = /^(?:-p|--pass(?:word)?|--token|--secret|--api-?key)$/i;
-    const escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    for (let i = 0; i < (args || []).length - 1; i++) {
-      const flag = String(args[i]);
-      const val = String(args[i + 1]);
-      if (!SENSITIVE_FLAGS.test(flag) || !val) continue;
-      s = s.replace(new RegExp('(' + escRe(flag) + '\\s+)' + escRe(val), 'g'), '$1***');
-    }
-    s = s
-      .replace(/\s-p\S+/g, ' -p***')                       // 7z 密码
-      .replace(/\s--password[=\s]\S+/gi, ' --password=***')
-      .replace(/(password|passwd|token|secret|apikey|api_key)\s*[=:]\s*\S+/gi, '$1=***');
-    // 参数里若有长字符串（>=6 位）也抹掉，防止未命中上面模式的传递方式
-    for (const a of (args || [])) {
-      const v = String(a);
-      if (v.length >= 6 && /^[A-Za-z0-9!@#$%^&*()_+\-=\[\]{};:'",.<>\/?\\|`~]{6,}$/.test(v) && s.includes(v)) {
-        s = s.split(v).join('***');
-      }
-    }
-    return s;
-  };
-  const clean = mask(msg);
-  const e = /** @type {Error & {code?: string|number}} */ (new Error(clean));
-  e.code = (err && err.code) || 'CMD_FAILED';
-  if (err && err.stack) e.stack = mask(err.stack);
-  return e;
-}
+const { sanitizeCmdError } = require('./lib/cmd-sanitize');
 // Windows PowerShell 输出默认是 OEM 代码页（GBK），强制其以 UTF-8 输出，避免中文乱码
 function ps(script, timeout = 30000, cwd) {
   return runCmd('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ' + script], { timeout, encoding: 'utf8', cwd });

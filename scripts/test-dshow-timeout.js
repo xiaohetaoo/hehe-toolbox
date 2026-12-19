@@ -53,11 +53,8 @@ const rawSrc = readSrc(SRC, { raw: true });
 /** 取出 listDshowDevices 函数体文本。 */
 const listFnSrc = extractFn(rawSrc, 'async function listDshowDevices()', 'listDshowDevices');
 
-/* 把**真实的** parseDshowDevices 也抠出来用 —— 不用桩。
- * 理由：桩会把实现的差异吃掉。 */
-const parseDshowDevices = new Function(
-  extractFn(rawSrc, 'function parseDshowDevices(', 'parseDshowDevices') + '\nreturn parseDshowDevices;'
-)();
+/* 解析器已拆到 lib/dshow-parse.js：直接 require 真实现。 */
+const parseDshowDevices = require('../lib/dshow-parse').parseDshowDevices;
 
 /**
  * 把真实函数体装进沙箱执行。

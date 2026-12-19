@@ -82,6 +82,8 @@ const MUST_EXIST = [
   'lib/onboarding-entry.js',
   'lib/ui-format.js',
   'lib/ui-table.js',
+  'lib/cmd-sanitize.js',
+  'lib/dshow-parse.js',
 ];
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);

@@ -3,10 +3,10 @@
   "unI18nTools": 0,
   "cjkSourceAssertions": 414,
   "giantFiles": {
-    "main.js": 2792,
+    "main.js": 2736,
     "js/app.js": 2874,
     "ipc/dir-acl-links.js": 1876,
-    "ipc/media-ffmpeg.js": 1874,
+    "ipc/media-ffmpeg.js": 1860,
     "ipc/fs-ops.js": 1674,
     "js/tools/sys-tools.js": 1715,
     "js/tools/file-tools.js": 1554,
@@ -15,8 +15,8 @@
   },
   "complexity": {
     "main.js": {
-      "over": 4,
-      "max": 19
+      "over": 3,
+      "max": 18
     },
     "js/app.js": {
       "over": 7,

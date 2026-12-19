@@ -1440,21 +1440,7 @@ async function withRecordingOperation(e, operation) {
 }
 // 分段数量（拼接降级提示用）
 function fmtDur(segs) { return (segs || []).length + ' 段'; }
-// 解析 ffmpeg -list_devices 输出。兼容三种格式：
-//   4.x : "名称" (audio)  /  [dshow] "名称" (audio) 后的旧式行 "名称" [Audio]
-//   6.x+: 不再输出 "DirectShow audio devices" 小节标题，逐行 "名称" (video)/(audio)
-function parseDshowDevices(text) {
-  const audio = [], video = [];
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const m = line.match(/"([^"]+)"\s*(?:\[(Audio|Video)\]|\((audio|video)\))\s*$/i);
-    if (!m) continue;
-    const name = m[1];
-    const kind = (m[2] || m[3]).toLowerCase();
-    if (kind === 'audio') { if (!audio.includes(name)) audio.push(name); }
-    else if (!video.includes(name)) video.push(name);
-  }
-  return { audio, video };
-}
+const { parseDshowDevices } = require('../lib/dshow-parse');
 /* ============ dshow 设备枚举的超时兜底 ============
  *
  * 【为什么必须有超时】
