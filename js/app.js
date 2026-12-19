@@ -816,8 +816,14 @@
   }
   // 刷新：先同步高危能力状态，再重绘，保证卡片红/灰与实际开关一致
   async function refresh() {
+    /* 同页刷新不应把用户甩回顶部（例如在较长的首页/模块页里隐藏卡片后）。 */
+    const keepTop = contentEl ? (contentEl.scrollTop || 0) : 0;
     await loadDangerousState();
     render();
+    if (contentEl && keepTop > 0) {
+      contentEl.scrollTop = keepTop;
+      requestAnimationFrame(() => { if (contentEl) contentEl.scrollTop = keepTop; });
+    }
   }
   function renderNav() {
     /* 【独立窗口没有侧栏】它只显示一个工具，没有可高亮的导航项。
@@ -2620,14 +2626,14 @@ function renderModulePage(page, moduleId) {
     return card;
   }
   /* ============ 设置 ============ */
-  // 当前设置分区必须是模块级状态：高危开关保存后会调 refresh() 全量重绘，
+  // 当前设置分区必须是模块级状态：设置页会因语言、主题等全量重绘，
   // 若 current 只是 renderSettings 的局部变量，重绘时会被重置回「通用」。
   let settingsSection = 'general';
   /* 设置页依赖（配置迁移、设置扩展、设置面板、新手引导）约 160 KB，首次打开设置时才由 LazyLib 按顺序加载并注册。 */
   function settingsCtx() {
     return {
       T, Channels, state, render, applyLang, applyLangLabels, KEEPALIVE_MIN, KEEPALIVE_MAX_LIMIT,
-      applyKeepAliveLimit, Prefs, MN, changeTheme, ACCENTS, setAccent, refresh, showView,
+      applyKeepAliveLimit, Prefs, MN, changeTheme, ACCENTS, setAccent, refresh, syncDangerousState: loadDangerousState, showView,
       makeButtonLike, invoke, isDesktop, on, div, iconLg, h, icon, toast, switchEl, btn,
       confirmBox, requestAnimationFrame, fmtBytes, settingsSectionGetter: () => settingsSection,
       settingsSectionSetter: (v) => { settingsSection = v; },

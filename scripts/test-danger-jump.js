@@ -182,6 +182,33 @@ const PROBE = `(async function(){
     rows.filter(r => r.classList.contains('danger-row-focus')).length === 0,
     '仍高亮 ' + rows.filter(r => r.classList.contains('danger-row-focus')).length + ' 行');
 
+  // ---- 开关高危能力不能整页重建、不能弹回顶部 ----
+  const content = document.querySelector('.content');
+  const bodyNode = document.querySelector('.settings-body');
+  const bannerTitleEl = document.querySelector('.danger-banner-title');
+  if (bodyNode) bodyNode.style.paddingBottom = '800px';
+  if (content) content.scrollTop = 240;
+  await tick(80);
+  const beforeTop = content ? content.scrollTop : -1;
+  const beforeTitle = bannerTitleEl ? bannerTitleEl.textContent : '';
+  const regRow = document.querySelector('[data-cap="registry-edit"]');
+  const regSw = regRow && regRow.querySelector('.switch');
+  if (regSw) regSw.click();
+  await tick(200);
+  const confirmOk = document.querySelector('.modal .btn-danger');
+  chk('C11 开启高危能力弹出二次确认', !!confirmOk, '未找到确认按钮');
+  if (confirmOk) confirmOk.click();
+  await tick(600);
+  chk('C12 开关后设置页 DOM 未整页重建',
+    !!bodyNode && document.querySelector('.settings-body') === bodyNode && bodyNode.isConnected,
+    'settings-body 被重建或已脱离文档');
+  chk('C13 开关后滚动位置保持不变',
+    !!content && beforeTop > 50 && Math.abs(content.scrollTop - beforeTop) <= 2,
+    'before=' + beforeTop + ' after=' + (content ? content.scrollTop : -1));
+  chk('C14 开关后横幅原地更新',
+    !!bannerTitleEl && bannerTitleEl.isConnected && bannerTitleEl.textContent !== beforeTitle,
+    'before=' + beforeTitle + ' after=' + (bannerTitleEl ? bannerTitleEl.textContent : ''));
+
   return JSON.stringify(out);
 })()`;
 
