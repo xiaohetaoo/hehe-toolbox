@@ -9,7 +9,7 @@ const helper = require('./lib/tool-manifest-helper');
 const ROOT = path.join(__dirname, '..');
 const INDEX_SCRIPTS = helper.indexScripts();
 
-function makeLoader() {
+function makeLoader(lang) {
   const appended = [];
   const fail = new Set();
   const doc = {
@@ -26,7 +26,7 @@ function makeLoader() {
       },
     },
   };
-  return { loader: helper.loadToolLoader(doc), appended, fail };
+  return { loader: helper.loadToolLoader(doc, { i18n: { lang: lang || 'zh' } }), appended, fail };
 }
 
 t('TL1 index.html 不再静态加载工具脚本，只引入清单与按需加载器', () => {
@@ -53,14 +53,19 @@ t('TL2 清单与源码元数据一致（生成器 --check）', () => {
   }
 });
 
-t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档分流先 archive-tools', () => {
+t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档/正则先 archive-tools/regex-worker', () => {
   const { loader } = makeLoader();
   assert.deepStrictEqual([...loader.depsFor('js/tools/media/img-batch.js')], ['js/tools/media/shared.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/target-size.js')], ['js/tools/media/shared.js']);
-  assert.deepStrictEqual([...loader.depsFor('js/tools/file-tools.js')], ['js/tools/archive-tools.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/file-tools.js')], ['js/tools/archive-tools.js', 'lib/regex-worker.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/file-unlock.js')], ['js/tools/archive-tools.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/json-regex.js')], ['lib/regex-worker.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/media/shared.js')], []);
   assert.deepStrictEqual([...loader.depsFor('js/tools/qr.js')], []);
+  assert.strictEqual(loader.dictFor('js/tools/qr.js'), '', '中文模式不应加载工具词典');
+  const en = makeLoader('en');
+  assert.strictEqual(en.loader.dictFor('js/tools/qr.js'), 'js/tools/i18n/qr.js');
+  assert.strictEqual(Object.keys(en.loader.DOMAIN_FOR_FILE).length, 54, '工具脚本与词典域映射不完整');
 });
 
 t('TL4 按需加载顺序正确，同一脚本并发只注入一次', async () => {
@@ -78,9 +83,22 @@ t('TL5 加载失败会清掉记录，下一次可以重试', async () => {
   const { loader, appended, fail } = makeLoader();
   fail.add('js/tools/file-tools.js#1');
   await assert.rejects(() => loader.ensure('js/tools/file-tools.js'), /工具脚本加载失败/);
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'js/tools/file-tools.js']);
   await loader.ensure('js/tools/file-tools.js');
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
+});
+
+t('TL6 英文模式按需加载对应词典，中文模式不加载', async () => {
+  const zh = makeLoader('zh');
+  await zh.loader.ensure('js/tools/qr.js');
+  assert.deepStrictEqual(zh.appended, ['js/tools/qr.js']);
+  const en = makeLoader('en');
+  await en.loader.ensure('js/tools/qr.js');
+  assert.deepStrictEqual(en.appended, ['js/tools/i18n/qr.js', 'js/tools/qr.js']);
+  /* 主脚本已加载后切语言再 ensure：只补词典，不重复注入主脚本。 */
+  en.appended.length = 0;
+  await en.loader.ensure('js/tools/qr.js');
+  assert.deepStrictEqual(en.appended, []);
 });
 
 done();

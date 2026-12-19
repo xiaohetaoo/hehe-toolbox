@@ -31,8 +31,9 @@
        只有真正打开相关工具或拖入 PDF 时才 await window.Vendor.ensure(...) 才加载。
        加载器本身必须早于工具脚本。 -->
   <script src="js/vendor-loader.js"></script>
-  <script src="node_modules/marked/marked.min.js"></script>
-  <script src="node_modules/dompurify/dist/purify.min.js"></script>
+  <!-- 首屏非关键脚本按需加载器：marked/DOMPurify、设置面板、命令面板、引导、
+       节日横幅、收藏批量、卡片说明、正则 Worker 都改为首次用到时再加载。 -->
+  <script src="js/lazy-libs.js"></script>
 
   <!-- 应用核心 -->
   <script src="js/icons.js"></script>
@@ -236,16 +237,14 @@
   <script src="js/paste-drop.js"></script>
 
   <!-- 外壳（最后加载） -->
-  <!-- 工具说明文案表（112 个工具的中英说明）。纯数据，不依赖任何模块，
-       但被 card-menu.js 读取，所以排在它之前。 -->
-  <script src="lib/tool-help.js"></script>
+  <!-- 工具说明文案表（112 个工具的中英说明）改为首次打开问号说明时按需加载
+       （LazyLib.ensure('toolHelp')），不再占首屏解析。 -->
   <!-- 卡片问号说明 + 右键菜单 + 隐藏卡片（状态持久化在 store 的 hiddenTools）。
        必须排在 lib/settings-panel.js 之前：设置页的「隐藏的卡片」分区
        直接调用 window.CardMenu.renderHiddenSection；也必须排在 app.js 之前：
        app.js 的 toolCard() 在渲染时调用 decorate()，列表过滤用 window.toolVisible。 -->
   <script src="lib/card-menu.js"></script>
-  <!-- 配置迁移包（纯逻辑，UMD）：校验、挑选字段、AES-GCM 加解密。 -->
-  <script src="lib/config-bundle.js"></script>
+  <!-- 配置迁移包（lib/config-bundle.js）随设置面板一起按需加载。 -->
   <!-- 环境体检（纯逻辑，UMD）：PATH 去重/缺失与依赖汇总。 -->
   <script src="lib/env-health.js"></script>
   <!-- 启动阶段报告（纯逻辑，UMD）：设置页「启动性能」用。 -->
@@ -257,22 +256,13 @@
        长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
   <script src="js/job-indicator.js"></script>
   <!-- 卡片拖拽排序：Pointer Events + FLIP 动画（不依赖 HTML5 drag）。 -->
-  <!-- 设置页扩展（启动性能卡/环境体检/配置迁移/数据分区），必须在 settings-panel 之前。 -->
-  <script src="lib/settings-extra.js"></script>
-  <script src="lib/settings-panel.js"></script>
-  <!-- 正则匹配的 Worker 执行器：解决 ReDoS 卡死界面（(a+)+ 对 31 字符要 73 秒）。 -->
-  <script src="lib/regex-worker.js"></script>
-  <!-- 收藏页批量管理的纯逻辑（UMD，挂 window.FavBatch）。
-       必须在 app.js 之前：renderFavPage 每次渲染都要调 pruneSelection /
-       selectionState / toggleSelectAll。模块缺失时 app.js 会降级
-       （不显示批量入口），不会崩 —— 但那样功能就等于没做。 -->
-  <script src="lib/fav-batch.js"></script>
-  <!-- 收藏页批量管理的渲染层（挂 window.FavBatchUI）。
-       【2026-12-10 补上】这个文件写好并测过（test-fav-batch-ui.js 17 条全绿），
-       但一直没被 index.html 引入 —— app.js 的降级分支把整块功能吞掉，
-       收藏页看不到「批量管理」入口，而所有测试都绿。
-       顺序要求：必须在 app.js 之前（app.js 渲染收藏页时现取 window.FavBatchUI）。 -->
-  <script src="lib/fav-batch-ui.js"></script>
+  <!-- 设置页扩展、设置面板、配置迁移、新手引导统一在首次打开设置时由
+       LazyLib.ensure('settings') 按顺序加载（config-bundle → settings-extra →
+       settings-panel → onboarding），首屏不再解析这约 160 KB 脚本。 -->
+  <!-- 正则匹配的 Worker 执行器（lib/regex-worker.js）改为按工具依赖加载：
+       打开 file-tools / json-regex 时由 ToolLoader 注入。 -->
+  <!-- 收藏页批量管理（lib/fav-batch.js + lib/fav-batch-ui.js）改为首次进入
+       收藏页时由 LazyLib.ensure('favBatch') 按序加载。 -->
   <script src="js/card-drag.js"></script>
   <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
        这里把两者和“切页清理/持久化”接起来，app.js 只留一行调用。 -->
@@ -280,10 +270,8 @@
   <!-- 启动快照清洗（收藏/最近/快捷键/卡片顺序/高危能力）。纯逻辑独立成文件，
        app.js 只负责把清洗结果写回自己的闭包变量；必须早于 app.js。 -->
   <script src="js/boot-apply.js"></script>
-  <!-- 首页顶部的「今天是什么日子」横幅。app.js 的 renderHome 会调
-       HolidayBanner.mount(page)；模块缺席时那行是空操作（有 typeof 守卫），
-       所以这个文件加载失败只会少一条横幅，不会让首页白屏。 -->
-  <script src="js/holiday-banner.js"></script>
+  <!-- 首页顶部的「今天是什么日子」横幅改为首页渲染后按需加载
+       （LazyLib.ensure('holidayBanner')），加载失败只会少一条横幅。 -->
   <!-- 顶栏扩展：任务中心/输入中转站挂载、轻量模式、剪贴板暂停恢复。
        必须在 app.js 之前，app.js 初始化时现取 window.AppExtras。 -->
   <script src="js/app-extras.js"></script>
@@ -292,14 +280,8 @@
   <script src="js/tab-keys.js"></script>
   <script src="js/app.js"></script>
 
-  <!-- 首次使用引导（三步，可跳过）。必须排在 app.js 之后：
-       它在 DOMContentLoaded 里先等 [data-nav="home"] 出现（外壳建好），
-       再决定弹不弹；排在前面也能跑，但会多绕几帧的轮询。 -->
-  <script src="js/onboarding.js"></script>
-
-  <!-- 全局命令面板（Ctrl+K）。必须排在 app.js 之后：它调用 window.App 的
-       开关动作（主题/语言/设置/首页），并复用 Registry.search 做排序。 -->
-  <script src="js/cmdk.js"></script>
+  <!-- 首次使用引导（js/onboarding.js，设置与命令面板按需加载）与全局命令面板
+       （js/cmdk.js，首次按 Ctrl+K 时加载）不再同步占首屏。 -->
 </body>
 </html>
 

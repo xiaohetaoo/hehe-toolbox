@@ -918,7 +918,7 @@ const CHECKS_BY_VERSION = {
       (s2) => (s2.match(/"file":"js\/tools\//g) || []).length === 120],
     ['js/tool-loader.js', 'R291 工具页按清单依赖懒加载',
       (s2) => /function depsFor/.test(s2) && /function loadOne/.test(s2)
-        && /window\.ToolLoader = \{ ensure, preload: ensure, depsFor \};/.test(s2)],
+        && /window\.ToolLoader = \{ ensure, preload: ensure, depsFor, dictFor, DOMAIN_FOR_FILE \};/.test(s2)],
     ['index.html', 'R291 页面加载懒加载器与清单（tool-loader.js）',
       (s2) => /<script src="js\/tool-manifest\.js">/.test(s2)
         && /<script src="js\/tool-loader\.js">/.test(s2)],

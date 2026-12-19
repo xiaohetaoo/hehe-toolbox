@@ -38,7 +38,8 @@
   /* 【批量操作统一收尾】离页后不弹跨页失败弹窗/完成 toast，也跳过旧页面的后续刷新；
    * 拆出函数是为了避免给两个批量执行回调继续堆分支（巨型文件复杂度棘轮）。
    * report 由调用方提供，保留两处 alertBox(文本, 标题) 的原始参数形态。 */
-  const { canWriteOnPage, snapMatches } = window.FileToolsUtil;
+  const { canWriteOnPage, snapMatches, runLimited, buildRenamePlan } = window.FileToolsUtil;
+  const collectFiles = (d, r, a) => window.FileToolsUtil.collectFiles(invoke, Channels.CHANNELS.FS.LIST, d, r, a);
   function finishBatchOnPage(page, ok, failures, report) {
     return window.FileToolsUtil.finishBatchOnPage(page, ok, failures, report, toast, T);
   }
@@ -574,27 +575,11 @@
         const from = fromIn.value.trim().replace(/^\./, '').toLowerCase(), rec = recursive.checked;
         const runToken = ++scanSeq; scanBusy = true; scanBtn.disabled = true; applyBtn.disabled = true;
         /* 扫描结果先放局部数组：中途离页或异常不会把半份计划留在 plan 里，保活返回后误改未预览文件。 */
-        const nextPlan = [];
         const alive = () => page.isConnected !== false && runToken === scanSeq;
-        async function walk(d) {
-          const list = await invoke(Channels.CHANNELS.FS.LIST, d);
-          for (const item of list) {
-            if (!alive()) return;
-            /* 链接本身不参与改后缀：junction 的 isDir 可能是 false，改链接入口会改到别处。 */
-            if (item.isLink) continue;
-            if (item.isDir) { if (rec) await walk(item.path); continue; }
-            // lastIndexOf 判断扩展名："a.b.txt"→txt，"README" 无扩展名
-            const dot = item.name.lastIndexOf('.');
-            const hasExt = dot > 0;
-            const ext = hasExt ? item.name.slice(dot + 1).toLowerCase() : '';
-            if (from && ext !== from) continue; // 无扩展名只有在原后缀留空时才处理（追加后缀）
-            const base = hasExt ? item.path.slice(0, item.path.length - ext.length - 1) : item.path;
-            nextPlan.push({ path: item.path, newPath: base + '.' + to, size: item.size, noExt: !hasExt });
-          }
-        }
         try {
-          await walk(dir);
-          if (!alive()) return;
+          const list = await collectFiles(dir, rec, alive);
+          const nextPlan = buildRenamePlan(list, from, to, alive);
+          if (!nextPlan) return;
           plan = nextPlan; scanSnap = { dir, from, to, rec };
           if (!plan.length) { previewBox.appendChild(div('empty-tip', T('没有匹配的文件'))); return; }
           previewBox.appendChild(renderTable({
@@ -620,10 +605,10 @@
         let ok = 0;
         const failures = [];
         try {
-          for (const p of plan) { if (!canWriteOnPage(page, true)) break;
+          await runLimited(plan, 4, async (p) => {
             try { await invoke(Channels.CHANNELS.FS.RENAME, p.path, p.newPath); ok++; }
             catch (e) { failures.push({ from: p.path, to: p.newPath, err: window.api.errText(e) }); }
-          }
+          }, () => !canWriteOnPage(page, true));
           // 失败明细必须列出来，否则用户不知道半成功状态该怎么处理。
           if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), T('部分文件未能修改')).catch(() => {})))) return;
           scanBtn.click();

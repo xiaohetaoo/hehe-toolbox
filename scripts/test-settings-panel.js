@@ -125,24 +125,30 @@ t('SP9 各分区绘制函数都在（含超级拖拽与依赖安装）', () => {
 
 t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
   /* 锁的是：模块在包里但页面没引 → window.SettingsPanel 是 undefined，
-   * app.js 拿到空对象，设置页静默失效（不报错，只是点了没反应）。 */
+   * 设置页静默失效。现改为首次打开设置时由 LazyLib 的 settings 组按序加载。 */
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  const iPanel = html.indexOf('<script src="lib/settings-panel.js">');
+  const iLazy = html.indexOf('<script src="js/lazy-libs.js">');
   const iApp = html.indexOf('<script src="js/app.js">');
-  assert.ok(iPanel >= 0, 'index.html 没引入 settings-panel.js');
+  assert.ok(iLazy >= 0, 'index.html 没引入 js/lazy-libs.js');
   assert.ok(iApp >= 0, 'index.html 没引入 app.js');
-  assert.ok(iPanel < iApp, 'settings-panel.js 必须在 app.js 之前');
+  assert.ok(iLazy < iApp, 'lazy-libs.js 必须在 app.js 之前');
+  /* 锁的是：设置面板回到首屏同步解析，拖慢启动。 */
+  assert.ok(!html.includes('<script src="lib/settings-panel.js">'), 'settings-panel.js 应延迟到首次打开设置时加载');
+  const LazyLib = require('./lib/tool-manifest-helper').loadLazyLib();
+  /* 锁的是：settings 组漏配或顺序错（config-bundle/settings-extra 必须先于 settings-panel）。 */
+  assert.deepStrictEqual([...LazyLib.GROUPS.settings],
+    ['lib/config-bundle.js', 'lib/settings-extra.js', 'lib/settings-panel.js', 'js/onboarding.js']);
 });
 
 t('SP11 app.js 只解构两个入口（不多拿未用的）', () => {
   /* 锁的是：多解构 drawXxx → 触发 no-unused-vars。
-   * 本轮已证明「58 条 disable 全部必要」，不该再新增。 */
+   * 设置面板改为首次打开时由 LazyLib.bindSettings 注册，app.js 只暴露入口，不再解构内部函数。 */
   const app = harness.readSrc('js/app.js');
-  const m = /const \{([^}]*)\} = settings;/.exec(app);
-  assert.ok(m, 'app.js 找不到 settings 的解构');
-  const names = m[1].split(',').map((x) => x.trim()).filter(Boolean);
-  assert.deepStrictEqual(names.sort(), ['openSettings', 'renderSettings'],
-    'app.js 从 settings 解构了多余的项：' + names.join(', '));
+  assert.ok(/LazyLib\.bindSettings\(settingsCtx/.test(app), 'app.js 没有通过 LazyLib 延迟注册设置面板');
+  /* 锁的是：settings 面板延迟注册的接线被改回顶层同步解构。 */
+  assert.ok(!/const \{ openSettings, renderSettings \} = settings/.test(app), 'app.js 不应再解构设置内部入口');
+  /* 锁的是：软件库页首次打开设置时需要等待模块加载，App 必须导出 ensureSettings。 */
+  assert.ok(/ensureSettings/.test(app), 'app.js 应导出 ensureSettings 供软件库首次打开设置时等待');
 });
 
 t('SP12 模块不碰 Node 专有 API（要能在浏览器里跑）', () => {

@@ -18,8 +18,8 @@ t('R265-01 批量改后缀扫描防重入并禁用两按钮', () => {
 });
 
 t('R265-02 批量改后缀扫描用局部计划且离页清空未完成计划', () => {
-  /* 锁的是：walk 写入局部 nextPlan，全部完成且 alive 才赋给 plan，离页分支直接丢弃。 */
-  assert.ok(/const nextPlan = \[\];\s+const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,1500}nextPlan\.push\([\s\S]{0,700}if \(!alive\(\)\) return;\s+plan = nextPlan;/.test(TOOLS),
+  /* 锁的是：扫描结果先收在局部 nextPlan（buildRenamePlan 遇离页返回 null），全部完成且仍存活才赋给 plan。 */
+  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,400}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\) return;\s+plan = nextPlan;/.test(TOOLS),
     '批量改后缀仍在扫描中途直接写全局 plan');
   /* 锁的是：离页终止后 finally 清空 plan/scanSnap/previewBox，返回页面看不到半份计划。 */
   assert.ok(/if \(runToken === scanSeq\) \{ scanBusy = false; scanBtn\.disabled = false; applyBtn\.disabled = false; if \(page\.isConnected === false\) \{ plan = \[\]; scanSnap = null; previewBox\.innerHTML = ''; \} \}/.test(TOOLS),

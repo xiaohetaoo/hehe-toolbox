@@ -362,9 +362,19 @@
           danger: true, okText: T('丢弃修改'), cancelText: T('返回编辑')
         });
       }
+      let mdSeq = 0;
       function renderMd() {
-        if (!window.marked) return;
-        if (!window.DOMPurify) { preview.textContent = ta.value || ''; } else { preview.innerHTML = DOMPurify.sanitize(window.marked.parse(ta.value || '')); }
+        const my = ++mdSeq;
+        const p = window.LazyLib ? window.LazyLib.ensure('markdown') : Promise.resolve();
+        p.then(() => {
+          if (my !== mdSeq || page.isConnected === false) return;
+          if (!window.marked) return;
+          if (!window.DOMPurify) { preview.textContent = ta.value || ''; }
+          else { preview.innerHTML = DOMPurify.sanitize(window.marked.parse(ta.value || '')); }
+        }).catch(() => {
+          if (my !== mdSeq || page.isConnected === false) return;
+          preview.textContent = ta.value || '';
+        });
       }
       ta.addEventListener('input', renderMd);
       /* 【笔记内容缓存】refreshList 会在「搜索框每停 250ms」「点标签」「保存后」
@@ -566,6 +576,8 @@
         if (!ta.value.trim()) return toast(T('当前没有笔记内容'), 'warn');
         pdfBusy = true;
         try {
+          if (window.LazyLib) await window.LazyLib.ensure('markdown').catch(() => {});
+          if (page.isConnected === false) return;
           const html = window.DOMPurify && window.marked ? DOMPurify.sanitize(window.marked.parse(ta.value)) : '<pre>' + escapeHtml(ta.value) + '</pre>';
           const r = await invoke(Channels.CHANNELS.NOTES.PDF, {
             /* PDF 标题用去掉 .md 的显示名：原来把 curName 原样塞进去，
@@ -618,7 +630,7 @@
          * null，而自动保存原来要求 curName 非空 —— 用户新建一篇、连续写半小时，
          * 期间一次自动保存都不会发生（崩溃/断电就全丢），界面却写着「自动保存 30 秒」。
          * 只要有正文就落盘，文件名用标题（空标题落到「未命名.md」）。 */
-        saveTimer = setInterval(() => { if (ta.value) save({ auto: true }).catch(() => {}); }, 30000);
+        saveTimer = setInterval(() => { if (ta.value && isDirty()) save({ auto: true }).catch(() => {}); }, 30000);
       };
       const stopSaveTimer = () => {
         if (saveTimer) { clearInterval(saveTimer); saveTimer = null; }

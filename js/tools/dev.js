@@ -886,13 +886,28 @@
        * 原来这里用一段 <style> 注入，只有把这一页渲染出来才生效 ——
        * 而 office.js 的 Markdown 预览与 text-tools.js 的笔记预览用的是同一个
        * 类名：用户没打开过本页时，那两处的标题/代码块/表格全是浏览器默认样式。
-       * 收进全局样式表后三处一致，这里不再注入。 */      function renderMd() {
+       * 收进全局样式表后三处一致，这里不再注入。 */      let mdSeq = 0;
+      function paintMd() {
         if (!window.marked) { view.innerHTML = '<span class="field-err">' + T('marked 库未加载') + '</span>'; return; }
         if (!window.DOMPurify) { view.textContent = ta.value; return; }  // 降级：无 sanitizer 时不渲染 HTML
         try { view.innerHTML = DOMPurify.sanitize(window.marked.parse(ta.value || '')); }
         catch (e) { view.innerHTML = '<span class="field-err">' + escapeHtml(e.message) + '</span>'; }
       }
+      function renderMd() {
+        const my = ++mdSeq;
+        const p = window.LazyLib ? window.LazyLib.ensure('markdown') : Promise.resolve();
+        p.then(() => {
+          if (my !== mdSeq || !alive()) return;
+          paintMd();
+        }).catch(() => {
+          if (my !== mdSeq || !alive()) return;
+          if (window.marked) paintMd();
+          else view.innerHTML = '<span class="field-err">' + T('marked 库未加载') + '</span>';
+        });
+      }
       async function exportHtml() {
+        if (window.LazyLib) await window.LazyLib.ensure('markdown').catch(() => {});
+        if (!alive()) return;
         // 导出的 HTML 无 CSP 保护，必须净化防止存储型 XSS
         const safe = window.DOMPurify ? DOMPurify.sanitize(view.innerHTML) : view.innerHTML;
         const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Markdown</title></head><body style="max-width:800px;margin:40px auto;font-family:'Microsoft YaHei',sans-serif;line-height:1.7">${safe}</body></html>`;

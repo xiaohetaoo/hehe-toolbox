@@ -1,0 +1,43 @@
+/* 工具页文案「imgbatch」域：由 js/tools/i18n.js 在英文模式打开对应工具时按需加载。
+ * 中文原文 → 英文；中文模式直接返回调用点字面量，不会加载本文件。 */
+(function (root) {
+  'use strict';
+  root.ToolI18n.define('imgbatch', {
+      ' 或 宽': ' or width',
+      'PNG 为无损格式，质量设置不生效': 'PNG is lossless — the quality setting has no effect',
+      '×高': '×height',
+      '不旋转': 'No rotation',
+      '保持原格式': 'Keep original format',
+      '停止': 'Stop',
+      '创建输出目录失败：': 'Failed to create the output folder: ',
+      '处理中 0/{v0}…': 'Processing 0/{v0}…',
+      '处理中 {v0}/{v1}…': 'Processing {v0}/{v1}…',
+      '处理参数': 'Processing parameters',
+      '处理完成（{v0} 成功 / {v1} 失败）': 'Completed ({v0} succeeded / {v1} failed)',
+      '处理结果': 'Results',
+      '完成：成功 {v0}，失败 {v1}，输出目录 {v2}': 'Done: {v0} succeeded, {v1} failed, output folder {v2}',
+      '宽': 'Width',
+      '尺寸': 'Size',
+      '已停止（已处理 {v0} 张，剩余 {v1} 张未处理）': 'Stopped ({v0} processed, {v1} images remaining)',
+      '已停止：成功 {v0}，失败 {v1}，剩余 {v2} 张未处理，已输出的文件在 {v3}': 'Stopped: {v0} succeeded, {v1} failed, {v2} images remaining; output files are in {v3}',
+      '已忽略 {v0} 个非图片文件': 'Ignored {v0} non-image files',
+      '已离开页面，批量处理已停止': 'Left the page — batch processing stopped',
+      '开始处理': 'Start processing',
+      '必须是正整数（留空 = 等比 / 原尺寸）': 'Must be a positive integer (leave blank = proportional / original size)',
+      '打开目录选择框失败：': 'Failed to open the folder picker: ',
+      '拖入或选择要处理的图片（可多选）': 'Drop or choose images to process (multiple allowed)',
+      '旋转': 'Rotate',
+      '格式': 'Format',
+      '缩放%': 'Scale %',
+      '请先选择图片': 'Choose images first',
+      '质量': 'Quality',
+      '输出': 'Output',
+      '输出尺寸 {v0}×{v1} 单边过大（超过 32767 像素），请调小宽高或缩放比例': 'Output size {v0}×{v1} exceeds the 32767 px per-side limit — reduce width/height or scale',
+      '输出尺寸 {v0}×{v1} 过大（超过 2.68 亿像素），请调小宽高或缩放比例': 'Output size {v0}×{v1} is too large (over 268 megapixels) — reduce width/height or scale',
+      '输出目录（留空 = 源文件旁的 hehe-processed 目录）': 'Output folder (blank = hehe-processed folder next to the source files)',
+      '选择…': 'Choose…',
+      '选择图片': 'Choose images',
+      '高': 'Height',
+      '（等比：只填一个）': '(Proportional: fill only one)',
+  });
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -88,7 +88,11 @@
     {
       id: '@guide', name: '新手引导', nameEn: 'Getting started', icon: 'help',
       keywords: ['引导', '新手', '教程', '上手', 'guide', 'onboarding', '帮助'],
-      run: () => { if (window.Onboarding) window.Onboarding.show(); },
+      run: () => {
+        const show = () => { if (window.Onboarding) window.Onboarding.show(); };
+        if (window.Onboarding) { show(); return; }
+        if (window.LazyLib) window.LazyLib.ensure('onboarding').then(show).catch(() => {});
+      },
     },
   ];
 

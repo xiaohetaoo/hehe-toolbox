@@ -111,7 +111,14 @@
         actions.appendChild(stateEl);
         if (app.wingetId && !ready && !loading && !failed) {
           const installBtn = btn(T('一键安装'), 'btn-sm btn-text', async () => {
-            const SP = window.SettingsPanel;
+            let SP = window.AppSettings || null;
+            if (!SP || typeof SP.installCatalogApp !== 'function') {
+              try {
+                SP = (window.App && typeof window.App.ensureSettings === 'function')
+                  ? await window.App.ensureSettings()
+                  : window.SettingsPanel;
+              } catch (e) { SP = null; }
+            }
             if (!SP || typeof SP.installCatalogApp !== 'function') {
               toast(T('安装通道没有就绪，请到设置 → 依赖安装里操作。'), 'warn');
               return;

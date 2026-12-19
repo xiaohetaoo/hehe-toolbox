@@ -50,8 +50,8 @@ t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或
   assert.ok(TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能重命名')") &&
     TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能修改')"),
     '批量改名回调未走统一离页收尾');
-  /* 锁的是：改后缀预扫描离页后仍遍历目录并写旧预览（R265 起改为 alive() 同时校验离页与轮次）。 */
-  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,700}for \(const item of list\) \{\s+if \(!alive\(\)\) return;/.test(TOOLS),
+  /* 锁的是：改后缀预扫描离页后仍遍历目录并写旧预览（R265 起改为 alive() 同时校验离页与轮次，遍历与计划生成都接收 alive）。 */
+  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,500}await collectFiles\(dir, rec, alive\);[\s\S]{0,300}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\) return;/.test(TOOLS),
     '改后缀目录遍历缺少离页中止');
   /* 锁的是：加解密、分割、合并、7z 压缩解压完成/失败提示仍会弹到新页面。 */
   assert.ok(TOOLS.includes("if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');"),

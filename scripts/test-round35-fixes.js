@@ -739,7 +739,8 @@ t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节�
 
 t('R41-02 拼接页的进度文案要走 T，且不留空 if 死代码', () => {
   const s = readSrc('js/tools/media/img-stitch.js', { keepT: true });
-  const i18n = readSrc('js/tools/i18n.js');
+  /* 工具词典已按域拆进 js/tools/i18n/<域>.js（英文模式按需加载），合并读取。 */
+  const i18n = readTree('js/tools/i18n', { raw: true });
   /* 锁的是：`if (!picker.move(i, -1)) {}` 是空 if —— 判断了返回值却什么都不做，
    * 读代码的人会以为"移动失败要提示"而实现漏了。 */
   assert.ok(!/if \(!picker\.move\(i, -1\)\) \{\}/.test(s), '空 if 死代码又回来了');
@@ -769,13 +770,13 @@ t('R42-01 相似图查找的进度要用 (i+1)/n，不能停在 96%', () => {
  * 不标记就等于把这条提示也藏了（比不翻译更糟）。 */
 t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   const s = readSrc('js/tools/media/img-watermark.js');
-  const i18n = readSrc('js/tools/i18n.js');
+  const i18n = readTree('js/tools/i18n', { raw: true });
   const test = readSrc('scripts/test-tool-i18n.js');
   /* 锁的是：标记与取词必须同时存在，只加 i18n:true 会隐藏提示却不换文案。 */
   assert.ok(/i18n: true/.test(s), '缺少 i18n: true 标记');
   assert.ok(/const T = \(zh\) => TT\('imgwatermark', zh\)/.test(s), '缺少本页的 T 别名');
   /* 锁的是：词表里必须真有这个域，否则 T 全部回退中文。 */
-  assert.ok(/imgwatermark: \{/.test(i18n), '词表缺 imgwatermark 域');
+  assert.ok(/define\('imgwatermark'/.test(i18n), '词表缺 imgwatermark 域');
   /* 锁的是：MIGRATED 是 test-tool-i18n 的唯一数据源，漏登记等于不被校验。 */
   assert.ok(/'js\/tools\/media\/img-watermark\.js'/.test(test), 'MIGRATED 未登记 img-watermark');
   /* 锁的是：带变量的三句必须走占位符，拼接式英文会语序错乱。 */
@@ -1850,8 +1851,8 @@ t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', 
   const src = readSrc('js/tools/text-tools.js');
   /* 锁的是：自动保存原来要求 curName 非空。新建笔记后没手动保存过，
    * 写再久也不会落盘，界面却写着「自动保存 30 秒」。 */
-  /* 锁的是：定时器只按正文判断；离页要静默保存一次。 */
-  assert.ok(/if \(ta\.value\) save\(\{ auto: true \}\)/.test(src), '自动保存仍要求已有文件名');
+  /* 锁的是：定时器只按正文且内容有变化才保存（空的/没改的不白写一次 IPC）；离页要静默保存一次。 */
+  assert.ok(/if \(ta\.value && isDirty\(\)\) save\(\{ auto: true \}\)/.test(src), '自动保存脏检查缺失');
   assert.ok(/if \(ta\.value && isDirty\(\)\) save\(\{ auto: true, quiet: true \}\)/.test(src), '离页没有兜底保存');
   /* 锁的是：目录未就绪时不能拼出盘符根下的路径。 */
   assert.ok(/if \(!notesDir\) \{/.test(src), 'notesDir 为空时仍会继续拼路径');

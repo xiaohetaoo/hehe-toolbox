@@ -665,6 +665,10 @@
         const r = await invoke(Channels.CHANNELS.FS.READ_TEXT, p);
         if (!r || typeof r.content !== 'string') throw new Error(T('读取文件失败：') + p);
         if (seqToken != null && seqToken !== previewSeq) return;
+        if (isMd && window.LazyLib) {
+          await window.LazyLib.ensure('markdown').catch(() => {});
+          if (seqToken != null && seqToken !== previewSeq) return;
+        }
         if (isMd && window.marked) {
           const box = div('md-view');
           /* 【无 sanitizer 时退化为纯文本，不是原样渲染】

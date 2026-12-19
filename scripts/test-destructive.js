@@ -774,7 +774,8 @@ t('P1 批量改后缀拒绝非法后缀字符', () => {
   assert.ok(/新后缀不能包含/.test(s), '没有校验新后缀');
 });
 t('P1 批量改后缀正确处理无扩展名文件', () => {
-  const s = read('js/tools/file-tools.js');
+  /* R30x 把改后缀的扫描/计划生成抽到 lib/file-tools-util.js（collectFiles/buildRenamePlan）。 */
+  const s = read('lib/file-tools-util.js');
   /* 锁的是：「P1 批量改后缀正确处理无扩展名文件」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */

@@ -371,6 +371,7 @@
     /* 结果行是 div + click：Tab 走不到、回车无反应。
      * 读屏名称用「工具名 + 所属模块」，光读个名字没有上下文。 */
     makeButtonLike(row, TN(t) + (mod ? '（' + MN(mod) + '）' : ''));
+    if (window.LazyLib) window.LazyLib.attachPreload(row, t);
     return row;
   }
   /* Ctrl+K 的去向：在首页就聚焦首页那个大搜索框，在别的页面聚焦标题栏的。
@@ -715,6 +716,7 @@
       } else if (e.key === 'Escape') hideSearch();
     });
     const onDocClick = (e) => { if (!searchDrop.contains(e.target) && e.target !== searchInput) searchDrop.classList.remove('show'); };
+    let cmdkLoading = false;
     const onDocKey = (e) => {
       /* 【页面内快捷键优先】工具页注册的本页键由这里先处理。
        * 顺序：页面内 → 全局命令面板。这样某页把 Ctrl+K 绑成"清空列表"
@@ -744,6 +746,13 @@
          * 退回到原来的聚焦行为 —— 快捷键不能变成"按了没反应"。 */
         if (window.CmdPalette && typeof window.CmdPalette.toggle === 'function') {
           window.CmdPalette.toggle();
+        } else if (window.LazyLib) {
+          if (cmdkLoading) return;
+          cmdkLoading = true;
+          window.LazyLib.ensure('cmdk').then(() => {
+            if (window.CmdPalette && typeof window.CmdPalette.toggle === 'function') window.CmdPalette.toggle();
+            else focusSearch();
+          }).catch(() => { focusSearch(); }).finally(() => { cmdkLoading = false; });
         } else {
           focusSearch();
         }
@@ -1836,10 +1845,10 @@
           page.appendChild(window.ui.placeholder('alert', T('tool.renderFail'), window.api.errText(e)));
         });
       }
-      else if (v.type === 'settings') renderSettings(page);
+      else if (v.type === 'settings') renderSettingsPage(page);
       // 旧的 'about' 路由仍可用（托盘/外部调起可能还带着它），统一转到设置的关于分区，
       // 保证任何时候都只有一个「关于」界面存在。
-      else if (v.type === 'about') { settingsSection = 'about'; renderSettings(page); }
+      else if (v.type === 'about') { settingsSection = 'about'; renderSettingsPage(page); }
     } catch (e) {
       // 兜底：任一页面渲染异常都不能让内容区白屏，至少给出可读错误和返回入口
       console.error('页面渲染失败', v, e);
@@ -1926,6 +1935,7 @@
       card.appendChild(star);
     }
     card.addEventListener('click', () => openTool(t.id));
+    if (window.LazyLib) window.LazyLib.attachPreload(card, t);
     /* toolId 是拖拽排序的唯一键，不能只依赖 CardMenu 是否加载；问号/右键菜单在 lib/card-menu.js。 */
     if (card.dataset) card.dataset.toolId = t.id; if (CardMenu) CardMenu.decorate(card, t);
     return card;
@@ -1935,6 +1945,9 @@
      * 分类卡片保留（浏览/发现仍然需要它），但降为次要区块。
      * 顶部那条「今天是什么日子」由 js/holiday-banner.js 自己挂，见下面一行。 */
     if (window.HolidayBanner) window.HolidayBanner.mount(page);
+    else if (window.LazyLib) window.LazyLib.ensure('holidayBanner').then(() => {
+      if (page.isConnected !== false && window.HolidayBanner) window.HolidayBanner.mount(page);
+    }).catch(() => {});
     const hero = div('home-hero');
     const heroTop = div('home-hero-top');
     heroTop.appendChild(h('h1', null, T('app.name')));
@@ -2127,6 +2140,7 @@
   }
   /* 收藏批量管理：逻辑与批量态都在 lib/fav-batch-ui.js（见该文件头）。 */
   function renderFavPage(page) {
+    if (window.LazyLib) return window.LazyLib.renderFavPage(page, { toolCard, render, T, div });
     const U = /** @type {any} */ (window).FavBatchUI;
     if (U) U.renderFavPage(page, { toolCard, onRender: () => render() });
     else page.appendChild(div('card', div('empty-tip', T('fav.empty'))));
@@ -2605,49 +2619,25 @@ function renderModulePage(page, moduleId) {
     })));
     return card;
   }
-
   /* ============ 设置 ============ */
   // 当前设置分区必须是模块级状态：高危开关保存后会调 refresh() 全量重绘，
-  // 若 current 只是 renderSettings 的局部变量，重绘时会被重置回「通用」，
-  // 用户刚点的开关所在面板直接被换掉（连点多项就得每次重新点回分区）。
+  // 若 current 只是 renderSettings 的局部变量，重绘时会被重置回「通用」。
   let settingsSection = 'general';
-  /* 待定位的高危能力 id。由 openSettings(section, capId) 写入，
-   * drawDanger 渲染完那一行之后消费并清空。
-   *
-   * 【为什么要跨这么远传递】
-   * openSettings → showView → render → renderSettings → drawDanger 是一条链路，
-   * 但 drawDanger 是 async（要先向主进程要能力清单），"渲染完再滚动"
-   * 只能发生在它自己的末尾。中途还要经历 refresh() 触发的整页重绘
-   * （用户开启开关后 render() 会重跑）。所以这个意图必须活得比一次
-   * 函数调用更久 —— 模块级变量是改动面最小的做法。
-   *
-   * 只在「跳转刚发生」时有效：drawDanger 消费一次就清空，
-   * 之后用户自己切分区、或者开关触发重绘，都不会再跳到那一行。
-   * 否则用户点开开关、页面重绘，视线会被突然拽回同一行 —— 那很烦。 */
-  /* ================= 设置页（已搬到 js/settings.js）================= */
-  /* 9 个函数 + 2 个局部状态整块搬走（831 行）。
-   * 3 个跨域状态用 setter 注入，函数体里读的写法不用改。
-   * 为什么用 window.Settings 而不是 require：本文件在浏览器里跑。 */
-  const settings = (window.SettingsPanel && window.SettingsPanel.register)({
-    T, Channels, state, render,
-    applyLang, applyLangLabels, KEEPALIVE_MIN, KEEPALIVE_MAX_LIMIT,
-    applyKeepAliveLimit, Prefs, MN, changeTheme,
-    ACCENTS, setAccent, refresh, showView,
-    makeButtonLike, invoke, isDesktop, on,
-    div, iconLg, h, icon,
-    toast, switchEl, btn, confirmBox,
-    requestAnimationFrame, fmtBytes,
-    /* 【3 个跨域状态用 getter】传值只是快照：绘制是异步的，
-     * 改了 settingsSection 后模块里的形参还是旧值 → 切标签内容不变。 */
-    settingsSectionGetter: () => settingsSection,
-    settingsSectionSetter: (v) => { settingsSection = v; },
-    currentAccentGetter: () => currentAccent,
-    langGetter: () => lang,
-  }) || {}; window.AppSettings = settings; /* 软件库页复用 installCatalogApp（见 js/tools/app-library.js） */
-  /* 只取两个入口：drawXxx 是设置页内部的调度目标（renderSettings 按分区名
-   * 派发），app.js 从不直接调用它们 —— 多解构会触发 no-unused-vars。 */
-  const { openSettings, renderSettings } = settings;
-
+  /* 设置页依赖（配置迁移、设置扩展、设置面板、新手引导）约 160 KB，首次打开设置时才由 LazyLib 按顺序加载并注册。 */
+  function settingsCtx() {
+    return {
+      T, Channels, state, render, applyLang, applyLangLabels, KEEPALIVE_MIN, KEEPALIVE_MAX_LIMIT,
+      applyKeepAliveLimit, Prefs, MN, changeTheme, ACCENTS, setAccent, refresh, showView,
+      makeButtonLike, invoke, isDesktop, on, div, iconLg, h, icon, toast, switchEl, btn,
+      confirmBox, requestAnimationFrame, fmtBytes, settingsSectionGetter: () => settingsSection,
+      settingsSectionSetter: (v) => { settingsSection = v; },
+      currentAccentGetter: () => currentAccent, langGetter: () => lang,
+    };
+  }
+  const settings = window.LazyLib.bindSettings(settingsCtx, () => !!(state.view && (state.view.type === 'settings' || state.view.type === 'about')));
+  function ensureSettings() { return settings.ensure(); }
+  function renderSettingsPage(page) { settings.render(page, (e) => page.appendChild(window.ui.placeholder('alert', T('tool.loadFail'), window.api.errText(e)))); }
+  function openSettings(section, capId) { settings.open(section, capId, (e) => toast(T('tool.loadFail') + ' ' + window.api.errText(e), 'error')); }
   /* ============ 状态 ============ */
   function setStatus(text) { statusText.textContent = text; }
 
@@ -2729,6 +2719,7 @@ function renderModulePage(page, moduleId) {
     dropKeptPage,
     applyLang,
     openSettings,
+    ensureSettings,
     /* 【命令面板要用的两个开关】
      * 面板里的「切换主题 / 切换语言」不能自己再写一遍读写逻辑 ——
      * 主题要联动主进程（APP.SET_THEME 会同步所有窗口）与扩散动画，
@@ -2838,7 +2829,8 @@ function renderModulePage(page, moduleId) {
     }
     if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
     render();
-
+    /* 空闲预加载：收藏 + 最近使用里还没读进来的工具脚本（独立窗不预取）。 */
+    window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
     /* 数据文件损坏时必须主动告知。
      * 主进程在 loadStore 解析失败时会禁用清扫并另存一份原文件，
      * 但用户看到的现象只是「笔记/收藏/剪贴板全空了」—— 不说清楚的话，

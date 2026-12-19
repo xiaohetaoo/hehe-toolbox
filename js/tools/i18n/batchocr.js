@@ -1,0 +1,40 @@
+/* 工具页文案「batchocr」域：由 js/tools/i18n.js 在英文模式打开对应工具时按需加载。
+ * 中文原文 → 英文；中文模式直接返回调用点字面量，不会加载本文件。 */
+(function (root) {
+  'use strict';
+  root.ToolI18n.define('batchocr', {
+      '===== {v0} =====\n（识别失败：{v1}）\n\n': '===== {v0} =====\n(Recognition failed: {v1})\n\n',
+      'OCR 引擎加载失败：': 'Failed to load the OCR engine: ',
+      'OCR 引擎未加载，请重启应用': 'OCR engine is not loaded — restart the app',
+      '上一次识别仍在进行，请先点停止或等它结束': 'A previous recognition is still running — click Stop or wait for it to finish',
+      '上一次识别仍在进行，请稍候': 'A previous recognition is still running — please wait',
+      '上一次识别已停止，可重新开始': 'The previous recognition stopped — you can start again',
+      '中文+英文': 'Chinese + English',
+      '仅中文': 'Chinese only',
+      '仅英文': 'English only',
+      '停止': 'Stop',
+      '图片文件夹': 'Image folder',
+      '完成：{v0} 张': 'Done: {v0} images',
+      '导出 TXT': 'Export TXT',
+      '导出失败：': 'Export failed: ',
+      '已停止': 'Stopped',
+      '已停止（已识别 {v0} / {v1} 张）': 'Stopped (recognized {v0} / {v1} images)',
+      '已停止：已识别 {v0} / {v1} 张，已识别的结果可导出': 'Stopped: recognized {v0} / {v1} images; results so far can be exported',
+      '已取消': 'Cancelled',
+      '已导出：': 'Exported: ',
+      '已离开页面，识别已停止': 'Left the page — recognition stopped',
+      '开始批量识别': 'Start batch OCR',
+      '打开保存框失败：': 'Failed to open the save dialog: ',
+      '打开目录选择框失败：': 'Failed to open the folder picker: ',
+      '批量识别完成': 'Batch recognition complete',
+      '未选择': 'Not selected',
+      '正在初始化 OCR 引擎…': 'Initializing the OCR engine…',
+      '识别': 'Recognize',
+      '识别中 {v0}/{v1}：': 'Recognizing {v0}/{v1}: ',
+      '识别结果（文件名 + 内容）…': 'Recognition results (file name + content)…',
+      '该文件夹没有图片': 'No images in this folder',
+      '请先选择文件夹': 'Choose a folder first',
+      '还没有识别结果，请先点「开始批量识别」': 'No results yet — click Start batch OCR first',
+      '选择文件夹…': 'Choose folder…',
+  });
+})(typeof window !== 'undefined' ? window : globalThis);

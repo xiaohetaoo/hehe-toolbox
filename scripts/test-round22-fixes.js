@@ -2,7 +2,7 @@
 /* R22：本轮新增回归的源码契约。行为测试优先，这里锁的是「旧数据/坏数据
  * 不能把整页渲染打断」这类在纯 Node 下没有 DOM 可跑的边界。 */
 
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, readSrc, readTree } = require('./lib/harness');
 
 function src(rel) {
   /* readSrc 会自动剥块注释，并受 SA-3 的裸 readFileSync 基线约束。 */
@@ -52,7 +52,8 @@ t('S4 文件列表：链接必须标出来，批量改名不能改链接本身',
   assert.strictEqual(rows[0].isLink, true, 'FS.LIST 没有暴露 isLink');
   const ft = src('js/tools/file-tools.js');
   assert.ok(/!x\.isDir\s*&&\s*!x\.isLink/.test(ft), '批量重命名目录加载没有排除链接');
-  assert.ok(/if \(item\.isLink\) continue;/.test(ft), '批量改后缀没有跳过链接');
+  /* 锁的是：批量改后缀若改了链接入口会改到链接目标本身。R30x 把目录遍历与计划生成抽到 lib/file-tools-util.js：collectFiles 跳链接，buildRenamePlan 算路径。 */
+  assert.ok(/if \(item\.isLink\) continue;/.test(readTree('lib')), '批量改后缀没有跳过链接');
   const ui = src('js/ui.js');
   assert.ok(/!it\.path \|\| it\.isLink/.test(ui), '拖拽展开没有跳过链接');
 });

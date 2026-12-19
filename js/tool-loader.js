@@ -4,6 +4,65 @@
 (function () {
   const loaded = new Map();
 
+  /* 每个工具脚本对应一个工具页文案域。中文模式 TT 早退不查表，所以词典只在
+   * 英文模式加载（js/tools/i18n/<域>.js）；切换语言后再打开该工具仍会补载。 */
+  const DOMAIN_FOR_FILE = {
+    'js/tools/acl-repair.js': 'aclrepair',
+    'js/tools/app-library.js': 'applib',
+    'js/tools/chain.js': 'chain',
+    'js/tools/convert.js': 'convert',
+    'js/tools/cron-parser.js': 'cron',
+    'js/tools/dev.js': 'dev',
+    'js/tools/diff3.js': 'diff3',
+    'js/tools/dir-move.js': 'dirmove',
+    'js/tools/disk-health.js': 'diskhealth',
+    'js/tools/env-manager.js': 'env',
+    'js/tools/feedback.js': 'feedback',
+    'js/tools/festival.js': 'festival',
+    'js/tools/file-tools.js': 'filetools',
+    'js/tools/file-unlock.js': 'fileunlock',
+    'js/tools/hash.js': 'hash',
+    'js/tools/json-regex.js': 'jsonregex',
+    'js/tools/jwt-debug.js': 'jwt',
+    'js/tools/lan-scan.js': 'lanscan',
+    'js/tools/launch.js': 'launch',
+    'js/tools/life.js': 'life',
+    'js/tools/link-doctor.js': 'linkdoctor',
+    'js/tools/media/audio-cut.js': 'audiocut',
+    'js/tools/media/av-convert.js': 'avconvert',
+    'js/tools/media/av-info.js': 'avinfo',
+    'js/tools/media/batch-ocr.js': 'batchocr',
+    'js/tools/media/exif-view.js': 'exif',
+    'js/tools/media/ffmpeg-setup.js': 'ffmpegsetup',
+    'js/tools/media/img-batch.js': 'imgbatch',
+    'js/tools/media/img-compress.js': 'imgcompress',
+    'js/tools/media/img-dedup.js': 'imgdedup',
+    'js/tools/media/img-scramble.js': 'imgscramble',
+    'js/tools/media/img-stitch.js': 'imgstitch',
+    'js/tools/media/img-watermark.js': 'imgwatermark',
+    'js/tools/media/screen-rec.js': 'screenrec',
+    'js/tools/media/screenshot-ocr.js': 'screenshotocr',
+    'js/tools/media/snip-tool.js': 'snip',
+    'js/tools/media/video-frames.js': 'videoframes',
+    'js/tools/media/video-press.js': 'videopress',
+    'js/tools/media/video-trim.js': 'videotrim',
+    'js/tools/mojibake-fix.js': 'mojibake',
+    'js/tools/net-tools.js': 'nettools',
+    'js/tools/office.js': 'office',
+    'js/tools/op-history.js': 'ophistory',
+    'js/tools/open-check.js': 'opencheck',
+    'js/tools/pdf-pages.js': 'pdfpages',
+    'js/tools/pdf-plus.js': 'pdfplus',
+    'js/tools/qr.js': 'qr',
+    'js/tools/security.js': 'security',
+    'js/tools/subnet-calc.js': 'subnet',
+    'js/tools/sys-tools.js': 'systools',
+    'js/tools/target-size.js': 'targetsize',
+    'js/tools/text-codec.js': 'codec',
+    'js/tools/text-tools.js': 'texttools',
+    'js/tools/win-layout.js': 'winlayout',
+  };
+
   function depsFor(file) {
     const deps = [];
     if (file === 'js/tools/target-size.js' ||
@@ -13,7 +72,17 @@
     if (file === 'js/tools/file-tools.js' || file === 'js/tools/file-unlock.js') {
       deps.push('js/tools/archive-tools.js');
     }
+    if (file === 'js/tools/file-tools.js' || file === 'js/tools/json-regex.js') {
+      deps.push('lib/regex-worker.js');
+    }
     return deps;
+  }
+
+  function dictFor(file) {
+    const domain = DOMAIN_FOR_FILE[file];
+    if (!domain) return '';
+    const lang = (window.i18n && window.i18n.lang) || 'zh';
+    return lang === 'en' ? 'js/tools/i18n/' + domain + '.js' : '';
   }
 
   function loadOne(file) {
@@ -37,8 +106,10 @@
   async function ensure(file) {
     if (!file) return;
     for (const dep of depsFor(file)) await ensure(dep);
+    const dict = dictFor(file);
+    if (dict) await loadOne(dict);
     await loadOne(file);
   }
 
-  window.ToolLoader = { ensure, preload: ensure, depsFor };
+  window.ToolLoader = { ensure, preload: ensure, depsFor, dictFor, DOMAIN_FOR_FILE };
 })();

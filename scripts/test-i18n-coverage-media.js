@@ -11,6 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { readTree } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -20,13 +21,14 @@ const t = (name, fn) => {
   catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
 };
 
-/** 载入工具文案表，返回 { tt, setLang } */
+/** 载入工具文案运行时 + 全部分域词典，返回 { tt, setLang } */
 function loader() {
   const sb = { window: null, globalThis: null, console };
   sb.window = sb;
   sb.globalThis = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'tools', 'i18n.js'), 'utf8'), ctx, { filename: 'i18n.js' });
+  vm.runInContext(readTree('js/tools/i18n', { raw: true }), ctx, { filename: 'i18n-chunks.js' });
   return {
     tt: sb.TT,
     setLang(l) { sb.i18n = { lang: l }; },
@@ -83,13 +85,10 @@ t('I4 未知域也不炸', () => {
 t('I5 表里没有"中文键对应中文值"的假翻译', () => {
   /* 锁的是：为了凑覆盖率把中文原样抄进英文值 —— 等于没翻，
    * 而且会让覆盖率统计失真（看起来 100%，实际还是中文）。 */
-  const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'i18n.js'), 'utf8');
   for (const dom of DOMAINS) {
-    const i = src.indexOf('    ' + dom + ': {');
-    assert.ok(i > 0, '找不到域 ' + dom);
-    const seg = src.slice(i, src.indexOf('\n    },', i));
-    /* 匹配 '中文': '中文' 这种 */
-    const fakes = [...seg.matchAll(/'([^']*[\u4e00-\u9fa5][^']*)':\s*'([^']*[\u4e00-\u9fa5][^']*)'/g)]
+    const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'i18n', dom + '.js'), 'utf8');
+    /* 匹配 '中文': '中文' 这种（每个分域词典单独一个文件，直接扫全文） */
+    const fakes = [...src.matchAll(/'([^']*[\u4e00-\u9fa5][^']*)':\s*'([^']*[\u4e00-\u9fa5][^']*)'/g)]
       .map((m) => m[1]);
     assert.deepStrictEqual(fakes, [], dom + ' 里有假翻译（中文值仍是中文）：' + fakes.join(' | '));
   }

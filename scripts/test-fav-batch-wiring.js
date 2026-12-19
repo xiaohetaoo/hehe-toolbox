@@ -36,6 +36,7 @@ const CSS = readSrc('css/app.css', { raw: true });
 const HTML = readSrc('index.html', { raw: true });
 const LIB = readSrc('lib/fav-batch-ui.js');
 const LOGIC = readSrc('lib/fav-batch.js');
+const LAZY = require('./lib/tool-manifest-helper').loadLazyLib();
 
 console.log('=== FM1 模块加载与引用 ===\n');
 
@@ -43,8 +44,12 @@ t('FM1-1 index.html 加载了 lib/fav-batch.js', () => {
   /* 锁的是：模块文件存在但没被引入 —— 浏览器里 window.FavBatch 是 undefined，
    * 收藏页的批量入口整块不显示（因为代码做了 degrade），
    * 用户完全看不到这个功能，而所有测试都能过。 */
-  /* 锁的是：纯逻辑模块没被引入，renderFavPage 里的 pruneSelection 全是空转。 */
-  assert.ok(/src="lib\/fav-batch\.js"/.test(HTML), 'index.html 没引入 lib/fav-batch.js');
+  assert.ok(HTML.includes('<script src="js/lazy-libs.js">'), 'index.html 没引入 js/lazy-libs.js');
+  /* 锁的是：懒加载组漏掉 fav-batch（收藏页空态回归）。 */
+  assert.deepStrictEqual([...LAZY.GROUPS.favBatch], ['lib/fav-batch.js', 'lib/fav-batch-ui.js'],
+    'favBatch 懒加载组应依次包含 fav-batch.js 与 fav-batch-ui.js');
+  /* 锁的是：删掉静态引入后又跑回首屏同步解析 2900 行，拖慢启动。 */
+  assert.ok(!/src="lib\/fav-batch\.js"/.test(HTML), 'lib/fav-batch.js 应改为按需加载而非首屏静态引入');
 });
 
 t('FM1-2 fav-batch.js 同时支持两种环境导出', () => {
@@ -56,24 +61,26 @@ t('FM1-2 fav-batch.js 同时支持两种环境导出', () => {
 
 t('FM1-3 app.js 有降级：模块缺失时给空态而不是白屏', () => {
   /* 锁的是：硬依赖 —— lib 没加载时整页白屏。
-   * app.js 现在写成 if/else（U 存在就委托，不存在就画空态），
-   * 判据锁 else 那一支：必须是「画一个 card 空态」，不能是抛异常。 */
-  assert.ok(/if \(U\) U\.renderFavPage\(page/.test(APP), 'app.js 没有把收藏页委托给 lib');
-  /* 锁的是：把降级写成抛异常 —— lib 缺失时整页白屏，而不是画空态。 */
+   * 现在收藏页委托给 LazyLib.renderFavPage（内部先显示加载占位，失败/缺失时画空态卡）；
+   * app.js 自身也保留 LazyLib 缺失或无 FavBatchUI 时的空态降级。 */
+  assert.ok(/LazyLib\.renderFavPage\(page/.test(APP), 'app.js 没有把收藏页委托给 LazyLib');
+  /* 锁的是：LazyLib 缺失时没有恢复到旧的 FavBatchUI 直调路径。 */
+  assert.ok(/if \(U\) U\.renderFavPage\(page/.test(APP), 'app.js 缺少直接委托 FavBatchUI 的路径');
+  /* 锁的是：FavBatchUI 也不存在时收藏页空白（降级必须画空态卡而不是抛错）。 */
   assert.ok(/else page\.appendChild\(div\('card'/.test(APP),
     'app.js 没有 FavBatchUI 缺失时的降级');
 });
 
 t('FM1-4 index.html 加载了 lib/fav-batch-ui.js（2026-12-10 补）', () => {
-  /* 锁的是：渲染层文件写好、测过，却没被引入 —— window.FavBatchUI 是 undefined，
-   * app.js 走 else 分支画空态，收藏页整块批量管理功能消失，而
-   * test-fav-batch.js / test-fav-batch-ui.js 全绿。实测就是这个状态。 */
-  assert.ok(/src="lib\/fav-batch-ui\.js"/.test(HTML), 'index.html 没引入 lib/fav-batch-ui.js');
-  /* 锁的是：引入顺序错了 —— app.js 渲染收藏页时现取 window.FavBatchUI，
-   * 排在 app.js 之后就永远是 undefined。 */
-  const ui = HTML.indexOf('lib/fav-batch-ui.js');
-  const app = HTML.indexOf('src="js/app.js"');
-  assert.ok(ui > 0 && app > ui, 'lib/fav-batch-ui.js 必须排在 js/app.js 之前');
+  /* 锁的是：渲染层文件写好、测过，却没被引入 —— 收藏页整块批量管理功能消失。
+   * 现改为懒加载：favBatch 组必须先 fav-batch 后 fav-batch-ui，收藏页 ensure 该组。 */
+  /* 锁的是：favBatch 组内顺序颠倒会导致 fav-batch-ui 找不到 FavBatch 逻辑模块。 */
+  assert.strictEqual(LAZY.GROUPS.favBatch[1], 'lib/fav-batch-ui.js',
+    'favBatch 组第 2 个应为 lib/fav-batch-ui.js');
+  /* 锁的是：收藏页渲染时不触发 ensure，懒加载组永远不被加载。 */
+  assert.ok(/ensure\('favBatch'\)/.test(String(LAZY.renderFavPage)), '收藏页未按需加载 favBatch 组');
+  /* 锁的是：又退回 index.html 静态引入，破坏按需加载。 */
+  assert.ok(!/src="lib\/fav-batch-ui\.js"/.test(HTML), 'lib/fav-batch-ui.js 应改为按需加载');
 });
 
 t('FM1-5 两个 lib 都包在 IIFE 里（2026-12-10 实测的 SyntaxError）', () => {

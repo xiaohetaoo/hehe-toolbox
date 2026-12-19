@@ -47,6 +47,7 @@ interface AppBridge {
   dropKeptPage(toolId: string): boolean;
   applyLang(lang: string): string;
   openSettings(section?: string, capId?: string | null): void;
+  ensureSettings(): Promise<any>;
   toggleTheme(): Promise<void>;
   toggleLang(): Promise<void>;
 }
@@ -67,6 +68,8 @@ interface Window {
   Registry: any;
   TOOL_MANIFEST: any[];
   ToolLoader: any;
+  LazyLib: any;
+  FavBatchUI: any;
   AppCatalog: any;
   OpenCheck: any;
   FileKind: any;

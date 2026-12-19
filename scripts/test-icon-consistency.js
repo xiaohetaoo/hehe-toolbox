@@ -56,7 +56,7 @@ function collectSources() {
       if (e.name.endsWith('.js') || e.name.endsWith('.html')) {
         const rel = path.relative(ROOT, p).split(path.sep).join('/');
         /* 双语词典是数据表，不是界面模板：里面的 ⚠ 是消息正文，不会当图标渲染。 */
-        if (rel !== 'js/i18n.js' && rel !== 'js/tools/i18n.js') out.push(rel);
+        if (rel !== 'js/i18n.js' && rel !== 'js/tools/i18n.js' && !rel.startsWith('js/tools/i18n/')) out.push(rel);
       }
     }
   };

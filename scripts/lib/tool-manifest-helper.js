@@ -20,12 +20,21 @@ function files() {
   return new Set(loadManifest().map((x) => x.file));
 }
 
-function loadToolLoader(doc) {
-  const sb = { window: {}, document: doc || { createElement() { return {}; }, head: { appendChild() {} } } };
+function loadToolLoader(doc, extraWindow) {
+  const sb = { window: Object.assign({}, extraWindow || {}), document: doc || { createElement() { return {}; }, head: { appendChild() {} } } };
   sb.globalThis = sb;
   vm.createContext(sb);
   vm.runInContext(readSrc('js/tool-loader.js', { raw: true }), sb);
   return sb.window.ToolLoader;
+}
+
+/* 在沙箱里加载 js/lazy-libs.js，返回 window.LazyLib（只读 GROUPS/纯函数，不真正注入脚本）。 */
+function loadLazyLib() {
+  const sb = { window: {}, document: { readyState: 'loading', createElement() { return { src: '', onload: null, onerror: null, parentNode: null }; }, head: { appendChild() {} } } };
+  sb.globalThis = sb;
+  vm.createContext(sb);
+  vm.runInContext(readSrc('js/lazy-libs.js', { raw: true }), sb);
+  return sb.window.LazyLib;
 }
 
 function scriptsIn(html) {
@@ -36,4 +45,4 @@ function indexScripts() {
   return scriptsIn(readSrc('index.html', { raw: true }));
 }
 
-module.exports = { ROOT, loadManifest, hasFile, files, loadToolLoader, scriptsIn, indexScripts };
+module.exports = { ROOT, loadManifest, hasFile, files, loadToolLoader, loadLazyLib, scriptsIn, indexScripts };

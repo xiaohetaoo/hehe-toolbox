@@ -25,6 +25,9 @@ const { stripComments } = require('../lib/src-scan');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'i18n.js'), 'utf8');
+/* 工具文案已按域拆成 js/tools/i18n/<域>.js，由 ToolLoader 在英文模式按需加载。
+ * 行为测试仍一次加载全部域，等价于「英文模式把所有域都用过一遍」的目标状态。 */
+const DICT_SRC = readTree('js/tools/i18n', { raw: true });
 
 /* 在沙箱里跑一遍真实现，注入一个可切换语言的 i18n 桩。
  * 这样测的是**同一份源码**，不是它的副本。 */
@@ -34,7 +37,8 @@ function loadWith(lang) {
   sandbox.window = sandbox;
   sandbox.i18n = { lang };
   vm.createContext(sandbox);
-  vm.runInContext(SRC, sandbox);
+  vm.runInContext(SRC, sandbox, { filename: 'js/tools/i18n.js' });
+  vm.runInContext(DICT_SRC, sandbox, { filename: 'js/tools/i18n/*.js' });
   return sandbox;
 }
 
@@ -274,7 +278,7 @@ t('已迁移的每个调用点原文都在英文表里', () => {
     for (const zh of sites) if (!sb.ToolI18n.has(it.domain, zh)) missing.push(it.rel + ' → ' + it.domain + ' → ' + zh);
   }
   assert.deepStrictEqual(missing, [],
-    '这些调用点在英文模式下会漏成中文（补进 js/tools/i18n.js）：\n  ' + missing.join('\n  '));
+    '这些调用点在英文模式下会漏成中文（补进 js/tools/i18n/<域>.js）：\n  ' + missing.join('\n  '));
 });
 
 /* ---- 6. 静态：没有孤儿条目 ---- */

@@ -1,0 +1,42 @@
+/* 工具页文案「mojibake」域：由 js/tools/i18n.js 在英文模式打开对应工具时按需加载。
+ * 中文原文 → 英文；中文模式直接返回调用点字面量，不会加载本文件。 */
+(function (root) {
+  'use strict';
+  root.ToolI18n.define('mojibake', {
+      '① 「锟斤拷」—— UTF-8 文本被按 GBK 读，再转回 UTF-8 时产生的替换字符链。': '① "锟斤拷" — UTF-8 text read as GBK, producing a chain of replacement characters when converted back to UTF-8.',
+      '② GBK / Big5 文本被当成 UTF-8 读 —— 表现为成片的问号、方块或怪字。': '② GBK / Big5 text read as UTF-8 — shows up as runs of question marks, boxes, or strange glyphs.',
+      '③ 「烫烫烫 / 屯屯屯」—— 那是程序 bug 留下的未初始化内存，不是编码问题，': '③ "烫烫烫 / 屯屯屯" — that is uninitialized memory left by a program bug, not an encoding problem,',
+      '「合理度」是综合评分：替换字符和控制字符越多分越低，汉字占比越高分越高。': '"Plausibility" is a combined score: more replacement/control characters lower it, more CJK characters raise it.',
+      '中文环境下最常见的是这三类：': 'These are the three most common cases with Chinese text:',
+      '为什么会出现乱码？': 'Why does garbled text appear?',
+      '分析失败': 'Analysis failed',
+      '分析编码': 'Analyze encoding',
+      '原始': 'Original',
+      '原始内容多半已经丢了，本工具只能恢复还能救回的部分。': 'The original content is usually lost; this tool can only recover what is still salvageable.',
+      '合理度': 'Plausibility',
+      '同一段文字用 A 编码存、用 B 编码读，就会变成一堆认不出的字符。': 'When the same text is stored in one encoding and read in another, it turns into unrecognizable characters.',
+      '复制结果': 'Copy result',
+      '已填入输入框，可以重新分析或复制': 'Inserted into the input box — analyze again or copy',
+      '或从文件分析': 'Or analyze a file',
+      '或者选择一个文件（按原始字节探测编码，比粘贴文本更准）': 'Or choose a file (detects the encoding from raw bytes — more accurate than pasted text)',
+      '所有候选（按合理性排序）': 'All candidates (sorted by plausibility)',
+      '把乱码文本粘贴到这里…（也可以直接选一个文件，按真实字节分析，更准）': 'Paste garbled text here… (or pick a file to analyze its raw bytes — more accurate)',
+      '无候选': 'No candidates',
+      '最可能的结果': 'Most likely result',
+      '检查能否无损转码': 'Check lossless re-encoding',
+      '没有任何办法还原。': 'There is no way to restore it.',
+      '没有可用结果': 'No usable result',
+      '没有选择文件': 'No file selected',
+      '清空': 'Clear',
+      '点任意一行可以把它的结果填回输入框，方便再试一次。': 'Click any row to put its result back into the input box and try again.',
+      '用这个结果重新分析': 'Re-analyze with this result',
+      '解码结果（节选）': 'Decoded result (excerpt)',
+      '请粘贴乱码文本，或选择一个文件': 'Paste garbled text or choose a file',
+      '转换': 'Conversion',
+      '输入': 'Input',
+      '这类通常能完整修复，因为原始字节还在。': 'These can usually be fully repaired because the original bytes are still intact.',
+      '锟斤拷': '锟斤拷 (U+FFFD chain)',
+      '（空）': '(empty)',
+      '分析中…': 'Analyzing…',
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
