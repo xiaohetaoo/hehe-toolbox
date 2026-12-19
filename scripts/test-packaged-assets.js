@@ -142,24 +142,29 @@ const countUnder = (dir) => entries.filter((f) => f.includes(dir)).length;
 
 console.log('asar 条目数: ' + entries.length);
 
-/* ---- 1. tesseract：四个变体都要在 ---- */
-/* tesseract.js 的 worker 按能力选文件：
- *   支持 relaxedsimd → tesseract-core-relaxedsimd.wasm.js
- *   支持 simd       → tesseract-core-simd.wasm.js
- *   都不支持        → tesseract-core.wasm.js
- *   LSTM 模式       → 对应 *-lstm.wasm.js
- * 少任何一个，特定 CPU 上的 OCR 就废。 */
+/* ---- 1. tesseract：只保留应用实际会用到的 LSTM 变体 ---- */
+/* tesseract.js 的 worker 按能力选文件，但本应用两处 createWorker 都传
+ * OEM=1（LSTM_ONLY），运行时只会加载下面三个 *-lstm.wasm.js；非 LSTM 的
+ * 三个 .wasm.js、独立的 .wasm 二进制与 6 份 .js 胶水都不会被引用。
+ * 2026-12-19 体积优化：排除未用变体后 package 内 OCR 引擎从 43.2 MB 降到约 11 MB。
+ * 若以后改用非 LSTM 模式，需把对应三个 `.wasm.js` 加回并同步本清单。 */
 const OCR_VARIANTS = [
-  '/node_modules/tesseract.js-core/tesseract-core.wasm.js',
-  '/node_modules/tesseract.js-core/tesseract-core-simd.wasm.js',
-  '/node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm.js',
   '/node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
   '/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
   '/node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js'
 ];
 const missingOcr = OCR_VARIANTS.filter((p) => !has(p));
 chk(missingOcr.length === 0,
-    'OCR 引擎全部变体都在包里' + (missingOcr.length ? ' -> 缺失：' + missingOcr.map((s) => path.basename(s)).join(', ') : ''));
+    'OCR 引擎 LSTM 变体都在包里' + (missingOcr.length ? ' -> 缺失：' + missingOcr.map((s) => path.basename(s)).join(', ') : ''));
+const notNeededOcr = [
+  '/node_modules/tesseract.js-core/tesseract-core.wasm.js',
+  '/node_modules/tesseract.js-core/tesseract-core-simd.wasm.js',
+  '/node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm.js',
+  '/node_modules/tesseract.js-core/tesseract-core-lstm.wasm'
+];
+const stillPackedOcr = notNeededOcr.filter((p) => has(p));
+chk(stillPackedOcr.length === 0,
+    'OCR 未使用的非 LSTM/独立 wasm 变体没有进包' + (stillPackedOcr.length ? ' -> 仍在包里：' + stillPackedOcr.map((s) => path.basename(s)).join(', ') : ''));
 chk(has('/node_modules/tesseract.js/dist/worker.min.js'), 'tesseract worker.min.js 在包里');
 
 /* ---- 2. pdf.js：入口与 worker 都要在 ---- */
@@ -169,6 +174,16 @@ chk(has('/node_modules/pdfjs-dist/build/pdf.worker.min.js'), 'pdf.js worker 在�
 /* ---- 3. opencc / pdf-lib：实际被 <script> 引用的那份 ---- */
 chk(has('/node_modules/opencc-js/dist/umd/full.js'), 'opencc umd/full.js 在包里（简繁转换必需）');
 chk(has('/node_modules/pdf-lib/dist/pdf-lib.min.js'), 'pdf-lib dist 版在包里（PDF 合并必需）');
+const unusedLibs = [
+  ['opencc-js/dist/esm/', '/node_modules/opencc-js/dist/esm/'],
+  ['opencc-js/dist/umd/cn2t.js', '/node_modules/opencc-js/dist/umd/cn2t.js'],
+  ['pdf-lib/dist/pdf-lib.js', '/node_modules/pdf-lib/dist/pdf-lib.js'],
+  ['pdf-lib/dist/pdf-lib.esm.js', '/node_modules/pdf-lib/dist/pdf-lib.esm.js'],
+  ['zlibjs/', '/node_modules/zlibjs/']
+];
+const stillPackedLibs = unusedLibs.filter(([, p]) => has(p));
+chk(stillPackedLibs.length === 0,
+    '未使用的库构建产物没有进包' + (stillPackedLibs.length ? ' -> 仍在包里：' + stillPackedLibs.map(([n]) => n).join(', ') : ''));
 
 /* ---- 4. QR / 其它 <script> 依赖（五个页面都要核对，R24-50） ---- */
 const htmlSrcs = [];
