@@ -29,12 +29,12 @@
     { id: 'security', name: '安全与密码', nameEn: 'Security',          icon: 'lock',     desc: '密码生成、强度检测、剪贴板', descEn: 'Password generation, strength check, clipboard',
       intro: '生成强密码、检测已有密码的强度、管理剪贴板历史。剪贴板会按形态识别令牌、私钥、连接串这类敏感内容并提醒清理，也能把刚复制的路径、网址、颜色值直接变成可执行的动作。',
       introEn: 'Generate strong passwords, check the strength of existing ones, keep a clipboard history. The clipboard spots tokens, private keys and connection strings by shape and offers to purge them, and turns a copied path, URL or color into one-click actions.' },
-    { id: 'launch',   name: '快捷启动',   nameEn: 'Launchers',         icon: 'zap',      desc: '快捷启动栏、命令收藏、全局搜索', descEn: 'Quick launch bar, saved commands, global search',
-      intro: '把常用程序和命令钉在一处，点一下就启动，不必再翻开始菜单或记路径。命令收藏存的是一组可重复执行的命令行，带参数占位。',
-      introEn: 'Pin the programs and commands you use often, launch them in one click — no more Start menu digging or memorizing paths. Saved commands hold reusable command lines with parameter placeholders.' },
     { id: 'life',     name: '生活辅助',   nameEn: 'Everyday',          icon: 'coffee',   desc: '番茄钟、日历农历、便签、标尺', descEn: 'Pomodoro, calendar & lunar, notes, ruler',
       intro: '和干活没直接关系、但每天都会用到的小东西：番茄钟与倒计时、带农历与节气的日历、便签待办、屏幕标尺与坐标取点、文本朗读。',
-      introEn: 'The small things you reach for daily: pomodoro and countdown timers, a calendar with lunar dates and solar terms, sticky notes and to-dos, an on-screen ruler and coordinate picker, and text-to-speech.' }
+      introEn: 'The small things you reach for daily: pomodoro and countdown timers, a calendar with lunar dates and solar terms, sticky notes and to-dos, an on-screen ruler and coordinate picker, and text-to-speech.' },
+    { id: 'launch',   name: '快捷启动',   nameEn: 'Launchers',         icon: 'zap',      desc: '快捷启动栏、命令收藏、全局搜索', descEn: 'Quick launch bar, saved commands, global search',
+      intro: '把常用程序和命令钉在一处，点一下就启动，不必再翻开始菜单或记路径。命令收藏存的是一组可重复执行的命令行，带参数占位。',
+      introEn: 'Pin the programs and commands you use often, launch them in one click — no more Start menu digging or memorizing paths. Saved commands hold reusable command lines with parameter placeholders.' }
   ];
   /* 按当前界面语言取模块名。调用点很多，统一收在这里，
      免得每个渲染位置都写一遍 `i18n.lang === 'en' ? m.nameEn : m.name`。 */
