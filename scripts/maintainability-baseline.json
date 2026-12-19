@@ -4,14 +4,14 @@
   "cjkSourceAssertions": 414,
   "giantFiles": {
     "main.js": 2736,
-    "js/app.js": 2874,
-    "ipc/dir-acl-links.js": 1876,
+    "js/app.js": 2867,
+    "ipc/dir-acl-links.js": 1835,
     "ipc/media-ffmpeg.js": 1860,
-    "ipc/fs-ops.js": 1674,
-    "js/tools/sys-tools.js": 1715,
-    "js/tools/file-tools.js": 1554,
+    "ipc/fs-ops.js": 1635,
+    "js/tools/sys-tools.js": 1704,
+    "js/tools/file-tools.js": 1551,
     "js/ui.js": 1425,
-    "lib/settings-panel.js": 2182
+    "lib/settings-panel.js": 2176
   },
   "complexity": {
     "main.js": {

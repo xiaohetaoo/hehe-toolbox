@@ -87,18 +87,7 @@
        *     而 fmtDate 内部一串 getFullYear/getMonth 会把它渲染成
        *     "NaN-NaN-NaN NaN:NaN:NaN" —— 用户看到的是乱码而不是「取不到」。
        * 拿不到就显示 "-"，这是项目一贯的诚实原则。 */
-      function fmtBoot(v) {
-        if (v == null || v === '') return '-';
-        let ms;
-        if (typeof v === 'number') ms = v;
-        else {
-          const s = String(v).trim();
-          const m = s.match(/^\/Date\(([-+]?\d+)\)\/$/);   // PS 5.1 的形态
-          ms = m ? Number(m[1]) : new Date(s).getTime();
-        }
-        if (!Number.isFinite(ms)) return '-';
-        return fmtDate(ms);
-      }
+      function fmtBoot(v) { return window.SysFormat.fmtBoot(v, fmtDate); }
       /* 标题左侧的图标走统一的 SVG 图标库（用 card-title 自带的主色图标位），
        * 不再往标题文字里塞 emoji —— emoji 的字重、基线、颜色都不受控，
        * 在本项目的深色主题下还会被系统换成彩色字形，和整套线性图标对不上。 */

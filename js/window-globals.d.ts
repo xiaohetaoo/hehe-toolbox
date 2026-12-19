@@ -58,6 +58,10 @@ interface Window {
   ui: any;
   UiFormat: any;
   UiTable: any;
+  SearchHighlight: any;
+  SysFormat: any;
+  SettingsFormat: any;
+  FileToolsUtil: any;
   i18n: any;
   Channels: any;
   Registry: any;

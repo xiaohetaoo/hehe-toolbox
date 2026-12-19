@@ -352,16 +352,9 @@
      首页与标题栏共用同一套「结果行」渲染，避免两处搜索长得不一样。
      命中词要标出来：用户打了「合并」，结果里就得看见「合并」两个字在哪，
      否则一屏十几行看过去分不清为什么这条被搜出来。 */
-  function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-  function highlightHit(text, q) {
-    const safe = window.ui.escapeHtml(text == null ? '' : text);
-    const tokens = String(q || '').trim().split(/\s+/).filter(Boolean)
-      .map(t => escapeRe(window.ui.escapeHtml(t)));
-    if (!tokens.length) return safe;
-    // 长词优先，否则「合并」可能被更短的「合」抢先切碎，标红范围会变碎
-    tokens.sort((a, b) => b.length - a.length);
-    return safe.replace(new RegExp('(' + tokens.join('|') + ')', 'gi'), '<mark class="sr-hit">$1</mark>');
-  }
+  /* 搜索命中高亮在 lib/search-highlight.js（UMD）；保持同名绑定供页面内调用。 */
+  const { highlightHit: _highlightHit } = window.SearchHighlight;
+  function highlightHit(text, q) { return _highlightHit(text, q, window.ui.escapeHtml); }
   function searchResultRow(t, q) {
     const mod = R.MODULES.find(m => m.id === t.module);
     const row = div('search-result');

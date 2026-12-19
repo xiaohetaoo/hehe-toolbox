@@ -43,4 +43,25 @@ t('16c UiFormat.escapeHtml 必须转义五类字符', () => {
   assert.strictEqual(UF.escapeHtml(null), 'null');
 });
 
+t('16d SearchHighlight 命中词转义并标红', () => {
+  const SH = require('../lib/search-highlight');
+  assert.strictEqual(SH.escapeRe('a.b'), 'a\\.b');
+  assert.ok(SH.highlightHit('a<b', '<').includes('<mark class="sr-hit">&lt;</mark>'));
+  assert.strictEqual(SH.highlightHit('abc', ''), 'abc');
+});
+
+t('16e 拆分出的辅助模块基本行为', () => {
+  const SF = require('../lib/sys-format');
+  assert.strictEqual(SF.fmtBoot(null, () => 'x'), '-');
+  const ST = require('../lib/settings-format');
+  assert.strictEqual(ST.hotkeyErrorText([{ reason: 'reserved' }], (k) => k), 'settings.hotkeyReserved');
+  const FU = require('../lib/file-tools-util');
+  assert.strictEqual(FU.canWriteOnPage({ isConnected: false }, 1), false);
+  assert.strictEqual(FU.snapMatches({ dir: 'd', from: 'a', to: 'b', rec: false }, 'd', 'a', 'b', false), true);
+  const HF = require('../lib/hash-file');
+  assert.strictEqual(typeof HF.createHashFileMulti, 'function');
+  const CL = require('../lib/collect-links');
+  assert.strictEqual(typeof CL({ fsp: {}, path: require('path') }), 'function');
+});
+
 done();

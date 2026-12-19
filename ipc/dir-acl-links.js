@@ -204,48 +204,7 @@ async function rmQueryLockers(paths) {
   return { paths: list, missing, lockers: uniq };
 }
 
-async function collectLinks(root, opts) {
-  const o = opts || /** @type {typeof opts} */ ({});
-  const maxEntries = o.maxEntries || 200000;
-  const wantSize = !!o.wantSize;
-  const found = [];
-  let scanned = 0, truncated = false;
-  /* 【wantSize：一次遍历同时给出体积与链接】
-   * 搬家预检本来既要「要复制多少字节」（links.dirSize）又要「有几个链接」
-   * （collectLinks），于是就同一棵树走两遍 —— 目录项读两遍、文件还各 stat 一遍。
-   * 大目录上预检要等很久，而两个数的遍历规则（不跟随链接）本来就一样。
-   * 需要体积时在这里顺带累加，两份数据出自同一次遍历。 */
-  let bytes = 0, files = 0, dirs = 0;
-  const stack = [path.resolve(root)];
-
-  while (stack.length) {
-    const cur = stack.pop();
-    let ents;
-    try { ents = await fsp.readdir(cur, { withFileTypes: true }); }
-    catch (err) { continue; }   // 无权限/已消失的目录跳过即可
-    dirs++;
-
-    for (const d of ents) {
-      scanned++;
-      if (scanned > maxEntries) { truncated = true; break; }
-      const full = path.join(cur, d.name);
-
-      /* isSymbolicLink() 对 junction 也返回 true —— 这正是我们要找的 */
-      if (d.isSymbolicLink()) {
-        found.push(full);
-        continue;    // 关键：不进入链接，否则会把目标树当成本目录树
-      }
-      if (d.isDirectory()) { stack.push(full); continue; }
-      if (wantSize && d.isFile()) {
-        /* 与 lib/links.js 的 dirSize 同规则：链接不占本卷空间，跳过；
-         * 普通文件按真实大小累加（读不到就跳过，不编数字）。 */
-        try { const st = await fsp.stat(full); bytes += st.size; files++; } catch (err) {}
-      }
-    }
-    if (truncated) break;
-  }
-  return { links: found, scanned, truncated, bytes, files, dirs };
-}
+const collectLinks = require('../lib/collect-links')({ fsp, path });
 
 function relKey(root, full) {
   const r = path.resolve(root);

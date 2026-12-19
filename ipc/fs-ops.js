@@ -814,49 +814,10 @@ const HASH_ALGOS = ['md5', 'sha1', 'sha256', 'sha512'];
  *
  * 【顺带修】原来用 `fs.statSync(p)` 在主进程同步阻塞：大文件操作期间
  * 整个 UI（含 1.5 秒一次的 sys:stats 推送）都会卡住。改成 await fsp.stat。 */
-async function hashFileMulti(p, algos) {
-  const list = (Array.isArray(algos) && algos.length ? algos : ['sha256']);
-  for (const a of list) if (!HASH_ALGOS.includes(a)) throw new Error('不支持的算法: ' + a);
-  const uniq = [...new Set(list)];
-  const hashers = Object.fromEntries(uniq.map((a) => [a, crypto.createHash(a)]));
-  const st = await fsp.stat(p);          // 异步，不阻塞事件循环
-  /* 【必须登记成任务】原来只发进度、不进任务表：大文件算到一半，任务指示器里看不到、
-   * job:kill 也找不到 id —— 用户只能干等或者强关窗口。id 用 'job' 前缀（哈希计算），
-   * 分级是 bg（离页继续、指示器可见）。 */
-  const id = 'job' + ctx.nextJobSeq();
-  const cancelRef = { canceled: false };
-  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: '哈希计算：' + path.basename(p) });
-  setLatestCancelable(() => { cancelRef.canceled = true; });
-  try {
-    return await new Promise((resolve, reject) => {
-      let done = 0, last = 0, settled = false;
-      const rs = fs.createReadStream(p, { highWaterMark: 1 << 20 });
-      const finish = (err, val) => {
-        if (settled) return;
-        settled = true;
-        try { rs.destroy(); } catch (e) {}
-        if (err) reject(err); else resolve(val);
-      };
-      rs.on('data', (chunk) => {
-        /* 取消要能打断单个大文件：每个数据块看一眼，而不是等整个文件读完。 */
-        if (cancelRef.canceled) return finish(new Error('已取消'));
-        for (const a of uniq) hashers[a].update(chunk);
-        done += chunk.length;
-        if (Date.now() - last > 200) {
-          last = Date.now();
-          /* id 是任务 id（任务指示器/取消用），file 是源路径（渲染层按它认自己的进度） */
-          send('job:progress', { id, kind: 'hash', file: p, done, total: st.size });
-        }
-      });
-      rs.on('end', () => {
-        const hex = {};
-        for (const a of uniq) hex[a] = hashers[a].digest('hex');
-        finish(null, { hex, size: st.size });
-      });
-      rs.on('error', (err) => finish(err));
-    });
-  } finally { jobs.delete(id); }
-}
+const hashFileMulti = require('../lib/hash-file').createHashFileMulti({
+  fs, fsp, path, crypto, jobs, setLatestCancelable, send,
+  nextJobSeq: () => ctx.nextJobSeq(), HASH_ALGOS,
+});
 handle(CH.FS.HASH_FILE_MULTI, async (e, p, algos) => hashFileMulti(p, algos));
 
 /* 单算法通道 fs:hash-text 已移除，理由同上：文本页走 -multi 版本。 */

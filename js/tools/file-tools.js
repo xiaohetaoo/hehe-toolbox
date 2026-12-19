@@ -38,13 +38,10 @@
   /* 【批量操作统一收尾】离页后不弹跨页失败弹窗/完成 toast，也跳过旧页面的后续刷新；
    * 拆出函数是为了避免给两个批量执行回调继续堆分支（巨型文件复杂度棘轮）。
    * report 由调用方提供，保留两处 alertBox(文本, 标题) 的原始参数形态。 */
-  async function finishBatchOnPage(page, ok, failures, report) {
-    if (page.isConnected === false) return false;
-    if (failures.length) await report();
-    else toast(T('完成：成功 {v0} 个', { v0: ok }), 'success');
-    return true;
+  const { canWriteOnPage, snapMatches } = window.FileToolsUtil;
+  function finishBatchOnPage(page, ok, failures, report) {
+    return window.FileToolsUtil.finishBatchOnPage(page, ok, failures, report, toast, T);
   }
-  const canWriteOnPage = (pg, v) => v && pg.isConnected !== false; const snapMatches = (s, d, f, t, r) => !!(s && s.dir === d && s.from === f && s.to === t && s.rec === r);
 
   /* ---------- 批量重命名 ---------- */
   const T = (zh, vars) => (typeof TT === 'function' ? TT('filetools', zh, vars) : zh);

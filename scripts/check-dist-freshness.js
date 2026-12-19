@@ -84,6 +84,12 @@ const MUST_EXIST = [
   'lib/ui-table.js',
   'lib/cmd-sanitize.js',
   'lib/dshow-parse.js',
+  'lib/search-highlight.js',
+  'lib/sys-format.js',
+  'lib/settings-format.js',
+  'lib/file-tools-util.js',
+  'lib/hash-file.js',
+  'lib/collect-links.js',
 ];
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
