@@ -3,6 +3,8 @@
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { invoke, on, isDesktop } = window.api;
+  const UiFormat = window.UiFormat;
+  const { fmtBytes, fmtNum, pad2, fmtTime, fmtDate, debounce, escapeHtml } = UiFormat;
 
   /* ---------- DOM 构建 ---------- */
   function h(tag, attrs, ...children) {
@@ -99,16 +101,7 @@
   const icon = (name, cls) => { const t = h('span'); t.innerHTML = window.iconSvg(name, cls); return t.firstChild; };
   const iconLg = (name, cls) => { const t = h('span'); t.innerHTML = window.iconSvgLg(name, cls); return t.firstChild; };
 
-  /* ---------- 格式化 ---------- */
-  function fmtBytes(n, digits = 1) {
-    if (n == null || isNaN(n)) return '-';
-    if (n < 1024) return n + ' B';
-    const units = ['KB', 'MB', 'GB', 'TB'];
-    let i = -1; let v = n;
-    do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
-    return v.toFixed(v >= 100 ? 0 : digits) + ' ' + units[i];
-  }
-  function fmtNum(n) { return (n || 0).toLocaleString('zh-CN'); }
+  /* ---------- 格式化（实现见 lib/ui-format.js） ---------- */
   /* ui.js 是最底层的组件库，加载早于 app.js，拿不到那边的 T()。
    * 这里自己包一层：i18n 还没加载时回退到传入的中文默认值，
    * 保证组件库单独被引用（或加载顺序异常）时也不会抛错、不显示空白。 */
@@ -133,41 +126,7 @@
     return fallback;
   };
 
-  function pad2(n) { return String(n).padStart(2, '0'); }
-  function fmtTime(ms) {
-    /* 【无效毫秒必须给占位符，别拼出 "NaN 时 NaN 分"】
-     * 与 fmtDate 同一类问题：Math.floor(NaN / 1000) 是 NaN，两个 if 都不成立，
-     * 最后拼出 "NaN 时 NaN 分" 这种半截乱码。时长来自 ffprobe 等外部输出，
-     * 取不到时有 undefined / NaN 两种形态，都收口成 '-'。
-     * 负数按 0 处理（"还剩 -1 秒"没意义，但也不该显示 '-'）。 */
-    if (ms == null || !isFinite(ms)) return '-';
-    if (ms < 0) ms = 0;
-    const s = Math.floor(ms / 1000);
-    const U_SEC = TT('unit.sec', '秒');
-    const U_MIN = TT('unit.min', '分');
-    const U_HOUR = TT('unit.hour', '时');
-    if (s < 60) return s + ' ' + U_SEC;
-    const m = Math.floor(s / 60);
-    if (m < 60) return m + ' ' + U_MIN + ' ' + (s % 60) + ' ' + U_SEC;
-    return Math.floor(m / 60) + ' ' + U_HOUR + ' ' + (m % 60) + ' ' + U_MIN;
-  }
-  function fmtDate(ts, withTime = true) {
-    /* 【无效时间戳必须给占位符，不能拼出 "NaN-NaN-NaN"】
-     * new Date(undefined) 得到 Invalid Date，四个 getter 全返回 NaN，
-     * 界面上的效果是一长串 "NaN-NaN-NaN NaN:NaN:NaN" —— 比留空更难排查。
-     * 调用方有的做了守卫（clip-actions 先判 st.mtime），有的没有：还原点的
-     * 创建时间、剪贴板历史的时间都来自 PowerShell / IPC，字段解析失败就是
-     * undefined。统一在这里挡。ts === 0 是合法的 1970 时间点，要照常显示。 */
-    if (ts == null || ts === '') return '-';
-    const d = new Date(ts);
-    if (Number.isNaN(d.getTime())) return '-';
-    const base = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    return withTime ? `${base} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` : base;
-  }
-  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-  /* ---------- Toast ---------- */
+    /* ---------- Toast ---------- */
   let toastBox = null;
   /* 非字符串输入（Error / 抛出的字符串 / 普通对象）统一成可读文本；全空时落到 common.opFailed */
   const toastText = (m) => (typeof m === 'string' && m) || (m && m.message) || (m != null && typeof m !== 'object' && String(m)) || TT('common.opFailed', '操作失败');
@@ -365,99 +324,9 @@
     } catch (e) { toast(TT('dialog.copyFailPrefix', '复制失败：') + window.api.errText(e), 'error'); return false; }
   }
 
-  /* ---------- 表格 ---------- */
-  function renderTable({ columns, rows, rowKey, onRowClick, empty }) {
-    // 空态文案也要跟随语言（表格在工具页很常见，但默认值是中文）
-    if (empty == null) empty = TT('table.empty', '暂无数据');
-    // columns: {key, title, width?, render?(row), sortable?, sortVal?(row)}
-    const wrap = div('table-scroll');
-    const table = h('table', { class: 'table' });
-    const thead = h('thead');
-    const trh = h('tr');
-    let sort = { key: null, dir: 1 };
-    const tbody = h('tbody');
-    const headCells = new Map();
-    /* th 只建一次、排序只改 aria-sort 与箭头：重建会把键盘焦点弄丢 */
-    function drawHead() {
-      trh.innerHTML = '';
-      for (const c of columns) {
-        const th = h('th', { scope: 'col', class: c.sortable ? 'sortable' : '', tabindex: c.sortable ? '0' : null, style: c.width ? { width: c.width } : null }, c.title);
-        if (c.sortable) {
-          const arrow = h('span', { class: 'sort-arrow' });
-          th.appendChild(arrow);
-          th.__arrow = arrow;
-          const doSort = () => {
-            if (sort.key === c.key) sort.dir *= -1; else sort = { key: c.key, dir: 1 };
-            drawBody();
-            syncHead();
-          };
-          th.addEventListener('click', doSort);
-          th.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doSort(); }
-          });
-        }
-        if (c.sortable) headCells.set(c.key, th);
-        trh.appendChild(th);
-      }
-      syncHead();
-    }
-    function syncHead() {
-      for (const [key, th] of headCells) {
-        const active = sort.key === key;
-        th.setAttribute('aria-sort', active ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
-        th.__arrow.textContent = active ? (sort.dir > 0 ? '▲' : '▼') : '';
-      }
-    }
-    function drawBody() {
-      tbody.innerHTML = '';
-      let data = [...rows];
-      if (sort.key) {
-        const c = columns.find(x => x.key === sort.key);
-        const val = c.sortVal || ((r) => r[c.key]);
-        /* 数字走减法，其余 localeCompare+numeric：否则 file10 会排在 file9 前面 */
-        data.sort((a, b) => {
-          const va = val(a), vb = val(b);
-          let r;
-          if (typeof va === 'number' && typeof vb === 'number') r = va - vb;
-          else {
-            const sa = va == null ? '' : String(va);
-            const sb = vb == null ? '' : String(vb);
-            r = sa.localeCompare(sb, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
-          }
-          if (r < 0) r = -1; else if (r > 0) r = 1;
-          return r * sort.dir;
-        });
-      }
-      if (!data.length) {
-        tbody.appendChild(h('tr', null, h('td', { colspan: columns.length, style: { textAlign: 'center', color: 'var(--text-3)', padding: '24px' } }, empty)));
-      }
-      for (const r of data) {
-        const tr = h('tr', { dataset: rowKey ? { key: r[rowKey] } : null });
-        if (onRowClick) {
-          tr.tabIndex = 0;
-          tr.addEventListener('click', (e) => onRowClick(r, tr, e));
-          tr.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowClick(r, tr, e); }
-          });
-        }
-        for (const c of columns) {
-          const td = h('td');
-          const v = c.render ? c.render(r, td) : r[c.key];
-          if (v != null && !(v instanceof Node)) td.appendChild(document.createTextNode(String(v)));
-          else if (v instanceof Node) td.appendChild(v);
-          tr.appendChild(td);
-        }
-        tbody.appendChild(tr);
-      }
-    }
-    /* trh 必须挂进 thead：漏了它表格照常出数据，只是没有列标题（静默失效） */
-    thead.appendChild(trh);
-    drawHead(); drawBody();
-    table.appendChild(thead); table.appendChild(tbody);
-    wrap.appendChild(table);
-    wrap.refresh = () => { drawBody(); };
-    return wrap;
-  }
+  /* ---------- 表格（实现见 lib/ui-table.js） ---------- */
+  const UiTable = window.UiTable;
+  function renderTable(opts) { return UiTable.renderTable({ h, div, TT, NodeCtor: Node }, opts); }
 
   /* ---------- 开关 ---------- */
   /* 【开关必须是键盘可达的】

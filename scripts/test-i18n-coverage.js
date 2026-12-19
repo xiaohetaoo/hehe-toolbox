@@ -256,7 +256,9 @@ t('10 个模块都有 descEn', () => {
 
 /* ---- 7. ui.js 的公共默认文案要能跟随语言 ---- */
 t('ui.js 的默认文案走 i18n 而不是写死中文', () => {
-  const usrc = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
+  const uiSrc = read('js/ui.js');
+  /* 格式化与表格组件拆到 lib 后，默认文案跟着模块走；把三份合并起来查。 */
+  const usrc = uiSrc + read('lib/ui-format.js') + read('lib/ui-table.js');
   const offenders = [];
   /* 这几个以前是**参数默认值**里的中文字面量：参数默认值在函数定义时
    * 就求值了，切语言后不会跟着变，所以必须挪到函数体里用 TT() 取。 */

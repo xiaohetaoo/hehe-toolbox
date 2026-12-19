@@ -56,6 +56,8 @@ interface Window {
   hehe: HeheBridge;
   App: AppBridge;
   ui: any;
+  UiFormat: any;
+  UiTable: any;
   i18n: any;
   Channels: any;
   Registry: any;

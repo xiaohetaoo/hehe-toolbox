@@ -700,15 +700,12 @@ t('R39-02 只有 title 一个文字来源的控件必须走 TT，且中英表都
 });
 
 t('R39-03 时间格式化遇到空值与非法输入不能拼出 NaN-NaN-NaN', () => {
-  const s = readSrc('js/ui.js');
-  const at = s.indexOf('function fmtDate');
-  const body = s.slice(at, at + 900);
-  /* 锁的是：undefined / '' / Invalid Date 直接进模板会变成 NaN-NaN-NaN NaN:NaN:NaN，
-   * 表格里一整列都是这种垃圾串；入口必须统一返回占位符 '-'。 */
-  assert.ok(/ts == null \|\| ts === ''/.test(body), 'fmtDate 未拦空值');
-  assert.ok(/Number\.isNaN\(d\.getTime\(\)\)/.test(body), 'fmtDate 未拦 Invalid Date');
-  /* 锁的是：拦下来之后必须真的返回 '-'，只写 if 不返回等于没修。 */
-  assert.ok(/return '-';/.test(body), 'fmtDate 缺少占位返回');
+  const UF = require('../lib/ui-format');
+  /* 锁的是：undefined / '' / Invalid Date 直接进模板会变成 NaN-NaN-NaN NaN:NaN:NaN。 */
+  for (const bad of [null, undefined, '', 'not-a-date', NaN]) {
+    assert.strictEqual(UF.fmtDate(bad), '-', 'fmtDate(' + String(bad) + ') 应返回占位符');
+  }
+  assert.strictEqual(UF.fmtDate(new Date(2020, 0, 2, 3, 4, 5).getTime()), '2020-01-02 03:04:05');
 });
 
 /* 锁的是：MERGE_PARTS 是最容易遇到「清单被手改/断电截断」的入口，
@@ -838,10 +835,12 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：fmtTime(undefined/NaN) 会走到最外层分支拼出 "NaN 时 NaN 分" ——
    * 与第十三轮 fmtDate 的 "NaN-NaN-NaN" 是同一个坑，当时只补了 fmtDate。 */
   t('R43-06 fmtTime 遇到无效毫秒要给占位符', () => {
-    const s = readSrc('js/ui.js');
-    /* 锁的是：入口必须有 null/NaN 守卫。 */
-    assert.ok(/function fmtTime\(ms\) \{[\s\S]{0,500}?if \(ms == null \|\| !isFinite\(ms\)\) return '-';/.test(s),
-      'fmtTime 缺无效值守卫（会拼出 NaN 时 NaN 分）');
+    const UF = require('../lib/ui-format');
+    /* 锁的是：fmtTime(undefined/NaN) 会拼出 "NaN 时 NaN 分"。 */
+    for (const bad of [null, undefined, NaN, Infinity, -Infinity]) {
+      assert.strictEqual(UF.fmtTime(bad), '-', 'fmtTime(' + String(bad) + ') 应返回占位符');
+    }
+    assert.ok(typeof UF.fmtTime(5000) === 'string' && UF.fmtTime(5000) !== '-', 'fmtTime(5000) 应返回可读时长');
   });
 
   /* 锁的是：`.textarea` 在 app.css 里不存在（只有 `textarea.input`），

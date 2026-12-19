@@ -157,6 +157,8 @@
        必须在 ui.js 与所有工具页之前加载 —— 它们渲染时要同步读 Prefs.get()，
        而且 ui.js 的 expandDroppedPaths 会在拖拽时按它取上限。 -->
   <script src="lib/prefs-spec.js"></script>
+  <script src="lib/ui-format.js"></script>
+  <script src="lib/ui-table.js"></script>
   <script src="js/ui.js"></script>
   <!-- 状态行语义状态（window.Status）：工具页用它判断「在跑 / 已完成 / 已离开」，
        不再拿中文文案做正则匹配。必须排在所有 js/tools/*.js 之前。 -->

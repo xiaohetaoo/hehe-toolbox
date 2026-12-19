@@ -60,6 +60,8 @@ const fakeDocument = {
 /* ui.js 只读 window/api/Channels，缺的补空实现即可 */
 const fakeWindow = {
   Channels: { CHANNELS: {} },
+  UiFormat: require('../lib/ui-format'),
+  UiTable: require('../lib/ui-table'),
   api: { invoke: async () => null, on: () => {}, isDesktop: false },
   addEventListener() {}, removeEventListener() {},
   matchMedia: () => ({ matches: false, addEventListener() {} }),

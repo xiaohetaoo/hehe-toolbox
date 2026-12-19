@@ -80,6 +80,8 @@ const MUST_EXIST = [
   'lib/fav-batch-ui.js',
   'lib/dedupe-delete.js',
   'lib/onboarding-entry.js',
+  'lib/ui-format.js',
+  'lib/ui-table.js',
 ];
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);

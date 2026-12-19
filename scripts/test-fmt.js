@@ -27,4 +27,20 @@ t('16a fmtBytes：null/undefined 不能变成 "null B"', () => {
   assert.strictEqual(TS.fmtBytes(1024), '1.0 KB');
 });
 
+t('16b UiFormat.fmtBytes：负数与非有限值不能拼出 NaN/Infinity', () => {
+  const UF = require('../lib/ui-format');
+  for (const v of [null, undefined, NaN, Infinity, -Infinity, -1]) {
+    assert.strictEqual(UF.fmtBytes(v), '-', 'fmtBytes(' + String(v) + ') 应为 "-"');
+  }
+  assert.strictEqual(UF.fmtBytes(0), '0 B');
+  assert.strictEqual(UF.fmtBytes(1023), '1023 B');
+  assert.strictEqual(UF.fmtBytes(1024), '1.0 KB');
+});
+
+t('16c UiFormat.escapeHtml 必须转义五类字符', () => {
+  const UF = require('../lib/ui-format');
+  assert.strictEqual(UF.escapeHtml('<a href="x">&\'</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
+  assert.strictEqual(UF.escapeHtml(null), 'null');
+});
+
 done();

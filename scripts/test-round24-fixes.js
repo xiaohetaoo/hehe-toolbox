@@ -100,6 +100,7 @@ t('R24-30 四个 PDF 操作共用同一 busy 句柄', () => {
   assert.ok(/pdfGuardState/.test(office) && /state:\s*pdfGuardState/.test(office));
 });
 const uiSrc = js('js/ui.js');
+const uiTableSrc = js('lib/ui-table.js');
 t('R24-30 ui.guard 支持共享 state', () => {
   /* 锁的是：R24-30 guard 的 busy 由闭包私有，调用方无法共用。 */
   assert.ok(/o\.state/.test(uiSrc) && /state\.busy/.test(uiSrc));
@@ -182,7 +183,7 @@ t('R24-38 弹窗具备 dialog 语义与焦点恢复', () => {
 });
 t('R24-38 可排序表头键盘可达且带 aria-sort', () => {
   /* 锁的是：R24-38 表头仅 click，键盘用户无法排序。 */
-  assert.ok(/aria-sort/.test(uiSrc) && /tabindex: c\.sortable/.test(uiSrc));
+  assert.ok(/aria-sort/.test(uiTableSrc) && /tabindex: c\.sortable/.test(uiTableSrc));
 });
 t('R24-39 toast 有 aria-live 与 alert', () => {
   /* 锁的是：R24-39 读屏器不播报错误 toast。 */
