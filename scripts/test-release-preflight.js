@@ -95,4 +95,35 @@ t('RP4 商店提交提示的大小与 SHA-256 必须匹配 dist 现包', () => {
   } finally { clean(root); }
 });
 
+t('RP5 writeStorePrompt 可新建/刷新商店提交文案并让校验通过', () => {
+  const root = tmpRoot();
+  try {
+    write(root, 'package.json', JSON.stringify({
+      version: '0.12.9',
+      build: { appx: { identityName: 'TEST.ID', publisher: 'CN=TEST', publisherDisplayName: '测试者' } },
+    }));
+    write(root, 'docs/release-notes/v0.12.9.md', '# v0.12.9\n\n本版新增首页引导与发版预检。\n');
+    write(root, 'docs/decisions/store-submit-0.12.8-prompt.md', '| 预期包族名称（PFN） | `TEST.ID_abc123` |\n');
+    write(root, 'dist/核核工具箱 0.12.9.appx', Buffer.from('first appx payload'));
+    let w = RP.writeStorePrompt(root, '0.12.9');
+    assert.strictEqual(w.ok, true); assert.strictEqual(w.created, true);
+    const file = path.join(root, 'docs/decisions/store-submit-0.12.9-prompt.md');
+    assert.strictEqual(fs.existsSync(file), true);
+    const text = RP.readText(file) || '';
+    assert.ok(text.includes('TEST.ID') && text.includes('CN=TEST') && text.includes('TEST.ID_abc123'));
+    assert.ok(text.includes('本版新增首页引导与发版预检'));
+    assert.strictEqual(RP.checkStorePrompt(root, '0.12.9').ok, true);
+    write(root, 'dist/核核工具箱 0.12.9.appx', Buffer.from('second, longer appx payload!!'));
+    w = RP.writeStorePrompt(root, '0.12.9');
+    assert.strictEqual(w.ok, true); assert.strictEqual(w.created, false);
+    assert.strictEqual(RP.checkStorePrompt(root, '0.12.9').ok, true);
+    const missing = tmpRoot();
+    try {
+      const bad = RP.writeStorePrompt(missing, '9.9.9');
+      assert.strictEqual(bad.ok, false);
+      assert.ok(bad.problems[0].includes('9.9.9'));
+    } finally { clean(missing); }
+  } finally { clean(root); }
+});
+
 done();

@@ -1024,6 +1024,20 @@ const CHECKS_BY_VERSION = {
     ['lib/store-schema.js', 'R312 onboard.homeGuide 加入存储白名单',
       (s2) => /sub:\s*\['guide',\s*'homeGuide'\]/.test(s2)],
   ],
+  /* v0.12.9：R312–R313 分段按钮锁高、发版预检命令、首页引导卡及可点击撤回入口/老用户跳过。 */
+  '0.12.9': [
+    ['lib/home-guide.js', 'R313 首页引导卡含老用户跳过、可点击撤回链接与状态逻辑',
+      (s2) => /hasUsage/.test(s2) && /home-guide-link/.test(s2) && /guideUndoHistory/.test(s2)
+        && /MAX_VIEWS\s*=\s*3/.test(s2)],
+    ['js/app.js', 'R313 首页挂载引导卡并支持 settings.section 跳转',
+      (s2) => /HomeGuide\.mount\(guideSlot\)/.test(s2) && /view\.section\)\s*settingsSection/.test(s2)],
+    ['css/app.css', 'R313 分段按钮锁高与引导卡可点击链接样式',
+      (s2) => /\.btn-sm\.btn-seg/.test(s2) && /\.home-guide-link/.test(s2) && /\.home-guide-grid/.test(s2)],
+    ['lib/store-schema.js', 'R313 onboard.homeGuide 在存储白名单内',
+      (s2) => /sub:\s*\['guide',\s*'homeGuide'\]/.test(s2)],
+    ['index.html', 'R313 首页引导卡脚本随页面加载',
+      (s2) => /<script src="lib\/home-guide\.js"><\/script>/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

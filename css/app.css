@@ -1141,6 +1141,9 @@ html.lite-mode *::after {
 .home-guide-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .home-guide-undo { flex: 1; min-width: 220px; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
 .home-guide-undo .icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+.home-guide-link { display: inline; padding: 0 2px; border: 0; border-radius: 4px; background: none; font: inherit; color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.home-guide-link:hover { background: var(--primary-light); }
+.home-guide-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .home-guide-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 @media (max-width: 900px) {
   .home-guide-grid { grid-template-columns: 1fr; }

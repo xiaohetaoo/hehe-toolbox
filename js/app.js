@@ -770,6 +770,7 @@
 
   /* ============ 路由与渲染 ============ */
   function showView(view) {
+    if (view && view.type === 'settings' && view.section) settingsSection = view.section;
     /* 【记下"上一个视图"再切】
      * 保活需要在切换时把旧页面的现场存回去，而那时 state.view 已经是新的了。
      * 所以在赋值之前留一份。 */

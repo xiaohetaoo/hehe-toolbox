@@ -10,6 +10,8 @@
  *
  *   npm run release:preflight          # 全部检查（同步项 + 静态检查 + 产物/商店预检）
  *   npm run release:preflight -- --docs-only   # 只查文档/清单/哈希同步（秒级）
+ *   npm run release:preflight -- --write-store-prompt --docs-only
+ *       # 先按当前 dist/*.appx 自动生成/刷新商店提交文案里的字节数与 SHA-256，再检查
  *
  * 每一步失败都会列出原因并继续跑完其余步骤，最后统一汇总退出码。
  */
@@ -168,6 +170,104 @@ function checkStorePrompt(root, version) {
   return { ok: problems.length === 0, problems, appx: path.basename(appx), size: actualSize, sha256: actualSha };
 }
 
+function commaNum(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function formatLocalTime(d) {
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+    + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+}
+
+/** 按当前 appx 自动生成（或刷新）store-submit-<版本>-prompt.md 的包信息。 */
+function writeStorePrompt(root, version) {
+  const appx = findAppx(root, version);
+  if (!appx) return { ok: false, problems: ['dist 里没有 ' + version + ' 的 .appx/.msix，无法生成商店提交文案'] };
+  const size = fs.statSync(appx).size;
+  const sha = sha256File(appx);
+  const st = fs.statSync(appx);
+  const mtime = formatLocalTime(st.mtime);
+  const dir = path.join(root, 'docs', 'decisions');
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, 'store-submit-' + version + '-prompt.md');
+  let created = false;
+  let text = readOrNull(target);
+  if (text !== null) {
+    const before = text;
+    text = text.replace(/(\| 上传文件 \| `)[^`]*(` \|)/, '$1' + appx + '$2');
+    text = text.replace(/(\| 字节数 \| \*\*)[\d,]+( 字节\*\*)/, '$1' + commaNum(size) + '$2');
+    text = text.replace(/(\| 本地修改时间 \| )[^|\n]+( \|)/, '$1' + mtime + '（本地时间）$2');
+    text = text.replace(/(\| SHA-256 \| `)[0-9A-Fa-f]{64}(` \|)/, '$1' + sha + '$2');
+    if (text === before && !(text.includes(sha) && text.includes(commaNum(size) + ' 字节'))) {
+      return { ok: false, problems: ['现有 ' + path.basename(target) + ' 找不到可刷新的包信息字段（上传文件/字节数/本地修改时间/SHA-256）'] };
+    }
+  } else {
+    created = true;
+    const pkgText = readOrNull(path.join(root, 'package.json'));
+    let pkg = {};
+    try { pkg = pkgText ? JSON.parse(pkgText) : {}; } catch (e) { pkg = {}; }
+    const b = (pkg.build && pkg.build.appx) || {};
+    const hit = findStorePrompt(root, version);
+    let pfn = '';
+    if (hit.latest) {
+      const prev = readOrNull(path.join(dir, hit.latest)) || '';
+      const m = /预期包族名称（PFN）\s*\|\s*`?([^`|\s]+)`?/.exec(prev);
+      if (m) pfn = m[1];
+    }
+    const notes = readOrNull(path.join(root, 'docs', 'release-notes', 'v' + version + '.md')) || '';
+    const notesBody = notes.replace(/^#.*\r?\n+/, '').trim();
+    const now = formatLocalTime(new Date());
+    const lines = [
+      '# 给 AI 的任务：把 ' + version + ' 提交到微软商店',
+      '',
+      '> 生成于 ' + now.slice(0, 10) + ' · 由 `npm run release:preflight -- --write-store-prompt` 自动生成。',
+      '> 本轮发版版本 **' + version + '**；商店当前线上版本与文案以 Partner Center 页面为准，不要照抄旧版本数值。',
+      '',
+      '---',
+      '',
+      '## 一、包信息（本地构建产物实际值，上传后逐项核对）',
+      '',
+      '| 项 | 值 |',
+      '|---|---|',
+      '| 上传文件 | `' + appx + '` |',
+      '| 注意 | 只上传这一个 `.appx`，**不要**选 `dist` 里的 `.zip`、`.exe` 或 `archive\\` 里的旧包 |',
+      '| 字节数 | **' + commaNum(size) + ' 字节**（约 ' + (size / 1048576).toFixed(2) + ' MiB，资源管理器/网页可能显示不同单位） |',
+      '| 本地修改时间 | ' + mtime + '（本地时间） |',
+      '| SHA-256 | `' + sha + '` |',
+      '| 应用名 / DisplayName | 核核工具箱 |',
+      '| Identity Name | `' + (b.identityName || '0E3B96CF.609877AA4824A') + '` |',
+      '| Identity Version | `' + version + '.0` |',
+      '| Publisher | `' + (b.publisher || 'CN=0E67E93B-4CC4-43FA-B144-173855F4BBFC') + '` |',
+      '| PublisherDisplayName | ' + (b.publisherDisplayName || '小核桃') + ' |',
+      '| 预期包族名称（PFN） | ' + (pfn ? '`' + pfn + '`（以解包 Manifest / Partner Center 为准）' : '以解包 Manifest / Partner Center 为准') + ' |',
+      '| 架构 | x64 |',
+      '| 设备族 / 最低系统版本 | Windows.Desktop，MinVersion `10.0.17763.0`（Windows 10 1809） |',
+      '| 语言声明 | zh-Hans（中文简体）+ en-US（英语美国） |',
+      '| 受限能力 | `runFullTrust`（Electron 桌面应用必需，预期有黄色审批警告） |',
+      '| 签名 | 未签名（Windows Store 提交包，由商店重新签名，正常） |',
+      '',
+      '**上传并解析后，只要版本号、Identity、包族名称、架构、MinVersion 任何一项与此处不符，立刻停止并报告开发者**，不要继续保存或提交。',
+      '',
+      '---',
+      '',
+      '## 二、本次版本变更（来自发行说明）',
+      '',
+      notesBody || '（发行说明为空，请以仓库更新历史为准）',
+      '',
+      '---',
+      '',
+      '## 三、提交前核对',
+      '',
+      '1. 在 Partner Center 核对应用、线上版本与商店说明文案（工具数量等若本版有变化，一并更新）。',
+      '2. 上传上面的 `.appx`，解析完成后逐项核对第一节表格。',
+      '3. 把本版新增功能填入「此版本的新增功能」。',
+      '4. 若开发者当轮明确说「只准备、先别提交」，做到提交按钮就绪后停下报告；否则仅在开发者明确允许后点提交认证。登录、验证码、2FA 必须由开发者本人处理。',
+      '',
+    ];
+    text = lines.join('\n');
+  }
+  fs.writeFileSync(target, text);
+  return { ok: true, file: target, created, size, sha256: sha, problems: [] };
+}
+
 function runNpm(args, timeout) {
   return spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, {
     cwd: ROOT, encoding: 'utf8', timeout: timeout || 600000, shell: process.platform === 'win32',
@@ -196,6 +296,10 @@ function runPreflight(opts) {
   };
 
   console.log('=== 发版预检 ' + version + (docsOnly ? '（仅同步项）' : '') + ' ===\n');
+  if (opts && opts.writeStorePrompt) {
+    const wr = writeStorePrompt(root, version);
+    add('生成/刷新商店提交文案', wr.ok, wr.ok ? (wr.created ? '新建 ' : '已更新 ') + path.relative(root, wr.file) + ' / ' + wr.sha256.slice(0, 8) + '…' : '', wr.problems);
+  }
   const hs = checkHistorySync(root, version);
   add('更新历史与项目记录已同步', hs.ok, hs.ok ? '' : hs.problems.length + ' 项', hs.problems);
   const vn = checkVersionAndNotes(root, version);
@@ -232,19 +336,26 @@ function runPreflight(opts) {
 if (require.main === module) {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法：node scripts/release-preflight.js [--docs-only]');
+    console.log('用法：node scripts/release-preflight.js [--docs-only] [--write-store-prompt]');
+    console.log('  --docs-only           只查文档/清单/哈希同步，不跑静态检查与产物预检');
+    console.log('  --write-store-prompt  按 dist 现包自动生成/刷新商店提交文案的包信息');
     process.exit(0);
   }
-  process.exit(runPreflight({ docsOnly: args.includes('--docs-only') }));
+  process.exit(runPreflight({
+    docsOnly: args.includes('--docs-only'),
+    writeStorePrompt: args.includes('--write-store-prompt'),
+  }));
 }
 
 module.exports = {
   hasVersionToken,
+  readText: readOrNull,
   checkHistorySync,
   checkVersionAndNotes,
   checkVerifyChecklist,
   findStorePrompt,
   findAppx,
   checkStorePrompt,
+  writeStorePrompt,
   runPreflight,
 };

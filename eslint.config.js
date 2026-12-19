@@ -118,6 +118,9 @@ module.exports = [
       '.ciunpack/**',
       '.verify-unpacked/**',
       '.hehe-build-stage/**',
+      /* promo/build-v2 是 Remotion 打包生成的压缩 bundle（含第三方库），
+       * 由 promo 下的构建脚本产生、不参与主程序运行，不应按项目源码规则检查。 */
+      'promo/build-v2/**',
       /* 根目录下以点开头的临时探针脚本（.probe*.js / .review-probe.js 等）。
        * 它们是审查/排查时随手写的复现脚本，不进产物、不进仓库，
        * 但 `eslint .` 会扫到并按正式代码的规则报错（含解析错误），
