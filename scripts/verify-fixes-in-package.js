@@ -910,6 +910,81 @@ const CHECKS_BY_VERSION = {
     ['lib/config-bundle.js', 'SEC10b 配置包导入导出归一化 superDropApps',
       (s2) => /normalizeSuperDropApps/.test(s2)],
   ],
+  /* v0.12.7：0.12.6 之后的 R283–R301 收口 + 本版发版重打。
+   * 挑的是「改了但最容易在打包时丢掉」的点：新增工具/双语词典、
+   * 按需加载、语义状态、store 写入白名单、取消态误报与贴图兼容。 */
+  '0.12.7': [
+    ['js/tool-manifest.js', 'R291 懒加载清单含 120 个工具条目',
+      (s2) => (s2.match(/"file":"js\/tools\//g) || []).length === 120],
+    ['js/tool-loader.js', 'R291 工具页按清单依赖懒加载',
+      (s2) => /function depsFor/.test(s2) && /function loadOne/.test(s2)
+        && /window\.ToolLoader = \{ ensure, preload: ensure, depsFor \};/.test(s2)],
+    ['index.html', 'R291 页面加载懒加载器与清单（tool-loader.js）',
+      (s2) => /<script src="js\/tool-manifest\.js">/.test(s2)
+        && /<script src="js\/tool-loader\.js">/.test(s2)],
+    ['js/registry.js', 'R291 注册表接入按需加载（ensure）',
+      (s2) => /ToolLoader|tool-loader/.test(s2)],
+    ['js/tools/jwt-debug.js', 'R281 新增 JWT 调试器工具页',
+      (s2) => /id:\s*'jwt-debug'/.test(s2) && /i18n:\s*true/.test(s2)],
+    ['js/tools/cron-parser.js', 'R281 新增 Cron 表达式解析工具页',
+      (s2) => /id:\s*'cron-parser'/.test(s2) && /i18n:\s*true/.test(s2)],
+    ['js/tools/subnet-calc.js', 'R281 新增 IP/CIDR 子网计算工具页',
+      (s2) => /id:\s*'subnet-calc'/.test(s2) && /i18n:\s*true/.test(s2)],
+    ['lib/jwt-debug.js', 'R287/R297 JWT 验签返回结构化 bad-token 且算法表按自有属性判定',
+      (s2) => /reason:\s*'bad-token'/.test(s2) && /Object\.create\(null\)/.test(s2)],
+    ['lib/color-utils.js', 'R281 颜色转换器支持 CMYK/对比度/色板/色盲模拟',
+      (s2) => /function parseCmyk/.test(s2) && /function simulateColorBlind/.test(s2)
+        && /contrastRatio/.test(s2)],
+    ['lib/yaml-codec.js', 'R297 YAML 块标量标记 literal 并产出互转',
+      (s2) => /literal:\s*true/.test(s2) && /function parse/.test(s2) && /function stringify/.test(s2)],
+    ['lib/toml-codec.js', 'R297 TOML 字符串/表编解码模块在包里',
+      (s2) => /function parse/.test(s2) && /function stringify/.test(s2)
+        && /function parseString/.test(s2)],
+    ['lib/jsonpath.js', 'R297 JSONPath 过滤正则带 g/y 时重置 lastIndex',
+      (s2) => /filter\.right\.value\.lastIndex = 0/.test(s2)],
+    ['js/status.js', 'R284 状态语义挂 data-state（window.Status）',
+      (s2) => /el\.setAttribute\('data-state'/.test(s2) && /window\.Status\s*=/.test(s2)],
+    ['js/tab-keys.js', 'R283 标签栏键盘模型（role=tab / roving tabindex）',
+      (s2) => /tab\.addEventListener\('keydown'/.test(s2) && /role/.test(s2)],
+    ['lib/store-schema.js', 'R283 store 写入改白名单命名空间',
+      (s2) => /NAMESPACES/.test(s2) && /function writableKeyParts/.test(s2)
+        && /STORE_KEY_SUB/.test(s2)],
+    ['lib/ui-format.js', 'R298/R298b UI 格式化模块拒绝 Infinity/负数并返回占位符',
+      (s2) => /function fmtBytes/.test(s2) && /!isFinite\(n\) \|\| n < 0/.test(s2)
+        && /Number\.isNaN\(d\.getTime\(\)\)/.test(s2)],
+    ['lib/ui-table.js', 'R298 UI 表格模块保留表头并支持排序',
+      (s2) => /thead\.appendChild\(trh\)/.test(s2) && /wrap\.refresh/.test(s2)],
+    ['lib/search-highlight.js', 'R300 搜索高亮模块（highlightHit）',
+      (s2) => /function highlightHit/.test(s2) && /out\.highlightHit/.test(s2)],
+    ['lib/collect-links.js', 'R300 目录链接收集模块',
+      (s2) => /createCollectLinks/.test(s2)],
+    ['lib/hash-file.js', 'R300 多算法流式哈希模块',
+      (s2) => /createHashFileMulti/.test(s2)],
+    ['lib/sys-format.js', 'R300 启动时间格式化（fmtBoot）',
+      (s2) => /function fmtBoot/.test(s2) && /out\.fmtBoot/.test(s2)],
+    ['lib/settings-format.js', 'R300 快捷键错误文案助手',
+      (s2) => /function hotkeyErrorText/.test(s2) && /out\.hotkeyErrorText/.test(s2)],
+    ['lib/file-tools-util.js', 'R300 批量收尾助手（finishBatchOnPage）',
+      (s2) => /finishBatchOnPage/.test(s2) && /canWriteOnPage/.test(s2)],
+    ['lib/cmd-sanitize.js', 'R299 命令行错误脱敏独立模块',
+      (s2) => /function sanitizeCmdError/.test(s2) && /module\.exports/.test(s2)],
+    ['lib/dshow-parse.js', 'R299 dshow 设备解析独立模块',
+      (s2) => /function parseDshowDevices/.test(s2) && /module\.exports/.test(s2)],
+    ['js/tools/i18n.js', 'R293/R296 全部工具页接入双语词典（TT + 100% 覆盖）',
+      (s2) => /root\.TT\s*=\s*tt/.test(s2) && /root\.ToolI18n\s*=\s*api/.test(s2)],
+    ['ipc/snip.js', 'R301 截图贴图兼容 JPEG/GIF/WebP/BMP（先转 PNG 再严格校验）',
+      (s2) => /normalizedDataUrl/.test(s2) && /jpe\?g\|gif\|webp\|bmp/.test(s2)
+        && /32 \* 1024 \* 1024/.test(s2)],
+    ['js/tools/media/video-press.js', 'R301 压制取消/正常完成按结果分支（不再写死 cancelled）',
+      (s2) => /if \(r\.canceled\)/.test(s2) && /S\.set\(status, okN === total \? 'done' : 'error'/.test(s2)
+        && /res\.canceled/.test(s2)],
+    ['js/tools/media/av-convert.js', 'R301 转换取消条目标灰已取消且不计失败',
+      (s2) => /if \(res\.canceled\)/.test(s2) && /!x\.ok && !x\.canceled/.test(s2)],
+    ['js/tools/media/video-trim.js', 'R301 裁剪任务中心取消显示已取消而非失败',
+      (s2) => /e\.code === 'CANCELLED'/.test(s2) && /S\.set\(status, 'cancelled'/.test(s2)],
+    ['lib/file-tools-util.js', 'R301 批量收尾在页面已断开时不再写界面（canWriteOnPage）',
+      (s2) => /pg\.isConnected !== false/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

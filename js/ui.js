@@ -4,7 +4,7 @@
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
   const { invoke, on, isDesktop } = window.api;
   const UiFormat = window.UiFormat;
-  const { fmtBytes, fmtNum, pad2, fmtTime, fmtDate, debounce, escapeHtml } = UiFormat;
+  const { fmtBytes, fmtNum, pad2, fmtTime, fmtDate, debounce, escapeHtml, decorateToast } = UiFormat;
 
   /* ---------- DOM 构建 ---------- */
   function h(tag, attrs, ...children) {
@@ -143,7 +143,7 @@
     const iconName = type === 'success' ? 'check' : type === 'error' ? 'x' : type === 'warn' ? 'alert' : 'info';
     const t = div(`toast toast-${type}`, icon(iconName), h('span', null, text));
     /* 错误用 alert 立即播报，其余走容器的 polite（R24-39）。 */
-    t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    ms = decorateToast(t, type, text, ms, copyText);
     toastBox.appendChild(t);
     setTimeout(() => { t.classList.add('leaving'); setTimeout(() => t.remove(), 260); }, ms);
   }

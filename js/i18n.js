@@ -629,6 +629,7 @@
       'common.unknown': '未知',
       /* toast 收到空/非字符串时的兜底文案（见 ui.js 的 toast()）。 */
       'common.opFailed': '操作失败',
+      'common.clickCopyError': '点击复制错误信息',
       /* 【纯图标按钮的 title / 读屏名】office.js 的 ↑ / ↓ 排序按钮、朗读页的两个
        * 滑杆都只有 title 一个文字来源，英文界面下原来恒为中文 —— 用户看到的是
        * 一个没有任何说明的箭头。这类"没有可见文案"的控件必须能翻译。 */
@@ -1480,6 +1481,7 @@
       'common.copied': 'Copied',
       'common.unknown': 'Unknown',
       'common.opFailed': 'Operation failed',
+      'common.clickCopyError': 'Click to copy the error details',
       'common.moveUp': 'Move up',
       'common.moveDown': 'Move down',
       'tts.rate': 'Speaking rate',

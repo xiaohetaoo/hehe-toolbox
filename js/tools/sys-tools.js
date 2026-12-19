@@ -7,6 +7,7 @@
   const { invoke, on, isDesktop } = window.api;
   const S = window.Status;   // 状态行语义状态（js/status.js）
   const MOD = 'system';
+  const opRecord = (entry) => { try { const J = /** @type {any} */ (window).OpJournal; if (J) J.record(entry); } catch (e) { /* 记录失败不影响主操作 */ } };
 
   /* ---------- 硬件信息总览 ---------- */
   const T = (zh, vars) => (typeof TT === 'function' ? TT('systools', zh, vars) : zh); register({ i18n: true,
@@ -328,7 +329,16 @@
                       message: T('禁用「{v0}」的开机自启？\n\n该自启项会被移到本应用的备份区，之后可在下方「已禁用」列表里恢复启用。', { v0: r.name }),
                       okText: T('禁用')
                     }))) return;
-                    try { await invoke(Channels.CHANNELS.AUTOSTART.DELETE, r, false); toast(T('已禁用（可恢复）'), 'success'); load(); }
+                    try {
+                      await invoke(Channels.CHANNELS.AUTOSTART.DELETE, r, false);
+                      toast(T('已禁用（可恢复）'), 'success');
+                      opRecord({
+                        kind: 'autostart', title: T('已禁用开机自启：{v0}', { v0: r.name }),
+                        detail: T('范围：{v0}；可在「操作记录与撤销」里恢复启用', { v0: r.label }),
+                        undoKind: 'autostart-enable', payload: { item: r },
+                      });
+                      load();
+                    }
                     catch (e) { toast(window.api.errText(e), 'error'); }
                   }));
                   td.appendChild(btn(T('永久删除'), 'btn-sm btn-danger-plain', async () => {
@@ -361,58 +371,16 @@
        * 这里**只展示、不代改**：删错计划任务能毁掉系统更新/备份/驱动安装，
        * 所以只给「打开对应系统界面」，改动留给用户在自己的工具里做。 */
       const extraBox = div('');
-      const CAP = 40;
-      function sectionCard(title, total, rows, emptyText) {
-        const card = div('card', div('card-title', title,
-          h('span', { class: 'field-hint' }, total + T(' 个'))));
-        if (!rows.length) { card.appendChild(div('empty-tip', emptyText)); return card; }
-        for (const r of rows) {
-          card.appendChild(div('form-row',
-            h('span', { class: 'mono', style: { flex: '1', wordBreak: 'break-all', fontSize: '12px' } }, r.name),
-            r.meta ? h('span', { class: 'tag tag-gray' }, r.meta) : null,
-            r.hint ? h('span', { class: 'field-hint', style: { fontSize: '11px' } }, r.hint) : null));
-        }
-        if (total > rows.length) card.appendChild(div('field-hint', T('只显示前 {v0} 个（共 {v1} 个）', { v0: rows.length, v1: total })));
-        return card;
-      }
       /* 【force 必须能传进来】主进程给 autostart:inventory 加了 120 秒缓存
-       * （lib/query-cache.js，单次枚举约 4.5 秒）。这个页面的「刷新」按钮存在的
-       * 意义就是「我现在就要看真实的启动项」：不传 force 的话，用户在启动文件夹里
-       * 刚加的快捷方式、刚启用的计划任务，点刷新后最多两分钟都不出现 ——
-       * 用户会以为刷新坏了，或以为自启项没生效。 */
+       * （lib/query-cache.js，单次枚举约 4.5 秒）；「刷新」按钮必须传 force。 */
       async function loadExtra(force) {
-        extraBox.innerHTML = '';
-        extraBox.appendChild(window.ui.loadingBlock(T('读取启动文件夹 / 计划任务 / 自启服务…')));
-        let inv;
-        try { inv = await invoke(Channels.CHANNELS.AUTOSTART.INVENTORY, { force: !!force }); }
-        catch (e) { extraBox.innerHTML = ''; extraBox.appendChild(div('empty-tip', T('读取失败：') + window.api.errText(e))); return; }
-        extraBox.innerHTML = '';
-        /* 【打开系统界面也要有人接失败】
-         * `shell.openPath` 打不开时主进程会 throw（路径不存在、被策略拦），
-         * 而这里原来是 `() => invoke(...)` 裸调用 —— Promise 拒绝没人接，
-         * 用户点了按钮什么都不发生，控制台里只有一条未捕获拒绝。
-         * 与本页其它 OPEN_PATH 调用点保持一致：失败就 toast 出来。 */
-        const openPanel = (p) => {
-          if (!p) { toast(T('系统没有提供这个入口'), 'warn'); return; }
-          invoke(Channels.CHANNELS.FS.OPEN_PATH, p, { allowUnsafe: true }).catch((e) => toast(window.api.errText(e), 'error'));
-        };
-        const head = div('card', div('card-title', T('其他自启来源（只读）')),
-          div('field-hint', T('这三类同样会开机自动运行，但改动需要系统工具或管理员权限 —— 本工具只做展示，不代改。')));
-        for (const d of (inv.startupDirs || [])) {
-          head.appendChild(div('form-row', h('span', { style: { fontWeight: 500 } }, d.label),
-            h('span', { class: 'field-hint mono', style: { flex: '1', wordBreak: 'break-all', fontSize: '11px' } }, d.dir),
-            d.exists ? btn(T('打开'), 'btn-sm btn-text', () => openPanel(d.dir), 'external') : h('span', { class: 'tag tag-gray' }, T('不存在'))));
+        const AE = /** @type {any} */ (window).AutostartExtra;
+        if (!AE) {
+          extraBox.innerHTML = '';
+          extraBox.appendChild(div('empty-tip', T('读取失败：') + window.api.errText(new Error('自启来源模块未加载'))));
+          return;
         }
-        head.appendChild(div('form-row',
-          btn(T('打开任务计划'), 'btn-sm btn-secondary', () => openPanel((inv.panels || {}).tasks), 'external'),
-          btn(T('打开服务'), 'btn-sm btn-secondary', () => openPanel((inv.panels || {}).services), 'external')));
-        extraBox.appendChild(head);
-        const dirRows = (inv.startupDirs || []).flatMap((d) => d.items.map((it) => ({ name: it.name, hint: d.label })));
-        extraBox.appendChild(sectionCard(T('启动文件夹里的项目'), dirRows.length, dirRows.slice(0, CAP), T('启动文件夹是空的')));
-        const tRows = (inv.tasks || []).map((t) => ({ name: t.name, meta: t.state, hint: t.path }));
-        extraBox.appendChild(sectionCard(T('计划任务（不含 Microsoft 系统任务）'), tRows.length, tRows.slice(0, CAP), T('没有第三方计划任务')));
-        const sRows = (inv.services || []).map((s) => ({ name: s.displayName, meta: s.state, hint: s.name }));
-        extraBox.appendChild(sectionCard(T('自动启动的服务'), sRows.length, sRows.slice(0, CAP), T('没有自动启动的服务')));
+        await AE.loadExtra(extraBox, force, { div, h, btn, toast, invoke, Channels, T, ui: window.ui, errText: window.api.errText });
       }
       page.appendChild(div('card', div('card-title', T('自启项'), btn(T('刷新'), 'btn-sm btn-secondary', () => { load(); loadExtra(true); }, 'refresh')), status));
       page.appendChild(box);
@@ -998,11 +966,29 @@
                 { key: 'act', title: T('操作'), width: '90px', render: (r, td) => {
                     td.appendChild(r.disabled
                       ? btn(T('启用'), 'btn-sm btn-text', async () => {
-                          try { await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, false); toast(T('已启用'), 'success'); load(); }
+                          try {
+                            await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, false);
+                            toast(T('已启用'), 'success');
+                            opRecord({
+                              kind: 'ctxmenu', title: T('已启用右键菜单项：{v0}', { v0: r.name }),
+                              detail: T('可随时在这里撤销回禁用状态'), undoKind: 'ctxmenu-toggle',
+                              payload: { item: { keyPath: r.keyPath }, disable: true },
+                            });
+                            load();
+                          }
                           catch (e) { toast(/access|拒绝/i.test(e.message) ? T('需要管理员权限，请以管理员身份运行工具箱') : window.api.errText(e), 'error'); }
                         })
                       : btn(T('禁用'), 'btn-sm btn-text', async () => {
-                          try { await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, true); toast(T('已禁用（可恢复）'), 'success'); load(); }
+                          try {
+                            await invoke(Channels.CHANNELS.CTXMENU.TOGGLE, r, true);
+                            toast(T('已禁用（可恢复）'), 'success');
+                            opRecord({
+                              kind: 'ctxmenu', title: T('已禁用右键菜单项：{v0}', { v0: r.name }),
+                              detail: T('可在「操作记录与撤销」里恢复启用'), undoKind: 'ctxmenu-toggle',
+                              payload: { item: { keyPath: r.keyPath }, disable: false },
+                            });
+                            load();
+                          }
                           catch (e) { toast(/access|拒绝/i.test(e.message) ? T('需要管理员权限，请以管理员身份运行工具箱') : window.api.errText(e), 'error'); }
                         }));
                   } }
@@ -1035,8 +1021,13 @@
       /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
       const apply = (on) => invoke(Channels.CHANNELS.CTXMENU.CLASSIC, on, false).then((r) => {
         const nowOn = !!(r && r.on);
-        if (nowOn === !!on) toast(on ? T('已切换为经典菜单') : T('已恢复 Win11 菜单'), 'success');
-        else toast(on ? T('切换失败：注册表未写入，请检查权限') : T('恢复失败：注册表项未能清除，请检查权限'), 'error');
+        if (nowOn === !!on) {
+          toast(on ? T('已切换为经典菜单') : T('已恢复 Win11 菜单'), 'success');
+          opRecord({
+            kind: 'classic-menu', title: on ? T('已切换为经典右键菜单') : T('已恢复 Win11 右键菜单'),
+            detail: T('可在「操作记录与撤销」里切回'), undoKind: 'classic-menu', payload: { on: !on },
+          });
+        } else toast(on ? T('切换失败：注册表未写入，请检查权限') : T('恢复失败：注册表项未能清除，请检查权限'), 'error');
         refresh();
       }).catch((e) => toast(window.api.errText(e), 'error'));
       page.appendChild(div('card', div('card-title', T('右键菜单样式')), statusLine,
@@ -1057,7 +1048,13 @@
             // 用户会同时看到红色"需要管理员权限"和绿色"已切换"，无法判断到底改没改。
             try {
               const r = await invoke(Channels.CHANNELS.CTXMENU.CLASSIC, true, true);
-              if (r && r.on) toast(T('已切换并重启资源管理器'), 'success');
+              if (r && r.on) {
+                toast(T('已切换并重启资源管理器'), 'success');
+                opRecord({
+                  kind: 'classic-menu', title: T('已切换为经典右键菜单'),
+                  detail: T('可在「操作记录与撤销」里切回'), undoKind: 'classic-menu', payload: { on: false },
+                });
+              }
               else toast(T('切换失败：注册表未写入，请检查权限'), 'error');
             } catch (e) {
               toast(T('切换失败：') + window.api.errText(e), 'error');

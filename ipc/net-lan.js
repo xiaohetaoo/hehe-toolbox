@@ -83,6 +83,10 @@ function parseIpconfig(text) {
   if (cur) adapters.push(cur);
   return adapters.filter(a => a.ipv4.length || a.mac);
 }
+handle(CH.NET.FLUSH_DNS, async () => {
+  await runCmd('ipconfig', ['/flushdns'], { timeout: 10000 });
+  return true;
+});
 handle(CH.NET.PUBLIC_IP, async () => {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 6000);

@@ -1794,12 +1794,14 @@ t('R125-01 日历过夜后「今天」不能停在昨天', () => {
 
 t('R126-01 自启项的「刷新」必须绕过 120 秒缓存', () => {
   const src = readSrc('js/tools/sys-tools.js');
-  /* 锁的是：autostart:inventory 在主进程有 120 秒 TTL 缓存（单次约 4.5 秒）。
-   * 「刷新」按钮唯一的意义就是立刻看真实启动项；不带 force 时，用户刚在
-   * 启动文件夹里加的快捷方式点刷新也不出现，最多两分钟后才「自己冒出来」。 */
-  /* 锁的是：loadExtra 要接受并透传 force。 */
-  assert.ok(/async function loadExtra\(force\)/.test(src), 'loadExtra 没有 force 参数');
-  assert.ok(/AUTOSTART\.INVENTORY, \{ force: !!force \}/.test(src), '刷新没有把 force 传给主进程');
+  /* 【force 必须能传进来】autostart:inventory 在主进程有 120 秒 TTL 缓存（单次约 4.5 秒）。
+   * R303 把 loadExtra 的具体实现拆到了 lib/autostart-extra.js，sys-tools 只做委托；
+   * 因此 force 透传在 lib 里验，刷新按钮接线仍在 sys-tools 里验。 */
+  const extra = String(require('../lib/autostart-extra').loadExtra);
+  /* 锁的是：R126-01 自启项刷新绕过 120 秒缓存；实现拆到 autostart-extra 后仍须接收并透传 force。 */
+  assert.ok(/async function loadExtra\([^)]*\bforce\b/.test(extra), 'loadExtra 没有 force 参数');
+  /* 锁的是：R126-01 自启项刷新必须把 force 传给 autostart:inventory，否则读到的仍是缓存。 */
+  assert.ok(/AUTOSTART\.INVENTORY, \{ force: !!force \}/.test(extra), '刷新没有把 force 传给主进程');
   /* 锁的是：刷新按钮必须走强制读，不能复用首次加载那条路径。 */
   assert.ok(/load\(\); loadExtra\(true\);/.test(src), '刷新按钮仍在读缓存');
 });

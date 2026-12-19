@@ -391,14 +391,16 @@
       "js/tools/net-tools.js",
       "js/tools/lan-scan.js",
       "js/tools/subnet-calc.js",
-      "lib/subnet-calc.js"
+      "lib/subnet-calc.js",
+      "lib/net-diagnose.js"
     ],
     "tests": [
       "test-net-*",
       "test-lan-*",
       "test-download-*",
       "test-host*",
-      "test-subnet-cron.js"
+      "test-subnet-cron.js",
+      "test-newcomer-tools.js"
     ]
   },
   "sys": {
@@ -416,7 +418,12 @@
       "lib/app-groups.js",
       "lib/diag-report.js",
       "js/tools/app-library.js",
-      "js/tools/feedback.js"
+      "js/tools/feedback.js",
+      "lib/op-journal.js",
+      "js/op-journal.js",
+      "js/tools/op-history.js",
+      "lib/startup-advice.js",
+      "lib/autostart-extra.js"
     ],
     "tests": [
       "test-disk-health.js",
@@ -429,7 +436,8 @@
       "test-startup-inventory.js",
       "test-restore-point.js",
       "test-app-groups.js",
-      "test-diag-report.js"
+      "test-diag-report.js",
+      "test-newcomer-tools.js"
     ]
   },
   "text": {

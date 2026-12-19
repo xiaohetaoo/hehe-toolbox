@@ -186,8 +186,14 @@ t('R24-38 可排序表头键盘可达且带 aria-sort', () => {
   assert.ok(/aria-sort/.test(uiTableSrc) && /tabindex: c\.sortable/.test(uiTableSrc));
 });
 t('R24-39 toast 有 aria-live 与 alert', () => {
-  /* 锁的是：R24-39 读屏器不播报错误 toast。 */
-  assert.ok(/aria-live/.test(uiSrc) && uiSrc.includes("t.setAttribute('role', type === 'error' ? 'alert' : 'status')"));
+  /* 锁的是：R24-39 读屏器不播报错误 toast。
+   * R303 把 role 设置移进 lib/ui-format.js 的 decorateToast（toast 优先调用它），
+   * 因此两处有一处设置即算通过。 */
+  const fmt = raw('lib/ui-format.js');
+  /* 锁的是：R24-39 读屏器不播报错误 toast；role 设置已移入 decorateToast，两处之一存在即可。 */
+  assert.ok(/aria-live/.test(uiSrc)
+    && (uiSrc.includes("t.setAttribute('role', type === 'error' ? 'alert' : 'status')")
+      || fmt.includes("el.setAttribute('role', type === 'error' ? 'alert' : 'status')")));
 });
 t('R24-39 fieldRow 的 label 与控件互绑', () => {
   /* 锁的是：R24-39 label 无 for、控件无 id/describedby。 */

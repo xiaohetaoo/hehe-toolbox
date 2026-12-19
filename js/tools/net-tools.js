@@ -25,13 +25,21 @@
 
   /* ---------- 网络信息查询 ---------- */
   const T = (zh, vars) => (typeof TT === 'function' ? TT('nettools', zh, vars) : zh);
+  const opRecord = (entry) => {
+    try {
+      const J = /** @type {any} */ (window).OpJournal;
+      if (J) J.record(entry);
+    } catch (e) { /* 记录失败不影响主操作 */ }
+  };
   register({ i18n: true,
     id: 'net-info', name: '网络信息查询', nameEn: 'Network Info', module: MOD, icon: 'globe',
     desc: '内网 IP、网关、DNS、MAC、DHCP 与公网 IP 查询', descEn: 'List adapters, IPs, gateways and public IP',
-    keywords: ['ip', '网络', 'dns', 'mac', '网关'],
+    keywords: ['ip', '网络', 'dns', 'mac', '网关', '网络修复', '体检'],
     render(page) {
       const result = div('');
       result.appendChild(window.ui.loadingBlock(T('读取网络配置…')));
+      let lastIfaces = null;
+      const diagBox = div('');
       const pubBtn = btn(T('查询公网 IP（联网）'), 'btn-secondary btn-sm', async () => {
         pubEl.textContent = T('查询中…');
         try { const r = await invoke(Channels.CHANNELS.NET.PUBLIC_IP); pubEl.textContent = r.ip; }
@@ -42,6 +50,7 @@
       });
       const pubEl = h('span', { class: 'mono', style: { userSelect: 'text' } }, '-');
       invoke(Channels.CHANNELS.NET.INTERFACES).then(r => {
+        lastIfaces = r;
         result.innerHTML = '';
         const card = div('card', div('card-title', T('本机网络配置')));
         card.appendChild(window.ui.kvGrid([[T('主机名'), r.hostname]]));
@@ -64,7 +73,58 @@
         result.innerHTML = `<div class="field-err">${escapeHtml(window.NetError ? window.NetError.text(e) : e.message)}</div>`;
       });
       function icon(n) { const t = document.createElement('span'); t.innerHTML = window.iconSvg(n); return t.firstChild; }
+      async function runDiag() {
+        const ND = /** @type {any} */ (window).NetDiagnose;
+        if (!ND) { toast(T('诊断模块没有加载成功，请重启后再试'), 'error'); return; }
+        if (diagBtn.disabled) return;
+        diagBtn.disabled = true;
+        diagBox.innerHTML = '';
+        diagBox.appendChild(window.ui.loadingBlock(T('正在检查网络连通性…')));
+        let res;
+        try {
+          const [ifaces, p1, p2] = await Promise.all([
+            invoke(Channels.CHANNELS.NET.INTERFACES).catch(() => lastIfaces || { adapters: [] }),
+            invoke(Channels.CHANNELS.NET.TCP_TEST, '223.5.5.5', 53, 2500).catch(() => ({ open: false })),
+            invoke(Channels.CHANNELS.NET.TCP_TEST, '1.1.1.1', 443, 2500).catch(() => ({ open: false })),
+          ]);
+          lastIfaces = ifaces || lastIfaces || { adapters: [] };
+          res = ND.summarize(lastIfaces, [p1, p2]);
+        } catch (e) {
+          res = ND.summarize(lastIfaces || { adapters: [] }, [{ open: false }, { open: false }]);
+        } finally {
+          diagBtn.disabled = false;
+        }
+        diagBox.innerHTML = '';
+        const card = div('card');
+        card.appendChild(div('card-title', T('网络体检结果'),
+          h('span', { class: res.level === 'ok' ? 'tag tag-green' : (res.level === 'warn' ? 'tag tag-orange' : 'tag tag-red'), style: { marginLeft: 'auto' } },
+            res.level === 'ok' ? T('基本正常') : (res.level === 'warn' ? T('有需要注意的项目') : T('可能上不了网')))));
+        const issueText = {
+          NO_ADAPTER: T('没有检测到可用的网络适配器，请检查网线、WiFi 开关或网卡驱动'),
+          NO_IPV4: T('没有拿到 IPv4 地址，可能是路由器 DHCP 没有分配成功，可尝试重新连接网络'),
+          NO_GATEWAY: T('没有默认网关，通常说明电脑还没连上路由器'),
+          NO_DNS: T('没有配置 DNS 服务器，网页可能打不开；可先刷新 DNS 缓存，仍不行再检查 DNS 设置'),
+          NO_INTERNET: T('外网连通测试失败，请检查路由器或宽带；也可以先刷新 DNS 缓存再试'),
+        };
+        if (!res.issues.length) card.appendChild(div('field-hint', T('网络基本正常：有网卡/IP/网关/DNS，外网探针可达。')));
+        for (const code of res.issues) card.appendChild(div('form-row', h('span', { class: 'tag tag-orange' }, code), h('span', null, issueText[code] || code)));
+        card.appendChild(div('form-row',
+          btn(T('刷新 DNS 缓存'), 'btn-sm btn-secondary', async () => {
+            try { await invoke(Channels.CHANNELS.NET.FLUSH_DNS); toast(T('已刷新 DNS 缓存'), 'success'); }
+            catch (e) { toast(T('刷新失败：') + window.api.errText(e), 'error'); }
+          }),
+          btn(T('复制体检结果'), 'btn-sm btn-text', () => {
+            const lines = [T('核核工具箱 · 网络体检'), res.level === 'ok' ? T('结论：基本正常') : T('结论：发现问题')]
+              .concat(res.issues.map((c) => c + ' ' + (issueText[c] || '')));
+            copyText(lines.join('\n'));
+          })));
+        diagBox.appendChild(card);
+      }
+      const diagBtn = btn(T('开始网络体检'), 'btn-primary btn-sm', runDiag, 'search');
       page.appendChild(div('card', div('card-title', T('公网 IP（需主动联网查询）')), pubBtn, ' ', pubEl));
+      page.appendChild(div('card', div('card-title', T('网络体检与修复')), diagBtn,
+        div('field-hint', T('检查网卡、IP、网关、DNS 与外网连通性，并给出能看懂的下一步建议。刷新 DNS 不会删除任何文件。'))));
+      page.appendChild(diagBox);
       page.appendChild(result);
     }
   });
@@ -673,6 +733,17 @@
           if (!alive()) return;
           status.innerHTML = '<span class="status-ok">✓ ' + T('已保存并刷新 DNS 缓存') + '</span>';
           toast(T('Hosts 已保存'), 'success');
+          try {
+            const baks = await invoke(Channels.CHANNELS.HOSTS.BACKUPS);
+            const bak = Array.isArray(baks) && baks.length ? baks.slice().sort().reverse()[0] : '';
+            if (bak) {
+              opRecord({
+                kind: 'hosts', title: T('已保存 Hosts 并刷新 DNS 缓存'),
+                detail: T('修改前的 hosts 已自动备份，可一键还原'),
+                undoKind: 'hosts-restore', payload: { backupPath: bak },
+              });
+            }
+          } catch (e) { /* 备份列表读不到不影响已完成的保存 */ }
         } catch (e) {
           if (!alive()) return;
           status.innerHTML = T('<span class="status-err">✗ {v0}</span><br><span class="field-hint">提示：修改 hosts 需要管理员权限，请以管理员身份运行核核工具箱后再试。</span>', { v0: escapeHtml(window.api.errText(e)) });

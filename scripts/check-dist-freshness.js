@@ -90,6 +90,12 @@ const MUST_EXIST = [
   'lib/file-tools-util.js',
   'lib/hash-file.js',
   'lib/collect-links.js',
+  'lib/op-journal.js',
+  'lib/startup-advice.js',
+  'lib/autostart-extra.js',
+  'lib/net-diagnose.js',
+  'js/op-journal.js',
+  'js/tools/op-history.js',
 ];
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);

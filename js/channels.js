@@ -222,6 +222,7 @@
     /* ---- 网络诊断（接口/公网 IP/端口/测速/下载） ---- */
     NET: {
       DOWNLOAD: 'net:download',
+      FLUSH_DNS: 'net:flush-dns',
       HTTP: 'net:http',
       INTERFACES: 'net:interfaces',
       PUBLIC_IP: 'net:public-ip',

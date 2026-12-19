@@ -113,7 +113,7 @@ t('中英文占位符集合一致', () => {
  * 它拿 MIGRATED 与自动扫描结果比对，漏登记会直接红。 */
 /* R300 从工具页拆出的 lib 助手：它们不自己声明域，而是使用调用方传进来的 T；
  * 这里登记 (文件, 域) 供「调用点齐全」与「无孤儿词条」检查使用。 */
-const MIGRATED_LIB = [{ rel: 'lib/file-tools-util.js', domain: 'filetools' }];
+const MIGRATED_LIB = [{ rel: 'lib/file-tools-util.js', domain: 'filetools' }, { rel: 'lib/autostart-extra.js', domain: 'systools' }];
 const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-view.js', 'js/tools/media/snip-tool.js', 'js/tools/text-codec.js', 'js/tools/diff3.js', 'js/tools/env-manager.js',
   'js/tools/media/av-info.js',
   'js/tools/media/audio-cut.js',
@@ -128,6 +128,7 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/app-library.js',
   'js/tools/festival.js',
   'js/tools/feedback.js',
+  'js/tools/op-history.js',
   'js/tools/jwt-debug.js',
   'js/tools/subnet-calc.js',
   'js/tools/cron-parser.js',

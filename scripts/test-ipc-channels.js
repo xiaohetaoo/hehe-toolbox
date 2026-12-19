@@ -224,7 +224,7 @@ function referencedByConst() {
   /* 【lib/ 的渲染层模块也要扫】设置页已搬到 lib/settings-panel.js，那里用
    * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道；扩展分区在
    * lib/settings-extra.js。不补这些，相关通道会被判成「常量表里有、渲染层没人用」。 */
-  for (const rel of ['lib/settings-panel.js', 'lib/settings-extra.js']) {
+  for (const rel of ['lib/settings-panel.js', 'lib/settings-extra.js', 'lib/autostart-extra.js']) {
     const q = path.join(ROOT, rel);
     if (fs.existsSync(q)) files.push(q);
   }
