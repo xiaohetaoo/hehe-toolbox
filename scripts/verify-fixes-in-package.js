@@ -985,6 +985,39 @@ const CHECKS_BY_VERSION = {
     ['lib/file-tools-util.js', 'R301 批量收尾在页面已断开时不再写界面（canWriteOnPage）',
       (s2) => /pg\.isConnected !== false/.test(s2)],
   ],
+  /* v0.12.8：R305 六项渲染层效率优化（懒加载、词典拆分、延迟设置、预加载、脏检查、有限并发）。 */
+  '0.12.8': [
+    ['js/tool-manifest.js', 'R305 保留 120 个工具清单条目',
+      (s2) => (s2.match(/"file":"js\/tools\//g) || []).length === 120],
+    ['js/lazy-libs.js', 'R305 懒加载组与设置延迟/收藏页/空闲预取',
+      (s2) => /GROUPS/.test(s2) && /scheduleIdleFor/.test(s2) && /bindSettings/.test(s2)
+        && /renderFavPage/.test(s2)],
+    ['index.html', 'R305 首屏移除设置面板与批量收藏静态脚本并引入 lazy-libs',
+      (s2) => /<script src="js\/lazy-libs\.js">/.test(s2)
+        && !/<script src="lib\/settings-panel\.js">/.test(s2)
+        && !/<script src="lib\/fav-batch\.js">/.test(s2)],
+    ['js/tool-loader.js', 'R305 英文词典按域加载与 regex-worker 依赖',
+      (s2) => /DOMAIN_FOR_FILE/.test(s2) && /dictFor/.test(s2)
+        && /window\.ToolLoader = \{ ensure, preload: ensure, depsFor, dictFor, DOMAIN_FOR_FILE \};/.test(s2)],
+    ['js/tools/i18n.js', 'R305 工具词典运行时精简为 define/tt/has',
+      (s2) => /function define/.test(s2) && /root\.ToolI18n\s*=\s*api/.test(s2)],
+    ['js/tools/i18n/filetools.js', 'R305 工具域词典拆分文件随包发布',
+      (s2) => /define\('filetools'/.test(s2)],
+    ['js/app.js', 'R305 设置延迟注册与空闲预加载接线',
+      (s2) => /ensureSettings/.test(s2) && /scheduleIdleFor/.test(s2) && /renderFavPage\(page/.test(s2)],
+    ['lib/settings-panel.js', 'R305 Markdown 懒加载 helper',
+      (s2) => /ensureMarkdownLib/.test(s2) && /ensure\('markdown'\)/.test(s2)],
+    ['lib/file-tools-util.js', 'R305 批量收集/有限并发/改名计划纯函数',
+      (s2) => /out\.collectFiles/.test(s2) && /out\.runLimited/.test(s2) && /out\.buildRenamePlan/.test(s2)],
+    ['js/tools/file-tools.js', 'R305 批量改后缀接入有限并发与纯函数计划',
+      (s2) => /collectFiles\(/.test(s2) && /runLimited\(/.test(s2) && /buildRenamePlan\(/.test(s2)],
+    ['js/tools/text-tools.js', 'R305 笔记自动保存脏检查',
+      (s2) => /isDirty\(\)/.test(s2)],
+    ['js/tools/op-history.js', '保留 R303 操作记录与撤销工具页',
+      (s2) => /op-history|opHistory/.test(s2)],
+    ['lib/net-diagnose.js', '保留 R303 网络体检与开机建议模块',
+      (s2) => /diagnose|NO_INTERNET/.test(s2)],
+  ],
 };
 
 const CHECKS = CHECKS_BY_VERSION[version];

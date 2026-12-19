@@ -96,8 +96,12 @@ const MUST_EXIST = [
   'lib/net-diagnose.js',
   'js/op-journal.js',
   'js/tools/op-history.js',
+  'js/lazy-libs.js',
+  'js/tools/i18n/filetools.js',
 ];
 
+/** @electron/asar 的 extractFile 在 Windows 下按 path.sep 拆分目录，必须把 URL 风格斜杠转成本机分隔符。 */
+const asarRel = (f) => (path.sep === '/' ? f : f.split('/').join(path.sep));
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
 /** 归一化换行：打包可能把 LF 转 CRLF，比对前统一 */
 const norm = (b) => Buffer.from(b.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
@@ -204,7 +208,7 @@ function main() {
     if (!fs.existsSync(srcPath)) { console.log('  · ' + f + ' 工作区没有，跳过'); continue; }
 
     let inPkg = null;
-    try { inPkg = asar.extractFile(asarPath, f); } catch (e) { /* 不在包里 */ }
+    try { inPkg = asar.extractFile(asarPath, asarRel(f)); } catch (e) { /* 不在包里 */ }
 
     if (!inPkg) {
       console.log('  ✗ ' + f.padEnd(26) + ' 包里不存在');
@@ -225,7 +229,7 @@ function main() {
     const inWorkspace = fs.existsSync(srcPath);
 
     let inPkg = null;
-    try { inPkg = asar.extractFile(asarPath, f); } catch (e) { /* 不在包里 */ }
+    try { inPkg = asar.extractFile(asarPath, asarRel(f)); } catch (e) { /* 不在包里 */ }
 
     if (inWorkspace && !inPkg) {
       /* 工作区有、包里没有 —— 这就是「拆了模块但没重新打包」 */
