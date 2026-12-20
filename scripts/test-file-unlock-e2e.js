@@ -135,7 +135,7 @@ const PROBE = [
   '',
 ].join('\n');
 
-for (const f of ['main.js', 'preload.js', 'index.html', 'index.bundled.html', 'package.json']) {
+for (const f of ['main.js', 'preload.js', 'preload.bundle.js', 'index.html', 'index.bundled.html', 'package.json']) {
   const src = path.join(ROOT, f);
   if (!fs.existsSync(src)) continue;
   let body = fs.readFileSync(src, 'utf8');

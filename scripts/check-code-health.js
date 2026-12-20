@@ -24,7 +24,7 @@ const baseline = require(BASE);
 const { failures, slack } = scan.compare(files, baseline);
 const totalLines = files.reduce((n, f) => n + f.lines, 0);
 const totalOver = files.reduce((n, f) => n + f.over.length, 0);
-console.log('代码健康扫描：' + files.length + ' 个 JS 文件 / ' + totalLines + ' 行 / '
+console.log('代码健康扫描：' + files.length + ' 个 JS/CSS/HTML 文件 / ' + totalLines + ' 行 / '
   + totalOver + ' 个复杂度>' + scan.COMPLEXITY_LIMIT + ' 的函数 / '
   + Object.keys(snap).length + ' 个超标文件（基线 ' + Object.keys(baseline).length + '）');
 if (slack.length) {

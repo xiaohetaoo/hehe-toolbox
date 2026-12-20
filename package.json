@@ -1,13 +1,14 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "prestart": "node scripts/build-renderer.js",
     "test": "node scripts/run-tests.js",
     "dist": "npm run build:renderer && electron-builder --win portable && node scripts/pack-zip.js",
     "dist:installer": "npm run build:renderer && node scripts/check-installer-name.js && electron-builder --win nsis",
@@ -75,6 +76,7 @@
       "main.js",
       "main/**/*",
       "preload.js",
+      "preload.bundle.js",
       "index.html",
       "index.bundled.html",
       "dist-renderer/**/*",

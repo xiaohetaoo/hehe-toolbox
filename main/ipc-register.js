@@ -87,8 +87,8 @@ function openToolWindow(toolId) {
     icon: path.join(appDir, 'assets', 'icon.png'),
     title: toolNames.toolTitle(toolId, getUiLang()),
     webPreferences: {
-      preload: path.join(appDir, 'preload.js'),
-      contextIsolation: true, nodeIntegration: false, sandbox: false,
+      preload: path.join(appDir, 'preload.bundle.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
       additionalArguments: [packagedArg],
       spellcheck: false,
     }

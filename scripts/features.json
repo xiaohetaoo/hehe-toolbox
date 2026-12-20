@@ -714,7 +714,8 @@
       "test-svc-action.js",
       "test-sweep-preview.js",
       "test-two-pass-e2e.js",
-      "test-code-health-gate.js"
+      "test-code-health-gate.js",
+      "test-sandbox-preload.js"
     ]
   }
 }

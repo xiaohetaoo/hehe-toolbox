@@ -83,4 +83,18 @@ t('DIPC-4 未登记通道不拦截（保持其他 IPC 行为不变）', () => {
   ok('app:ping', [1, 'x', {}]);
 });
 
+t('DIPC-5 门禁通道清单与 schema 清单不得漂移，电源动作全覆盖', () => {
+  const createGates = require('../main/danger-gates');
+  const CH = require('../lib/channels').CHANNELS;
+  const gates = createGates({
+    handle: () => {}, CH, storeGet: () => null, storeSet: () => true, getUiLang: () => 'zh',
+  });
+  const gated = Object.keys(gates.CAP_GATED_CHANNELS).sort();
+  const schemas = Object.keys(SCHEMAS).filter((x) => x !== 'sys:power').sort();
+  assert.deepStrictEqual(schemas, gated,
+    'CAP_GATED_CHANNELS 与 SCHEMAS 不一致：门禁缺 schema 的参数可直穿 handler，schema 多出的通道说明门禁漏挂');
+  for (const a of gates.DANGEROUS_POWER_ACTIONS) ok('sys:power', [a]);
+  for (const a of ['lock', 'sleep']) ok('sys:power', [a]);
+});
+
 done();

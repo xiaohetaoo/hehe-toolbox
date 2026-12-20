@@ -46,6 +46,8 @@ t('CHG-3 当前仓库扫描结果可复现且覆盖主目录', () => {
   assert.ok(files.some((f) => f.file === 'main.js'));
   assert.ok(files.some((f) => f.file === 'lib/ipc-schemas.js'));
   assert.ok(!files.some((f) => f.file.startsWith('scripts/')));
+  assert.ok(files.some((f) => f.file === 'css/app.css'), 'CSS 也应纳入行数棘轮');
+  assert.ok(files.some((f) => f.file === 'index.html'), 'HTML 也应纳入行数棘轮');
 });
 
 done();

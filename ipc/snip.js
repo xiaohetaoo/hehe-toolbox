@@ -144,7 +144,7 @@ module.exports = function register(ctx) {
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, hasShadow: false,
       useContentSize: true, show: false,
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
+      webPreferences: { preload: path.join(__dirname, '..', 'preload.bundle.js'), contextIsolation: true, sandbox: true,
         additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
     });
     snipWinRef.set(win);

@@ -69,8 +69,8 @@ module.exports = function buildWindowShell({
         skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
         show: false, backgroundColor: '#00000000',
         webPreferences: {
-          preload: path.join(appDir, 'preload.js'),
-          contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false,
+          preload: path.join(appDir, 'preload.bundle.js'),
+          contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
           additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')]
         }
       });
@@ -168,8 +168,8 @@ module.exports = function buildWindowShell({
       icon: path.join(appDir, 'assets', 'icon.png'),
       title: '核核工具箱',
       webPreferences: {
-        preload: path.join(appDir, 'preload.js'),
-        contextIsolation: true, nodeIntegration: false, sandbox: false,
+        preload: path.join(appDir, 'preload.bundle.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true,
         additionalArguments: [packagedArg],
         spellcheck: false
       }

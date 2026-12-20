@@ -13,6 +13,8 @@ const SRC_HTML = path.join(ROOT, 'index.html');
 const OUT_HTML = path.join(ROOT, 'index.bundled.html');
 const OUT_DIR = path.join(ROOT, 'dist-renderer');
 const OUT_JS = path.join(OUT_DIR, 'core.min.js');
+const SRC_PRELOAD = path.join(ROOT, 'preload.js');
+const OUT_PRELOAD = path.join(ROOT, 'preload.bundle.js');
 const BUDGET_BYTES = 450 * 1024;   // 首屏 JS 预算：450 KiB
 const MAX_SCRIPTS = 6;             // 首屏 <script src> 预算
 
@@ -51,7 +53,31 @@ function build() {
   });
   if (!inserted) throw new Error('生成 index.bundled.html 失败');
   fs.writeFileSync(OUT_HTML, bundled, 'utf8');
-  return { list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled };
+
+  /* 预加载脚本打进单文件：sandbox:true 的 preload 不能 require 本地模块，
+   * 只能 require('electron') 与少量内置模块；把 lib/channels、lib/expr-eval
+   * 内联后，所有窗口都可以打开渲染进程沙箱，同时源码 preload.js 保持可读与可测。 */
+  const preloadOut = esbuild.buildSync({
+    entryPoints: [SRC_PRELOAD],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'es2022',
+    external: ['electron'],
+    minify: false,
+    legalComments: 'none',
+    write: false,
+    charset: 'utf8',
+  });
+  const preloadCode = preloadOut.outputFiles && preloadOut.outputFiles[0] && preloadOut.outputFiles[0].text;
+  if (!preloadCode) throw new Error('预加载脚本打包输出为空');
+  const preloadHead = '/* 自动生成：node scripts/build-renderer.js；源文件 preload.js，勿手改 */\n';
+  fs.writeFileSync(OUT_PRELOAD, preloadHead + preloadCode + '\n', 'utf8');
+
+  return {
+    list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled,
+    preloadBytes: Buffer.byteLength(preloadCode),
+  };
 }
 
 if (require.main === module) {
@@ -61,6 +87,7 @@ if (require.main === module) {
       + (r.bytes / 1024).toFixed(1) + ' KB（原始 ' + (r.rawBytes / 1024).toFixed(1) + ' KB）');
     console.log('已生成 index.bundled.html；首屏脚本预算 ' + (BUDGET_BYTES / 1024) + ' KB / '
       + MAX_SCRIPTS + ' 个');
+    console.log('已生成 preload.bundle.js（' + (r.preloadBytes / 1024).toFixed(1) + ' KB），供 sandbox:true 窗口加载');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(OUT_JS)).digest('hex').slice(0, 12);
     console.log('bundle sha256:' + sha);
   } catch (e) {
@@ -69,4 +96,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, readCoreList, OUT_JS, OUT_HTML, BUDGET_BYTES, MAX_SCRIPTS };
+module.exports = { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, BUDGET_BYTES, MAX_SCRIPTS };

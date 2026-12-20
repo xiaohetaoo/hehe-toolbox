@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
-const { build, readCoreList, OUT_JS, OUT_HTML, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const { readText } = require('./lib/harness');
 const ROOT = path.resolve(__dirname, '..');
 let pass = 0, fail = 0;
 const t = (name, fn) => { try { fn(); console.log('PASS  ' + name); pass++; } catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; } };
@@ -43,6 +44,15 @@ t('B4 静态壳先于 bundle，且不把工具脚本打进首屏', () => {
   assert.ok(shell > 0 && script > shell, '静态壳应在 bundle 之前');
   const list = readCoreList(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
   assert.ok(!list.some((p) => p.startsWith('js/tools/') && p !== 'js/tools/i18n.js'), '工具脚本不应进入首屏清单');
+});
+
+t('B5 preload.bundle.js 存在、与源码同步且不超预算', () => {
+  assert.ok(fs.existsSync(OUT_PRELOAD), '缺少 preload.bundle.js，先运行 npm run build:renderer');
+  const before = readText('preload.bundle.js');
+  build();
+  const after = readText('preload.bundle.js');
+  assert.strictEqual(sha(Buffer.from(before)), sha(Buffer.from(after)), 'preload.bundle.js 已过期：改了 preload.js 或依赖但没重新 build:renderer');
+  assert.ok(Buffer.byteLength(after) <= 64 * 1024, 'preload.bundle.js ' + Buffer.byteLength(after) + ' 字节超出 64 KiB 预算');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

@@ -4,6 +4,13 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R325 复核（0.14.3）
+
+- 已修复：主窗口 / 工具窗 / 截图窗 / 标尺窗 / 贴图窗全部启用 `sandbox:true` 并加载单文件 `preload.bundle.js`（`preload.js` + `lib/channels.js` + `lib/expr-eval.js` 经 esbuild 内联，仅外部依赖 `electron`，39.2 KB）；`test-sandbox-preload` 2 条 + `check-renderer-bundle` B5（新鲜度 / 64 KiB 预算）+ `test-packaged-assets` 包内必需文件覆盖。
+- 已修复隐藏缺陷：`ipc/window-manager.js` 从 deps 解构不存在的 `__dirname`（标尺/贴图窗路径为 undefined）改为 `appDir`；`ipc/snip.js` 的 `ipc/preload.js` 错路径改为 `../preload.bundle.js`；6 个真实应用 E2E 的临时目录拷贝清单补 `preload.bundle.js`。
+- 门禁：代码健康扫描扩展到 CSS/HTML（`css/app.css` 3104 行 + `index.html`，基线 128 个超标文件 / 346 文件 / 85,778 行）；`test-danger-ipc-schemas` 新增 DIPC-5 校验 `CAP_GATED_CHANNELS` 与 schema 清单不漂移。
+- 保留：第 4 条 DPI 真机缩放与 7 个环境跳过脚本（`test-dir-move-e2e`、`test-dir-move-impl`、`test-packaged-assets` 打包前、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`），其中 `test-packaged-assets` 打包后已通过；`pdfjs-dist` 主版本升级、127 个 >800 行文件与 245 个高复杂度函数、2850 条源码断言、覆盖率/视觉回归/性能基线、代码签名证书、第二块物理磁盘跨盘 E2E 与独立外部审计仍待后续专项。
+
 ## R324 复核（0.14.2）
 
 - 已修复/加固：高危 IPC 入口由 `lib/ipc-schemas.js` 统一做类型、长度、空字符、换行、危险键与嵌套深度校验（`main/ipc-runtime.js` 的能力门禁之后），`test-danger-ipc-schemas` 4 条覆盖；`js/super-drop.js` 与 `js/tools/office.js` 分段读取分支补齐 `isEvalSupported:false`；`test-env-userenv-read` 默认执行只读注册表校验。
@@ -88,7 +95,7 @@
    不改原因：`pdfjs-dist@4.x` 为 ESM-only（无 UMD 构建），直接升级需要改 `vendor-loader.js`、worker 与打包配置并做 PDF 全链路回归；本轮以 `isEvalSupported:false` + CSP 无 `'unsafe-eval'` 缓解，风险可控但未清零。
    验收：单独一轮评估升级 pdfjs 4.x（同步打包与离线 worker）或移除可选 canvas 分支，使 `npm audit --omit=dev` 清零。
 
-2. **Electron 窗口仍保留 `sandbox:false`**
+2. ~~**Electron 窗口仍保留 `sandbox:false`**~~（R325 已修复：全部生产窗口启用 `sandbox:true` 并加载 `preload.bundle.js`，主窗/工具窗/截图窗/标尺窗/贴图窗逐项有静态与行为测试覆盖）
    现象：主窗与辅助窗的 `webPreferences` 均为 `contextIsolation:true, nodeIntegration:false, sandbox:false`。
    不改原因：现有 preload 与部分渲染层依赖非沙箱 preload 能力（诊断、路径与 Electron API 桥接），直接开启会导致功能回归。
    现状：已通过角色化 preload 白名单、权限白名单与输入校验收窄边界；渲染层仍按受信任本地代码对待，不加载远程页面。

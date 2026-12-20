@@ -13,6 +13,7 @@ const SKIP_DIRS = new Set([
   'promo', 'docs', 'scripts', 'reports', 'coverage', 'store-assets', 'assets', 'installer',
 ]);
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+const SKIP_FILES = new Set(['preload.bundle.js', 'index.bundled.html']);
 const BRANCH_TYPES = new Set([
   'IfStatement', 'ConditionalExpression', 'LogicalExpression',
   'ForStatement', 'ForInStatement', 'ForOfStatement',
@@ -71,7 +72,7 @@ function listCodeFiles(dir = ROOT, out = []) {
     if (ent.isDirectory()) {
       if (SKIP_DIRS.has(ent.name)) continue;
       listCodeFiles(path.join(dir, ent.name), out);
-    } else if (ent.name.endsWith('.js')) {
+    } else if (/\.(?:js|css|html)$/.test(ent.name)) {
       out.push(path.join(dir, ent.name));
     }
   }
@@ -82,10 +83,11 @@ function scanAll() {
   const files = [];
   for (const abs of listCodeFiles()) {
     const rel = path.relative(ROOT, abs).split(path.sep).join('/');
+    if (SKIP_FILES.has(rel)) continue;
     const src = fs.readFileSync(abs, 'utf8');
     if (!src.trim()) continue;
     const lines = src.split(/\r?\n/).length;
-    const fns = functionComplexities(src, rel);
+    const fns = abs.endsWith('.js') ? functionComplexities(src, rel) : [];
     const over = fns.filter((f) => f.complexity > COMPLEXITY_LIMIT)
       .sort((a, b) => b.complexity - a.complexity);
     const max = fns.reduce((m, f) => Math.max(m, f.complexity), 0);

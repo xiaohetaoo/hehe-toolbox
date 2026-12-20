@@ -79,6 +79,7 @@ const SAMPLES = [
   'main/lifecycle.js',
   'main/system-helpers.js',
   'preload.js',
+  'preload.bundle.js',
   'index.bundled.html',
   'dist-renderer/core.min.js',
 ];

@@ -69,7 +69,7 @@ function locate() {
       }
     };
     roots.forEach((r) => walk(path.join(ROOT, r)));
-    for (const f of ['index.html', 'main.js', 'preload.js']) {
+    for (const f of ['index.html', 'main.js', 'preload.js', 'preload.bundle.js']) {
       const p = path.join(ROOT, f);
       if (fs.existsSync(p)) newestSrc = Math.max(newestSrc, fs.statSync(p).mtimeMs);
     }
@@ -202,7 +202,7 @@ chk(missingScript.length === 0,
     '5 个页面引用的脚本全部在包里' + (missingScript.length ? ' -> 缺失：' + missingScript.join(', ') : ''));
 
 /* ---- 5. 应用自身文件与辅助窗口 ---- */
-['/index.html', '/main.js', '/preload.js', '/splash.html', '/snip.html', '/pin.html', '/ruler.html', '/css/app.css', '/js/app.js', '/js/i18n-dict.js', '/js/i18n.js']
+['/index.html', '/main.js', '/preload.js', '/preload.bundle.js', '/splash.html', '/snip.html', '/pin.html', '/ruler.html', '/css/app.css', '/js/app.js', '/js/i18n-dict.js', '/js/i18n.js']
   .forEach((p) => chk(has(p), '包内含 ' + p));
 
 /* ---- 6. 开发文件不该进包（避免白白撑大解压量） ---- */

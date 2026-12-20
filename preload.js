@@ -104,7 +104,9 @@ function channelDenied(channel) {
 let isDev = false;
 try {
   // process.argv 里会带上主进程注入的 --hehe-packaged=1 / =0
-  const arg = process.argv.find((a) => a.startsWith('--hehe-packaged='));
+  // 沙箱 preload 的 process 是受控子集，argv/env 可能缺失，按生产态保守处理。
+  const argv = Array.isArray(process.argv) ? process.argv : [];
+  const arg = argv.find((a) => a.startsWith('--hehe-packaged='));
   const packaged = arg ? arg.split('=')[1] === '1' : null;
   if (packaged === null) {
     /* 【拿不到注入参数 → 按**生产态**处理】
@@ -116,7 +118,7 @@ try {
      * 与下面 catch 分支的「宁可少挂钩子，也不在包里留后门」保持一致。 */
     isDev = false;
   } else {
-    isDev = !packaged || process.env.HEHE_TEST_HOOKS === '1';
+    isDev = !packaged || !!(process.env && process.env.HEHE_TEST_HOOKS === '1');
   }
 } catch (e) {
   isDev = false; // 出错时按生产态处理：宁可少挂钩子，也不在包里留后门

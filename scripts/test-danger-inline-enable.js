@@ -143,7 +143,7 @@ const PROBE = '\n/* ---- 测试探针：验证占位卡内直接启用 ---- */\n
   '  app.exit(0);\n' +
   '}, 3000); });\n';
 
-for (const f of ['main.js', 'preload.js', 'index.html', 'index.bundled.html', 'package.json']) {
+for (const f of ['main.js', 'preload.js', 'preload.bundle.js', 'index.html', 'index.bundled.html', 'package.json']) {
   const src = path.join(ROOT, f);
   if (!fs.existsSync(src)) continue;
   let body = fs.readFileSync(src, 'utf8');

@@ -1044,6 +1044,19 @@ const CHECKS_BY_VERSION = {
       (s2) => /const inflight = new Map\(\);/.test(s2) && /paintProgress/.test(s2)],
   ],
 
+  /* v0.14.3：生产窗口启用 sandbox:true 并加载单文件 preload.bundle.js，修复标尺/贴图窗误用 __dirname。 */
+  '0.14.3': [
+    ['preload.bundle.js', 'R325 单文件 sandbox preload 已随包发布且内置通道白名单',
+      (s2) => /resolvePageRule/.test(s2) && /CHANNEL_DENIED/.test(s2) && !/require\(['"]\.\/lib\/(?:channels|expr-eval)/.test(s2)],
+    ['main/ipc-register.js', 'R325 工具窗口 preload.bundle.js + sandbox:true',
+      (s2) => /preload\.bundle\.js/.test(s2) && /sandbox:\s*true/.test(s2) && !/sandbox:\s*false/.test(s2)],
+    ['ipc/snip.js', 'R325 截图窗口 preload 路径修正为上级目录 bundle 且启用 sandbox',
+      (s2) => /path\.join\(__dirname,\s*'\.\.',\s*'preload\.bundle\.js'\)/.test(s2) && /sandbox:\s*true/.test(s2)],
+    ['ipc/window-manager.js', 'R325 标尺/贴图窗口改用 appDir 拼 bundle 路径且启用 sandbox',
+      (s2) => /path\.join\(appDir,\s*'preload\.bundle\.js'\)/.test(s2) && !/__dirname/.test(s2)
+        && !/sandbox:\s*false/.test(s2)],
+  ],
+
   /* v0.14.2：高危 IPC 统一参数校验、全仓代码健康棘轮、PDF.js 所有入口关闭 eval。 */
   '0.14.2': [
     ['lib/ipc-schemas.js', 'R324 高危 IPC 通道统一参数校验',

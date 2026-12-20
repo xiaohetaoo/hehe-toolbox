@@ -11,7 +11,7 @@
 const CH = require('../lib/channels').CHANNELS;
 
 module.exports = function register(deps) {
-  const { handle, ps, makeCached, BrowserWindow, path, __dirname, app, screen, hardenWindow, prefsGet,
+  const { handle, ps, makeCached, BrowserWindow, path, appDir, app, screen, hardenWindow, prefsGet,
     nativeImage, tempNames, fs, getAccent, getLang } = deps;
 
 /* ================= IPC: 窗口管理（置顶/透明度/置底） ================= */
@@ -108,7 +108,7 @@ handle(CH.WIN.RULER, (e, dir) => {
     width: w0, height: h0,
     frame: false, transparent: true, alwaysOnTop: true, resizable: true,
     skipTaskbar: true, hasShadow: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
+    webPreferences: { preload: path.join(appDir, 'preload.bundle.js'), contextIsolation: true, sandbox: true,
       additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
   });
   hardenWindow(rulerWin);
@@ -190,7 +190,7 @@ async function createPinWindow(srcPath) {
   const bw = new BrowserWindow({
     width: Math.max(80, Math.round(size.width * scale)), height: Math.max(60, Math.round(size.height * scale)),
     frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, hasShadow: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
+    webPreferences: { preload: path.join(appDir, 'preload.bundle.js'), contextIsolation: true, sandbox: true,
       additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
   });
   hardenWindow(bw);

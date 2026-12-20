@@ -102,6 +102,8 @@ module.exports = [
       'node_modules/**',
       'dist/**',
       'dist-renderer/**',
+      /* build-renderer 生成的预加载单文件包，源码在 preload.js，不按手写源码 lint。 */
+      'preload.bundle.js',
       'assets/**',
       'css/**',
       /* 【外部工具留下的目录，不属于本项目源码】
