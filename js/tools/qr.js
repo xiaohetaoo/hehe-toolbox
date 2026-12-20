@@ -94,7 +94,7 @@
         const canvas = h('canvas');
         canvas.width = w; canvas.height = h0;
         try {
-          const ctx = canvas.getContext('2d');
+          const ctx = window.Canvas2d.get(canvas);
           ctx.drawImage(img, 0, 0);
           const data = ctx.getImageData(0, 0, w, h0);
           /* jsQR 不在首屏加载：识别前按需取。加载失败必须告诉用户，

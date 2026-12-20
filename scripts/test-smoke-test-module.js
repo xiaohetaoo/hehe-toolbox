@@ -33,7 +33,7 @@ const ROOT = path.resolve(__dirname, '..');
  * 已登记在 scripts/source-assertions-baseline.txt（A=2, B=0）。
  */
 /* 只读两个文件，缓存住 —— 不用通用 read 助手，避免 SA-3 把每次调用都算一处。 */
-const readMain = () => fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const readMain = () => require('./lib/harness').readMain({ raw: true });
 const readSmoke = () => fs.readFileSync(path.join(ROOT, 'lib', 'smoke-test.js'), 'utf8');
 
 let pass = 0, fail = 0;
@@ -151,7 +151,7 @@ t('SM3-3 main.js 里不再残留旧的冒烟实现', () => {
 t('SM3-4 main.js 因此比棘轮基线更短', () => {
   /* 锁的是：这次拆分的初衷 —— 不是为了好看，是因为 M3 棘轮卡住了。
    * 如果 main.js 又涨回基线以上，说明有人在往回加东西。 */
-  const lines = MAIN.split(/\r?\n/).length;
+  const lines = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').split(/\r?\n/).length;
   const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'maintainability-baseline.json'), 'utf8')).giantFiles['main.js'];
   assert.ok(lines <= baseline, 'main.js ' + lines + ' 行，超过基线 ' + baseline + ' 行');
 });

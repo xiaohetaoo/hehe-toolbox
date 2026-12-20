@@ -92,7 +92,7 @@ register({
             }
             const canvas = document.createElement('canvas');
             canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d');
+            const ctx = window.Canvas2d.get(canvas);
             ctx.drawImage(img, 0, 0);
             const fontSize = Math.max(12, Math.min(wmFontSize, canvas.width / 4));
             ctx.font = `${fontSize}px "Microsoft YaHei", sans-serif`;

@@ -46,3 +46,12 @@
 
 - 完整测试：首轮完整跑出 5 个失败（`test-window-security-e2e` 的 handle 包装切片结束锚点因注释迁移失效导致重复声明 `CAP_GATED_CHANNELS`；`test-smoke-test-module` 的 `HEHE_SMOKE` 分支被压成单行后与结构断言不符；`test-all-tools-render`、`test-super-drop-e2e`、`test-tray-real` 单跑均通过，属并行跑时的偶发/资源竞争）。已修复两处结构回归（测试切片改用 `const { spawnDetached }` 边界；`main.js` 恢复三行 `HEHE_SMOKE` 分支并压缩等价空行/相邻 require 保持 ≤1494 行），随后完整重跑 **369 脚本 / 4349 PASS / 0 失败**（550.3s，8 个环境跳过），无失败项。
 - 已已完成本地提交（仅提交本轮 228 个源码/测试/文档文件；并发改动 6 个文件与 `promo/` 未触碰、未提交）；未 push/tag/上传商店。
+
+## 0.14.0 续作（R321–R322）
+
+- 第二批（静态壳与核心打包）：新增 `scripts/build-renderer.js` 与 `scripts/check-renderer-bundle.js`，核心脚本 68 个打包成 `dist-renderer/core.min.js`（约 420.8 KB，预算 450 KB / 6 个）；`index.bundled.html` 先渲染 `#boot-shell` 静态壳，主窗口改载该文件；打包脚本前置 `build:renderer`，`build.files` 补 `main/**/*`。
+- 第三批（主进程拆分与边界）：`main.js` 1493 → 约 197 行编排层，拆出 `main/` 九个模块；新增 `scripts/check-module-boundaries.js`（181 文件通过）并纳入 `release:verify`；新增 `scripts/test-main-modules.js`（4/0）；修复模块初始化顺序下 `CAP_GATED_CHANNELS` 为空（Proxy 懒查表）并补回 `nativeTheme` 更新监听。
+- 第五批（遗留清理）：`lib/canvas-2d.js` UMD 统一 2D 上下文入口并替换 22 处 `getContext('2d')`，`index.html` / `ruler.html` / `snip.html` 接线，新增 `scripts/test-canvas-2d.js`（2/0）；`ipc/scheduler.js` 增 30 分钟看门狗与 token 所有权；`js/tools/chain.js` 接入 `PageLifecycle.beginRun/onEnter`；`.ts` 路由与 DPI 150%/187.5% 真机验收仍保留为已知产品决策/真机项。
+- 测试与门禁：修复拆分与 canvas 带来的 8 个 `--fast` 红项，并修复全量中 3 个 E2E/契约用例（`test-tray-i18n` 探针改读拆分后的 `desktop` 工厂、`test-update-file` 补注入 `assertWritable`、`test-window-security-e2e` 的包装切片边界与 `appDir` 注入）；`lint` / `typecheck` / `check:bundle` / `check:boundaries` / `check:dist-freshness` / `release:preflight`（7/7）全部通过。
+- 发版：版本 0.14.0，四产物重打并归档旧 0.13.0；`verify-fixes-in-package` 本版 6/6 通过；完整 `node scripts/run-tests.js` **372 脚本 / 4388 PASS / 0 失败**（7 个环境跳过，605.5s），并修复 `test-app-smoke` 历史面板等待未判 disabled 的偶发红；`docs/decisions/store-submit-0.14.0-prompt.md` 已按现包生成（appx SHA-256 `EA4FFED8…A306`）。
+- 未在目标内完成：第四批的源码断言数量压缩目标（当前 2876 条且 100% 带「锁的是」说明、基线只降不升，存量行为化迁移未做完）、高风险 IPC 参数 schema 细化与统一 store 默认值专项未新增独立改造。

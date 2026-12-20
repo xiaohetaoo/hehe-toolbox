@@ -32,6 +32,12 @@ const strip = (s) => require(path.join(ROOT, 'lib', 'src-scan')).stripComments(s
  * 所以这里扫「main.js 加上 ipc/ 目录下的所有 js」，把被搬走的注册也算回来。 */
 function mainProcSources() {
   const files = [MAIN];
+  const mainDir = path.join(ROOT, 'main');
+  if (fs.existsSync(mainDir)) {
+    for (const e of fs.readdirSync(mainDir, { withFileTypes: true })) {
+      if (e.isFile() && e.name.endsWith('.js')) files.push(path.join(mainDir, e.name));
+    }
+  }
   const ipcDir = path.join(ROOT, 'ipc');
   if (fs.existsSync(ipcDir)) {
     for (const e of fs.readdirSync(ipcDir, { withFileTypes: true })) {
@@ -415,7 +421,7 @@ t('声明为纯推送的通道，主进程确实在发它（豁免的代价要�
  * 反方向（某个高危通道漏进表）无法靠名字自动判定，
  * 继续由 test-destructive2 的逐条断言守着。 */
 t('高危门禁表里没有指向已删除通道的孤儿条目', () => {
-  const src = strip(mainProcSources()[0]);
+  const src = strip(mainProcSources().join('\n'));
   const m = /const CAP_GATED_CHANNELS = \{[\s\S]*?\n\};/.exec(src);
   assert.ok(m, '找不到 CAP_GATED_CHANNELS（正则失配？）—— 这条断言会空转');
   const gate = new Map();

@@ -391,7 +391,7 @@
           if (!shot.naturalWidth || !shot.naturalHeight) throw new Error(T('屏幕截图加载失败（图片为空或格式不受支持）'));
           const canvas = h('canvas');
           canvas.width = shot.naturalWidth; canvas.height = shot.naturalHeight;
-          const c2d = canvas.getContext('2d');
+          const c2d = window.Canvas2d.get(canvas);
           if (!c2d) throw new Error(T('屏幕截图无法创建画布'));
           c2d.drawImage(shot, 0, 0);
           shot.remove();
@@ -402,7 +402,7 @@
           mag.width = 160; mag.height = 160;
           const info = div('pick-info', T('移动鼠标取色，点击确认，Esc 取消'));
           document.body.appendChild(mask); document.body.appendChild(mag); document.body.appendChild(info);
-          const ctx = mag.getContext('2d');
+          const ctx = window.Canvas2d.get(mag);
           if (!ctx) {
             mask.remove(); mag.remove(); info.remove();
             throw new Error(T('放大镜无法创建画布'));

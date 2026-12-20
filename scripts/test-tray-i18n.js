@@ -76,12 +76,12 @@ app.whenReady().then(() => {
        * （CI 是 en-US，于是进来就已经是 en 而不是 zh）。
        * 这正是 ④c「启动同步读语言」生效的表现，不是 bug；
        * 所以这里不能假设「默认是 zh」，要先手动归位。 */
-      uiLang = 'zh';
-      const before = { tooltip: trayText('tooltip'), show: trayText('show'), quit: trayText('quit') };
+      desktop.setUiLangForTest('zh');
+      const before = { tooltip: desktop.trayText('tooltip'), show: desktop.trayText('show'), quit: desktop.trayText('quit') };
 
       // 走真实通道：切语言 → 主进程重建托盘（app:set-lang 的 handler 内部逻辑）
-      uiLang = 'en';
-      const after = { tooltip: trayText('tooltip'), show: trayText('show'), quit: trayText('quit') };
+      desktop.setUiLangForTest('en');
+      const after = { tooltip: desktop.trayText('tooltip'), show: desktop.trayText('show'), quit: desktop.trayText('quit') };
 
       require('fs').writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
         before, after, langFromRenderer: uiLangBeforeProbe,
@@ -99,14 +99,15 @@ app.whenReady().then(() => {
 const PROBE_PRE = `
 /* 探针前置：记录渲染层已经设过的语言，用于验证 app:set-lang 链路 */
 let uiLangBeforeProbe = null;
-app.whenReady().then(() => { setTimeout(() => { try { uiLangBeforeProbe = uiLang; } catch (e) {} }, 6000); });
+app.whenReady().then(() => { setTimeout(() => { try { uiLangBeforeProbe = desktop.getUiLang(); } catch (e) {} }, 6000); });
 `;
 
-for (const f of ['main.js', 'preload.js', 'index.html', 'package.json']) {
+for (const f of ['main.js', 'preload.js', 'index.html', 'index.bundled.html', 'package.json']) {
   const src = path.join(ROOT, f);
   if (!fs.existsSync(src)) continue;
   let body = fs.readFileSync(src, 'utf8');
   if (f === 'main.js') body += PROBE_PRE + PROBE;
+  if (f === 'main/desktop.js') body = body.replace('  return {\n    createTray', '  return {\n    setUiLangForTest: (l) => { uiLang = l; },\n    createTray');
   fs.writeFileSync(path.join(tmp, f), body);
 }
 /* 【必须把 ipc/ 也拷过去】任务 5 把「目录搬家 + 权限/链接」两个域搬到了
@@ -114,9 +115,10 @@ for (const f of ['main.js', 'preload.js', 'index.html', 'package.json']) {
  * 只拷 js/css/lib/assets 的话，临时目录里的应用启动时会直接
  * MODULE_NOT_FOUND —— 而这个测试只在 SKIP 分支里打日志，
  * 很容易被当成「环境受限」而不是「漏拷目录」。 */
-for (const d of ['js', 'css', 'lib', 'assets', 'ipc']) {
+for (const d of ['js', 'css', 'lib', 'assets', 'ipc', 'main', 'dist-renderer']) {
   try { fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true }); } catch (e) {}
 }
+try { const dp = path.join(tmp, 'main', 'desktop.js'); const ds = srcText('main/desktop.js', { raw: true }).replace('  return {\n    createTray', '  return {\n    setUiLangForTest: (l) => { uiLang = l; },\n    createTray'); fs.writeFileSync(dp, ds); } catch (e) {}
 let linked = true;
 try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'junction'); }
 catch (e) { linked = false; }

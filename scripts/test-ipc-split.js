@@ -15,6 +15,12 @@ const ACL = path.join(ROOT, 'ipc', 'dir-acl-links.js');
 const CTX = path.join(ROOT, 'ipc', 'ctx.js');
 
 const read = (p) => fs.readFileSync(p, 'utf8');
+const mainTree = () => {
+  const parts = [read(MAIN)];
+  const d = path.join(ROOT, 'main');
+  if (fs.existsSync(d)) for (const n of fs.readdirSync(d).filter((x) => x.endsWith('.js')).sort()) parts.push(read(path.join(d, n)));
+  return parts.join('\n');
+};
 const strip = (s) => require(path.join(ROOT, 'lib', 'src-scan')).stripComments(s);
 
 /* ---- 1. 行数下降（任务的硬指标） ---- */
@@ -50,15 +56,15 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    * 共 4 个顶层函数：61 → 57，与实测一致，确认不是误删）。
    * 真正的保护区是下面第 2 条（搬走的函数不许留在 main.js 里）与
    * test-ipc-channels 的通道总数 —— 那两条与行数无关。 */
-  const src = read(MAIN);
+  const src = mainTree();
   /* 锁的是：「main.js 行数确实下降了（拆分前 7722 行）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const handlers = (src.match(/^handle\(/gm) || []).length;
+  const handlers = (src.match(/^\s*handle\(/gm) || []).length;
   /* 锁的是：「main.js 行数确实下降了（拆分前 7722 行）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const topFns = (src.match(/^(?:async\s+)?function\s+\w+/gm) || []).length;
+  const topFns = (src.match(/^\s*(?:async\s+)?function\s+\w+/gm) || []).length;
   assert.ok(handlers >= 25,
     'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（电池/7z 预览/下载移入各自 ipc 模块后实测 27 个）');
   assert.ok(topFns >= 48,
@@ -160,13 +166,13 @@ t('搬走的代码不直接引用 win / send / jobSeq（必须走 ctx）', () =>
 
 /* ---- 7. ctx 真的被当参数传进去了 ---- */
 t('main.js 用 register(ctx, deps) 调用模块，且 deps 里带 handle', () => {
-  const code = strip(read(MAIN));
+  const code = strip(mainTree());
   /* 锁的是：「main.js 用 register(ctx, deps) 调用模块，且 deps 里带 handle」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/require\('\.\/ipc\/dir-acl-links'\)(\(|$)/.test(code) || /require\('\.\/ipc\/dir-acl-links'\)\(ipcCtx/.test(code),
+  assert.ok(/require\('\.\.\/ipc\/dir-acl-links'\)\(/.test(code) || /require\('\.\/ipc\/dir-acl-links'\)\(/.test(code),
     'main.js 没有调用 ipc/dir-acl-links 的 register');
-  const call = code.slice(code.indexOf("require('./ipc/dir-acl-links')"));
+  const call = code.slice(Math.max(code.indexOf("require('./ipc/dir-acl-links')"), code.indexOf("require('../ipc/dir-acl-links')")));
   const seg = call.slice(0, 700);
   /* 锁的是：「main.js 用 register(ctx, deps) 调用模块，且 deps 里带 handle」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），

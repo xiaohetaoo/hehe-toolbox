@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = (p) => p === 'main.js' ? require('./lib/harness').readMain({ raw: true }) : fs.readFileSync(path.join(ROOT, p), 'utf8');
 /* 【主进程侧源码：main.js 加上放 fs:* 域的 ipc/fs-ops.js】
  * 任务 7 把 fs:read-text … zip:extract 共 28 个通道搬到了 ipc/fs-ops.js。
  * 下面几条断言的语义是「主进程里有没有这个实现、是不是这个形态」，

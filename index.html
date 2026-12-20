@@ -26,6 +26,13 @@
   <link rel="icon" href="assets/icon32.png">
 </head>
 <body>
+  <!-- 首屏静态壳：defer 核心 bundle 执行前先画出品牌与加载状态，buildShell() 会立刻移除它。 -->
+  <div id="boot-shell" role="status" aria-live="polite">
+    <img class="boot-logo" src="assets/icon.png" alt="">
+    <div class="boot-name">核核工具箱</div>
+    <div class="boot-tip">正在准备工具箱…</div>
+    <div class="boot-bar" aria-hidden="true"><span></span></div>
+  </div>
   <!-- 第三方库按需加载（js/vendor-loader.js）：
        opencc / jsQR / tesseract / pdf-lib / pdf.js 不再在首屏同步解析，
        只有真正打开相关工具或拖入 PDF 时才 await window.Vendor.ensure(...) 才加载。
@@ -48,6 +55,7 @@
   <!-- lib/hotkey.js：快捷键的规范化/匹配/冲突校验（UMD，挂 window.Hotkey）。
        js/app.js 的全局快捷键从这里读配置并匹配，不再硬编码 Ctrl+K。 -->
   <script src="lib/hotkey.js"></script>
+<script src="lib/canvas-2d.js"></script>
   <!-- 页面内快捷键：工具页注册「本页生效」的键（依赖 lib/hotkey.js 的匹配/校验）。
        与全局快捷键（设置页那两个）共存，全局先判。 -->
   <script src="js/page-hotkeys.js"></script>
@@ -126,27 +134,16 @@
        必须排在 js/tools/media/*.js 之前。 -->
   <script src="lib/ocr-guard.js"></script>
   <!-- lib/pdf-range.js：大 PDF 分片读取的区间归一与 RangeTransport（UMD，挂 window.PdfRange）。 -->
-  <script src="lib/pdf-range.js"></script>
   <!-- lib/csv-table.js：CSV 表头 → 对象数组的组装（UMD 同上，挂 window.CsvTable）。
        抽出来是为了修一个静默丢列的缺陷：表头里有 `__proto__` 时，
        `o[表头] = 值` 改的是原型而不是加属性，那一列整个消失。
        必须排在 js/tools/text-tools.js 之前（那个工具在 fire() 里就要用它）。 -->
-  <script src="lib/csv-table.js"></script>
-  <script src="lib/yaml-codec.js"></script>
-  <script src="lib/toml-codec.js"></script>
-  <script src="lib/jsonpath.js"></script>
-  <script src="lib/jwt-debug.js"></script>
-  <script src="lib/subnet-calc.js"></script>
-  <script src="lib/cron-expr.js"></script>
-  <script src="lib/color-utils.js"></script>
   <!-- lib/diff3-align.js：三栏对比的按内容对齐（LCS，挂 window.Diff3Align）。
        原来按行号对齐，一边插/删一行后面全错位，合并模式还会多行或丢尾行。
        必须排在 js/tools/diff3.js 之前。 -->
-  <script src="lib/diff3-align.js"></script>
   <!-- lib/time-stamp.js：文件名用的**本地**时间戳（UMD，挂 window.TimeStamp）。
        原来几处直接用 toISOString()，那是 UTC —— UTC+8 用户录屏文件名差 8 小时。
        必须排在 js/tools/media/*.js 与 js/tools/office.js 之前。 -->
-  <script src="lib/time-stamp.js"></script>
   <!-- lib/net-error.js：网络失败中文归因（UMD 同上，挂 window.NetError）。
        为什么需要它：fetch 失败时 e.message 恒为 "fetch failed"（实测），
        DNS 错、端口没开、超时三种情况的原文**完全一样** ——
@@ -162,9 +159,7 @@
   <script src="lib/ui-format.js"></script>
   <script src="lib/ui-table.js"></script>
   <script src="lib/search-highlight.js"></script>
-  <script src="lib/sys-format.js"></script>
   <script src="lib/settings-format.js"></script>
-  <script src="lib/file-tools-util.js"></script>
   <!-- 长列表分批渲染（首屏同步首批，其余每帧追加），服务于文件清单与剪贴板历史。 -->
   <script src="lib/chunk-render.js"></script>
   <script src="js/ui.js"></script>
@@ -202,7 +197,6 @@
   <script src="lib/clip-analyze.js"></script>
   <!-- 敏感内容识别（纯函数）：剪贴板历史的「敏感内容自动清理」用它判定。
        抽到 lib 是为了能在 Node 里单测 —— 写在工具页里就只能靠 E2E。 -->
-  <script src="lib/sensitive.js"></script>
   <!-- R240 的四个纯逻辑模块（都是 UMD，Node 里可直接 require 单测）：
        holidays    节日表 + 「今天是什么日子」判定 + 纪念日倒数
        app-groups  软件库的分组（六个组，覆盖 app-catalog 的全部软件）

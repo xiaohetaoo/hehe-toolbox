@@ -44,7 +44,7 @@ if (ZIP && fs.existsSync(ZIP)) {
 }
 if (!preloadSrc) {
   preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
-  mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8') + String.fromCharCode(10) + fs.readFileSync(path.join(ROOT, 'ipc', 'window-manager.js'), 'utf8');
+  mainSrc = require('./lib/harness').readMain({ raw: true }) + String.fromCharCode(10) + fs.readFileSync(path.join(ROOT, 'ipc', 'window-manager.js'), 'utf8');
   sourceLabel = '工作区源码';
 }
 console.log('测试对象:', sourceLabel);

@@ -21,7 +21,6 @@ const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail
 /* readSrc：按项目根解析相对路径并自动剥注释（见 scripts/lib/harness.js）。
  * 这里要用它读 ipc/*.js —— 注释里出现的 `const id = 'xxx' + ...` 示例
  * 不该被当成真实存在的 job 前缀。 */
-const { srcText } = require('./lib/harness');
 
 const jsDir = path.join(__dirname, '..', 'js');
 const files = [];
@@ -82,18 +81,7 @@ for (const s of subscriptions) {
  * 所以既要把范围扩到 ipc/，也要让正则认两种写法。
  * 断言的**语义没变**：所有在用的 job 前缀都必须在 lib/job-id.js 里登记。 */
 const jobId = require('../lib/job-id');
-const libSrc = (() => {
-  const parts = [fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8')];
-  const ipcDir = path.join(__dirname, '..', 'ipc');
-  if (fs.existsSync(ipcDir)) {
-    for (const n of fs.readdirSync(ipcDir).filter((x) => x.endsWith('.js')).sort()) {
-      /* 用 readSrc（会自动剥注释）而不是裸 readFileSync —— 这里是在
-       * 「找源码里的 job 前缀」，注释里出现的示例不该被当成真前缀。 */
-      parts.push(srcText(path.join('ipc', n)));
-    }
-  }
-  return parts.join('\n');
-})();
+const libSrc = require('./lib/harness').readMain();
 const prefixes = [
   /* 三种等价写法都要认（拆分后各模块的注入方式不同）：
    *   ++jobSeq              —— main.js 里的原写法

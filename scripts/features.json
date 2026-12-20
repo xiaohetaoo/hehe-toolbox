@@ -216,7 +216,9 @@
       "test-gate-selfcheck.js",
       "test-lib-warmup.js",
       "test-phase2-storage-perf.js",
-      "test-harness.js"
+      "test-harness.js",
+      "test-lazy-require.js",
+      "test-main-modules.js"
     ]
   },
   "ui-shell": {
@@ -361,7 +363,8 @@
       "test-ruler*",
       "test-aux-*",
       "test-pick-point.js",
-      "test-ui-dpi-fixes.js"
+      "test-ui-dpi-fixes.js",
+      "test-canvas-2d.js"
     ]
   },
   "pdf": {

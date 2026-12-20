@@ -1043,6 +1043,21 @@ const CHECKS_BY_VERSION = {
     ['js/tools/hash.js', 'R319 哈希在飞进度按路径保留，行未建好时由 rowEnd 补画',
       (s2) => /const inflight = new Map\(\);/.test(s2) && /paintProgress/.test(s2)],
   ],
+
+  /* v0.14.0：启动壳与核心打包、主进程模块化、2D 画布 helper、定时任务看门狗、页面生命周期接线。 */
+  '0.14.0': [
+    ['main/ipc-runtime.js', 'R321 高风险 IPC 通道走 CAP_GATED_CHANNELS 懒查表',
+      (s2) => /const CAP_GATED_CHANNELS = new Proxy/.test(s2) && /CAP_GATED_CHANNELS\[ch\]/.test(s2)],
+    ['lib/canvas-2d.js', 'R321 渲染层 2D 画布统一入口（UMD，挂 window.Canvas2d）',
+      (s2) => /g\.Canvas2d = api/.test(s2) && /function get\(canvas\)/.test(s2)],
+    ['ipc/scheduler.js', 'R321 定时清理/备份带超时看门狗与 token 所有权',
+      (s2) => /function armSchedWatchdog/.test(s2) && /function endSchedBusy/.test(s2)],
+    ['js/tools/chain.js', 'R321 链条运行接入 PageLifecycle.beginRun',
+      (s2) => /lcchain\.beginRun\(\)/.test(s2) && /isRunStale/.test(s2)],
+    ['main/window-shell.js', 'R322 主窗口加载 index.bundled.html 静态启动壳',
+      (s2) => /loadFile\('index\.bundled\.html'\)/.test(s2)],
+    ['index.bundled.html', 'R322 静态启动壳在核心包之前渲染', (s2) => /id="boot-shell"/.test(s2) && /dist-renderer\/core\.min\.js/.test(s2)],
+  ],
   /* v0.13.0：质量收口——启动崩溃判定/解压独占建文件/设置更新检查/保活复用拆分后的关键实现仍在产物内。 */
   '0.13.0': [
     ['main.js', 'R320 启动崩溃会话判定与 runCmd 输出解码/失败处理仍在产物内',

@@ -61,9 +61,9 @@ t('缺失大小、错误 PE 偏移和错误摘要均拒绝',()=>fixture(async ro
 }));
 t('页面不能改写更新元数据或通过原型路径注入元数据',()=>{
   let handler; const writes=[];
-  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion','SuperDropPrefs','StoreSchema',segFromHandler(srcText('main.js',{raw:true}),'store:set')+');')(
+  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','assertWritable','storeLoadFailed','storeFutureVersion','SuperDropPrefs','StoreSchema',segFromHandler(srcText('main.js',{raw:true}),'store:set')+');')(
     (ch,fn)=>{handler=fn;},require('../lib/channels').CHANNELS,(key,val)=>{writes.push([key,val]);return true;},()=>{},
-    {assertWritable(){}}, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'));
+    ()=>{}, ()=>{}, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'));
   for(const key of ['updateCache','updateCache.payload','__proto__.updateCache','constructor.prototype.updateCache']) {
     /* 错误文案随门禁统一（白名单在前，原型段直接判 STORE_KEY_FORBIDDEN），
      * 断言只看"拒绝且给的是存储键类错误"，不锁具体中文。 */

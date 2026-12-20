@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = require('./lib/harness').readMain({ raw: true });
 
 let pass = 0, fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; else pass++; };

@@ -41,6 +41,41 @@ module.exports = function register(ctx) {
    * 不知道是上一轮还没结束。每个忙碌周期只提示一次，避免每分钟刷通知；
    * 任务 finally 结束或失败后清掉标记，下一轮还能再提示。 */
   const schedBusyNotified = new Set();
+  /* 【超时与所有权】单次备份/清理可能因网络盘失联、文件被占用或底层调用挂起而永不返回，
+   * 原实现只有 Set 标记，会让该定时任务永久跳过。现在每次占用带唯一 token + 看门狗：
+   * 超时后释放占用并通知一次；旧轮迟到的 finally 因 token 不匹配不会误删新一轮的占用。 */
+  const SCHED_MAX_RUN_MS = 30 * 60 * 1000;
+  const schedOwner = new Map();
+  const schedWatchdogs = new Map();
+  let schedTokenSeq = 0;
+  function armSchedWatchdog(s) {
+    const token = ++schedTokenSeq;
+    schedOwner.set(s.id, token);
+    const timer = setTimeout(() => {
+      if (schedOwner.get(s.id) !== token) return;
+      schedOwner.delete(s.id);
+      schedWatchdogs.delete(s.id);
+      schedBusy.delete(s.id);
+      schedBusyNotified.delete(s.id);
+      try {
+        send('sched:fire', {
+          id: s.id, type: s.type, timeout: true,
+          message: '上一轮定时任务超过 ' + Math.round(SCHED_MAX_RUN_MS / 60000) + ' 分钟仍未结束，已解除占用标记；下一轮将重新开始',
+        });
+      } catch (e) {}
+    }, SCHED_MAX_RUN_MS);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    schedWatchdogs.set(s.id, timer);
+    return token;
+  }
+  function endSchedBusy(s, token) {
+    if (schedOwner.get(s.id) !== token) return false;
+    schedOwner.delete(s.id);
+    const timer = schedWatchdogs.get(s.id);
+    if (timer) clearTimeout(timer);
+    schedWatchdogs.delete(s.id);
+    return true;
+  }
   function notifyBusy(s) {
     if (schedBusyNotified.has(s.id)) return;
     schedBusyNotified.add(s.id);
@@ -56,6 +91,7 @@ module.exports = function register(ctx) {
   function fireClean(s) {
     if (schedBusy.has(s.id)) { notifyBusy(s); return; }
     schedBusy.add(s.id);
+    const busyToken = armSchedWatchdog(s);
     (async () => {
       try {
         const tmp = app.getPath('temp');
@@ -104,7 +140,7 @@ module.exports = function register(ctx) {
           : `自动清理完成，释放 ${Math.round(bytes / 1048576)} MB（${removed} 个本应用临时文件${skipped ? '，' + skipped + ' 个 24 小时内的保留' : ''}）`;
         send('sched:fire', { id: s.id, type: s.type, message: result });
       } catch (err) { send('sched:fire', { id: s.id, type: s.type, message: '自动清理失败：' + fmtErr(err) }); }
-      finally { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); }
+      finally { if (endSchedBusy(s, busyToken)) { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); } }
     })();
   }
 
@@ -125,6 +161,7 @@ module.exports = function register(ctx) {
   function fireBackup(s) {
     if (schedBusy.has(s.id)) { notifyBusy(s); return; }
     schedBusy.add(s.id);
+    const busyToken = armSchedWatchdog(s);
     (async () => {
       try {
         const r = await copyTreeImpl(s.srcDir, backupTargetOf(s));
@@ -137,7 +174,7 @@ module.exports = function register(ctx) {
         });
       } catch (err) {
         send('sched:fire', { id: s.id, type: s.type, message: '定时备份失败：' + fmtErr(err) });
-      } finally { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); }
+      } finally { if (endSchedBusy(s, busyToken)) { schedBusy.delete(s.id); schedBusyNotified.delete(s.id); } }
     })();
   }
 

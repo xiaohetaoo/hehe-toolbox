@@ -537,7 +537,7 @@ const runner = [
   '  await new Promise(r => setTimeout(r, 2500));',
   '  const { BrowserWindow } = require("electron");',
   '  const wins = BrowserWindow.getAllWindows();',
-  '  const main = wins.find(w => !w.isDestroyed() && String(w.webContents.getURL()).includes("index.html"));',
+  '  const main = wins.find(w => !w.isDestroyed() && /index(\.bundled)?\.html/.test(String(w.webContents.getURL())));',
   '  let res = { windows: wins.length, foundMain: !!main };',
   '  if (main) { try { res.probe = await main.webContents.executeJavaScript(' + JSON.stringify(probe) + '); } catch (e) { res.probeErr = String((e && e.message) || e); } }',
   "  console.log('SUPERDROP ' + JSON.stringify(res));",

@@ -1,0 +1,92 @@
+{
+  "version": "0.13.0",
+  "runs": 5,
+  "ok": 3,
+  "failed": 2,
+  "summary": {
+    "electron-loaded": {
+      "median": 1,
+      "p90": 1,
+      "n": 3
+    },
+    "deps-loaded": {
+      "median": 29,
+      "p90": 34,
+      "n": 3
+    },
+    "app-ready": {
+      "median": 181,
+      "p90": 205,
+      "n": 3
+    },
+    "store-loaded": {
+      "median": 183,
+      "p90": 206,
+      "n": 3
+    },
+    "ready-to-show": {
+      "median": 637,
+      "p90": 1092,
+      "n": 3
+    },
+    "renderer-loaded": {
+      "median": 636,
+      "p90": 1094,
+      "n": 3
+    },
+    "home-rendered": {
+      "median": 658,
+      "p90": 1119,
+      "n": 3
+    },
+    "home-interactive": {
+      "median": 685,
+      "p90": 1155,
+      "n": 3
+    }
+  },
+  "samples": [
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 29,
+      "app-ready": 205,
+      "store-loaded": 206,
+      "create-window-start": 207,
+      "window-created": 299,
+      "ready-to-show": 1092,
+      "window-hidden-for-test": 1093,
+      "renderer-loaded": 1094,
+      "home-rendered": 1119,
+      "home-interactive": 1155
+    },
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 22,
+      "app-ready": 139,
+      "store-loaded": 140,
+      "create-window-start": 140,
+      "window-created": 173,
+      "renderer-loaded": 636,
+      "ready-to-show": 637,
+      "window-hidden-for-test": 638,
+      "home-rendered": 658,
+      "home-interactive": 685
+    },
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 34,
+      "app-ready": 181,
+      "store-loaded": 183,
+      "create-window-start": 184,
+      "window-created": 221,
+      "renderer-loaded": 579,
+      "ready-to-show": 581,
+      "window-hidden-for-test": 582,
+      "home-rendered": 600,
+      "home-interactive": 625
+    }
+  ]
+}

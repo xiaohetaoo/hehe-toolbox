@@ -180,11 +180,16 @@ t('26 loop 备份/清理未结束时，下一拍必须跳过而不是再起一�
   assert.strictEqual((mainSrc.match(/schedBusy\.add\(s\.id\)/g) || []).length, 2,
     '清理与备份都必须先占住在跑标记');
   /* 锁的是：失败/异常路径也必须释放标记，否则一次失败会让该任务永久跳过。 */
-  assert.strictEqual((mainSrc.match(/finally \{ schedBusy\.delete\(s\.id\); schedBusyNotified\.delete\(s\.id\); \}/g) || []).length, 2,
+  assert.strictEqual((mainSrc.match(/finally \{ if \(endSchedBusy\(s, busyToken\)\) \{ schedBusy\.delete\(s\.id\); schedBusyNotified\.delete\(s\.id\); \} \}/g) || []).length, 2,
     '清理与备份的 finally 都必须释放标记');
   /* 锁的是：占住之前先判断，已有一份在跑时跳过并说明一次，不能无声跳过。 */
   assert.strictEqual((mainSrc.match(/if \(schedBusy\.has\(s\.id\)\) \{ notifyBusy\(s\); return; \}/g) || []).length, 2,
     '缺少「已在跑则跳过并提示」的判断');
+  assert.strictEqual((mainSrc.match(/const busyToken = armSchedWatchdog\(s\);/g) || []).length, 2,
+    '清理与备份都必须注册超时看门狗');
+  /* 锁的是：超时释放必须按本轮 token 校验所有权，旧轮迟到 finally 不能误清新一轮占用。 */
+  assert.ok(/function endSchedBusy\(s, token\)/.test(mainSrc), '缺少按 token 校验所有权的结束函数');
+  /* 锁的是：忙碌提示去重集合必须保留，避免每个周期重复通知。 */
   assert.ok(/const schedBusyNotified = new Set\(\);/.test(mainSrc),
     '缺少忙碌提示去重集合');
 });

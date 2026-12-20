@@ -169,7 +169,7 @@ register({ i18n: true,
       function hasAlpha(img) {
         const c = document.createElement('canvas');
         const w = c.width = Math.min(img.naturalWidth || 1, 64), hh = c.height = Math.min(img.naturalHeight || 1, 64);
-        const ctx = c.getContext('2d');
+        const ctx = window.Canvas2d.get(c);
         ctx.drawImage(img, 0, 0, w, hh);
         const d = ctx.getImageData(0, 0, w, hh).data;
         for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
@@ -213,7 +213,7 @@ register({ i18n: true,
         }
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h2;
-        const ctx = canvas.getContext('2d');
+        const ctx = window.Canvas2d.get(canvas);
         if (mime === 'image/jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h2); }
         ctx.drawImage(img, 0, 0, w, h2);
         return canvasToDataUrl(canvas, mime, q);

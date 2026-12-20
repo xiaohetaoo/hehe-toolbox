@@ -1,7 +1,7 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
@@ -9,9 +9,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node scripts/run-tests.js",
-    "dist": "electron-builder --win portable && node scripts/pack-zip.js",
-    "dist:installer": "node scripts/check-installer-name.js && electron-builder --win nsis",
-    "dist:installer:local": "node scripts/check-installer-name.js && node scripts/build-nsis-local.js",
+    "dist": "npm run build:renderer && electron-builder --win portable && node scripts/pack-zip.js",
+    "dist:installer": "npm run build:renderer && node scripts/check-installer-name.js && electron-builder --win nsis",
+    "dist:installer:local": "npm run build:renderer && node scripts/check-installer-name.js && node scripts/build-nsis-local.js",
     "dist:retry": "bash scripts/build-portable.sh D:/zcode/hehe/dist 3",
     "version:check": "node scripts/version.js",
     "version:bump": "node scripts/version.js --next",
@@ -33,12 +33,15 @@
     "test:fast": "node scripts/run-tests.js --fast",
     "release:check": "node scripts/check-release-ready.js",
     "release:preflight": "node scripts/release-preflight.js",
-    "build:appx": "node scripts/build-appx.js",
+    "build:appx": "npm run build:renderer && node scripts/build-appx.js",
     "verify:appx": "node scripts/verify-appx-icons.js",
     "check:store": "node scripts/check-store-ready.js",
-    "release:verify": "npm run lint && npm run typecheck && node scripts/test-source-assertions.js && node scripts/test-maintainability-ratchets.js && node scripts/test-features-map.js && node scripts/test-test-map.js && node scripts/test-lib-globals.js",
+    "release:verify": "npm run check:boundaries && npm run check:bundle && npm run lint && npm run typecheck && node scripts/test-source-assertions.js && node scripts/test-maintainability-ratchets.js && node scripts/test-features-map.js && node scripts/test-test-map.js && node scripts/test-lib-globals.js",
     "release:build": "npm run dist && npm run build:appx && npm run verify:appx && npm run check:store && node scripts/check-dist-freshness.js",
-    "release:dist-check": "node scripts/check-dist-freshness.js"
+    "release:dist-check": "node scripts/check-dist-freshness.js",
+    "build:renderer": "node scripts/build-renderer.js",
+    "check:bundle": "node scripts/check-renderer-bundle.js",
+    "check:boundaries": "node scripts/check-module-boundaries.js"
   },
   "dependencies": {
     "7zip-bin": "^5.2.0",
@@ -58,6 +61,7 @@
     "@electron/asar": "3.4.1",
     "electron": "^43.8.4",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.4",
     "typescript": "^5.9.3"
   },
@@ -69,8 +73,11 @@
     },
     "files": [
       "main.js",
+      "main/**/*",
       "preload.js",
       "index.html",
+      "index.bundled.html",
+      "dist-renderer/**/*",
       "splash.html",
       "ruler.html",
       "pin.html",

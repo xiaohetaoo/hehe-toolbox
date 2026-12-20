@@ -29,8 +29,8 @@ const ROOT = path.join(__dirname, '..');
  * 必须排在 DOM 逻辑之前，否则后者取 window.Channels 会拿到 undefined。 */
 const WINDOWS = [
   { html: 'pin.html', shared: ['js/channels.js'], js: ['js/auxwin/pin-1.js', 'js/auxwin/pin-2.js'] },
-  { html: 'ruler.html', shared: ['js/channels.js'], js: ['js/auxwin/ruler-1.js', 'js/auxwin/ruler-2.js'] },
-  { html: 'snip.html', shared: ['js/channels.js'], js: ['js/auxwin/snip-1.js', 'js/auxwin/snip-2.js'] },
+  { html: 'ruler.html', shared: ['lib/canvas-2d.js', 'js/channels.js'], js: ['js/auxwin/ruler-1.js', 'js/auxwin/ruler-2.js'] },
+  { html: 'snip.html', shared: ['lib/canvas-2d.js', 'js/channels.js'], js: ['js/auxwin/snip-1.js', 'js/auxwin/snip-2.js'] },
 ];
 
 for (const w of WINDOWS) {

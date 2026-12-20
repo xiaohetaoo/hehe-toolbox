@@ -276,7 +276,7 @@
           const ch = Math.max(1, Math.round(img.naturalHeight * scale));
           const canvas = document.createElement('canvas');
           canvas.width = cw; canvas.height = ch;
-          const ctx = canvas.getContext('2d');
+          const ctx = window.Canvas2d.get(canvas);
           if (outExt === 'jpg') { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, cw, ch); }
           ctx.drawImage(img, 0, 0, cw, ch);
           const mime = outExt === 'png' ? 'image/png' : 'image/jpeg';

@@ -30,10 +30,11 @@ t('真实 IPC 包装拒绝外部页面，关闭进程开关时两个结束进程
   const capStart = source.indexOf('const CAP_GATED_CHANNELS = {');
   const capOpen = source.indexOf('{', capStart);
   const caps = new Function('return ' + source.slice(capOpen, scanBrace(source, capOpen)))();
-  const block = source.slice(source.indexOf('const handle = (ch, fn)'), source.indexOf('const { spawnDetached } = require'));
+  const handleStart = source.indexOf('const handle = (ch, fn)');
+  const block = source.slice(handleStart, source.indexOf('return { als, currentSender', handleStart));
   const handlers = {}, calls = [];
   let enabled = false;
-  const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied', 'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', block + ';return handle;')(
+  const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied', 'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', 'appDir', block + ';return handle;')(
     {handle:(ch,fn)=>{handlers[ch]=fn;}}, caps, ()=>enabled, ()=> 'disabled', ()=> 'enable', new AsyncLocalStorage(), require('../lib/errors'), security, root);
   for (const ch of ['proc:kill', 'file:unlock', 'fs:read-text']) handle(ch, () => { calls.push(ch); return true; });
   const frame = {url:page('index.html')}, event = {sender:{mainFrame:frame},senderFrame:frame};
@@ -50,7 +51,7 @@ t('窗口拒绝所有页面发起的导航，权限只授予应用页面', () =>
   const wc = {url:page('index.html'), getURL(){return this.url;}, setWindowOpenHandler(fn){events.open=fn;}, on(name,fn){events[name]=fn;},
     session:{setPermissionRequestHandler(fn){permissions.request=fn;},setPermissionCheckHandler(fn){permissions.check=fn;}}};
   const window = {isDestroyed:()=>false,webContents:wc};
-  const harden = new Function('fmtErr','windowSecurity','__dirname', extractFn(source,'function hardenWindow(')+';return hardenWindow;')(String,security,root);
+  const harden = new Function('fmtErr','windowSecurity','appDir', extractFn(source,'function hardenWindow(')+';return hardenWindow;')(String,security,root);
   harden(window);
   for (const event of ['will-navigate','will-frame-navigate']) {
     let denied=false; events[event]({preventDefault(){denied=true;}},page('untrusted.html'));

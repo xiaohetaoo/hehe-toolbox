@@ -1,0 +1,49 @@
+'use strict';
+/* 首屏打包守卫：
+ *   B1 index.bundled.html 存在且首屏 <script src> ≤ 6 个；
+ *   B2 首屏 JS 总字节 ≤ 450 KiB；
+ *   B3 bundle 与当前 index.html 源码列表逐字节一致（改了源码却忘了 build:renderer 会红）；
+ *   B4 bundle 只有一个脚本、不带工具脚本，且静态壳在 bundle 之前。 */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const assert = require('assert');
+const { build, readCoreList, OUT_JS, OUT_HTML, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const ROOT = path.resolve(__dirname, '..');
+let pass = 0, fail = 0;
+const t = (name, fn) => { try { fn(); console.log('PASS  ' + name); pass++; } catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; } };
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+t('B1 index.bundled.html 存在且首屏脚本数不超预算', () => {
+  assert.ok(fs.existsSync(OUT_HTML), '缺少 index.bundled.html，先运行 npm run build:renderer');
+  assert.ok(fs.existsSync(OUT_JS), '缺少 dist-renderer/core.min.js');
+  const html = fs.readFileSync(OUT_HTML, 'utf8');
+  const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(scripts.length >= 1 && scripts.length <= MAX_SCRIPTS, '首屏脚本数 ' + scripts.length + ' 超出预算 ' + MAX_SCRIPTS);
+  assert.deepStrictEqual(scripts, ['dist-renderer/core.min.js'], '首屏只应有核心 bundle');
+});
+
+t('B2 首屏 JS 字节不超预算', () => {
+  const n = fs.statSync(OUT_JS).size;
+  assert.ok(n <= BUDGET_BYTES, 'bundle ' + n + ' 字节超出预算 ' + BUDGET_BYTES);
+});
+
+t('B3 bundle 与当前源码一致（不是过期产物）', () => {
+  const before = fs.readFileSync(OUT_JS);
+  const r = build();
+  const after = fs.readFileSync(OUT_JS);
+  assert.strictEqual(sha(before), sha(after), 'bundle 已过期：源码改了但没重新 build:renderer');
+  assert.ok(r.list.length > 0);
+});
+
+t('B4 静态壳先于 bundle，且不把工具脚本打进首屏', () => {
+  const html = fs.readFileSync(OUT_HTML, 'utf8');
+  const shell = html.indexOf('id="boot-shell"');
+  const script = html.indexOf('<script src="dist-renderer/core.min.js"');
+  assert.ok(shell > 0 && script > shell, '静态壳应在 bundle 之前');
+  const list = readCoreList(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
+  assert.ok(!list.some((p) => p.startsWith('js/tools/') && p !== 'js/tools/i18n.js'), '工具脚本不应进入首屏清单');
+});
+
+console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
+process.exit(fail ? 1 : 0);

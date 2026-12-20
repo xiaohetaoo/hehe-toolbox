@@ -175,7 +175,7 @@ register({
         canvas.width = cw;
         canvas.height = ch;
         canvasBox.innerHTML = `<div class="field-hint">${T('正在绘制 ')}${cw}×${ch}…</div>`;
-        const ctx = canvas.getContext('2d');
+        const ctx = window.Canvas2d.get(canvas);
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         let x = 0, y = 0;
         for (const it of loaded) {

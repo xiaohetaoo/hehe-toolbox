@@ -65,7 +65,7 @@ const PROBE = [
   '    let out = null;',
   '    try {',
   '      const wins = BrowserWindow.getAllWindows();',
-  '      const w = wins.find((x) => { try { return x.webContents.getURL().indexOf("index.html") !== -1; } catch (e) { return false; } });',
+  '      const w = wins.find((x) => { try { return x.webContents.getURL().indexOf("index.bundled.html") !== -1 || x.webContents.getURL().indexOf("index.html") !== -1; } catch (e) { return false; } });',
   '      if (w) {',
   '        const script = ' + JSON.stringify('window.api.invoke("sys:disk-health", true).then(function(x){return JSON.stringify({ok:true,data:x})}).catch(function(e){return JSON.stringify({ok:false,err:String(e&&e.message||e)})})') + ';',
   '        out = await w.webContents.executeJavaScript(script);',
@@ -78,7 +78,7 @@ const PROBE = [
   '',
 ].join('\n');
 
-for (const f of ['main.js', 'preload.js', 'index.html', 'package.json']) {
+for (const f of ['main.js', 'preload.js', 'index.html', 'index.bundled.html', 'package.json']) {
   const src = path.join(ROOT, f);
   if (!fs.existsSync(src)) continue;
   let body = fs.readFileSync(src, 'utf8');
@@ -88,7 +88,7 @@ for (const f of ['main.js', 'preload.js', 'index.html', 'package.json']) {
 /* 任务 5：main.js require('./ipc/dir-acl-links')，ipc/ 必须一起拷，
  * 否则临时目录里的应用启动即 MODULE_NOT_FOUND（而这个测试只会打一行
  * 「环境受限」的 SKIP，不会变红 —— 很容易被误判成环境问题）。 */
-for (const d of ['js', 'css', 'lib', 'assets', 'ipc']) {
+for (const d of ['js', 'css', 'lib', 'assets', 'ipc', 'main', 'dist-renderer']) {
   try { fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true }); } catch (e) {}
 }
 try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'junction'); }

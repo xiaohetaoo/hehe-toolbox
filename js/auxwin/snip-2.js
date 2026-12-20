@@ -11,7 +11,7 @@
      * 本文件里 canvas/bar/tip/textInput 全是显式 getElementById，
      * 只有它悬空，读代码时会以为 stage 是从别处传进来的。补齐。 */
     const stage = document.getElementById('stage');
-    const ctx = canvas.getContext('2d');
+    const ctx = window.Canvas2d.get(canvas);
     const img = new Image();
     let sel = null;           // {x,y,w,h} 逻辑坐标（相对本窗口）
     let selecting = false, dragStart = null;
@@ -713,7 +713,7 @@
         const sw = Math.max(1, Math.round(sel.w * dpr)), sh = Math.max(1, Math.round(sel.h * dpr));
         const out = document.createElement('canvas');
         out.width = sw; out.height = sh;
-        const octx = out.getContext('2d');
+        const octx = window.Canvas2d.get(out);
         octx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
         payload.dataUrl = out.toDataURL('image/png');
       }

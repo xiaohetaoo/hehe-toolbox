@@ -126,6 +126,7 @@ function unwrapToolT(text) {
 }
 
 function readSrc(relPath, opts) {
+  if (String(relPath).replace(/\\/g, '/') === 'main.js' && !(opts && opts.fileOnly)) return readMain(opts);
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
   const text = fs.readFileSync(abs, 'utf8');
   if (opts && opts.raw) return text;
@@ -136,6 +137,7 @@ function readSrc(relPath, opts) {
 
 /* 读非代码资源或需要保留原文的文件（CSS/HTML/配置等），不做注释剥离与 T() 展开。 */
 function readText(relPath) {
+  if (String(relPath).replace(/\\/g, '/') === 'main.js') return readMain({ raw: true });
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
   return fs.readFileSync(abs, 'utf8');
 }
@@ -203,6 +205,17 @@ function readTree(relDir, opts) {
 function readMain(opts) {
   const mainAbs = path.join(ROOT, 'main.js');
   const parts = [fs.readFileSync(mainAbs, 'utf8')];
+  const mainDir = path.join(ROOT, 'main');
+  const ORDER = ['system-helpers.js', 'store-runtime.js', 'ipc-runtime.js', 'danger-gates.js', 'window-shell.js', 'desktop.js', 'ipc-register.js', 'sweeps.js', 'lifecycle.js'];
+  if (fs.existsSync(mainDir)) {
+    const names = fs.readdirSync(mainDir).filter((x) => x.endsWith('.js'));
+    names.sort((a, b) => {
+      const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+      return a.localeCompare(b);
+    });
+    for (const n of names) parts.push(fs.readFileSync(path.join(mainDir, n), 'utf8'));
+  }
   const ipcDir = path.join(ROOT, 'ipc');
   if (fs.existsSync(ipcDir)) {
     for (const n of fs.readdirSync(ipcDir).filter((x) => x.endsWith('.js')).sort()) {

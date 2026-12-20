@@ -75,7 +75,7 @@ function currentPageName() {
 }
 function resolvePageRule() {
   const page = currentPageName();
-  if (page === 'index.html') {
+  if (page === 'index.html' || page === 'index.bundled.html') {
     return { invoke: new Set(ALL_CHANNELS), events: new Set(MAIN_EVENTS) };
   }
   const aux = PAGE_RULES[page];

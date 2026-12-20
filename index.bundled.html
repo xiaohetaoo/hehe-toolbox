@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!-- ============ CSP ============
+       connect-src 原来是 `https: http:` —— 允许向**任意**主机发请求。
+       结合 script-src 里的 blob:，这是一条很宽的出口：任何内容注入
+       （Markdown 预览、笔记、OCR 结果、diff、日志渲染都是渲染用户可控文本
+       的地方）都能变成数据外泄通道。
+
+       现在收成白名单。每一个域名都是**实测确认过必须的**，不是猜的：
+         · cdn.jsdelivr.net    —— tesseract.js 的语言包（traineddata）默认从这里取。
+                                  本仓库**没有**本地 tessdata 目录，删掉这条 OCR 就不能用。
+                                 （worker/core 已由工具页指向 node_modules 本地路径，
+                                   见 screenshot-ocr.js / batch-ocr.js 的 workerPath/corePath，
+                                   但语言包没有本地替代品。）
+         · api.mymemory.translated.net —— PDF/文档翻译工具的外呼（office.js）。
+         · speed.cloudflare.com —— 网速测试在主进程（ipc/net-lan.js）发请求，渲染层不需要该源（R281 安全加固后已从 CSP 移除）。
+       blob: 保留：OCR 的 wasm 与 tesseract 的 worker 用 blob URL 通信。
+
+       【不要为了省事加回裸 https:】要看新增了哪个外呼，就把域名加进来。 -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: https://cdn.jsdelivr.net https://api.mymemory.translated.net; media-src 'self' blob: file:">
+  <title>核核工具箱</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" href="assets/icon32.png">
+</head>
+<body>
+  <!-- 首屏静态壳：defer 核心 bundle 执行前先画出品牌与加载状态，buildShell() 会立刻移除它。 -->
+  <div id="boot-shell" role="status" aria-live="polite">
+    <img class="boot-logo" src="assets/icon.png" alt="">
+    <div class="boot-name">核核工具箱</div>
+    <div class="boot-tip">正在准备工具箱…</div>
+    <div class="boot-bar" aria-hidden="true"><span></span></div>
+  </div>
+  <!-- 第三方库按需加载（js/vendor-loader.js）：
+       opencc / jsQR / tesseract / pdf-lib / pdf.js 不再在首屏同步解析，
+       只有真正打开相关工具或拖入 PDF 时才 await window.Vendor.ensure(...) 才加载。
+       加载器本身必须早于工具脚本。 -->
+  <script src="dist-renderer/core.min.js" defer></script>
+  <!-- 首屏非关键脚本按需加载器：marked/DOMPurify、设置面板、命令面板、引导、
+       节日横幅、收藏批量、卡片说明、正则 Worker 都改为首次用到时再加载。 -->
+
+  <!-- 应用核心 -->
+  <!-- lib/err-human.js：把系统错误原文翻成「发生了什么 + 建议怎么办」
+       （UMD，挂 window.ErrHuman）。js/api.js 的 errText() 在渲染前先过这一层，
+       用户看到的不再是「错误码 29」「EPERM」，而是能照着做的提示。
+       认不出的错误原样返回，绝不编造原因。
+       **必须在 js/api.js 之前** —— errText 可能在任何一次 IPC 失败时被调用。 -->
+  <!-- lib/hotkey.js：快捷键的规范化/匹配/冲突校验（UMD，挂 window.Hotkey）。
+       js/app.js 的全局快捷键从这里读配置并匹配，不再硬编码 Ctrl+K。 -->
+  <!-- 页面内快捷键：工具页注册「本页生效」的键（依赖 lib/hotkey.js 的匹配/校验）。
+       与全局快捷键（设置页那两个）共存，全局先判。 -->
+  <!-- lib/presets.js：参数方案的增删改与套用（UMD，挂 window.Presets）。
+       工具页的"存为方案/套用"都走它 —— 纯数据结构，可跨重启、可测试。 -->
+  <!-- lib/page-lifecycle.js：页面进/出的"作废 + 杀任务 + 条件执行 finally"。
+       把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
+       必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
+  <!-- lib/job-queue.js：任务分级（kill/bg/long）与指示器摘要（UMD，挂 window.JobQueue）。
+       js/job-indicator.js 依赖它把「这个任务离页后会继续吗」说清楚；
+       主进程的 JOB.LIST handler 也 require 同一份实现，两边判据不会分叉。 -->
+  <!-- 一行接入辅助：registerPageLifecycle(name, {onLeave,onEnter})。
+       返回的控制器**始终可用**（模块缺失时是空壳，且 onLeave/onEnter 仍会执行），
+       调用点不必再写 if 分支。 -->
+  <!-- lib/fail-text.js 是主进程与渲染层共用的纯逻辑（UMD 写法：node 走
+       module.exports，浏览器挂 window.FailText）。渲染层在 contextIsolation
+       下无法 require lib/，所以用 <script> 直接引入同一份文件，
+       避免再写一份副本、也避免「测试测副本」造成的假绿。
+       必须排在引用它的 js/tools/file-tools.js 之前。 -->
+  <!-- lib/exif.js 同样是主进程/渲染层共用（UMD：node 走 module.exports，
+       浏览器挂 window.ExifLib）。EXIF 解析原本内联在 exif-view 工具里，
+       「按拍摄时间批量重命名」需要同一套解析，复制一份必然分叉，
+       所以抽成 lib 并在此引入。必须排在 js/tools/*.js 之前。 -->
+  <!-- lib/safe-name.js：从 URL/标题推导安全文件名（UMD，挂 window.SafeName）。
+       原实现内联在网络工具页里，测试只能从源码切函数体再求值，CI 上因换行
+       与剥注释差异失败过。抽成纯函数后渲染层与测试共用同一实现。
+       必须排在所有工具脚本之前（下面的 net-error / net-tools 序列不受影响）。 -->
+  <!-- lib/path-text.js：渲染层没有 Node path，dirname/basename 统一收口。
+       手写 `replace(/[\\/][^\\/]*$/, '')` 在 C:\foo 上会得到 C: 而不是 C:\，
+       顶层文件/目录与盘符根全算错；必须早于所有工具脚本。 -->
+  <!-- lib/img-pick.js：「这张图该不该采用编码结果」的判据（UMD，挂 window.ImgPick）。
+       原来内联在图片压缩页里，且漏了「候选比原图大」这一条 —— 用户点压缩，
+       文件反而变大。抽成纯函数后渲染层与测试共用同一实现。
+       必须排在该工具脚本之前（不要在这里写出它的完整路径：test-media-split
+       用 indexOf 判脚本顺序，注释里提前出现会让它误判为"排在前面"）。 -->
+  <!-- lib/run-token.js：「这份异步结果还算不算数」的判据（UMD，挂 window.RunToken）。
+       保活复用后，工具页里跨页面生命周期的异步请求（内容搜索、下载、录屏、
+       Ping 等）都用 per-run 序号判定；过期请求不得改界面、不得弹提示，
+       但它建出的后台任务必须自己 kill 掉。抽成纯函数以便单测。
+       必须排在 js/tools/file-tools.js 之前（那里读 window.RunToken）。 -->
+  <!-- lib/pinyin.js：搜索的拼音首字母支持（打 yssc 找到「压缩」）。
+       UMD 同上，挂到 window.Pinyin。零依赖 —— 用 Intl.Collator('zh-CN')
+       的拼音排序做区间判定，不背拼音数据表。
+       必须排在 js/registry.js 之前：它在定义时就会读 window.Pinyin。 -->
+  <!-- 工具卡片排序：中文按拼音首字母、英文按字母；用户拖拽的顺序优先。 -->
+  <!-- 卡片布局模型：完整顺序包含隐藏项，渲染时再过滤；拖拽后只合并可见项，
+       隐藏卡片恢复时不会被挤到末尾（lib/card-layout.js，纯函数可单测）。 -->
+  <!-- 保活策略：上限夹取与 LRU 选择（lib/keepalive-policy.js，纯函数可单测）。 -->
+  <!-- 设置页的分区表 / 偏好分组（纯数据，零闭包依赖）。
+       从 js/app.js 抽出来的唯一可安全剥离部分 —— 绘制逻辑仍留在 app.js。 -->
+  <!-- 标签拖拽的落点计算（纯函数，可单测）。
+       从 js/app.js 抽出的第二块：DOM 取值留在渲染层，计算搬到这里。 -->
+  <!-- lib/ocr-guard.js：OCR 的超时与失败归因（UMD 同上，挂到 window.OcrGuard）。
+       两个 OCR 工具共用 —— tesseract.js 的 recognize 在 wasm 被拦/语言包下载
+       卡住时**永不 settle**，界面会永久停在「初始化 OCR 引擎…」。
+       写两份必然分叉，所以收成一份；主进程测试也能 require 它验归因逻辑。
+       必须排在 js/tools/media/*.js 之前。 -->
+  <!-- lib/pdf-range.js：大 PDF 分片读取的区间归一与 RangeTransport（UMD，挂 window.PdfRange）。 -->
+  <!-- lib/csv-table.js：CSV 表头 → 对象数组的组装（UMD 同上，挂 window.CsvTable）。
+       抽出来是为了修一个静默丢列的缺陷：表头里有 `__proto__` 时，
+       `o[表头] = 值` 改的是原型而不是加属性，那一列整个消失。
+       必须排在 js/tools/text-tools.js 之前（那个工具在 fire() 里就要用它）。 -->
+  <!-- lib/diff3-align.js：三栏对比的按内容对齐（LCS，挂 window.Diff3Align）。
+       原来按行号对齐，一边插/删一行后面全错位，合并模式还会多行或丢尾行。
+       必须排在 js/tools/diff3.js 之前。 -->
+  <!-- lib/time-stamp.js：文件名用的**本地**时间戳（UMD，挂 window.TimeStamp）。
+       原来几处直接用 toISOString()，那是 UTC —— UTC+8 用户录屏文件名差 8 小时。
+       必须排在 js/tools/media/*.js 与 js/tools/office.js 之前。 -->
+  <!-- lib/net-error.js：网络失败中文归因（UMD 同上，挂 window.NetError）。
+       为什么需要它：fetch 失败时 e.message 恒为 "fetch failed"（实测），
+       DNS 错、端口没开、超时三种情况的原文**完全一样** ——
+       中文界面里冒出一句英文，用户既不知道原因也不知道下一步做什么。 -->
+  <!-- IPC 通道名常量表：工具文件在定义时就会引用 window.Channels，
+       所以必须排在 ui.js / registry.js / 各 tools/*.js 之前 -->
+  <!-- 偏好规格表：默认值/区间/类型的唯一定义源。
+       必须在 ui.js 与所有工具页之前加载 —— 它们渲染时要同步读 Prefs.get()，
+       而且 ui.js 的 expandDroppedPaths 会在拖拽时按它取上限。 -->
+  <!-- 长列表分批渲染（首屏同步首批，其余每帧追加），服务于文件清单与剪贴板历史。 -->
+  <!-- 状态行语义状态（window.Status）：工具页用它判断「在跑 / 已完成 / 已离开」，
+       不再拿中文文案做正则匹配。必须排在所有 js/tools/*.js 之前。 -->
+  <!-- 按工具懒加载：元数据清单必须先于 registry.js 注册成 stub；
+       loader 在打开工具页时按需注入对应脚本。 -->
+  <!-- 工具页文案的双语表（任务 4）：工具文件里用 TT('域', '中文原文') 取词。
+       必须在各 js/tools/*.js 之前加载 —— 它们定义时就引用全局 TT。
+       中文模式下 TT 直接返回字面量、不查表，所以「中文零行为改动」
+       是结构上保证的；英文表漏翻时回退中文，不会出现空白或键名。 -->
+  <!-- 拖拽路由表（纯数据+纯函数，无 UI）：扩展名 → 能处理的工具。
+       必须在 js/drop-open.js 与各工具页之前 —— 两边都要查它。 -->
+  <!-- 超级拖拽的类型说明与推荐软件目录：必须在 js/super-drop.js 之前。
+       两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
+  <!-- 超级拖拽的「每种格式用哪个软件」偏好：设置页与拖拽卡片共用同一份
+       清洗规则，避免手改 store 后把任意字符串当 appId 传下去。 -->
+  <!-- 常见格式打开检查的纯逻辑 + 超级拖拽主按钮选择：必须在
+       js/tools/open-check.js 与 ipc/file-actions.js（Node require）之前。
+       放到 lib 是为了让「检查页说能打开」和「拖入后真的用哪个程序」
+       共用同一份判断，不再各写一套。 -->
+  <!-- 剪贴板内容分析（纯函数，无 UI）：内容 → 类型 → 建议动作。
+       必须早于 js/clip-actions.js —— 后者只负责把结果画出来。 -->
+  <!-- 敏感内容识别（纯函数）：剪贴板历史的「敏感内容自动清理」用它判定。
+       抽到 lib 是为了能在 Node 里单测 —— 写在工具页里就只能靠 E2E。 -->
+  <!-- R240 的四个纯逻辑模块（都是 UMD，Node 里可直接 require 单测）：
+       holidays    节日表 + 「今天是什么日子」判定 + 纪念日倒数
+       app-groups  软件库的分组（六个组，覆盖 app-catalog 的全部软件）
+       diag-report 反馈诊断文本的拼装（含路径脱敏）
+       onboarding-state 首次引导「该不该弹」的判定
+       必须在对应界面文件之前：js/holiday-banner.js 与三个工具页都会在
+       定义时就解构这些全局。 -->
+  <!-- 节日表 holidays、软件库分组 app-groups、诊断报告 diag-report、
+       操作记录 op-journal、开机建议 startup-advice/autostart-extra、网络体检 net-diagnose、
+       新手引导状态/入口、去重删除 dedupe-delete、环境体检 env-health、启动报告 startup-report
+       已按使用场景懒加载：设置组、节日横幅组或对应工具的依赖（见 js/lazy-libs.js、js/tool-loader.js）。 -->
+
+  <!-- 工具模块：启动时只加载元数据清单（首页/搜索/模块页用）。各工具脚本由
+       js/tool-loader.js 在首次打开对应工具页时按需加载；media/shared、archive-tools 与
+       工具专属纯逻辑库等跨文件依赖由加载器自动先加载，不再在启动时执行 50+ 个工具脚本。 -->
+  <!-- 全局拖拽：把文件拖到窗口任意位置 → 路由到能处理的工具。
+       排在 app.js 之前（它要用 App.openTool / ui.modal，这些在运行时才有，
+       加载顺序只要不早于 ui.js / registry.js 即可）。 -->
+  <!-- 剪贴板动作面板（Ctrl+Shift+V）。依赖 lib/clip-analyze.js 与 ui.modal。 -->
+  <!-- 输入 / 结果中转站：复用 clip-actions 的读取与动作，文件走 drop-route。 -->
+<!-- js/op-journal.js 随 op-history / sys-tools / net-tools 工具按需加载。 -->
+
+  <!-- 外壳（最后加载） -->
+  <!-- 工具说明文案表（112 个工具的中英说明）改为首次打开问号说明时按需加载
+       （LazyLib.ensure('toolHelp')），不再占首屏解析。 -->
+  <!-- 卡片问号说明 + 右键菜单 + 隐藏卡片（状态持久化在 store 的 hiddenTools）。
+       必须排在 lib/settings-panel.js 之前：设置页的「隐藏的卡片」分区
+       直接调用 window.CardMenu.renderHiddenSection；也必须排在 app.js 之前：
+       app.js 的 toolCard() 在渲染时调用 decorate()，列表过滤用 window.toolVisible。 -->
+  <!-- 配置迁移包（lib/config-bundle.js）随设置面板一起按需加载。 -->
+  <!-- 环境体检、启动阶段报告随设置面板一起按需加载（见 js/lazy-libs.js 的 settings 组）。 -->
+  <!-- 任务进度归一（纯逻辑，UMD）：把各任务不同的 done/total、pct 字段
+       统一成 0~100，任务中心据此画进度条。 -->
+  <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
+       长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
+  <!-- 卡片拖拽排序：Pointer Events + FLIP 动画（不依赖 HTML5 drag）。 -->
+  <!-- 设置页扩展、设置面板、配置迁移、新手引导统一在首次打开设置时由
+       LazyLib.ensure('settings') 按顺序加载（config-bundle → settings-extra →
+       settings-panel → onboarding），首屏不再解析这约 160 KB 脚本。 -->
+  <!-- 正则匹配的 Worker 执行器（lib/regex-worker.js）改为按工具依赖加载：
+       打开 file-tools / json-regex 时由 ToolLoader 注入。 -->
+  <!-- 收藏页批量管理（lib/fav-batch.js + lib/fav-batch-ui.js）改为首次进入
+       收藏页时由 LazyLib.ensure('favBatch') 按序加载。 -->
+  <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
+       这里把两者和“切页清理/持久化”接起来，app.js 只留一行调用。 -->
+  <!-- 启动快照清洗（收藏/最近/快捷键/卡片顺序/高危能力）。纯逻辑独立成文件，
+       app.js 只负责把清洗结果写回自己的闭包变量；必须早于 app.js。 -->
+  <!-- 首页顶部的「今天是什么日子」横幅改为首页渲染后按需加载
+       （LazyLib.ensure('holidayBanner')），加载失败只会少一条横幅。 -->
+  <!-- 顶栏扩展：任务中心/输入中转站挂载、轻量模式、剪贴板暂停恢复。
+       必须在 app.js 之前，app.js 初始化时现取 window.AppExtras。 -->
+  <!-- 标签栏键盘语义（role=tab / roving tabindex / ←→ Home End Delete）。
+       必须在 app.js 之前：renderTabs 里直接调 window.TabKeys.bind。 -->
+  <!-- 渲染层性能观测：导航关键时间、longtask、慢交互；控制台 PerfMetrics.snapshot() 查看。 -->
+
+  <!-- 首次使用引导（js/onboarding.js，设置与命令面板按需加载）与全局命令面板
+       （js/cmdk.js，首次按 Ctrl+K 时加载）不再同步占首屏。 -->
+</body>
+</html>
+
+

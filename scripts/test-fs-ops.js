@@ -47,7 +47,7 @@ const assert = require('assert');
   await t('使用 lib/fs-ops 的共享实现', async () => {
     assert.strictEqual(typeof fsOps.uniquePath, 'function');
     assert.strictEqual(typeof fsOps.tempPathFor, 'function');
-    const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const mainSrc = require('./lib/harness').readMain({ raw: true });
     /* 【扫描范围现在覆盖整个主进程侧，不只是 main.js】
      * fs:* 域在任务 7 搬到了 ipc/fs-ops.js（28 个通道）。断言要守的东西没变 ——
      * 「主进程用的是 lib 里的共享实现，没有内联副本」—— 但被检查的代码不再

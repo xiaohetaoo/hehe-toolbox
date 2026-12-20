@@ -10,14 +10,10 @@
  * 【为什么不能用行为断言】清扫只在启动时跑一次、且只删 24 小时前的
  * 文件 —— 要验证得改系统时间或等一天；行为验证不可行，锁源码形态。 */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-
-const { t, done, ROOT } = require('./lib/harness');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const { t, done } = require('./lib/harness');
 
 t('SW1 启动清扫必须包含 preview-tmp（文档预览产物）', () => {
-  const main = read('main.js');
+  const main = require('./lib/harness').readMain({ raw: true });
   /* 锁的是：sweepPreviewTmp 被删 —— Office 文档预览产物会无限堆积。 */
   assert.ok(/async function sweepPreviewTmp\(/.test(main), '缺少 sweepPreviewTmp 函数');
   /* 锁的是：函数存在但没接进启动清扫的 Promise.all —— 等于没生效。 */

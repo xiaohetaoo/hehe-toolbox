@@ -254,7 +254,7 @@ t('P0 runSeven 额外做一次密码脱敏', () => {
  * sweepClipImages()，下面这条针对它，两道保护都在。 */
 t('P1 sweepClipImages 同样校验 clipHistory', () => {
   /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  const fn = main.match(/async function sweepClipImages\(\)[\s\S]*?\n\}/)[0];
+  const fn = main.match(/async function sweepClipImages\(\)[\s\S]*?\n\s*\}/)[0];
   /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('Array.isArray(hist)'), '没有类型校验');
   /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */

@@ -20,7 +20,7 @@ const path = require('path');
 const { srcText } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
-const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+const mainSrc = require('./lib/harness').readMain({ raw: true });
 const showSrc = fs.readFileSync(path.join(ROOT, 'lib', 'window-show.js'), 'utf8');
 const splashSrc = fs.readFileSync(path.join(ROOT, 'splash.html'), 'utf8');
 const genSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'gen-splash.py'), 'utf8');

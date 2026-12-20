@@ -67,6 +67,20 @@ const SAMPLES = [
   'lib/tool-help.js',
   'lib/path-guard.js',
   'lib/power-gate.js',
+  /* 0.14.0 主进程拆分为 main/ 原子模块 + 首屏预打包产物 */
+  'main.js',
+  'main/ipc-register.js',
+  'main/ipc-runtime.js',
+  'main/window-shell.js',
+  'main/store-runtime.js',
+  'main/danger-gates.js',
+  'main/desktop.js',
+  'main/sweeps.js',
+  'main/lifecycle.js',
+  'main/system-helpers.js',
+  'preload.js',
+  'index.bundled.html',
+  'dist-renderer/core.min.js',
 ];
 
 /* 这些文件「包里必须有」—— 拆分新增的模块，漏打包会让应用启动就崩 */
@@ -99,6 +113,11 @@ const MUST_EXIST = [
   'js/tools/op-history.js',
   'js/lazy-libs.js',
   'js/tools/i18n/filetools.js',
+  'main/ipc-register.js',
+  'main/window-shell.js',
+  'main/lifecycle.js',
+  'index.bundled.html',
+  'dist-renderer/core.min.js',
 ];
 
 /** @electron/asar 的 extractFile 在 Windows 下按 path.sep 拆分目录，必须把 URL 风格斜杠转成本机分隔符。 */

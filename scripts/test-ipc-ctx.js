@@ -95,7 +95,7 @@ t('ctx 的访问器全部是 getter（源码层约束）', () => {
  *      反过来写会在首次调用 send 时 ReferenceError，而 node --check 看不出来。
  * 把 ① 从"逐字一行"放宽成"函数体里出现 ipcCtx.send"，② 原样保留。 */
 t('main.js 的 send 仍然走 ipcCtx，且 ipcCtx 在 send 之前声明', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const src = require('./lib/harness').readMain({ raw: true });
   const code = require(path.join(ROOT, 'lib', 'src-scan')).stripComments(src);
 
   const sendAt = code.indexOf('function send(ev, data)');

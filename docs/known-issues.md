@@ -4,6 +4,10 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R321–R322 复核（0.14.0）
+
+- 已修复：canvas `getContext('2d')` 统一入口（第 3 条）、`schedBusy` 超时与 token 所有权（第 8 条）、`chain.js` 页面生命周期接线（`lcchain.beginRun` / `onEnter`）；`.ts` 扩展名歧义、DPI 150%/187.5% 真机缩放与 8 个环境跳过脚本仍保留，需产品决策或真机验收。
+
 ## R320 阶段4 复核（2026-12-20）
 
 - 本轮复核上述工程项：`lib/page-lifecycle.js` 文件头已明确标注 `beginRun/trackJob/killJobs` 仅测试调用（并修正条目编号为第 9 条）；`.hehe-bak-*` 已由 R205 唯一随机后缀避免重名，旧残留清理仍需用户确认后手工处理；canvas null 判断、`schedBusy` 僵尸兜底、`.ts` 路由、DPI 真机与 8 个环境跳过脚本仍需后续专项处理，本轮不冒进改动行为。
@@ -17,10 +21,7 @@
    现状：`scripts/test-powergate.js` 的 36c 已覆盖 `shut^down`、`s^hutdown`、`shutdown^` 三种写法；PowerShell 的续行符是反引号，若仍担心该形态，应另立条目。
    验收：`^` 转义的关机命令与单行形式保持同一分级。
 
-3. **canvas `getContext('2d')` 有 18 处不判 null**
-   现象：极端情况下上下文创建失败会抛异常。
-   不改原因：各处已有 try 兜底，逐处加判会稀释真正的错误。
-   验收：统一 helper 返回 null 时给出可见错误。
+3. ~~**canvas `getContext('2d')` 有 18 处不判 null**~~（0.14.0 已完成：统一走 `lib/canvas-2d.js` 的 `window.Canvas2d.get()`，创建失败给出中文可读错误，并新增 `test-canvas-2d.js`）。
 
 4. **窗口布局坐标口径需真机 150% 缩放验证**
    现象：DIP 与物理像素在非整数缩放下的取整误差只能实测确认。
@@ -44,10 +45,7 @@
    不改原因：需要第二块盘、真实注册表或交互桌面。
    验收：按 `docs/manual-verification.md` 的清单人工点验，结果回填。
 
-8. **`ipc/scheduler.js` 的 `schedBusy` 仍没有超时/僵尸兜底（可见化已补）**
-   现象：备份/清理永久挂起时，后续定时触发会一直跳过。
-   现状：R191 起每个忙碌周期会发一次 `sched:fire`（`skipped:true`），至少能在界面看到“上一轮任务尚未结束，本次触发已跳过”，但**仍没有超时后强制放行**。
-   不改原因：加超时会带来“上一轮还在写就被放行”的并发风险，需要先定义任务所有权。
+8. ~~**`ipc/scheduler.js` 的 `schedBusy` 仍没有超时/僵尸兜底（可见化已补）**~~（0.14.0 已完成：新增 30 分钟看门狗与本轮 token 所有权，超时释放占用并发送 `timeout:true` 提示，旧轮迟到 finally 不会误清新占用；`test-schedule.js` 覆盖）。
    验收：超时后除了提示，还能按明确策略终止/放行；在此之前保留可见化提示。
 
 9. **`lib/page-lifecycle.js` 的 `beginRun`/`trackJob`/`killJobs` 全仓无生产调用**

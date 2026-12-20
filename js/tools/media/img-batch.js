@@ -147,7 +147,7 @@ register({ i18n: true,
               throw new Error(T('输出尺寸 {v0}×{v1} 过大（超过 2.68 亿像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
             }
             canvas.width = outW; canvas.height = outH;
-            const ctx = canvas.getContext('2d');
+            const ctx = window.Canvas2d.get(canvas);
             ctx.translate(canvas.width / 2, canvas.height / 2);
             ctx.rotate(rot * Math.PI / 180);
             ctx.drawImage(img, -w / 2, -h2 / 2, w, h2);

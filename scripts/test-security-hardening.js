@@ -247,12 +247,13 @@ t('S6 FFmpeg 下载源固定版本并带 SHA-256；校验不匹配拒绝', async
 
 t('S7 store:set 对 superDropApps 归一化并拒绝子路径写入', () => {
   const main = readMain({ raw: true });
-  const seg = main.slice(handlerIndex(main, 'store:set'), main.indexOf('let toolWindows = [];'));
+  const storeStart = handlerIndex(main, 'store:set');
+  const seg = main.slice(storeStart, main.indexOf('function openToolWindow', storeStart));
   let handler = null; const writes = [];
-  new Function('handle', 'CH', 'storeSet', 'broadcastUiPrefs', 'storeLoad', 'storeLoadFailed', 'storeFutureVersion', 'SuperDropPrefs', 'StoreSchema',
+  new Function('handle', 'CH', 'storeSet', 'broadcastUiPrefs', 'storeLoad', 'storeLoadFailed', 'storeFutureVersion', 'SuperDropPrefs', 'StoreSchema', 'assertWritable',
     seg + ';')((ch, fn) => { if (ch === CH.STORE.SET) handler = fn; }, CH,
     (k, v) => { writes.push([k, v]); return true; }, () => {},
-    { assertWritable() {} }, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'));
+    { assertWritable() {} }, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'), () => {});
   assert.ok(handler, '未找到 store:set handler');
   handler({}, 'settings.superDropApps', {
     '.zip': 'C:/evil/7z.exe',

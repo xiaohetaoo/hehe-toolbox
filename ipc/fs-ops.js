@@ -1,6 +1,6 @@
 /* 设计说明与历史注记见 docs/dev-notes/ipc-fs-ops.md */
 'use strict';
-
+const lazyRequire = require('../lib/lazy-require');
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 /* 祖先体积聚合独立成文件：见 lib/scan-tree-agg.js 头部说明（M3 巨型文件棘轮）。 */
@@ -1111,7 +1111,7 @@ handle(CH.ZIP.COMPRESS, async (e, paths, outZip) => {
   if (fs.existsSync(outZip)) throw new Error('输出文件已存在，为避免覆盖已拒绝：' + outZip);
   const largeZip = await zipLarge.compressIfLarge({ paths, outZip, fsp, path, tempNames });
   if (largeZip) return largeZip;
-  const zip = new AdmZip();
+  const zip = new (AdmZip || lazyRequire('adm-zip'))();
   const names = makeUniqueZipEntryName();
   for (const p of paths) await addZipSource(zip, p, names);
   if (!zip.getEntries().length) throw new Error('没有可压缩的文件');
@@ -1163,7 +1163,7 @@ handle(CH.ZIP.EXTRACT, async (e, zipPath, outDir) => {
   if (outProtected.protected) {
     throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
   }
-  const zip = new AdmZip(zipPath);
+  const zip = new (AdmZip || require('adm-zip'))(zipPath);
   const raw = zip.getEntries().map((en) => ({
     name: en.entryName,
     isDir: en.isDirectory,

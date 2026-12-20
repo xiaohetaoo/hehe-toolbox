@@ -64,13 +64,23 @@
   };
 
   const EXTRA_DEPS = {
-    'js/tools/sys-tools.js': ['lib/startup-advice.js', 'lib/autostart-extra.js', 'lib/op-journal.js', 'js/op-journal.js'],
+    'js/tools/sys-tools.js': ['lib/startup-advice.js', 'lib/autostart-extra.js', 'lib/op-journal.js', 'js/op-journal.js', 'lib/sys-format.js'],
     'js/tools/net-tools.js': ['lib/op-journal.js', 'js/op-journal.js', 'lib/net-diagnose.js'],
     'js/tools/app-library.js': ['lib/app-groups.js'],
     'js/tools/feedback.js': ['lib/diag-report.js'],
     'js/tools/op-history.js': ['lib/op-journal.js', 'js/op-journal.js'],
-    'js/tools/file-tools.js': ['lib/dedupe-delete.js'],
+    'js/tools/file-tools.js': ['lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js'],
     'js/tools/festival.js': ['lib/holidays.js'],
+    'js/tools/json-regex.js': ['lib/yaml-codec.js', 'lib/toml-codec.js', 'lib/jsonpath.js', 'lib/csv-table.js'],
+    'js/tools/jwt-debug.js': ['lib/jwt-debug.js'],
+    'js/tools/subnet-calc.js': ['lib/subnet-calc.js'],
+    'js/tools/cron-parser.js': ['lib/cron-expr.js'],
+    'js/tools/dev.js': ['lib/color-utils.js'],
+    'js/tools/diff3.js': ['lib/diff3-align.js'],
+    'js/tools/text-tools.js': ['lib/csv-table.js'],
+    'js/tools/security.js': ['lib/sensitive.js'],
+    'js/tools/office.js': ['lib/time-stamp.js', 'lib/pdf-range.js'],
+    'js/tools/media/screen-rec.js': ['lib/time-stamp.js'],
   };
 
   function depsFor(file) {

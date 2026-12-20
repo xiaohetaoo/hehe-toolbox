@@ -47,6 +47,13 @@ function rendererSources() {
   return out;
 }
 
+/* 工具专属 lib 由 tool-loader 的 EXTRA_DEPS 在打开工具前按需加载，不算「漏接线」。 */
+const LAZY = new Map();
+for (const m of require('./lib/harness').readText('js/tool-loader.js').matchAll(/'((?:js\/tools\/)[^']+\.js)':\s*\[([^\]]*)\]/g)) {
+  LAZY.set(m[1], [...m[2].matchAll(/'(lib\/[^']+)'/g)].map((x) => x[1]));
+}
+const lazyAllowed = (rel, libPath) => (LAZY.get(rel) || []).includes(libPath);
+
 /* ---- ① 渲染层引用的 window.<API> 必须真的被加载 ---- */
 t('W1 渲染层引用的 UMD 模块都在 index.html 里加载了', () => {
   /* lib 里每个 UMD 模块挂的全局名（从源码里取 `g.XXX = API` 或 `root.XXX = API`） */
@@ -70,7 +77,7 @@ t('W1 渲染层引用的 UMD 模块都在 index.html 里加载了', () => {
       /* js/op-journal.js 不再占首屏，由 js/tool-loader.js 的 EXTRA_DEPS 成对按需加载
        * （lib/op-journal.js 排在它前面）；这里只跳过这一对，其它缺失仍报红。 */
       if (libPath === 'lib/op-journal.js' && rel === 'js/op-journal.js') continue;
-      if (scriptAt(libPath) < 0) missing.push(name + '（' + libPath + '）← ' + rel);
+      if (scriptAt(libPath) < 0 && !lazyAllowed(rel, libPath)) missing.push(name + '（' + libPath + '）← ' + rel);
     }
   }
   const uniq = [...new Set(missing)];

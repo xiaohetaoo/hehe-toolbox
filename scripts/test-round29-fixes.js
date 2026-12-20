@@ -72,14 +72,14 @@ t('R29-06 工具链把页面序号作为停止判据传进去', () => {
   const src = srcText('js/tools/chain.js');
   /* 锁的是：只给 runChain 加参数、UI 不传，等于没接。
    * 页面 cleanup 已递增 chainRunSeq，这里必须把它变成 shouldStop。 */
-  assert.ok(/\(\) => runToken !== chainRunSeq/.test(src), 'UI 没有把离开页面传给 runChain');
+  assert.ok(/const isRunStale = \(\) => \(activeRun \? activeRun\.stale\(\) : \(runToken !== chainRunSeq\)\);/.test(src), 'UI 没有把离开页面传给 runChain');
 });
 
 t('R29-07 旧轮进度回调不再写回复用页面', () => {
   const src = srcText('js/tools/chain.js');
   /* 锁的是：cleanup 清掉进度行后，仍在飞的当前步骤会继续 onProgress；
    * 回调不判序号的话，切回来的页面会停在一句过期的“第 X 步”上。 */
-  assert.ok(/if \(runToken !== chainRunSeq\) return;[\s\S]{0,120}progressLine\.textContent/.test(src),
+  assert.ok(/if \(isRunStale\(\)\) return;[\s\S]{0,120}progressLine\.textContent/.test(src),
     '旧进度回调仍会写进度行');
 });
 

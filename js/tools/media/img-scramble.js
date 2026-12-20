@@ -203,7 +203,7 @@
         if (w > 32767 || h0 > 32767 || w * h0 > MAX_PIXELS) throw new Error(T('图片过大（单边上限 32767 像素 / 超过 1600 万像素），请先压缩'));
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h0;
-        const ctx = canvas.getContext('2d');
+        const ctx = window.Canvas2d.get(canvas);
         ctx.drawImage(img, 0, 0);
         const id = ctx.getImageData(0, 0, w, h0);
         permute(id, perm, inverse);

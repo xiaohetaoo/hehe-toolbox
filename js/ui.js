@@ -1124,7 +1124,7 @@
 
   /* ---------- 迷你折线图 ---------- */
   /** @param {HTMLCanvasElement} canvas @param {{max?: number, fill?: boolean, color?: string}} [opts] */ function lineChart(canvas, { max = 100, fill = true, color } = {}) {
-    const ctx = canvas.getContext('2d');
+    const ctx = window.Canvas2d.get(canvas);
     function draw(data, opts = {}) {
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth, hh = canvas.clientHeight;

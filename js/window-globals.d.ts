@@ -58,6 +58,7 @@ interface Window {
   App: AppBridge;
   ui: any;
   UiFormat: any;
+  Canvas2d: { get(canvas: any): any };
   UiTable: any;
   SearchHighlight: any;
   SysFormat: any;
@@ -100,6 +101,7 @@ interface Window {
   SettingsExtra: any;
   /* 词典数据（js/i18n-dict.js）与拆分出的视图/拖拽模块（R319）。 */
   I18N_DICT: any;
+  PerfMetrics: { mark(name: string): void; snapshot(): any };
   TabDrag: any;
   AppViews: any;
   /* 剪贴板隐私暂停的全局标记：设置页写，剪贴板历史页读。 */

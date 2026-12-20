@@ -409,7 +409,7 @@
             const viewport = page.getViewport({ scale });
             const canvas = document.createElement('canvas');
             canvas.width = viewport.width; canvas.height = viewport.height;
-            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+            await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
             const b64 = canvas.toDataURL('image/png').split(',')[1];
             if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
             const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
@@ -631,7 +631,7 @@
               canvas.width = Math.max(1, Math.floor(vp.width));
               canvas.height = Math.max(1, Math.floor(vp.height));
               canvas.style.cssText = 'display:block;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff;max-width:100%;height:auto';
-              const task = pg.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+              const task = pg.render({ canvasContext: window.Canvas2d.get(canvas), viewport: vp });
               pageTask = task;
               await task.promise;
               if (pageTask === task) pageTask = null;

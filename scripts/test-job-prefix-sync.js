@@ -73,7 +73,7 @@ t('两份前缀表的**描述文字**也一致', () => {
 });
 
 t('main.js 里所有 job id 前缀都在两份表里', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const main = require('./lib/harness').readMain({ raw: true });
   const prefixes = [...main.matchAll(/const id = '([a-z0-9]+)'\s*\+\s*\(\+\+jobSeq\)/g)].map((m) => m[1]);
   const uniq = [...new Set(prefixes)];
   const libKeys = Object.keys(libJobId.JOB_PREFIXES);

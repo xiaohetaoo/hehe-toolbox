@@ -66,7 +66,7 @@ t('W3 main.js 的两次 register 都传了 ALS 版 send', () => {
    * 只能用源码断言：要验的是"调用点有没有传"这个接线事实。 */
   const main = srcText('main.js');
   for (const mod of ['media-ffmpeg', 'dir-acl-links']) {
-    const i = main.indexOf("require('./ipc/" + mod + "')");
+    const i = Math.max(main.indexOf("require('./ipc/" + mod + "')"), main.indexOf("require('../ipc/" + mod + "')"));
     assert.ok(i > 0, '找不到 ' + mod + ' 的 register 调用');
     /* 取这次调用实参的一个窗口（到下一个顶层 const 为止），在里面找 send */
     const seg = main.slice(i, i + 900);

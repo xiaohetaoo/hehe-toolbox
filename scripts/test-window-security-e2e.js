@@ -12,14 +12,14 @@ async function probe(root, appRoot) {
   const source = srcText('main.js', { raw: true });
   const security = require(path.join(root, 'lib/window-security'));
   const wrapStart = source.indexOf('const handle = (ch, fn)');
-  const wrapEnd = source.indexOf('\nconst { spawnDetached }', wrapStart);
+  const wrapEnd = source.indexOf('\n  return { als, currentSender, ipcCtx, send, broadcastUiPrefs, fmtErr, handle };', wrapStart);
   if (wrapStart < 0 || wrapEnd < wrapStart) throw new Error('找不到 handle 包装代码边界');
   const wrapper = source.slice(wrapStart, wrapEnd);
   const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied',
-    'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', wrapper + ';return handle;')(
-    ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot);
-  const harden = new Function('fmtErr', 'windowSecurity', '__dirname',
-    extractFn(source, 'function hardenWindow(') + ';return hardenWindow;')(String, security, appRoot);
+    'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', 'appDir', wrapper + ';return handle;')(
+    ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot, appRoot);
+  const harden = new Function('fmtErr', 'windowSecurity', '__dirname', 'appDir',
+    extractFn(source, 'function hardenWindow(') + ';return hardenWindow;')(String, security, appRoot, appRoot);
   let calls = 0;
   /* 必须用 preload 白名单里真实存在的通道：index.html 页面只放行
    * lib/channels.js 登记过的通道，自造的 review:ping 会被 preload 直接拒绝，

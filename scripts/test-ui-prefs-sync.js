@@ -147,11 +147,14 @@ function makeBroadcastSandbox(wins, opts) {
     /* 桩：返回 o.prefs 给的那份（默认 null 表示 store 里还没写过） */
     storeGet: (key, def) => (o.prefs !== undefined ? o.prefs : def),
   };
+  const getUiLang = () => ctx.uiLang, getAccent = () => ctx.currentAccent;
+  const getNativeTheme = () => ctx.nativeTheme, getWin = () => ctx.win;
+  const getToolWindows = () => ctx.toolWindows, getAuxWindows = () => ctx.auxWindows();
+  const getStorePrefs = () => ctx.storeGet;
   const f = new Function(
-    'uiLang', 'currentAccent', 'nativeTheme', 'win', 'toolWindows', 'auxWindows', 'CH', 'storeGet',
+    'getUiLang', 'getAccent', 'getNativeTheme', 'getWin', 'getToolWindows', 'getAuxWindows', 'getStorePrefs', 'CH',
     fnSrc + '\nreturn broadcastUiPrefs;');
-  return f(ctx.uiLang, ctx.currentAccent, ctx.nativeTheme, ctx.win,
-    ctx.toolWindows, ctx.auxWindows, ctx.CH, ctx.storeGet);
+  return f(getUiLang, getAccent, getNativeTheme, getWin, getToolWindows, getAuxWindows, getStorePrefs, ctx.CH);
 }
 
 t('U6 广播的目标列表包含独立工具窗口（不只是主窗与辅助窗）', () => {

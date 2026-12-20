@@ -1,0 +1,249 @@
+'use strict';
+/* 主进程窗口壳：启动进度窗、主窗口创建/加固、崩溃自愈与显示时序。 */
+module.exports = function buildWindowShell({
+  app, BrowserWindow, Menu, nativeTheme, screen, path, appDir,
+  windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr, recordCrash,
+  storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow,
+}) {
+  let win = null;
+  /* ---------------- 启动进度窗 ---------------- */
+  // 两条启动路径的耗时结构完全不同，所以启动窗只对慢的那条启用：
+  //
+  // 【便携版单 exe】双击 → NSIS 解压整个 Electron（实测 6~16s）→ 启动应用（~0.85s）→ 主窗
+  //   解压阶段由打包时的 NSIS splashImage（assets/splash.bmp）显示；
+  //   但它只覆盖到解压完成，portable.nsi 在 ExecWait 前就 BgImage::Destroy 了，
+  //   之后到主窗出现还有 ~0.85s 什么都没画。本启动窗接管这一段，让全程都有反馈。
+  //
+  // 【zip 免安装目录版】双击 → 启动应用（~0.64s）→ 主窗
+  //   快到弹启动窗只会「闪一下」，反而更难看，所以不弹。
+  //
+  // 判别依据：PORTABLE_EXECUTABLE_FILE 由 portable.nsi 在 ExecWait 前注入环境变量，
+  // 只有单文件便携版才有。zip 解压出来的 exe 没有这个变量。
+  //
+  // 环境变量：HEHE_SPLASH=1 强制显示（调试用）；HEHE_NOSPLASH=1 关闭；自检（SMOKE/SHOT）一律关闭。
+  let splashWin = null;
+  let splashVisible = false; // 启动窗是否真的显示过（没显示过就不需要等淡出）
+  let mainShown = false;
+  let splashStage = { pct: 8, label: '正在启动…' }; // 记住最新阶段：启动窗还没加载完时消息会丢，就绪后补发
+
+  function splashEnabled() {
+    if (process.env.HEHE_NOSPLASH || process.env.HEHE_SMOKE || process.env.HEHE_SHOT) return false;
+    if (process.env.HEHE_SPLASH) return true;  // 调试：强制显示
+    return !!process.env.PORTABLE_EXECUTABLE_FILE; // 只有单文件便携版慢到值得弹
+  }
+  /* 自动化测试不把窗口弹到用户桌面：策略在 lib/window-show.js，run-tests 统一注入 HEHE_TEST_HIDDEN=1。 */
+
+  function splashSend(ev, data) {
+    if (ev === 'splash:step' && data) splashStage = data;
+    if (!splashWin || splashWin.isDestroyed()) return;
+    try { splashWin.webContents.send(ev, data); } catch (e) {}
+  }
+
+  function destroySplash() {
+    if (!splashWin || splashWin.isDestroyed()) { splashWin = null; return; }
+    const s = splashWin;
+    splashWin = null;
+    try { s.destroy(); } catch (e) {}
+  }
+
+  // 启动窗位置：屏幕正中偏上，避免正好压住主窗将来的位置
+  function centerSplash(self) {
+    try {
+      const d = screen.getPrimaryDisplay();
+      const wa = d.workArea;
+      const [w, h] = self.getSize();
+      self.setPosition(
+        Math.round(wa.x + (wa.width - w) / 2),
+        Math.round(wa.y + (wa.height - h) / 2 - Math.round(wa.height * 0.06))
+      );
+    } catch (e) {}
+  }
+
+  function createSplash() {
+    if (!splashEnabled()) return;
+    try {
+      splashWin = new BrowserWindow({
+        width: 396, height: 188,
+        frame: false, transparent: true, resizable: false, movable: true,
+        minimizable: false, maximizable: false, fullscreenable: false,
+        skipTaskbar: true, alwaysOnTop: true, hasShadow: false,
+        show: false, backgroundColor: '#00000000',
+        webPreferences: {
+          preload: path.join(appDir, 'preload.js'),
+          contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false,
+          additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')]
+        }
+      });
+      hardenWindow(splashWin);
+      const self = splashWin;
+      // 便携版：NSIS 在 ExecWait 前已经 BgImage::Destroy 拆掉了自己的解压画面，
+      // 之后到主窗出现这一段是「什么都没画」的空档，所以启动窗要立刻显示，越早越好。
+      // （zip 版不会走到这里，splashEnabled 已按 PORTABLE_EXECUTABLE_FILE 过滤）
+      self.setAlwaysOnTop(true, 'screen-saver');
+      centerSplash(self);
+      self.on('closed', () => { if (splashWin === self) splashWin = null; });
+      // 一有内容就显示（用 ready-to-show 而不是固定延时：延时短了会闪空白窗口，长了又拉大空档）
+      self.once('ready-to-show', () => {
+        if (mainShown || self.isDestroyed()) return;
+        splashVisible = true;
+        try { self.showInactive(); } catch (e) { try { self.show(); } catch (e2) {} }
+        splashSend('splash:step', splashStage); // 补发启动窗加载期间错过的阶段
+      });
+      const uiLang = getUiLang();
+      self.loadFile('splash.html', {
+        query: {
+          accent: storeGet('settings.accent', 'polar') || 'polar',
+          theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+          lang: uiLang,
+          v: app.getVersion()
+        }
+      });
+      // 兜底：启动窗自身出问题也不允许拖住主界面。
+      // 但只能在真实进度还没超过它时才发，否则会把已经跑到的 70% 阶段
+      // 反向改写回 55% —— 渲染端 pct 有 Math.max 保护，label 却是无条件覆盖的。
+      setTimeout(() => {
+        if (mainShown || splashStage.pct >= 55) return;
+        splashSend('splash:step', { pct: 55, label: '加载界面…' });
+      }, 300);
+      // 兜底：万一主窗 ready-to-show 一直不触发（渲染层崩溃等），启动窗也不能永远盖在最前面
+      setTimeout(() => {
+        if (mainShown) return;
+        mainShown = true;
+        try { if (win && !win.isDestroyed()) win.show(); } catch (e) {}
+        destroySplash();
+      }, 30000);
+    } catch (e) {
+      console.error('splash failed', e.message);
+      splashWin = null;
+    }
+  }
+
+  // 主窗显示：先让主窗在启动窗**下面**画好，再让启动窗淡出。
+  const showWindowAfterSplash = WindowShow.createShowWindowAfterSplash({
+    isMainShown: () => mainShown,
+    setMainShown: (v) => { mainShown = v; },
+    getWin: () => win,
+    isSplashVisible: () => splashVisible,
+    getSplashWin: () => splashWin,
+    destroySplash,
+    splashSend,
+    bootMark,
+  });
+
+  function hardenWindow(w) {
+    if (!w || w.isDestroyed()) return w;
+    try {
+      w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      // Only main-process loadFile/loadURL may replace a document. Local file://
+      // links are untrusted too; a new document would inherit this window's preload.
+      w.webContents.on('will-navigate', ev => ev.preventDefault());
+      w.webContents.on('will-frame-navigate', ev => ev.preventDefault());
+      const ses = w.webContents.session;
+      /* session 是共享的：用标记位避免每个窗口重复装 handler。 */
+      if (!ses.__hehePermBound) {
+        ses.__hehePermBound = true;
+        windowSecurity.bindSessionPermissions(ses, appDir);
+      }
+    } catch (e) {
+      console.warn('[security] 窗口加固失败：', fmtErr(e));
+    }
+    return w;
+  }
+
+  const CRASH_LOOP_WINDOW_MS = 2 * 60 * 1000;
+  const CRASH_LOOP_MAX = 3;
+  let autoReloadTimes = [];
+  let crashLoopReported = false;
+
+  function createWindow() {
+    bootMark('create-window-start');
+    mainShown = false; // 窗口可能被销毁后重建（从托盘重新打开），需要重新走一次显示流程
+    autoReloadTimes = [];
+    crashLoopReported = false;
+    const packagedArg = '--hehe-packaged=' + (app.isPackaged ? '1' : '0');
+    win = new BrowserWindow({
+      width: 1000, height: 660, minWidth: 860, minHeight: 580,
+      frame: false, show: false,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#F2F3F5',
+      icon: path.join(appDir, 'assets', 'icon.png'),
+      title: '核核工具箱',
+      webPreferences: {
+        preload: path.join(appDir, 'preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: false,
+        additionalArguments: [packagedArg],
+        spellcheck: false
+      }
+    });
+    hardenWindow(win);
+    Menu.setApplicationMenu(null);
+    bootMark('window-created');
+    win.loadFile('index.bundled.html');
+    win.webContents.on('console-message', (...args) => {
+      let level, message, source, line;
+      if (typeof args[1] === 'number') { level = args[1]; message = args[2]; line = args[3]; source = args[4]; }
+      else { const ev = args[0]; level = ev.level; message = ev.message; source = ev.sourceId; line = ev.lineNumber; }
+      console.log(`[renderer:${level}]`, message, `(${source}:${line})`);
+      if (message === '[boot] home-rendered') bootMark('home-rendered');
+      else if (message === '[boot] home-interactive') bootMark('home-interactive');
+    });
+    win.webContents.on('render-process-gone', (e, details) => {
+      const reason = details && details.reason;
+      const exitCode = details && details.exitCode;
+      recordCrash('render-process-gone', {
+        detail: crashLog.describeGone(reason, exitCode),
+        err: null
+      });
+      // 用户主动退出（isQuitting）时不重载，否则会拖住退出流程
+      if (getQuitting()) return;
+      // 'killed' 常常是用户在任务管理器里主动结束子进程，也不该自动复活
+      if (reason === 'killed' || reason === 'clean-exit') return;
+      const now = Date.now();
+      autoReloadTimes = autoReloadTimes.filter((t) => now - t < CRASH_LOOP_WINDOW_MS);
+      autoReloadTimes.push(now);
+      if (autoReloadTimes.length > CRASH_LOOP_MAX) {
+        /* 只记一次「触发保护」，不要每轮都写：日志本身也被刷屏就没法看了。 */
+        if (!crashLoopReported) {
+          crashLoopReported = true;
+          recordCrash('renderer-crash-loop', {
+            detail: '持续崩溃，已停止自动重载：' + autoReloadTimes.length + ' 次 / '
+              + Math.round(CRASH_LOOP_WINDOW_MS / 60000) + ' 分钟'
+          });
+        }
+        try { if (win && !win.isDestroyed()) win.destroy(); } catch (err) {}
+        return;
+      }
+      try {
+        setTimeout(() => {
+          try {
+            if (win && !win.isDestroyed()) win.webContents.reload();
+          } catch (err) {}
+        }, 1200);
+      } catch (err) {}
+    });
+    win.once('ready-to-show', () => { bootMark('ready-to-show'); showWindowAfterSplash(); });
+    win.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
+    win.webContents.once('did-finish-load', () => {
+      bootMark('renderer-loaded');
+      warmUpNow();
+    });
+    win.on('maximize', () => send('win:maximized', true));
+    win.on('unmaximize', () => send('win:maximized', false));
+    win.on('close', (e) => {
+      if (!getQuitting() && storeGet('settings.closeToTray', true) && getTray()) {
+        e.preventDefault(); win.hide();
+      }
+    });
+    win.on('closed', () => {
+      try { getJobs().cancelOwnedBy(win.webContents.id); } catch (err) {}
+      win = null;
+    });
+  }
+
+  const showMainWindow = () => WindowShow.showMainWindow(win, createWindow);
+
+  return {
+    createSplash, destroySplash, splashSend, splashEnabled,
+    showWindowAfterSplash, hardenWindow, createWindow, showMainWindow,
+    getWin: () => win,
+  };
+};

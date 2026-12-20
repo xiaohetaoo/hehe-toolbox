@@ -154,3 +154,6 @@ scripts/test-win-layout.js | A=1 | B=0 | exact:读 js/tools/win-layout.js 与 js
 scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
 scripts/version.js | A=3 | B=0 | build-meta
+scripts/bench-startup.js | A=1 | B=0 | exact:冷启动基准读取自己的临时打点文件 boot.tsv，不是项目源码，也不做源码断言
+scripts/build-renderer.js | A=3 | B=0 | exact:首屏打包器必须读每个核心脚本的原始字节按加载顺序拼给 esbuild，并读回输出算哈希；它不做源码文本断言，产物由 test-renderer-bundle 行为校验
+scripts/check-renderer-bundle.js | A=5 | B=0 | exact:打包守卫要读生成后的 index.bundled.html / core.min.js 字节并与重建结果比对，属于产物一致性与字节预算校验，不是源码文本断言

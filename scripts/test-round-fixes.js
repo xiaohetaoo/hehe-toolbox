@@ -160,7 +160,7 @@ t('SC4 hardenWindow 拒绝新开窗口并拦截外链导航', () => {
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
   assert.ok(/will-navigate/.test(s), '没有 will-navigate 拦截');
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
-  const fn = s.match(/function hardenWindow\([\s\S]{0,2600}?\n\}/);
+  const fn = s.match(/function hardenWindow\([\s\S]{0,2600}?\n\s*\}/);
   assert.ok(fn, '找不到 hardenWindow 函数体');
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
   assert.ok(/preventDefault\(\)/.test(fn[0]), '导航拦截没有 preventDefault');

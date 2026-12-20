@@ -216,7 +216,6 @@
       e.preventDefault();
     }, { passive: false });
   }
-
   const bootParams = (() => {
     try {
       const q = new URLSearchParams(window.location.search || '');
@@ -233,7 +232,6 @@
     const name = t ? TN(t) : bootParams.tool;
     try { document.title = name; } catch (e) {}
   }
-
   function buildStandaloneShell() {
     const main = div('main standalone');
     const titlebar = div('titlebar');
@@ -282,7 +280,7 @@
     };
   }
 
-  function buildShell() {
+  function buildShell() { const bs = document.getElementById('boot-shell'); if (bs) bs.remove();
     if (IS_STANDALONE) {
       buildStandaloneShell();
       return;
@@ -983,7 +981,6 @@ function attachCardDrag(grid, moduleId) {
     onCleanup: /** @type {any} */ (window).App.onCleanup,
   });
 }
-
 function renderModulePage(page, moduleId) {
     const m = R.MODULES.find(x => x.id === moduleId);
     if (!m) return;
@@ -1370,6 +1367,7 @@ function renderModulePage(page, moduleId) {
     },
   };
   /* openSettings 也在 js/settings.js 里 */
+  function markBoot(name) { try { if (window.PerfMetrics) window.PerfMetrics.mark(name); console.log('[boot] ' + name); } catch (e) {} }
   document.addEventListener('DOMContentLoaded', async () => {
     applyLang(readLangSync());
     buildShell();
@@ -1404,6 +1402,7 @@ function renderModulePage(page, moduleId) {
     }
     if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
     render();
+    markBoot('home-rendered');
     /* 空闲预加载：收藏 + 最近使用里还没读进来的工具脚本（独立窗不预取）。 */
     window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
     try {
@@ -1424,5 +1423,6 @@ function renderModulePage(page, moduleId) {
       applyLang(savedLang);
       applyLangLabels();
     }
+    markBoot('home-interactive');
   });
 })();

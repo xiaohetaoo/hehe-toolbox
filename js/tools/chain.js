@@ -78,7 +78,7 @@
           const canvas = document.createElement('canvas');
           canvas.width = iw;
           canvas.height = ih;
-          const c2d = canvas.getContext('2d');
+          const c2d = window.Canvas2d.get(canvas);
           /* JPEG 无 alpha：不铺白底的话透明区会变黑 */
           if (mime === 'image/jpeg') { c2d.fillStyle = '#fff'; c2d.fillRect(0, 0, canvas.width, canvas.height); }
           c2d.drawImage(img, 0, 0);
@@ -229,7 +229,7 @@
             const canvas = document.createElement('canvas');
             canvas.width = cw;
             canvas.height = ch;
-            canvas.getContext('2d').drawImage(img, 0, 0);
+            window.Canvas2d.get(canvas).drawImage(img, 0, 0);
             bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
           }
           const emb = (ext === 'jpg' || ext === 'jpeg') ? await doc.embedJpg(bytes) : await doc.embedPng(bytes);
@@ -424,7 +424,6 @@
       const lcchain = window.PageLifecycle
         ? window.PageLifecycle.create('chain', {
           onLeave() {
-          chainRunSeq++;
           try { progressLine.textContent = ''; } catch (e) {}
       
           },
@@ -432,6 +431,7 @@
         : null;
       if (lcchain) {
         window.App.onCleanup(() => lcchain.leave());
+        if (typeof window.App.onEnter === 'function') window.App.onEnter(() => lcchain.enter());
       } else {
         /* 退回原实现 */
         window.App.onCleanup(() => {
@@ -586,6 +586,8 @@
         if (!(chain.steps || []).length) return toast(T('这条工具链还没有步骤'), 'warn');
         running = true;
         const runToken = ++chainRunSeq;
+        const activeRun = lcchain ? lcchain.beginRun() : null;
+        const isRunStale = () => (activeRun ? activeRun.stale() : (runToken !== chainRunSeq));
         runBtn.disabled = true;
         reportBox.innerHTML = '';
         try {
@@ -593,11 +595,11 @@
           const rep = await runChain(chain, files.slice(), (p) => {
             /* 旧轮的 onProgress 仍可能在切页后触发；不再把“第 X 步”
              * 写回复用回来的页面（cleanup 已经清过一次进度行）。 */
-            if (runToken !== chainRunSeq) return;
+            if (isRunStale()) return;
             const sub = p.subTotal ? '（' + p.subDone + '/' + p.subTotal + '）' : '';
             progressLine.textContent = T('第 ') + p.step + '/' + p.totalSteps + T(' 步：') + p.label + sub;
-          }, () => runToken !== chainRunSeq);
-          if (runToken !== chainRunSeq) return;   // 页面已离开，结果不写回
+          }, isRunStale);
+          if (isRunStale()) return;   // 页面已离开，结果不写回
           const secs = ((Date.now() - t0) / 1000).toFixed(1);
           const okCount = rep.state.filter((s) => !s.failed).length;
           progressLine.textContent = T('完成：') + okCount + '/' + rep.state.length + T(' 个文件成功，耗时 ') + secs + T(' 秒');
@@ -619,7 +621,7 @@
           });
           toast(okCount === rep.state.length ? T('工具链执行完成') : T('完成，但有条目失败'), okCount === rep.state.length ? 'success' : 'warn');
         } catch (e) {
-          if (runToken !== chainRunSeq) return;
+          if (isRunStale()) return;
           progressLine.textContent = '';
           toast(T('执行失败：') + window.api.errText(e), 'error');
         } finally {

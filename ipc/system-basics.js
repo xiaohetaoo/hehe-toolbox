@@ -11,6 +11,8 @@ const CH = require('../lib/channels').CHANNELS;
 
 module.exports = function register(deps) {
   const { handle, ps, screen, desktopCapturer, clipboard, nativeImage, solarlunar } = deps;
+const lazyRequire = require('../lib/lazy-require');
+const getSolar = () => solarlunar || lazyRequire('solarlunar');
 
 /* screen */
 handle(CH.SCREEN.CURSOR, () => {
@@ -61,7 +63,7 @@ handle(CH.CLIP.READ_IMAGE, () => {
 });
 
 /* lunar */
-handle(CH.LUNAR.S2L, (e, y, m, d) => solarlunar.solar2lunar(y, m, d));
+handle(CH.LUNAR.S2L, (e, y, m, d) => getSolar().solar2lunar(y, m, d));
 /* 【整月一次返回】日历页要点一次翻月就渲染 28~31 格，原来逐日 await
  * 31 次串行 IPC。农历换算是纯计算，一次算完整月没有任何额外代价，
  * 却把 31 次往返压成 1 次。
@@ -77,11 +79,11 @@ handle(CH.LUNAR.MONTH, (e, y, m) => {
   const days = new Date(yy, mm, 0).getDate();
   const out = [];
   for (let d = 1; d <= days; d++) {
-    try { out.push(solarlunar.solar2lunar(yy, mm, d)); } catch (err) { out.push(null); }
+    try { out.push(getSolar().solar2lunar(yy, mm, d)); } catch (err) { out.push(null); }
   }
   return { year: yy, month: mm, days, items: out };
 });
-handle(CH.LUNAR.L2S, (e, y, m, d, leap) => solarlunar.lunar2solar(y, m, d, !!leap));
+handle(CH.LUNAR.L2S, (e, y, m, d, leap) => getSolar().lunar2solar(y, m, d, !!leap));
 
 /* qrcode (main side, lib is CJS) */
 handle(CH.QR.GENERATE, async (e, text, opts = {}) => {

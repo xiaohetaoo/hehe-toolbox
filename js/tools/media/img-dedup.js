@@ -76,7 +76,7 @@ register({ i18n: true,
               // dHash：9x8 灰度，水平相邻比较 → 64 bit
               const c = document.createElement('canvas');
               c.width = 9; c.height = 8;
-              const ctx = c.getContext('2d');
+              const ctx = window.Canvas2d.get(c);
               ctx.drawImage(img, 0, 0, 9, 8);
               const d = ctx.getImageData(0, 0, 9, 8).data;
               let bits = '';
@@ -95,7 +95,7 @@ register({ i18n: true,
                 const s = Math.min(1, 160 / Math.max(iw, ih));
                 const tc = document.createElement('canvas');
                 tc.width = Math.max(1, Math.round(iw * s)); tc.height = Math.max(1, Math.round(ih * s));
-                const tctx = tc.getContext('2d');
+                const tctx = window.Canvas2d.get(tc);
                 tctx.fillStyle = '#ffffff'; tctx.fillRect(0, 0, tc.width, tc.height);
                 tctx.drawImage(img, 0, 0, tc.width, tc.height);
                 thumb = tc.toDataURL('image/jpeg', 0.6);

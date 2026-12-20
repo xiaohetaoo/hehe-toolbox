@@ -440,7 +440,7 @@ t('DANGEROUS_CAPS 的名称/描述中英双语，且随语言切换', () => {
   const b = handlerIndex(mainSrc, 'dangerous:list');
   assert.ok(a > 0 && b > a, '找不到 CAP_TEXT 区块');
   const body = mainSrc.slice(a, b);
-  const mk = new Function('let uiLang = "zh"; ' + body +
+  const mk = new Function('let uiLang = "zh"; function getUiLang(){ return uiLang; } ' + body +
     ' return { caps: DANGEROUS_CAPS, ids: DANGEROUS_CAP_IDS, capText, setLang(l){ uiLang = l; } };');
   const m = mk();
   const IDS = ['file-delete', 'junk-clean', 'recycle-empty', 'process-kill', 'service-stop',

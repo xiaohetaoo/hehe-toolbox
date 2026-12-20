@@ -1,6 +1,6 @@
 /* 设计说明与历史注记见 docs/dev-notes/ipc-media-ffmpeg.md */
 'use strict';
-
+const lazyRequire = require('../lib/lazy-require');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -365,7 +365,7 @@ handle(CH.FFMPEG.DOWNLOAD, async (e, sourceId, requestId) => {
       send('job:stream', { id, data: JSON.stringify({ stage: 'verify', label: '校验安装包完整性' }) });
       await verifyDownloadedSha256(zipPath, src.sha256, 'FFmpeg 安装包');
       send('job:stream', { id, data: JSON.stringify({ stage: 'extract' }) });
-      const zip = new AdmZip(zipPath);
+      const zip = new (AdmZip || lazyRequire('adm-zip'))(zipPath);
       const targets = collectZipTargets(zip.getEntries());
       for (const entry of targets) zip.extractEntryTo(entry, binDir(), false, true);
       if (!targets.length) throw new Error('压缩包中未找到 ffmpeg.exe / ffprobe.exe');

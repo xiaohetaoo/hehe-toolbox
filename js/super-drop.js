@@ -672,7 +672,7 @@
       canvas.className = 'sd-preview-pdf';
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
       if (!wrap.isConnected) return;
       wrap.appendChild(canvas);
       wrap.appendChild(window.ui.div('sd-preview-meta',

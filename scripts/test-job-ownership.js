@@ -5,7 +5,6 @@
  * 15) job:kill 没有归属校验；十余处火后不理的 spawn 没有 error 监听
  */
 const assert = require('assert');
-const fs = require('fs');
 const path = require('path');
 const { t, done, srcText, readMain } = require('./lib/harness');
 
@@ -91,7 +90,7 @@ t('JO7 火后不理的 taskkill/shutdown 都走 spawnDetached（挂了 error 监
    * 而这个文件顶部已经调用过它 —— 拿到的是"本轮修改之前"的快照。
    * 这里必须重新从磁盘读。 */
   const stripComments = require('../lib/src-scan').stripComments;
-  const clean = stripComments(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'));
+  const clean = stripComments(require('./lib/harness').readMain({ raw: true }));
   const bare = [];
   const re = /spawn\('(taskkill|shutdown)'/g;
   let m;

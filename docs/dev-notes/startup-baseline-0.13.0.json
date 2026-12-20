@@ -1,0 +1,120 @@
+{
+  "version": "0.13.0",
+  "runs": 5,
+  "ok": 5,
+  "failed": 0,
+  "summary": {
+    "electron-loaded": {
+      "median": 1,
+      "p90": 3,
+      "n": 5
+    },
+    "deps-loaded": {
+      "median": 49,
+      "p90": 66,
+      "n": 5
+    },
+    "app-ready": {
+      "median": 199,
+      "p90": 299,
+      "n": 5
+    },
+    "store-loaded": {
+      "median": 200,
+      "p90": 301,
+      "n": 5
+    },
+    "ready-to-show": {
+      "median": 835,
+      "p90": 1091,
+      "n": 5
+    },
+    "renderer-loaded": {
+      "median": 876,
+      "p90": 1140,
+      "n": 5
+    },
+    "home-rendered": {
+      "median": 848,
+      "p90": 1105,
+      "n": 5
+    },
+    "home-interactive": {
+      "median": 875,
+      "p90": 1138,
+      "n": 5
+    }
+  },
+  "samples": [
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 40,
+      "app-ready": 196,
+      "store-loaded": 197,
+      "create-window-start": 198,
+      "window-created": 269,
+      "ready-to-show": 835,
+      "window-hidden-for-test": 836,
+      "home-rendered": 848,
+      "home-interactive": 875,
+      "renderer-loaded": 876
+    },
+    {
+      "main-start": 1,
+      "electron-loaded": 1,
+      "deps-loaded": 33,
+      "app-ready": 141,
+      "store-loaded": 142,
+      "create-window-start": 143,
+      "window-created": 173,
+      "ready-to-show": 550,
+      "window-hidden-for-test": 551,
+      "home-rendered": 565,
+      "home-interactive": 595,
+      "renderer-loaded": 596
+    },
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 59,
+      "app-ready": 206,
+      "store-loaded": 207,
+      "create-window-start": 208,
+      "window-created": 242,
+      "ready-to-show": 640,
+      "window-hidden-for-test": 640,
+      "home-rendered": 653,
+      "home-interactive": 683,
+      "renderer-loaded": 684
+    },
+    {
+      "main-start": 0,
+      "electron-loaded": 3,
+      "deps-loaded": 66,
+      "app-ready": 299,
+      "store-loaded": 301,
+      "create-window-start": 302,
+      "window-created": 362,
+      "ready-to-show": 1041,
+      "window-hidden-for-test": 1042,
+      "home-rendered": 1061,
+      "home-interactive": 1103,
+      "renderer-loaded": 1105
+    },
+    {
+      "main-start": 0,
+      "electron-loaded": 1,
+      "deps-loaded": 49,
+      "app-ready": 199,
+      "store-loaded": 200,
+      "create-window-start": 201,
+      "window-created": 241,
+      "ready-to-show": 1091,
+      "window-hidden-for-test": 1092,
+      "home-rendered": 1105,
+      "home-interactive": 1138,
+      "renderer-loaded": 1140
+    }
+  ]
+}

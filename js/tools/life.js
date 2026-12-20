@@ -57,7 +57,7 @@
       }
       function fmt(sec) { sec = Math.max(0, Math.ceil(sec)); return `${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`; }
       function drawRing(ratio, color) {
-        const ctx = canvas.getContext('2d');
+        const ctx = window.Canvas2d.get(canvas);
         const cs = getComputedStyle(document.documentElement);
         ctx.clearRect(0, 0, 220, 220);
         ctx.lineWidth = 10;

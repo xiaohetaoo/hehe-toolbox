@@ -88,10 +88,10 @@ t('main.js 的 store:set 接在白名单 helper 上（行为由 test-security-ha
   /* 锁的是：store:set 的写入门禁必须落在白名单 helper 上 —— 这里是
    * "所有页面写盘都要过同一道闸"的接线点，被改回内联黑名单就失去保护。
    * 行为层面的验证在 test-security-hardening 的 S7（真跑提取出的 handler）。 */
-  assert.strictEqual(grep('StoreSchema\\.writableKeyParts\\(key\\)', ['main.js']).length, 1,
+  assert.strictEqual(grep('StoreSchema\\.writableKeyParts\\(key\\)', ['main/ipc-register.js']).length, 1,
     'store:set 必须调用白名单 helper');
   /* 锁的是：旧的内联黑名单不许复活（复活即 fail open，新键忘了登记就成旁路）。 */
-  assert.strictEqual(grep('const MAIN_OWNED = new Set', ['main.js']).length, 0, '旧黑名单应已移除');
+  assert.strictEqual(grep('const MAIN_OWNED = new Set', ['main/ipc-register.js']).length, 0, '旧黑名单应已移除');
 });
 
 done();

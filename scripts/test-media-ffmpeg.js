@@ -337,12 +337,12 @@ t('4a 截图导出：源矩形与目标矩形都用物理像素，且 1:1 不缩
   const payload = {};
   /* 真实源码片段里引用的外部量全部由形参注入，片段本身不改一字。
    * 【形参名必须与源码里用的一致】源码里用的是 DPR（大写），不是 devicePixelRatio。 */
-  const run = new Function('DPR', 'canvas', 'document', 'sel', 'payload',
+  const run = new Function('DPR', 'canvas', 'document', 'sel', 'payload', 'window',
     `return (function () {
        ${seg}
        return { out: out, octx: octx, sx: sx, sy: sy, sw: sw, sh: sh };
      })();`);
-  const got = run(dpr, {}, { createElement: makeFakeCanvas }, sel, payload);
+  const got = run(dpr, {}, { createElement: makeFakeCanvas }, sel, payload, { Canvas2d: { get: (c) => c.getContext('2d') } });
 
   const draw = calls.find((c) => c.op === 'drawImage');
   assert.ok(draw, '源码片段没有调用 drawImage（抽取的代码段可能已不完整）');
