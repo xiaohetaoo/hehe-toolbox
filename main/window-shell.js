@@ -174,11 +174,17 @@ module.exports = function buildWindowShell({
         spellcheck: false
       }
     });
-    hardenWindow(win);
+    const self = win;
+    /* 【closed 里不能再访问 webContents】窗口触发 closed 时 webContents 已经销毁，
+     * 读取 win.webContents.id 会抛错并被 catch 吞掉，结果 cancelOwnedBy 永远拿不到 id，
+     * 主窗口上启动的任务无法在关窗时取消；同时 win 可能已被重建替换，必须只清自己。
+     * 在创建时把 id 与窗口引用固定下来。 */
+    const ownerId = self.webContents.id;
+    hardenWindow(self);
     Menu.setApplicationMenu(null);
     bootMark('window-created');
-    win.loadFile('index.bundled.html');
-    win.webContents.on('console-message', (...args) => {
+    self.loadFile('index.bundled.html');
+    self.webContents.on('console-message', (...args) => {
       let level, message, source, line;
       if (typeof args[1] === 'number') { level = args[1]; message = args[2]; line = args[3]; source = args[4]; }
       else { const ev = args[0]; level = ev.level; message = ev.message; source = ev.sourceId; line = ev.lineNumber; }
@@ -186,7 +192,7 @@ module.exports = function buildWindowShell({
       if (message === '[boot] home-rendered') bootMark('home-rendered');
       else if (message === '[boot] home-interactive') bootMark('home-interactive');
     });
-    win.webContents.on('render-process-gone', (e, details) => {
+    self.webContents.on('render-process-gone', (e, details) => {
       const reason = details && details.reason;
       const exitCode = details && details.exitCode;
       recordCrash('render-process-gone', {
@@ -209,37 +215,66 @@ module.exports = function buildWindowShell({
               + Math.round(CRASH_LOOP_WINDOW_MS / 60000) + ' 分钟'
           });
         }
-        try { if (win && !win.isDestroyed()) win.destroy(); } catch (err) {}
+        try { if (!self.isDestroyed()) self.destroy(); } catch (err) {}
         return;
       }
       try {
         setTimeout(() => {
           try {
-            if (win && !win.isDestroyed()) win.webContents.reload();
+            if (win === self && !self.isDestroyed()) self.webContents.reload();
           } catch (err) {}
         }, 1200);
       } catch (err) {}
     });
-    win.once('ready-to-show', () => { bootMark('ready-to-show'); showWindowAfterSplash(); });
-    win.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
-    win.webContents.once('did-finish-load', () => {
+    self.once('ready-to-show', () => {
+      if (win !== self || self.isDestroyed()) return;
+      bootMark('ready-to-show'); showWindowAfterSplash();
+    });
+    self.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
+    self.webContents.once('did-finish-load', () => {
       bootMark('renderer-loaded');
       warmUpNow();
     });
-    win.on('maximize', () => send('win:maximized', true));
-    win.on('unmaximize', () => send('win:maximized', false));
-    win.on('close', (e) => {
-      if (!getQuitting() && storeGet('settings.closeToTray', true) && getTray()) {
-        e.preventDefault(); win.hide();
+    self.on('maximize', () => send('win:maximized', true));
+    self.on('unmaximize', () => send('win:maximized', false));
+    self.on('close', (e) => {
+      if (win === self && !getQuitting() && storeGet('settings.closeToTray', true) && getTray()) {
+        e.preventDefault(); self.hide();
       }
     });
-    win.on('closed', () => {
-      try { getJobs().cancelOwnedBy(win.webContents.id); } catch (err) {}
-      win = null;
+    self.on('closed', () => {
+      try { getJobs().cancelOwnedBy(ownerId); } catch (err) {}
+      if (win === self) win = null;
     });
   }
 
-  const showMainWindow = () => WindowShow.showMainWindow(win, createWindow);
+  const showMainWindow = () => {
+    const hadWin = !!(win && !win.isDestroyed());
+    WindowShow.showMainWindow(win, createWindow);
+    const w = win;
+    if (!w || w.isDestroyed()) return Promise.resolve(false);
+    if (hadWin) return Promise.resolve(true);
+    /* 主窗被销毁后从托盘重建时，页面还没加载完；调用方（托盘 OCR/快捷工具）
+     * 若立刻 send，事件会在 preload 注册监听器之前丢失，OCR 临时文件也会变孤儿。
+     * 新窗返回一个在 did-finish-load（或失败/超时）时落定的 Promise。 */
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        try { w.removeListener('closed', onClosed); } catch (e) {}
+        resolve(ok);
+      };
+      const onClosed = () => finish(false);
+      try {
+        w.webContents.once('did-finish-load', () => finish(true));
+        w.once('closed', onClosed);
+        timer = setTimeout(() => finish(false), 8000);
+      } catch (e) { finish(false); }
+    });
+  };
 
   return {
     createSplash, destroySplash, splashSend, splashEnabled,

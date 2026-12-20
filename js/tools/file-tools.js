@@ -487,7 +487,7 @@
         try { out = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault }); }
         catch (e) { if (status.isConnected) toast(T('打开保存框失败：') + String((e && e.message) || e), 'error'); return; }
         if (!canWriteOnPage(page, out)) return; prog.show();
-        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.file === srcPath) prog.set(d.done / d.total * 100); });
+        const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'crypt' && d.file === srcPath) prog.set(d.total > 0 ? d.done / d.total * 100 : 0); });
         try {
           const ch = mode === 'encrypt' ? Channels.CHANNELS.FS.ENCRYPT_FILE : Channels.CHANNELS.FS.DECRYPT_FILE;
           const r = await invoke(ch, srcPath, out, pwd);
@@ -566,7 +566,7 @@
             const chunkMB = Math.max(1, Math.floor(mbRaw));
             const outDir = spFile + '.parts';
             spProg.show(); spStatus.textContent = '';
-            const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.file === spFile) spProg.set(d.done / d.total * 100); });
+            const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.file === spFile) spProg.set(d.total > 0 ? d.done / d.total * 100 : 0); });
             try {
               const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, chunkMB, outDir);
               spStatus.innerHTML = T('<span class="status-ok">✓ 分割完成</span>：{v0} 个分片（每片 {v1} MB），输出目录 {v2}', { v0: r.parts, v1: chunkMB, v2: escapeHtml(r.outDir) });

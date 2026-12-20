@@ -44,6 +44,32 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.4：主窗重建/托盘事件等待加载、贴图窗句柄固定与幂等清理、OCR 临时图统一消费回收、
+   * 激活标签不重绘、进度条 NaN/复位、空文件分片进度与 RENAME 解析路径一致。 */
+  '0.14.4': [
+    ['main/window-shell.js', 'R326 主窗 closed 取消任务固定 webContents id，重建时等待 did-finish-load',
+      (s2) => /const ownerId = self\.webContents\.id;/.test(s2) && /cancelOwnedBy\(ownerId\)/.test(s2)
+        && /webContents\.once\('did-finish-load', \(\) => finish\(true\)\)/.test(s2)],
+    ['ipc/window-manager.js', 'R326 贴图窗口 id 创建时固定且失败/关闭共用幂等清理',
+      (s2) => /const pinId = bw\.id;/.test(s2) && /function cleanupPin\(\)/.test(s2)
+        && /bw\.on\('closed', cleanupPin\)/.test(s2)],
+    ['js/tools/media/screenshot-ocr.js', 'R326 OCR 待处理截图统一消费回收且支持保活页连续截图',
+      (s2) => /OcrGuard\.createPending/.test(s2) && /__heheOcrConsume/.test(s2)
+        && /pendingOcr\.drop\(true\)/.test(s2)],
+    ['lib/ocr-guard.js', 'R326 OCR 待处理临时图控制器含归属 token 与可取消定时器',
+      (s2) => /function createPending\(d\)/.test(s2) && /__ocrPendingOwner/.test(s2)
+        && /clearTimeout\(it\.t\)/.test(s2)],
+    ['js/app.js', 'R326 点击已激活标签不重绘且保活 OCR 页可立即消费新截图',
+      (s2) => /state\.view\.type === 'tool' && state\.view\.toolId === id\) return;/.test(s2)
+        && /__heheOcrConsume\(\)/.test(s2)],
+    ['js/ui.js', 'R326 进度条非有限值与重启复位',
+      (s2) => /Number\.isFinite\(n\)/.test(s2) && /p\.firstChild\.style\.width = '0%'[\s\S]{0,140}?lastPct = -1;/.test(s2)],
+    ['ipc/fs-ops.js', 'R326 空文件分片收尾进度不发 0/0 且 RENAME 使用解析路径',
+      (s2) => /Math\.max\(1, st\.size\)/.test(s2) && /await fsp\.rename\(rf, rt\)/.test(s2)],
+    ['lib/tray-menu.js', 'R326 托盘错误提示等待主窗加载完成后再通知',
+      (s2) => /r && typeof r\.then === 'function'[\s\S]{0,140}?ok !== false/.test(s2)],
+  ],
+
   '0.8.3': [
     ['lib/power-gate.js', '横杠写法（shutdown -a / -s 对称）',
       (s) => /const SAFE_ARGS_RE = \/\\s\[\/-\]\(a\|\\\?\)/.test(s)

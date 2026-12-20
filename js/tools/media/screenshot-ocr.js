@@ -39,20 +39,9 @@ register({
           picker.list.add([{ path: pathOrName, name: pathOrName, virtual: !!virtual }]);
         } finally { selfUpdating = false; }
       }
-      // 截图标注/托盘 OCR 直达：带图打开本工具
-      if (window.__ocrPendingPath) {
-        const p = window.__ocrPendingPath;
-        window.__ocrPendingPath = null;
-        /* 这张图是主进程为「截图后 OCR」专门写的临时文件，读完就该删；
-         * 否则用户每截一次图做 OCR，%TEMP% 就多一张全屏 PNG。
-         * 【走 OWN_DELETE】它不是用户的东西，不该被「文件删除」高危门禁挡住
-         * （默认关闭时这里每次都失败，%TEMP% 会一直堆下去）。 */
-        setTimeout(() => {
-          handleFile(p).catch(() => {}).finally(() => {
-            invoke(Channels.CHANNELS.FS.OWN_DELETE, p).catch(() => {});
-          });
-        }, 200);
-      }
+      /* 截图标注/托盘 OCR 直达的临时图不在渲染开头抢跑消费：页面可能已保活在后台，
+       * 走 restoreKeepAliveView 回来时不会重新执行 render()，只在开头读一次会让这次 OCR
+       * 静默丢失、临时文件泄漏。统一交给 consumePendingOcr，由初始渲染与 onEnter 两处触发。 */
       /* 【OCR 必须带超时 —— 否则失败时界面永久停在T('初始化…')】
        * tesseract.js 的 recognize 返回的 promise 在某些失败路径上**永不 settle**：
        *   · wasm 编译被 CSP 拒绝（抛出发生在 blob worker 内部，不一定回传）
@@ -176,27 +165,22 @@ register({
        * 那些 blob 会一直被 URL 表引用着（只有 Chrome 主动 GC 才回收），
        * 而 blob 是整块内存，不是小字符串。本页保活复用时也只需保留当前那张。
        * 同时作废在飞的 OCR 与选图：旧 worker / 旧读图返回后不能再写复用页面。 */
-      /* 【页面生命周期】cleanup 与 onEnter 一并交给统一接入。 */
-      const lc = window.registerPageLifecycle
-        ? window.registerPageLifecycle('screenshot-ocr', {
-          onLeave() {
-            pageGone = true;
-            cancelOcr();
-            loadSeq++;
-            clearImageState();
-          },
-          onEnter() { pageGone = false; },
-        })
-        : null;
-      if (!lc && window.App && App.onCleanup) App.onCleanup(() => {
-        pageGone = true;
-        cancelOcr();
-        loadSeq++;
-        clearImageState();
+      const pendingOcr = OcrGuard.createPending({
+        invoke: (ch, p) => invoke(ch, p), deleteChannel: Channels.CHANNELS.FS.OWN_DELETE,
+        isPageGone: () => pageGone, isConnected: () => !!page && page.isConnected,
+        nextSeq: () => ++loadSeq, currentSeq: () => loadSeq,
+        open: (p) => handleFile(p), onError: (e) => toast(window.api.errText(e), 'error'),
       });
-      if (!lc && window.App && App.onEnter) App.onEnter(() => { pageGone = false; });
+      const consumePendingOcrHook = () => pendingOcr.consume(0);
+      window.__heheOcrConsume = consumePendingOcrHook;
+      const lcLeave = () => { pendingOcr.drop(true); pageGone = true; if (window.__heheOcrConsume === consumePendingOcrHook) window.__heheOcrConsume = null; cancelOcr(); loadSeq++; clearImageState(); };
+      const lcEnter = () => { pageGone = false; window.__heheOcrConsume = consumePendingOcrHook; pendingOcr.consume(0); };
+      const lc = window.registerPageLifecycle ? window.registerPageLifecycle('screenshot-ocr', { onLeave: lcLeave, onEnter: lcEnter }) : null;
+      if (!lc && window.App && App.onCleanup) App.onCleanup(lcLeave);
+      if (!lc && window.App && App.onEnter) App.onEnter(lcEnter);
       async function fromBlob(blob, label) {
         if (pageGone) return;
+        pendingOcr.drop(false);
         ++loadSeq;
         /* 换图就作废在飞的识别：旧 worker 不能把上一张的文字写进新图的结果框。
          * 同时解开 busy，否则旧 finally 因序号过期不归位，用户会一直被告知“上一次识别还没结束”。 */
@@ -213,6 +197,7 @@ register({
       }
       async function handleFile(pathArg, blob) {
         if (pageGone) return;
+        pendingOcr.drop(false);
         /* 读盘/换图从第一毫秒就作废旧图和旧 OCR：不能等 fromBlob
          * 才递增，否则读盘这几百毫秒里旧 OCR 仍会把上一张的文字写回结果框。 */
         cancelOcr();
@@ -242,7 +227,7 @@ register({
         onChange: (items) => {
           // 单文件槽位：列表里最多一项，换图时 preview 跟着换
           if (selfUpdating) return; // 自己登记的条目（剪贴板/贴图），图片已经加载好了
-          if (!items.length) { cancelOcr(); clearImageState(); return; }
+          if (!items.length) { pendingOcr.drop(false); loadSeq++; cancelOcr(); clearImageState(); return; }
           const it = items[0];
           if (it.virtual) return; // 虚拟条目没有磁盘路径，图片也已就位
           handleFile(it.path).catch((e) => toast(window.api.errText(e), 'error'));
@@ -256,7 +241,10 @@ register({
           const imgItem = items.find(i => i.type && i.type.startsWith('image/'));
           if (imgItem) {
             const f = imgItem.getAsFile();
-            if (f) { await fromBlob(f, T('剪贴板图片')); toast(T('已读取剪贴板截图'), 'success', 1200); }
+            if (f) {
+              await fromBlob(f, T('剪贴板图片'));
+              if (!pageGone && page.isConnected) toast(T('已读取剪贴板截图'), 'success', 1200);
+            }
           }
         } catch (err) { toast(window.api.errText(err), 'error'); }
       });
@@ -278,6 +266,9 @@ register({
         div('form-row', btn(T('开始识别'), 'btn-primary', recognize, 'search'), prog.el, status),
         result,
         div('form-row', btn(T('复制结果'), 'btn-sm btn-secondary', () => result.value && copyText(result.value)))));
+      /* 初始渲染时如果带着待处理截图（来自托盘/截图标注），等页面挂载稳定后消费。
+       * 已经保活在后台的页面不会走到这里，改由 onEnter 消费。 */
+      if (window.__ocrPendingPath) pendingOcr.consume(200);
     }
   })
 })();

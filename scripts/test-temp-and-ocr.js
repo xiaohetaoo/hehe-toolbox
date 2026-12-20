@@ -101,4 +101,37 @@ t('MB1 目标体积界面标明了 1 MB = 10^6 字节', () => {
   assert.ok(/mb \* 1000000/.test(src), '换算被改了（应保持 10^6）');
 });
 
+t('OCR3 createPending 消费成功删临时图，重截删旧图，离页放回槽位', async () => {
+  const { createPending } = require('../lib/ocr-guard');
+  const g = globalThis;
+  g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+  const deleted = []; const opened = [];
+  let gone = false; let seq = 0;
+  const ctl = createPending({
+    invoke: (ch, p) => { deleted.push([ch, p]); return Promise.resolve(true); },
+    deleteChannel: 'fs:own-delete',
+    isPageGone: () => gone, isConnected: () => true,
+    nextSeq: () => ++seq, currentSeq: () => seq,
+    open: (p) => { opened.push(p); return Promise.resolve(); }, onError: () => {},
+  });
+  g.__ocrPendingPath = 'p1';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepStrictEqual(opened, ['p1']);
+  assert.deepStrictEqual(deleted, [['fs:own-delete', 'p1']]);
+  opened.length = 0; deleted.length = 0;
+  g.__ocrPendingPath = 'old'; ctl.consume(50);
+  g.__ocrPendingPath = 'new'; ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepStrictEqual(opened, ['new']);
+  assert.ok(deleted.some((x) => x[1] === 'old') && deleted.some((x) => x[1] === 'new'));
+  opened.length = 0; deleted.length = 0;
+  g.__ocrPendingPath = 'left'; ctl.consume(50); ctl.drop(true);
+  assert.strictEqual(g.__ocrPendingPath, 'left');
+  assert.deepStrictEqual(deleted, []);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepStrictEqual(opened, []);
+  gone = true; g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+});
+
 done();

@@ -110,6 +110,8 @@ interface Window {
   /* 截图 OCR 的跨窗口临时状态（js/tools/media/screenshot-ocr.js）：
    * 由截屏辅助窗口写入，app.js 在主窗口恢复时读取。 */
   __ocrPendingPath?: string | null;
+  /* 截图 OCR 页面暴露的消费钩子：已在 OCR 页保活时，app.js 收到新的 snip:ocr 立刻取图。 */
+  __heheOcrConsume?: (() => void) | null;
   /* 录屏区域选择结果：同样是跨窗口临时状态。 */
   __recRegion?: any;
   /* 页面内快捷键表（js/page-hotkeys.js）与全局快捷键/命令面板桥。 */

@@ -4,6 +4,14 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R326 复核（0.14.4）
+
+- 已修复/加固：主窗口创建时固定 `ownerId`，`closed` 用它取消本窗口任务并校验 `win === self`，旧窗事件不再误清新窗；`showMainWindow` 在重建时返回等待 `did-finish-load` 的 Promise（8 秒超时/失败返回 false），托盘 OCR、快捷工具、托盘错误提示、全局热键与第二实例提示均等页面就绪后再发事件，同步 mock 仍保持原行为；贴图窗创建时固定 `pinId = bw.id`，`closed` 与 `loadFile` 失败共用幂等 `cleanupPin`。
+- 截图直达 OCR：临时图控制器抽到 `lib/ocr-guard.js` 的 `createPending`（带归属 token、可取消定时器、离页回槽、替换/失败清理），修复延迟消费期间连续截屏/清空/离页的漏删、旧图回流与临时文件泄漏；当前就在 OCR 保活页时通过 `window.__heheOcrConsume` 消费钩子立即取走新图。
+- 交互与数值：点击已激活标签直接返回不再整页重绘；关闭后台保活标签复用 `dropKeptPage` 消费 cleanups 再释放；进度条对非有限值兜底并在 `show` 时复位宽度/采样/ETA；空文件分片收尾进度 1/1 防 0/0；加密/分割进度回调除零守卫；`fs:rename` 校验与 `fsp.rename` 统一使用解析后的绝对路径。
+- 测试：`test-round35-fixes` 新增 R173-02 并更新 R173-01/R182-01，`test-temp-and-ocr` 新增 `createPending` 行为测试 OCR3；`release:verify`（含 lint、typecheck、bundle、源码断言、维护性棘轮、代码健康）通过；视觉/无障碍定向测试通过，本版未改 CSS/HTML 布局。
+- 保留：第 4 条 DPI 真机缩放与 7 个环境跳过脚本；127 个 >800 行文件、245 个高复杂度函数、3104 行 `css/app.css`、2854 条源码断言、覆盖率/视觉回归/axe/小白任务测试、`pdfjs-dist` 主版本升级、全通道 IPC schema、事务性文件操作、8 小时浸泡、严格 CSP、代码签名/可复现构建/SBOM/升级回滚/独立外部审计仍待后续专项。
+
 ## R325 复核（0.14.3）
 
 - 已修复：主窗口 / 工具窗 / 截图窗 / 标尺窗 / 贴图窗全部启用 `sandbox:true` 并加载单文件 `preload.bundle.js`（`preload.js` + `lib/channels.js` + `lib/expr-eval.js` 经 esbuild 内联，仅外部依赖 `electron`，39.2 KB）；`test-sandbox-preload` 2 条 + `check-renderer-bundle` B5（新鲜度 / 64 KiB 预算）+ `test-packaged-assets` 包内必需文件覆盖。

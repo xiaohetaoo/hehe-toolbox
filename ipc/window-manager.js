@@ -195,20 +195,27 @@ async function createPinWindow(srcPath) {
   });
   hardenWindow(bw);
   bw.setAlwaysOnTop(true, 'screen-saver');
-  pinWins.set(pinKey(bw.id), bw);
-  bw.on('closed', () => {
-    pinWins.delete(pinKey(bw.id));
+  const pinId = bw.id;
+  let pinCleaned = false;
+  /* closed 后窗口对象上的 id / webContents 都不能再保证可读，Map 键与清理必须在创建时固定。 */
+  function cleanupPin() {
+    if (pinCleaned) return;
+    pinCleaned = true;
+    pinWins.delete(pinKey(pinId));
     try {
       if (tempNames.isOwnTempName(path.basename(srcPath))) fs.rmSync(srcPath, { force: true });
     } catch (e) {}
-  });
+  }
+  pinWins.set(pinKey(pinId), bw);
+  bw.on('closed', cleanupPin);
   try {
-    await bw.loadFile('pin.html', { query: { id: String(bw.id), src: srcPath, accent: getAccent(), lang: getLang() } });
+    await bw.loadFile('pin.html', { query: { id: String(pinId), src: srcPath, accent: getAccent(), lang: getLang() } });
   } catch (e) {
     try { if (!bw.isDestroyed()) bw.destroy(); } catch (e2) {}
+    cleanupPin();
     throw e;
   }
-  return { id: bw.id, w: size.width, h: size.height };
+  return { id: pinId, w: size.width, h: size.height };
 }
 handle(CH.WIN.PIN_MOVE, (e, id, x, y) => {
   const bw = pinWinOf(id);

@@ -167,13 +167,13 @@ handle(CH.FS.RENAME, async (e, from, to, overwrite) => {
     throw pathGuard.err(guard.code, guard.reason, '请换一个目标路径（不要指向系统目录或盘符根）');
   }
   if (rf.toLowerCase() === rt.toLowerCase()) {
-    await fsp.rename(from, to);
+    await fsp.rename(rf, rt);
     return true;
   }
-  if (!overwrite && fs.existsSync(to)) {
-    throw new Error('目标文件已存在，为避免覆盖已拒绝：' + to);
+  if (!overwrite && fs.existsSync(rt)) {
+    throw new Error('目标文件已存在，为避免覆盖已拒绝：' + rt);
   }
-  await fsp.rename(from, to);
+  await fsp.rename(rf, rt);
   return true;
 });
 // 删除文件/目录。路径来自渲染层，必须设闸门：
@@ -777,8 +777,8 @@ async function splitFileImpl(p, chunkMB, outDir, id, cancelRef) {
     rs.on('error', (e) => fail(e));
   });
   try {
-    /* 收尾补一条 100%：节流之后最后一次进度可能停在 97%，界面会一直卡在那儿 */
-    try { send('job:progress', { id, kind: 'split', file: p, done: st.size, total: st.size }); } catch (e) {}
+    /* 收尾补 100%：节流后可能停在 97%；空文件 st.size=0 时用 1/1 防 0/0 产生 NaN 进度 */
+    try { const doneTotal = Math.max(1, st.size); send('job:progress', { id, kind: 'split', file: p, done: doneTotal, total: doneTotal }); } catch (e) {}
     if (writtenBytes !== st.size) {
       throw new Error(`源文件在分割期间发生变化（开始时 ${st.size} 字节，实际写出 ${writtenBytes} 字节），已中止。请重新分割。`);
     }

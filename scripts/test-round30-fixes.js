@@ -110,7 +110,7 @@ t('R30-11 提示与错误文本在窄窗允许任意断行', () => {
 t('R30-13 截图 OCR 换图或离页后作废旧识别', () => {
   const src = srcText('js/tools/media/screenshot-ocr.js');
   /* 锁的是：OCR 的 worker 返回只受 ocrBusy 保护；换图/切页后旧 worker 仍把上一张文字写进结果框，且旧 finally 可能清掉新一轮的 busy。 */
-  assert.ok(/function cancelOcr\(\) \{\s*[\s\S]{0,80}ocrRunSeq\+\+;/.test(src) && /App\.onCleanup\([\s\S]{0,300}?cancelOcr\(\);[\s\S]{0,300}?clearImageState\(\);/.test(src) && /async function fromBlob[\s\S]{0,200}?cancelOcr\(\);/.test(src) && /if \(myOcr !== ocrRunSeq\) return;/.test(src), '截图 OCR 没有按换图/离页作废旧识别');
+  assert.ok(/function cancelOcr\(\) \{\s*[\s\S]{0,80}ocrRunSeq\+\+;/.test(src) && /(?:App\.onCleanup\(|const lcLeave = \(\) => \{)[\s\S]{0,300}?cancelOcr\(\);[\s\S]{0,300}?clearImageState\(\);/.test(src) && /async function fromBlob[\s\S]{0,200}?cancelOcr\(\);/.test(src) && /if \(myOcr !== ocrRunSeq\) return;/.test(src), '截图 OCR 没有按换图/离页作废旧识别');
   /* 锁的是：选图/剪贴板回调晚于 cleanup 返回时，仍把旧 blob 写进复用页面的预览。 */
   assert.ok(/let pageGone = false;/.test(src) && /pageGone = true;/.test(src) && /if \(pageGone\) return;/.test(src), '没有页面级迟到回调闸门');
 });

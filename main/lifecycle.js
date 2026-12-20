@@ -18,13 +18,20 @@ module.exports = function startLifecycle(ctx) {
     app.quit();
   } else {
 
+    const showThenNotify = () => {
+      let r;
+      try { r = showMainWindow(); } catch (e) { return; }
+      if (r && typeof r.then === 'function') {
+        r.then((ok) => { if (ok !== false) send('app:already-running', {}); }).catch(() => {});
+      } else {
+        send('app:already-running', {});
+      }
+    };
     const onSecondInstance = () => {
       if (app.isReady()) {
-        showMainWindow();
-        // 窗口已经可见时再给一条 toast：用户双击图标至少能看到"有反应"
-        send('app:already-running', {});
+        showThenNotify();
       } else {
-        app.whenReady().then(() => { showMainWindow(); send('app:already-running', {}); }).catch(() => {});
+        app.whenReady().then(() => { showThenNotify(); }).catch(() => {});
       }
     };
     app.on('second-instance', onSecondInstance);

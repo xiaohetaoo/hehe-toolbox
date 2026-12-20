@@ -1206,7 +1206,7 @@
       el: wrap,
       etaEl: label,
       set(pct) {
-        const v = Math.max(0, Math.min(100, pct));
+        const n = Number(pct), v = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
         p.firstChild.style.width = v + '%';
         if (finished || (lastPct >= 0 && v < lastPct)) {
           startedAt = 0; samples = 0; finished = false;
@@ -1227,7 +1227,7 @@
         label.style.display = '';
       },
       hide() { wrap.style.display = 'none'; label.style.display = 'none'; },
-      show() { wrap.style.display = ''; p.style.display = ''; }
+      show() { wrap.style.display = ''; p.style.display = ''; p.firstChild.style.width = '0%'; startedAt = 0; samples = 0; finished = false; lastPct = -1; label.style.display = 'none'; }
     };
   }
   /* 把毫秒说成人话。刻意只保留一个量级：

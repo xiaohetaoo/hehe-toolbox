@@ -2296,12 +2296,30 @@ t('R172-01 图片打乱选目录失败不能静默', () => {
 });
 
 t('R173-01 截图直达 OCR 的临时图读完要删', () => {
-  const src = srcText('js/tools/media/screenshot-ocr.js');
   /* 锁的是：__ocrPendingPath 是主进程写的临时 PNG，读完不删会每截一次图漏一张。
    * 【2026-12-10】改走 FS.OWN_DELETE —— 原来走 FS.DELETE，默认配置
-   * （高危开关关闭）下每次都静默失败，%TEMP% 会一直堆全屏 PNG。 */
-  assert.ok(/__ocrPendingPath[\s\S]{0,400}?handleFile\(p\)[\s\S]{0,260}?FS\.OWN_DELETE, p/.test(src),
+   * （高危开关关闭）下每次都静默失败，%TEMP% 会一直堆全屏 PNG。
+   * 【0.14.4】临时图改由 OcrGuard.createPending 统一回收，页面注入 OWN_DELETE 与 handleFile。 */
+  /* 锁的是：OCR 临时图回收链路 */
+  assert.ok(/deleteChannel:\s*Channels\.CHANNELS\.FS\.OWN_DELETE[\s\S]{0,260}?open:\s*\(p\) => handleFile\(p\)[\s\S]*?Promise\.resolve\(d\.invoke\(d\.deleteChannel, p\)\)\.catch/.test(srcText('js/tools/media/screenshot-ocr.js') + '\n' + srcText('lib/ocr-guard.js')),
     'OCR 临时图没有回收');
+});
+
+t('R173-02 OCR 延迟消费期间重截/清空/离页不丢图不漏删', () => {
+  const src = srcText('js/tools/media/screenshot-ocr.js');
+  const guard = srcText('lib/ocr-guard.js');
+  const app = srcText('js/app.js');
+  /* 锁的是：延迟消费定时器里只存了 timeout id，重复截屏会让旧定时器继续跑并读已删文件/漏删旧图；
+   * 离页时立刻放回槽位，否则 onEnter 先跑、旧图晚到没人取。 */
+  assert.ok(/function createPending\(d\)[\s\S]{0,1800}?requeue\(it\.p, it\.token\)/.test(guard)
+    && /lcLeave = \(\) => \{ pendingOcr\.drop\(true\)/.test(src)
+    && /if \(!items\.length\) \{ pendingOcr\.drop\(false\)/.test(src),
+    'OCR 延迟消费定时器没有可取消/可回槽');
+  /* 锁的是：当前就在 OCR 页且保活时，openTool 的激活标签 guard 不重绘也不触发 onEnter，
+   * 连续截图直达的新图必须由页面消费钩子立刻取走。 */
+  assert.ok(/window\.__heheOcrConsume = consumePendingOcrHook/.test(src)
+    && /openTool\('screenshot-ocr'\);[\s\S]{0,300}?__heheOcrConsume\(\)/.test(app),
+    '保活 OCR 页无法消费第二张直达截图');
 });
 
 t('R174-01 框选越界时坐标要夹在窗口内', () => {
@@ -2367,8 +2385,9 @@ t('R181-01 贴图页加载失败要销毁隐藏窗', () => {
 
 t('R182-01 托盘截图失败要给出可见提示', () => {
   const src = srcText('main.js');
-  /* 锁的是：托盘截图原先 catch 里什么都不做，捕获失败时用户以为快捷键坏了。 */
-  assert.ok(/snipStart\('annotate'\)\.catch\(\(e\) => \{ showMainWindow\(\); send\('tray:err', e\.message\); \}\)/.test(src),
+  /* 锁的是：托盘截图原先 catch 里什么都不做，捕获失败时用户以为快捷键坏了；
+   * 0.14.4 起主窗重建要等页面加载完再送错误，showThen 在同步 mock 下仍会立即通知。 */
+  assert.ok(/snipStart\('annotate'\)\.catch\(\(e\) => \{ showThen\(\(\) => send\('tray:err', e\.message\)\); \}\);/.test(src),
     '托盘截图失败被静默吞掉');
 });
 

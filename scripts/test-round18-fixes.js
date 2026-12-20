@@ -190,7 +190,7 @@ t('S12 screenshot-ocr：离开页面释放预览图的 blob URL', () => {
   /* 锁的是：离页要作废识别、退订、清图。迁移到 page-lifecycle 后
    * 形态是 registerPageLifecycle(... onLeave() { cancelOcr(); ... clearImageState(); })
    * 或回退分支 App.onCleanup，两种都接受。 */
-  has(src, /(?:App\.onCleanup\(|onLeave\(\) \{)[\s\S]{0,400}?cancelOcr\(\);[\s\S]{0,400}?clearImageState\(\);/, '离页没有作废 OCR 并清掉预览 blob');
+  has(src, /(?:App\.onCleanup\(|onLeave\(\) \{|const lcLeave = \(\) => \{)[\s\S]{0,400}?cancelOcr\(\);[\s\S]{0,400}?clearImageState\(\);/, '离页没有作废 OCR 并清掉预览 blob');
   has(src, /function clearImageState\(\) \{[\s\S]{0,200}?dropLastUrl\(\);/, 'clearImageState 没有释放 blob URL（整屏截图有几 MB）');
   /* 锁的是：识别没有防重入。文案现在可能包成 toast(T('…'), 'warn')。 */
   has(src, /if \(ocrBusy\) return toast\((?:T\()?'上一次识别还没结束'\)?/, '识别没有防重入');

@@ -412,7 +412,7 @@
       const prev = window.__ocrPendingPath;
       window.__ocrPendingPath = filePath;
       if (prev && prev !== filePath) invoke(Channels.CHANNELS.FS.OWN_DELETE, prev).catch(() => {});
-      openTool('screenshot-ocr');
+      openTool('screenshot-ocr'); try { if (typeof window.__heheOcrConsume === 'function') window.__heheOcrConsume(); } catch (e) {}
     });
     sub('app:open-tool', (id) => { if (R.get(id)) openTool(id); });
     sub('app:already-running', () => toast(T('app.running'), 'info', 2500));
@@ -526,7 +526,7 @@
   function closeTab(toolId) {
     const idx = state.tabs.indexOf(toolId);
     state.tabs = state.tabs.filter(x => x !== toolId);
-    keepAlive.delete('tool:' + toolId);
+    dropKeptPage(toolId); keepAlive.delete('tool:' + toolId);
     if (state.view.type === 'tool' && state.view.toolId === toolId) {
       const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
       showView(next ? { type: 'tool', toolId: next } : { type: 'home' });
@@ -592,7 +592,7 @@
       c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
       c.addEventListener('click', (e) => { e.stopPropagation(); closeTab(id); });
       tab.appendChild(c);
-      tab.addEventListener('click', () => showView({ type: 'tool', toolId: id }));
+      tab.addEventListener('click', () => { if (state.view.type === 'tool' && state.view.toolId === id) return; showView({ type: 'tool', toolId: id }); });
       makeButtonLike(tab, TN(t));
       window.TabKeys.bind(tab, tabbarEl, state.view.type === 'tool' && state.view.toolId === id,
         (nid) => showView({ type: 'tool', toolId: nid }), () => closeTab(id));

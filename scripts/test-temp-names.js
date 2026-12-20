@@ -189,6 +189,7 @@ t('17 全项目：凡是从 %TEMP% 提交到用户输出目录的地方，都不
     'fsp.rename(dest, bak)',            // writeFileAtomic：同目录备份
     'fsp.rename(bak, dest)',            // writeFileAtomic：回滚
     'fsp.rename(from, to)',             // fs:rename 通道本身
+    'fsp.rename(rf, rt)',               // fs:rename 通道本身（校验后使用解析的绝对路径）
     'fsp.rename(cryptTmp, outPath)',    // 临时名与目标是同一个父目录（outPath + 后缀）
     'fsp.rename(partTmp, finalOut)',    // fsOps.tempPathFor(finalOut)：同目录
     'fsp.rename(zipTmp, outZip)',       // zip 压缩：tempPathFor(outZip) 与目标同目录

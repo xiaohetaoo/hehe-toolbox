@@ -279,19 +279,14 @@ t('1c 三个贴图 handler 取不到窗口时必须返回 false，不能假装�
 
 t('1d createPinWindow 登记与删除都用同一个归一键', () => {
   const code = stripComments(mainSrc);
-  /* 锁的是：「1d createPinWindow 登记与删除都用同一个归一键」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/pinWins\.set\(\s*pinKey\(bw\.id\)\s*,\s*bw\s*\)/.test(code),
-    '登记时没用 pinKey（数字键与字符串键会分家）');
-  /* 锁的是「关闭时按归一键删除登记」这个内存泄漏回归：早期用裸 bw.id 删，
-   * 登记用的却是 pinKey(bw.id)，键不同就一直删不掉。真跑需要 Electron。 */
-  assert.ok(/pinWins\.delete\(\s*pinKey\(bw\.id\)\s*\)/.test(code),
+  /* 锁的是：closed 触发时窗口已销毁，不能再去读 bw.id；创建时固定 pinId，
+   * 登记/删除/URL 全部用同一个值（早期用裸 bw.id 删、pinKey 登记会留下僵尸条目）。 */
+  assert.ok(/const pinId = bw\.id;[\s\S]{0,300}?pinWins\.set\(\s*pinKey\(pinId\)\s*,\s*bw\s*\)/.test(code),
+    '登记时没用 pinId/pinKey（数字键与字符串键会分家，或 closed 时读取已销毁窗口）');
+  /* 锁的是「关闭时按归一键删除登记」这个内存泄漏回归。真跑需要 Electron。 */
+  assert.ok(/pinWins\.delete\(\s*pinKey\(pinId\)\s*\)/.test(code),
     'closed 里没用 pinKey 删除，会留下一个查不到的僵尸条目');
-  /* 锁的是：「1d createPinWindow 登记与删除都用同一个归一键」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/String\(bw\.id\)/.test(code), 'URL 里传的仍然应是 String(bw.id)');
+  assert.ok(/String\(pinId\)/.test(code), 'URL 里传的仍然应是 String(pinId)');
 });
 
 /* ==================== 2. finally 不能引用 try 内的 let ==================== */

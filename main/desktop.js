@@ -20,8 +20,17 @@ module.exports = function createDesktop({
     return pack[key] != null ? pack[key] : TRAY_I18N.zh[key];
   }
 
+  const showThen = (cb) => {
+    let r;
+    try { r = showMainWindow(); } catch (e) { return; }
+    if (r && typeof r.then === 'function') {
+      r.then((ok) => { if (ok !== false) cb(); }).catch(() => {});
+    } else {
+      cb();
+    }
+  };
   const trayError = TrayMenu.errorHandler(showMainWindow, send);
-  function traySnip() { snipStart('annotate').catch((e) => { showMainWindow(); send('tray:err', e.message); }); }
+  function traySnip() { snipStart('annotate').catch((e) => { showThen(() => send('tray:err', e.message)); }); }
 
   function createTray() {
     tray = TrayMenu.create({
@@ -70,7 +79,7 @@ module.exports = function createDesktop({
     }
     if (acc === currentHotkey) return true;
     let ok = false;
-    try { ok = globalShortcut.register(acc, () => { showMainWindow(); send('hotkey:pressed', acc); }); } catch (e) { ok = false; }
+    try { ok = globalShortcut.register(acc, () => { showThen(() => send('hotkey:pressed', acc)); }); } catch (e) { ok = false; }
     if (!ok) return false; // 新键注册失败时保留旧热键
     try { if (currentHotkey) globalShortcut.unregister(currentHotkey); } catch (e) {}
     currentHotkey = acc;
