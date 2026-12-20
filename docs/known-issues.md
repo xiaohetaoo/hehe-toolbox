@@ -4,6 +4,13 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R324 复核（0.14.2）
+
+- 已修复/加固：高危 IPC 入口由 `lib/ipc-schemas.js` 统一做类型、长度、空字符、换行、危险键与嵌套深度校验（`main/ipc-runtime.js` 的能力门禁之后），`test-danger-ipc-schemas` 4 条覆盖；`js/super-drop.js` 与 `js/tools/office.js` 分段读取分支补齐 `isEvalSupported:false`；`test-env-userenv-read` 默认执行只读注册表校验。
+- 新增门禁：全仓 340 个 JS 文件的行数（≤800）与复杂度（≤15）棘轮接入 `release:verify` 与 CI，基线 127 个超标文件 / 245 个高复杂度函数 / 82,037 行，只降不升。
+- 依赖审计：`npm audit --registry=https://registry.npmjs.org --omit=dev` 仍报告 `pdfjs-dist@3.11.174` 及传递依赖 `canvas` / `@mapbox/node-pre-gyp` / `tar` 的 high/critical 告警，官方修复要求主版本升到 `pdfjs-dist@6.5.438`；当前以全部 `getDocument` 入口 `isEvalSupported:false` 缓解 CVE-2024-4367，升级需单独做 PDF 预览、分段读取、转图片、提取文字与产物回归，保留为后续专项。
+- 保留：第 4 条 DPI 真机缩放；原有 8 个环境跳过项中 `test-env-userenv-read` 已改为默认启用、`test-packaged-assets` 已在 0.14.2 新包上通过，实际剩 6 个（`test-dir-move-e2e`、`test-dir-move-impl`、`test-acl-diagnose-e2e`、`test-aux-csp`、`test-file-unlock-e2e`、`test-ui-dpi-fixes`）；PDF.js 主版本升级、部分窗口 `sandbox:true` 评估、覆盖率/视觉回归预算、代码签名证书、第二块物理磁盘的跨盘 E2E 与独立外部审计。
+
 ## R323 复核（0.14.1）
 
 - 已修复：第 5 条 `.ts` 歧义（`lib/ts-sniff.js` 读前 1024 字节按 188 字节 0x47 同步字节区分 MPEG-TS 与文本源码；目标大小移除误拖入的 `.ts` 源码，视频裁剪/抽帧拒绝并把提示显示在页面内，新增 `test-ts-sniff.js` 4 条）。

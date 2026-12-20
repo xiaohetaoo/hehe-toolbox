@@ -1,7 +1,7 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
@@ -36,7 +36,7 @@
     "build:appx": "npm run build:renderer && node scripts/build-appx.js",
     "verify:appx": "node scripts/verify-appx-icons.js",
     "check:store": "node scripts/check-store-ready.js",
-    "release:verify": "npm run check:boundaries && npm run check:bundle && npm run lint && npm run typecheck && node scripts/test-source-assertions.js && node scripts/test-maintainability-ratchets.js && node scripts/test-features-map.js && node scripts/test-test-map.js && node scripts/test-lib-globals.js",
+    "release:verify": "npm run check:boundaries && npm run check:bundle && npm run lint && npm run typecheck && node scripts/test-source-assertions.js && node scripts/test-maintainability-ratchets.js && node scripts/test-features-map.js && node scripts/test-test-map.js && node scripts/test-lib-globals.js && node scripts/check-code-health.js",
     "release:build": "npm run dist && npm run build:appx && npm run verify:appx && npm run check:store && node scripts/check-dist-freshness.js",
     "release:dist-check": "node scripts/check-dist-freshness.js",
     "build:renderer": "node scripts/build-renderer.js",

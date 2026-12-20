@@ -16,8 +16,9 @@ async function probe(root, appRoot) {
   if (wrapStart < 0 || wrapEnd < wrapStart) throw new Error('找不到 handle 包装代码边界');
   const wrapper = source.slice(wrapStart, wrapEnd);
   const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied',
-    'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', 'appDir', wrapper + ';return handle;')(
-    ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot, appRoot);
+    'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', 'appDir', 'validateArgs', wrapper + ';return handle;')(
+    ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot, appRoot,
+    require(path.join(root, 'lib/ipc-schemas')).validateArgs);
   const harden = new Function('fmtErr', 'windowSecurity', '__dirname', 'appDir',
     extractFn(source, 'function hardenWindow(') + ';return hardenWindow;')(String, security, appRoot, appRoot);
   let calls = 0;

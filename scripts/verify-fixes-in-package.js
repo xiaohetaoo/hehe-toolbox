@@ -1044,6 +1044,16 @@ const CHECKS_BY_VERSION = {
       (s2) => /const inflight = new Map\(\);/.test(s2) && /paintProgress/.test(s2)],
   ],
 
+  /* v0.14.2：高危 IPC 统一参数校验、全仓代码健康棘轮、PDF.js 所有入口关闭 eval。 */
+  '0.14.2': [
+    ['lib/ipc-schemas.js', 'R324 高危 IPC 通道统一参数校验',
+      (s2) => /function validateArgs\(channel, args\)/.test(s2) && /BAD_KEYS/.test(s2)],
+    ['main/ipc-runtime.js', 'R324 统一 handle 包装层接入 validateArgs',
+      (s2) => /validateArgs\(ch, args\)/.test(s2) && /argCheck\.code/.test(s2)],
+    ['js/super-drop.js', 'R324 拖入 PDF 预览同样关闭 eval',
+      (s2) => /getDocument\(\{ data: bytes, isEvalSupported: false \}\)/.test(s2)],
+  ],
+
   /* v0.14.1：.ts 内容嗅探消歧、高危 IPC 参数补闸。 */
   '0.14.1': [
     ['lib/ts-sniff.js', 'R323 .ts 按 188 字节同步字节区分 MPEG-TS 与 TypeScript 源码',

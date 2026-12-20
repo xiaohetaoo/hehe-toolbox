@@ -1,6 +1,7 @@
 'use strict';
 /* 主进程 IPC 运行时：AsyncLocalStorage 上下文、send 路由、偏好广播与 handle 统一包装。 */
 const { AsyncLocalStorage } = require('async_hooks');
+const { validateArgs } = require('../lib/ipc-schemas');
 
 module.exports = function createIpcRuntime({
   ipcMain, windowSecurity, errorInfo, pickSendTarget, CH, appDir,
@@ -69,6 +70,15 @@ module.exports = function createIpcRuntime({
         error: dangerousDenied(cap),
         code: 'CAP_DENIED',
         advice: dangerousDeniedAdvice(cap)
+      };
+    }
+    const argCheck = validateArgs(ch, args);
+    if (!argCheck.ok) {
+      return {
+        ok: false,
+        code: argCheck.code,
+        error: argCheck.error,
+        advice: '参数类型或格式不正确，请刷新页面后重试；若仍失败，请从应用窗口正常操作该功能'
       };
     }
     return als.run({ sender: e && e.sender }, async () => {

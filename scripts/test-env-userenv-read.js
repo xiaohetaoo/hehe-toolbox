@@ -28,11 +28,13 @@ function runCmd(cmd, args, opts = {}) {
   });
 }
 
-const ENABLED = process.env.HEHE_TEST_PS === '1';
+/* 默认运行：只读当前用户注册表的 Path，不写任何键，也不会修改环境。
+ * 需要临时关闭时传 HEHE_TEST_PS=0。 */
+const ENABLED = process.env.HEHE_TEST_PS !== '0';
 
 t('EU1 真实注册表：readUserEnv 与独立读取逐字一致（无乱码）', async () => {
   if (!ENABLED) {
-    console.log('SKIP 需要 HEHE_TEST_PS=1 才读真实注册表');
+    console.log('SKIP 已通过 HEHE_TEST_PS=0 显式关闭真实注册表读取');
     return;
   }
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'envps-'));

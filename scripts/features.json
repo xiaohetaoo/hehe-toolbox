@@ -657,7 +657,8 @@
     "src": [
       "js/app.js",
       "js/tools/security.js",
-      "lib/power-gate.js"
+      "lib/power-gate.js",
+      "lib/ipc-schemas.js"
     ],
     "tests": [
       "test-danger-*",
@@ -712,7 +713,8 @@
       "test-report-fixes.js",
       "test-svc-action.js",
       "test-sweep-preview.js",
-      "test-two-pass-e2e.js"
+      "test-two-pass-e2e.js",
+      "test-code-health-gate.js"
     ]
   }
 }

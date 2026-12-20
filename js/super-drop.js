@@ -662,7 +662,7 @@
       if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
       }
-      pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
+      pdf = await window.pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
       if (!wrap.isConnected) return;
       const page = await pdf.getPage(1);
       const base = page.getViewport({ scale: 1 });

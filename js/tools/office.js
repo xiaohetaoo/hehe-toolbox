@@ -584,10 +584,7 @@
         let pdf = null;
         let handedOff = false;
         try {
-          const src = transport
-            ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true, isEvalSupported: false }
-            : { data: bytes, isEvalSupported: false };
-          pdf = await window.pdfjsLib.getDocument(src).promise;
+          pdf = await window.pdfjsLib.getDocument(useRange ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true, isEvalSupported: false } : { data: bytes, isEvalSupported: false }).promise;
           if (seqToken != null && seqToken !== previewSeq) return;
           activePdf = pdf;
           const total = pdf.numPages;
