@@ -23,7 +23,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
 const ROOT = path.join(__dirname, '..');
@@ -86,14 +86,14 @@ t('SD2d 打开 GUI 的 spawnChecked 不能隐藏窗口', () => {
   /* 锁的是：spawnChecked 给 spawn 传 windowsHide: true。
    * 真实事故：7zFM.exe 被隐藏窗口启动，进程占着文件夹，但桌面没有窗口；
    * 用户删文件夹时只看到「文件夹正在使用」，却找不到可关闭的界面。 */
-  const src = readSrc('lib/spawn-detached.js');
+  const src = srcText('lib/spawn-detached.js');
   const start = src.indexOf('function spawnChecked');
   const checked = start >= 0 ? src.slice(start) : '';
   /* 锁的是：spawnChecked 启动 GUI 时必须显式关掉 windowsHide，否则窗口不出现。 */
   assert.ok(/windowsHide:\s*false/.test(checked), 'spawnChecked 没有显式 windowsHide:false');
   /* 锁的是：spawnChecked 不能再把 windowsHide 写成 true。 */
   assert.ok(!/windowsHide:\s*true/.test(checked), 'spawnChecked 仍在隐藏 GUI 窗口');
-  const fa = readSrc('ipc/file-actions.js');
+  const fa = srcText('ipc/file-actions.js');
   /* 锁的是：SUPER.OPEN 必须走 spawnChecked，不能退回裸 spawn 而没有失败回传。 */
   assert.ok(/spawnChecked\(exe,\s*\[p\]/.test(fa), 'SUPER.OPEN 没有走 spawnChecked');
   /* 锁的是：SUPER.OPEN 不能自己再传 windowsHide:true 覆盖 helper 的可见窗口。 */
@@ -104,7 +104,7 @@ t('SD2d 打开 GUI 的 spawnChecked 不能隐藏窗口', () => {
 t('SD3 helper 会 unref（不拖住主进程退出）', () => {
   /* 锁的是：只挂监听忘了 unref —— 一次取消动作留下一个句柄，
    * 关窗后进程挂着不退，用户要从任务管理器结束它。 */
-  const src = readSrc('lib/spawn-detached.js');
+  const src = srcText('lib/spawn-detached.js');
   /* 锁的是：helper 里没有 unref 调用。 */
   assert.ok(/\.unref\(\)/.test(src), 'spawnDetached 没有 unref');
   /* 锁的是：helper 里没有 error 监听。 */
@@ -155,7 +155,7 @@ t('SD5 media-ffmpeg 的 taskkill 全部走 spawnDetached', () => {
   /* 锁的是：媒体域退回裸 spawn('taskkill') —— 取消压缩/取消录制时崩。
    * 这条单独留着：SD4 是通用护栏，这条指名道姓钉在出过问题的那个文件上，
    * 万一将来有人给 SD4 放宽边界，这里还能拦住。 */
-  const clean = readSrc('ipc/media-ffmpeg.js');
+  const clean = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：媒体域仍有裸 spawn('taskkill')。 */
   assert.ok(!/spawn\('taskkill'/.test(clean), 'ipc/media-ffmpeg.js 里还有裸 spawn(taskkill)');
   /* 锁的是：taskkill 被整个删掉 —— 取消就不再真正杀进程树。 */
@@ -167,7 +167,7 @@ t('SD6 录制启动失败要能报出来（不能死等 exitCode）', () => {
    * spawn 失败时进程没起来，exitCode 恒为 null（实测），于是
    * 「ffmpeg 起不来」被判成「录制正常进行中」——界面开始计时、
    * 磁盘上什么都不写，用户录完才发现是空文件。 */
-  const clean = readSrc('ipc/media-ffmpeg.js');
+  const clean = srcText('ipc/media-ffmpeg.js');
   const i = clean.indexOf('async function recStartSeg(');
   assert.ok(i > 0, '找不到 recStartSeg');
   const seg = clean.slice(i, i + 2200);

@@ -116,7 +116,7 @@ chk(mainAll.includes('$launched'), '升级脚本启动失败时保留包（ipc/u
 chk(mainAll.includes('$srcLen'), '升级脚本校验替换后大小（ipc/update.js）');
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
 chk(mainAll.includes('$stamp'), '升级脚本保留历史备份（ipc/update.js）');
-chk(main.includes('hehe-7zx-') && !/hehe-7zx-' \+ Date\.now\(\)[^;]*app\.getPath\('temp'\)/.test(main),
+chk((mainAll + String.fromCharCode(10) + tempNamesSrc).includes('hehe-7zx-') && !/hehe-7zx-' \+ Date\.now\(\)[^;]*app\.getPath\('temp'\)/.test(main),
   'seven:extract 暂存目录不再放 %TEMP%');
 /* 【staging 现在通过 lib/temp-names.js 的 sevenStagingDir(outDir) 构造】
  * 原来断言的是 `const staging = path.join(outDir,` —— 把「7z 暂存目录」这个

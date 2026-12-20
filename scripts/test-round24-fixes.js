@@ -7,11 +7,11 @@
  * 为什么不能改成行为断言。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* JS 剥注释；CSS/HTML/YML 保留原文（stripComments 不是给它们用的）。 */
-const js = (rel) => readSrc(rel);
-const raw = (rel) => readSrc(rel, { raw: true });
+const js = (rel) => srcText(rel);
+const raw = (rel) => srcText(rel, { raw: true });
 
 /* ---------- P1 电源门禁 ---------- */
 const PG = require('../lib/power-gate');
@@ -152,7 +152,7 @@ const appSrc = js('js/app.js');
 /* 【设置页已搬到 lib/settings-panel.js】读它的源码。
  * 这个 helper 让断言不用关心搬家细节。 */
 const settingsSrc = (() => {
-  try { return readSrc('lib/settings-panel.js'); } catch (e) { return ''; }
+  try { return srcText('lib/settings-panel.js'); } catch (e) { return ''; }
 })();
 t('R24-33 外观分区接入 drawToken', () => {
   /* 锁的是：R24-33 慢 IPC 下切走分区，回调仍改已丢弃的卡片与 currentMode。 */

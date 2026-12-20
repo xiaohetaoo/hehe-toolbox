@@ -90,12 +90,18 @@ interface Window {
   JobIndicator: any;
   /* 任务进度归一（lib/job-progress.js）：主窗与独立窗的指示器共用。 */
   JobProgress: any;
+  /* 分批渲染长列表（lib/chunk-render.js）：文件列表与剪贴板历史共用。 */
+  ChunkRender: any;
   /* 输入 / 结果中转站（js/input-hub.js）：app.js 只负责挂载入口。 */
   InputHub: any;
   /* 顶栏扩展（js/app-extras.js）：任务中心/中转站挂载、轻量模式、剪贴板暂停。 */
   AppExtras: any;
   /* 设置页扩展（lib/settings-extra.js）：启动性能卡、环境体检、数据分区。 */
   SettingsExtra: any;
+  /* 词典数据（js/i18n-dict.js）与拆分出的视图/拖拽模块（R319）。 */
+  I18N_DICT: any;
+  TabDrag: any;
+  AppViews: any;
   /* 剪贴板隐私暂停的全局标记：设置页写，剪贴板历史页读。 */
   __clipPaused?: boolean;
   /* 截图 OCR 的跨窗口临时状态（js/tools/media/screenshot-ocr.js）：
@@ -235,3 +241,6 @@ declare const define: any;
  * 这里声明成函数，工具页里直接写 TT('opencheck', '中文原文') 才有类型；
  * 参数保持宽松，避免为每个域单独生成类型。 */
 declare function TT(domain: string, zh: string, vars?: Record<string, any>): string;
+
+/* js/i18n.js 在旧测试沙箱里直接引用全局词典变量。 */
+declare var I18N_DICT: any;

@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, assert, readSrc, extractFn } = require('./lib/harness');
+const { t, done, assert, srcText, extractFn } = require('./lib/harness');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -10,8 +10,8 @@ const CH = require('../lib/channels').CHANNELS;
 const { rmDir } = require('./lib/test-fs');
 const { segFromHandler } = require('./lib/seg-from-handler');
 
-const mainSrc = readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
-const moveSrc = readSrc('ipc/dir-acl-links.js', { raw: true });
+const mainSrc = srcText('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
+const moveSrc = srcText('ipc/dir-acl-links.js', { raw: true });
 const exists = async p => { try { await fs.promises.access(p); return true; } catch (e) { return false; } };
 const uniqueTarget = new Function('path', 'pathGuard', 'pathExists',
   extractFn(mainSrc, 'async function uniqueTarget(') + '\nreturn uniqueTarget;')(path, pathGuard, exists);

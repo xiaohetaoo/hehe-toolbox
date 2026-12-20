@@ -23,7 +23,7 @@
  * 这比"看源码里 running = true 在第几行"强得多：判据是行为结果，
  * 而且能覆盖"标志提到了前面但 try/finally 写漏导致复位不对"这种半吊子修法。
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
 
@@ -37,7 +37,7 @@ const CASES = [
 /* 从工具源码里取出 run 函数体。
  * 三个文件的 run 都定义在 render(page) 里，形如 `async function run() {`。 */
 function extractRun(relPath) {
-  const src = readSrc(relPath);
+  const src = srcText(relPath);
   return srcScan.extractFn(src, 'async function run()', relPath + ' 的 run');
 }
 

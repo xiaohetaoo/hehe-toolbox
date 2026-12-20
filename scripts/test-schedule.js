@@ -97,7 +97,9 @@ t('3g 定时备份每次落到独立时间戳子目录，不能覆盖用户选�
   const open = mainSrc.indexOf('{', at);
   const end = scanBrace(mainSrc, open);
   const seg = mainSrc.slice(at, end);
+  /* 锁的是：3g 定时备份每次落到独立时间戳子目录，不能覆盖用户选的备份位置 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\.bak-'/.test(seg), '备份目标必须带 .bak- 时间戳');
+  /* 锁的是：3g 定时备份每次落到独立时间戳子目录，不能覆盖用户选的备份位置 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/idTag/.test(seg), '同一毫秒的两个备份任务不能撞同一个目标');
   /* 锁的是：ISO 时间戳去掉 -:T 仍会留下小数点，历史正则 \\d{14,} 匹配不到。 */
   assert.ok(/replace\(\/\\D\/g, ''\)/.test(seg),
@@ -148,14 +150,10 @@ t('24 armAllSchedules：不能在建窗后立刻对未加载完的页面发确�
   /* 【右边界不用注释】原实现找「冒烟测试：遍历全部工具页」那句注释。
    * 那段是 whenReady 回调里的代码，注释一改就定位失败。
    * 改用 whenReady 回调体的括号配平。 */
-  const from = mainSrc.indexOf('applyHotkey(storeGet');
-  assert.ok(from > 0, '定位不到 applyHotkey 调用处');
-  const readyAt = mainSrc.lastIndexOf('app.whenReady(', from);
-  assert.ok(readyAt > 0, '找不到 app.whenReady');
-  const readyOpen = mainSrc.indexOf('{', mainSrc.indexOf('(', readyAt));
-  const readyEnd = scanBrace(mainSrc, readyOpen);
-  assert.ok(readyEnd > from, 'whenReady 回调括号不配平');
-  const to = readyEnd;
+  const from = mainSrc.indexOf('function armStartupSchedules()');
+  assert.ok(from > 0, '定位不到周期任务武装函数 armStartupSchedules');
+  const to = mainSrc.indexOf('function scheduleStartupUpdateCheck', from);
+  assert.ok(to > from, 'armStartupSchedules 之后应有 scheduleStartupUpdateCheck 作为右边界');
   const seg = mainSrc.slice(from, to);
   /* 允许的形态只有两种：包在 isLoading() 判断里，或包在 did-finish-load 回调里。
    * 裸的 `armAllSchedules();`（上一行不是 if / 回调）才算缺陷 —— 用「前一行」判断。 */

@@ -130,7 +130,7 @@ t('CM10 命令失败先关面板再报错', () => {
 });
 
 t('CM12 标题栏搜索占位符与实际快捷键一致', () => {
-  const s = read('js/i18n.js');
+  const s = read('js/i18n.js') + '\n' + read('js/i18n-dict.js');
   /* 锁的是：文案别撒谎。Ctrl+K 已经改成开命令面板，
    * 占位符还写"快速聚焦"会让用户以为按了只是聚焦搜索框。 */
   const zh = s.match(/'search\.titlebar':\s*'([^']+)'/);

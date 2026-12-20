@@ -16,7 +16,7 @@
  *   （例如断言的是中文词表本身，而不是界面渲染结果）。 */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
 const DIR = path.join(__dirname);
 const ZH = /[\u4e00-\u9fa5]/;
@@ -47,7 +47,7 @@ for (const abs of files) {
   /* 锁的是：不启 Electron 的测试不受界面语言影响。用 readSrc 剥注释，
    * 行为断言不可替代——要先从脚本源码识别宿主类型。 */
   const rel = path.relative(path.join(__dirname, '..'), abs).replace(/\\/g, '/');
-  const src = readSrc(rel);
+  const src = srcText(rel);
   if (!LAUNCHES_ELECTRON.test(src)) continue;   // 锁的是：不启 Electron 的测试不受界面语言影响
   const lines = src.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {

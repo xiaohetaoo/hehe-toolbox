@@ -1,5 +1,5 @@
 'use strict';
-const { createSuite, assert, readSrc, extractFn } = require('./lib/harness');
+const { createSuite, assert, srcText, extractFn } = require('./lib/harness');
 const { t, done } = createSuite({ order: 'sequential' });
 const fs = require('fs'), path = require('path'), os = require('os');
 const { EventEmitter } = require('events');
@@ -13,7 +13,7 @@ const CH = require('../lib/channels').CHANNELS;
 const { segFromHandler } = require('./lib/seg-from-handler');
 const { rmDir } = require('./lib/test-fs');
 const { scanBrace } = require('../lib/src-scan');
-const source = readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
+const source = srcText('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
 async function temporary(run) {
   const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'hehe-archive-limits-'));
   try { await run(root); } finally { rmDir(root); }

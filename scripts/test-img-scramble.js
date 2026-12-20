@@ -14,7 +14,7 @@
  * 这有分叉风险，所以额外加了一条源码断言：验证工具文件里确实是同样的实现。
  */
 const assert = require('assert');
-const { t, done, readSrc, readTree } = require('./lib/harness');
+const { t, done, srcText, readTree } = require('./lib/harness');
 
 /* ---- 以下三个函数必须与 js/tools/media/img-scramble.js 保持一致 ---- */
 function makeRng(seed) {
@@ -165,7 +165,7 @@ t('空密钥也能产生合法种子（不抛异常，但调用方应当拦住�
  * 测试无法 require 到它。所以用源码断言守住"两边是同样的实现"，
  * 一旦有人只改了一边（比如优化了 permute 却没同步），这里会红。 */
 t('工具文件里的算法与测试副本一致', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   /* 锁的是：permute 的两个分支方向不能写反。
    * 反向分支必须是 dst[perm[i]] = src[i]（这行是 dst[di] = src[si]），
    * 正向分支是 dst[i] = src[perm[i]]（dst[si] = src[s]）。
@@ -184,7 +184,7 @@ t('工具文件里的算法与测试副本一致', () => {
  * 不能用行为断言的原因：这是一条**产品安全声明**，不是运行时行为。
  * 缺了它用户会误以为这是加密功能，从而把敏感图当安全文件发出去。 */
 t('界面上写清了「不是加密」的警告', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   // 锁的是：这条警告文案不能被删掉或改弱。
   assert.ok(/视觉混淆不是加密/.test(src), '缺少「不是加密」的醒目警告');
   // 锁的是：必须指向真正的加密工具，否则用户不知道该用什么替代。
@@ -209,7 +209,7 @@ t('界面上写清了「不是加密」的警告', () => {
  * 只盯这一个文件的话，下一个复制粘贴出来的同款错误仍然会漏。
  */
 t('run() 用 picker.paths 取文件列表（picker 上没有 files 方法）', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   // 锁的是：run() 必须通过 picker.paths 拿文件（这是 filePicker 唯一提供的入口）。
   assert.ok(/picker\.paths/.test(src), 'img-scramble 的 run() 应该用 picker.paths');
   // 锁的是：整个工具里不能再出现 picker.files( 这种不存在的成员。
@@ -240,7 +240,7 @@ t('js/tools 下没有任何 picker.files() 调用（同款笔误全项目扫描�
  * 只 prog.hide() 不解锁的话，一次异常就把用户卡在「加不了文件、
  * 也删不掉列表」的页面上，只能切页重开。 */
 t('run() 的 finally 里解开了 picker 的锁', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   // 锁的是：设置了 locked 就必须有配对的 setLocked(false)。
   assert.ok(/picker\.setLocked\(true\)/.test(src), 'run() 应该先锁住列表');
   // 锁的是：finally 里必须有解锁调用（漏了会让页面永久不可用）。

@@ -69,7 +69,7 @@ t('SS3c 设置导航图标渲染出的形状也互不相同', () => {
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(require('./lib/harness').readSrc('js/icons.js'), sandbox, { filename: 'icons.js' });
+  vm.runInContext(require('./lib/harness').src('js/icons.js'), sandbox, { filename: 'icons.js' });
   const shapes = S._SECTIONS.map((s) => {
     const svg = sandbox.iconSvg(s.icon, 'nav');
     assert.ok(/viewBox="0 0 24 24"/.test(svg), s.id + ' 的图标没有渲染成 SVG');
@@ -151,7 +151,7 @@ t('SS9 浏览器环境下挂到 window.SettingsSpec（UMD）', () => {
 });
 
 t('SS10 设置页真的用了这份规格（不是抽出去没用）', () => {
-  const panel = require('./lib/harness').readSrc('lib/settings-panel.js');
+  const panel = require('./lib/harness').src('lib/settings-panel.js');
   /* 锁的是：抽了模块但还在用自己那份字面量 —— 两份数据源必然分叉。
    * 消费者跟着搬到了 lib/settings-panel.js，判据改读后者，含义不变。 */
   assert.ok(/win\.SettingsSpec|window\.SettingsSpec/.test(panel),

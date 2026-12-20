@@ -18,7 +18,7 @@
  */
 
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* ---------------- 源码小工具 ---------------- */
 
@@ -50,7 +50,7 @@ function hasNot(src, pattern, msg) {
  * ================================================================== */
 
 t('S1 img-compress：开始压缩后「停止」必须从灰变可用', () => {
-  const src = readSrc('js/tools/media/img-compress.js');
+  const src = srcText('js/tools/media/img-compress.js');
   /* 构造时是 disabled（空闲态正确） */
   has(src, /stopBtn\.disabled = true;/, '原地丢了「空闲时停止不可点」的初始态');
   /* 开工分支（running = true 之后）必须解开 */
@@ -63,7 +63,7 @@ t('S1 img-compress：开始压缩后「停止」必须从灰变可用', () => {
  * ================================================================== */
 
 t('S2 img-watermark：开工解开停止、离开页面复位 running 与文件锁', () => {
-  const src = readSrc('js/tools/media/img-watermark.js');
+  const src = srcText('js/tools/media/img-watermark.js');
   has(src, /wmStopBtn\.disabled = false;/, '开始加水印时没有解开停止按钮');
   const cleanup = seg(src, 'window.App.onCleanup(() => {');
   has(cleanup, /wmStopBtn\.disabled = true;/, '离开页面没有把停止按钮收回灰态');
@@ -76,7 +76,7 @@ t('S2 img-watermark：开工解开停止、离开页面复位 running 与文件�
  * ================================================================== */
 
 t('S3 batch-ocr：开始识别后「停止」必须可用', () => {
-  const src = readSrc('js/tools/media/batch-ocr.js');
+  const src = srcText('js/tools/media/batch-ocr.js');
   has(src, /ocrStopBtn\.disabled = true;/, '原地丢了停止按钮的初始灰态');
   const runStart = seg(src, 'cancelFlag = false;');
   has(runStart, /ocrStopBtn\.disabled = false;/, '开始识别时没有解开停止按钮');
@@ -87,7 +87,7 @@ t('S3 batch-ocr：开始识别后「停止」必须可用', () => {
  * ================================================================== */
 
 t('S4 video-frames：离开页面复位 running 与开始按钮', () => {
-  const src = readSrc('js/tools/media/video-frames.js');
+  const src = srcText('js/tools/media/video-frames.js');
   /* 锁的是：离开页面时 frameRunSeq/running/按钮三样都要复位。
    * 【起点兼容两种注册形态】迁移到 lib/page-lifecycle 后，清理写进了
    * registerPageLifecycle('video-frames', { onLeave() {...} })，不再有
@@ -100,7 +100,7 @@ t('S4 video-frames：离开页面复位 running 与开始按钮', () => {
 });
 
 t('S5 audio-cut：离开页面复位 running 与开始按钮', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 同 S4：起点改为迁移后的注册形态。 */
   const cleanup = seg(src, 'registerPageLifecycle');
   has(cleanup, /cutRunSeq\+\+/, '清理没有作废在飞的结果');
@@ -113,7 +113,7 @@ t('S5 audio-cut：离开页面复位 running 与开始按钮', () => {
  * ================================================================== */
 
 t('S6 target-size：进度订阅不得每次都往 onCleanup 里追加', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   hasNot(src, /App\.onCleanup\(unsub\)/, '仍在每跑一次就注册一个新 unsub（onCleanup 队列会无限增长）');
   has(src, /avUnsub = unsub;/, '没有把当前订阅放进槽位');
   has(src, /if \(avUnsub\) \{ try \{ avUnsub\(\); \} catch \(e\) \{\} avUnsub = null; \}/,
@@ -125,7 +125,7 @@ t('S6 target-size：进度订阅不得每次都往 onCleanup 里追加', () => {
  * ================================================================== */
 
 t('S7 env-manager：重建列表后必须重新套用 busy', () => {
-  const src = readSrc('js/tools/env-manager.js');
+  const src = srcText('js/tools/env-manager.js');
   has(src, /try \{ setBusy\(busy\); \} catch \(e\) \{\}/,
     'draw() 末尾没有 setBusy(busy)：安装中切页回来，按钮会被重建成可用态');
 });
@@ -135,7 +135,7 @@ t('S7 env-manager：重建列表后必须重新套用 busy', () => {
  * ================================================================== */
 
 t('S8 local-notes：内容缓存按 size+mtime 失效，避免每次刷新全量读盘', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   has(src, /const noteCache = new Map\(\);/, '缺少笔记内容缓存');
   has(src, /entry\.size !== n\.size \|\| entry\.mtime !== n\.mtime/,
     '缓存没有按 size/mtime 失效（改了文件也读旧内容）');
@@ -148,7 +148,7 @@ t('S8 local-notes：内容缓存按 size+mtime 失效，避免每次刷新全量
  * ================================================================== */
 
 t('S9 screen-rec：录制期间帧率/麦克风/摄像头/区域必须锁定', () => {
-  const src = readSrc('js/tools/media/screen-rec.js');
+  const src = srcText('js/tools/media/screen-rec.js');
   has(src, /function setControlsLocked\(on\)/, '缺少设置锁函数');
   const startSeg = seg(src, 'recording = true; paused = false;');
   has(startSeg, /setControlsLocked\(true\);/, '开录后没有锁住设置项（中途改麦克风不会生效却看起来已生效）');
@@ -160,7 +160,7 @@ t('S9 screen-rec：录制期间帧率/麦克风/摄像头/区域必须锁定', (
  * ================================================================== */
 
 t('S10 av-convert：选音频容器时视频编码/CRF/分辨率/帧率置灰', () => {
-  const src = readSrc('js/tools/media/av-convert.js');
+  const src = srcText('js/tools/media/av-convert.js');
   has(src, /const AUDIO_FMTS = \['mp3', 'm4a', 'wav', 'flac'\];/, '缺少音频容器清单');
   has(src, /function refreshFmt\(\)/, '缺少按格式收敛参数区的函数');
   has(src, /for \(const el of \[vcodecSel, crfIn, scaleSel, fpsIn, muteChk\]\)/, '没有把视频参数与「移除音频」纳入收敛');
@@ -173,7 +173,7 @@ t('S10 av-convert：选音频容器时视频编码/CRF/分辨率/帧率置灰', 
  * ================================================================== */
 
 t('S11 batch-rename：执行期间必须防重入并禁用「执行」', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   has(src, /btn\('执行重命名', 'btn-primary', guard\(async \(\) => \{/,
     '「执行重命名」没有走 guard（两趟改名会互相踩临时文件名）');
   const execSeg = seg(src, 'applyBtn.disabled = true;');
@@ -186,7 +186,7 @@ t('S11 batch-rename：执行期间必须防重入并禁用「执行」', () => {
  * ================================================================== */
 
 t('S12 screenshot-ocr：离开页面释放预览图的 blob URL', () => {
-  const src = readSrc('js/tools/media/screenshot-ocr.js');
+  const src = srcText('js/tools/media/screenshot-ocr.js');
   /* 锁的是：离页要作废识别、退订、清图。迁移到 page-lifecycle 后
    * 形态是 registerPageLifecycle(... onLeave() { cancelOcr(); ... clearImageState(); })
    * 或回退分支 App.onCleanup，两种都接受。 */
@@ -203,13 +203,13 @@ t('S12 screenshot-ocr：离开页面释放预览图的 blob URL', () => {
  * ================================================================== */
 
 t('S13 img-batch：离开页面复位 running 与选择锁', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   const cleanup = seg(src, 'window.App.onCleanup(() => {');
   has(cleanup, /running = false;/, '离开页面没有复位 running');
   has(cleanup, /picker\.setLocked\(false\)/, '离开页面没有解开文件选择锁');
   /* 编码完到写盘之间必须再判一次停止：否则"已停止"之后还会多写一张。
    * 这里必须读原文（readSrc 默认会剥注释，而判据的注释夹在两条语句之间）。 */
-  const raw = readSrc('js/tools/media/img-batch.js', { raw: true });
+  const raw = srcText('js/tools/media/img-batch.js', { raw: true });
   has(raw, /const dataUrl = canvas\.toDataURL\(mime, q\);\s*\/\*[\s\S]*?\*\/\s*if \(cancelFlag(?:\s*\|\|\s*batchToken\s*!==\s*batchRunSeq)?\) break;/,
     '编码后没有再次判断停止（点停止后仍会多写一张）');
 });
@@ -219,7 +219,7 @@ t('S13 img-batch：离开页面复位 running 与选择锁', () => {
  * ================================================================== */
 
 t('S14 img-scramble：开始处理必须走 guard 且按钮全程禁用', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   has(src, /const run = guard\(runOnce, \{/, '开始处理没有走 guard');
   has(src, /runBtn = btn\('开始处理', 'btn-primary', run, 'crop'\)/, '开始按钮没有接上 guard 包装');
   has(src, /before: \(\) => \{ if \(runBtn\) runBtn\.disabled = true; \}/, 'guard 没有在进入时禁用按钮');
@@ -231,18 +231,18 @@ t('S14 img-scramble：开始处理必须走 guard 且按钮全程禁用', () => 
  * ================================================================== */
 
 t('S15 app.css 不再有半像素字号（13.5 / 12.5 / 11.5）', () => {
-  const css = readSrc('css/app.css', { raw: true });
+  const css = srcText('css/app.css', { raw: true });
   hasNot(css, /font-size:\s*(11\.5|12\.5|13\.5)px/, '仍有半像素字号：不同缩放下会落在亚像素边界，同一行字粗细不一');
 });
 
 t('S16 表单控件圆角与按钮/文本域统一为 6px', () => {
-  const css = readSrc('css/app.css', { raw: true });
+  const css = srcText('css/app.css', { raw: true });
   has(css, /\.input, \.select, textarea\.input \{\s*border: 1px solid var\(--border\); border-radius: 6px;/,
     '.input/.select 仍是 5px（与 .btn / .pane-ta 的 6px 不一致）');
 });
 
 t('S17 窄窗口：split-pane 收成单列、卡片内边距收紧', () => {
-  const css = readSrc('css/app.css', { raw: true });
+  const css = srcText('css/app.css', { raw: true });
   has(css, /@media \(max-width: 860px\) \{\s*\.split-pane, \.split-pane\.no-btn \{ grid-template-columns: 1fr; \}/,
     '缺少 860px 断点：三栏在 720px 窗口下每栏不足 200px，中文长行会被折碎');
   has(css, /@media \(max-width: 820px\) \{\s*\.card \{ padding: 18px 16px; \}/,
@@ -254,7 +254,7 @@ t('S17 窄窗口：split-pane 收成单列、卡片内边距收紧', () => {
  * ================================================================== */
 
 t('S18 text-codec：Unicode 解码正则必须是单反斜杠（源码里两个字符）', () => {
-  const src = readSrc('js/tools/text-codec.js');
+  const src = srcText('js/tools/text-codec.js');
   /* 源码里应当出现 /\\u([0-9a-fA-F]{4})/ 这段文本（字符串里是两个反斜杠字符） */
   has(src, /\/\\\\u\(\[0-9a-fA-F\]\{4\}\)\//, 'Unicode 解码正则仍被多写了一层反斜杠');
   has(src, /\[\\uD800-\\uDBFF\]\[\\uDC00-\\uDFFF\]/, '代理对区间写法不对（emoji 永远合并不回来）');

@@ -27,9 +27,9 @@
  * 行为层面的兜底由 test-picker-func / test-picker-sweep 这两个 e2e 负责。
  */
 const assert = require('assert');
-const { t, done, readSrc, readTree } = require('./lib/harness');
+const { t, done, srcText, readTree } = require('./lib/harness');
 
-const UI = () => readSrc('js/ui.js');
+const UI = () => srcText('js/ui.js');
 
 /* 取某函数的函数体文本（从 function 名( 起，到下一个顶层注释块之前）。
  * 【为什么要有它】filePicker 与 dropzone 都在同一个文件里，直接对全文做
@@ -159,7 +159,7 @@ t('zip-tool 与 archive-7z 的 pickProps 里包含 openDirectory', () => {
 });
 
 t('dropzone 点击入口必须防重入（双击不叠两个对话框）', () => {
-  const s = readSrc('js/ui.js');
+  const s = srcText('js/ui.js');
   /* 背景：getFiles 是 async，至少要跨「双模二选一」与 DIALOG.OPEN 两个 await，
    * 而 dz 上没有任何 busy 标志。用户双击拖拽区就会并发弹两个对话框，
    * 取消其中一个后状态错位（文件列表去重兜住了数据，所以只判 P2）。 */

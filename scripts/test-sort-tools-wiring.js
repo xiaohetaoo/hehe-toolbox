@@ -9,12 +9,12 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');
-const app = readSrc('js/app.js');
-const drag = readSrc('js/card-drag.js');
+const app = srcText('js/app.js');
+const drag = srcText('js/card-drag.js');
 /* 【index.html 不能用 readSrc】readSrc 剥 // 注释会把 HTML 内容吃掉。 */
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
@@ -147,7 +147,7 @@ t('CD11 脚本加载顺序：排序与拖拽依赖都早于 app.js', () => {
 
 t('CD12 有拖拽的样式（占位块 + 拿起态）', () => {
   /* 锁的是：样式没写 —— 拖起来看不出变化，用户以为没生效。 */
-  const css = readSrc('css/app.css');
+  const css = srcText('css/app.css');
   assert.ok(/\.tool-card-dragging/.test(css), '没有拖拽态样式');
   assert.ok(/\.tool-card-placeholder/.test(css), '没有占位块样式');
   /* 锁的是：卡片排序/拖拽的接线断了一处 —— 要么顺序不生效，

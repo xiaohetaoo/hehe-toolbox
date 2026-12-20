@@ -8,12 +8,12 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');
-const main = readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/update.js');
-const prefs = readSrc('lib/prefs-spec.js');
+const main = srcText('main.js') + String.fromCharCode(10) + srcText('ipc/update.js');
+const prefs = srcText('lib/prefs-spec.js');
 
 let pass = 0, fail = 0;
 const t = (name, fn) => {
@@ -29,8 +29,8 @@ t('AW1 autoUpdate 设置项存在且**默认关**', () => {
 
 t('AW2 两个新通道主进程与渲染层都登记了', () => {
   /* 锁的是：只在一边加 —— 渲染层 invoke 会拿到 undefined 或直接报错。 */
-  const lib = readSrc('lib/channels.js');
-  const js = readSrc('js/channels.js');
+  const lib = srcText('lib/channels.js');
+  const js = srcText('js/channels.js');
   for (const k of ['AUTO_STATE', 'INSTALL_NOW']) {
     /* 锁的是：这条守卫防的是自动更新「该做时不做 / 不该做时做了」——
      * 前者功能失效，后者会改用户的软件版本。只能源码断言：要验的是

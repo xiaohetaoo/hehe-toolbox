@@ -134,6 +134,24 @@ function readSrc(relPath, opts) {
   return (opts && opts.keepT) ? clean : unwrapToolT(clean);
 }
 
+/* 读非代码资源或需要保留原文的文件（CSS/HTML/配置等），不做注释剥离与 T() 展开。 */
+function readText(relPath) {
+  const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
+  return fs.readFileSync(abs, 'utf8');
+}
+
+/* 测试源码读取缓存：同一进程里同一文件/同一选项只读盘一次。
+ * 测试只把返回值当只读文本，缓存不改变语义，但减少重复读盘与剥注释。
+ * 新测试优先写行为断言；仍需读源码时统一走 srcText()。 */
+const _srcCache = new Map();
+function srcText(relPath, opts) {
+  const key = relPath + '|' + (opts && opts.raw ? 'r' : '') + (opts && opts.keepT ? 'k' : '');
+  if (_srcCache.has(key)) return _srcCache.get(key);
+  const value = readSrc(relPath, opts);
+  _srcCache.set(key, value);
+  return value;
+}
+
 /**
  * 读「一个逻辑单元可能散落在多个文件里」的全部源码。
  *
@@ -315,7 +333,7 @@ const helpers = {
   extractFn: srcScan.extractFn,
 };
 
-module.exports = Object.assign({ createSuite, readSrc, readTree, readMain }, helpers, { assert });
+module.exports = Object.assign({ createSuite, readSrc, readText, src: srcText, srcText, readTree, readMain }, helpers, { assert });
 
 /* 便捷默认实例：绝大多数脚本直接用 `const { t, done } = require('./lib/harness')`。 */
 const defaultSuite = createSuite();

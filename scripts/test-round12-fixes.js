@@ -18,7 +18,7 @@
  */
 
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const hw = require('../lib/hw-encode');
 const ls = require('../lib/lan-scan');
 
@@ -31,7 +31,7 @@ const t = (name, fn) => {
 t('R1 HTTP 客户端的 send 接上了 ui.guard', () => {
   /* 锁的是：R12-1 send 无防重入（连点并发请求，响应乱序覆盖）。
    * 只能源码断言：并发覆盖需要真网络竞态才能观察，CI 里跑不了。 */
-  const dev = readSrc('js/tools/dev.js');
+  const dev = srcText('js/tools/dev.js');
   /* 锁的是：接上 guard 后旧的裸 async function send 必须消失。 */
   assert.ok(/const send = window\.ui\.guard\(async/.test(dev), 'send 未接 ui.guard');
   /* 锁的是：同上，防止有人把 guard 拆掉又改回函数声明。 */
@@ -42,7 +42,7 @@ t('R2 office.js 七处长任务全部接上防重入', () => {
   /* 锁的是：R12-2 七个长任务按钮无防重入（连点并发跑两份 pdf-lib / 两次
    * LibreOffice / 翻译乱序）。同文件另两处早有 running 标志，是漏写不是设计；
    * 接线事实只能源码断言 —— 下面循环里每一条 assert 都属于这一组回归。 */
-  const office = readSrc('js/tools/office.js');
+  const office = srcText('js/tools/office.js');
   /* 锁的是：同上（循环内逐个按钮核对接线）。 */
   for (const [name, re] of [
     ['mergeBtn', /const mergeBtn = btn\('合并为一个 PDF', 'btn-primary', guard\(async/],
@@ -92,7 +92,7 @@ t('R4 局域网扫描始终列出本机', () => {
 t('R5 渲染层为 self 来源提供「本机」标签', () => {
   /* 锁的是：R12-4 配套——后端补了 self 来源，前端必须有中文标签，
    * 否则表格里显示英文裸值 "self"。 */
-  const lan = readSrc('js/tools/lan-scan.js');
+  const lan = srcText('js/tools/lan-scan.js');
   assert.ok(lan.includes("'self': '本机'"), '渲染层未映射 self 标签');
 });
 

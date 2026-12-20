@@ -25,7 +25,8 @@ const t = (name, fn) => {
 const ROOT = path.resolve(__dirname, '..');
 const SRC = fs.readFileSync(path.join(ROOT, 'lib', 'settings-panel.js'), 'utf8');
 const harness = require('./lib/harness');
-const stripped = harness.readSrc('lib/settings-panel.js');
+const stripped = harness.stripComments(SRC);
+const depsStripped = harness.stripComments(harness.readText('lib/settings-deps.js'));
 
 /* ---- 加载模块到受控环境 ---- */
 function load() {
@@ -137,13 +138,14 @@ t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
   const LazyLib = require('./lib/tool-manifest-helper').loadLazyLib();
   /* 锁的是：settings 组漏配或顺序错（config-bundle/settings-extra 必须先于 settings-panel）。 */
   assert.deepStrictEqual([...LazyLib.GROUPS.settings],
-    ['lib/config-bundle.js', 'lib/settings-extra.js', 'lib/settings-panel.js', 'js/onboarding.js']);
+    ['lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/onboarding-state.js',
+      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-panel.js', 'js/onboarding.js']);
 });
 
 t('SP11 app.js 只解构两个入口（不多拿未用的）', () => {
   /* 锁的是：多解构 drawXxx → 触发 no-unused-vars。
    * 设置面板改为首次打开时由 LazyLib.bindSettings 注册，app.js 只暴露入口，不再解构内部函数。 */
-  const app = harness.readSrc('js/app.js');
+  const app = harness.src('js/app.js');
   assert.ok(/LazyLib\.bindSettings\(settingsCtx/.test(app), 'app.js 没有通过 LazyLib 延迟注册设置面板');
   /* 锁的是：settings 面板延迟注册的接线被改回顶层同步解构。 */
   assert.ok(!/const \{ openSettings, renderSettings \} = settings/.test(app), 'app.js 不应再解构设置内部入口');
@@ -175,30 +177,30 @@ t('SP14 依赖安装页复用既有检测/安装通道，并为压缩包列出�
   /* 锁的是：依赖页整个函数被误删，导航点了只剩空白。 */
   assert.ok(/function drawDeps\s*\(/.test(stripped), '缺 drawDeps');
   /* 锁的是：依赖页没有读取依赖清单，卡片永远画不出来。 */
-  assert.ok(/DependencyCatalog/.test(stripped), '依赖页没有读取 DependencyCatalog');
+  assert.ok(/DependencyCatalog/.test(depsStripped), '依赖页没有读取 DependencyCatalog');
   /* 锁的是：依赖页另写一套 FFmpeg 下载参数，与工具页版本/源漂移。 */
-  assert.ok(/FFMPEG\.DOWNLOAD/.test(stripped), '依赖页没有复用 FFmpeg 下载通道');
+  assert.ok(/FFMPEG\.DOWNLOAD/.test(depsStripped), '依赖页没有复用 FFmpeg 下载通道');
   /* 锁的是：依赖页另写一套 winget 安装器，与超级拖拽的安装结果分叉。 */
   assert.ok(/SUPER\.INSTALL/.test(stripped), '依赖页没有复用软件安装通道');
   /* 锁的是：压缩包卡退回只显示 7-Zip，Bandizip/360压缩 用户看不到。 */
-  assert.ok(/sdg-app-row/.test(stripped), '压缩包卡没有渲染可选软件行');
+  assert.ok(/sdg-app-row/.test(depsStripped), '压缩包卡没有渲染可选软件行');
   /* 锁的是：压缩包备选只是文字，没有接入安装按钮，未安装时用户无补救入口。 */
-  assert.ok(/appId === kind\.appId/.test(stripped) && /installCatalogApp\(/.test(stripped),
+  assert.ok(/appId === kind\.appId/.test(depsStripped) && /installCatalogApp\(/.test(depsStripped),
     '压缩包备选没有接入安装按钮');
   /* 锁的是：只按固定路径判 LibreOffice，装了 Microsoft Office 的机器被误报缺核心依赖。 */
-  assert.ok(/OFFICE\.STATUS/.test(stripped), '依赖页没有识别 Microsoft Office 替代引擎');
+  assert.ok(/OFFICE\.STATUS/.test(depsStripped), '依赖页没有识别 Microsoft Office 替代引擎');
   /* 锁的是：SuperDrop 检测已经找到 LibreOffice，但依赖页只看 office 对象，
    * 结果把已安装的 LibreOffice 又报成「未就绪」。 */
-  assert.ok(/detected\.libreoffice\s*\|\|/.test(stripped), 'LibreOffice 固定路径命中时仍被判缺依赖');
+  assert.ok(/detected\.libreoffice\s*\|\|/.test(depsStripped), 'LibreOffice 固定路径命中时仍被判缺依赖');
   /* 锁的是：把 app.builtin 当成「一定已安装」。Word/Excel/3D 查看器也标了
    * builtin（表示没有独立安装包），但机器上完全可能没装；设置页若把它显示成
    * 「系统自带」，用户会以为能打开，拖进去才发现没反应。只有 alwaysAvailable
    * （例如 Windows 照片）才是不依赖安装路径也一定在的系统能力。 */
   /* 锁的是：builtin 不等于已安装，不能把 Word/Excel 谎报成系统自带。 */
-  assert.ok(!/app\.alwaysAvailable\s*\|\|\s*app\.builtin/.test(stripped),
+  assert.ok(!/app\.alwaysAvailable\s*\|\|\s*app\.builtin/.test(depsStripped),
     '设置页把 builtin 误当成已安装，会谎报 Word/Excel 等软件存在');
   /* 锁的是：alwaysAvailable 这条系统能力判断不能被这次改动误删。 */
-  assert.ok(/app\.alwaysAvailable/.test(stripped), '设置页没有保留 alwaysAvailable 的系统能力判断');
+  assert.ok(/app\.alwaysAvailable/.test(depsStripped), '设置页没有保留 alwaysAvailable 的系统能力判断');
 });
 
 t('SP15 高危横幅跟随真实开关状态（不能永远写“未启用”）', () => {
@@ -221,12 +223,12 @@ t('SP16 超级拖拽搜索：支持带点后缀，并且无结果时给出提示
    *     结果整个网格消失、看起来像搜索坏了；
    *   · 搜不到时只留下空白区域，没有任何“没有匹配项”的反馈。 */
   /* 锁的是：用户从文件名复制 “.mp4” 最自然的输入必须能搜到。 */
-  assert.ok(/replace\(\s*\/\^\[\\s\.\]\+\//.test(stripped),
+  assert.ok(/replace\(\s*\/\^\[\\s\.\]\+\//.test(depsStripped),
     '搜索词没有剥掉前导点');
   /* 锁的是：搜不到时要给出明确空状态，不能只留一片空白。 */
-  assert.ok(/settings\.superDropNoMatch/.test(stripped), '缺少无匹配结果提示');
+  assert.ok(/settings\.superDropNoMatch/.test(depsStripped), '缺少无匹配结果提示');
   /* 锁的是：空状态必须随过滤结果显隐，不能一直显示。 */
-  assert.ok(/noMatch\.style\.display\s*=\s*visible\s*\?/.test(stripped),
+  assert.ok(/noMatch\.style\.display\s*=\s*visible\s*\?/.test(depsStripped),
     '无匹配提示没有随过滤结果显隐');
 });
 
@@ -286,13 +288,13 @@ t('SP20 清空数据时最近使用写成功、剪贴板写失败要回滚最近
 
 t('SP21 超级拖拽设置页可重新检测，偏好读取失败时不开放重置', () => {
   /* 锁的是：检测失败提示让用户「点右上角重新检测」，页面却没有按钮。 */
-  assert.ok(/const refreshBtn = btn\((?:T\()?'settings\.depsRefresh'\)?/.test(stripped),
+  assert.ok(/const refreshBtn = btn\((?:T\()?'settings\.depsRefresh'\)?/.test(depsStripped),
     '超级拖拽设置页缺少重新检测按钮');
   /* 锁的是：偏好读取失败时仍允许恢复默认，会把读不到的原偏好清空。 */
-  assert.ok(/if \(!prefReadOk\) resetBtn\.disabled = true/.test(stripped),
+  assert.ok(/if \(!prefReadOk\) resetBtn\.disabled = true/.test(depsStripped),
     '偏好读取失败时仍允许恢复默认，可能覆盖原设置');
   /* 锁的是：恢复默认是破坏性操作，没有二次确认容易被误点。 */
-  assert.ok(/confirmBox\(\{[\s\S]*?settings\.superDropReset/.test(stripped),
+  assert.ok(/confirmBox\(\{[\s\S]*?settings\.superDropReset/.test(depsStripped),
     '恢复默认没有二次确认');
 });
 

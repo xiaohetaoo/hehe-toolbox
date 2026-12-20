@@ -13,10 +13,10 @@
  *   1) 两条 dialog handler 的第一个实参是 senderWindow()（按发起者路由）；
  *   2) 不再有写死 `showOpenDialog(win` / `showSaveDialog(win` 的调用。
  * 断言锚定完整调用行，而非模糊匹配 —— 上面三行内写明锁的是哪个回归。 */
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
-const src = readSrc('main.js');
+const src = srcText('main.js');
 
 let pass = 0, fail = 0;
 function chk(cond, name) {

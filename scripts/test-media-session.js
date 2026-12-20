@@ -1,5 +1,5 @@
 'use strict';
-const {createSuite,assert,readSrc,extractFn,ROOT}=require('./lib/harness');
+const {createSuite,assert,srcText,extractFn,ROOT} = require('./lib/harness');
 const {t,done}=createSuite({order:'sequential'});
 const fs=require('fs'),path=require('path'),os=require('os'),Module=require('module');
 const {EventEmitter}=require('events');
@@ -24,7 +24,7 @@ async function mediaFixture(run, realFfmpeg = null) {
   mod.require=name=>name==='electron'?{dialog:{}}:name==='child_process'?{...require('child_process'),spawn}:name==='../lib/spawn-detached'?{spawnDetached:()=>null}:localRequire(name);
   const handlers={},jobs=new Map();let seq=0;
   // Timer injection avoids waiting on real recording startup; no device/process is used.
-  new Function('require','module','exports','__dirname','__filename','setTimeout','clearTimeout',readSrc('ipc/media-ffmpeg.js',{raw:true}))(
+  new Function('require','module','exports','__dirname','__filename','setTimeout','clearTimeout',srcText('ipc/media-ffmpeg.js',{raw:true}))(
     mod.require,mod,mod.exports,path.dirname(filename),filename,(fn,ms)=>setTimeout(fn,Math.min(ms,20)),clearTimeout);
   mod.exports({jobs,isWin:true,nextJobSeq:()=>++seq},{
     handle:(ch,fn)=>{handlers[ch]=fn;},pathExists:async p=>fs.existsSync(p),send:()=>{},fmtErr:String,
@@ -84,7 +84,7 @@ t('启动中及暂停的会话均阻止新录制，其他窗口不能控制会�
   assert.strictEqual(fs.existsSync(path.join(root,'second.mp4')),true);
 }));
 t('JSON 排序保留 __proto__、constructor 和嵌套字段',()=>{
-  const source=readSrc('js/tools/json-regex.js',{raw:true});
+  const source=srcText('js/tools/json-regex.js',{raw:true});
   const sort=new Function(extractFn(source,'function sortKey(')+';return sortKey;')();
   const input=JSON.parse('{"__proto__":{"x":1},"constructor":2,"nested":[{"__proto__":"value","b":2,"a":1}]}');
   const output=sort(input);assert.deepStrictEqual(JSON.parse(JSON.stringify(output)),input);

@@ -19,7 +19,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const imgPick = require('../lib/img-pick');
 const envPath = require('../lib/env-path');
 
@@ -120,7 +120,7 @@ t('S1-2 视频压制与转码的 scale 参数结构必须与测试一致', () =>
    * 【为什么这条是参数级而不是行为级】它验的是"生成的命令行里那一段长什么样"；
    * 行为本身已由 S1-1 用真实 ffmpeg 验证。两条一起才能保证
    * 「实现生成的表达式」= 「S1-1 验证过的表达式」。 */
-  const s = readSrc('ipc/media-ffmpeg.js');
+  const s = srcText('ipc/media-ffmpeg.js');
   const want = "scale=w='min(${target},iw)':h='min(${target},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
   /* 压制分支用的是变量名 target，转码分支用的是 t —— 两种都要在 */
   /* 锁的是：压制分支的 scale 表达式与 S1-1 验证过的不一致（竖屏/放大复发）。 */
@@ -174,7 +174,7 @@ t('S2-4 target 未达目标时界面必须橙色告警（源码行为契约）',
    * 【为什么这条是源码断言】它是**界面呈现**规则（哪个 class/文案），
    * 而这段逻辑内联在 async 循环里、依赖 canvas 与 IPC，无法在 node 里跑；
    * 能验的是"存在未达标判定 + 橙色标记"这一结构。 */
-  const s = readSrc('js/tools/media/img-compress.js');
+  const s = srcText('js/tools/media/img-compress.js');
   /* 锁的是：未达标判定被删（用户以为上传体积已达标）。 */
   assert.ok(/targetMissed/.test(s), '没有未达目标的判定');
   /* 锁的是：未达标的文案被删（只剩绿色百分比）。 */
@@ -209,7 +209,7 @@ t('S4-1 CLEAN 只统计真正删掉的文件，失败进 errors', () => {
    * node 里无法直接调用（没有 electron）。这里验的是**代码结构**：
    *   · removed++ 必须在 rm 成功之后（与旧写法「rm.catch(空) 后无条件自增」区分）；
    *   · readdir 失败必须进 errors 而不是被当成空目录。 */
-  const s = readSrc('ipc/env-manager.js');
+  const s = srcText('ipc/env-manager.js');
   /* 【只取 CLEAN handler 的代码区间】整文件里注释也提到旧写法，
    * 直接对全文跑正则会把注释当实现（本轮踩过）。 */
   const start = s.indexOf('handle(CH.ENV.CLEAN');
@@ -235,7 +235,7 @@ t('S4-1 CLEAN 只统计真正删掉的文件，失败进 errors', () => {
 /* 锁的是：UI 不读 errors（后端修了但界面照样报绿色）。 */
 t('S4-2 CLEAN 的界面必须区分「全失败/部分失败/全成功/无可清理」', () => {
   /* 锁的是：UI 退回只看 r.removed 就报 success（失败也绿色）。 */
-  const s = readSrc('js/tools/env-manager.js');
+  const s = srcText('js/tools/env-manager.js');
   /* 锁的是：界面完全没读 errors（后端修了也白修）。 */
   assert.ok(/r\.errors/.test(s), '界面没有读取 r.errors');
   /* 锁的是：全失败时没有专门的错误提示（会显示成"没可清理"）。 */
@@ -250,7 +250,7 @@ t('S4-2 CLEAN 的界面必须区分「全失败/部分失败/全成功/无可清
 t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
   /* 锁的是：裸 `got = (await stat(tmp)).size` —— 分片被外部删掉时抛 ENOENT，
    * 把真正的死因盖掉，用户看到 "ENOENT" 而不知道下载为什么失败。 */
-  const s = readSrc('lib/download.js');
+  const s = srcText('lib/download.js');
   const i = s.indexOf("error.message === 'ABORTED'");
   assert.ok(i > 0, '找不到取消判定');
   const seg = s.slice(i, i + 900);
@@ -268,7 +268,7 @@ t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
 t('S6-1 目标改名失败且还原也失败时，登记必须保留 done=false', () => {
   /* 锁的是：无条件 reg.done = true —— 收尾只保留 `x.tmp && !x.done`，
    * 恢复页只筛 `!x.done`，两边都看不到这个文件，用户再也救不回来。 */
-  const s = readSrc('js/tools/file-tools.js');
+  const s = srcText('js/tools/file-tools.js');
   assert.ok(/if \(reg && restored\) reg\.done = true/.test(s),
     '必须只有还原成功才标 done');
   /* 锁的是：第二个错误被空 catch 吞掉（用户不知道文件卡在临时名上）。 */
@@ -286,7 +286,7 @@ t('S7-1 下载页必须用 per-run token：旧请求返回时杀掉自己，新�
    * 模拟「invoke 悬而未决 → 页面 cleanup → invoke 返回」的时序，断言：
    *   · 旧的 invoke 返回时发出的 JOB.KILL 命中的是它自己拿到的 id；
    *   · 期间新起的一次下载（新 token）不受旧请求收尾影响。 */
-  const s = readSrc('js/tools/net-tools.js');
+  const s = srcText('js/tools/net-tools.js');
   /* 锁的是：退回布尔 pageDead 方案（无法区分新旧请求）。 */
   assert.ok(!/pageDead = false/.test(s), '仍在用布尔 pageDead 复位');
   /* 锁的是：没有 per-run 序号（旧请求无法判断自己是否过期）。 */
@@ -311,20 +311,20 @@ t('S7-1 下载页必须用 per-run token：旧请求返回时杀掉自己，新�
 
 /* 锁的是：Ping/追踪/搜索仍用布尔标记。 */
 t('S7-2 其余长任务是 per-run token，且 cleanup 复位按钮', () => {
-  const ping = readSrc('js/tools/net-tools.js');
+  const ping = srcText('js/tools/net-tools.js');
   /* 锁的是：Ping 用布尔标记（无法区分新旧请求）。 */
   assert.ok(/pingRunSeq/.test(ping), 'Ping 缺少 per-run 序号');
   assert.ok(/traceRunSeq/.test(ping), '路由追踪缺少 per-run 序号');
   /* 锁的是：追踪页没有停止按钮（只能等它自己跑完）。 */
   assert.ok(/停止追踪/.test(ping), '路由追踪缺少停止按钮');
 
-  const ft = readSrc('js/tools/file-tools.js');
+  const ft = srcText('js/tools/file-tools.js');
   /* 锁的是：快速搜索/内容搜索退回布尔 pageDead。 */
   assert.ok(!/pageDead = false/.test(ft), 'file-tools 仍在用布尔 pageDead 复位');
   assert.ok(/quickRunSeq/.test(ft), '快速搜索缺少 per-run 序号');
   assert.ok(/searchRunSeq/.test(ft), '内容搜索缺少 per-run 序号');
 
-  const rec = readSrc('js/tools/media/screen-rec.js');
+  const rec = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：录屏用布尔 destroyed（复用后摄像头永久不可用）。 */
   assert.ok(!/destroyed = true/.test(rec), '录屏仍在用布尔 destroyed');
   assert.ok(/recordingRunToken/.test(rec), '录屏缺少录制 per-run token');
@@ -333,20 +333,20 @@ t('S7-2 其余长任务是 per-run token，且 cleanup 复位按钮', () => {
 
 /* 锁的是：复用回来后订阅不重绑（曲线冻结/进度冻结/定时列表过期）。 */
 t('S7-3 onEnter 必须重绑订阅并刷新数据', () => {
-  const sys = readSrc('js/tools/sys-tools.js');
+  const sys = srcText('js/tools/sys-tools.js');
   /* 锁的是：实时监控只退订不重绑（CPU 曲线冻在离开那一刻）。 */
   assert.ok(/function bindStats\(\)/.test(sys), '实时监控没有可重入的订阅函数');
   /* 锁的是：一次性定时只 bindOnce 不 loadOnce（离开期间触发的事件错过）。 */
   assert.ok(/bindOnce\(\); loadOnce\(\)/.test(sys), '一次性定时复用回来必须重订阅并重拉列表');
 
-  const envm = readSrc('js/tools/env-manager.js');
+  const envm = srcText('js/tools/env-manager.js');
   /* 锁的是：env 进度订阅只退订不重绑（安装还在跑但界面冻结）。 */
   assert.ok(/bindEnvProgress/.test(envm), 'env 进度订阅没有可重入函数');
 });
 
 /* 锁的是：定时卡片的模式判断与 arm() 写入值不一致（假倒计时）。 */
 t('S7-4 定时卡片：提醒停止要说清、系统级定时说清已交给系统', () => {
-  const sys = readSrc('js/tools/sys-tools.js');
+  const sys = srcText('js/tools/sys-tools.js');
   /* 锁的是：判断写成 '提醒我' 而 arm 实际写 '提醒' —— 条件永不成立，
    * 离开页面后倒计时定格在假数值。 */
   assert.ok(!/mode === '提醒我'/.test(sys), "仍用永不成立的 mode === '提醒我' 判断");
@@ -394,7 +394,7 @@ t('S8-1 过期请求的判定：不许碰界面、不许弹提示，但必须杀
 
 /* 锁的是 P2-1 的接线：内容搜索的 catch 必须先判 token（判定写对了但没接上等于没修）。 */
 t('S8-1b 内容搜索的 catch 必须先判 token，之后才碰界面', () => {
-  const s = readSrc('js/tools/file-tools.js');
+  const s = srcText('js/tools/file-tools.js');
   const iCatch = s.indexOf('r = await invoke(Channels.CHANNELS.CONTENT.SEARCH');
   assert.ok(iCatch > 0, '找不到内容搜索的 invoke');
   const seg = s.slice(iCatch, iCatch + 1600);
@@ -426,7 +426,7 @@ t('S8-1b 内容搜索的 catch 必须先判 token，之后才碰界面', () => {
 t('S8-2 取消定时后必须清空 mode/targetTs，不得复活倒计时', async () => {
   /* 【行为断言】抽出 arm + cancel + cleanup/onEnter 的判定逻辑跑一遍真实现。
    * 直接对源码做正则无法表达"取消后 onEnter 会不会重挂 interval"。 */
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   /* 取 apply/cancel/arm 与两处钩子的组合：靠关键字定位不便，
    * 改用"关键不变量"的行为模拟 —— 与实现同一份变量语义。 */
   const iCancel = s.indexOf('async function cancel()');
@@ -467,7 +467,7 @@ t('S8-2 取消定时后必须清空 mode/targetTs，不得复活倒计时', asyn
 
 /* 锁的是 P2-2 第二半：提醒自然到点后必须清 state，避免被误标「已停止」。 */
 t('S8-3 提醒自然到点后必须清 state（不得被描述成"因离开而停止"）', () => {
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   /* 取 arm 的 interval 回调（含 已触发 文案那段） */
   const iArm = s.indexOf('function arm(modeKey, secs, fire)');
   assert.ok(iArm > 0, '找不到 arm');
@@ -487,7 +487,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
   /* 【readSrc 默认剥注释】所以不能用注释文字定位 —— 只能按代码找。
    * 定时卡片的 onEnter 里有 `if (!mode || mode === '提醒') return;`
    * 这一句，是它独有的（其它 onEnter 没有 mode 判断）。 */
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   const marker = "if (!mode || mode === 'remind') return;";
   const iEnter = s.indexOf(marker);
   assert.ok(iEnter > 0, '找不到定时卡片的 onEnter（mode 判断那一句）');
@@ -501,7 +501,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
 
 /* 锁的是 P3-3：保留原图时显示绿色 -0%（看起来像压缩成功）。 */
 t('S8-5 保留原图但非"已达标"时必须显示「已保留原图」而不是绿色 -0%', () => {
-  const s = readSrc('js/tools/media/img-compress.js');
+  const s = srcText('js/tools/media/img-compress.js');
   /* 锁的是：没有区分"保留原图但非已达标"的分支 → 落到最后的 else，pct=0 显示绿色 -0%。 */
   assert.ok(/keptOriginalNotFits/.test(s), '没有区分"保留原图但非已达标"的分支');
   /* 锁的是：该分支没有专门文案（用户会看到绿色 -0%）。 */
@@ -520,7 +520,7 @@ t('S8-5 保留原图但非"已达标"时必须显示「已保留原图」而不�
 
 /* 锁的是 P3-5：evictOne 的清理函数被双发（将来非幂等清理会重复执行）。 */
 t('S8-6 evictOne 执行后必须清空 cleanups（防双发）', () => {
-  const s = readSrc('js/app.js');
+  const s = srcText('js/app.js');
   const i = s.indexOf('function evictOne()');
   assert.ok(i > 0, '找不到 evictOne');
   const seg = s.slice(i, i + 1000);
@@ -532,7 +532,7 @@ t('S8-6 evictOne 执行后必须清空 cleanups（防双发）', () => {
 
 /* 锁的是 P3-6：局域网扫描离开页面后，旧扫描结果覆盖新扫描。 */
 t('S8-7 局域网扫描必须用 per-run token 让迟到结果作废', () => {
-  const s = readSrc('js/tools/lan-scan.js');
+  const s = srcText('js/tools/lan-scan.js');
   /* 锁的是：布尔标记（无法区分新旧扫描）。 */
   assert.ok(/scanRunSeq/.test(s), '缺少 scanRunSeq');
   /* 锁的是：没有"这份结果是否过期"的判定（旧结果会覆盖新扫描的界面）。 */
@@ -545,7 +545,7 @@ t('S8-7 局域网扫描必须用 per-run token 让迟到结果作废', () => {
 
 /* 锁的是 P3-2：安装中返回页面，按钮被重建为启用态（视觉与真实状态不符）。 */
 t('S8-8 环境页 onEnter 在 loadCatalog 之后必须重刷 busy', () => {
-  const s = readSrc('js/tools/env-manager.js');
+  const s = srcText('js/tools/env-manager.js');
   const i = s.indexOf('window.App.onEnter(() => {');
   assert.ok(i > 0, '找不到 env onEnter');
   const seg = s.slice(i, i + 800);

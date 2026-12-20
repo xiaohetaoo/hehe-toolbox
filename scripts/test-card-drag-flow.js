@@ -13,8 +13,8 @@
  * 断言 onReorder 收到的 id 序、DOM 顺序、占位块清理、拖完那一次 click 被吞掉，
  * 以及"点问号/星标不触发拖拽""没按键的移动不会把卡片拿起"。
  *
- * 假 DOM 的布局模型：网格里的第 i 个孩子 left = 10 + i*210，宽 200 高 80，
- * 一行排开；不在网格里的元素（被拖起来的卡片）返回固定 rect。
+ * 假 DOM 的布局模型：默认一行排开，第 i 个孩子 left = 10 + i*210，宽 200 高 80；
+ * 传 cols 后按多行网格排（列宽 210、行高 90）。不在网格里的元素（被拖起来的卡片）返回固定 rect。
  */
 const assert = require('assert');
 const path = require('path');
@@ -104,8 +104,12 @@ function makeDoc() {
       const p = el.parentElement;
       if (p && p._isGrid) {
         const i = p.children.indexOf(el);
-        const left = 10 + i * 210;
-        return { left, top: 0, width: 200, height: 80, right: left + 200, bottom: 80 };
+        const cols = p._cols || Math.max(1, p.children.length);
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const left = 10 + col * 210;
+        const top = (p._rowTop || 0) + row * 90;
+        return { left, top, width: 200, height: 80, right: left + 200, bottom: top + 80 };
       }
       return { left: 0, top: 0, width: 200, height: 80, right: 200, bottom: 80 };
     };
@@ -152,9 +156,10 @@ function makeDoc() {
 }
 
 /* 搭一个网格：n 张卡片，id 为 a/b/c…，可选带问号/星标子元素 */
-function makeGrid(env, ids) {
+function makeGrid(env, ids, opts) {
   const grid = env.makeEl('div', 'tool-grid');
   grid._isGrid = true;
+  if (opts && opts.cols) grid._cols = opts.cols;
   const cards = {};
   for (const id of ids) {
     const card = env.makeEl('div', 'tool-card');
@@ -374,6 +379,66 @@ t('DF10 只有挂了拖拽的网格才标记 card-drag-enabled', () => {
   assert.ok(grid.classList.contains('card-drag-enabled'), '绑定后应标记网格，CSS 才能只给可拖卡片 grab 光标');
   h.destroy();
   assert.ok(!grid.classList.contains('card-drag-enabled'), 'destroy 后应摘掉拖拽标记');
+});
+
+t('DF11 多列网格里指针在卡片中心不会误选下一行卡片', () => {
+  const env = fresh();
+  const { grid, cards } = makeGrid(env, ['a', 'b', 'c', 'd'], { cols: 2 });
+  const h = global.CardDrag.attach(grid, { onReorder: () => {} });
+
+  env.fire(cards.a, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 100, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 120, clientY: 40 });
+  /* b 在第二列第一行：left=220，宽 200，中心 x=320、y=40。
+   * 旧判据会跳过 b、把目标落到下一行的 d，占位块从第一格跳到第三格。 */
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 320, clientY: 40 });
+
+  const kids = grid.children.map((c) => c.dataset.toolId ||
+    (c.classList.contains('tool-card-placeholder') ? 'PH' : ''));
+  assert.deepStrictEqual(kids, ['PH', 'b', 'c', 'd'], '占位块被错误地跳到了下一行：' + JSON.stringify(kids));
+  h.destroy();
+});
+
+t('DF12 同一个网格连续拖两次都能生效', () => {
+  const env = fresh();
+  const { grid, cards } = makeGrid(env, ['a', 'b', 'c']);
+  const got = [];
+  const h = global.CardDrag.attach(grid, { onReorder: (ids) => got.push(ids) });
+
+  const drag = (card, endX) => {
+    env.fire(card, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 100, clientY: 40 });
+    env.fire(card, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 120, clientY: 40 });
+    env.fire(card, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: endX, clientY: 40 });
+    env.fire(card, 'pointerup', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: endX, clientY: 40 });
+  };
+
+  drag(cards.a, 700);
+  assert.deepStrictEqual(got[0], ['b', 'c', 'a'], '第一次拖拽结果不对');
+  /* 第一次收尾把 document 上的 pointermove 摘掉的话，这第二次会完全拖不动 */
+  drag(cards.b, 700);
+  assert.ok(got[1], '第二次拖拽没有触发 onReorder');
+  assert.deepStrictEqual(got[1], ['c', 'a', 'b'], '第二次拖拽顺序不对：' + JSON.stringify(got[1]));
+  assert.deepStrictEqual(order(grid), ['c', 'a', 'b'], '第二次拖拽后 DOM 顺序不对');
+  h.destroy();
+});
+
+t('DF13 拖拽中丢失 pointerup（buttons=0 的 move）要自动落位并清理干净', () => {
+  const env = fresh();
+  const { grid, cards } = makeGrid(env, ['a', 'b', 'c']);
+  const got = [];
+  const h = global.CardDrag.attach(grid, { onReorder: (ids) => got.push(ids) });
+
+  env.fire(cards.a, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 100, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 120, clientY: 40 });
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 700, clientY: 40 });
+  /* 模拟在窗口外松开（没收到 pointerup），鼠标回到窗口后已无按键 */
+  env.fire(cards.a, 'pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: 800, clientY: 40 });
+
+  assert.strictEqual(grid.querySelectorAll('.tool-card-placeholder').length, 0, '占位块没有清掉');
+  assert.strictEqual(cards.a.parentElement, grid, '卡片还留在 body 上');
+  assert.ok(!cards.a.classList.contains('tool-card-dragging'), '拖拽态样式没摘掉');
+  assert.ok(!env.doc.body.classList.contains('card-dragging-active'), 'body 拖拽态类没摘掉');
+  assert.deepStrictEqual(got, [['b', 'c', 'a']], '恢复时应按当前占位位置落位');
+  h.destroy();
 });
 
 delete global.document;

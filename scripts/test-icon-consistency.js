@@ -34,7 +34,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 /* 会渲染成彩色 emoji 的区段。故意不含 U+2713/U+2717（✓ ✗）与
  * U+25A0~U+25FF（▭ ▦ 这类几何形状，是正常文字符号）。 */
@@ -56,7 +56,7 @@ function collectSources() {
       if (e.name.endsWith('.js') || e.name.endsWith('.html')) {
         const rel = path.relative(ROOT, p).split(path.sep).join('/');
         /* 双语词典是数据表，不是界面模板：里面的 ⚠ 是消息正文，不会当图标渲染。 */
-        if (rel !== 'js/i18n.js' && rel !== 'js/tools/i18n.js' && !rel.startsWith('js/tools/i18n/')) out.push(rel);
+        if (rel !== 'js/i18n.js' && rel !== 'js/i18n-dict.js' && rel !== 'js/tools/i18n.js' && !rel.startsWith('js/tools/i18n/')) out.push(rel);
       }
     }
   };
@@ -74,7 +74,7 @@ function scanEmoji() {
   for (const rel of collectSources()) {
     /* readSrc 会先剥注释：注释里写 emoji 当例子是正常的事，
      * 本项目到处在注释里解释"这里为什么不用 emoji"。 */
-    readSrc(rel).split('\n').forEach((ln, i) => {
+    srcText(rel).split('\n').forEach((ln, i) => {
       if (EMOJI.test(ln)) hits.push(rel + ':' + (i + 1) + '  ' + ln.trim().slice(0, 90));
     });
   }
@@ -104,7 +104,7 @@ t('界面源码里当图标用的 emoji 数量不超过基线（新增的必须�
  * 带连字符的带引号键（`'file-text':`），值是 `<path d="..."` 开头的字符串。 */
 function definedIconKeys() {
   const out = new Set();
-  for (const m of readSrc('js/icons.js').matchAll(/(?:^|\n)\s{2,6}'?([a-z0-9-]+)'?:\s*'</g)) {
+  for (const m of srcText('js/icons.js').matchAll(/(?:^|\n)\s{2,6}'?([a-z0-9-]+)'?:\s*'</g)) {
     out.add(m[1]);
   }
   return out;
@@ -143,7 +143,7 @@ t('界面引用的图标名在 js/icons.js 里都有定义（未知键会被静�
   const bad = [];
   for (const rel of collectSources()) {
     if (rel === 'js/icons.js') continue;  /* 定义文件自己不算引用 */
-    const src = readSrc(rel);
+    const src = srcText(rel);
     /* 三种显式写法：注册项 icon:'x'、iconSvg('x')、ui.icon('x')（含 iconSvgLg） */
     for (const m of src.matchAll(/(?:icon:\s*|iconSvg\(|iconSvgLg\(|icon\()'([a-z0-9-]+)'/g)) {
       if (!defined.has(m[1])) bad.push(rel + ' → ' + m[1]);

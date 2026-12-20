@@ -52,7 +52,8 @@ t('21b 截图：窗口关闭 / 取消 / 保存后都要清掉临时 PNG', () => 
    * readMain() 会自动拼接 ipc/*.js，所以直接查整份即可。 */
   const seg = mainSrc;
   /* 域实现已搬到 ipc/snip.js —— 直接读它，比在 main.js 里切段更准 */
-  const snipSrc = require('./lib/harness').readSrc('ipc/snip.js');
+  const snipSrc = require('./lib/harness').src('ipc/snip.js');
+  /* 锁的是：21b 截图：窗口关闭 / 取消 / 保存后都要清掉临时 PNG —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/dropSnipSrc/.test(seg), '缺少统一的临时文件清理函数');
   /* 【正则跟着 ref 改造走】snipWin 现在由 main.js 持有，域内通过
    * snipWinRef.set(null) 写回 —— 语义与原来的 `snipWin = null` 完全一致
@@ -60,6 +61,7 @@ t('21b 截图：窗口关闭 / 取消 / 保存后都要清掉临时 PNG', () => 
    * 两种写法都认，因为这是实现细节，不该因搬家而改变断言的含义。 */
   assert.ok(/snipWin(?:Ref\.set\(null\)| = null)[\s\S]{0,40}dropSnipSrc\(\)/.test(snipSrc),
     '窗口关闭时必须清理（Esc 取消 / 直接关窗都走这条路）');
+  /* 锁的是：21b 截图：窗口关闭 / 取消 / 保存后都要清掉临时 PNG —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/finally \{[\s\S]{0,400}fs\.rmSync\(file, \{ force: true \}\)/.test(seg),
     '"另存为"分支必须自己收尾，否则每保存一次就多留一张');
 });

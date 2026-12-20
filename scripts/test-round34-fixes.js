@@ -6,10 +6,10 @@
  * 本轮补的是它自己的两个缺陷：面板监听的解绑、跨窗口取消的静默失败。
  */
 const assert = require('assert');
-const { t, readSrc } = require('./lib/harness');
+const { t, srcText } = require('./lib/harness');
 
 t('R34-01 任务面板关闭时必须解绑 document 监听', () => {
-  const src = readSrc('js/job-indicator.js', { keepT: true });
+  const src = srcText('js/job-indicator.js', { keepT: true });
   /* 锁的是：原来只有「点面板外面」会解绑；面板被 render() 关掉时监听留在 document 上，回调因 panelEl 为 null 直接 return，永远解不掉。只能看源码：复现要先造 DOM 再等轮询把任务清零。 */
   assert.ok(/let panelDocHandler = null;/.test(src), '监听句柄没有提成模块级变量，closePanel 就够不着它');
   /* 锁的是：解绑必须收在 closePanel 里 —— 那是面板唯一的关闭出口。 */
@@ -21,7 +21,7 @@ t('R34-01 任务面板关闭时必须解绑 document 监听', () => {
 });
 
 t('R34-02 跨窗口任务的取消失败必须说出来', () => {
-  const src = readSrc('js/job-indicator.js', { keepT: true });
+  const src = srcText('js/job-indicator.js', { keepT: true });
   /* 锁的是：JOB.LIST 报的是全部窗口的任务，JOB.KILL 走 cancelIfOwnedBy 会拒绝非本窗口的任务（ok:false / not-owner）；原来只 await 不看返回值 → 点取消毫无反应。行为测试要两个真实窗口 + 主进程归属校验。 */
   assert.ok(/const res = await invoke\(Channels\.CHANNELS\.JOB\.KILL, it\.id\);/.test(src),
     '取消时没有接住 JOB.KILL 的返回值');

@@ -16,13 +16,18 @@
     ],
     settings: [
       'lib/config-bundle.js',
+      'lib/env-health.js',
+      'lib/startup-report.js',
+      'lib/onboarding-state.js',
+      'lib/onboarding-entry.js',
       'lib/settings-extra.js',
+      'lib/settings-deps.js',
       'lib/settings-panel.js',
       'js/onboarding.js',
     ],
     cmdk: ['js/cmdk.js'],
-    onboarding: ['js/onboarding.js'],
-    holidayBanner: ['js/holiday-banner.js'],
+    onboarding: ['js/onboarding-state.js', 'js/onboarding.js'],
+    holidayBanner: ['lib/holidays.js', 'js/holiday-banner.js'],
     favBatch: ['lib/fav-batch.js', 'lib/fav-batch-ui.js'],
     toolHelp: ['lib/tool-help.js'],
     regexWorker: ['lib/regex-worker.js'],
@@ -51,7 +56,9 @@
   async function ensure(name) {
     const files = GROUPS[name];
     if (!files) throw new Error('未知懒加载组：' + name);
-    for (const f of files) await loadOne(f);
+    /* async=false 的脚本按插入顺序执行；一次性插入并按 Promise.all 等待，
+     * 组内多个文件可并行下载解析，依赖顺序仍由浏览器保证。 */
+    await Promise.all(files.map((f) => loadOne(f)));
     return window;
   }
 

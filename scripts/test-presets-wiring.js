@@ -4,7 +4,7 @@
  * 「工具页真的把 UI 接上了」——否则库写得再好用户也看不到入口。 */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 let pass = 0, fail = 0;
@@ -15,11 +15,11 @@ const t = (name, fn) => {
 
 /* 【index.html 不能用 readSrc 读】
  * readSrc 是给 JS 用的：它会剥掉 // 注释，而 HTML 里 <script> 内的内容
- * 在剥离算法眼里可能整段被当成注释吃掉了（实测 readSrc('index.html')
+ * 在剥离算法眼里可能整段被当成注释吃掉了（实测 srcText('index.html')
  * 只剩 3.4KB，原始 8KB+）。HTML 没有 JS 注释，直接读原文才对。 */
 const ROOT = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const vp = readSrc('js/tools/media/video-press.js');
+const vp = srcText('js/tools/media/video-press.js');
 
 t('V1 lib/presets.js 已加载且 video-press 已登记懒加载', () => {
   /* 锁的是：模块没引入 —— 工具页调 window.Presets 得到 undefined，

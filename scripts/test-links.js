@@ -209,26 +209,35 @@ t('① 第 5 步（源改名之后）真的会抽查目标树里的链接', () =
    * 单测里复刻整条链的成本远大于收益，而这里要钉住的是「有没有接上」。
    * 行为层面的判据已由上面那条「源改名后的抽查」用例覆盖。 */
   const code = stripComments(mainSrc);
+  /* 锁的是：① 第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/verifyInnerLinksReadable\(dstAbs, srcAbs, innerLinkCheckList\)/.test(code),
     '第 5 步没有调用 verifyInnerLinksReadable（源改名后就没人在看树里的链接了）');
   /* 必须在 linkcheck 这一段里、且排在 verifyLinkReadable 之后（源改名之后） */
   const seg = code.slice(code.indexOf("emit('linkcheck'"), code.indexOf("emit('linkcheck'") + 1200);
+  /* 锁的是：① 第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/verifyLinkReadable/.test(seg), 'linkcheck 段里应先验顶层链接');
+  /* 锁的是：① 第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/verifyInnerLinksReadable/.test(seg), 'linkcheck 段里必须有树内链接抽查');
   assert.ok(seg.indexOf('verifyLinkReadable') < seg.indexOf('verifyInnerLinksReadable'),
     '抽查应排在顶层验证之后');
   /* 抽查清单必须由复制阶段传下来，且不能恒为空 */
+  /* 锁的是：① 第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/innerLinkCheckList = linkRestore\.srcReadableLinks/.test(code),
     '复制阶段没有把「源侧可读的链接」交给第 5 步');
+  /* 锁的是：① 第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/let innerLinkCheckList = \[\];/.test(code), 'innerLinkCheckList 应有函数级作用域声明');
 });
 
 t('① 预检返回 innerLinkCount，界面也用它', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：① 预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/innerLinkCount/.test(code), 'main.js 没返回 innerLinkCount');
   const ui = read('js/tools/dir-move.js');
+  /* 锁的是：① 预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.innerLinkCount/.test(ui), '界面没用 innerLinkCount');
+  /* 锁的是：① 预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/改写成新位置的对应路径/.test(ui), '界面应说清「会改写」而不是「原样重建」');
+  /* 锁的是：① 预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/个（会原样重建到新位置）/.test(ui), '仍保留了「一律原样重建」的旧文案');
 });
 
@@ -260,8 +269,10 @@ t('② 换行不能被归一成空格（PowerShell 认换行当分隔符）', ()
 
 t('② 不再对 norm 做「整条都是文本命令」的豁免', () => {
   const code = stripComments(read('lib/power-gate.js'));
+  /* 锁的是：② 不再对 norm 做「整条都是文本命令」的豁免 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/allTextSegments\(norm\)/.test(code),
     '仍保留了 allTextSegments(norm) —— 那是一条没有真实语义的放行路径');
+  /* 锁的是：② 不再对 norm 做「整条都是文本命令」的豁免 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/allTextSegments\(raw\)/.test(code), 'raw 的逐段判定必须保留');
 });
 
@@ -280,6 +291,7 @@ t('③ 两处批量 Get-Item 都按 PS_PATH_BATCH 分块', () => {
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   const hits = (code.match(/i \+= PS_PATH_BATCH/g) || []).length;
   assert.ok(hits >= 2, 'link:scan 与 linkNatures 两处都要分批，实际 ' + hits + ' 处');
+  /* 锁的是：③ 两处批量 Get-Item 都按 PS_PATH_BATCH 分块 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/const arr = found\.map\(q\)\.join\(','\)/.test(code),
     'link:scan 仍把全部路径拼成一条');
 });
@@ -339,6 +351,7 @@ t('④ main.js 两处都把 srcProtectedReason 传给 validateMove', () => {
 
 t('⑤ linkNatures 返回 {natures, error} 而不是裸 Map', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：⑤ linkNatures 返回 {natures, error} 而不是裸 Map —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/return \{ natures: out, error: null \};/.test(code), '成功分支应返回结构');
   /* 失败分支：断言「同一个返回对象里既有 natures 又有 error」。
    * 注意 `natures: out` 在文件里出现两次 —— 一次是成功分支的 return，
@@ -346,6 +359,7 @@ t('⑤ linkNatures 返回 {natures, error} 而不是裸 Map', () => {
   const at = code.lastIndexOf('natures: out');
   assert.ok(at >= 0, '找不到 linkNatures 的返回值');
   const win = code.slice(at, at + 500);
+  /* 锁的是：⑤ linkNatures 返回 {natures, error} 而不是裸 Map —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/error:\s*errors\.length/.test(win),
     '失败分支应带上 error（且来自分批收集的 errors）：\n' + win.slice(0, 200));
   const hits = (code.match(/linkNatures\(/g) || []).length;
@@ -396,9 +410,12 @@ t('⑤ 悬空链接不算查询失败（它本来就正常）', async () => {
 
 t('⑤ 预检与界面都把 linkNaturesError 显示出来', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：⑤ 预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/linkNaturesError/.test(code), 'main.js 没返回 linkNaturesError');
   const ui = read('js/tools/dir-move.js');
+  /* 锁的是：⑤ 预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.linkNaturesError/.test(ui), '界面没用 linkNaturesError');
+  /* 锁的是：⑤ 预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/这不代表没有文件链接/.test(ui), '要说明「查不到 ≠ 没有文件链接」');
 });
 
@@ -420,9 +437,12 @@ t('⑤ Attributes 读不到时不能登记成 file（否则重建走需要特权
 
 t('附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/typeQueryError/.test(code), 'link:scan 没上报类型查询失败');
   const ui = read('js/tools/link-doctor.js');
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.typeQueryError/.test(ui), '界面没用 typeQueryError');
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/key: 'linkType'/.test(ui), '一直在算 linkType 却没显示过（那条提示会变成空话）');
 });
 
@@ -752,16 +772,20 @@ t('新的 opaque 类在三处都登记了（否则会被当成「正常」或渲
   const L = require('../lib/links.js');
   assert.ok(L.LINK_KINDS.opaque, 'lib/links.js 的 LINK_KINDS 缺 opaque');
   const code = stripComments(mainSrc);
+  /* 锁的是：新的 opaque 类在三处都登记了（否则会被当成「正常」或渲染崩） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/groups = \{ ok: \[\], dead: \[\], loop: \[\], system: \[\], crossvol: \[\], opaque: \[\] \}/.test(code),
     'main.js 的 groups 必须登记 opaque（漏了会被兜底塞进「正常」）');
   const ui = stripComments(read('js/tools/link-doctor.js'));
+  /* 锁的是：新的 opaque 类在三处都登记了（否则会被当成「正常」或渲染崩） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/opaque: \{ title:/.test(ui), 'link-doctor 的 KIND_META 缺 opaque');
+  /* 锁的是：新的 opaque 类在三处都登记了（否则会被当成「正常」或渲染崩） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/ORDER = \['dead', 'loop', 'system', 'crossvol', 'opaque', 'ok'\]/.test(ui),
     'ORDER 里必须包含 opaque（否则该组不显示）');
 });
 
 t('link:remove 仍然只删 dead（opaque 自动被跳过）', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：link:remove 仍然只删 dead（opaque 自动被跳过） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/if \(cls\.kind !== 'dead'\)/.test(code), 'link:remove 的二次校验必须仍只放行 dead');
 });
 
@@ -794,8 +818,11 @@ t('链接性质判定：目录→junction、文件→符号链接、判不出→
     }
     /* 静态兜底：重建时必须按性质分流，且判不出时拒绝重建（不许猜） */
     const code = stripComments(mainSrc);
+    /* 锁的是：链接性质判定：目录→junction、文件→符号链接、判不出→如实报错 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/await fsp\.symlink\(absTarget, dstChild, 'junction'\)/.test(code), '缺 junction 分支');
+    /* 锁的是：链接性质判定：目录→junction、文件→符号链接、判不出→如实报错 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/await fsp\.symlink\(absTarget, dstChild\);/.test(code), '缺「文件符号链接」分支');
+    /* 锁的是：链接性质判定：目录→junction、文件→符号链接、判不出→如实报错 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/无法判断这个链接指向目录还是文件，拒绝重建/.test(code), '判不出时必须拒绝而不是硬建 junction');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -852,6 +879,7 @@ t('重建链接时「文件」必须走符号链接分支（不能一律 junctio
 
 t('linkNatures 返回 {natures, error} 而不是裸 Map', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：linkNatures 返回 {natures, error} 而不是裸 Map —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/return \{ natures: out, error: null \};/.test(code), '成功分支应返回结构');
   /* 失败分支：断言「同一个返回对象里既有 natures 又有 error」。
    * 注意 `natures: out` 在文件里出现两次 —— 一次是成功分支的 return，
@@ -859,6 +887,7 @@ t('linkNatures 返回 {natures, error} 而不是裸 Map', () => {
   const at = code.lastIndexOf('natures: out');
   assert.ok(at >= 0, '找不到 linkNatures 的返回值');
   const win = code.slice(at, at + 500);
+  /* 锁的是：linkNatures 返回 {natures, error} 而不是裸 Map —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/error:\s*errors\.length/.test(win),
     '失败分支应带上 error（且来自分批收集的 errors）：\n' + win.slice(0, 200));
   const hits = (code.match(/linkNatures\(/g) || []).length;
@@ -867,9 +896,12 @@ t('linkNatures 返回 {natures, error} 而不是裸 Map', () => {
 
 t('预检与界面都把 linkNaturesError 显示出来', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/linkNaturesError/.test(code), 'main.js 没返回 linkNaturesError');
   const ui = read('js/tools/dir-move.js');
+  /* 锁的是：预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.linkNaturesError/.test(ui), '界面没用 linkNaturesError');
+  /* 锁的是：预检与界面都把 linkNaturesError 显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/这不代表没有文件链接/.test(ui), '要说明「查不到 ≠ 没有文件链接」');
 });
 
@@ -891,16 +923,21 @@ t('Attributes 读不到时不能登记成 file（否则重建走需要特权的�
 
 t('附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/typeQueryError/.test(code), 'link:scan 没上报类型查询失败');
   const ui = read('js/tools/link-doctor.js');
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.typeQueryError/.test(ui), '界面没用 typeQueryError');
+  /* 锁的是：附带：link:scan 的类型查询失败不再全静默，且类型真的显示出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/key: 'linkType'/.test(ui), '一直在算 linkType 却没显示过（那条提示会变成空话）');
 });
 
 t('额外项1：link:scan 不再递归重扫全树取 LinkType', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：额外项1：link:scan 不再递归重扫全树取 LinkType —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/Get-ChildItem -LiteralPath \$\{q\(root\)\} -Recurse/.test(code),
     '仍在用 Get-ChildItem -Recurse 重扫全树（collectLinks 已经遍历过一次）');
+  /* 锁的是：额外项1：link:scan 不再递归重扫全树取 LinkType —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/Get-Item -LiteralPath @\(/.test(code),
     '应改成对已收集的链接做批量 Get-Item');
 });

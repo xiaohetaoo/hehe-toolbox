@@ -282,10 +282,15 @@ module.exports = function register(ctx) {
     if (destGuard && destGuard.protected) {
       throw new Error('备份位置受系统保护：' + (destGuard.reason || destDir));
     }
-    /* 空串是同一目录（win32 大小写不敏感）；`..backup` 仍在源内，父目录只有 `..`/`..\`。 */
-    const relB = path.relative(path.resolve(srcDir), path.resolve(destDir));
-    if (!relB) throw new Error('源目录与备份位置不能是同一个');
-    if (relB !== '..' && !relB.startsWith('..' + path.sep) && !path.isAbsolute(relB)) {
+    /* 空串是同一目录（win32 大小写不敏感）；`..backup` 仍在源内，父目录只有 `..`/`..\`。
+     * 【用 canonical 判包含】除了大小写/尾斜杠，还要看穿 junction/symlink：
+     * 目标路径经链接实际指回源目录内部时，原始字符串看起来在源外，照样会无限递归。
+     * canonical 对尚不存在的目标会解析到最近的已存在祖先再拼回尾段。 */
+    const srcCan = pathGuard.canonical(srcDir);
+    const destCan = pathGuard.canonical(destDir);
+    if (!srcCan || !destCan) throw new Error('备份路径无效');
+    if (srcCan === destCan) throw new Error('源目录与备份位置不能是同一个');
+    if (destCan.startsWith(srcCan.replace(/\\+$/, '') + '\\')) {
       throw new Error('备份位置不能放在源目录里面（会无限递归）');
     }
     return { srcDir, destDir };

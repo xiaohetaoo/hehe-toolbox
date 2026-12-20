@@ -67,6 +67,9 @@ t('W1 渲染层引用的 UMD 模块都在 index.html 里加载了', () => {
       const name = m[1];
       if (!exportsMap.has(name)) continue;         // 不是 lib 模块，跳过
       const libPath = exportsMap.get(name);
+      /* js/op-journal.js 不再占首屏，由 js/tool-loader.js 的 EXTRA_DEPS 成对按需加载
+       * （lib/op-journal.js 排在它前面）；这里只跳过这一对，其它缺失仍报红。 */
+      if (libPath === 'lib/op-journal.js' && rel === 'js/op-journal.js') continue;
       if (scriptAt(libPath) < 0) missing.push(name + '（' + libPath + '）← ' + rel);
     }
   }

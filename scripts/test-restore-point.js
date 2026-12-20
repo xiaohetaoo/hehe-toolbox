@@ -6,7 +6,7 @@
  * 而且它要管理员。真机跑需要管理员权限与已启用的系统保护，CI 上不可能稳定。
  * 所以：文本形状用样本断言，接线用源码断言（哪条通道归哪个能力）。
  */
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const assert = require('assert');
 const rp = require('../lib/restore-point');
 
@@ -20,7 +20,7 @@ const rp = require('../lib/restore-point');
  * slice 的长度都对不上 —— 表现就是"明明代码是对的，断言却失败"。
  * 这个坑踩过一次。 */
 const SYS_INFO_SRC = (() => {
-  try { return readSrc('ipc/sys-info.js'); }
+  try { return srcText('ipc/sys-info.js'); }
   catch (e) { return ''; }
 })();
 
@@ -89,7 +89,7 @@ t('RP4 百分比缺失时按 used/max 计算（不编造）', () => {
 });
 
 t('RP5 删除通道必须挂上新高危能力（门禁接线）', () => {
-  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
+  const main = (srcText('main.js') + '\n' + SYS_INFO_SRC);
   /* 锁的是：能力登记了却没映射通道 —— 开关拨了不生效，未开启也能删还原点。
    * 这是 acl-repair 那条历史事故的同款（见 CAP_GATED_CHANNELS 里的注释）。 */
   assert.ok(/'restore-point-delete'/.test(main), 'DANGEROUS_CAP_IDS / CAP_TEXT 里没有新能力');
@@ -99,13 +99,13 @@ t('RP5 删除通道必须挂上新高危能力（门禁接线）', () => {
   assert.ok(/'restore-points':\s*\[\s*'restore-point-delete'\s*\]/.test(main),
     'TOOL_DANGEROUS_CAPS 没有登记 restore-points（工具卡片不会标红）');
   /* 锁的是：把整个工具锁死 —— 列表/创建是无害的，锁页会让用户以为功能坏了。 */
-  const app = readSrc('js/app.js');
+  const app = srcText('js/app.js');
   assert.ok(/DELETE_ONLY_TOOLS[^\n]*'restore-points'/.test(app),
     'restore-points 应进 DELETE_ONLY_TOOLS（部分锁定）');
 });
 
 t('RP6 界面：删除必须二次确认且说明会清掉其它卷影副本', () => {
-  const ui = readSrc('js/tools/sys-tools.js');
+  const ui = srcText('js/tools/sys-tools.js');
   const at = ui.indexOf("id: 'restore-points'");
   assert.ok(at >= 0, '找不到 restore-points 工具');
   /* 窗口从 4200 放宽到 4700：R18 给「打开系统还原」补了取不到 rstrui 的提示，
@@ -123,7 +123,7 @@ t('RP6 界面：删除必须二次确认且说明会清掉其它卷影副本', (
 });
 
 t('RP7 创建还原点的描述必须先净化（换行会变成 PS 语句分隔符）', () => {
-  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
+  const main = (srcText('main.js') + '\n' + SYS_INFO_SRC);
   const at = main.indexOf("handle(CH.SYS.RESTORE_CREATE");
   assert.ok(at >= 0, '找不到 restore-create');
   const seg = main.slice(at, at + 900);
@@ -134,7 +134,7 @@ t('RP7 创建还原点的描述必须先净化（换行会变成 PS 语句分隔
 });
 
 t('RP8 删除模式必须白名单，不能 fail-open 到「删全部」', () => {
-  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
+  const main = (srcText('main.js') + '\n' + SYS_INFO_SRC);
   const at = main.indexOf("handle(CH.SYS.RESTORE_DELETE");
   assert.ok(at >= 0, '找不到 restore-delete');
   /* 【切到下一个 handle 为止，不用魔法数字】原先写 slice(at, at + 1100)。

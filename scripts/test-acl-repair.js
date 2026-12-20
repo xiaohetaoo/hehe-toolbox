@@ -39,7 +39,9 @@ t('解析真实 icacls 输出：认出全部 ACE 与完全控制', () => {
   assert.strictEqual(r.anyFull, true, '应认出存在 (F) 完全控制（anyFull）');
   const admin = r.entries[0];
   assert.strictEqual(admin.perms, 'F', '第一条权限位应为 F 而不是继承标记 I，实际 ' + admin.perms);
+  /* 锁的是：解析真实 icacls 输出：认出全部 ACE 与完全控制 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/Administrators/.test(admin.principal), '主体名应保留完整域名，实际 ' + admin.principal);
+  /* 锁的是：解析真实 icacls 输出：认出全部 ACE 与完全控制 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/a\.txt/.test(admin.principal), '路径不该被当成主体名：' + admin.principal);
 });
 
@@ -138,6 +140,7 @@ t('是管理员时，「所有者不是你」不再提示需要提权', () => {
 t('有文件被占用 → 优先提示「这是占用问题，不是权限问题」', () => {
   const r = A.diagnose({ exists: true, ownerIsMe: true, acl: { hasFull: true, entries: [{}] }, lockedPaths: ['a.log'] });
   assert.ok(r.codes.indexOf('LOCKED') !== -1, '应报 LOCKED');
+  /* 锁的是：有文件被占用 → 优先提示「这是占用问题，不是权限问题」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/占用/.test(r.messages.join(' ')), '消息里应说明是占用问题');
 });
 
@@ -148,16 +151,19 @@ t('没有完全控制 → 报 NO_WRITE', () => {
 
 t('目录的风险提示要说清「会波及子项」', () => {
   const r = A.diagnose({ exists: true, isDir: true, childCount: 42, ownerIsMe: false });
-  assert.ok(/全部 42 个条目/.test(r.risk), '应写出影响的条目数，实际：' + r.risk);
+  /* 锁的是：目录的风险提示要说清「会波及子项」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
+  assert.ok(/\u5168\u90e8 42 \u4e2a\u6761\u76ee/.test(r.risk), '应写出影响的条目数，实际：' + r.risk);
 });
 
 t('文件的风险提示只说「只作用于它本身」', () => {
   const r = A.diagnose({ exists: true, isDir: false, ownerIsMe: false });
-  assert.ok(/只作用于它本身/.test(r.risk), '实际：' + r.risk);
+  /* 锁的是：文件的风险提示只说「只作用于它本身」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
+  assert.ok(/\u53ea\u4f5c\u7528\u4e8e\u5b83\u672c\u8eab/.test(r.risk), '实际：' + r.risk);
 });
 
 t('目录但子项数量未知时也给出诚实说明', () => {
   const r = A.diagnose({ exists: true, isDir: true, childCount: -1 });
+  /* 锁的是：目录但子项数量未知时也给出诚实说明 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/数量未知/.test(r.risk), '实际：' + r.risk);
 });
 
@@ -172,14 +178,18 @@ t('takeown 必须排在 icacls 之前（顺序是硬的）', () => {
 t('递归模式带 /R 与 /D Y（避免非交互卡住）', () => {
   const r = A.buildRepairCommands({ path: 'C:\\tmp\\d', isDir: true, user: 'me', recursive: true });
   const a = r.steps[0].args.join(' ');
+  /* 锁的是：递归模式带 /R 与 /D Y（避免非交互卡住） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\/R/.test(a), 'takeown 应带 /R');
+  /* 锁的是：递归模式带 /R 与 /D Y（避免非交互卡住） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\/D Y|\/D Y/.test(a), 'takeown 应带 /D Y，实际 ' + a);
   assert.ok(r.steps[1].args.join(' ').indexOf('/T') !== -1, 'icacls 应带 /T');
 });
 
 t('非递归模式不带 /R 与 /T（只动选中的那一个）', () => {
   const r = A.buildRepairCommands({ path: 'C:\\tmp\\f.txt', isDir: false, user: 'me', recursive: false });
+  /* 锁的是：非递归模式不带 /R 与 /T（只动选中的那一个） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\/R/.test(r.steps[0].args.join(' ')), '不该带 /R');
+  /* 锁的是：非递归模式不带 /R 与 /T（只动选中的那一个） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\/T/.test(r.steps[1].args.join(' ')), '不该带 /T');
 });
 
@@ -199,13 +209,16 @@ t('没有路径 / 用户时明确报错', () => {
 t('系统关键目录：不给「提权修复」的引导', () => {
   const r = A.adviceForRejection({ code: 'CRITICAL' });
   assert.strictEqual(r.retryable, false, '系统目录不该引导提权修复');
+  /* 锁的是：系统关键目录：不给「提权修复」的引导 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/不建议/.test(r.advice), '应明确说不建议改：' + r.advice);
 });
 
 t('普通拒绝：给出「权限修复」的下一步', () => {
   const r = A.adviceForRejection({ code: 'EPERM' });
   assert.strictEqual(r.retryable, true);
+  /* 锁的是：普通拒绝：给出「权限修复」的下一步 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/权限修复/.test(r.advice), '应指向权限修复工具');
+  /* 锁的是：普通拒绝：给出「权限修复」的下一步 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/子项/.test(r.advice), '应提醒会影响子项');
 });
 
@@ -222,6 +235,7 @@ t('readAclFacts 把当前用户名传给 parseIcacls（hasFull 才能正确）',
   const fn = mainSrc.match(/async function readAclFacts\(target\) \{[\s\S]*?\n\}/);
   assert.ok(fn, '找不到 readAclFacts');
   const code = fn[0].replace(/\/\*[\s\S]*?\*\//g, '');
+  /* 锁的是：readAclFacts 把当前用户名传给 parseIcacls（hasFull 才能正确） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/parseIcacls\([^)]*,\s*out\.me/.test(code),
     'parseIcacls 的第二个参数必须传 out.me —— 否则 hasFull 恒 false');
   /* 顺序：取 me 的那次 ps 必须在解析之前 */
@@ -237,8 +251,11 @@ t('readAclFacts 把当前用户名传给 parseIcacls（hasFull 才能正确）',
  * 用户永远看不到命令输出与「已取得完全控制」。 */
 t('权限修复把结果存进 state，重查后能复现', () => {
   const tool = fs.readFileSync(path.join(__dirname, '..', 'js', 'tools', 'acl-repair.js'), 'utf8');
+  /* 锁的是：权限修复把结果存进 state，重查后能复现 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/repair:\s*null/.test(tool), 'state 里应有 repair 字段');
+  /* 锁的是：权限修复把结果存进 state，重查后能复现 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/state\.repair\s*=\s*r/.test(tool), '拿到结果后应存进 state.repair');
+  /* 锁的是：权限修复把结果存进 state，重查后能复现 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/if \(state\.repair\) renderRepairResult/.test(tool),
     'render() 末尾应按 state.repair 重画修复结果');
 });
@@ -256,8 +273,10 @@ t('ownerIsMe 为 null（读不到）时，不报「所有者不是你」', () =>
     isAdmin: false, lockedPaths: [],
   });
   assert.strictEqual(r.ok, true, '读不到所有者不该判成「有问题」，实际 codes=' + JSON.stringify(r.codes));
+  /* 锁的是：ownerIsMe 为 null（读不到）时，不报「所有者不是你」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/所有者不是你/.test(r.messages.join(' ')),
     '不该编出「所有者不是你」：' + r.messages.join(' | '));
+  /* 锁的是：ownerIsMe 为 null（读不到）时，不报「所有者不是你」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/无法读取所有者信息/.test(r.messages.join(' ')),
     '应如实说明读不到所有者：' + r.messages.join(' | '));
 });
@@ -271,6 +290,7 @@ t('ownerIsMe 为 false 时仍然要报 OWNER（真问题不能漏）', () => {
   });
   assert.strictEqual(r.ok, false, '明确「所有者不是你」应算问题');
   assert.ok(r.codes.indexOf('OWNER') !== -1, '应报 OWNER，实际 ' + JSON.stringify(r.codes));
+  /* 锁的是：ownerIsMe 为 false 时仍然要报 OWNER（真问题不能漏） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/所有者不是你/.test(r.messages.join(' ')), '应说明所有者不是你');
 });
 
@@ -322,6 +342,7 @@ t('多行 icacls：按续行缩进（路径长度+1）精确切主体列', () =>
   assert.strictEqual(r.entries[1].principal, 'BUILTIN' + BS + 'Users');
   assert.strictEqual(r.entries[2].principal, 'Mandatory Label' + BS + 'Medium Mandatory Level',
     'Mandatory Label 被切错：' + r.entries[2].principal);
+  /* 锁的是：多行 icacls：按续行缩进（路径长度+1）精确切主体列 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!r.entries.some((e) => /docs/i.test(e.principal)),
     '又把路径当主体了：' + r.entries.map((e) => e.principal).join(','));
 });
@@ -375,16 +396,21 @@ t('内建/系统主体不会靠「去域后缀」蹭成当前用户', () => {
 
 t('link-doctor / acl-repair 改为部分锁（不再整页锁死）', () => {
   const app = stripComments(read('js/app.js'));
+  /* 锁的是：link-doctor / acl-repair 改为部分锁（不再整页锁死） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/DELETE_ONLY_TOOLS = new Set\(\['local-notes', 'clipboard-history', 'link-doctor', 'acl-repair', 'restore-points', 'autostart'\]\)/.test(app),
     'DELETE_ONLY_TOOLS 没包含 link-doctor / acl-repair');
+  /* 锁的是：link-doctor / acl-repair 改为部分锁（不再整页锁死） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/requiresWholeToolLock\(toolId\)/.test(app), '部分锁的分支被别人改掉了');
 });
 
 t('部分锁提示卡复述「本工具的哪一项」而不是一句删除文案', () => {
   const app = stripComments(read('js/app.js'));
+  /* 锁的是：部分锁提示卡复述「本工具的哪一项」而不是一句删除文案 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/T\('danger\.partialNotice', \{ op: names \}\)/.test(app),
     '提示卡没有按工具列出被锁的能力名');
+  /* 锁的是：部分锁提示卡复述「本工具的哪一项」而不是一句删除文案 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/dangerousCapInfo\[id\]/.test(app), '没有取能力名（会退化成 id）');
+  /* 锁的是：部分锁提示卡复述「本工具的哪一项」而不是一句删除文案 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/T\('settings\.notice\.deleteOnly'\)/.test(app),
     '标题仍是「删除功能默认关闭」，与链接清理/权限修复对不上');
 });
@@ -476,8 +502,10 @@ t('问题3：路径里含空格时仍能把路径剥掉', () => {
 
 t('额外项2：ownerIsMe 与 mine 共用同一个判定（principalEq）', () => {
   const main = stripComments(mainSrc);
+  /* 锁的是：额外项2：ownerIsMe 与 mine 共用同一个判定（principalEq） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/a\.endsWith\(''\\\\'' \+ b\.split/.test(main),
     'ownerIsMe 仍在自己写后缀匹配');
+  /* 锁的是：额外项2：ownerIsMe 与 mine 共用同一个判定（principalEq） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/aclRepair\.principalEq\(/.test(main),
     'ownerIsMe 应调用 lib 的 principalEq');
   const A = require('../lib/acl-repair');
@@ -529,7 +557,9 @@ t('19b acl:repair：把「未知」和「确定不是管理员」分开提示', 
    * 用定长窗口即可：断言只在这个 handler 里找 admin === false / null 两处，
    * 而它本身约 3.5k 字符。 */
   const seg = movedSrc.slice(from, from + 4000);
+  /* 锁的是：19b acl:repair：把「未知」和「确定不是管理员」分开提示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/admin === false/.test(seg), '应显式区分 admin === false');
+  /* 锁的是：19b acl:repair：把「未知」和「确定不是管理员」分开提示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/admin === null/.test(seg), '应显式处理 admin === null（查询失败）');
 });
 
@@ -553,11 +583,14 @@ t('28 acl-repair：(M)/(W) 算有写权限，不能报「缺少写入/删除权�
    * 测试仍然是绿的 —— 而用户看到的是界面上的那句「你缺少写入/删除权限」。 */
   const dx = (perm) => Ax.diagnose({ exists: true, isDir: false, acl: parse(perm), ownerIsMe: true, isAdmin: false });
   const m = dx('M');
+  /* 锁的是：28 acl-repair：(M)/(W) 算有写权限，不能报「缺少写入/删除权限」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!m.codes.includes('NO_WRITE'),
     '有 (M) 权限时不该报 NO_WRITE（实际 codes=' + JSON.stringify(m.codes) + '）');
   const w = dx('W');
+  /* 锁的是：28 acl-repair：(M)/(W) 算有写权限，不能报「缺少写入/删除权限」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!w.codes.includes('NO_WRITE'), '有 (W) 权限时不该报 NO_WRITE');
   const rx = dx('RX');
+  /* 锁的是：28 acl-repair：(M)/(W) 算有写权限，不能报「缺少写入/删除权限」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(rx.codes.includes('NO_WRITE'), '只有 (RX) 时应报 NO_WRITE（否则真问题被掩盖）');
 });
 

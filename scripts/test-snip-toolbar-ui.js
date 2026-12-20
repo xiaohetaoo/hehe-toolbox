@@ -54,10 +54,10 @@ function __ensureScratch(env) {
   return ['--user-data-dir=' + path.join(__scratchDir, 'udd')];
 }
 
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 /* 同一份源码在 7 条用例里复用。M1 棘轮统计的是 readSrc 调用次数，
  * 每条用例各读一遍会把它白白抬高 6 次。 */
-const SNIP_SRC = readSrc('js/auxwin/snip-2.js');
+const SNIP_SRC = srcText('js/auxwin/snip-2.js');
 
 /* ================= 一、源码断言（不依赖 Electron） ================= */
 

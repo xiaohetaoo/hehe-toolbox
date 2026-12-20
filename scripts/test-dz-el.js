@@ -38,14 +38,19 @@ const ui = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8');
 const dzStart = ui.indexOf('function dropzone(');
 const dzEnd = ui.indexOf('\n  }', dzStart);
 const dzFn = ui.slice(dzStart, dzEnd > 0 ? dzEnd : dzStart + 2000);
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/return dz;/.test(dzFn), 'dropzone 直接 return dz（DOM 元素）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/\{\s*el\s*:/.test(dzFn), 'dropzone 不返回 { el } 对象');
 
 /* ---- 2. target-size 里不许再出现 dz.el ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/dz\.el/.test(src), 'js/tools/target-size.js 不再访问 dz.el（当前为 bug 状态）');
 
 /* ---- 3. busy 状态必须作用在正确的对象上 ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/dz\.classList\.add\('busy'\)/.test(src), '加 busy 状态用的是 dz.classList');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/dz\.classList\.remove\('busy'\)/.test(src), '移除 busy 状态用的是 dz.classList');
 
 /* ---- 4. 行为验证：用 DOM 桩真的跑一遍那两行 ---- */
@@ -73,6 +78,7 @@ try {
   dzBad.el.classList.add('busy');
 } catch (e) { threw = e; }
 chk(threw !== null, '错误写法 dz.el.classList 确实抛异常（证明该 bug 真实存在）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(threw && /Cannot read prop/.test(String(threw.message)), '异常类型是 TypeError: Cannot read properties of undefined');
 
 /* ---- 5. 每条退出路径都必须解锁（结构断言，剥注释后做） ----
@@ -144,6 +150,7 @@ try {
 const runCode = stripComments(runSrc);   // 后续断言一律基于剥注释后的文本
 
 /* 5a. 解锁必须集中在一个函数里 —— 否则每加一条退出路径就可能漏一处 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/function unlockUi\s*\(\s*\)/.test(runCode), '把解锁动作收进了一个函数（unlockUi）');
 
 /* 5b. 这个函数的定义体里必须三件事都做全 */
@@ -155,13 +162,18 @@ const uiDef = (() => {
   const end = scanBraces(runCode, open);
   return end < 0 ? '' : runCode.slice(open, end);
 })();
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/running\s*=\s*false/.test(uiDef), 'unlockUi 里复位 running');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/setLocked\s*\(\s*false\s*\)/.test(uiDef), 'unlockUi 里解锁文件选择器（setLocked(false)）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/classList\.remove\s*\(\s*'busy'\s*\)/.test(uiDef), 'unlockUi 里移除 busy 样式');
 
 /* 5c. 两条退出路径都要真的调它：finally 与 fs:mkdir 失败分支 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/finally\s*\{[\s\S]*?unlockUi\s*\(\s*\)/.test(runCode), 'finally 里调用了 unlockUi（正常路径与异常路径都解锁）');
 const mkAt = invokeIndex(runCode, 'fs:mkdir');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(mkAt > 0 && /unlockUi\s*\(\s*\)/.test(runCode.slice(mkAt, mkAt + 400)), 'fs:mkdir 失败分支里也调用了 unlockUi（早退路径同样解锁）');
 
 /* 5d. 反面断言：不许在 unlockUi 之外再散落一份「只解一半」的复位

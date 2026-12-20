@@ -6,7 +6,7 @@
  * 而归一化规则一旦漂移，界面就会开始显示「Microsoft\Windows\...」这种噪音，
  * 或者直接空白。这些规则是纯函数，可以逐条断言。
  */
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const assert = require('assert');
 const inv = require('../lib/startup-inventory');
 
@@ -15,10 +15,10 @@ const inv = require('../lib/startup-inventory');
  * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
  * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。 */
 const SYS_INFO_SRC = (() => {
-  /* 【必须用 readSrc】它会剥注释，与 readSrc('main.js') 格式一致。
+  /* 【必须用 readSrc】它会剥注释，与 srcText('main.js') 格式一致。
    * 裸 readFileSync 保留注释，两份源码格式不一致时切片会错位 ——
    * 表现是"代码明明是对的，断言却失败"。 */
-  try { return readSrc('ipc/sys-info.js'); }
+  try { return srcText('ipc/sys-info.js'); }
   catch (e) { return ''; }
 })();
 
@@ -92,7 +92,7 @@ t('SI6 服务：StartMode 不是 Auto 的必须剔除（注释承诺的兜底原
 });
 
 t('SI5 主进程必须复用这份实现（不是各写一套）', () => {
-  const main = (readSrc('main.js') + '\n' + SYS_INFO_SRC);
+  const main = (srcText('main.js') + '\n' + SYS_INFO_SRC);
   /* 锁的是：INVENTORY 自己复刻一份过滤/排序 —— 两份规则必然漂移。 */
   assert.ok(/startupInventory\.normalizeTasks\(/.test(main), 'autostart:inventory 没有用 normalizeTasks');
   assert.ok(/startupInventory\.normalizeServices\(/.test(main), 'autostart:inventory 没有用 normalizeServices');

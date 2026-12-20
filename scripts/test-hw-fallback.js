@@ -19,9 +19,9 @@
  * 定义处必须被传进去），单改一处仍会红。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
-const SRC = readSrc('ipc/media-ffmpeg.js');
+const SRC = srcText('ipc/media-ffmpeg.js');
 
 /* 锁的是回归「硬件失败直接放弃」。回退逻辑必须真实存在且被 PRESS 用上。 */
 t('R1 PRESS 必须通过 runEncodeWithFallback 跑，而不是裸 spawn', () => {

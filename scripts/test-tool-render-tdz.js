@@ -37,7 +37,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
 const ROOT = path.join(__dirname, '..');
@@ -201,7 +201,7 @@ function checkBlock(blanked, orig) {
 
 /** 把一个文件按 register 块切开并逐个检查。 */
 function checkFile(rel) {
-  const raw = readSrc(rel, { raw: true });
+  const raw = srcText(rel, { raw: true });
   const clean = srcScan.stripComments(raw);
   /* 【先按 clean 的索引切块，再各自抹字符串】
    * 反过来做（先抹全文再 slice）看起来等价，但 blankStrings 会把字符串
@@ -242,7 +242,7 @@ t('TDZ1 「文件内容搜索」不再在 start 声明前引用它（真实崩�
 });
 
 t('TDZ2 「文件内容搜索」的搜索按钮确实绑到了 guard 包装后的 start', () => {
-  const raw = readSrc('js/tools/file-tools.js', { raw: true });
+  const raw = srcText('js/tools/file-tools.js', { raw: true });
   const clean = srcScan.stripComments(raw);
   const i = clean.indexOf("id: 'content-search'");
   assert.ok(i > 0, '找不到 content-search');

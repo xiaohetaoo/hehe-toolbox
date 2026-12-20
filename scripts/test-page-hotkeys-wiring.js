@@ -7,13 +7,13 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');
 /* 【index.html 不能用 readSrc】readSrc 剥 // 注释会把 HTML 内容吃掉。 */
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const app = readSrc('js/app.js');
+const app = srcText('js/app.js');
 const H = require(path.join(ROOT, 'lib', 'hotkey.js'));
 
 let pass = 0, fail = 0;
@@ -66,7 +66,7 @@ t('PW5 已接入的页面组合都是合法的', () => {
     'js/tools/scheduled-backup.js',
   ];
   for (const rel of PAGES) {
-    const src = readSrc(rel);
+    const src = srcText(rel);
     const combos = [...src.matchAll(/combo:\s*'([^']+)'/g)].map((m) => m[1]);
     assert.ok(combos.length > 0, rel + ' 没有注册任何组合');
     const raw = {};

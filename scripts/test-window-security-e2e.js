@@ -8,10 +8,13 @@ const { rmDir } = require('./lib/test-fs');
 async function probe(root, appRoot) {
   const { app, BrowserWindow, ipcMain } = require('electron');
   const { AsyncLocalStorage } = require('async_hooks');
-  const { readSrc, extractFn } = require(path.join(root, 'scripts/lib/harness'));
-  const source = readSrc('main.js', { raw: true });
+  const { srcText, extractFn } = require(path.join(root, 'scripts/lib/harness'));
+  const source = srcText('main.js', { raw: true });
   const security = require(path.join(root, 'lib/window-security'));
-  const wrapper = source.slice(source.indexOf('const handle = (ch, fn)'), source.indexOf('/* 执行外部命令的通用入口。'));
+  const wrapStart = source.indexOf('const handle = (ch, fn)');
+  const wrapEnd = source.indexOf('\nconst { spawnDetached }', wrapStart);
+  if (wrapStart < 0 || wrapEnd < wrapStart) throw new Error('找不到 handle 包装代码边界');
+  const wrapper = source.slice(wrapStart, wrapEnd);
   const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied',
     'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', wrapper + ';return handle;')(
     ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot);

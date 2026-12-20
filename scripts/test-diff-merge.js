@@ -19,7 +19,7 @@ const assert = require('assert');
 /* 读源码走 readSrc（元测试 SA-3 强制）：
  * 它会剥注释，避免注释里引用的示例代码被误命中。 */
 
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /** 复刻 buildText：从 rows + choice 拼出结果文本。 */
 function buildFrom(rows, choice) {
@@ -84,7 +84,7 @@ t('DM5 空字符串行是有意义的行，不能被当成缺失跳过', () => {
 });
 
 t('DM6 真实实现里必须有对应的三条判据（防复刻分叉）', () => {
-  const src = readSrc('js/tools/diff3.js');
+  const src = srcText('js/tools/diff3.js');
   /* 锁的是：真实实现的拼装逻辑被改（删了 null 判断、或改成 push(v || '')），
    * 而这里复刻没跟上 —— 那样本文件的用例就成了测一份过时的副本，
    * 永远绿但毫无意义。 */
@@ -101,7 +101,7 @@ t('DM6 真实实现里必须有对应的三条判据（防复刻分叉）', () =
 });
 
 t('DM7 默认选择策略：只有一方改才自动采信，冲突一律留给用户', () => {
-  const src = readSrc('js/tools/diff3.js');
+  const src = srcText('js/tools/diff3.js');
   const seg = src.slice(src.indexOf('function enterMerge('), src.indexOf('function enterMerge(') + 2200);
   /* 锁的是："冲突行"被自动选成某一侧 —— 那是替用户做决定，
    * 合并结果可能悄悄丢了一方的改动。 */

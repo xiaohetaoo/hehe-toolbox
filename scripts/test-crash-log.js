@@ -378,7 +378,7 @@ t('启动时先读标记再写标记（顺序写反会永远判定正常）', ()
    * 这个 bug 的实际后果是标记被自己的新记录覆盖，永远读到"刚写的"，
    * 于是「上次异常退出」在正常运行时**永远显示 false**，完全看不出来。
    * 所以判据改成：从会话判定块的起点到赋值之间，不允许出现 writeMarker。 */
-  const blockStart = mainSrc.lastIndexOf('if (!process.env.HEHE_SMOKE)', i);
+  const blockStart = mainSrc.lastIndexOf('if (process.env.HEHE_SMOKE) return;', i);
   assert.ok(blockStart > 0, '找不到会话判定块的起点');
   const beforeAssign = mainSrc.slice(blockStart, i);
   // 锁的是：判定前必须先读旧标记（顺序契约，见上一个用例的行为验证）。

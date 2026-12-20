@@ -27,7 +27,7 @@
  */
 const assert = require('assert');
 
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const { FILES_CS } = require('../lib/rm-lockers');
 
 t('FILES_CS 是一段可用的 C# 源码（有命名空间、类、方法）', () => {
@@ -108,7 +108,7 @@ t('Tab 分隔的输出格式与上层解析对得上', () => {
    * 锁的是：C# 侧与 JS 侧的输出协议漂移——两边分别改过之后，
    * 「ERR 行被当成正常行解析」会让一次查询失败显示成「没有进程占用」，
    * 而那正是用户最需要看到错误的一刻。 */
-  assert.ok(/\^ERR\\t/.test(readSrc('ipc/dir-acl-links.js')),
+  assert.ok(/\^ERR\\t/.test(srcText('ipc/dir-acl-links.js')),
     '上层的 ERR 行匹配规则变了，与 C# 侧不再对应');
 });
 

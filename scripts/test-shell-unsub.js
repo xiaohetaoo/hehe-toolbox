@@ -1,7 +1,7 @@
 'use strict';
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 /* 渲染层外壳源码（首帧语言、托盘通知、sub 登记都在这里）。 */
-const appSrc = readSrc('js/app.js', { raw: true });
+const appSrc = srcText('js/app.js', { raw: true });
 /* 主进程源码：shellCleanup / sub 的实现在 main.js 里。 */
 const mainSrc = readMain({ raw: true });
 /* ① 的机制验证：证明「sub 收集 + shellCleanup 统一退订」这个模式真的不累积。
@@ -137,6 +137,7 @@ t('shellCleanup 会调用所有已登记的退订函数', () => {
    * 同一个事件会触发 N 次回调（托盘更新 N 次、通知弹 N 个）。
    * 为什么只能断言形态：本文件另外 3 条用真实 bus 验行为，
    * 但那条验的是"同一个模式如果写对就不累积"，不能证明源码里真的清空了。 */
+  /* 锁的是：shellCleanup 会调用所有已登记的退订函数 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/shellUnsubs\.splice\(0\)/.test(appSrc), 'shellCleanup 里没有清空 shellUnsubs');
   /* 锁的是：只清空数组但不调用退订函数 —— 监听器还在，只是不再被管理，
    * 变成永久泄漏（比不清空更糟：连"重建前统一清理"的机会都没了）。 */

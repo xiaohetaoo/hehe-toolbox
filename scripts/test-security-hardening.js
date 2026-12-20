@@ -247,7 +247,7 @@ t('S6 FFmpeg 下载源固定版本并带 SHA-256；校验不匹配拒绝', async
 
 t('S7 store:set 对 superDropApps 归一化并拒绝子路径写入', () => {
   const main = readMain({ raw: true });
-  const seg = main.slice(handlerIndex(main, 'store:set'), main.indexOf('/* store:remove 已移除'));
+  const seg = main.slice(handlerIndex(main, 'store:set'), main.indexOf('let toolWindows = [];'));
   let handler = null; const writes = [];
   new Function('handle', 'CH', 'storeSet', 'broadcastUiPrefs', 'storeLoad', 'storeLoadFailed', 'storeFutureVersion', 'SuperDropPrefs', 'StoreSchema',
     seg + ';')((ch, fn) => { if (ch === CH.STORE.SET) handler = fn; }, CH,

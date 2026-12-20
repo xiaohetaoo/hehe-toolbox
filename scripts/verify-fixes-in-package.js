@@ -650,11 +650,11 @@ const CHECKS_BY_VERSION = {
     ['js/app.js', 'B5 「工具不存在」用 placeholder 并给返回入口',
       (s2) => /window\.ui\.placeholder\('alert', T\('tool\.notFound'\)/.test(s2)
         && /T\('tool\.backHome'\)/.test(s2)],
-    ['js/app.js', 'B6 面包屑查不到就不 push（不再渲染空层级）',
+    ['js/app-views.js', 'B6 面包屑查不到就不 push（不再渲染空层级）',
       (s2) => /if \(m\) trail\.push/.test(s2) && /if \(t\) trail\.push/.test(s2)],
-    ['js/i18n.js', 'B7 中英都有 notFoundHint',
+    ['js/i18n-dict.js', 'B7 中英都有 notFoundHint',
       (s2) => (s2.match(/'tool\.notFoundHint'/g) || []).length >= 2],
-    ['js/i18n.js', 'B8 设置页语言说明已精简且保留诚实边界',
+    ['js/i18n-dict.js', 'B8 设置页语言说明已精简且保留诚实边界',
       /* 锁的是：说明既不能长到撑高行（77 字→33 字），也不能丢掉
        * 「其余工具页正文仍为中文」这个诚实边界（test-tool-i18n 会校验）。 */
       (s2) => /'settings\.languageDesc': '界面文字与全部工具的名称、描述都跟随此设置；部分工具页正文仍为中文'/.test(s2)],
@@ -1037,6 +1037,29 @@ const CHECKS_BY_VERSION = {
       (s2) => /sub:\s*\['guide',\s*'homeGuide'\]/.test(s2)],
     ['index.html', 'R313 首页引导卡脚本随页面加载',
       (s2) => /<script src="lib\/home-guide\.js"><\/script>/.test(s2)],
+    ['js/ui.js', 'R319 分批渲染下按序号取行：rowAt 复用 rows 表并支持 peekRow',
+      (s2) => /function rowAt\(i\) \{ return items\[i\] \? rows\[i\] \|\| \(rows\[i\] = makeRow\(items\[i\], i\)\) : null; \}/.test(s2)
+        && /function peekRow\(i\)/.test(s2)],
+    ['js/tools/hash.js', 'R319 哈希在飞进度按路径保留，行未建好时由 rowEnd 补画',
+      (s2) => /const inflight = new Map\(\);/.test(s2) && /paintProgress/.test(s2)],
+  ],
+  /* v0.13.0：质量收口——启动崩溃判定/解压独占建文件/设置更新检查/保活复用拆分后的关键实现仍在产物内。 */
+  '0.13.0': [
+    ['main.js', 'R320 启动崩溃会话判定与 runCmd 输出解码/失败处理仍在产物内',
+      (s2) => /function markCrashSession\(\)/.test(s2) && /function decodeRunOutput\(/.test(s2)
+        && /function runCmdFailure\(/.test(s2)],
+    ['ipc/fs-ops.js', 'R320 zip 解压用独占创建避免同名覆盖且解压条目走统一 helper',
+      (s2) => /function openExclusiveExtractFile\(parentAbs, name\)/.test(s2)
+        && /await openExclusiveExtractFile\(parentAbs, name\)/.test(s2)
+        && /async function extractZipEntry\(en, env\)/.test(s2)],
+    ['lib/settings-panel.js', 'R320 设置通用分区拆分为小函数且更新检查清理函数保留',
+      (s2) => /async function drawGeneralBasics\(body, token\)/.test(s2)
+        && /async function beginUpdateDownload\(r\)/.test(s2)
+        && /async function runUpdateCheck\(\)/.test(s2)],
+    ['js/app.js', 'R320 保活复用与统一 pending 消费拆分 helper 仍在产物内',
+      (s2) => /function restoreKeepAliveView\(v, pageKey\)/.test(s2)
+        && /function finishKeepAliveView\(v, rec\)/.test(s2)
+        && /PasteDrop\.consumePending\(rec\.el, v\.toolId\)/.test(s2)],
   ],
 };
 

@@ -24,9 +24,9 @@
  *    转换逻辑很短、且是纯函数，复刻比加载整个工具页可靠；
  *    关键函数（bytesToUtf8Strict / decodeErrHint）直接从源码文本校验存在性。
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 
-const src = readSrc('js/tools/text-codec.js');
+const src = srcText('js/tools/text-codec.js');
 
 t('H1 工具描述必须点明 UTF-8（否则用户以为是 GBK）', () => {
   /* 锁的是：名称带 ASCII、实际是 UTF-8，而文案没说 —— 用户按 GBK 理解，

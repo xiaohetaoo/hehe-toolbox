@@ -9,10 +9,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 
 /* ============ 8) 内容搜索防重入 ============ */
-const ft = readSrc('js/tools/file-tools.js');
+const ft = srcText('js/tools/file-tools.js');
 
 t('CS8-1 start 走统一 guard（不手写 running 标志）', () => {
   const i = ft.indexOf("id: 'content-search'");
@@ -39,7 +39,7 @@ t('CS8-2 不再残留手写的 running 标志', () => {
 
 /* ============ 9) 框选取消 ============ */
 const mainSrc = readMain({ raw: true });
-const rec = readSrc('js/tools/media/screen-rec.js');
+const rec = srcText('js/tools/media/screen-rec.js');
 
 t('SR9-1 主进程的 cancel 分支也发 snip:region（载荷 null）', () => {
   const i = mainSrc.indexOf("if (action === 'cancel' || action === 'region') {");
@@ -73,7 +73,7 @@ t('SR9-3 pickRegion 收到 null 后按"未选择区域"收尾（不再等超时�
 });
 
 /* ============ 10) 分片分割孤儿清理 ============ */
-const fso = readSrc('ipc/fs-ops.js');
+const fso = srcText('ipc/fs-ops.js');
 
 t('SP10-1 madePaths 提到 handler 作用域（后置失败也能访问）', () => {
   /* 分割现在拆成「登记任务的 handle 包装 + splitFileImpl 实现」两段，

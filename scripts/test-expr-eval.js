@@ -9,7 +9,7 @@
  *   2) 任何「试图执行代码」的输入都必须报错，而不是被执行
  */
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const ev = require('../lib/expr-eval');
@@ -125,9 +125,11 @@ t('括号/表达式不完整要报错而不是返回垃圾值', () => {
 
 /* ---- 4. 实现本身不含 eval ---- */
 t('实现源码里没有 eval / Function 构造', () => {
-  const src = readSrc('lib/expr-eval.js');
+  const src = srcText('lib/expr-eval.js');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  /* 锁的是：实现源码里没有 eval / Function 构造 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\beval\s*\(/.test(code), '实现里仍有 eval(');
+  /* 锁的是：实现源码里没有 eval / Function 构造 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/new\s+Function/.test(code), '实现里仍有 new Function');
 });
 

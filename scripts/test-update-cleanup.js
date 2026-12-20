@@ -1,11 +1,11 @@
 'use strict';
-const { t, done, readMain, readSrc } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 /* segFromHandler 统一到 scripts/lib/seg-from-handler.js —— 见那里的文件头说明。 */
 const { segFromHandler, handlerIndex } = require('./lib/seg-from-handler');
 /* 【迁移说明】用例来自 test-round8-fixes.js，原先用 fs.readFileSync(main.js)。
  * 任务 6 之后 ffmpeg:/target:/rec: 等域搬到了 ipc/，所以读「主进程全部源码」——
  * 断言的语义一直是"主进程里有这个实现"，与它在哪个文件无关。 */
-const mainSrc = (readMain({ raw: true }) + '\n' + (async () => { const o = []; for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"]) { try { o.push(readSrc(p)); } catch (e) {} } return o.join('\n'); })());
+const mainSrc = (readMain({ raw: true }) + '\n' + (async () => { const o = []; for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"]) { try { o.push(srcText(p)); } catch (e) {} } return o.join('\n'); })());
 /* 行为验证：update:cleanup 的判定逻辑（不能靠“代码里有 cmpVer”就算数）。
  * 复刻 main.js 里的取舍规则，在临时目录造出各种版本号的包，看谁被删、谁被留。
  */
@@ -136,6 +136,7 @@ t('cmpVer 语义正确', () => {
 fs.rmSync(tmp, { recursive: true, force: true });
 
 t('升级备份有回收逻辑且保留最近几份', () => {
+  /* 锁的是：升级备份有回收逻辑且保留最近几份 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/function pruneExeBackups/.test(mainSrc), '没有 pruneExeBackups');
   const body = (() => {
     const s = mainSrc.indexOf('async function pruneExeBackups');
@@ -144,6 +145,7 @@ t('升级备份有回收逻辑且保留最近几份', () => {
   })();
   assert.ok(/\.slice\(keep\)/.test(body), '没有按保留数截断');
   assert.ok(/\.bak\./.test(body), '没有识别带时间戳的备份');
+  /* 锁的是：升级备份有回收逻辑且保留最近几份 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/update:cleanup/.test(mainSrc), 'update:cleanup 应存在');
   // 接入点
   const uc = mainSrc.slice(handlerIndex(mainSrc, 'update:cleanup'));

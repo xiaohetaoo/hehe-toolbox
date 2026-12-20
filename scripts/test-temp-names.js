@@ -9,7 +9,7 @@ const assert = require('assert');
 const path = require('path');
 const T = require('../lib/temp-names');
 
-const { t, done, readMain, readSrc } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 /* 主进程源码：迁移来的 17 号用例要扫全项目查裸 rename。 */
 const mainSrc = readMain({ raw: true });
 
@@ -154,7 +154,7 @@ t('RT1 批量重命名的暂存名：渲染层拼的形态必须被白名单命�
    *      行为层无法发现，因为测试样例是自己造的、不经过渲染层真实拼接）；
    *   ② 时间戳来自批次级变量（同批可辨识、排序不漂移）。
    * 这是「无法行为化」的典型：渲染层拼接逻辑只能在真实页面里触发，CI 跑不了。 */
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   /* 锁的是：拼接模板被改名（.hehe-ren- 前缀丢失）→ 白名单全部失配。 */
   const m = src.match(/\\\.hehe-ren-['"]?\s*\+\s*(\w+)/);
   assert.ok(m, 'file-tools.js 里找不到 .hehe-ren- 临时名拼接（可能已改走生成器，请同步改本用例）');

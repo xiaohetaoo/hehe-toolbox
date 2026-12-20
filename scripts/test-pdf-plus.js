@@ -19,7 +19,7 @@
 const assert = require('assert');
 const path = require('path');
 
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 const PDFLibPath = path.join(ROOT, 'node_modules', 'pdf-lib');
 let PDFLib = null;
@@ -29,7 +29,7 @@ t('PP1 中文水印的判定与拒绝（标准字体只能 Latin-1）', () => {
   /* 锁的是：isLatin1 判据退化（比如只判 ASCII）—— 那样 "CONFIDENTIEL"
    * 这类合法西文水印会被误拒，而中文却可能漏过去。
    * 判据必须与 pdf-lib 的真实能力一致：Latin-1 覆盖 0~0xFF。 */
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：中文水印检测被删 —— 用户会得到乱码 PDF。 */
   assert.ok(/function isLatin1\(/.test(src), '缺少 isLatin1');
   assert.ok(/charCodeAt\(i\) > 0xFF/.test(src),
@@ -129,7 +129,7 @@ t('PP4 瘦身真的变小，且页数与可读性不变', async () => {
 });
 
 t('PP5 三个工具都注册了且都有 render', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   for (const id of ['pdf-watermark', 'pdf-extract-text', 'pdf-slim']) {
     /* 锁的是：某个工具被漏注册（用户看不到入口，或点了空白页）。 */
     assert.ok(src.indexOf("id: '" + id + "'") >= 0, '缺少工具 ' + id);
@@ -139,7 +139,7 @@ t('PP5 三个工具都注册了且都有 render', () => {
 });
 
 t('PP6 扫描件（无文字层）必须给出 OCR 指引', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：空结果只是静默显示 —— 用户以为 PDF 坏了，
    * 而真正该做的是用 OCR。这条指引是这个功能的关键一环。 */
   assert.ok(/没有文字层|是扫描件/.test(src), '缺少扫描件提示文案');
@@ -149,7 +149,7 @@ t('PP6 扫描件（无文字层）必须给出 OCR 指引', () => {
 });
 
 t('PP7 页码「跳过前几页」的语义是排版惯例（跳过页不计数）', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 背景：页码按物理页算（跳 2 页后第 3 页显示 3）与界面提示
    * 「封面/目录通常不计页码」矛盾；书籍排版预期正文第 1 页显示「1」。
    * 修复于审查轮（自审抓到）。 */
@@ -164,7 +164,7 @@ t('PP7 页码「跳过前几页」的语义是排版惯例（跳过页不计数�
 });
 
 t('PP8 平铺水印的循环必须覆盖整页（含旋转出界）', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：平铺范围写成 0..width/0..height —— 旋转后的文字
    * 基线原点在页外，页面边缘会出现没画到的三角区。
    * 正确范围是 -size..2*size（三倍覆盖）。 */
@@ -178,7 +178,7 @@ t('PP8 平铺水印的循环必须覆盖整页（含旋转出界）', () => {
 });
 
 t('PP9 只勾页码（水印文字为空）时字体不能是 null（第四轮审查）', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 背景（真实崩溃）：wantWm 由「水印文字非空」决定，font 原来只在
    * wantWm 为真时 embed；而页码分支 :216 无条件用 font 算文本宽度。
    * 于是「清空水印文字 + 只勾页码 → 生成」必抛 TypeError，

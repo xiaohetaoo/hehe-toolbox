@@ -22,7 +22,7 @@
  * 断言两张卡片各自的 display 跟着变。行为断言，不匹配源码文本。
  */
 const vm = require('vm');
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 
 /* ---- 最小 DOM 桩：只实现 hash.js 用到的那几个方法和属性 ---- */
 function makeEl(tag) {
@@ -88,7 +88,7 @@ function makeUi() {
 
 /* js/tools/hash.js 是 IIFE：从 window.Registry 取 register、从 window.Channels 取通道名，
  * 用户文案走**裸标识符** TT(...)（不是 window.TT），所以 TT 必须挂在沙箱全局上。 */
-const src = readSrc('js/tools/hash.js');
+const src = srcText('js/tools/hash.js');
 
 let captured = null;
 const sandbox = {

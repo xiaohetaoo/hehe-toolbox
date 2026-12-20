@@ -11,9 +11,9 @@
  *      已可见时是 no-op，不会每次重绘都跳动）；
  *   2) 调用必须排在 updateTabOverflowHint 之前 —— 渐隐方向类依据的是
  *      滚动之后的 scrollLeft，顺序反了会把方向类算在旧位置上。 */
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
-const js = readSrc('js/app.js');
+const js = srcText('js/app.js');
 
 let pass = 0, fail = 0;
 function chk(cond, name) {

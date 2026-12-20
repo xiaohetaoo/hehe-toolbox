@@ -20,7 +20,7 @@
  * 每条用例各自读一遍同一份文件会把计数白白抬高 11 次。
  */
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
 let pass = 0, fail = 0;
 const t = (name, fn) => {
@@ -30,12 +30,12 @@ const t = (name, fn) => {
 
 /* CSS 与 HTML 不是 JS，stripComments 会把它们里的 `//` 当成行注释吃掉，
  * 所以这两份取原文；JS 源码一律走默认的剥注释版本。 */
-const APP = readSrc('js/app.js');
-const I18N = readSrc('js/i18n.js');
-const CSS = readSrc('css/app.css', { raw: true });
-const HTML = readSrc('index.html', { raw: true });
-const LIB = readSrc('lib/fav-batch-ui.js');
-const LOGIC = readSrc('lib/fav-batch.js');
+const APP = srcText('js/app.js');
+const I18N = srcText('js/i18n.js') + '\n' + srcText('js/i18n-dict.js');
+const CSS = srcText('css/app.css', { raw: true });
+const HTML = srcText('index.html', { raw: true });
+const LIB = srcText('lib/fav-batch-ui.js');
+const LOGIC = srcText('lib/fav-batch.js');
 const LAZY = require('./lib/tool-manifest-helper').loadLazyLib();
 
 console.log('=== FM1 模块加载与引用 ===\n');

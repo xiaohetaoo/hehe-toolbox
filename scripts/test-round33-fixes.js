@@ -10,10 +10,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { t, readSrc } = require('./lib/harness');
+const { t, srcText } = require('./lib/harness');
 
 t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接上', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：onLeave 里 clearInterval(saveTimer) 之后，保活复用回来不重新
    * render，没有任何地方会重建定时器 —— 界面写着「自动保存 30 秒」，
    * 实际此后永不自动保存。这条只能看源码：定时器是页面闭包里的私有变量，
@@ -34,7 +34,7 @@ t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接�
 });
 
 t('R33-02 开发服务器：日志订阅离页要退、回页要重订', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：服务活在主进程，切页不会停服；原来 onLeave 只退订，
    * 复用时页面不重新 render → 日志窗口永远停在离开那一刻，
    * 用户会以为服务卡死。源码断言：订阅句柄是闭包私有变量。 */

@@ -38,7 +38,7 @@ function __ensureScratch(env) {
   env.TMP = __scratchDir;
   return ['--user-data-dir=' + path.join(__scratchDir, 'udd')];
 }
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 const EXE = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
@@ -51,7 +51,7 @@ function chk(name, ok, detail) {
 
 /* ============ 静态断言（永远跑得到，不依赖 Electron） ============ */
 {
-  const ruler = readSrc('js/auxwin/ruler-2.js');
+  const ruler = srcText('js/auxwin/ruler-2.js');
   /* 锁的是：标尺刻度按 CSS 像素画 → 187.5% 缩放下量什么都偏大 87.5%
    * （实测 innerWidth=601 CSS px，canvas 物理宽 1126）。
    * 只能用源码断言：这个偏差要在特定 dpr 下才显形，
@@ -89,10 +89,10 @@ function chk(name, ok, detail) {
     (mPhys ? ('实为 ' + mPhys[1] + '/' + mPhys[2] + '/' + mPhys[3]) : '找不到常量声明') +
     (mLoop ? '' : '；找不到以 PHYS_MINOR 递增的 phys 循环'));
 
-  const main = readSrc('main.js');
+  const main = srcText('main.js');
   /* 【截图域已搬到 ipc/snip.js】S3/S4/S5 验的是那个窗口的创建方式，
    * 所以读搬走后的实现，而不是在 main.js 里找。 */
-  const snip = readSrc('ipc/snip.js');
+  const snip = srcText('ipc/snip.js');
   /* 锁的是：截屏窗口建好后 setFullScreen(true) → 窗口尺寸被改坏（实测
    * 1369×818 → 1367×855，屏幕 1366×854）、isFullScreen 仍为 false，
    * 截图与屏幕错位被用户描述成"屏幕变形"。 */
@@ -107,7 +107,7 @@ function chk(name, ok, detail) {
   chk('S5 截屏窗口用 setContentBounds 校正（回退 setBounds）',
     /setContentBounds\(bounds\)/.test(snip), '没有 setContentBounds 校正');
 
-  const conv = readSrc('js/tools/convert.js');
+  const conv = srcText('js/tools/convert.js');
   /* 锁的是：13 个函数按钮塞进一个 form-row 靠 flex-wrap 挤成一条 26px 细带，
    * 与上下卡片（输入框 34px、结果 24px 字号）不成比例 —— 用户描述"UI 不和谐"。 */
   chk('S6 计算器键盘分成多组', (conv.match(/calc-keys/g) || []).length >= 3,
@@ -115,7 +115,7 @@ function chk(name, ok, detail) {
   /* 锁的是：结果夹在"表达式"卡里、历史又是另一张卡，视线要跨两次卡片边界。 */
   chk('S7 结果区是独立卡片', /'结果'/.test(conv) && /card-title/.test(conv), '没有独立结果卡');
 
-  const css = readSrc('css/app.css');
+  const css = srcText('css/app.css');
   /* 锁的是：分了组却没有配套样式 —— 仍然是一排等宽未定义的按钮。 */
   chk('S8 .calc-keys / .calc-key 样式已定义',
     /\.calc-keys\s*\{/.test(css) && /\.calc-key\s*\{/.test(css));

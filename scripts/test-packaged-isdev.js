@@ -37,14 +37,14 @@ if (ZIP && fs.existsSync(ZIP)) {
       return null;
     };
     preloadSrc = read('preload.js');
-    mainSrc = read('main.js');
+    mainSrc = read('main.js') + String.fromCharCode(10) + read('ipc/window-manager.js');
     sourceLabel = '打包产物 ' + path.basename(ZIP);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 if (!preloadSrc) {
   preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
-  mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8') + String.fromCharCode(10) + fs.readFileSync(path.join(ROOT, 'ipc', 'window-manager.js'), 'utf8');
   sourceLabel = '工作区源码';
 }
 console.log('测试对象:', sourceLabel);

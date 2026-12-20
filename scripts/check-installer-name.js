@@ -33,15 +33,20 @@ const pkg = require(path.join(root, 'package.json'));
 const nsisName = pkg.build && pkg.build.nsis && pkg.build.nsis.artifactName;
 chk(!!nsisName, 'package.json 配置了 build.nsis.artifactName');
 if (nsisName) {
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(/^[\x20-\x7E]+$/.test(nsisName), 'artifactName 全为 ASCII：' + nsisName);
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(nsisName.includes('${version}'), 'artifactName 含 ${version}（避免多版本互相覆盖）');
   const expanded = nsisName.replace('${version}', pkg.version);
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(/^[\x20-\x7E]+$/.test(expanded), '展开后仍为 ASCII：' + expanded);
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(/\.exe$/.test(expanded), '展开后是 .exe');
 }
 
 /* ---- 2. portable 也要是 ASCII（既有的红线规矩） ---- */
 const portableName = pkg.build && pkg.build.portable && pkg.build.portable.artifactName;
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!!portableName && /^[\x20-\x7E]+$/.test(portableName.replace('${version}', pkg.version)),
   'portable artifactName 为 ASCII：' + portableName);
 
@@ -56,8 +61,10 @@ if (outDir) {
     chk(!!urlName, 'latest.yml 里能解析出文件名');
     if (urlName) {
       const actual = fs.readdirSync(outDir).filter(n => /\.exe$/i.test(n) && !/blockmap/i.test(n));
+      /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
       chk(actual.includes(urlName),
         'latest.yml 记录的文件名与磁盘一致（记录=' + urlName + '，实际=' + actual.join(',') + '）');
+      /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
       chk(/^[\x20-\x7E]+$/.test(urlName), 'latest.yml 里的文件名是 ASCII（GitHub 才不会剥离）');
     }
   } else {

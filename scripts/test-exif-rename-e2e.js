@@ -26,7 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const { loadFsOpsHandlers } = require('./lib/load-fs-ops-handlers');
 const exif = require('../lib/exif');
 
@@ -219,7 +219,7 @@ t('生成的文件名就是拍摄时间，不是文件修改时间', async () =>
  * 上面那条"逐字复刻"有分叉风险：file-tools.js 改了写法，测试照旧绿。
  * 所以再钉一条，要求调用点确实按对象取 b64。 */
 t('file-tools.js 的 EXIF 预取按 r.b64 取值（不能是裸返回值）', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   const i = src.indexOf('async function ensureExifTimes');
   assert.ok(i > 0, '找不到 ensureExifTimes');
   const seg = src.slice(i, i + 1400);

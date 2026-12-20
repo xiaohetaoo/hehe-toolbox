@@ -82,7 +82,7 @@ function featuresOfTest(spec, testFile, allTestsList) {
       const refs = [
         ...src.matchAll(/path\.join\(ROOT,\s*'([^']+)'(?:,\s*'([^']+)')?/g),
       ].map((m) => (m[2] ? m[1] + '/' + m[2] : m[1]));
-      for (const m of src.matchAll(/readSrc\(\s*'([^']+)'/g)) refs.push(m[1]);
+      for (const m of src.matchAll(/(?:readSrc|srcText)\(\s*'([^']+)'/g)) refs.push(m[1]);
       if (/readMain\(\s*\)/.test(src)) refs.push('main.js');
       for (const r of refs) for (const id of featuresOfFile(spec, r)) hits.add(id);
     } catch (e) { /* 读不到就让调用方按"无归属"处理 */ }

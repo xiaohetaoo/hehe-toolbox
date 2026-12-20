@@ -11,14 +11,14 @@
  */
 const assert = require('assert');
 
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const FileKind = require('../lib/file-kind.js');
 const AppCatalog = require('../lib/app-catalog.js');
 const SuperDropPrefs = require('../lib/super-drop-prefs.js');
 
 /* 同一份源码只读一次：这份测试里 4 条源码契约都锁 js/super-drop.js，
  * 不必每次 readSrc，避免把维护性棘轮的源码读取计数抬高。 */
-const MORE_SRC = readSrc('js/super-drop.js');
+const MORE_SRC = srcText('js/super-drop.js');
 
 t('SD1 每个类型的默认软件与备选都在推荐目录里', () => {
   /* 锁的是：类型表引用了不存在的 appId。界面上会显示「安装 undefined」。 */

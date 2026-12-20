@@ -19,7 +19,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, readMain, readSrc } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 const ROOT = path.resolve(__dirname, '..');
 
 /* 主进程表：直接 require（lib/channels.js 是纯 CommonJS，无 DOM 依赖） */
@@ -137,7 +137,7 @@ t('6h 渲染层引用的 Channels.CHANNELS.X.Y 都在表里（js/ 不过 tsc，�
       const rel = (d + '/' + n).replace(/^\.\//, '');
       /* readSrc 默认剥注释：注释里写着 `Channels.CHANNELS.X.Y` 这种占位说明，
        * 不剥会被当成真实引用。 */
-      const src = readSrc(rel);
+      const src = srcText(rel);
       for (const m of src.matchAll(/Channels\.CHANNELS\.([A-Z0-9_]+)\.([A-Z0-9_]+)/g)) {
         refs.push({ rel, key: m[1] + '.' + m[2] });
       }
@@ -152,6 +152,7 @@ t('6h 渲染层引用的 Channels.CHANNELS.X.Y 都在表里（js/ 不过 tsc，�
 
 t('6e index.html 在 ui.js 之前引入了 channels.js', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  /* 锁的是：6e index.html 在 ui.js 之前引入了 channels.js —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(html.includes('js/channels.js'), 'index.html 未引入 js/channels.js');
   const iCh = html.indexOf('js/channels.js');
   const iUi = html.indexOf('js/ui.js');
@@ -257,7 +258,7 @@ t('6g 表内通道不许在渲染层用字面量调用（迁移做了一半会�
     /* channels.js 本身是常量定义处，当然会出现这些字符串。 */
     if (path.basename(f) === 'channels.js') continue;
     const rel = String(path.relative(ROOT, f)).split(path.sep).join('/');
-    const code = readSrc(rel);
+    const code = srcText(rel);
     code.split('\n').forEach((line, i) => {
       /* 找 invoke('xxx' / send('xxx' / 任意 *Send('xxx' 里的字面量 */
       for (const m of line.matchAll(/\(\s*'([a-z][a-z0-9-]*:[a-z][a-z0-9-]*)'\s*[,)]/g)) {

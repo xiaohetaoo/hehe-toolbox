@@ -36,19 +36,19 @@
 const assert = require('assert');
 const path = require('path');
 
-const { t, done, readSrc, extractFn } = require('./lib/harness');
+const { t, done, srcText, extractFn } = require('./lib/harness');
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'ipc', 'media-ffmpeg.js');
 
 /* 把源码里 listDshowDevices 的实现抠出来，装进一个可注入 spawn/kill 的沙箱里跑。
  * 这样既测的是**真实源码**（不是复制品），又不用起真进程。
  *
- * 【必须用 readSrc({raw:true})，不能用裸 readFileSync】
+ * 【必须用 srcText({raw:true})，不能用裸 readFileSync】
  * scripts/test-source-assertions.js 的 SA-3 会拦 —— 那条规矩的原因是
  * 「裸读会把注释当成代码」，而本文件确实要按源码位置取函数，
  * 所以这里显式要求 raw（要保留注释来定位），且读的是**项目源码**，
  * 必须走 harness 的 readSrc 才能过 SA-3。 */
-const rawSrc = readSrc(SRC, { raw: true });
+const rawSrc = srcText(SRC, { raw: true });
 
 /** 取出 listDshowDevices 函数体文本。 */
 const listFnSrc = extractFn(rawSrc, 'async function listDshowDevices()', 'listDshowDevices');

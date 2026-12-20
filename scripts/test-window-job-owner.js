@@ -138,8 +138,8 @@ t('S5 三档判据互斥且穷尽（不存在第四种结果）', () => {
 
 /* ---------- ③ 主进程侧的接线（只能读源码，说明见下） ---------- */
 
-const { readSrc } = require('./lib/harness');
-const mainSrc = readSrc('main.js');
+const { srcText } = require('./lib/harness');
+const mainSrc = srcText('main.js');
 
 t('W1 独立窗口的 closed 会清掉它启动的任务', () => {
   /* 锁的是：v0.6.0 的 closed 只做 toolWindows.filter，任务变孤儿。

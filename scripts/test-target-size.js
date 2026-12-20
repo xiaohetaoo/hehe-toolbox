@@ -16,8 +16,8 @@ function c(name, fn) {
 /* ---------- planBitrates ---------- */
 /* 读渲染层源码（迁移来的 round14 用例要看 js/tools/target-size.js 的实现）。
  * 用 harness 的 readSrc：它会剥注释，源码断言必须在没有注释干扰的文本上做。 */
-const { readSrc } = require('./lib/harness');
-function read(rel) { return readSrc(rel, { raw: true }); }
+const { srcText } = require('./lib/harness');
+function read(rel) { return srcText(rel, { raw: true }); }
 
 c('10 分钟视频压到 100MB -> 码率合理', () => {
   const r = t.planBitrates({ targetBytes: 100 * 1024 * 1024, durationSec: 600, hasAudio: true });

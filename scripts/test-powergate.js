@@ -2,7 +2,7 @@ const { handlerIndex } = require('./lib/seg-from-handler');
 'use strict';
 const path = require('path');
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 /* 电源门禁回归：v0.1.9 修「等价写法绕过」。
  *
  * 旧实现是行首锚定单层正则，以下写法全部穿透（实测）：
@@ -172,11 +172,13 @@ function assertPowerArgIsWholeCommand(body, label) {
   }
   assert.ok(end > start, label + ' 里 assertPowerAllowed 的实参不完整');
   const arg = body.slice(start, end).trim();
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   assert.ok(/\.join\(\s*' '\s*\)/.test(arg),
     label + ' 没有把 cmd 与 args 拼成整条命令再判 —— 分开判会漏掉 ' +
     '`cmd.exe` + `/c shutdown /s /t 0` 这类组合。实际实参：' + arg);
   /* 必须同时用了命令行主体与 args，而不是只用其中一个。
    * 注意用 /i：实现里变量叫 flatArgs（首字母大写），区分大小写会误判。 */
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   assert.ok(/(cmd|command)/i.test(arg) && /args/i.test(arg),
     label + ' 的判定实参应同时包含命令与参数：' + arg);
   return arg;
@@ -227,14 +229,14 @@ t('取消关机即使未开启也放行', () => {
 
 /* ---- 5. main.js 必须使用这份实现（防空挂） ---- */
 t('main.js 引用了 lib/power-gate 且无本地正则副本', () => {
-  const src = readSrc('main.js');
+  const src = srcText('main.js');
   /* 锁的是：「main.js 引用了 lib/power-gate 且无本地正则副本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   /* 【判据跟到新位置】实现已随 exec/process 域搬到 ipc/exec-process.js。
    * 这一条要锁的是「确实 require 了 lib/power-gate 这个共享实现，
    * 而不是在本文件里抄一份正则副本」—— 搬到哪里都一样成立。 */
-  const execSrc = readSrc('ipc/exec-process.js');
+  const execSrc = srcText('ipc/exec-process.js');
   assert.ok(
     src.includes("require('./lib/power-gate')") || execSrc.includes("require('../lib/power-gate')"),
     '未引用共享实现（main.js 与 ipc/exec-process.js 里都没有）');
@@ -377,6 +379,7 @@ t('6d 未展开的变量 fail-closed，已知变量要能展开', () => {
   assert.strictEqual(PG.isPowerCommand('echo %PATH%'), false, 'echo 只是打印变量，不该拦');
   /* 已知变量展开后应能剥壳 */
   const norm = PG.normalizeCommand('cmd /c %ComSpec% /c shutdown /s');
+  /* 锁的是：6d 未展开的变量 fail-closed，已知变量要能展开 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/%comspec%/.test(norm), 'normalizeCommand 没有展开 %ComSpec%：' + norm);
 });
 

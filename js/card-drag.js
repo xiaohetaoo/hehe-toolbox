@@ -19,21 +19,26 @@
  * 想让它"滑过去"，须先记录旧位置（First）、改完布局量新位置（Last），
  * 再用 transform 从旧位置倒放回新位置（Invert），最后过渡到 0（Play）。
  * 这就是 FLIP —— 只用 transform，不触发布局，60fps 稳。
+ *
+ * ============ FLIP 的测量必须区分「视觉位置」和「布局位置」============
+ * 让位动画进行中时，卡片的 getBoundingClientRect() 带着尚未归零的 transform。
+ * 之前每次 pointermove 都拿它当"新布局位置"，且只要有变化就重新跑一遍 FLIP：
+ * 旧动画还没结束又发一次，dx/dy 会按正在动画中的视觉位置重新算，把卡片
+ * 反射到相反方向（甚至直接甩出内容区），用户看到的就是拖拽时整片卡片消失、
+ * 原位置留下大片空白。所以这里：
+ *   · 目标序号只按布局位置计算（offsetLeft/offsetTop，天然不含 transform）
+ *   · 只有占位块序号真的变了才动 DOM / 跑 FLIP
+ *   · FLIP 的起点用「改 DOM 前那一刻的视觉位置」保证连贯，终点用「改 DOM 后
+ *     的布局位置」保证不会把动画中间态当成落点
  */
 
 (function (root) {
-  /** 正在被拖的卡片 */
-  let dragging = null;
-  /** 拖拽会话的状态 */
-  let session = null;
-
   const DRAG_THRESHOLD = 4;      // 移动超过 4px 才算拖拽（区分点击）
   const LIFT_SCALE = 1.03;       // 拿起时放大
   const RETURN_MS = 180;         // 取消时回弹
 
   /**
-   * 读一个元素的「视觉位置」用于 FLIP。
-   * 用 getBoundingClientRect 而不是 offsetTop —— 后者不含滚动影响。
+   * 读一个元素的「视觉位置」（含 FLIP transform），用于拖拽让位动画的起点。
    */
   function rectOf(el) {
     const r = el.getBoundingClientRect();
@@ -41,27 +46,73 @@
   }
 
   /**
-   * 对所有卡片做 FLIP 动画：从 oldRects 的位置滑到当前位置。
+   * 读一个元素的「布局位置」：offsetLeft/offsetTop 不受 transform 影响。
+   * 让位动画进行中时 getBoundingClientRect 会带着过渡中的位移，不能用来
+   * 判断"卡片真正该落在哪"。假 DOM（测试环境）没有 offsetLeft，退回 rectOf。
+   */
+  function layoutBoxOf(el) {
+    if (el && typeof el.offsetLeft === 'number' && typeof el.offsetTop === 'number' &&
+        el.offsetParent && typeof el.offsetParent.getBoundingClientRect === 'function') {
+      const parent = el.offsetParent;
+      const pr = parent.getBoundingClientRect();
+      return {
+        left: pr.left + (parent.clientLeft || 0) + el.offsetLeft,
+        top: pr.top + (parent.clientTop || 0) + el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      };
+    }
+    return rectOf(el);
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return !!(root && typeof root.matchMedia === 'function' &&
+        root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * 对一批卡片做 FLIP 动画：从 oldRects 里记录的视觉位置滑到当前布局位置。
+   * 整批先写入起始 transform、统一强制回流一次、再统一切到过渡终点，
+   * 避免逐张读写交错引起的布局抖动。
+   *
    * @param {HTMLElement[]} cards
-   * @param {Map<HTMLElement, object>} oldRects
+   * @param {Map<HTMLElement, object>} oldRects 改 DOM 前各卡片的视觉位置
    * @param {number} duration ms
    */
   function flip(cards, oldRects, duration) {
+    if (!Array.isArray(cards) || !cards.length) return;
+    const pending = [];
     for (const el of cards) {
-      const before = oldRects.get(el);
+      const before = oldRects && typeof oldRects.get === 'function' ? oldRects.get(el) : null;
       if (!before) continue;
-      const after = rectOf(el);
+      const after = layoutBoxOf(el);
       const dx = before.left - after.left;
       const dy = before.top - after.top;
       /* 位置没变就不动 —— 避免给没动的卡片也加一次动画（会闪） */
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-
-      el.style.transition = 'none';
-      el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-      /* 强制读一次布局，让上面的 transform 生效（否则浏览器会合并掉） */
-      void el.offsetWidth;
-      el.style.transition = 'transform ' + duration + 'ms cubic-bezier(.2,.8,.2,1)';
-      el.style.transform = '';
+      pending.push({ el, dx, dy });
+    }
+    if (!pending.length) return;
+    if (prefersReducedMotion()) {
+      for (const p of pending) {
+        p.el.style.transition = '';
+        p.el.style.transform = '';
+      }
+      return;
+    }
+    for (const p of pending) {
+      p.el.style.transition = 'none';
+      p.el.style.transform = 'translate(' + p.dx + 'px,' + p.dy + 'px)';
+    }
+    /* 强制读一次布局，让上面的起始 transform 生效（否则浏览器会合并掉） */
+    void pending[0].el.offsetWidth;
+    for (const p of pending) {
+      p.el.style.transition = 'transform ' + duration + 'ms cubic-bezier(.2,.8,.2,1)';
+      p.el.style.transform = '';
     }
   }
 
@@ -69,21 +120,18 @@
    * 让一个网格支持拖拽排序。
    *
    * @param {HTMLElement} gridEl 容器（.tool-grid）
-   * @param {object} opts
-   * @param {()=>string[]} opts.getOrder   取当前 id 序
-   * @param {(ids:string[])=>void} opts.onReorder 排序完成后回调（用于持久化）
-   * @param {(el:HTMLElement)=>string|null} opts.idOf 从元素取工具 id
-   * @returns {{destroy:Function}}
-   */
-  /**
-   * @param {HTMLElement} gridEl
    * @param {{idOf?: Function, onReorder?: Function, getOrder?: Function}} [opts]
+   * @returns {{destroy:Function}}
    */
   function attach(gridEl, opts) {
     if (!gridEl || typeof gridEl.addEventListener !== 'function') {
       return { destroy() {} };
     }
     const o = opts || {};
+    /* 拖拽会话放在每个 attach 实例内部：收藏页和模块页各挂各的网格，
+     * 共用模块级 session/dragging 时两个网格会互相覆盖状态。 */
+    let session = null;
+    let dragging = null;
     /* 只有真正挂了拖拽的网格才显示抓取光标；快捷启动等复用 .tool-card
      * 但没有拖拽的卡片不能暗示“可拖”，否则用户按下发现拖不动。 */
     if (gridEl.classList) gridEl.classList.add('card-drag-enabled');
@@ -96,6 +144,14 @@
     function idOfEl(el) {
       if (typeof o.idOf === 'function') return o.idOf(el);
       return el && el.dataset ? (el.dataset.toolId || null) : null;
+    }
+
+    /* 相对网格的布局位置：和滚动位置无关，用来判断「这次重排到底谁真的换了格」。
+     * 如果直接用视口坐标，拖拽途中滚轮滚一下就会让所有卡片看起来都"移动了"。 */
+    function gridLocalOf(el) {
+      const box = layoutBoxOf(el);
+      const g = gridEl.getBoundingClientRect();
+      return { left: box.left - g.left, top: box.top - g.top, width: box.width, height: box.height };
     }
 
     /* ---- 拖完不能顺带触发 click ----
@@ -112,8 +168,22 @@
     }
     document.addEventListener('click', onClickCapture, true);
 
+    /* 让位动画结束后把内联 transition 清掉，否则 .tool-card 自己的 hover 过渡
+     * （box-shadow / border-color / background）会被一行内联 transition 永久覆盖。 */
+    function onFlipEnd(e) {
+      if (!e || e.propertyName !== 'transform') return;
+      const el = e.target;
+      if (!el || el === dragging) return;
+      if (!el.classList || !el.classList.contains('tool-card')) return;
+      if (el.style && el.style.transition) el.style.transition = '';
+    }
+    gridEl.addEventListener('transitionend', onFlipEnd);
+
     /* ---- 按下：记录起点，先不进入拖拽 ---- */
     function onPointerDown(e) {
+      if (e.isPrimary === false) return;
+      /* 已经有拖拽在进行时忽略第二根手指/第二个指针，不能覆盖当前会话 */
+      if (session && session.started) return;
       /* 只处理鼠标左键 / 触摸 / 笔 */
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const el = e.target && e.target.closest ? e.target.closest('.tool-card') : null;
@@ -125,6 +195,8 @@
         el,
         startX: e.clientX,
         startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
         pointerId: e.pointerId,
         started: false,
         originRect: rectOf(el),
@@ -134,9 +206,15 @@
     /* ---- 移动：超过阈值才真正开始拖 ---- */
     function onPointerMove(e) {
       if (!session || e.pointerId !== session.pointerId) return;
-      /* 【鼠标没按键却收到 move】上一轮的 pointerup 丢在了窗口外，session 还留着；
-       * 不丢掉的话卡片会"自己被拖走"（用户只是把鼠标划过网格）。 */
-      if (e.pointerType === 'mouse' && e.buttons === 0) { session = null; return; }
+      /* 【鼠标没按键却收到 move】上一轮的 pointerup 丢在了窗口外（没有指针捕获时
+       * 很常见），此时不能只把 session 置空 —— 那样被拖卡片会永远留在 body、
+       * 占位块和 body 的拖拽类也永远留着。按当前位置正常落位并完整清理。 */
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        const s = session;
+        session = null;
+        if (s && s.started) finishDrag(s, undefined, undefined, false);
+        return;
+      }
       if (!session.started) {
         const dx = e.clientX - session.startX;
         const dy = e.clientY - session.startY;
@@ -160,6 +238,21 @@
       if (session && !session.started && e.pointerId === session.pointerId) session = null;
     }
 
+    function onWindowBlur() {
+      if (!session || !session.started) return;
+      const s = session;
+      session = null;
+      finishDrag(s, undefined, undefined, false);
+    }
+
+    function onLostPointerCapture(e) {
+      if (!session || !session.started) return;
+      if (e && e.pointerId !== session.pointerId) return;
+      const s = session;
+      session = null;
+      finishDrag(s, undefined, undefined, false);
+    }
+
     function beginDrag() {
       const el = session.el;
       dragging = el;
@@ -176,17 +269,30 @@
        * css/app.css 里早就写了 `body.card-dragging-active { user-select: none; }`，
        * 但从来没有代码加过这个类 —— 规则一直悬空，等于没写。 */
       document.body.classList.add('card-dragging-active');
+      /* 上一次拖拽的落位 transition 可能还没结束；先清掉，让 .tool-card-dragging
+       * 自己的过渡规则接管，避免残留的 180ms transform 过渡干扰拿起动画。 */
+      el.style.transition = '';
+      el.style.transform = '';
       el.style.width = session.originRect.width + 'px';
       el.style.height = session.originRect.height + 'px';
       /* 放到 body 下，脱离 grid 布局才能自由跟随指针 */
       document.body.appendChild(el);
-      /* 记录其它卡片的旧位置，供让位动画用 */
-      session.othersRects = new Map();
+      /* 记录其它卡片的布局位置（不含 transform），供后续判断哪些卡片真的换了位 */
+      session.layoutRects = new Map();
       for (const c of cards()) {
-        if (c !== el) session.othersRects.set(c, rectOf(c));
+        if (c !== el) session.layoutRects.set(c, gridLocalOf(c));
       }
-      /* 加全局监听：拖到网格外也能继续 */
-      document.addEventListener('pointermove', onPointerMove, true);
+      /* 指针捕获：鼠标拖出窗口外再松开时仍能收到 pointerup，不会卡在拖拽态 */
+      try {
+        if (typeof el.setPointerCapture === 'function' && typeof session.pointerId === 'number') {
+          el.setPointerCapture(session.pointerId);
+        }
+      } catch (e) {}
+      if (typeof el.addEventListener === 'function') el.addEventListener('lostpointercapture', onLostPointerCapture);
+      if (root && typeof root.addEventListener === 'function') root.addEventListener('blur', onWindowBlur);
+      /* 全局 pointerup / pointercancel：拖到网格外也能收到并收尾。
+       * pointermove 在 attach() 时就已挂在 document 上（不能在这里加，更不能在
+       * pointerup 时移除 —— 否则一次拖拽之后第二次就再也拖不动了）。 */
       document.addEventListener('pointerup', onPointerUp, true);
       document.addEventListener('pointercancel', onPointerUp, true);
     }
@@ -199,53 +305,118 @@
         'translate(' + (x - w / 2) + 'px,' + (y - h / 2) + 'px) scale(' + LIFT_SCALE + ')';
     }
 
-    /** 找到指针当前落点对应的插入位置，把占位块移过去 */
-    function updatePlaceholder(x, y) {
-      const all = cards();          // 不含被拖的（已在 body 下）
-      let target = null;
-      for (const c of all) {
-        const r = c.getBoundingClientRect();
-        /* 命中判定：落点在卡片中心点的左上区域就算"插到它前面" */
-        if (x < r.left + r.width / 2 && y < r.top + r.height) { target = c; break; }
-        if (x >= r.left && x <= r.right && y < r.top + r.height / 2) { target = c; break; }
+    /**
+     * 根据指针坐标算「插到第几张卡片之前」。
+     * 按布局行分组，行内按卡片中线判断左右；指针在网格上方 → 最前，
+     * 在网格下方 → 最后。全部用布局位置，不受让位动画中的 transform 影响。
+     * 对当前落点相邻的卡片中线留 6px 死区：指针停在两格边界上时手指微抖
+     * 不会让占位块在两个位置之间反复横跳。
+     */
+    function insertionIndexAt(all, x, y, currentIndex) {
+      if (!all.length) return 0;
+      const rows = [];
+      for (let i = 0; i < all.length; i++) {
+        const r = layoutBoxOf(all[i]);
+        const last = rows[rows.length - 1];
+        if (!last || Math.abs(r.top - last.top) > Math.max(1, Math.min(r.height, last.height) * 0.5)) {
+          rows.push({ top: r.top, bottom: r.top + r.height, height: r.height, items: [] });
+        }
+        const row = rows[rows.length - 1];
+        row.items.push({ index: i, rect: r });
+        if (r.top < row.top) row.top = r.top;
+        if (r.top + r.height > row.bottom) row.bottom = r.top + r.height;
       }
-      const ph = session.placeholder;
-      if (!ph) return;
-      const before = rectOf(ph);
-      if (target) gridEl.insertBefore(ph, target);
-      else gridEl.appendChild(ph);
-      /* 位置变了就做让位动画 */
-      const moved = cards().filter((c) => {
-        const old = session.othersRects.get(c);
-        if (!old) return false;
-        const now = rectOf(c);
-        return Math.abs(old.left - now.left) > 0.5 || Math.abs(old.top - now.top) > 0.5;
-      });
-      if (moved.length) {
-        /* 更新记录，避免下次重复动画 */
-        const snapshot = new Map();
-        for (const c of cards()) snapshot.set(c, rectOf(c));
-        flip(moved, session.othersRects, 160);
-        session.othersRects = snapshot;
+      if (y < rows[0].top) return 0;
+      if (y > rows[rows.length - 1].bottom) return all.length;
+      let row = null;
+      for (const rw of rows) {
+        if (y >= rw.top && y <= rw.bottom) { row = rw; break; }
       }
-      void before;
+      if (!row) {
+        let best = Infinity;
+        for (const rw of rows) {
+          let d = 0;
+          if (y < rw.top) d = rw.top - y;
+          else if (y > rw.bottom) d = y - rw.bottom;
+          if (d < best) { best = d; row = rw; }
+        }
+      }
+      if (!row) return all.length;
+      const SLOP = 6;
+      for (const it of row.items) {
+        const center = it.rect.left + it.rect.width / 2;
+        if (currentIndex === it.index) {
+          if (x > center + SLOP) continue;
+          return it.index;
+        }
+        if (currentIndex === it.index + 1) {
+          if (x >= center - SLOP) return it.index + 1;
+          return it.index;
+        }
+        if (x <= center) return it.index;
+      }
+      return row.items[row.items.length - 1].index + 1;
     }
 
-    function onPointerUp(e) {
-      if (!session || e.pointerId !== session.pointerId) return;
-      const s = session;
-      session = null;
-      document.removeEventListener('pointermove', onPointerMove, true);
+    function currentPlaceholderIndex(ph, all) {
+      let idx = 0;
+      const kids = Array.from(gridEl.children || []);
+      for (const child of kids) {
+        if (child === ph) return idx;
+        if (child && child.classList && child.classList.contains('tool-card')) idx++;
+      }
+      return all.length;
+    }
+
+    /** 找到指针当前落点对应的插入位置，把占位块移过去 */
+    function updatePlaceholder(x, y) {
+      if (!session) return;
+      const all = cards();          // 不含被拖的（已在 body 下）
+      const ph = session.placeholder;
+      if (!ph) return;
+      const currentIndex = currentPlaceholderIndex(ph, all);
+      const nextIndex = insertionIndexAt(all, x, y, currentIndex);
+      if (nextIndex === currentIndex) return;
+      /* 起点：改 DOM 前各卡片此刻的视觉位置（可能正处于上一段让位动画中，
+       * 用当前视觉位置才能无缝接上，而不是跳回旧格位） */
+      const beforeVisual = new Map();
+      for (const c of all) beforeVisual.set(c, rectOf(c));
+      const target = all[nextIndex] || null;
+      if (target) gridEl.insertBefore(ph, target);
+      else gridEl.appendChild(ph);
+      /* 终点：改 DOM 后的布局位置（不受 transform 影响） */
+      const nextLayouts = new Map();
+      const moved = [];
+      for (const c of all) {
+        const next = gridLocalOf(c);
+        nextLayouts.set(c, next);
+        const old = session.layoutRects && session.layoutRects.get(c);
+        if (!old || Math.abs(old.left - next.left) > 0.5 || Math.abs(old.top - next.top) > 0.5) moved.push(c);
+      }
+      session.layoutRects = nextLayouts;
+      if (moved.length) flip(moved, beforeVisual, 160);
+    }
+
+    function finishDrag(s, cancelX, cancelY, swallow) {
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);
+      if (root && typeof root.removeEventListener === 'function') root.removeEventListener('blur', onWindowBlur);
+      try {
+        const el0 = s.el;
+        if (el0 && typeof el0.removeEventListener === 'function') el0.removeEventListener('lostpointercapture', onLostPointerCapture);
+        if (el0 && typeof el0.releasePointerCapture === 'function' && typeof s.pointerId === 'number') {
+          if (typeof el0.hasPointerCapture !== 'function' || el0.hasPointerCapture(s.pointerId)) {
+            el0.releasePointerCapture(s.pointerId);
+          }
+        }
+      } catch (e) {}
       /* 与 beginDrag 成对：漏掉这一句会让全站从此不能选中任何文字 */
       document.body.classList.remove('card-dragging-active');
-
-      if (!s.started) { dragging = null; return; }
 
       const el = s.el;
       const ph = s.placeholder;
       el.classList.remove('tool-card-dragging');
+      el.style.transition = '';
       el.style.transform = '';
       el.style.width = '';
       el.style.height = '';
@@ -257,8 +428,10 @@
         gridEl.appendChild(el);
       }
       dragging = null;
-      /* 真的拖过才需要吞 click（只是按下没移动的不吞，否则点不开工具） */
-      swallowUntil = Date.now() + 400;
+      /* 真的拖过才需要吞 click（只是按下没移动的不吞，否则点不开工具）。
+       * 只有 pointerup 收尾才可能紧跟一次浏览器 click；blur / 失联恢复不吞，
+       * 否则用户切回来后 400ms 内的正常点击会被莫名吃掉。 */
+      if (swallow) swallowUntil = Date.now() + 400;
 
       /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓）
        *
@@ -275,8 +448,8 @@
        * 让这一帧生效，再清空 transform 交给 transition 滑回去。
        * 松手坐标优先用 pointerup 的，pointercancel 没有坐标时退回最后一次移动位置。 */
       const nowRect = rectOf(el);
-      const dropX = Number.isFinite(s.dropX) ? s.dropX : s.lastX;
-      const dropY = Number.isFinite(s.dropY) ? s.dropY : s.lastY;
+      const dropX = Number.isFinite(s.dropX) ? s.dropX : (Number.isFinite(s.lastX) ? s.lastX : cancelX);
+      const dropY = Number.isFinite(s.dropY) ? s.dropY : (Number.isFinite(s.lastY) ? s.lastY : cancelY);
       if (s.originRect && Number.isFinite(dropX) && Number.isFinite(dropY)) {
         /* 拖拽期间卡片中心一直对齐指针（见 positionGhost），落位也从那里起算 */
         const dx = (dropX - s.originRect.width / 2) - nowRect.left;
@@ -308,6 +481,14 @@
       }
     }
 
+    function onPointerUp(e) {
+      if (!session || e.pointerId !== session.pointerId) return;
+      const s = session;
+      session = null;
+      if (!s.started) { dragging = null; return; }
+      finishDrag(s, undefined, undefined, e.type === 'pointerup');
+    }
+
     /* 记录松手坐标（给落位动画用） */
     function rememberDrop(e) {
       if (session && session.started) {
@@ -322,8 +503,8 @@
      * 由 onPointerMove 自己触发：第一次移动时没有任何监听器，onPointerMove 永远
      * 不会被调用，阈值判定、占位块、让位动画、落位、onReorder 整条链一次都没跑过。
      * 现象就是用户看到的"卡片拖不动、拖拽改顺序没做"。
-     * 这里在 attach 时就挂到 document 捕获阶段；beginDrag 里再挂一次是同参重复注册，
-     * 按 DOM 规范会被忽略，不会触发两次。 */
+     * 这里在 attach 时就挂到 document 捕获阶段，并且只在 destroy() 时移除
+     * （以前 onPointerUp 里顺手 remove 了它，导致同页第一次拖完就再也拖不动）。 */
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerup', onPointerEndIdle, true);
     document.addEventListener('pointercancel', onPointerEndIdle, true);
@@ -338,6 +519,7 @@
       destroy() {
         gridEl.removeEventListener('pointerdown', onPointerDown);
         gridEl.removeEventListener('dragstart', onDragStart);
+        gridEl.removeEventListener('transitionend', onFlipEnd);
         if (gridEl.classList) gridEl.classList.remove('card-drag-enabled');
         document.removeEventListener('pointerup', rememberDrop, true);
         document.removeEventListener('pointermove', onPointerMove, true);
@@ -346,20 +528,45 @@
         document.removeEventListener('pointerup', onPointerUp, true);
         document.removeEventListener('pointercancel', onPointerUp, true);
         document.removeEventListener('click', onClickCapture, true);
+        if (root && typeof root.removeEventListener === 'function') root.removeEventListener('blur', onWindowBlur);
+        if (session && session.started) {
+          try {
+            const el0 = session.el;
+            if (el0 && typeof el0.removeEventListener === 'function') el0.removeEventListener('lostpointercapture', onLostPointerCapture);
+            if (el0 && typeof el0.releasePointerCapture === 'function' && typeof session.pointerId === 'number') {
+              if (typeof el0.hasPointerCapture !== 'function' || el0.hasPointerCapture(session.pointerId)) {
+                el0.releasePointerCapture(session.pointerId);
+              }
+            }
+          } catch (e) {}
+        }
         if (dragging) {
           /* 切页/重绘正好发生在拖拽中途时，被拖的卡片在 body 下，占位块还在网格里。
            * 这里必须把卡片换回占位块，否则页面快照里只剩一个空占位，卡片永久消失。 */
           try {
-            const ph = session && session.placeholder;
+            const ph = (session && session.placeholder) ||
+              (typeof gridEl.querySelector === 'function' ? gridEl.querySelector('.tool-card-placeholder') : null);
             if (ph && ph.parentElement) ph.parentElement.insertBefore(dragging, ph);
             else if (dragging.parentElement === document.body) gridEl.appendChild(dragging);
             if (ph) ph.remove();
             dragging.classList.remove('tool-card-dragging');
+            dragging.style.transition = '';
             dragging.style.transform = '';
             dragging.style.width = '';
             dragging.style.height = '';
           } catch (e) {}
+        } else if (session && session.placeholder) {
+          try { session.placeholder.remove(); } catch (e) {}
         }
+        /* 让位动画可能还在进行，连带清掉其它卡片上残留的内联 transition/transform */
+        try {
+          for (const c of cards()) {
+            if (c && c.style) {
+              if (c.style.transition) c.style.transition = '';
+              if (c.style.transform) c.style.transform = '';
+            }
+          }
+        } catch (e) {}
         dragging = null;
         session = null;
         /* 【拖拽态必须在这里也摘掉】body.card-dragging-active 上挂着

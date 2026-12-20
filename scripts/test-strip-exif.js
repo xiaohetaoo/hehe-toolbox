@@ -17,12 +17,12 @@
  */
 const assert = require('assert');
 const path = require('path');
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 /* 抽取 stripExif 的源码文本。
  * 这里必须用 raw（不剥注释）：函数体里有若干注释，剥掉注释后行号与
  * 缩进都会变，`      }` 这个收尾判据就不可靠了。 */
-const SRC_LINES = readSrc(path.join(ROOT, 'js', 'tools', 'media', 'exif-view.js'), { raw: true }).split(/\r?\n/);
+const SRC_LINES = srcText(path.join(ROOT, 'js', 'tools', 'media', 'exif-view.js'), { raw: true }).split(/\r?\n/);
 
 const strip = (() => {
   /* 锁的是：stripExif 的定位方式（函数头 + 第一个 6 空格缩进的 `}`）。

@@ -18,7 +18,7 @@
  * 于是"修了等于没修"。所以这里用**真的 fetch 失败**去验，不是构造一个理想对象。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const NE = require('../lib/net-error');
 
@@ -117,7 +117,7 @@ t('NE7 cause 链有深度上限（环与超长链都不会无限挖）', () => {
 
 /* ============ 接线面 ============ */
 t('NE8 五处网络错误都用上了这份归因（不是各写各的）', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   /* 【这里数的是"接线了几处"，数不算源码断言 —— 它没有匹配任何实现形态】
    * 真正需要匹配文本的只有下面那条"有没有退回 e.message"，已写「锁的是」。
    * 之所以要数：五处 errored 路径分布在五个不同工具页，
@@ -132,7 +132,7 @@ t('NE8 五处网络错误都用上了这份归因（不是各写各的）', () =
 });
 
 t('NE9 index.html 引入了 lib/net-error.js 且早于按需加载器', () => {
-  const html = readSrc('index.html', { raw: true });
+  const html = srcText('index.html', { raw: true });
   const iLib = html.indexOf('lib/net-error.js');
   /* 锁的是：忘了挂 —— 渲染层 window.NetError 未定义，四处全部退回英文。 */
   assert.ok(iLib > 0, 'index.html 没有引入 lib/net-error.js');

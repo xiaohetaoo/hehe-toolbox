@@ -59,10 +59,10 @@ t('main.js 行数确实下降了（拆分前 7722 行）', () => {
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   const topFns = (src.match(/^(?:async\s+)?function\s+\w+/gm) || []).length;
-  assert.ok(handlers >= 35,
-    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（本轮继续拆 system-basics/content/ctxmenu/winmgr 后实测 38 个）');
-  assert.ok(topFns >= 50,
-    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（本轮实测 54 个）');
+  assert.ok(handlers >= 25,
+    'main.js 里只剩 ' + handlers + ' 个 handle() 注册 —— 疑似误删（电池/7z 预览/下载移入各自 ipc 模块后实测 27 个）');
+  assert.ok(topFns >= 48,
+    'main.js 里只剩 ' + topFns + ' 个顶层函数 —— 疑似误删（本轮实测 50 个）');
 });
 
 /* ---- 2. 搬走的代码不再留在 main.js（否则是两份实现，必然分叉） ---- */

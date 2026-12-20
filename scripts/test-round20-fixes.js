@@ -8,17 +8,17 @@
  */
 
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 【为什么要把已拆模块的源码一起读】main.js 里 20+ 个 IPC 域正在陆续搬到
  * ipc/*.js。这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js","ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js","ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js","ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js","ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致；
  * 裸读保留注释会让 indexOf 定位与 slice 长度对不上（踩过两次）。 */
 const SPLIT_SRC = (() => {
   const parts = [];
   for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"]) {
-    try { parts.push(readSrc(p)); } catch (e) {}
+    try { parts.push(srcText(p)); } catch (e) {}
   }
   return parts.join('\n');
 })();
@@ -29,16 +29,16 @@ const SPLIT_SRC = (() => {
  * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
  * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。 */
 const SYS_INFO_SRC = (() => {
-  /* 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js","ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js","ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致。
+  /* 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js","ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js","ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + SPLIT_SRC) 格式一致。
    * 裸 readFileSync 保留注释，两份源码格式不一致时切片会错位 ——
    * 表现是"代码明明是对的，断言却失败"。 */
-  try { return readSrc('ipc/sys-info.js'); }
+  try { return srcText('ipc/sys-info.js'); }
   catch (e) { return ''; }
 })();
 const MAIN_ALL_SRC = (() => {
-  const parts = [readSrc('main.js')];
+  const parts = [srcText('main.js')];
   for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js","ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js","ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"]) {
-    try { parts.push(readSrc(p)); } catch (e) {}
+    try { parts.push(srcText(p)); } catch (e) {}
   }
   parts.push(SPLIT_SRC, SYS_INFO_SRC);
   return parts.join(String.fromCharCode(10));
@@ -66,7 +66,7 @@ function seg(src, from, to) {
  * ================================================================== */
 
 t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   const open = seg(src, 'async function openNote', 'function safeNoteName');
   /* 锁的是：openNote 直接把 ta.value 换成磁盘内容；自动保存 30 秒且只对已存在
    * 笔记生效，用户输入后立刻点另一篇就是无提示丢稿。行为上无法在没有 DOM 的
@@ -80,7 +80,7 @@ t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
 });
 
 t('S2 笔记：保存成功才重设快照', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   const save = seg(src, 'async function save(opts)', 'async function exportPdf');
   /* 锁的是：快照原来不存在，保存后仍会被判"脏"，切换时弹出多余确认；
    * 反过来只在真正写盘成功后才重设，失败/取消不能把脏状态洗掉。 */
@@ -90,7 +90,7 @@ t('S2 笔记：保存成功才重设快照', () => {
 });
 
 t('S3 笔记：删除失败必须报错且不冒充成功', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   const del = seg(src, 'async function removeCur', 'searchIn.addEventListener');
   /* 锁的是：旧写法 delete(...).catch(() => {}) 吞掉失败后照样清空编辑区，
    * 文件其实还在。这里锁"await + catch 里 toast + return"的收尾顺序。 */
@@ -153,7 +153,7 @@ t('S6 TTS：rate / volume 非数字不能拼出 [int]NaN', () => {
 });
 
 t('S6b TTS 导出：UI 传 volume 且遵守 5000 字上限', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   const exp = seg(src, '导出 WAV', '使用 Windows 内置语音');
   /* 锁的是：导出按钮原来不传 volume，且不检查长度；5 万字会合成几百 MB
    * 的 WAV 再整块读进内存。两处都要和“朗读”口径一致。 */
@@ -194,7 +194,7 @@ t('S8 贴图：closed 时只删白名单内的临时源图', () => {
  * ================================================================== */
 
 t('S9 剪贴板路径：pathDir/pathName 处理尾部与盘符根', () => {
-  const src = readSrc('js/clip-actions.js');
+  const src = srcText('js/clip-actions.js');
   const blk = seg(src, "actionId === 'pathName'", 'await api.invoke(Ch.CLIP.WRITE_TEXT');
   /* 锁的是：C:\\foo 的"所在目录"会算成 C:（盘符相对路径，语义不是 C:\\）；
    * 目录带尾斜杠时"复制文件名"得到空串。纯 DOM 交互，Node 侧只能锁源码判据。 */
@@ -234,7 +234,7 @@ t('S11 自启备份：store 损坏成非数组时 disable/enable 不抛', () => 
 });
 
 t('S12 快捷启动/命令收藏：store 坏成非数组时仍能读、能加', () => {
-  const src = readSrc('js/tools/launch.js');
+  const src = srcText('js/tools/launch.js');
   /* 锁的是：quicklaunch/commands 被手改成对象或字符串后，
    * load 用 items.entries 抛、add 的 items.push 抛、删除的 findIndex 抛。
    * 用户表现是“页面上一条都没有、点添加报收藏失败”，只能删 hehe-data.json。 */
@@ -252,7 +252,7 @@ t('S12 快捷启动/命令收藏：store 坏成非数组时仍能读、能加', 
 });
 
 t('S13 剪贴板历史：store 坏成非数组时页面仍能读 + 敏感项定期清理', () => {
-  const src = readSrc('js/tools/security.js');
+  const src = srcText('js/tools/security.js');
   /* 锁的是：clipHistory 损坏成对象/字符串后，load 交给 render 与
    * sweepSensitive，前者 items 为空、后者 filter 抛；录制新条目时
    * history.unshift 抛。用户表现为历史页空白、复制也不记录。 */

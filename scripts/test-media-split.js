@@ -110,6 +110,7 @@ t('每个文件恰好一个 register 块（避免拆出「一个大文件 + 一�
 t('shared.js 导出 MediaShared，且每个用到它的文件都真的解构了', () => {
   const shared = fs.readFileSync(path.join(MEDIA_DIR, 'shared.js'), 'utf8');
   for (const k of ['IMG_EXT', 'isImgPath', 'IMG_FILTER', 'loadImg', 'imgDataUrl']) {
+    /* 锁的是：shared.js 导出 MediaShared，且每个用到它的文件都真的解构了 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(new RegExp('window\\.MediaShared\\s*=\\s*\\{[^}]*' + k).test(shared),
       'shared.js 没有导出 ' + k);
   }
@@ -187,9 +188,11 @@ t('全库没有按旧路径读取 js/tools/media.js 的代码', () => {
 /* ---- 7. CI 的工具数统计必须递归 ---- */
 t('CI 的工具数统计是递归的（否则子目录里的 16 个工具会被漏掉）', () => {
   const yml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  /* 锁的是：CI 的工具数统计是递归的（否则子目录里的 16 个工具会被漏掉） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/Get-ChildItem[^\n]*-Recurse/.test(yml),
     'CI 的工具数统计没有递归子目录 —— media 拆分后它只会数到 84 个，' +
     '低于 90 的阈值会直接 throw，报「tool count regressed」而实际一个工具都没少');
+  /* 锁的是：CI 的工具数统计是递归的（否则子目录里的 16 个工具会被漏掉） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/Select-String -Path js\/tools\/\*\.js/.test(yml),
     'CI 仍在用 Select-String -Path js/tools/*.js（不展开子目录）');
 });

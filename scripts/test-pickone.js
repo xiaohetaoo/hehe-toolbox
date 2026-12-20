@@ -13,9 +13,9 @@
  *   2) onClose 的 resolve(null) 与按钮的 resolve(val) 不能颠倒。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
-const SRC = readSrc('js/tools/launch.js');
+const SRC = srcText('js/tools/launch.js');
 
 t('pickOne 按钮回调：resolve(val) 必须先于 md.close()（锁的是"选择后静默失败"回归）', () => {
   /* 定位 pickOne 函数体：从 function pickOne 到下一个顶级 function/register */

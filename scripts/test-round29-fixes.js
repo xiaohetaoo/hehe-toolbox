@@ -7,10 +7,10 @@
  * 这里锁住“disposed + 每轮序号”的组合，避免只修一半。
  */
 const assert = require('assert');
-const { t, readSrc } = require('./lib/harness');
+const { t, srcText } = require('./lib/harness');
 
 t('R29-01 测速页切回后恢复 disposed 与按钮可点', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -21,7 +21,7 @@ t('R29-01 测速页切回后恢复 disposed 与按钮可点', () => {
 });
 
 t('R29-02 测速离开时递增轮次，旧 invoke 不能写回新页面', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -34,7 +34,7 @@ t('R29-02 测速离开时递增轮次，旧 invoke 不能写回新页面', () =>
 });
 
 t('R29-03 旧测速的流事件与 finally 不碰当前轮', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -47,7 +47,7 @@ t('R29-03 旧测速的流事件与 finally 不碰当前轮', () => {
 });
 
 t('R29-04 旧轮 finally 不重新点亮当前轮的按钮', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -58,7 +58,7 @@ t('R29-04 旧轮 finally 不重新点亮当前轮的按钮', () => {
 });
 
 t('R29-05 工具链离开页面后不再启动下一步', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：工具链 cleanup 只递增序号，原 runChain 会把整条链继续跑完，
    * 用户切走后仍在批量改文件；现在每个步骤开始前检查 shouldStop。 */
   assert.ok(/async function runChain\(chain, files, onProgress, shouldStop\)/.test(src),
@@ -69,14 +69,14 @@ t('R29-05 工具链离开页面后不再启动下一步', () => {
 });
 
 t('R29-06 工具链把页面序号作为停止判据传进去', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：只给 runChain 加参数、UI 不传，等于没接。
    * 页面 cleanup 已递增 chainRunSeq，这里必须把它变成 shouldStop。 */
   assert.ok(/\(\) => runToken !== chainRunSeq/.test(src), 'UI 没有把离开页面传给 runChain');
 });
 
 t('R29-07 旧轮进度回调不再写回复用页面', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：cleanup 清掉进度行后，仍在飞的当前步骤会继续 onProgress；
    * 回调不判序号的话，切回来的页面会停在一句过期的“第 X 步”上。 */
   assert.ok(/if \(runToken !== chainRunSeq\) return;[\s\S]{0,120}progressLine\.textContent/.test(src),

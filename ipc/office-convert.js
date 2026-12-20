@@ -46,7 +46,13 @@ module.exports = function register(ctx) {
     } catch (err) {}
     return null;
   }
+  let officeStatusCache = null;
   handle(CH.OFFICE.STATUS, async () => {
+    /* 探测 Office COM 要拉起一次 PowerShell + Word.Application（冷机 1~3 秒）。
+     * 文档转换页、诊断页反复查询时直接复用 5 分钟内的结果，避免每次切页卡顿。 */
+    if (officeStatusCache && Date.now() - officeStatusCache.at < 300000) {
+      return Object.assign({}, officeStatusCache.data);
+    }
     const soffice = findSoffice();
     /* 【必须用 throwOnNonZero，否则恒为 true】
      * 原写法靠 PowerShell 里 `catch{exit 1}` 表达「没装 Office」，但 runCmd 默认
@@ -60,7 +66,9 @@ module.exports = function register(ctx) {
       { timeout: 20000, throwOnNonZero: true });
       office = true;
     } catch (err) { office = false; }
-    return { soffice, office };
+    const data = { soffice, office };
+    officeStatusCache = { at: Date.now(), data };
+    return Object.assign({}, data);
   });
   handle(CH.OFFICE.CONVERT, async (e, { files, target, outDir }) => {
     const soffice = findSoffice();

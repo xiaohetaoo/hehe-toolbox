@@ -21,12 +21,12 @@
  */
 const path = require('path');
 const fs = require('fs');
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
 const ROOT = path.join(__dirname, '..');
-const mainSrc = readSrc('main.js');
-const appSrc = readSrc('js/app.js');
+const mainSrc = srcText('main.js');
+const appSrc = srcText('js/app.js');
 
 /* ============================================================
  * 从源码里取出一个函数/箭头函数，装进受控作用域执行

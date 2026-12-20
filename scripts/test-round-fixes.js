@@ -7,10 +7,10 @@
  */
 const assert = require('assert');
 const path = require('path');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 /* 笔记导出 PDF / Win11 右键菜单已搬到 ipc/system-extra.js。这些断言的语义是
  * 「主进程里有这个实现」，与它住在哪个文件无关；只读 main.js 会永久假红。 */
-const readMainAll = () => readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/system-extra.js');
+const readMainAll = () => srcText('main.js') + String.fromCharCode(10) + srcText('ipc/system-extra.js');
 
 /* ============ 系统通知必须收口，不能抛进状态机 ============ */
 t('NT1 番茄钟的通知经过 try/catch 收口', () => {
@@ -22,7 +22,7 @@ t('NT1 番茄钟的通知经过 try/catch 收口', () => {
    *   · 番茄分支 —— phase / total / remain 全被跳过，界面不再走动。
    * 只能源码断言：要复现得伪造一个会抛的 Notification 并跑满一个周期，
    * 那需要真实计时器与 DOM。 */
-  const s = readSrc('js/tools/life.js');
+  const s = srcText('js/tools/life.js');
   const bare = [];
   for (const m of s.matchAll(/new Notification\s*\(/g)) {
     /* 往上 6 行内必须有 try {（收口函数允许跨几行注释） */
@@ -40,7 +40,7 @@ t('NT2 通知失败时计时状态仍然推进（收口函数自带 try/catch）
    * 收口函数必须自带 try/catch 并吞掉异常 —— 这里是它的形态检查。
    * 【不能只取前 600 字符】函数体里有几行注释，按字符数截会把 catch 切掉
    * （实测假红）。按配平括号取完整函数体。 */
-  const s = readSrc('js/tools/life.js');
+  const s = srcText('js/tools/life.js');
   const at = s.indexOf('function notify(');
   assert.ok(at >= 0, '没有收口的 notify() 助手');
   let depth = 0, end = at;
@@ -60,7 +60,7 @@ t('MD1 modal 注册了 Escape 处理，且只关最上层', () => {
   /* 锁的是：弹窗只能点 × 或点遮罩关闭。项目里每个辅助窗口
    * （pin/ruler/snip）与主搜索框都处理了 Escape，唯独弹窗没有 ——
    * 破坏性操作的二次确认（删文件、关机、目录搬家）只能靠鼠标取消。 */
-  const s = readSrc('js/ui.js');
+  const s = srcText('js/ui.js');
   /* 锁的是：弹窗没有 Escape 处理 / 没有"只关最上层"的判据 */
   assert.ok(/Escape/.test(s), 'ui.js 里没有 Escape 处理');
   /* 锁的是：弹窗没有 Escape 处理 / 没有"只关最上层"的判据 */
@@ -79,7 +79,7 @@ t('MD2 关弹窗一律走 close()，不许 closest().remove()', () => {
   const files = ['js/ui.js', 'js/tools/sys-tools.js', 'js/tools/launch.js'];
   const bad = [];
   for (const f of files) {
-    const s = readSrc(f);
+    const s = srcText(f);
     for (const m of s.matchAll(/closest\(['"]\.modal-mask['"]\)/g)) {
       bad.push(f + ':' + s.slice(0, m.index).split('\n').length);
     }
@@ -134,7 +134,7 @@ t('SC3 所有 BrowserWindow 都调了 hardenWindow', () => {
    * hardenWindow(变量)，只是隔了 15 行以上。
    * 这里按"从 new BrowserWindow 到下一个函数/语句边界"取窗口，
    * 再要求这段里出现 hardenWindow。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
+  const s = srcText('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   const lines = s.split('\n');
   const bad = [];
   for (let i = 0; i < lines.length; i++) {
@@ -152,7 +152,7 @@ t('SC4 hardenWindow 拒绝新开窗口并拦截外链导航', () => {
   /* 锁的是：window.open() 默认会新建一个继承 webPreferences 的窗口；
    * will-navigate 不拦则页面可以跳去任意 http(s) 地址，
    * 跳走之后那个页面就脱离了本应用的控制。 */
-  const s = readSrc('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
+  const s = srcText('main.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
   assert.ok(/setWindowOpenHandler/.test(s), '没有 setWindowOpenHandler');
   /* 锁的是：窗口未拦截新开窗口 / 未拦截外链导航 */
@@ -177,7 +177,7 @@ t('SC5 拿不到打包参数时按生产态处理（不挂测试钩子）', () =
    * 注入失效（参数改名、某窗口忘了传）会让打包版也当自己是开发态，
    * __snipTest / __drawn 常驻，而这正是那段注释自述修过的缺陷。
    * 失败方向必须是关闭。 */
-  const s = readSrc('preload.js');
+  const s = srcText('preload.js');
   /* 锁的是：拿不到打包参数时 isDev 失败开放 —— 打包版常驻测试钩子 */
   const m = s.match(/if \(packaged === null\) \{([\s\S]{0,700}?)\}/);
   assert.ok(m, '找不到 packaged === null 分支');
@@ -230,7 +230,7 @@ t('PDF2 导出等图片解码而不是睡固定时长', () => {
 t('CP1 index.html 的 connect-src 不再允许任意 http/https 主机', () => {
   /* 锁的是：`connect-src 'self' https: http: blob:` —— 任何内容注入都能
    * 把数据发到任意主机。现在必须收成显式白名单。 */
-  const html = readSrc('index.html', { raw: true });
+  const html = srcText('index.html', { raw: true });
   const m = /<meta[^>]*Content-Security-Policy[^>]*content="([^"]+)"/i.exec(html);
   assert.ok(m, '找不到 CSP');
   /* 锁的是：CSP connect-src 过宽 —— 内容注入可外发数据 */
@@ -283,7 +283,7 @@ t('TS3 源码里不再用 toISOString 拼用户可见的文件名', () => {
   const files = ['js/tools/media/screen-rec.js', 'js/tools/office.js'];
   const bad = [];
   for (const f of files) {
-    const s = readSrc(f);
+    const s = srcText(f);
     for (const m of s.matchAll(/toISOString\(\)/g)) {
       bad.push(f + ':' + s.slice(0, m.index).split('\n').length);
     }
@@ -296,7 +296,7 @@ t('SR1 搜索的模块名把英文名也纳入匹配', () => {
   /* 锁的是：modKey 只取 modDef.name（中文）。英文界面下用户输 security
    * 想找「安全与密码」下的工具，模块那一档永远拿不到 ——
    * 而 MODULES 每项都有 nameEn。 */
-  const s = readSrc('js/registry.js');
+  const s = srcText('js/registry.js');
   /* 锁的是：搜索的模块名只含中文 —— 英文界面下按模块搜不到 */
   assert.ok(/modKey/.test(s), '没有 modKey（说明还在用只含中文的 modName）');
   /* 锁的是：搜索的模块名只含中文 —— 英文界面下按模块搜不到 */
@@ -315,7 +315,7 @@ t('SC6 睡眠/锁屏由主进程持久化调度，不再依赖页面定时器', 
    * 会清掉它 —— 用户设了「30 分钟后睡眠」，切到别的工具页就失效了，
    * 界面那句承诺落空。同一个卡片里关机/重启走系统 shutdown 计划（切页不影响），
    * 两种行为不一致最容易让人不信任。 */
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   /* 锁的是：睡眠/锁屏靠页面定时器 —— 切页即失效 */
   assert.ok(/SCHED\.ONCE_ADD/.test(s), '睡眠/锁屏没有走主进程 ONCE_ADD');
   /* 锁的是：睡眠/锁屏靠页面定时器 —— 切页即失效 */
@@ -333,7 +333,7 @@ t('SC7 主进程有一次性的执行逻辑与过期补执行策略', () => {
    * 另外 setTimeout 有 2^31-1ms 上限（约 24.8 天），超过会被当成 1ms
    * 立刻触发 —— 那是灾难性误触发，必须有分段。 */
   /* armOnceAll 已随「周期任务」域搬到 ipc/scheduler.js */
-  const s = readSrc('main.js') + String.fromCharCode(10) + readSrc('ipc/scheduler.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
+  const s = srcText('main.js') + String.fromCharCode(10) + srcText('ipc/scheduler.js');   /* sanitizeNoteHtml 仍在 main.js 本体 */
   /* 锁的是：一次性定时缺启动恢复 / 缺过期策略 / 未处理 setTimeout 上限 */
   assert.ok(/function armOnceAll\(/.test(s), '没有 armOnceAll（启动恢复）');
   /* 锁的是：一次性定时缺启动恢复 / 缺过期策略 / 未处理 setTimeout 上限 */

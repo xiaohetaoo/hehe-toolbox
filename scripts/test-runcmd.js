@@ -110,6 +110,7 @@ t('11a runCmd：非零退出码默认必须抛（防"假成功"），allowNonZer
 
 t('11b office:status 必须用 throwOnNonZero，否则恒返回 office:true', () => {
   const seg = mainSrc.slice(handlerIndex(mainSrc, 'office:status'), handlerIndex(mainSrc, 'office:convert'));
+  /* 锁的是：11b office:status 必须用 throwOnNonZero，否则恒返回 office:true —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/throwOnNonZero:\s*true/.test(seg),
     'office:status 没打开 throwOnNonZero —— PowerShell 里 catch{exit 1} 完全不起作用，没装 Office 也报「可用」');
 });

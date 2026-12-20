@@ -12,7 +12,7 @@
  * 所以这里不只测"能读出来"，还要用**构造的字节**覆盖这些边界。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const exif = require('../lib/exif');
 
@@ -196,7 +196,7 @@ t('index.html 引入了 lib/exif.js（渲染层才拿得到 window.ExifLib）', 
    * <!-- ... --> 整段删掉 —— 我们的 <script> 标签恰好紧跟在一段
    * HTML 注释之后，剥完连标签一起没了，断言必然失败（假红）。
    * 要验的是"标签存不存在"，本来就该看原文。 */
-  const html = readSrc('index.html', { raw: true });
+  const html = srcText('index.html', { raw: true });
   // 锁的是：script 标签真实存在，否则 window.ExifLib 是 undefined。
   assert.ok(/<script src="lib\/exif\.js"><\/script>/.test(html), 'index.html 必须引入 lib/exif.js');
 });

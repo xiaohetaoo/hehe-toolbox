@@ -200,8 +200,10 @@ t('问题4：系统目录/盘符根/别人的家目录仍然要拦', () => {
 
 t('问题4：acl:repair 与 dir:move 都改用 isProtectedForModify', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：问题4：acl:repair 与 dir:move 都改用 isProtectedForModify —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/pathGuard\.isCriticalPath\(target\)/.test(code),
     'acl:repair 仍在用 isCriticalPath（会把家目录下的 Documents 拦掉）');
+  /* 锁的是：问题4：acl:repair 与 dir:move 都改用 isProtectedForModify —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/srcIsCritical:\s*pathGuard\.isCriticalPath\(/.test(code),
     'dir:move 仍在用 isCriticalPath');
   const n = (code.match(/isProtectedForModify/g) || []).length;
@@ -210,8 +212,11 @@ t('问题4：acl:repair 与 dir:move 都改用 isProtectedForModify', () => {
 
 t('问题4：提示语区分系统目录与家目录，不用同一句吓人的话', () => {
   const code = mainSrc;
+  /* 锁的是：问题4：提示语区分系统目录与家目录，不用同一句吓人的话 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/kind === 'SYSTEM'/.test(code), '应针对 SYSTEM 单独给提示');
+  /* 锁的是：问题4：提示语区分系统目录与家目录，不用同一句吓人的话 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/kind === 'OWN_HOME'/.test(code), '应针对 OWN_HOME 单独给提示');
+  /* 锁的是：问题4：提示语区分系统目录与家目录，不用同一句吓人的话 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/请直接选中那个文件或它所在的子文件夹/.test(code),
     '家目录的提示应给出可操作建议，而不是「会导致系统更新失败」');
 });

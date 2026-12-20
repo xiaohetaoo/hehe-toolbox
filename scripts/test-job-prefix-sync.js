@@ -80,6 +80,7 @@ t('main.js 里所有 job id 前缀都在两份表里', () => {
   const rendererKeys = Object.keys(readRendererPrefixes());
   for (const p of uniq) {
     assert.ok(libKeys.includes(p), 'lib/job-id.js 缺少前缀: ' + p);
+    /* 锁的是：main.js 里所有 job id 前缀都在两份表里 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(rendererKeys.includes(p), 'js/job-prefixes.js 缺少前缀: ' + p);
   }
 });
@@ -101,6 +102,7 @@ t('渲染层用的正则前缀与表一致（抽查）', () => {
 
 t('index.html 引入了 job-prefixes.js 且在 ui.js 之前', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  /* 锁的是：index.html 引入了 job-prefixes.js 且在 ui.js 之前 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(html.includes('js/job-prefixes.js'), 'index.html 未引入 job-prefixes.js');
   const iJob = html.indexOf('js/job-prefixes.js');
   const iUi = html.indexOf('js/ui.js');
@@ -129,9 +131,12 @@ t('32 job-id：前缀互为前缀不能串号（通用下载器已改名为 dlg�
 t('9a 测速任务按 speed 前缀认领，不能先到先得', () => {
   const code = stripComments(read('js/tools/net-tools.js'));
   /* 反面：不许再有 `if (!speedId) speedId = d.id` 这种接管任意 id 的写法 */
+  /* 锁的是：9a 测速任务按 speed 前缀认领，不能先到先得 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/if\s*\(\s*!speedId\s*\)\s*speedId\s*=\s*d\.id/.test(code),
     '仍在"先到先得"：别的任务先广播就会抢走 id，曲线画的是别人的数据');
+  /* 锁的是：9a 测速任务按 speed 前缀认领，不能先到先得 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/speed/.test(code), '没有用 speed 前缀判定归属');
+  /* 锁的是：9a 测速任务按 speed 前缀认领，不能先到先得 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/belongsTo|JobPrefix/.test(code), '没有走统一的 belongsTo 判定');
 });
 

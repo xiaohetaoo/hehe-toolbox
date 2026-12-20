@@ -6,11 +6,11 @@
  * 另外一处是 lib/page-lifecycle 自身的 killJobs 作用域写错了。
  */
 const assert = require('assert');
-const { t, readSrc } = require('./lib/harness');
+const { t, srcText } = require('./lib/harness');
 const L = require('../lib/page-lifecycle');
 
 t('R32-01 图片压缩：onEnter 逻辑在真生命周期下也要执行', () => {
-  const src = readSrc('js/tools/media/img-compress.js');
+  const src = srcText('js/tools/media/img-compress.js');
   /* 锁的是：if (lc) / else 互斥时 lc 分支只调 lc.enter()，而 create()
    * 没传 onEnter —— 复用回来清「已离开页面」只在模块未加载分支生效。 */
   assert.ok(/PageLifecycle\.create\('img-compress', \{[\s\S]{0,200}?onEnter\(\) \{/
@@ -38,7 +38,7 @@ t('R32-02 killJobs 只摘本轮任务，不能把别的轮也摘掉', () => {
 });
 
 t('R32-03 音视频信息：探测中离页要把占位收掉', () => {
-  const src = readSrc('js/tools/media/av-info.js');
+  const src = srcText('js/tools/media/av-info.js');
   /* 锁的是：probe() 先把结果区换成「读取媒体信息…」再 await，
    * 离开时只递增序号，那块 loading 没人收 —— 回来是永久转圈。 */
   assert.ok(/let loading = false;/.test(src), '没有记录探测中状态');
@@ -55,7 +55,7 @@ t('R32-03 音视频信息：探测中离页要把占位收掉', () => {
 });
 
 t('R32-04 EXIF 查看：分析中离页不能只留一片空白', () => {
-  const src = readSrc('js/tools/media/exif-view.js', { keepT: true });
+  const src = srcText('js/tools/media/exif-view.js', { keepT: true });
   /* 锁的是：没有「分析中」这个状态位，离页时就无从判断结果区该不该收。 */
   assert.ok(/let analyzing = false;/.test(src), '没有记录分析中状态');
   /* 锁的是：中断文案必须走 TT 词条，否则英文界面会突然冒出中文。 */
@@ -70,7 +70,7 @@ t('R32-04 EXIF 查看：分析中离页不能只留一片空白', () => {
 });
 
 t('R32-05 文本朗读：也走统一生命周期，不再裸注册', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：迁移声称 js/tools 下已无裸 App.onCleanup，朗读这块是漏网的。 */
   assert.ok(/registerPageLifecycle\('text-speak', \{[\s\S]{0,200}?onLeave\(\) \{ doStop\(true\); \}/.test(src),
     '朗读没有接入 registerPageLifecycle');

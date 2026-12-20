@@ -41,28 +41,34 @@ function strip(s) {
 /* ---------- P1-3：文件占用解锁的目录分支 ---------- */
 t('file-unlock 保留 isDir，不再把它 map 掉', () => {
   const src = strip(read('js/tools/file-unlock.js'));
+  /* 锁的是：file-unlock 保留 isDir，不再把它 map 掉 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/isDir:\s*\(typeof x\.isDir === 'boolean'\)/.test(src),
     'onChange 里必须保留 isDir，否则类型信息丢失');
 });
 
 t('file-unlock 不再用不存在的 it.dir 判断', () => {
   const src = strip(read('js/tools/file-unlock.js'));
+  /* 锁的是：file-unlock 不再用不存在的 it.dir 判断 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/it\.dir\b/.test(src),
     'fileList 的字段是 isDir 不是 dir，用 it.dir 恒为 undefined');
 });
 
 t('file-unlock 查询前会 await 确认类型（不靠 undefined 猜）', () => {
   const src = strip(read('js/tools/file-unlock.js'));
+  /* 锁的是：file-unlock 查询前会 await 确认类型（不靠 undefined 猜） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/async function resolveTypes\(/.test(src), '应有查前确认类型的步骤');
   const si = invokeIndex(src, 'fs:stat-multi');
   assert.ok(si > 0, '应调用 fs:stat-multi 确认类型');
+  /* 锁的是：file-unlock 查询前会 await 确认类型（不靠 undefined 猜） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/await\s+$/.test(src.slice(0, si)), 'fs:stat-multi 必须 await（不 await 就等于没确认）');
   /* 【断言的是「必须 await」，不是某个具体实参】
    * round-12 把 resolveTypes 改成只作用于**当轮快照**（resolveTypes(snapshot)）：
    * 原实现直接读 state.items，用户在 stat 返回前改选择时，补类型与发任务
    * 会落到两批不同对象上（目录被送进文件通道，Restart Manager 整批 ERR 5）。
    * 这里要守住的不变量自始至终是「发查询前必须等类型确认完」，与传什么无关。 */
+  /* 锁的是：file-unlock 查询前会 await 确认类型（不靠 undefined 猜） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/await resolveTypes\([^)]*\)/.test(src), 'scan() 必须先 await 它');
+  /* 锁的是：file-unlock 查询前会 await 确认类型（不靠 undefined 猜） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/it\.isDir[\s\S]{0,120}(invoke\('file:who-locks-dir'|WHO_LOCKS_DIR)/.test(src),
     '目录应走 file:who-locks-dir 通道');
 });
@@ -80,20 +86,28 @@ t('文件分支把候选补成 from/to 形状（保留 label/encodings）', () =
   assert.ok(at > 0, '找不到 text:detect-encoding');
   const end = main.indexOf('\n});', at);
   const body = main.slice(at, end > at ? end : at + 3000);
+  /* 锁的是：文件分支把候选补成 from/to 形状（保留 label/encodings） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/from:\s*'原始字节'/.test(body), '文件模式应给出 from = 原始字节');
+  /* 锁的是：文件分支把候选补成 from/to 形状（保留 label/encodings） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/to:\s*c\.label/.test(body), '文件模式应把 label 映射到 to');
+  /* 锁的是：文件分支把候选补成 from/to 形状（保留 label/encodings） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/c\.encodings/.test(body), 'label 缺失时退到 encodings（原字段保留）');
 });
 
 t('渲染层优先读 to，退到 label/encodings —— 两种形状都能显示', () => {
   const src = strip(read('js/tools/mojibake-fix.js'));
+  /* 锁的是：渲染层优先读 to，退到 label/encodings —— 两种形状都能显示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/function labelOf/.test(src) || /const labelOf/.test(src), '应有统一的 labelOf');
+  /* 锁的是：渲染层优先读 to，退到 label/encodings —— 两种形状都能显示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/c\.to\s*\|\|\s*c\.label\s*\|\|\s*c\.encodings/.test(src) ||
+            /* 锁的是：渲染层优先读 to，退到 label/encodings —— 两种形状都能显示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
             /to\s*\|\|\s*core\.label/.test(src) ||
             /row\.to\s*\|\|/.test(src) ||
             /c && \(c\.to \|\| c\.label \|\| c\.encodings\)/.test(src),
     'labelOf 应兼容 to / label / encodings 三种来源');
+  /* 锁的是：渲染层优先读 to，退到 label/encodings —— 两种形状都能显示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\(row\.to \|\| '?'\)/.test(src), '候选表不该再直接读 row.to');
+  /* 锁的是：渲染层优先读 to，退到 label/encodings —— 两种形状都能显示 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\(best\.to \|\| '?'\)/.test(src), '最优结果不该再直接读 best.to');
 });
 
@@ -104,8 +118,10 @@ t('「检查能否无损转码」不再把目标编码写死为 utf-8', () => {
   assert.ok(ci > 0, '找不到 text:can-reencode 的调用点');
   /* 只看这一次调用的实参，不依赖通道写成字面量还是常量 */
   const call = src.slice(ci, ci + 200);
+  /* 锁的是：「检查能否无损转码」不再把目标编码写死为 utf-8 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/best\.text,\s*'utf-8'\)/.test(call),
     '目标编码仍写死 utf-8 —— 只要没有替换字符就必定回「可以转换」');
+  /* 锁的是：「检查能否无损转码」不再把目标编码写死为 utf-8 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/best\.text,\s*encSel\.value\)/.test(call),
     '应把用户选的编码传进去');
 });
@@ -125,9 +141,13 @@ t('目标编码至少提供 GBK 与 UTF-8 两项', () => {
   const arrMatch = src.match(/for \(const \[v, t\] of \[([\s\S]*?)\]\) \{/);
   assert.ok(arrMatch, '找不到目标编码的选项数组（实现可能已改动，请同步更新这条断言）');
   const options = arrMatch[1];
+  /* 锁的是：目标编码至少提供 GBK 与 UTF-8 两项 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\[\s*'gbk'/.test(options), '目标编码选项里没有 GBK（用户选不到，默认值那行的 gbk 不能顶替）');
+  /* 锁的是：目标编码至少提供 GBK 与 UTF-8 两项 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\[\s*'utf-8'/.test(options), '目标编码选项里没有 UTF-8');
+  /* 锁的是：目标编码至少提供 GBK 与 UTF-8 两项 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\[\s*'gb18030'/.test(options), '目标编码选项里没有 GB18030');
+  /* 锁的是：目标编码至少提供 GBK 与 UTF-8 两项 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\[\s*'big5'/.test(options), '目标编码选项里没有 Big5');
 });
 
@@ -157,7 +177,9 @@ t('GBK 不在 Node 原生编码器里 → 结论必须是「需要系统工具�
   const bodyEnd = srcScan.scanBrace(mainSrc, bodyOpen);
   assert.ok(bodyEnd > bodyOpen, '函数体括号不配平');
   const arrowSrc = mainSrc.slice(asyncAt, bodyEnd);   // 到配平的 '}' 为止，含它
+  /* 锁的是：GBK 不在 Node 原生编码器里 → 结论必须是「需要系统工具」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/^async\s*\(/.test(arrowSrc), '抽取起点不是 async 箭头函数：' + JSON.stringify(arrowSrc.slice(0, 40)));
+  /* 锁的是：GBK 不在 Node 原生编码器里 → 结论必须是「需要系统工具」 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\}$/.test(arrowSrc), '抽取的箭头函数不完整：' + JSON.stringify(arrowSrc.slice(-40)));
   assert.ok(arrowSrc.indexOf('supported') > 0, '抽到的片段里没有 supported 判据');
 
@@ -185,7 +207,9 @@ t('text:can-reencode 的 note 会区分原生支持与需要系统工具', () =>
   assert.ok(at > 0, '找不到 text:can-reencode');
   const end = main.indexOf('\n});', at);
   const body = main.slice(at, end > at ? end : at + 3000);
+  /* 锁的是：text:can-reencode 的 note 会区分原生支持与需要系统工具 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/supported/.test(body), '应返回 supported 判据');
+  /* 锁的是：text:can-reencode 的 note 会区分原生支持与需要系统工具 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/系统工具|PowerShell/i.test(body),
     '对非原生编码应明确说需要借助系统工具完成');
 });
@@ -199,16 +223,20 @@ t('file:who-locks-dir 只注册普通文件（目录/链接会让整批查询失
   const main = strip(readMain({ raw: true }));
   const fn = handlerBlock(main, 'file:who-locks-dir');
   assert.ok(fn, '找不到 file:who-locks-dir');
+  /* 锁的是：file:who-locks-dir 只注册普通文件（目录/链接会让整批查询失败） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/readdir\(dir, \{ withFileTypes: true \}\)/.test(fn),
     '应用 withFileTypes 拿 Dirent，避免额外 stat 且不跟随链接');
+  /* 锁的是：file:who-locks-dir 只注册普通文件（目录/链接会让整批查询失败） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/if \(!ent\.isFile\(\)\)/.test(fn),
     '必须只收普通文件 —— 目录和链接都会让整批查询 ERR 5');
+  /* 锁的是：file:who-locks-dir 只注册普通文件（目录/链接会让整批查询失败） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/skipped/.test(fn), '跳过的项要如实计数并说明，不假装扫过全部');
 });
 
 t('file:who-locks-dir 不再把子目录/链接拼进查询列表', () => {
   const main = strip(readMain({ raw: true }));
   const fn = handlerBlock(main, 'file:who-locks-dir');
+  /* 锁的是：file:who-locks-dir 不再把子目录/链接拼进查询列表 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/names\.slice\(0, 200\)|sample\.map/.test(fn),
     '不该再把整批 readdir 结果直接拼成查询列表');
 });
@@ -233,6 +261,7 @@ t('9a parsePsDate 三种形态', () => {
 
 t('9b 渲染层不再渲染出 NaN', () => {
   const code = stripComments(read('js/tools/sys-tools.js'));
+  /* 锁的是：9b 渲染层不再渲染出 NaN —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/function fmtBoot/.test(code), '没有 fmtBoot 防御');
   /* R300 把 fmtBoot 的日期校验拆到 lib/sys-format.js：直接调用真实现验行为，
    * 不再依赖它留在 sys-tools 源码同一个函数体里。 */
@@ -240,6 +269,7 @@ t('9b 渲染层不再渲染出 NaN', () => {
   assert.strictEqual(SF.fmtBoot('not-a-date', () => 'rendered'), '-', 'flat 地调 fmtDate 会把 NaN 渲染成 NaN-NaN-NaN');
   assert.strictEqual(SF.fmtBoot(null, () => 'rendered'), '-', '取不到时应显示 -');
   /* 旧的直算写法必须消失 */
+  /* 锁的是：9b 渲染层不再渲染出 NaN —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/fmtDate\(new Date\(info\.os\.LastBootUpTime\)\.getTime\(\)\)/.test(code),
     '仍在直接 new Date(...).getTime() 传给 fmtDate');
 });

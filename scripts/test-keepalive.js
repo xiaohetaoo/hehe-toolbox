@@ -16,15 +16,15 @@
  * 每一条对应的都是本轮真踩过的坑，不是假设出来的风险。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
  * 断言含义不变，只是搜索范围跟着代码走 —— 设置页绘制逻辑与 app.js 的
  * 外壳代码在语义上是同一个"渲染层"。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
-  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+  try { panel = srcText('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
+  return srcText('js/app.js') + String.fromCharCode(10) + panel;
 };
 
 const SRC = readAppAndSettings();
@@ -33,12 +33,12 @@ const SRC = readAppAndSettings();
 t('KA-1 工具页必须走保活复用路径（不是每次都重建）', () => {
   /* 锁的是：有人把保活逻辑删掉/绕过，退回"每次 innerHTML=''"。
    * 判据是 renderContent 里同时存在"复用判断"和"贴回旧节点"两个动作。 */
-  const i = SRC.indexOf('function renderContent()');
-  assert.ok(i > 0, '找不到 renderContent');
+  const i = SRC.indexOf('function restoreKeepAliveView(');
+  assert.ok(i > 0, '找不到 restoreKeepAliveView');
   const seg = SRC.slice(i, i + 2600);
   /* 锁的是：复用判断被删掉（切回来会整页重建，用户内容全丢）。 */
-  assert.ok(/pageKey && keepAlive\.has\(pageKey\)/.test(seg),
-    'renderContent 里没有保活复用判断 —— 切回来会重建，用户输入与结果全丢');
+  assert.ok(/keepAlive\.get\(pageKey\)/.test(seg),
+    '保活复用函数里没有保活查找 —— 切回来会重建，用户输入与结果全丢');
   /* 锁的是：判断还在、但贴回旧节点那一步没了（保活等于没做）。 */
   assert.ok(/contentEl\.appendChild\(rec\.el\)/.test(seg),
     '复用路径没有把旧 page 节点贴回去 —— 保活等于没做');
@@ -292,7 +292,7 @@ t('KA-13 保活淘汰必须执行该页的清理函数', () => {
 /* 锁的是「受影响的工具页没有把 UI 同步回 idle」。
  * 这是 P1 的第二半：光恢复清理函数还不够，界面必须与真实状态一致。 */
 t('KA-14 剪贴板自动记录：清理时开关要打回关、复用时按真实状态重刷', () => {
-  const s = readSrc('js/tools/security.js');
+  const s = srcText('js/tools/security.js');
   /* 锁的是：清理只置停 watching 而不动开关 —— 显示"开"但没在采。 */
   assert.ok(/watchSw\.set\(false\)/.test(s), 'security 清理没有把自动记录开关打回关');
   /* 锁的是：缺少 onEnter 重刷（渲染层重建后视觉与实际分叉）。 */
@@ -300,7 +300,7 @@ t('KA-14 剪贴板自动记录：清理时开关要打回关、复用时按真�
 });
 
 t('KA-15 进程自动刷新：清理时开关要打回关、复用时重刷', () => {
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   /* 锁的是：清理只清 timer 不改开关 —— 显示"自动刷新开"而实际已停。 */
   assert.ok(/autoSw\.set\(false\)/.test(s), 'sys-tools 清理没有把自动刷新开关打回关');
   /* 锁的是：sched:once-fired 订阅没有可重绑的入口 —— 复用后收不到通知。 */
@@ -308,7 +308,7 @@ t('KA-15 进程自动刷新：清理时开关要打回关、复用时重刷', ()
 });
 
 t('KA-16 录屏：离开必须停录、UI 复位、复用时按真实状态重刷', () => {
-  const s = readSrc('js/tools/media/screen-rec.js');
+  const s = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：清理里没有把 recording 提前置 false ——
    * 复用后仍显示"录制中"、点停止会对已结束的录制二次发 STOP。 */
   assert.ok(/recording = false;/.test(s), 'screen-rec 清理没有把 recording 复位');

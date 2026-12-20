@@ -99,7 +99,7 @@ t('MI6 Registry 导出了 modIntro', () => {
 });
 
 t('MI7 首页卡片渲染 .hc-intro，模块页渲染 .th-intro', () => {
-  const s = read('js/app.js');
+  const s = read('js/app.js') + String.fromCharCode(10) + read('js/app-views.js');
   /* 锁的是：两个渲染位置都真的用了 intro。
    * 只加字段不渲染 = 白改；只渲染一处 = 另一半用户看不到。 */
   assert.ok(/hc-intro/.test(s), '首页卡片应有 .hc-intro');

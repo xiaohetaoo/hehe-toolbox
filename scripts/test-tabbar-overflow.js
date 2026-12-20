@@ -1,7 +1,7 @@
 /* 标签栏溢出提示的不变量测试（CSS/JS 跨文件契约）。
  * jsdom 无 layout：clamp() 实际值、min-width、mask-image、scrollWidth 都取不到，
  * 这些契约只能用源码断言锁；每条断言上方三行内写明「锁的是」。 */
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
 let pass = 0, fail = 0;
 function chk(cond, name) {
@@ -11,8 +11,8 @@ function chk(cond, name) {
 
 /* 锁的是：CSS 是样式表不是 JS，lib/src-scan 的 stripComments 面向 JS 语法，
  * 对块注释交织的 CSS 会错位；这里的断言锚定完整规则行，raw 文本即可稳定匹配。 */
-const css = readSrc('css/app.css', { raw: true });
-const js = readSrc('js/app.js');
+const css = srcText('css/app.css', { raw: true });
+const js = srcText('js/app.js');
 
 /* 锁的是：min-width:44px 是「压缩到可读下限后转滚动」策略的载体；
  * 旧值 0（无限压缩）实测 13 标签时 tab-label 只剩 0~6px，全部退化为死图标。

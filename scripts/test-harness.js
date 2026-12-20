@@ -90,13 +90,13 @@ t('同步通过但漏调 done', () => {});
 
 /* ---- 5. readSrc 默认剥注释，raw 可选 ---- */
 {
-  const code = H.readSrc('lib/expr-eval.js');
+  const code = H.src('lib/expr-eval.js');
   chk(typeof code === 'string' && code.length > 100, 'readSrc 能读到源码');
   /* 锁的是：「多行失败」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   chk(!code.includes('/*'), 'readSrc 默认剥掉块注释');
-  const raw = H.readSrc('lib/expr-eval.js', { raw: true });
+  const raw = H.src('lib/expr-eval.js', { raw: true });
   chk(raw.includes('/*'), 'raw:true 保留注释');
   chk(raw.length > code.length, '剥注释后应更短');
 }

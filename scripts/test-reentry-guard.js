@@ -193,20 +193,26 @@ t('图片查重「没选文件夹」会复位', () => {
 
 t('办公转换「非 PDF 转 DOCX」会复位', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'office.js'), 'utf8');
+  /* 锁的是：办公转换「非 PDF 转 DOCX」会复位 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{ running = false; return toast\(T\('转 DOCX/.test(src),
     '办公转换的早退没复位');
 });
 
 t('file-tools 加密/解密已收口到 guard', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'file-tools.js'), 'utf8');
+  /* 锁的是：file-tools 加密/解密已收口到 guard —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/const runGuarded = guard\(run\)/.test(src), '没有用 guard 收口');
+  /* 锁的是：file-tools 加密/解密已收口到 guard —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/let running = false/.test(src), '还留着裸 running 标志');
+  /* 锁的是：file-tools 加密/解密已收口到 guard —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/btn\(T\('开始加密'\), 'btn-primary', \(\) => runGuarded\(\)\)/.test(src), '按钮没接到 guard 版本');
 });
 
 t('guard 已导出给所有工具用', () => {
   const ui = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
+  /* 锁的是：guard 已导出给所有工具用 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/window\.ui = \{[\s\S]*?\bguard\b[\s\S]*?\};/.test(ui), 'window.ui 没有导出 guard');
+  /* 锁的是：guard 已导出给所有工具用 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/Object\.assign\(window, \{[\s\S]*?\bguard\b/.test(ui), '全局兜底没带上 guard');
 });
 

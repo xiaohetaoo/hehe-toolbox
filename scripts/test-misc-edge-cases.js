@@ -5,11 +5,11 @@
  */
 const path = require('path');
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* ============ 6) 经典菜单确认框：「取消」不该叫取消 ============ */
 t('M6 经典菜单确认框的取消按钮写明了"仅切换，稍后生效"', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   /* 锁的是：取消按钮沿用默认文案「取消」，而它实际会写注册表、切掉菜单样式。
    * 用户点「取消」以为什么都没变，结果系统状态已改。
    * 这条不能用行为断言：要跑 confirmBox 得造完整 modal + DOM，
@@ -26,7 +26,7 @@ t('M6 经典菜单确认框的取消按钮写明了"仅切换，稍后生效"', 
 
 /* ============ 7) 倒计时结束必须复位 remain ============ */
 t('M7 倒计时结束后 remain 被复位（再点开始不会立刻又结束）', () => {
-  const src = readSrc('js/tools/life.js');
+  const src = srcText('js/tools/life.js');
   /* 锁的是：countdown 分支 return 前没有 remain = total ——
    * 再点「开始计时」时 start() 按 (total - remain) 重锚，remain<=0
    * 会让第一个 tick 立刻判定到点、又弹一次「倒计时结束」。 */
@@ -118,7 +118,7 @@ t('M13b estimateRemaining(0) 返回「全新状态」，不被 100% 覆盖', () 
 
 /* ============ 13c) exif RATIONAL 分母 0 ============ */
 t('M13c exif 的 RATIONAL 分母为 0 时不给 "Infinity"', () => {
-  const src = readSrc('lib/exif.js');
+  const src = srcText('lib/exif.js');
   /* 锁的是：只看分子非零，(1/0).toFixed(2) 输出字符串 'Infinity'，
    * 被当成有效读数收进结果（界面上出现"光圈 Infinity"）。 */
   assert.ok(!/getUint32\(vOff, little\)\s*\?\s*\(/.test(src),
@@ -145,7 +145,7 @@ t('M13d scoreText 接受非字符串入参（不再抛 is not iterable）', () =
 
 /* ============ 13e) fmtClock 的毫秒进位 ============ */
 t('M13e fmtClock 不会输出 00:60.000（毫秒进位传回分钟）', () => {
-  const src = readSrc('js/tools/media/video-trim.js');
+  const src = srcText('js/tools/media/video-trim.js');
   const i = src.indexOf('function fmtClock(sec) {');
   assert.ok(i > 0, '找不到 fmtClock');
   /* 从源码里取出函数体求值，跑的是真实现 */
@@ -173,7 +173,7 @@ t('M13e fmtClock 不会输出 00:60.000（毫秒进位传回分钟）', () => {
  * -1 是**真值**，旧代码用 `!l ? '' : l.dayCn` 判空，越界月份于是每个格子都写 undefined；
  * 详情卡与「公历→农历」转换器同理，会拼出「undefined年 undefinedundefined」。 */
 t('M22 农历 -1 归一成「无数据」，番茄钟时长夹到界面标称范围', () => {
-  const src = readSrc('js/tools/life.js');
+  const src = srcText('js/tools/life.js');
   const lunar = require(path.join(__dirname, '..', 'node_modules', 'solarlunar'));
   /* 锁的是：这条前提变了（库改成抛错）就说明归一写法要跟着改 —— 先钉死前提。 */
   assert.strictEqual(lunar.solar2lunar(1800, 1, 1), -1, 'solarlunar 越界不再返回 -1');

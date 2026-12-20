@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readMain, readSrc } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 
 /* 【界面语言可指定】CI 是英文 Windows，开发机是中文。给 Electron 传 --lang
  * 让测试能在两种语言下跑（见 scripts/test-ci-env.js）。
@@ -15,7 +15,7 @@ const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
 const mainSrc = readMain({ raw: true });
 
 /* 渲染层外壳源码（首帧语言、托盘通知、sub 登记都在这里）。 */
-const appSrc = readSrc('js/app.js', { raw: true });
+const appSrc = srcText('js/app.js', { raw: true });
 /* ④b 的**行为**验证：托盘文案真的会随语言切换。
  *
  * 静态测试只能证明「源码里没有写死中文」，证明不了「切语言时真的重建了」。
@@ -209,10 +209,11 @@ t('渲染层切语言时会通知主进程更新托盘', () => {
 });
 
 t('定时任务通知的标题走 i18n', () => {
-  const i18n = fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8');
+  const i18n = fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'js', 'i18n-dict.js'), 'utf8');
   assert.ok(/notify\.schedTitle/.test(i18n), '缺 notify.schedTitle 词条');
   assert.ok(/notify\.schedBody/.test(i18n), '缺 notify.schedBody 词条');
   // app.js 里那条通知不能再写死中文标题
+  /* 锁的是：定时任务通知的标题走 i18n —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/new Notification\('核核工具箱 · 定时任务'/.test(appSrc),
     '定时任务通知标题仍是写死的中文');
 });

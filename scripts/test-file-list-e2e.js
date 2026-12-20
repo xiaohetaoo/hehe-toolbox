@@ -241,6 +241,48 @@ const PROBE = `
   await tick(40);
   log('virtual', { count: virt.count, sizeText: (virt.el.querySelector('.fl-size') || {}).textContent });
 
+  /* ---------- 13. 分批渲染尚未追加的行：rowAt 仍返回同一行，写入可保留 ---------- */
+  const many = Array.from({ length: 130 }, (_, i) => 'C:/chunk-test/f' + i + '.txt');
+  const late = FL({});
+  host.appendChild(late.el);
+  /* 【为什么手动推进 rAF】隐藏窗口里 Chromium 会节流/暂停 requestAnimationFrame，
+   * 直接等真实帧会让本用例假红；这里只替换调度器，测的仍是 ChunkRender 的分批逻辑。 */
+  const rafQueue = [];
+  const realRaf = window.requestAnimationFrame;
+  window.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length; };
+  late.add(many);
+  const initialRows = rows(late.el).length;
+  const r90 = late.rowAt(90);
+  const r120 = late.rowAt(120);
+  const same120 = !!r120 && late.rowAt(120) === r120;
+  const w120 = document.createElement('span');
+  w120.className = 'late-marker';
+  if (r120) r120.appendChild(w120);
+  const early = { attached: !!r120 && late.el.contains(r120), queued: rafQueue.length };
+  if (rafQueue.length) rafQueue.shift()();
+  const mid = {
+    rowCount: rows(late.el).length,
+    r90In: !!r90 && late.el.contains(r90) && rows(late.el)[90] === r90,
+    r120In: !!r120 && late.el.contains(r120)
+  };
+  if (rafQueue.length) rafQueue.shift()();
+  window.requestAnimationFrame = realRaf;
+  await tick(30);
+  log('chunk-rowAt', {
+    total: many.length,
+    initialRows,
+    same120,
+    earlyAttached: early.attached,
+    earlyQueued: early.queued,
+    midRowCount: mid.rowCount,
+    midOrder: mid.r90In && !mid.r120In,
+    attachedAtEnd: rows(late.el).length === many.length,
+    orderOk: rows(late.el)[120] === r120,
+    markerKept: rows(late.el)[120] && !!rows(late.el)[120].querySelector('.late-marker'),
+    outOfRange: late.rowAt(many.length) === null && late.rowAt(-1) === null
+  });
+  late.el.remove();
+
   host.remove();
   return out;
 })()
@@ -351,8 +393,19 @@ else {
   chk(by.shortpath && by.shortpath.shortened && by.shortpath.titleIsFull,
       '深层路径被缩短且 title 保留完整路径: ' + JSON.stringify(by.shortpath));
   chk(by.single && by.single.count === 1 && by.single.pathIsB, 'single 模式下新文件顶替旧文件');
-  chk(by.virtual && by.virtual.count === 1 && by.virtual.sizeText === '剪贴板',
+  const clipLabel = String(process.env.HEHE_TEST_LANG || '').trim().toLowerCase() === 'en' ? 'Clipboard' : '剪贴板';
+  chk(by.virtual && by.virtual.count === 1 && by.virtual.sizeText === clipLabel,
       '虚拟条目（剪贴板）不 stat 且显示来源: ' + (by.virtual && by.virtual.sizeText));
+  chk(by['chunk-rowAt'] && by['chunk-rowAt'].total === 130 && by['chunk-rowAt'].initialRows === 60
+      && by['chunk-rowAt'].earlyQueued === 1 && !by['chunk-rowAt'].earlyAttached,
+      '130 项仍分批渲染（首帧 60 行，其余排队）: ' + JSON.stringify(by['chunk-rowAt']));
+  chk(by['chunk-rowAt'] && by['chunk-rowAt'].same120 && by['chunk-rowAt'].midRowCount === 120
+      && by['chunk-rowAt'].midOrder && by['chunk-rowAt'].attachedAtEnd,
+      '尚未追加的第 91/121 行 rowAt 返回同一元素，且随批次按序挂入列表: ' + JSON.stringify(by['chunk-rowAt']));
+  chk(by['chunk-rowAt'] && by['chunk-rowAt'].orderOk && by['chunk-rowAt'].markerKept,
+      '提前写入第 121 行的内容保留，且它在列表中的位置不错位: ' + JSON.stringify(by['chunk-rowAt']));
+  chk(by['chunk-rowAt'] && by['chunk-rowAt'].outOfRange,
+      '越界/负索引的 rowAt 返回 null');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

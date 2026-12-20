@@ -180,7 +180,11 @@ module.exports = function register(ctx) {
           if (name && name !== '.' && name !== '..' && Number.isFinite(frn)) { map.set(frn, [parent, name, !!(attr & 0x10)]); count++; }
         } else if (tag === 'P') {
           const now = Date.now();
-          if (now - lastEmit > 300) { lastEmit = now; send('job:stream', { id, data: JSON.stringify({ buildCount: Number(line.slice(2)) || 0 }) }); }
+          if (now - lastEmit > 300) {
+            lastEmit = now;
+            /* 窗口重建/销毁期间 send 可能抛错；它在 stdout 事件回调里，不能让异常冒到事件循环。 */
+            try { send('job:stream', { id, data: JSON.stringify({ buildCount: Number(line.slice(2)) || 0 }) }); } catch (e) {}
+          }
         } else if (tag === 'E') { errMsg = Number(line.slice(2)); }
       };
       const stdoutDec = new TextDecoder('utf-8'); // stream:true 语义由 decode 第二参提供，跨 64KB 块的多字节中文文件名不被截断
@@ -264,7 +268,11 @@ module.exports = function register(ctx) {
      * 这样同前缀的旧任务（上次扫描/上一个页面实例）的残留事件能被认领前过滤，
      * 不会先把订阅锁死在旧 id 上、把新任务的进度全丢掉。 */
     const qsToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
-    const emit = (payload) => send('job:stream', qsToken ? { id, qsToken, ...payload } : { id, ...payload });
+    /* send 在窗口销毁/重建时可能抛错：扫描是异步自跑的，emit 抛出去会让
+     * jobs.delete(id) 被跳过、任务永久留在 jobs 表里，这里统一吞掉发送失败。 */
+    const emit = (payload) => {
+      try { send('job:stream', qsToken ? { id, qsToken, ...payload } : { id, ...payload }); } catch (e) {}
+    };
     /* 【root 必须是绝对路径】相对路径会被 fsp.readdir 按**主进程 cwd** 解析 ——
      * 扫的是应用自己的安装目录，而返回的 path 又是相对的，渲染层拿去
      * 打开/定位时对不上用户实际选的那棵树。

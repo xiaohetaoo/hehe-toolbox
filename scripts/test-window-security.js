@@ -1,12 +1,12 @@
 'use strict';
-const { t, done, assert, readSrc, extractFn } = require('./lib/harness');
+const { t, done, assert, srcText, extractFn } = require('./lib/harness');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { AsyncLocalStorage } = require('async_hooks');
 const security = require('../lib/window-security');
 const { scanBrace } = require('../lib/src-scan');
 const root = path.resolve(__dirname, '..');
-const source = readSrc('main.js', { raw: true });
+const source = srcText('main.js', { raw: true });
 const page = name => pathToFileURL(path.join(root, name)).href;
 
 t('应用页面接受查询参数，拒绝目录前缀碰撞、外部 HTML、data 和网络 URL', () => {
@@ -30,7 +30,7 @@ t('真实 IPC 包装拒绝外部页面，关闭进程开关时两个结束进程
   const capStart = source.indexOf('const CAP_GATED_CHANNELS = {');
   const capOpen = source.indexOf('{', capStart);
   const caps = new Function('return ' + source.slice(capOpen, scanBrace(source, capOpen)))();
-  const block = source.slice(source.indexOf('const handle = (ch, fn)'), source.indexOf('/* 执行外部命令的通用入口。'));
+  const block = source.slice(source.indexOf('const handle = (ch, fn)'), source.indexOf('const { spawnDetached } = require'));
   const handlers = {}, calls = [];
   let enabled = false;
   const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied', 'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', block + ';return handle;')(

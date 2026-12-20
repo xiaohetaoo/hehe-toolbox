@@ -22,9 +22,9 @@
  * 因为测试自己复刻了一份而仍绿。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
-const src = readSrc('js/tools/target-size.js');
+const src = srcText('js/tools/target-size.js');
 
 t('TS1 订阅回调里认领 runJobId（排在 id 比对之前）', () => {
   const i = src.indexOf("window.JobPrefix.subscribe('tgt'");

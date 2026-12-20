@@ -24,6 +24,7 @@ function checkCancel(rel, loopRe, btnName) {
    * 【接受两种形态】纯 cancelFlag 判断，或 cancelFlag 与 per-run token 的组合
    * （R16 起 img-compress 同时判 token，让"离开页面后重开"也能中断旧循环）。
    * 两者都满足"循环内会因取消而中断"这一契约。 */
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   assert.ok(/if \(cancelFlag\s*(?:\|\|[^)]*)?\)\s*break/.test(loopBody),
     rel + ' 循环内缺 cancelFlag break');
   /* 锁的是：停止按钮存在且点击置位标志。

@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readTree, readMain, readSrc } = require('./lib/harness');
+const { t, done, readTree, readMain, srcText } = require('./lib/harness');
 const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
 /* 任务 9 把 media.js 拆成了 js/tools/media/*.js —— 媒体相关的源码断言
  * 一律改读整棵树：断言的语义是「媒体工具里有这个实现」，与文件数无关。 */
@@ -52,6 +52,7 @@ t('P0 snip.html: accentPrimary 定义在配色脚本里', () => {
   const h = read('snip.html');
   const js = read(SNIP_THEME_JS);
   // HTML 必须通过 src 引用这个脚本（否则脚本根本不会执行）
+  /* 锁的是：P0 snip.html: accentPrimary 定义在配色脚本里 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(new RegExp('<script\\s+src="[^"]*js/auxwin/snip-1\\.js"').test(h), 'snip.html 没有引用 ' + SNIP_THEME_JS);
   const fnPos = js.indexOf('function accentPrimary(');
   assert.ok(fnPos > 0, '没找到 accentPrimary 定义');
@@ -59,6 +60,7 @@ t('P0 snip.html: accentPrimary 定义在配色脚本里', () => {
 });
 t('P0 snip.html: 结束标签之后没有游离的 JS 代码', () => {
   const h = read('snip.html');
+  /* 锁的是：P0 snip.html: 结束标签之后没有游离的 JS 代码 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/<\/script>\s*\n\s*(function|const|let|var|\/\/)/.test(h), '在 </script> 之后还有裸 JS');
 });
 t('P0 snip.html: script 标签成对', () => {
@@ -70,8 +72,11 @@ t('P0 snip.html: script 标签成对', () => {
 t('P0 snip.html: render 覆盖选区/手柄/标注三条绘制', () => {
   const js = read(SNIP_JS);
   const body = (js.match(/function render\(\)([\s\S]*?)\n    \}/) || [, ''])[1];
+  /* 锁的是：P0 snip.html: render 覆盖选区/手柄/标注三条绘制 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(body.includes('accentPrimary()'), 'render 里没有调用 accentPrimary');
+  /* 锁的是：P0 snip.html: render 覆盖选区/手柄/标注三条绘制 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(body.includes('fillRect') && body.includes('strokeRect'), 'render 缺少压暗/边框绘制');
+  /* 锁的是：P0 snip.html: render 覆盖选区/手柄/标注三条绘制 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(body.includes('for (const s of shapes)'), 'render 没有遍历 shapes 绘制标注');
 });
 
@@ -80,23 +85,31 @@ t('P0 snip.html: render 覆盖选区/手柄/标注三条绘制', () => {
  * 正确做法：建 InprocServer32 且默认值为空。 */
 t('P1 注册表用的是 InprocServer32', () => {
   const s = readMainPlusFs();
+  /* 锁的是：P1 注册表用的是 InprocServer32 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes("'\\\\InprocServer32'"), '没有使用 InprocServer32 子键');
   // 注释里保留历史说明是允许的，只禁止“仍在代码里使用”
   const code = s.split(/\r?\n/).filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  /* 锁的是：P1 注册表用的是 InprocServer32 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/InnoServerSetup/.test(code), '代码里仍在写无效的 InnoServerSetup 键');
 });
 t('P1 写入时显式把默认值置空 (/ve /d "")', () => {
   const s = readMainPlusFs();
   const m = s.match(/reg',\s*\['add',\s*WIN11_CTX_HANDLER[^\]]*\]/);
   assert.ok(m, '没找到写注册表的调用');
+  /* 锁的是：P1 注册表用的是 InprocServer32 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(m[0].includes("'/ve'"), '缺少 /ve（写默认值）');
+  /* 锁的是：P1 注册表用的是 InprocServer32 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(m[0].includes("'/d', ''"), '缺少 /d ""（置空默认值）');
 });
 t('P1 状态检测读默认值而非只看父键存在', () => {
   const s = readMainPlusFs();
+  /* 锁的是：P1 状态检测读默认值而非只看父键存在 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('ctxClassicState'), '没有独立的真实状态检测函数');
+  /* 锁的是：P1 状态检测读默认值而非只看父键存在 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = s.match(/async function ctxClassicState\(\)[\s\S]*?\n\}/)[0];
+  /* 锁的是：P1 状态检测读默认值而非只看父键存在 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes("'/ve'"), '状态检测没有查默认值');
+  /* 锁的是：P1 状态检测读默认值而非只看父键存在 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/WIN11_CTX_KEY\]\s*\)/.test(fn), '状态检测仍只看父键');
 });
 
@@ -107,8 +120,11 @@ t('P2 update:cleanup 按版本号豁免，不再一律删光', () => {
   assert.ok(at > 0, '找不到 update:cleanup 的注册');
   const end = s.indexOf('\n});', at);
   const fn = s.slice(at, end > at ? end : at + 3000);
+  /* 锁的是：P2 update:cleanup 按版本号豁免，不再一律删光 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('cmpVer'), '没有版本号比较');
+  /* 锁的是：P2 update:cleanup 按版本号豁免，不再一律删光 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/pendingName/.test(fn), '没有对待安装包的豁免');
+  /* 锁的是：P2 update:cleanup 按版本号豁免，不再一律删光 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/^\s*removed\+\+;\s*bytes \+= st\.size;$/m.test(fn) || fn.includes('cmpVer'),
     '仍是无条件删除');
 });
@@ -127,7 +143,9 @@ t('P2 关于页下载进度按 job id 过滤', () => {
   try { panel = read('lib/settings-panel.js'); } catch (e) { /* ignore */ }
   const s = read('js/app.js') + String.fromCharCode(10) + panel;
   const seg = s.slice(s.indexOf("const out = info.userData + '/update/'"), s.indexOf('finally {', s.indexOf("const out = info.userData + '/update/'")));
+  /* 锁的是：P2 关于页下载进度按 job id 过滤 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/d\.id\s*!==\s*dlId/.test(seg), '进度回调没有比对 dl.id');
+  /* 锁的是：P2 关于页下载进度按 job id 过滤 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(seg.includes('pendingEvents'), '没有缓冲 dl.id 到达前的事件');
 });
 
@@ -137,38 +155,53 @@ t('P2 回滚脚本按 exe 路径停进程，不用写死的中文名', () => {
   const start = s.indexOf('const rb = [');
   const seg = s.slice(start, s.indexOf("].join('\\r\\n');", start));
   assert.ok(seg.length > 0, '没找到回滚脚本文本');
+  /* 锁的是：P2 回滚脚本按 exe 路径停进程，不用写死的中文名 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/Get-Process -Name/.test(seg), '仍按硬编码进程名杀进程');
+  /* 锁的是：P2 回滚脚本按 exe 路径停进程，不用写死的中文名 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(seg.includes('Where-Object { $_.Path -eq $target }'), '没有按 exe 完整路径匹配');
 });
 
 /* ---------- P2-4：摄像头预览 deviceId ---------- */
 t('P2 摄像头预览按 label 解析出真实 deviceId', () => {
   const s = readMedia();
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('resolveDeviceId'), '没有 label -> deviceId 的解析函数');
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const rfn = s.match(/async function resolveDeviceId[\s\S]*?\n      \}/)[0];
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(rfn.includes('enumerateDevices'), '没有枚举设备');
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(rfn.includes('label'), '没有按 label 匹配');
   // exact 约束在调用处（startPreview），不在解析函数里
   const pfn = s.match(/async function startPreview[\s\S]*?\n      \}/)[0];
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(pfn.includes('exact: realId'), 'getUserMedia 仍用 ideal（会静默回落默认设备）');
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(pfn.includes('resolveDeviceId'), 'startPreview 没有走 label 解析');
   // 注释里解释“为什么不能用 ideal”是允许的；只禁止代码里真的用 ideal 传 dshow 名
   const code = s.split(/\r?\n/).filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/deviceId: \{ ideal: deviceId \}/.test(code), '仍把 dshow 名当 deviceId 用');
 });
 
 /* ---------- P3：调度参数校验 ---------- */
 t('P3 sched:add 对 NaN 间隔直接拒绝', () => {
   const s = readMainPlusFs();
+  /* 锁的是：P3 sched:add 对 NaN 间隔直接拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('normSchedule'), '没有参数归一化');
+  /* 锁的是：P3 sched:add 对 NaN 间隔直接拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = s.match(/function normSchedule[\s\S]*?\n\}/)[0];
+  /* 锁的是：P3 sched:add 对 NaN 间隔直接拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('Number.isFinite'), '没有校验 NaN');
+  /* 锁的是：P3 sched:add 对 NaN 间隔直接拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('SCHED_TYPES'), '没有校验任务类型');
 });
 t('P3 armSchedule 对 NaN 间隔兜底', () => {
   const s = readMainPlusFs();
   const fn = s.match(/function armSchedule[\s\S]*?\n\}/)[0];
+  /* 锁的是：P3 armSchedule 对 NaN 间隔兜底 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('Number.isFinite'), 'armSchedule 仍可能拿 NaN 去 setInterval');
+  /* 锁的是：P3 armSchedule 对 NaN 间隔兜底 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/Math\.max\(60000, \(s\.everyMin \|\| 30\) \* 60000\)/.test(fn), '仍是旧的 NaN 不安全写法');
 });
 
@@ -184,12 +217,14 @@ t('P3 rec:stop 降级时如实返回 degraded', () => {
    * 于是报错信息变成一句与业务无关的 JS 异常，看日志的人根本不知道
    * 是「handler 搬家了」还是「degraded 逻辑没了」。
    * 现在改为先判空再断言，并把「找不到」写成明确的失败原因。 */
-  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const at = handlerIndex(s, 'rec:stop');
   assert.ok(at > 0, '找不到 rec:stop 的注册（它可能又被搬到别的文件了）');
   const end = s.indexOf('\n});', at);
   const fn = s.slice(at, end > at ? end : at + 3000);
+  /* 锁的是：P3 rec:stop 降级时如实返回 degraded —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('degraded'), '没有降级标记');
+  /* 锁的是：P3 rec:stop 降级时如实返回 degraded —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/return \{ ok: true[^}]*degraded/.test(fn), '返回值里没有 degraded');
 });
 
@@ -226,15 +261,20 @@ t('P3 剪贴板文本有长度上限', () => {
 /* ---------- P3：笔记搜索防抖 ---------- */
 t('P3 笔记搜索做了防抖', () => {
   const s = read('js/tools/text-tools.js');
+  /* 锁的是：P3 笔记搜索做了防抖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/searchIn\.addEventListener\('input', \(\) => refreshList\(\)\)/.test(s), '仍是每次击键全量读盘');
+  /* 锁的是：P3 笔记搜索做了防抖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/searchIn\.addEventListener\('input', window\.ui\.debounce/.test(s), '没有用防抖');
 });
 
 /* ---------- P3：store 损坏时的清扫 ---------- */
 t('P3 store 解析失败时跳过孤儿图片清扫', () => {
   const s = readMainPlusFs();
+  /* 锁的是：P3 store 解析失败时跳过孤儿图片清扫 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('storeLoadFailed'), '没有加载失败标记');
+  /* 锁的是：P3 store 解析失败时跳过孤儿图片清扫 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = s.match(/async function sweepClipImages\(\)[\s\S]*?\n\}/)[0];
+  /* 锁的是：P3 store 解析失败时跳过孤儿图片清扫 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('storeLoadFailed'), '清扫没有检查加载状态');
   /* 【行为断言】ENOENT（首次运行）不能被当成损坏：读取逻辑已拆到
    * lib/store-load.js，直接喂一个不存在的文件比从 main.js 抠函数体可靠。 */
@@ -251,13 +291,16 @@ t('P3 fs:rename 默认拒绝覆盖已存在目标', () => {
   assert.ok(at > 0, '找不到 fs:rename 的注册');
   const end = s.indexOf('\n});', at);
   const fn = s.slice(at, end > at ? end : at + 3000);
+  /* 锁的是：P3 fs:rename 默认拒绝覆盖已存在目标 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('existsSync'), '没有检查目标是否存在');
+  /* 锁的是：P3 fs:rename 默认拒绝覆盖已存在目标 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('overwrite'), '没有显式 overwrite 开关');
 });
 
 /* ---------- P3：hero 文案不硬编码 ---------- */
 t('P3 首页工具数不再硬编码', () => {
-  const s = read('js/app.js');
+  const s = read('js/app.js') + String.fromCharCode(10) + read('js/app-views.js');
+  /* 锁的是：P3 首页工具数不再硬编码 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/'92 个工具/.test(s), '仍硬编码 92 个工具');
   /* 锁的是：「P3 首页工具数不再硬编码」的正面一半 ——
    * 数量必须从注册表算出来。只能用源码断言：验的是"数据来源"，

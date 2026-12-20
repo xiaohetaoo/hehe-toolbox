@@ -41,8 +41,11 @@ for (const w of WINDOWS) {
     assert.ok(m, '没找到 CSP meta');
     const csp = m[1];
     const scriptSrc = (csp.match(/script-src ([^;]+)/) || [])[1] || '';
+    /* 锁的是：${w.html}: script-src 不允许 unsafe-inline —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(scriptSrc.includes("'self'"), 'script-src 必须允许 self');
+    /* 锁的是：${w.html}: script-src 不允许 unsafe-inline —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(!scriptSrc.includes('unsafe-inline'), 'script-src 仍有 unsafe-inline：' + scriptSrc);
+    /* 锁的是：${w.html}: script-src 不允许 unsafe-inline —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(!scriptSrc.includes('unsafe-eval'), 'script-src 仍有 unsafe-eval');
     // connect-src 必须保持 none（这些窗口不该联网）
     const connectSrc = (csp.match(/connect-src ([^;]+)/) || [])[1] || '';
@@ -50,6 +53,7 @@ for (const w of WINDOWS) {
   });
 
   t(`${w.html}: 没有内联 script 块`, () => {
+    /* 锁的是：${w.html}: 没有内联 script 块 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     const inline = /<script>(?!\s*<\/script>)/.test(html);
     assert.ok(!inline, '仍有内联 <script> 块（应改为 <script src> 外部文件）');
   });
@@ -113,6 +117,7 @@ t('外部脚本里没有残留 HTML 标签', () => {
   for (const w of WINDOWS) {
     for (const f of [...w.shared, ...w.js]) {
       const code = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      /* 锁的是：外部脚本里没有残留 HTML 标签 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
       assert.ok(!/<script|<\/script>/i.test(code), f + ' 里还留着 <script> 标签');
     }
   }

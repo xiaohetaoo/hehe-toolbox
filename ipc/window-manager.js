@@ -11,7 +11,8 @@
 const CH = require('../lib/channels').CHANNELS;
 
 module.exports = function register(deps) {
-  const { handle, ps, makeCached } = deps;
+  const { handle, ps, makeCached, BrowserWindow, path, __dirname, app, screen, hardenWindow, prefsGet,
+    nativeImage, tempNames, fs, getAccent, getLang } = deps;
 
 /* ================= IPC: 窗口管理（置顶/透明度/置底） ================= */
 const WINMGR_CS = `
@@ -92,6 +93,148 @@ handle(CH.WINMGR.PLACE, (e, hwnd, x, y, w, hgt) => {
   return winmgrRun(`[HeheWin.Util]::Place(${hwndNum(hwnd)}, ${px}, ${py}, ${pw}, ${ph})`);
 });
 
+  /* ================= 屏幕标尺窗口 ================= */
+/* screen ruler floating window */
+const RULER_MIN_DEFAULT = 160;
+const RULER_THICK = { h: 56, v: 56 };
+let rulerGeom = null;
+let rulerWin = null;
+handle(CH.WIN.RULER, (e, dir) => {
+  if (rulerWin && !rulerWin.isDestroyed()) rulerWin.close();
+  const horizontal = dir !== 'v';
+  const w0 = horizontal ? 600 : RULER_THICK.v;
+  const h0 = horizontal ? RULER_THICK.h : 600;
+  rulerWin = new BrowserWindow({
+    width: w0, height: h0,
+    frame: false, transparent: true, alwaysOnTop: true, resizable: true,
+    skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
+      additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
+  });
+  hardenWindow(rulerWin);
+  /* 记录创建时的几何（位置由窗口管理器决定，用回读补齐一次 —— 之后就不再回读）。 */
+  try { rulerGeom = rulerWin.getBounds(); } catch (e) { rulerGeom = { x: 0, y: 0, width: w0, height: h0 }; }
+  rulerWin.setAlwaysOnTop(true, 'screen-saver');
+  try { rulerWin.setMaximizable(false); } catch (e) {}
+  try { rulerWin.setFullScreenable(false); } catch (e) {}
+  const self = rulerWin;
+  self.on('closed', () => {
+    if (rulerWin === self) { rulerWin = null; rulerGeom = null; }
+  });
+  rulerWin.loadFile('ruler.html', { query: { dir: horizontal ? 'h' : 'v', accent: getAccent(), lang: getLang() } });
+  return true;
+});
+handle(CH.WIN.RULER_CLOSE, () => {
+  if (rulerWin && !rulerWin.isDestroyed()) rulerWin.close();
+  return true;
+});
+handle(CH.WIN.RULER_MOVE, (e, x, y) => {
+  if (!rulerWin || rulerWin.isDestroyed()) return false;
+  const px = Math.round(Number(x) || 0), py = Math.round(Number(y) || 0);
+  const disp = screen.getDisplayNearestPoint({ x: px + 20, y: py + 20 });
+  const wa = disp.workArea;
+  /* eslint-disable-next-line no-unused-vars -- 该标识符在本文件内没有读取点。删除会牵动测试断言或牺牲可读性，属于该由重构解决的一类，故压制告警。 */
+  const [bw, bh] = rulerWin.getSize();
+  const cx = Math.min(Math.max(px, wa.x - bw + 40), wa.x + wa.width - 40);
+  const cy = Math.min(Math.max(py, wa.y), wa.y + wa.height - 40);
+  rulerWin.setPosition(cx, cy);
+  /* 同步几何缓存：拖动与拉伸改的是同一份状态，漏了这句下次拉伸会跳回旧位置。 */
+  if (rulerGeom) { rulerGeom.x = cx; rulerGeom.y = cy; }
+  return true;
+});
+handle(CH.WIN.RULER_RESIZE, (e, w, h, anchor) => {
+  if (!rulerWin || rulerWin.isDestroyed()) return false;
+  const cur = rulerGeom || rulerWin.getBounds();
+  const horizontal = cur.width >= cur.height;
+  const disp = screen.getDisplayNearestPoint({ x: cur.x + 20, y: cur.y + 20 });
+  const wa = disp.workArea;
+  const maxLen = horizontal ? wa.width : wa.height;
+
+  const thick = horizontal ? RULER_THICK.h : RULER_THICK.v;
+  let len = Math.round(horizontal
+    ? (Number(w) || cur.width)
+    : (Number(h) || cur.height));
+  /* 下限可配置：取不到时用规格默认值 160，保证极端时序下不会变成 NaN 夹出怪尺寸。 */
+  const minLenRaw = prefsGet('rulerMinLen');
+  const minLen = (typeof minLenRaw === 'number' && minLenRaw > 0) ? minLenRaw : RULER_MIN_DEFAULT;
+  len = Math.min(Math.max(len, minLen), maxLen);
+
+  const next = horizontal
+    ? { x: cur.x, y: cur.y, width: len, height: thick }
+    : { x: cur.x, y: cur.y, width: thick, height: len };
+  if (anchor === 'start') {
+    if (horizontal) next.x = cur.x + cur.width - len;
+    else next.y = cur.y + cur.height - len;
+  }
+  rulerGeom = next;
+  rulerWin.setBounds(next);
+  return true;
+});
+
+
+  /* ================= 贴图置顶窗口 ================= */
+/* ================= IPC: 贴图置顶窗口 ================= */
+const pinKey = (id) => String(id == null ? '' : id);
+const pinWins = new Map();
+/** 按 id 找贴图窗口：键类型归一，已销毁的一律当作找不到。 */
+function pinWinOf(id) {
+  const bw = pinWins.get(pinKey(id));
+  return (bw && !bw.isDestroyed()) ? bw : null;
+}
+async function createPinWindow(srcPath) {
+  const img = nativeImage.createFromPath(srcPath);
+  const size = img.getSize();
+  if (!size.width) throw new Error('无法读取图片');
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  const scale = Math.min(1, (wa.width * 0.5) / size.width, (wa.height * 0.7) / size.height);
+  const bw = new BrowserWindow({
+    width: Math.max(80, Math.round(size.width * scale)), height: Math.max(60, Math.round(size.height * scale)),
+    frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true, hasShadow: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false,
+      additionalArguments: ['--hehe-packaged=' + (app.isPackaged ? '1' : '0')] }
+  });
+  hardenWindow(bw);
+  bw.setAlwaysOnTop(true, 'screen-saver');
+  pinWins.set(pinKey(bw.id), bw);
+  bw.on('closed', () => {
+    pinWins.delete(pinKey(bw.id));
+    try {
+      if (tempNames.isOwnTempName(path.basename(srcPath))) fs.rmSync(srcPath, { force: true });
+    } catch (e) {}
+  });
+  try {
+    await bw.loadFile('pin.html', { query: { id: String(bw.id), src: srcPath, accent: getAccent(), lang: getLang() } });
+  } catch (e) {
+    try { if (!bw.isDestroyed()) bw.destroy(); } catch (e2) {}
+    throw e;
+  }
+  return { id: bw.id, w: size.width, h: size.height };
+}
+handle(CH.WIN.PIN_MOVE, (e, id, x, y) => {
+  const bw = pinWinOf(id);
+  if (!bw) return false;   // 找不到就如实说没做到，不再假装成功
+  bw.setPosition(Math.round(x), Math.round(y));
+  return true;
+});
+handle(CH.WIN.PIN_RESIZE, (e, id, w, h) => {
+  const bw = pinWinOf(id);
+  if (!bw) return false;
+  bw.setSize(Math.max(80, Math.round(w)), Math.max(60, Math.round(h)));
+  return true;
+});
+handle(CH.WIN.PIN_CLOSE, (e, id) => {
+  const bw = pinWinOf(id);
+  if (!bw) return false;
+  bw.close();
+  return true;
+});
+
+
   /* 启动预热只需要填列表缓存；失败不阻塞首屏。 */
-  return { warm: () => cWinmgrList.get().catch(() => {}) };
+  return {
+    warm: () => cWinmgrList.get().catch(() => {}),
+    getRulerWin: () => rulerWin,
+    pinWindows: () => Array.from(pinWins.values()),
+    createPinWindow,
+  };
 };

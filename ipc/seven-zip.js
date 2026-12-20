@@ -295,5 +295,27 @@ module.exports = function register(ctx) {
 
   /* 【反向导出】被其他域共用的实现。复制一份会让两处实现分叉，
    * 所以由本模块导出、main.js 解构取用 —— 与 fs-ops 导出 writeFileAtomic 同理。 */
+/* ================= IPC: 7z 压缩包内容预览 ================= */
+handle(CH.SEVEN.LIST, async (e, { archive, password }) => {
+  const bin = findSevenFull() || sevenZa;
+  if (!bin) throw new Error('未找到 7z 引擎');
+  const args = ['l', '-bd', '-slt'];
+  args.push(sevenPwdArg(password));
+  args.push(archive);
+  const r = await runCmd(bin, args, { timeout: 60000, allowNonZero: true });
+  if (r.code !== 0) throw new Error('读取压缩包失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
+  const rows = [];
+  let cur = null;
+  for (const line of (r.stdout || '').split(/\r?\n/)) {
+    const m = line.match(/^(Path|Size|Attributes) = (.*)$/);
+    if (!m) continue;
+    if (m[1] === 'Path') { if (cur) rows.push(cur); cur = { path: m[2], size: 0, attr: '' }; }
+    else if (cur && m[1] === 'Size') cur.size = Number(m[2]) || 0;
+    else if (cur && m[1] === 'Attributes') cur.attr = m[2];
+  }
+  if (cur) rows.push(cur);
+  return { entries: rows.filter(x => x.path), total: rows.length };
+});
+
   return { sevenPwdArg, findSevenFull, sevenZa };
 };

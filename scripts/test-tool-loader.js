@@ -57,11 +57,15 @@ t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档/正则先 a
   const { loader } = makeLoader();
   assert.deepStrictEqual([...loader.depsFor('js/tools/media/img-batch.js')], ['js/tools/media/shared.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/target-size.js')], ['js/tools/media/shared.js']);
-  assert.deepStrictEqual([...loader.depsFor('js/tools/file-tools.js')], ['js/tools/archive-tools.js', 'lib/regex-worker.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/file-tools.js')], ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/file-unlock.js')], ['js/tools/archive-tools.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/json-regex.js')], ['lib/regex-worker.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/media/shared.js')], []);
   assert.deepStrictEqual([...loader.depsFor('js/tools/qr.js')], []);
+  /* R318：工具专属纯逻辑模块改为随工具加载，不再占首屏解析。 */
+  assert.deepStrictEqual([...loader.depsFor('js/tools/sys-tools.js')],
+    ['lib/startup-advice.js', 'lib/autostart-extra.js', 'lib/op-journal.js', 'js/op-journal.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/festival.js')], ['lib/holidays.js']);
   assert.strictEqual(loader.dictFor('js/tools/qr.js'), '', '中文模式不应加载工具词典');
   const en = makeLoader('en');
   assert.strictEqual(en.loader.dictFor('js/tools/qr.js'), 'js/tools/i18n/qr.js');
@@ -83,9 +87,9 @@ t('TL5 加载失败会清掉记录，下一次可以重试', async () => {
   const { loader, appended, fail } = makeLoader();
   fail.add('js/tools/file-tools.js#1');
   await assert.rejects(() => loader.ensure('js/tools/file-tools.js'), /工具脚本加载失败/);
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'js/tools/file-tools.js']);
   await loader.ensure('js/tools/file-tools.js');
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
 });
 
 t('TL6 英文模式按需加载对应词典，中文模式不加载', async () => {

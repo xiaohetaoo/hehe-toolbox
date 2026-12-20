@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 const { handlerIndex } = require('./lib/seg-from-handler');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
@@ -27,7 +27,7 @@ const D = require('../lib/dir-move');
 /* 读渲染层源码（新迁移的用例要看 js/tools/dir-move.js 的状态管理）。
  * 用 readSrc 而不是自建 read 助手：它会剥注释，而源码断言必须在没有注释
  * 干扰的文本上做（否则注释里引用的代码片段会被当成命中）。 */
-function read(rel) { return readSrc(rel, { raw: true }); }
+function read(rel) { return srcText(rel, { raw: true }); }
 const stripComments = require('../lib/src-scan').stripComments;
 
 const OK = {
@@ -78,7 +78,9 @@ t('残留 .hehe-bak → 拒绝，且带完整路径', () => {
   }));
   assert.strictEqual(r.ok, false, '有残留备份时必须拒绝');
   assert.strictEqual(r.code, 'BAK_LEFTOVER', '应给专门的 code，实际 ' + r.code);
+  /* 锁的是：残留 .hehe-bak → 拒绝，且带完整路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/bigdir\.hehe-bak/.test(r.reason), '提示里要有完整路径：' + r.reason);
+  /* 锁的是：残留 .hehe-bak → 拒绝，且带完整路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/残留/.test(r.reason), '要说清是上次残留：' + r.reason);
 });
 
@@ -86,7 +88,9 @@ t('残留备份的提示不引导自动删除（那是用户数据）', () => {
   const r = D.validateMove(Object.assign({}, OK, {
     bakExists: true, bakPath: 'C:\\Users\\u\\bigdir.hehe-bak',
   }));
+  /* 锁的是：残留备份的提示不引导自动删除（那是用户数据） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/不会自动删/.test(r.advice), '应明确说不会自动删：' + r.advice);
+  /* 锁的是：残留备份的提示不引导自动删除（那是用户数据） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/手动删除/.test(r.advice), '应让用户自己确认后删：' + r.advice);
 });
 
@@ -150,6 +154,7 @@ t('空间不足 → 拒绝，且说明需要多少', () => {
     freeBytes: 4 * 1024 * 1024 * 1024,
   }));
   assert.strictEqual(r.code, 'NO_SPACE');
+  /* 锁的是：空间不足 → 拒绝，且说明需要多少 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/需要/.test(r.reason), '应说明需要多少空间：' + r.reason);
 });
 
@@ -162,6 +167,7 @@ t('空间刚好够但没留余量 → 拒绝（预留 5% 或 64MB）', () => {
 t('有文件被占用 → 拒绝，并给可操作建议', () => {
   const r = D.validateMove(Object.assign({}, OK, { lockedPaths: ['C:\\Users\\u\\bigdir\\x.log'] }));
   assert.strictEqual(r.code, 'LOCKED');
+  /* 锁的是：有文件被占用 → 拒绝，并给可操作建议 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/文件占用解锁/.test(r.advice), '建议里应指向占用查询工具：' + r.advice);
 });
 
@@ -204,12 +210,14 @@ t('copy/verify 阶段失败：只删目标副本，源不动', () => {
   const b = D.rollbackPlan('verify', {});
   assert.deepStrictEqual(a.actions, ['remove-dst']);
   assert.deepStrictEqual(b.actions, ['remove-dst']);
+  /* 锁的是：copy/verify 阶段失败：只删目标副本，源不动 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/源目录完好/.test(a.note), '应说明源完好');
 });
 
 t('rename 后失败：必须把 .bak 改回原名（原路径立即恢复）', () => {
   const r = D.rollbackPlan('rename', {});
   assert.deepStrictEqual(r.actions, ['rename-bak-back']);
+  /* 锁的是：rename 后失败：必须把 .bak 改回原名（原路径立即恢复） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/恢复/.test(r.note), '应说明原路径恢复');
 });
 
@@ -217,6 +225,7 @@ t('link 阶段失败：先拆链接再改回原名（最危险中间态）', () 
   const r = D.rollbackPlan('link', {});
   assert.deepStrictEqual(r.actions, ['remove-link', 'rename-bak-back'],
     '必须先删链接再改名，顺序不对：' + r.actions.join(', '));
+  /* 锁的是：link 阶段失败：先拆链接再改回原名（最危险中间态） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/没有丢失/.test(r.note), '应安抚用户数据没丢');
 });
 
@@ -228,6 +237,7 @@ t('linkcheck 失败：同样拆链接 + 改回原名', () => {
 t('dropbak 之后失败：无操作可做，但要告知数据在哪', () => {
   const r = D.rollbackPlan('dropbak', { dstPath: 'D:\\backup\\bigdir' });
   assert.deepStrictEqual(r.actions, []);
+  /* 锁的是：dropbak 之后失败：无操作可做，但要告知数据在哪 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/D:\\backup\\bigdir/.test(r.note), '应指出数据位置：' + r.note);
 });
 
@@ -252,10 +262,13 @@ t('搬完之后作废预检、按钮保持禁用，改路径才恢复', () => {
    *   · 搬家成功分支（后面才是 moved = true）
    * 所以要找「后面紧跟 moved = true」的那一处，即成功分支。 */
   const re = /state\.precheck = null;(?:[^;]*?;){0,6}?\s*state\.moved = true/s;
+  /* 锁的是：搬完之后作废预检、按钮保持禁用，改路径才恢复 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(re.test(code),
     '成功分支必须同时标记「已搬完」（invalidate 里那句是 moved=false，不是它）');
+  /* 锁的是：搬完之后作废预检、按钮保持禁用，改路径才恢复 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/goBtn\.disabled = done \? true : false/.test(code),
     '成功后不能无条件恢复按钮（失败才恢复）');
+  /* 锁的是：搬完之后作废预检、按钮保持禁用，改路径才恢复 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/if \(!state\.precheck && !state\.moved && !wasBusy\) return/.test(code),
     'invalidate 必须同时处理「已搬完」与在飞校验状态，否则改路径后那张卡永远不消失');
   assert.ok(/已搬完/.test(src), '应换成「已搬完」的说明卡');
@@ -283,6 +296,7 @@ t('main.js 的两处调用都传了 dstProtected（预检 + 执行）', () => {
   const code = stripComments(mainSrc);
   const hits = (code.match(/dstProtected:/g) || []).length;
   assert.ok(hits >= 3, '预检与执行都应传 dstProtected（含返回值），实际 ' + hits + ' 处');
+  /* 锁的是：main.js 的两处调用都传了 dstProtected（预检 + 执行） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/isProtectedForModify\(dstAbs\)/.test(code), '目标侧应复用 isProtectedForModify');
 });
 
@@ -291,11 +305,15 @@ t('main.js 的两处调用都传了 dstProtected（预检 + 执行）', () => {
 t('预检只走一遍全树（体积 + 链接同一次遍历）', () => {
   const code = stripComments(mainSrc);
   const seg = code.slice(precheckAt(code), moveAt(code));
+  /* 锁的是：预检只走一遍全树（体积 + 链接同一次遍历） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/collectLinks\(srcAbs, \{ wantSize: true \}\)/.test(seg), '预检没有用一次遍历同时取体积与链接');
+  /* 锁的是：预检只走一遍全树（体积 + 链接同一次遍历） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/links\.dirSize\(srcAbs\)/.test(seg), '预检里仍在走第二遍（dirSize）');
+  /* 锁的是：预检只走一遍全树（体积 + 链接同一次遍历） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/linkCount: treeLinks\.length/.test(seg), 'linkCount 应直接复用遍历结果');
   /* 结果要真的被界面用上（之前算了却没人显示） */
   const ui = stripComments(read('js/tools/dir-move.js'));
+  /* 锁的是：预检只走一遍全树（体积 + 链接同一次遍历） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.linkCount/.test(ui), '预检结果里的 linkCount 没有显示给用户');
 });
 
@@ -311,8 +329,10 @@ t('盘符根保护：任何存在的盘上的 Windows/Program Files 都拦，不
 t('问题7：checkbox 从 state.recursive 读初值，不硬设 false', () => {
   const tool = read('js/tools/acl-repair.js');
   const code = stripComments(tool);
+  /* 锁的是：问题7：checkbox 从 state.recursive 读初值，不硬设 false —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/chk\.checked = !!state\.recursive;/.test(code),
     'render() 里应读回 state.recursive —— 硬设 false 会让界面与状态脱节');
+  /* 锁的是：问题7：checkbox 从 state.recursive 读初值，不硬设 false —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/chk\.checked = false;/.test(code), '不该硬设 false');
 });
 
@@ -320,9 +340,11 @@ t('问题7：换目标路径才复位递归（onChange 与「用这个路径」�
   const tool = read('js/tools/acl-repair.js');
   const code = stripComments(tool);
   const onChangeSeg = code.slice(code.indexOf('onChange: (items)'), code.indexOf('onChange: (items)') + 400);
+  /* 锁的是：问题7：换目标路径才复位递归（onChange 与「用这个路径」都要复位） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/state\.recursive = false/.test(onChangeSeg),
     'onChange 里应复位 recursive（换路径沿用上次勾选是危险的默认值）');
   const usePathSeg = code.slice(code.indexOf('usePathBtn'), code.indexOf('usePathBtn') + 500);
+  /* 锁的是：问题7：换目标路径才复位递归（onChange 与「用这个路径」都要复位） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/state\.recursive = false/.test(usePathSeg), '「用这个路径」也应复位');
 });
 
@@ -354,6 +376,7 @@ t('6a UNC 目标必须在预检阶段就被拒（不是等到建链接才失败�
     const v = dm.validateMove(Object.assign({}, base, { src: 'C:' + B + 'a', dst }));
     assert.strictEqual(v.ok, false, label + ' UNC 目标应当被拒');
     assert.strictEqual(v.code, 'DST_UNC', label + ' 拒绝码应为 DST_UNC，实际 ' + v.code);
+    /* 锁的是：6a UNC 目标必须在预检阶段就被拒（不是等到建链接才失败） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/网络|UNC|联接|本地/.test(v.reason), label + ' 理由没讲清为什么不行：' + v.reason);
   }
   // 不误伤本地路径
@@ -400,7 +423,9 @@ t('6e needBytes 未知时不能用 0+余量误判空间不足', () => {
 
 t('6d 界面把「未校验」如实说出来', () => {
   const code = stripComments(read('js/tools/dir-move.js'));
+  /* 锁的是：6d 界面把「未校验」如实说出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/freeBytesUnknown/.test(code), '界面没有使用 freeBytesUnknown 标记');
+  /* 锁的是：6d 界面把「未校验」如实说出来 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/未校验|空间是否足够未校验/.test(code),
     '界面没明说「空间是否足够未校验」，只写「未知」用户会以为校验过了');
 });

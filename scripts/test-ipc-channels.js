@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 /* IPC 通道审计（P2-5 的回归测试）。
  *
  * 作用：对比「主进程注册的通道」与「渲染层实际调用的通道」，
@@ -114,7 +114,7 @@ function referenced() {
    *   · 纯逻辑模块（target-size / ffmpeg 参数等）—— 它们的 'pipe:1'
    *     这类字符串长得像通道但不是。
    * 所以只挑真正跑在渲染层、会 invoke 的模块。 */
-  const RENDER_LAYER_LIBS = ['settings-panel.js'];
+  const RENDER_LAYER_LIBS = ['settings-panel.js', 'settings-deps.js'];
   for (const name of RENDER_LAYER_LIBS) {
     const p = path.join(ROOT, 'lib', name);
     if (fs.existsSync(p)) files.push(p);
@@ -224,7 +224,7 @@ function referencedByConst() {
   /* 【lib/ 的渲染层模块也要扫】设置页已搬到 lib/settings-panel.js，那里用
    * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道；扩展分区在
    * lib/settings-extra.js。不补这些，相关通道会被判成「常量表里有、渲染层没人用」。 */
-  for (const rel of ['lib/settings-panel.js', 'lib/settings-extra.js', 'lib/autostart-extra.js']) {
+  for (const rel of ['lib/settings-panel.js', 'lib/settings-deps.js', 'lib/settings-extra.js', 'lib/autostart-extra.js']) {
     const q = path.join(ROOT, rel);
     if (fs.existsSync(q)) files.push(q);
   }
@@ -305,7 +305,7 @@ t('三个辅助窗口依赖的通道仍在注册', () => {
   /* 用 readSrc（会自动剥注释）而不是裸 readFileSync：
    * 注释里出现的通道名不该被当成「辅助窗口真的调用了它」。 */
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
-    const s = readSrc(path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/'));
+    const s = srcText(path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/'));
     /* 常量形式：Channels.CHANNELS.WIN.PIN_CLOSE / window.Channels.CHANNELS.... */
     for (const m of s.matchAll(/Channels\.CHANNELS\.([A-Z0-9_]+)\.([A-Z0-9_]+)/g)) {
       const key = m[1] + '.' + m[2];
@@ -482,7 +482,7 @@ t('主进程推送的每个事件都有渲染层订阅（无死推送）', () =>
     /* 用 readSrc 而不是裸读：它会先剥注释。
      * 这一点很关键 —— 本项目到处在注释里举事件名当例子，
      * 不剥注释的话这条断言几乎永远不会红。 */
-    hay.push(readSrc(path.relative(ROOT, q).split(path.sep).join('/')));
+    hay.push(srcText(path.relative(ROOT, q).split(path.sep).join('/')));
   }
   const joined = hay.join(String.fromCharCode(10));
 

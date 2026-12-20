@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..');
@@ -26,7 +26,7 @@ function collect() {
   for (const f of files) {
     /* 用 readSrc（harness 提供，会自动剥注释）而不是裸 readFileSync：
      * 注释里出现 id: / name: 的示例不该被当成注册的工具。 */
-    const s = readSrc(path.relative(ROOT, f).split(path.sep).join('/'), { raw: true });
+    const s = srcText(path.relative(ROOT, f).split(path.sep).join('/'), { raw: true });
     for (const m of s.matchAll(/register\(\{/g)) {
       const start = m.index;
       const seg = s.slice(start, start + 1200);
@@ -84,7 +84,7 @@ t('nameEn 不重复', () => {
 
 /* ---- 4. registry 的 toolName / toolDesc 切换与回退 ---- */
 t('切换语言时工具名跟着变；缺 nameEn 时回退中文而不是空白', () => {
-  const src = readSrc('js/registry.js', { raw: true });
+  const src = srcText('js/registry.js', { raw: true });
   const sb = { console: { log() {}, warn() {}, error() {} } };
   sb.window = sb;
   sb.globalThis = sb;
@@ -116,7 +116,7 @@ t('切换语言时工具名跟着变；缺 nameEn 时回退中文而不是空白
 
 /* ---- 5. 搜索要能用英文命中 ---- */
 t('英文模式下用英文关键词也能搜到工具', () => {
-  const src = readSrc('js/registry.js', { raw: true });
+  const src = srcText('js/registry.js', { raw: true });
   const sb = { console: { log() {}, warn() {}, error() {} } };
   sb.window = sb;
   sb.globalThis = sb;

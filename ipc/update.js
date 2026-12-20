@@ -27,13 +27,15 @@ const updateFile = require('../lib/update-file');
 const psScript = require('../lib/ps-script');     // 更新/回滚脚本的 UTF-8 BOM 约定
 const crashLog = require('../lib/crash-log');
 const releaseNotes = require('../lib/release-notes');
+const downloadLib = require('../lib/download');
 
 /**
  * @param {{handle: Function, prefsGet: Function, send: Function,
  *          psSingleQuote: Function, spawnDetached: Function,
  *          storeGet: Function, storeSet: Function, jobs: any,
  *          crashLogDir: () => string,
- *          isQuittingRef: {get: () => boolean, set: (v: boolean) => void}}} ctx
+ *          isQuittingRef: {get: () => boolean, set: (v: boolean) => void},
+ *          nextJobSeq: () => number, setLatestCancelable: (fn: Function) => void}} ctx
  *
  * 【为什么这几个必须注入】
  * · handle        —— CAP_GATED_CHANNELS 门禁只在 main.js 的包装层里
@@ -48,7 +50,7 @@ const releaseNotes = require('../lib/release-notes');
 module.exports = function register(ctx) {
   const {
     handle, prefsGet, send, psSingleQuote, spawnDetached, storeGet, storeSet, jobs,
-    crashLogDir, isQuittingRef,
+    crashLogDir, isQuittingRef, nextJobSeq, setLatestCancelable,
   } = ctx;
 
   /* ================= IPC: 检查更新（GitHub Releases；NSIS 安装版走 electron-updater） ================= */
@@ -368,6 +370,7 @@ module.exports = function register(ctx) {
   let updateApplying = false;
   let updateApplyingCommitted = false;
   handle(CH.UPDATE.APPLY, async (e, opts = {}) => {
+    if (!opts || typeof opts !== 'object') opts = {};
     if (updateApplying) throw new Error('升级已经在进行中，请稍候（应用即将自动重启）。');
     updateApplying = true;
     try {
@@ -493,6 +496,7 @@ module.exports = function register(ctx) {
     await fsp.writeFile(rollbackScript, psScript.withBom(rb), 'utf8');
     const spawnArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script];
     if (opts && opts.dryRun) {
+      updateApplying = false;   // 演练没有真的启动替换脚本，单飞标志必须复位
       return { ok: true, dryRun: true, script, rollbackScript, target, newExe, backup, args: spawnArgs };
     }
     /* 【走 spawnDetached，不要裸 spawn().unref()】
@@ -671,5 +675,34 @@ module.exports = function register(ctx) {
    * pruneExeBackups 与 updateApplyImpl 导出是给测试用的：它们原本在 main.js 里，
    * 测试靠"从源码抽函数体 + new Function"来跑；搬到这里后抽取失效（测试假红）。
    * 导出真实现比让测试再去抽源码更可靠 —— 测的是同一份代码，搬家也不会红。 */
+/* ================= IPC: 通用文件下载（断点续传） ================= */
+handle(CH.NET.DOWNLOAD, async (e, { url, out }) => {
+  downloadLib.assertHttpUrl(url);
+  const bad = pathGuard.checkOverwritable(out);
+  if (bad) throw pathGuard.err(bad.code, bad.reason, '请换一个保存路径');
+  if (fs.existsSync(out)) {
+    if (updateFile.isOwnUpdateArtifact(out, app.getPath('userData'))) {
+      try { await fsp.rm(out, { force: true }); } catch (err) {
+        throw new Error('旧的更新包无法删除（可能被占用），请关闭杀软后重试：' + out);
+      }
+    } else {
+      throw new Error('目标文件已存在，为避免覆盖已拒绝：' + out);
+    }
+  }
+  const id = 'dlg' + nextJobSeq();
+  const ctrl = new AbortController();
+  jobs.set(id, { cancel: () => ctrl.abort() });
+  setLatestCancelable(() => ctrl.abort());
+  (async () => {
+    try {
+      await downloadLib.download(url, out, id, ctrl, path.basename(out), { send });
+      send('job:stream', { id, data: JSON.stringify({ done: true, ok: true, out }) });
+    } catch (err) {
+      send('job:stream', { id, data: JSON.stringify({ done: true, ok: false, error: err.name === 'AbortError' ? '已取消' : err.message }) });
+    } finally { jobs.delete(id); }
+  })();
+  return { id };
+});
+
   return { updateCheckImpl, autoUpdateMaybeDownload, pruneExeBackups, updateApplyImpl };
 };

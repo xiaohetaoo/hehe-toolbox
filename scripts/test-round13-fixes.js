@@ -13,7 +13,7 @@
  */
 
 const assert = require('assert');
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 const envPath = require('../lib/env-path');
 const imgPick = require('../lib/img-pick');
 
@@ -26,7 +26,7 @@ const imgPick = require('../lib/img-pick');
  * 这里只保留一条"实现没退回旧写法"的守卫 —— 旧写法 `scale=N:-2` 会
  * 放大竖屏（实测输出 1920×3414），是这条回归的原始形态。 */
 t('D1-1 视频压制不得退回会放大的旧 scale 写法', () => {
-  const s = readSrc('ipc/media-ffmpeg.js');
+  const s = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：退回 `scale=${opts.scale}:-2`（竖屏被拉宽、小源被放大）。 */
   assert.ok(!/scale=\$\{opts\.scale\}:-2/.test(s),
     '仍存在会放大的旧写法 scale=${opts.scale}:-2');
@@ -39,7 +39,7 @@ t('D1-1 视频压制不得退回会放大的旧 scale 写法', () => {
  * 【文案缩短过】原来在下拉项里写「限 1080p（长边≤1920）」，窄窗会把这一行挤爆、
  * 出现控件孤行；细则移到了 title。这条锁的是"解释仍然存在"。 */
 t('D1-2 视频压制分辨率控件必须说明「只缩小不放大」', () => {
-  const s = readSrc('js/tools/media/video-press.js');
+  const s = srcText('js/tools/media/video-press.js');
   /* 锁的是：说明文字被整体删掉（用户不知道小源会不会被放大）。 */
   assert.ok(/只缩小不放大/.test(s), '缺少「只缩小不放大」的说明');
   /* 锁的是：说明仍塞在下拉项正文里（窄窗挤行）。 */
@@ -91,7 +91,7 @@ t('D2-3 chooseCandidate 只返回比原图小的候选，否则 null', () => {
 
 /* 锁的是 D2：渲染层确实调用了判据（不是只写了 lib 不接线）。 */
 t('D2-4 图片压缩页必须接入 ImgPick 判据并做写盘后兜底', () => {
-  const s = readSrc('js/tools/media/img-compress.js');
+  const s = srcText('js/tools/media/img-compress.js');
   /* 锁的是：判据写了但没接线 —— 缺陷照旧。 */
   assert.ok(/ImgPick/.test(s), '图片压缩页没有接入 window.ImgPick');
   /* 锁的是：写盘后不再用实测 newSize 兜底（可能是判据漏了某种情况）。 */
@@ -104,7 +104,7 @@ t('D2-4 图片压缩页必须接入 ImgPick 判据并做写盘后兜底', () => 
 
 /* 锁的是 D3：还原失败时必须保留登记（done 不置真）。 */
 t('D3-1 重命名失败且还原也失败时，登记必须保留 done=false', () => {
-  const s = readSrc('js/tools/file-tools.js');
+  const s = srcText('js/tools/file-tools.js');
   /* 锁的是：catch 里无条件 reg.done = true ——
    * 文件永久留在 .hehe-ren-*，恢复页（只筛 !x.done）再也看不到它。 */
   assert.ok(/if \(reg && restored\) reg\.done = true/.test(s),
@@ -117,7 +117,7 @@ t('D3-1 重命名失败且还原也失败时，登记必须保留 done=false', (
 
 /* 锁的是 D3：恢复页的筛选条件仍是「有 tmp 且未完成」。 */
 t('D3-2 恢复页筛选条件必须能列出「还原失败的」条目', () => {
-  const s = readSrc('js/tools/file-tools.js');
+  const s = srcText('js/tools/file-tools.js');
   /* 锁的是：筛选条件改成只看 done 或加了额外限制 ——
    * 还原失败的条目（tmp 存在、done=false）会被漏掉。 */
   assert.ok(/x\.tmp && !x\.done/.test(s), '恢复页筛选条件必须包含 x.tmp && !x.done');
@@ -127,7 +127,7 @@ t('D3-2 恢复页筛选条件必须能列出「还原失败的」条目', () => 
 
 /* 锁的是 D4：rm 失败不能计入成功。 */
 t('D4-1 清理时只有真删掉才计 removed/freed，失败进 errors', () => {
-  const s = readSrc('ipc/env-manager.js');
+  const s = srcText('ipc/env-manager.js');
   /* 锁的是：退回 `rm(...).catch(() => {})` + 无条件 removed++ ——
    * 文件被占用时报告「已清理 N 个」，实际一个没删。 */
   assert.ok(/errors\.push/.test(s), '删除失败必须收集到 errors 并在界面提示');
@@ -137,7 +137,7 @@ t('D4-1 清理时只有真删掉才计 removed/freed，失败进 errors', () => 
 
 /* 锁的是 D4：清理必须跳过活动中的下载分片与安装包。 */
 t('D4-2 清理必须跳过活动中的包与分片（不依赖渲染层 busy）', () => {
-  const s = readSrc('ipc/env-manager.js');
+  const s = srcText('ipc/env-manager.js');
   /* 锁的是：没有活动文件集合 —— 另一个窗口点清理会删掉正在解压的包。 */
   assert.ok(/activeEnvFiles/.test(s), '没有 activeEnvFiles 集合，无法判断哪些包正在用');
   /* 锁的是：清理循环里没有跳过判断。 */
@@ -150,7 +150,7 @@ t('D4-2 清理必须跳过活动中的包与分片（不依赖渲染层 busy）'
 
 /* 锁的是 D4 的下载侧：分片被外部删掉时不能覆盖真实死因。 */
 t('D4-3 下载重试时 stat 失败不得掩盖原始错误', () => {
-  const s = readSrc('lib/download.js');
+  const s = srcText('lib/download.js');
   /* 锁的是：退回裸 `got = (await stat(tmp)).size` ——
    * 分片被删时抛 ENOENT，把真正的下载失败原因盖掉。 */
   assert.ok(/catch \(statErr\)/.test(s), 'stat 失败必须单独捕获，不能覆盖原错误');
@@ -162,7 +162,7 @@ t('D4-3 下载重试时 stat 失败不得掩盖原始错误', () => {
 
 /* 锁的是 D5：一个页面同时最多一个 job:stream 订阅。 */
 t('D5-1 下载页的订阅必须可退订，且 start 开头先退旧的', () => {
-  const s = readSrc('js/tools/net-tools.js');
+  const s = srcText('js/tools/net-tools.js');
   /* 锁的是：没有统一的 unsub 槽位（用局部变量，退订时拿不到引用）。 */
   assert.ok(/let jobId = null, unsub = null;/.test(s), '缺少 unsub 槽位');
   /* 【必须锚到下载页的 start】net-tools.js 里有多个 "async function start()"
@@ -193,7 +193,7 @@ t('D5-1 下载页的订阅必须可退订，且 start 开头先退旧的', () =>
  * token 方案下旧请求返回时序号必然不等 → 无条件 kill 自己拿到的 id。
  * 行为层的完整验证在 test-round14-fixes.js 的 S7-1。 */
 t('D5-2 下载页必须用 per-run token 而不是布尔 pageDead', () => {
-  const s = readSrc('js/tools/net-tools.js');
+  const s = srcText('js/tools/net-tools.js');
   /* 锁的是：退回布尔 pageDead 方案（存在"切走后 invoke 才返回"的漏杀窗口）。 */
   assert.ok(!/pageDead = false/.test(s), '仍用布尔 pageDead 复位（会漏杀孤儿下载）');
   /* 锁的是：没有 per-run 序号，旧请求无法判断自己是否过期。 */
@@ -242,7 +242,7 @@ t('D7-2 removeEntries 部分删除不得影响其他项', () => {
 
 /* 锁的是 D8：文案方向必须与带符号差值一致。 */
 t('D8-1 video-trim 必须按带符号差值说「长了/短了」', () => {
-  const s = readSrc('js/tools/media/video-trim.js');
+  const s = srcText('js/tools/media/video-trim.js');
   /* 锁的是：退回 Math.abs + 固定「长了」——
    * 快速模式吸附关键帧后实际常更短，界面却说长了。 */
   assert.ok(/const drift = r\.duration \? \(r\.duration - du\) : 0/.test(s),

@@ -32,6 +32,7 @@ const { spawn } = require('child_process');
 const envCatalog = require('../lib/env-catalog');
 const envPath = require('../lib/env-path');
 const envDetect = require('../lib/env-detect');
+const pathGuard = require('../lib/path-guard');
 const psScript = require('../lib/ps-script');
 const CH = require('../lib/channels').CHANNELS;   // IPC 通道名唯一来源
 
@@ -149,6 +150,13 @@ module.exports = function register(ctx, deps) {
       const n = String(raw || '').replace(/\\/g, '/');
       if (!n || n.startsWith('/') || /^[A-Za-z]:/.test(n) || n.split('/').includes('..')) {
         throw new Error('压缩包包含不安全路径：' + n);
+      }
+      /* 逐段按 Windows 文件名规则再查一遍：`.. `、`...`、`CON` 这类段会被
+       * Windows 自动裁掉尾点/空格或命中设备，可能让条目落到预期目录之外。 */
+      for (const seg of n.split('/')) {
+        if (!seg || seg === '.') continue;
+        const bad = pathGuard.checkFileName(seg);
+        if (bad) throw new Error('压缩包包含不安全路径：' + n + '（' + bad.reason + '）');
       }
     }
   }
@@ -514,6 +522,7 @@ module.exports = function register(ctx, deps) {
   });
 
   handle(CH.ENV.INSTALL, async (e, id, opts = {}) => {
+    if (!opts || typeof opts !== 'object') opts = {};
     const rt = envCatalog.findRuntime(id);
     if (!rt) throw new Error('未知的运行时：' + id);
     if (installing.has(id)) throw new Error('该环境正在安装，请稍候');

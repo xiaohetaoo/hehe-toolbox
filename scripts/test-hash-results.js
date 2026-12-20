@@ -44,6 +44,7 @@ t('3a hash 用 Map 存结果，并通过 rowEnd 回填', () => {
    * 第一次写的是 `/curRow/.test(tail) || /paintResult/.test(tail)`，
    * 而退回缺陷后是 `if (curRow) curRow.appendChild(box)` —— 也含 curRow，
    * 断言照样通过（反向验证 MISSED 证实了）。必须直接禁掉"往行上 append"这个动作。 */
+  /* 锁的是：3a hash 用 Map 存结果，并通过 rowEnd 回填 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/curRow\.appendChild/.test(tail),
     '收尾仍在往行元素上 append（应改为 paintResult(curRow, p) 按路径重画）');
   /* 锁的是：「3a hash 用 Map 存结果，并通过 rowEnd 回填」这一组回归。

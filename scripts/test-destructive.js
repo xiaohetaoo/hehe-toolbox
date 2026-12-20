@@ -1,15 +1,15 @@
 'use strict';
-const { t, done, readTree, readMain, readSrc } = require('./lib/harness');
+const { t, done, readTree, readMain, srcText } = require('./lib/harness');
 
 /* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
  * 断言含义不变，只是搜索范围跟着代码走。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
-  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+  try { panel = srcText('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  return srcText('js/app.js') + String.fromCharCode(10) + panel;
 };
 const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
-const mainSrc = readMain({ raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
+const mainSrc = readMain({ raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
 /* 第五轮审查：破坏性 bug 的回归测试。
  *
  * 本轮的核心是「杜绝破坏性 bug」——用户数据被毁掉比功能失效严重得多。
@@ -318,6 +318,7 @@ t('P0 fs:scan-junk 新增类别必须标清「默认不勾选 / 需要管理员�
    * 「一键清理」顺手删掉下载好的安装包，就是要用户重下几百 MB。 */
   const inst = fn.match(/\{ id: 'installers'[\s\S]{0,400}?\}/);
   assert.ok(inst, '找不到 installers 候选');
+  /* 锁的是：P0 fs:scan-junk 新增类别必须标清「默认不勾选 / 需要管理员」（第四轮） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(inst[0].includes('defaultOff: true'), 'installers 必须 defaultOff（默认不勾选）');
   /* 锁的是：安装包扫描没有深度上限 —— 会把整个下载目录翻穿，
    * 慢且会扫到用户放在下载目录里的项目压缩包。 */
@@ -327,10 +328,11 @@ t('P0 fs:scan-junk 新增类别必须标清「默认不勾选 / 需要管理员�
   for (const id of ['wupdate', 'wintemp', 'winlogs']) {
     const i = fn.indexOf(`{ id: '${id}'`);
     assert.ok(i >= 0, '找不到候选 ' + id);
+    /* 锁的是：P0 fs:scan-junk 新增类别必须标清「默认不勾选 / 需要管理员」（第四轮） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/needsAdmin: true/.test(fn.slice(i, i + 300)), id + ' 必须标 needsAdmin');
   }
   /* 锁的是：界面把 defaultOff 丢掉 —— 复选框又变回「全部默认勾选」。 */
-  const ui = readSrc('js/tools/sys-tools.js');
+  const ui = srcText('js/tools/sys-tools.js');
   assert.ok(/checked: !it\.defaultOff/.test(ui), '界面复选框必须尊重 defaultOff');
   assert.ok(/it\.needsAdmin \?/.test(ui), '界面必须把「需要管理员」显示出来');
 });
@@ -401,6 +403,7 @@ t('P1 升级脚本备份不覆盖历史版本', () => {
 });
 t('P1 升级脚本替换后校验大小', () => {
   const fn = updateScriptBody(readMainPlusFs());
+  /* 锁的是：P1 升级脚本替换后校验大小 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('$srcLen'), '没有记录源大小');
   /* 锁的是：「P1 升级脚本替换后校验大小」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
@@ -505,6 +508,7 @@ t('P1 水印输出一律取唯一名', () => {
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   assert.ok(s.includes('_wm.'), '没有水印命名逻辑');
+  /* 锁的是：P1 水印输出一律取唯一名 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('hasExt'), '没有区分有无扩展名（无扩展名时替换逻辑会失效）');
 });
 
@@ -552,6 +556,7 @@ t('P1 fs:merge-parts 指定输出路径时不覆盖已有文件', () => {
 /* ================= P1：zip 解压不覆盖 ================= */
 t('P1 zip:extract 同名不覆盖', () => {
   const fn = handlerBody(readMain(), 'zip:extract');
+  /* 锁的是：P1 zip:extract 同名不覆盖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('uniqueTarget'), '解压仍会覆盖同名文件');
 });
 t('P1 uniqueTarget 自身有穿越防护', () => {
@@ -638,10 +643,13 @@ t('P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越）', () => {
    * 改为直接调用真实实现验证「穿越被挡」这个行为本身 —— 更准也更抗重构。 */
   const { fromUrl } = require('../lib/safe-name');
   const s = read('js/tools/net-tools.js');
+  /* 锁的是：P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('safeNameFromUrl'), '渲染层没有接安全文件名函数');
+  /* 锁的是：P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('SafeName'), '渲染层没有引用 lib/safe-name.js 的实现');
   /* 旧的裸 decodeURIComponent 拼接必须消失 */
   const code = s.split(/\r?\n/).filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  /* 锁的是：P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/decodeURIComponent\(url\.split\('\?'\)\[0\]\.split\('\/'\)\.pop\(\)/.test(code),
     '仍在直接用 URL 末段当文件名');
   /* 行为：穿越、设备名、纯点回退三种形态都要正确 */
@@ -928,7 +936,7 @@ t('P2 GIF 转码失败时清理残缺文件', () => {
    *
    * 改成锚定语义：定位 makeGif 分支起点，用括号配平取出**整个分支**，
    * 在整段里找那两件事。注释多长、代码在第几行都不影响。 */
-  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const at = s.indexOf('let gifOut = null;');
   assert.ok(at > 0, '找不到 GIF 转码分支（let gifOut）');
   const open = s.indexOf('{', s.indexOf('if (makeGif)', at));
@@ -949,7 +957,7 @@ t('P2 GIF 转码失败时清理残缺文件', () => {
 /* P2 audio-cut 自我覆盖防护 */
 t('P2 ffmpeg:audio-cut 拒绝输出等于输入', () => {
   /* 同上：ffmpeg:audio-cut 已搬到 ipc/media-ffmpeg.js。 */
-  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
+  const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const i = handlerIndex(s, 'ffmpeg:audio-cut');
   const seg = s.slice(i, i + 700);
   /* 锁的是：「P2 ffmpeg:audio-cut 拒绝输出等于输入」这一组回归。

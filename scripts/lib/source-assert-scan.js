@@ -98,7 +98,7 @@ function sourceTextVars(codeLines) {
   });
   const isSourceRhs = (rhs) => {
     if (/JSON\.parse\s*\(/.test(rhs)) return false;
-    return /\b(?:readSrc|readTree|readMain)\s*\(/.test(rhs)
+    return /\b(?:readSrc|srcText|readTree|readMain)\s*\(/.test(rhs)
       || /readFileSync\s*\(/.test(rhs)
       || (wrapperRe && wrapperRe.test(rhs));
   };
@@ -174,7 +174,7 @@ function scanFile(relPath) {
   const matchRe = /\.(?:test|includes|match)\s*\(/;
   codeLines.forEach((ln, i) => {
     if (!matchRe.test(ln)) return;
-    const isSource = /\b(?:readSrc|readTree|readMain)\s*\(/.test(ln)
+    const isSource = /\b(?:readSrc|srcText|readTree|readMain)\s*\(/.test(ln)
       || /readFileSync\s*\(/.test(ln)
       || (wrapperRe && wrapperRe.test(ln))
       || (varRe && varRe.test(ln));

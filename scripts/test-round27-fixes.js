@@ -7,11 +7,11 @@
  * 这里锁住 1→1 的事件接线和 2 侧的即时重画，避免以后又把二次渲染删掉。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 t('R27-01 三个辅助窗的偏好广播都派发 hehe-lang 事件', () => {
   for (const f of ['js/auxwin/pin-1.js', 'js/auxwin/ruler-1.js', 'js/auxwin/snip-1.js']) {
-    const src = readSrc(f);
+    const src = srcText(f);
     /* 锁的是：UI_PREFS_CHANGED 里只改 document.lang 时，DOM 逻辑收不到
      * 「语言变了」的信号，已打开的窗口会一直停在旧文案。 */
     assert.ok(/window\.dispatchEvent\(new Event\('hehe-lang'\)\)/.test(src), f + ' 未派发 hehe-lang');
@@ -19,7 +19,7 @@ t('R27-01 三个辅助窗的偏好广播都派发 hehe-lang 事件', () => {
 });
 
 t('R27-02 贴图窗提示文字随语言事件即时更新', () => {
-  const src = readSrc('js/auxwin/pin-2.js');
+  const src = srcText('js/auxwin/pin-2.js');
   /* 锁的是：英文提示原来只在加载时判断一次；窗口开着时切回中文不会更新。 */
   assert.ok(/function applyHintLang\(\)/.test(src), 'pin-2 缺少提示语言函数');
   assert.ok(/addEventListener\('hehe-lang', applyHintLang\)/.test(src), 'pin-2 未监听 hehe-lang');
@@ -29,7 +29,7 @@ t('R27-02 贴图窗提示文字随语言事件即时更新', () => {
 });
 
 t('R27-03 标尺四个 title 随语言事件即时更新', () => {
-  const src = readSrc('js/auxwin/ruler-2.js');
+  const src = srcText('js/auxwin/ruler-2.js');
   /* 锁的是：四个 title 原来只在加载时按 EN 写一次，切语言后不重建。 */
   assert.ok(/function applyLang\(\)/.test(src), 'ruler-2 缺少 applyLang');
   assert.ok(/addEventListener\('hehe-lang', applyLang\)/.test(src), 'ruler-2 未监听 hehe-lang');
@@ -39,7 +39,7 @@ t('R27-03 标尺四个 title 随语言事件即时更新', () => {
 });
 
 t('R27-04 截图工具条在语言事件后重建，且保留工具/颜色/线宽状态', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：EN 若是 const，事件后重画仍会取旧值；工具条已建好时必须
    * 调 showBar + syncBar 才会换掉 tooltip/aria/调色板/线宽提示。
    * tool/color/size 在闭包里，showBar 只重建 DOM，所以状态不会丢。 */
@@ -57,7 +57,7 @@ t('R27-04 截图工具条在语言事件后重建，且保留工具/颜色/线�
 });
 
 t('R27-05 上行测速响应也必须流式截断，不能整包读进主进程', () => {
-  const src = readSrc('ipc/net-lan.js');
+  const src = srcText('ipc/net-lan.js');
   const start = src.indexOf('handle(CH.NET.SPEEDTEST');
   assert.notStrictEqual(start, -1, '找不到 NET.SPEEDTEST');
   const next = src.indexOf('handle(CH.', start + 10);
@@ -69,7 +69,7 @@ t('R27-05 上行测速响应也必须流式截断，不能整包读进主进程'
 });
 
 t('R27-06 分片/合并/7z/ZIP 长操作按钮双击不会并发两趟', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   /* 锁的是：分割/合并原来直接 async 处理，双击会起两趟；分割写的是同一组
    * .part 文件，合并也会抢同一个 finalOut，结果可能互相覆盖。 */
   assert.ok(/btn\('开始分割'[\s\S]{0,160}window\.ui\.guard\(async/.test(src), '分割按钮缺少防重入 guard');
@@ -84,7 +84,7 @@ t('R27-06 分片/合并/7z/ZIP 长操作按钮双击不会并发两趟', () => {
 });
 
 t('R27-07 局域网扫描进度按本轮 token 过滤，旧一趟不能覆盖新一趟', () => {
-  const ui = readSrc('js/tools/lan-scan.js');
+  const ui = srcText('js/tools/lan-scan.js');
   /* 锁的是：离开页面不会取消主进程 LAN.SCAN，旧扫描仍会发 job:progress；
    * 新页面只按 kind 过滤时，旧进度会覆盖新进度条和状态文字。 */
   assert.ok(/const myToken = 'lan' \+ runToken/.test(ui), 'lan-scan 没有为本轮生成 token');
@@ -92,7 +92,7 @@ t('R27-07 局域网扫描进度按本轮 token 过滤，旧一趟不能覆盖新
   assert.ok(/if \(d\.token && d\.token !== myToken\) return;/.test(ui), 'lan-scan 未按 token 丢弃旧进度');
   /* 锁的是：token 必须随 invoke 传给主进程，否则主进程无法把本轮进度标出来。 */
   assert.ok(/token: myToken/.test(ui), 'lan-scan 没有把 token 传给 LAN.SCAN');
-  const ipc = readSrc('ipc/net-lan.js');
+  const ipc = srcText('ipc/net-lan.js');
   /* 锁的是：主进程要先接住 token，才能原样带进进度事件；坏输入回落空串。 */
   assert.ok(/const token = String\(o\.token \|\| ''\)/.test(ipc), 'net-lan 没有读取渲染层 token');
   /* 锁的是：扫描/反查两个阶段都要带回 token，少一个阶段仍会被旧事件污染。

@@ -202,7 +202,7 @@ chk(missingScript.length === 0,
     '5 个页面引用的脚本全部在包里' + (missingScript.length ? ' -> 缺失：' + missingScript.join(', ') : ''));
 
 /* ---- 5. 应用自身文件与辅助窗口 ---- */
-['/index.html', '/main.js', '/preload.js', '/splash.html', '/snip.html', '/pin.html', '/ruler.html', '/css/app.css', '/js/app.js', '/js/i18n.js']
+['/index.html', '/main.js', '/preload.js', '/splash.html', '/snip.html', '/pin.html', '/ruler.html', '/css/app.css', '/js/app.js', '/js/i18n-dict.js', '/js/i18n.js']
   .forEach((p) => chk(has(p), '包内含 ' + p));
 
 /* ---- 6. 开发文件不该进包（避免白白撑大解压量） ---- */
@@ -237,6 +237,7 @@ const spIdx = codeMain.indexOf('function createSplash()');
 chk(spIdx > 0, '能找到 createSplash()');
 if (spIdx > 0) {
   const seg = codeMain.slice(spIdx, spIdx + 2200);
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(/--hehe-packaged=/.test(seg),
     'splash 的 webPreferences 注入了打包标记');
 }
@@ -245,8 +246,10 @@ if (spIdx > 0) {
  * 而不是只检查注入点 >= 4（后者对"新增一个窗口但忘了注入"完全无感）。 */
 const isdevSrc = read('scripts/test-packaged-isdev.js');
 const isdevCode = stripComments(isdevSrc);
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/if \(n < 4\)/.test(isdevCode), '不再用「注入点 >= 4」的弱断言');
 chk(
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   /withPreload\.length !== withInject\.length/.test(isdevCode)
   || /withInject\.length !== withPreload\.length/.test(isdevCode),
   '测试脚本用配平断言（带 preload 的窗口数 == 带注入的窗口数）');

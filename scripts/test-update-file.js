@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const { verifyUpdateFile } = require('../lib/update-file');
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const { rmDir } = require('./lib/test-fs');
@@ -61,7 +61,7 @@ t('缺失大小、错误 PE 偏移和错误摘要均拒绝',()=>fixture(async ro
 }));
 t('页面不能改写更新元数据或通过原型路径注入元数据',()=>{
   let handler; const writes=[];
-  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion','SuperDropPrefs','StoreSchema',segFromHandler(readSrc('main.js',{raw:true}),'store:set')+');')(
+  new Function('handle','CH','storeSet','broadcastUiPrefs','storeLoad','storeLoadFailed','storeFutureVersion','SuperDropPrefs','StoreSchema',segFromHandler(srcText('main.js',{raw:true}),'store:set')+');')(
     (ch,fn)=>{handler=fn;},require('../lib/channels').CHANNELS,(key,val)=>{writes.push([key,val]);return true;},()=>{},
     {assertWritable(){}}, false, 0, require('../lib/super-drop-prefs'), require('../lib/store-schema'));
   for(const key of ['updateCache','updateCache.payload','__proto__.updateCache','constructor.prototype.updateCache']) {

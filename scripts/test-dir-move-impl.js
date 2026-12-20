@@ -261,6 +261,7 @@ t('SRC_IS_LINK：搬完之后再次搬家必须被拒（界面说法要对得上
     dstExists: false, needBytes: 1, freeBytes: 1e12, lockedPaths: [],
   });
   assert.strictEqual(r.code, 'SRC_IS_LINK');
+  /* 锁的是：SRC_IS_LINK：搬完之后再次搬家必须被拒（界面说法要对得上） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/链接/.test(r.reason), '理由要提到链接：' + r.reason);
 });
 
@@ -451,7 +452,9 @@ t('第 5 步（源改名之后）真的会抽查目标树里的链接', () => {
     '第 5 步没有调用 verifyInnerLinksReadable（源改名后就没人在看树里的链接了）');
   /* 必须在 linkcheck 这一段里、且排在 verifyLinkReadable 之后（源改名之后） */
   const seg = code.slice(code.indexOf("emit('linkcheck'"), code.indexOf("emit('linkcheck'") + 1200);
+  /* 锁的是：第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/verifyLinkReadable/.test(seg), 'linkcheck 段里应先验顶层链接');
+  /* 锁的是：第 5 步（源改名之后）真的会抽查目标树里的链接 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/verifyInnerLinksReadable/.test(seg), 'linkcheck 段里必须有树内链接抽查');
   assert.ok(seg.indexOf('verifyLinkReadable') < seg.indexOf('verifyInnerLinksReadable'),
     '抽查应排在顶层验证之后');
@@ -474,8 +477,11 @@ t('预检返回 innerLinkCount，界面也用它', () => {
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
   assert.ok(/innerLinkCount/.test(code), 'main.js 没返回 innerLinkCount');
   const ui = read('js/tools/dir-move.js');
+  /* 锁的是：预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/r\.innerLinkCount/.test(ui), '界面没用 innerLinkCount');
+  /* 锁的是：预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/改写成新位置的对应路径/.test(ui), '界面应说清「会改写」而不是「原样重建」');
+  /* 锁的是：预检返回 innerLinkCount，界面也用它 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/个（会原样重建到新位置）/.test(ui), '仍保留了「一律原样重建」的旧文案');
 });
 
@@ -550,6 +556,7 @@ t('SRC_CRITICAL 的 reason 里带上具体原因（与目标侧对齐）', () =>
   });
   assert.strictEqual(r.code, 'SRC_CRITICAL');
   assert.ok(r.reason.indexOf(reason) !== -1, 'reason 里没有具体原因：' + r.reason);
+  /* 锁的是：SRC_CRITICAL 的 reason 里带上具体原因（与目标侧对齐） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/具体子文件夹/.test(r.advice), 'OWN_HOME 的建议应指向子文件夹：' + r.advice);
   /* 没传原因时退回原来的笼统文案，不崩 */
   const r2 = D.validateMove({
@@ -576,6 +583,7 @@ t('真失败会带 error 出来，且文案被截断', async () => {
     Object.assign(new Error('spawn powershell ENAMETOOLONG'), { code: 'ENAMETOOLONG' })));
   const r = await failing([path.join(os.tmpdir(), 'a'), path.join(os.tmpdir(), 'b')]);
   assert.ok(r.error, '查询失败必须带 error 出来');
+  /* 锁的是：真失败会带 error 出来，且文案被截断 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/ENAMETOOLONG/.test(r.error), 'error 里应有错误码：' + r.error);
   assert.ok(String(r.error).length < 300, 'error 文案应被截断（不塞整条命令行）：' + String(r.error).length);
 });
@@ -800,8 +808,11 @@ t('问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占�
     lockedPaths: ['123:foo.exe', '456:bar.exe'],
   }));
   assert.strictEqual(r.code, 'LOCKED');
+  /* 锁的是：问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占用解锁工具 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/个进程/.test(r.reason), '应说「N 个进程」而不是「N 个文件」：' + r.reason);
+  /* 锁的是：问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占用解锁工具 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/个文件/.test(r.reason), '不该再说是文件数：' + r.reason);
+  /* 锁的是：问题8：LOCKED 文案说「进程」不说「文件」，advice 指向占用解锁工具 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/文件占用解锁/.test(r.advice), 'advice 应指向占用解锁工具：' + r.advice);
 });
 
@@ -814,6 +825,7 @@ t('5a restoreLinksIntoTarget：同名目录要能删，且清不掉要记账', (
   assert.ok(!/catch\s*\(\s*e\s*\)\s*\{\s*\}/.test(fn),
     '仍有空 catch（清不掉同名项会被静默忽略，后面 symlink 再撞一次，报错说不清原因）');
   assert.ok(/lstatSync/.test(fn), '没有先判类型：unlinkSync 删不掉目录');
+  /* 锁的是：5a restoreLinksIntoTarget：同名目录要能删，且清不掉要记账 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/rmSync/.test(fn), '没有针对目录的删除分支');
   /* 锁的是：清不掉时必须记进 failed 或抛出，让上层能说清原因 */
   assert.ok(/created\.failed\.push|throw new Error/.test(fn),

@@ -7,7 +7,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 
 /* ============ 15a) OwnerJobMap.cancelIfOwnedBy ============ */
 const { OwnerJobMap } = require(path.join(__dirname, '..', 'lib', 'job-owner'));
@@ -110,7 +110,7 @@ t('JO7 火后不理的 taskkill/shutdown 都走 spawnDetached（挂了 error 监
    * 所以断言改成去 lib/ 找实现，而不是在 main.js 里找那段源码。
    * 详细的整树审计交给 scripts/test-spawn-detached.js。 */
   /* 锁的是：助手只包了 try/catch，没挂 error 监听 —— 异步的错误仍然会崩。 */
-  const helperSrc = readSrc('lib/spawn-detached.js');
+  const helperSrc = srcText('lib/spawn-detached.js');
   assert.ok(helperSrc.length > 0, '找不到 lib/spawn-detached.js');
   /* 锁的是：助手只包了 try/catch，没挂 error 监听 —— 异步 emit 的错误仍然会崩。 */
   assert.ok(/\.on\('error'/.test(helperSrc), 'spawnDetached 没有挂 error 监听');
@@ -122,7 +122,7 @@ t('JO7 火后不理的 taskkill/shutdown 都走 spawnDetached（挂了 error 监
 
 /* ============ 11) 切页清理 ============ */
 t('CL1 dir-move 在 render 同步阶段注册 App.onCleanup', () => {
-  const src = readSrc('js/tools/dir-move.js');
+  const src = srcText('js/tools/dir-move.js');
   const i = src.indexOf('render(page) {');
   assert.ok(i > 0, '找不到 dir-move 的 render');
   const head = src.slice(i, i + 1600);
@@ -137,7 +137,7 @@ t('CL1 dir-move 在 render 同步阶段注册 App.onCleanup', () => {
 });
 
 t('CL2 dir-move 的 cleanup 会退订并请求停止任务', () => {
-  const src = readSrc('js/tools/dir-move.js');
+  const src = srcText('js/tools/dir-move.js');
   const i = src.indexOf('App.onCleanup(');
   const seg = src.slice(i, i + 700);
   /* 锁的是：只退订、不请求停止 —— 主进程那棵树继续复制。 */
@@ -147,7 +147,7 @@ t('CL2 dir-move 的 cleanup 会退订并请求停止任务', () => {
 });
 
 t('CL3 ffmpeg-setup 的下载订阅在切页时可回收', () => {
-  const src = readSrc('js/tools/media/ffmpeg-setup.js');
+  const src = srcText('js/tools/media/ffmpeg-setup.js');
   /* 锁的是：unsub 只在 try/finally 里退订，用户中途切页时 finally 还没执行，
    * 订阅留在原地，之后每个后台任务的 pct 都去改一个不在页面上的进度条。 */
   assert.ok(/App\.onCleanup\(/.test(src), 'ffmpeg-setup 没有切页清理');
@@ -158,7 +158,7 @@ t('CL3 ffmpeg-setup 的下载订阅在切页时可回收', () => {
 });
 
 t('CL4 清理用的句柄是外层闭包变量（点击流程只更新它）', () => {
-  const src = readSrc('js/tools/dir-move.js');
+  const src = srcText('js/tools/dir-move.js');
   /* 锁的是：句柄声明在点击函数内部 —— cleanup 在同步阶段就注册好了，
    * 那时根本看不到点击函数里的局部变量，只能捕捉到一个永远为 null 的副本。
    *

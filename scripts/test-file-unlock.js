@@ -19,12 +19,12 @@
 
 const assert = require('assert');
 
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 const stripComments = require('../lib/src-scan').stripComments;
 
 /* 用 readSrc 而不是自建 read 助手：它会剥注释，而源码断言必须在没有注释
  * 干扰的文本上做（否则注释里引用的代码片段会被当成命中）。 */
-function read(rel) { return readSrc(rel, { raw: true }); }
+function read(rel) { return srcText(rel, { raw: true }); }
 
 /* ================= ② 逐条 settled ================= */
 

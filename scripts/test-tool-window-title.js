@@ -21,7 +21,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
 const ROOT = path.join(__dirname, '..');
@@ -73,7 +73,7 @@ function registryTools() {
   for (const f of files) {
     /* readSrc 会剥注释 —— 注释里出现的 id: 'xxx' 示例不该被当成真注册。 */
     const rel = String(path.relative(ROOT, f)).split(path.sep).join('/');
-    const src = readSrc(rel);
+    const src = srcText(rel);
     for (const m of src.matchAll(/register\(\{/g)) {
       const open = src.indexOf('{', m.index);
       const end = srcScan.scanBrace(src, open);
@@ -124,7 +124,7 @@ t('N7 中英文名字与注册表逐字一致（不是抄错/过期的快照）'
 
 t('N8 主进程不再写死窗口标题', () => {
   /* 锁的是：title: '核核工具箱' 硬编码 —— 所有独立窗口同名。 */
-  const mainSrc = readSrc('main.js');
+  const mainSrc = srcText('main.js');
   const i = mainSrc.indexOf('function openToolWindow(');
   assert.ok(i > 0, '找不到 openToolWindow');
   const block = mainSrc.slice(i, mainSrc.indexOf('\nhandle(', i));
@@ -139,7 +139,7 @@ t('N8 主进程不再写死窗口标题', () => {
 t('N9 渲染层在独立窗里补设 document.title', () => {
   /* 锁的是第二层：主进程设了也会被页面加载后的 document.title 覆盖。
    * 两处都设才有效。 */
-  const appSrc = readSrc('js/app.js');
+  const appSrc = srcText('js/app.js');
   assert.ok(/document\.title\s*=\s*name/.test(appSrc) || /document\.title\s*=/.test(appSrc),
     '渲染层从来没有设过 document.title —— 主进程那次会被页面标题覆盖');
   const i = appSrc.indexOf('function setDocTitle(');
@@ -154,14 +154,14 @@ t('N9 渲染层在独立窗里补设 document.title', () => {
 
 t('N10 语言变化后窗口标题跟着重设', () => {
   /* 锁的是：切到英文后窗口标题还停在中文 —— 界面全英文、任务栏里却是中文名。 */
-  const appSrc = readSrc('js/app.js');
+  const appSrc = srcText('js/app.js');
   const fn = srcScan.extractFn(appSrc, 'function applyLangLabels(', 'applyLangLabels');
   assert.ok(/setDocTitle\(\)/.test(fn),
     'applyLangLabels（整壳重建）里没有重设标题 —— 英文界面下窗口标题仍是中文');
 });
 
 t('N11 启动时独立窗也会设一次标题', () => {
-  const appSrc = readSrc('js/app.js');
+  const appSrc = srcText('js/app.js');
   const i = appSrc.indexOf("document.addEventListener('DOMContentLoaded'");
   assert.ok(i > 0, '找不到启动分支');
   const block = appSrc.slice(i, i + 4000);

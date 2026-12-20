@@ -25,21 +25,22 @@
  *   · 连挂两次 → 一次 pointermove 只让一份逻辑执行（用开窗请求计数衡量）
  * 比"源码里有没有 removeEventListener"强得多：后者写了个空函数也能过。
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
-const appSrc = readSrc('js/app.js');
+const appSrc = srcText('js/app.js');
+const tabSrc = srcText('js/tab-drag.js');
 
 /* 从源码读常量值 —— 理由见下面沙箱里那段注释。 */
 function readConst(name, fallback) {
-  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(-?[0-9.]+)').exec(appSrc);
+  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(-?[0-9.]+)').exec(tabSrc);
   return m ? Number(m[1]) : fallback;
 }
 
 t('T1 attachTabDragDelegation 返回退订函数（不再只挂不退）', () => {
   /* 锁的是：函数末尾没有 return，调用方拿不到任何东西，
    * 于是这三个监听只能永远挂着。 */
-  const fn = srcScan.extractFn(appSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
+  const fn = srcScan.extractFn(tabSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
   /* 锁的是：函数从不返回退订函数 —— 三个 document 监听只能永远挂着，
    * 切 N 次语言后拖一次弹 N 个窗口。行为测在 T5/T6，形态本身读源码最直接，
    * 真跑需要 DOM + 反复整壳重建。 */
@@ -80,7 +81,7 @@ t('T2 退订函数存到模块级，并由 shellCleanup 调用', () => {
 t('T3 截图回包校验的是「同一次拖拽」，不是「当前还在拖」', () => {
   /* 锁的是：`if (!dragState || !dragState.out) return;` ——
    * 只判 out 会让上一轮的截图盖到新一轮的预览上（两轮 out 都是 true）。 */
-  const fn = srcScan.extractFn(appSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
+  const fn = srcScan.extractFn(tabSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
   /* 锁的是：`if (!dragState || !dragState.out) return;` —— 只判 out 会让
    * 上一轮的截图盖到新一轮的预览上（两轮 out 都是 true）。
    * 只能用源码断言：这个窗口只有 5ms 宽，要稳定复现必须控制截图返回的时机，
@@ -104,7 +105,7 @@ t('T4 fallback 卡片的工具名取自当轮快照，不读全局 dragState', (
    * 【断言窗口要往前取】标记 'tab-drag-ghost-fallback' 出现在
    * div(...) 调用之后 —— 而工具名是在它**前面**算出来的
    * （const t = R.get(st.toolId)），所以往后再截 400 字看不到那行。 */
-  const fn = srcScan.extractFn(appSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
+  const fn = srcScan.extractFn(tabSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
   /* 锁的是：fallback 卡片从全局 dragState 读名字 —— 用户看到"图标对、名字错"。
    * 只能用源码断言：这条只在截图失败**且**两轮拖拽重叠时才显形，
    * 而 captureContentThumb 走真实 IPC，无法在单测里稳定造出失败时序。 */
@@ -245,7 +246,7 @@ function makeSandbox() {
  * 形参只列**函数自身直接引用**的名字；dragGhostEl 是模块级变量（函数内部
  * 靠闭包读它），在这里用局部 let 顶上，等价于闭包变量。 */
 function compileAttach() {
-  const fn = srcScan.extractFn(appSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
+  const fn = srcScan.extractFn(tabSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
   return new Function(
     'document', 'div', 'h', 'icon', 'toast', 'requestAnimationFrame',
     'invoke', 'Channels', 'R', 'TN', 'hideDragGhost', 'ensureDragGhost',

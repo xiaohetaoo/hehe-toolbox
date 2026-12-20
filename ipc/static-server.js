@@ -49,8 +49,18 @@ module.exports = function register(ctx) {
      * 不校验，恶意网页就能以同源身份读走共享目录。只接受本机回环地址 +
      * 实际端口；没有 Host 的 HTTP/1.0 请求也一律拒绝。 */
     const allowedHosts = new Set([`127.0.0.1:${p}`, `localhost:${p}`]);
-    if (p === 80) { allowedHosts.add('127.0.0.1'); allowedHosts.add('localhost'); }
     const allowedOrigins = new Set([`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+    if (p === 80) {
+      allowedHosts.add('127.0.0.1'); allowedHosts.add('localhost');
+      /* 浏览器对默认端口 80 的 Origin 不带 :80，同源请求也必须放行 */
+      allowedOrigins.add('http://127.0.0.1'); allowedOrigins.add('http://localhost');
+    }
+    /* 日志发送统一兜底：窗口已销毁/重建期间 send 可能抛错，不能让它
+     * 掉进外层 catch 再对已发送响应的 res 调 writeHead(500)。顺手把换行压掉，
+     * 避免 URL 里的 %0A 伪造多行日志。 */
+    const logReq = (text) => {
+      try { send('server:log', { time: Date.now(), text: String(text).replace(/[\r\n]+/g, ' ') }); } catch (e) {}
+    };
     const isAllowedHost = (h) => allowedHosts.has(String(h || '').trim().toLowerCase());
     const isAllowedOrigin = (o) => {
       if (!o) return true;
@@ -70,7 +80,7 @@ module.exports = function register(ctx) {
       if (!isAllowedHost(host) || !isAllowedOrigin(origin)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         res.end('403 Forbidden Host');
-        try { send('server:log', { time: Date.now(), text: `403  ${req.method} 非法Host/Origin` }); } catch (e) {}
+        logReq(`403  ${req.method} 非法Host/Origin`);
         return;
       }
       /* 静态站点只读：拒绝写方法；HEAD 只回头不传正文。 */
@@ -87,7 +97,7 @@ module.exports = function register(ctx) {
       try {
         urlPath = decodeURIComponent(req.url.split('?')[0]);
       } catch (err) {
-        try { send('server:log', { time: Date.now(), text: `400  ${req.method} ${req.url}  畸形URL` }); } catch (e) {}
+        logReq(`400  ${req.method} ${req.url}  畸形URL`);
         res.writeHead(400); res.end('400');
         return;
       }
@@ -138,7 +148,7 @@ module.exports = function register(ctx) {
         /* 必须是普通文件：目录、符号链接指向的设备、FIFO 都不该被当文件吐出去 */
         if (!st || !st.isFile()) {
           res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 Not Found');
-          send('server:log', { time: Date.now(), text: `404  ${req.method} ${urlPath}` });
+          logReq(`404  ${req.method} ${urlPath}`);
           return;
         }
         fp = realFp;
@@ -151,7 +161,7 @@ module.exports = function register(ctx) {
         res.writeHead(200, headers);
         if (req.method === 'HEAD') {
           res.end();
-          send('server:log', { time: Date.now(), text: `200  HEAD ${urlPath}  ${st.size}B` });
+          logReq(`200  HEAD ${urlPath}  ${st.size}B`);
           return;
         }
         const stream = fs.createReadStream(fp);
@@ -171,8 +181,13 @@ module.exports = function register(ctx) {
           stream.on('error', () => { try { res.destroy(); } catch (x) {} });
           stream.pipe(res);
         }
-        send('server:log', { time: Date.now(), text: `200  ${req.method} ${urlPath}  ${st.size}B` });
-      } catch (err) { res.writeHead(500); res.end('500'); }
+        logReq(`200  ${req.method} ${urlPath}  ${st.size}B`);
+      } catch (err) {
+        if (!res.headersSent) {
+          try { res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' }); } catch (e) {}
+        }
+        try { res.end('500'); } catch (e) {}
+      }
     });
     srv.maxHeadersCount = 64;
     srv.headersTimeout = 15000;

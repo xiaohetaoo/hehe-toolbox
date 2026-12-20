@@ -17,7 +17,7 @@ const path = require('path');
 const { t, done, ROOT } = require('./lib/harness');
 
 function loadDict() {
-  const src = fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'i18n-dict.js'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8');
   /* 【为什么用 new Function 而不是 vm/require】
    * js/i18n.js 是浏览器 IIFE，引用 document.documentElement（setLang 里写 lang）。
    * require 会因没有 window/document 直接挂；vm 也要先造整个环境。

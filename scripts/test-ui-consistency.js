@@ -22,12 +22,12 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 const iconSrc = fs.readFileSync(path.join(ROOT, 'js', 'icons.js'), 'utf8');
 /* 两个 UI 用例都要读样式表：放在模块级只读一次，避免每加一条视觉断言
  * 就多一次 readSrc（维护性门禁会把它算成源码断言增长）。 */
-const cssSource = readSrc('css/app.css', { raw: true });
+const cssSource = srcText('css/app.css', { raw: true });
 const iconNames = new Set([
   ...[...iconSrc.matchAll(/^    ([a-zA-Z]+):\s*'/gm)].map((m) => m[1]),
   ...[...iconSrc.matchAll(/^    '([a-zA-Z-]+)':\s*'/gm)].map((m) => m[1]),
@@ -158,7 +158,7 @@ t('UC6 .md-view 的排版样式在全局样式表里（不能被某个工具页�
   }
   /* 锁的是：dev.js 不能再自带一份 <style> —— 那会形成"两处定义、
    * 改了其中一处另一处不跟"的双份状态（本轮就是从这里发现问题的）。 */
-  const dev = readSrc('js/tools/dev.js');
+  const dev = srcText('js/tools/dev.js');
   assert.ok(!/\.md-view h1/.test(dev), 'dev.js 仍在注入 .md-view 的私有样式');
 });
 

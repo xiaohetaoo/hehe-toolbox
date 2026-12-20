@@ -28,7 +28,7 @@
  * 端到端另由 test-snip-e2e 覆盖（它验的是"能不能截出图"）。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 复刻修复前后的两套映射，用于对照。 */
 
@@ -124,7 +124,7 @@ t('导出裁剪：物理坐标必须是逻辑坐标 × dpr，且不再二次缩�
 /* ---------------- 源码断言：确认实现真的按上面的规则写 ---------------- */
 
 t('snip-2.js 不再把源图拉伸到窗口尺寸', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：drawImage 的目标尺寸必须取 img 自身尺寸，不能是 innerWidth/innerHeight。
    * 旧的 `ctx.drawImage(img, 0, 0, window.innerWidth, window.innerHeight)` 就是变形根源。 */
   assert.ok(!/drawImage\(img,\s*0,\s*0,\s*window\.innerWidth/.test(src),
@@ -135,7 +135,7 @@ t('snip-2.js 不再把源图拉伸到窗口尺寸', () => {
 });
 
 t('snip-2.js 的全局 ctx 不再做 dpr 缩放', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：顶层不能再有 `ctx.scale(devicePixelRatio, devicePixelRatio)`。
    * 有它就意味着"画布坐标 = 逻辑像素"，与"画布坐标 = 物理像素"的新约定冲突。
    * 注意 render 内部对标注层做的 ctx.scale(DPR, DPR) 是允许的（用完即 restore），
@@ -146,7 +146,7 @@ t('snip-2.js 的全局 ctx 不再做 dpr 缩放', () => {
 });
 
 t('画布按 innerWidth × DPR 建，且 DPR 有兜底', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：DPR 必须有 || 1 兜底（某些环境下 devicePixelRatio 可能取不到）。
    * 【允许 let】第二轮深查把 DPR 从 const 改成 let，因为窗口被拖到缩放不同的
    * 显示器时 devicePixelRatio 会变，resize 里要重读；一次性 const 会把旧值
@@ -178,7 +178,7 @@ t('画布按 innerWidth × DPR 建，且 DPR 有兜底', () => {
 });
 
 t('导出裁剪不再二次缩放', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：导出时不能出现 octx.scale(...)。
    * 新画布语义下 octx.scale(dpr) + 目标用逻辑值 会再缩一次，
    * 结果是"框选一块、导出却只有 1/dpr 大"。 */
@@ -210,7 +210,7 @@ t('导出裁剪不再二次缩放', () => {
  * 「样式表里有没有 width/height」这个静态事实。
  */
 t('snip.html 给 canvas 声明了 CSS 宽高（否则画面会放大 dpr 倍）', () => {
-  const html = readSrc('snip.html');
+  const html = srcText('snip.html');
   /* 锁的是：canvas 的样式规则里必须同时有 width 与 height。
    * 只写 width 会让纵向被压扁，只写 height 会让横向被压扁 —— 两者都要。 */
   const rule = /canvas\s*\{[^}]*\}/.exec(html);
@@ -225,7 +225,7 @@ t('snip.html 给 canvas 声明了 CSS 宽高（否则画面会放大 dpr 倍）'
 });
 
 t('canvas 位图是物理像素，CSS 是逻辑像素（两者必须差 dpr 倍）', () => {
-  const js = readSrc('js/auxwin/snip-2.js');
+  const js = srcText('js/auxwin/snip-2.js');
   /* 锁的是：位图必须按 innerWidth × DPR 建。
    * 配合 CSS 100%，就得到"位图 = 物理、显示 = 逻辑"的正确组合。
    * 【允许经中间变量】尺寸写在 sizeCanvas() 里（见上一条的说明），

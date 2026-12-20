@@ -145,7 +145,7 @@ t('TO13 app.js 的 computeDropTarget 确实在调 TabOrder', () => {
    * 只能源码断言：这是"有没有接线"的结构事实，行为上完全看不出区别
    * （不接线时也有兜底返回值，不会抛错）。 */
   const harness = require('./lib/harness');
-  const app = harness.readSrc('js/app.js');
+  const app = harness.src('js/app.js') + harness.src('js/tab-drag.js');
   /* 锁的是：抽了模块却没接线 —— app.js 里取不到 TabOrder 时，
    * 标签拖拽静默退回"永远放末尾"，界面不报错但功能已废。
    * 只能源码断言：不接线时代码有兜底返回值，行为上不抛错也难观察。 */

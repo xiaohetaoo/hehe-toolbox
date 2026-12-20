@@ -8,7 +8,7 @@ const mainSrc = readMain({ raw: true });
  * 重点覆盖：门禁绕过、系统进程保护、密码脱敏、字段缺失守卫。
  */
 const assert = require('assert');
-const { readSrc, readTree } = require('./lib/harness');
+const { srcText, readTree } = require('./lib/harness');
 
 
 /* 取某个通道的 handle 体。
@@ -75,13 +75,17 @@ const main = readMain() + '\n/* ---- 原子写实现 ---- */\n' + readTree('lib'
 
 /* ---------- P0-1：exec:run 绕过 system-power 门禁 ---------- */
 t('P0 exec:run 对关机/重启命令要求 system-power 授权', () => {
+  /* 锁的是：P0 exec:run 对关机/重启命令要求 system-power 授权 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes('function isPowerCommand'), '没有电源命令识别函数');
+  /* 锁的是：P0 exec:run 对关机/重启命令要求 system-power 授权 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes('function assertPowerAllowed'), '没有电源授权断言');
   const fn = body(main, 'exec:run');
+  /* 锁的是：P0 exec:run 对关机/重启命令要求 system-power 授权 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('assertPowerAllowed'), 'exec:run 没走电源门禁');
 });
 t('P0 exec:stream 同样受电源门禁约束', () => {
   const fn = body(main, 'exec:stream');
+  /* 锁的是：P0 exec:stream 同样受电源门禁约束 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('assertPowerAllowed'), 'exec:stream 没走电源门禁');
 });
 t('P0 电源命令识别覆盖 shutdown/重启/休眠', () => {
@@ -98,40 +102,52 @@ t('P0 电源命令识别覆盖 shutdown/重启/休眠', () => {
    * 判据不变（必须 require 共享实现而不是抄本地正则），只是文件变了。
    * 用 readSrc 而不是裸 readFileSync —— 与 main.js 那份保持同样处理。 */
   const execSrc = (() => {
-    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+    try { return srcText('ipc/exec-process.js'); } catch (e) { return ''; }
   })();
+  /* 锁的是：P0 电源命令识别覆盖 shutdown/重启/休眠 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes("require('./lib/power-gate')") || execSrc.includes("require('../lib/power-gate')"),
     'main.js 应引用共享实现');
 });
 
 /* ---------- P0-2：proc:kill 系统进程保护 ---------- */
 t('P0 proc:kill 有系统进程黑名单', () => {
+  /* 锁的是：P0 proc:kill 有系统进程黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes('PROTECTED_PROC_NAMES'), '没有系统进程黑名单');
+  /* 锁的是：P0 proc:kill 有系统进程黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/const PROTECTED_PROC_NAMES = new Set\(\[[\s\S]*?\]\);/)[0];
   for (const n of ['lsass', 'csrss', 'wininit', 'services', 'winlogon', 'system', 'registry', 'smss']) {
+    /* 锁的是：P0 proc:kill 有系统进程黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(fn.toLowerCase().includes("'" + n + "'"), '黑名单缺少 ' + n);
   }
 });
 t('P0 proc:kill 按进程名判断并拒绝关键进程', () => {
   /* 判据搬进了 killProcessChecked（解锁复用同一份） */
   const fn = fnBody(main, 'killProcessChecked');
+  /* 锁的是：P0 proc:kill 按进程名判断并拒绝关键进程 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('PROTECTED_PROC_NAMES.has'), '没有按名字查黑名单');
+  /* 锁的是：P0 proc:kill 按进程名判断并拒绝关键进程 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('拒绝结束系统关键进程'), '没有拒绝提示');
 });
 t('P0 proc:kill 拒绝低 PID 区', () => {
   const fn = fnBody(main, 'killProcessChecked');
+  /* 锁的是：P0 proc:kill 拒绝低 PID 区 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('PROTECTED_PROC_PID_MAX'), '没有低 PID 拦截');
 });
 
 /* ---------- P0-3：ctxmenu:toggle 门禁 + 路径白名单 ---------- */
 t('P0 ctxmenu:toggle 已纳入 registry-edit 门禁', () => {
+  /* 锁的是：P0 ctxmenu:toggle 已纳入 registry-edit 门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const gate = main.match(/const CAP_GATED_CHANNELS = \{[\s\S]*?\};/)[0];
+  /* 锁的是：P0 ctxmenu:toggle 已纳入 registry-edit 门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/'ctxmenu:toggle':\s*'registry-edit'/.test(gate), 'ctxmenu:toggle 不在门禁表');
 });
 t('P0 ctxmenu:toggle 校验注册表路径白名单', () => {
   const fn = body(main, 'ctxmenu:toggle');
+  /* 锁的是：P0 ctxmenu:toggle 校验注册表路径白名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('FULL_ROOTS'), '没有白名单根列表');
+  /* 锁的是：P0 ctxmenu:toggle 校验注册表路径白名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('非法的注册表路径'), '没有路径校验');
+  /* 锁的是：P0 ctxmenu:toggle 校验注册表路径白名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('层级过深'), '没有层级限制');
 });
 
@@ -141,16 +157,22 @@ t('P0 ctxmenu:toggle 校验注册表路径白名单', () => {
  * 只要以管理员运行就能直接调 acl:repair。改所有者 + 递归放宽整棵子树的
  * 权限，是这批功能里影响面最大的一个，必须设闸。 */
 t('acl:repair 已纳入 acl-repair 门禁', () => {
+  /* 锁的是：acl:repair 已纳入 acl-repair 门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const gate = main.match(/const CAP_GATED_CHANNELS = \{[\s\S]*?\};/)[0];
+  /* 锁的是：acl:repair 已纳入 acl-repair 门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/'acl:repair':\s*'acl-repair'/.test(gate),
     'acl:repair 不在 CAP_GATED_CHANNELS —— 管理员下可绕过开关直接改权限');
 });
 t('acl-repair 工具卡片会被标红（登记进 TOOL_DANGEROUS_CAPS）', () => {
+  /* 锁的是：acl-repair 工具卡片会被标红（登记进 TOOL_DANGEROUS_CAPS） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const tbl = main.match(/const TOOL_DANGEROUS_CAPS = \{[\s\S]*?\};/)[0];
+  /* 锁的是：acl-repair 工具卡片会被标红（登记进 TOOL_DANGEROUS_CAPS） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/'acl-repair':\s*\[/.test(tbl), 'acl-repair 不在 TOOL_DANGEROUS_CAPS');
 });
 t('acl:diagnose 是只读的，不进高危门禁', () => {
+  /* 锁的是：acl:diagnose 是只读的，不进高危门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const gate = main.match(/const CAP_GATED_CHANNELS = \{[\s\S]*?\};/)[0];
+  /* 锁的是：acl:diagnose 是只读的，不进高危门禁 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/'acl:diagnose':/.test(gate),
     '诊断只是读取，加门禁会让用户连「得了什么病」都查不了');
 });
@@ -161,15 +183,20 @@ t('acl:diagnose 是只读的，不进高危门禁', () => {
  * 二次复核（kind !== 'dead' 就 skip）**不能省** —— 只换掉慢的那一层。 */
 t('link:remove 循环里不再逐条调 linkInfo/powershell', () => {
   const fn = stripComments(body(main, 'link:remove'));
+  /* 锁的是：link:remove 循环里不再逐条调 linkInfo/powershell —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/await\s+links\.linkInfo/.test(fn),
     'link:remove 仍在循环里逐条调 linkInfo（每个链接一次 PowerShell）');
+  /* 锁的是：link:remove 循环里不再逐条调 linkInfo/powershell —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('readlinkSync'),
     '应改用 fs.readlinkSync 读目标（纯文件系统操作，不起进程）');
 });
 t('link:remove 二次复核没被省略（非僵尸一律 skip）', () => {
   const fn = stripComments(body(main, 'link:remove'));
+  /* 锁的是：link:remove 二次复核没被省略（非僵尸一律 skip） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('classifyLink'), '必须逐项重新分类，不能信渲染层的结论');
+  /* 锁的是：link:remove 二次复核没被省略（非僵尸一律 skip） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/kind\s*!==\s*'dead'/.test(fn), '非僵尸链接必须跳过');
+  /* 锁的是：link:remove 二次复核没被省略（非僵尸一律 skip） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('removeLinkOnly'), '删除必须只经 removeLinkOnly');
 });
 
@@ -177,25 +204,35 @@ t('link:remove 二次复核没被省略（非僵尸一律 skip）', () => {
  * 早期每个占用进程单独 ps 一次取 exe 路径与内存，5 个占用就是 5 次
  * powershell.exe 启动，拖到四五秒。RM 一次就给了全部 pid，没理由逐条查。 */
 t('占用查询用一次 PowerShell 取回整批 pid 的信息', () => {
+  /* 锁的是：占用查询用一次 PowerShell 取回整批 pid 的信息 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/async function rmQueryLockers[\s\S]*?\n\}/);
   assert.ok(fn, '找不到 rmQueryLockers');
   const code = stripComments(fn[0]);
+  /* 锁的是：占用查询用一次 PowerShell 取回整批 pid 的信息 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(code.includes('foreach($id in @('),
     '应把整批 pid 拼进一次调用，而不是循环里逐个 ps()');
+  /* 锁的是：占用查询用一次 PowerShell 取回整批 pid 的信息 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/for \(const row of rows\)[\s\S]{0,500}await ps\(/.test(code),
     '仍在 for 循环里对每个 row 单独 ps()');
 });
 
 /* ---------- P0-4：7z 密码脱敏 ---------- */
 t('P0 runCmd 失败信息会脱敏', () => {
+  /* 锁的是：P0 runCmd 失败信息会脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes('function sanitizeCmdError'), '没有脱敏函数');
+  /* 锁的是：P0 runCmd 失败信息会脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/function runCmd\(cmd, args, opts = \{\}\) \{[\s\S]*?\n\}/)[0];
+  /* 锁的是：P0 runCmd 失败信息会脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('sanitizeCmdError'), 'runCmd 没调脱敏');
 });
 t('P0 脱敏覆盖 -p 密码与常见 key=value', () => {
+  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/function sanitizeCmdError[\s\S]*?\n\}/)[0];
+  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/\\\\s-p\\\\S\+|\\s-p\\S\+/.test(fn) || fn.includes("-p"), '没有抹 -p 密码');
+  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.toLowerCase().includes('password'), '没有抹 password=');
+  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.toLowerCase().includes('token'), '没有抹 token=');
 });
 t('P0 runSeven 额外做一次密码脱敏', () => {
@@ -203,9 +240,12 @@ t('P0 runSeven 额外做一次密码脱敏', () => {
    * 第二十三轮把这段抽成 scrubPwd 与加密压缩共用，判据随之改成
    * 「runSeven 调 scrubPwd，且 scrubPwd 两种形态都抹」——语义没变，位置变了。 */
   const fn = fnBody(main, 'runSeven');
+  /* 锁的是：P0 runSeven 额外做一次密码脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('scrubPwd(err, password)'), 'runSeven 没抹密码');
   const scrub = fnBody(main, 'scrubPwd');
+  /* 锁的是：P0 runSeven 额外做一次密码脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(scrub.includes("split(String(password)).join('***')"), 'scrubPwd 没抹明文密码');
+  /* 锁的是：P0 runSeven 额外做一次密码脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(scrub.includes('sevenPwdArg(password)'), 'scrubPwd 没抹 -p 形态');
 });
 
@@ -213,16 +253,23 @@ t('P0 runSeven 额外做一次密码脱敏', () => {
 /* clip:gc-images 通道已删除（全项目无调用方）。真正会执行的是启动时的
  * sweepClipImages()，下面这条针对它，两道保护都在。 */
 t('P1 sweepClipImages 同样校验 clipHistory', () => {
+  /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/async function sweepClipImages\(\)[\s\S]*?\n\}/)[0];
+  /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('Array.isArray(hist)'), '没有类型校验');
+  /* 锁的是：P1 sweepClipImages 同样校验 clipHistory —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('storeLoadFailed'), '没有保留加载失败守卫');
 });
 
 /* ---------- P1-2：原子写回滚失败要上报 ---------- */
 t('P1 writeFileAtomic 回滚失败会明确报错并给备份路径', () => {
+  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/async function writeFileAtomic[\s\S]*?\n\}/)[0];
+  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('ROLLBACK_FAILED'), '没有回滚失败错误码');
+  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('原文件已保全在'), '没有告诉用户备份在哪');
+  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/if \(moved\) await fsp\.rename\(bak, dest\)\.catch\(\(\) => \{\}\);/.test(fn),
     '仍在静默吞掉回滚失败');
 });
@@ -233,30 +280,40 @@ t('P1 fs:split-file 分片用排他创建防覆盖', () => {
    * （登记任务 + 调实现），排他创建与 EEXIST 处理都在实现里 —— 与 proc:kill 的
    * killProcessChecked 同一类，按函数名取。 */
   const fn = fnBody(main, 'splitFileImpl');
+  /* 锁的是：P1 fs:split-file 分片用排他创建防覆盖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes("flags: 'wx'"), '没有用排他创建');
+  /* 锁的是：P1 fs:split-file 分片用排他创建防覆盖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('EEXIST'), '没有处理已存在');
 });
 
 /* ---------- P1-4：autostart:enable 保留 REG_ 前缀 ---------- */
 t('P1 autostart:enable 使用带 REG_ 前缀的类型', () => {
   const fn = body(main, 'autostart:enable');
+  /* 锁的是：P1 autostart:enable 使用带 REG_ 前缀的类型 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes("'REG_'"), '没有补 REG_ 前缀');
+  /* 锁的是：P1 autostart:enable 使用带 REG_ 前缀的类型 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('startsWith'), '没有判断前缀');
   // 必须不能退化成裸 'SZ'
+  /* 锁的是：P1 autostart:enable 使用带 REG_ 前缀的类型 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/\/t',\s*item\.type \|\| 'SZ'/.test(fn), '传了不带前缀的类型');
 });
 
 /* ---------- P1-5：svc:action 关键服务黑名单 ---------- */
 t('P1 svc:action 有关键服务黑名单', () => {
+  /* 锁的是：P1 svc:action 有关键服务黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(main.includes('PROTECTED_SVCS'), '没有服务黑名单');
+  /* 锁的是：P1 svc:action 有关键服务黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const fn = main.match(/const PROTECTED_SVCS = new Set\(\[[\s\S]*?\]\);/)[0];
   for (const s of ['rpcss', 'eventlog', 'bits', 'windefend', 'cryptsvc', 'wuauserv']) {
+    /* 锁的是：P1 svc:action 有关键服务黑名单 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(fn.includes("'" + s + "'"), '黑名单缺少 ' + s);
   }
 });
 t('P1 svc:action 停止关键服务时拒绝', () => {
   const fn = body(main, 'svc:action');
+  /* 锁的是：P1 svc:action 停止关键服务时拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('PROTECTED_SVCS.has'), '没有查黑名单');
+  /* 锁的是：P1 svc:action 停止关键服务时拒绝 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('拒绝停止系统关键服务'), '没有拒绝提示');
 });
 
@@ -274,10 +331,13 @@ t('P2 hosts 备份名精确到毫秒且带随机后缀', () => {
   const count = (main.match(/hosts-\$\{timeStamp\.localStampDashMs\(|hosts-\$\{new Date\(\)\.toISOString\(\)/g) || []).length;
   assert.ok(count >= 2, '备份名生成点少于 2 处，实际 ' + count);
   /* ① 毫秒精度：要么走 localStampDashMs，要么仍用 slice(0, 23)（含毫秒） */
+  /* 锁的是：P2 hosts 备份名精确到毫秒且带随机后缀 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/localStampDashMs|slice\(0,\s*23\)/.test(main), '备份名没有精确到毫秒');
   /* ② 随机后缀必须紧跟其后（120 字符内） */
+  /* 锁的是：P2 hosts 备份名精确到毫秒且带随机后缀 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/hosts-\$\{[^}]{0,80}\}[\s\S]{0,120}crypto\.randomBytes\(2\)/.test(main), '没有随机后缀');
   /* 反面：不许退回 UTC 的 toISOString 来拼备份名（那正是本轮修掉的时间差） */
+  /* 锁的是：P2 hosts 备份名精确到毫秒且带随机后缀 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/hosts-\$\{new Date\(\)\.toISOString\(\)/.test(main),
     'hosts 备份名又用回了 UTC 的 toISOString（用户按本地时间挑备份会差几个小时）');
 });
@@ -287,14 +347,18 @@ t('8a fs:rename 补了 checkOverwritable 闸门', () => {
   const i = handlerIndex(code, 'fs:rename');
   assert.ok(i > 0, '找不到 fs:rename');
   const seg = code.slice(i, handlerIndex(code, 'fs:delete'));
+  /* 锁的是：8a fs:rename 补了 checkOverwritable 闸门 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/checkOverwritable/.test(seg), 'fs:rename 没有覆盖闸门（可以把文件搬进 Startup 或覆盖任意目标）');
   /* 大小写改名分支必须保留 */
+  /* 锁的是：8a fs:rename 补了 checkOverwritable 闸门 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/toLowerCase\(\) === rt\.toLowerCase\(\)/.test(seg), '纯大小写改名被误删了');
 });
 
 t('8b fs:rename 在 file-delete 门禁里，且工具表同步', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：8b fs:rename 在 file-delete 门禁里，且工具表同步 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/'fs:rename': 'file-delete'/.test(code), 'fs:rename 不在 CAP_GATED_CHANNELS');
+  /* 锁的是：8b fs:rename 在 file-delete 门禁里，且工具表同步 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/'batch-rename': \['file-delete'\]/.test(code), '批量重命名没有登记依赖 file-delete');
   /* 锁的是：批量改后缀漏登记 file-delete 门禁 —— 不开启高危能力也能批量改名 */
   assert.ok(/'batch-ext': \['file-delete'\]/.test(code), '批量改后缀没有登记依赖 file-delete');

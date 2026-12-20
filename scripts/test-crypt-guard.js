@@ -29,9 +29,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
-const src = readSrc('ipc/fs-ops.js');
+const src = srcText('ipc/fs-ops.js');
 
 function cryptBody() {
   const i = src.indexOf('async function cryptStream');

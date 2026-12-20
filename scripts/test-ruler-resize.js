@@ -22,11 +22,11 @@
  *   ③ 主进程真的处理它，并按 anchor 锚定固定边
  *   ④ 页面里真的有可抓的边缘，且拖动时优先于「移动窗口」
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText, readMain } = require('./lib/harness');
 
-const main = readSrc('main.js');
-const rulerJs = readSrc('js/auxwin/ruler-2.js');
-const rulerHtml = readSrc('ruler.html');
+const main = readMain();
+const rulerJs = srcText('js/auxwin/ruler-2.js');
+const rulerHtml = srcText('ruler.html');
 
 t('RS1 标尺窗口可调整大小（resizable: true）', () => {
   /* 锁的是：resizable: false —— setBounds 改不动尺寸，拉伸必然无效。 */
@@ -38,8 +38,8 @@ t('RS1 标尺窗口可调整大小（resizable: true）', () => {
 
 t('RS2 有专用的标尺 resize 通道，且两份通道表都在', () => {
   /* 锁的是：想拉伸却没有通道可走 —— 只能在渲染层干瞪眼。 */
-  const lib = readSrc('lib/channels.js');
-  const js = readSrc('js/channels.js');
+  const lib = srcText('lib/channels.js');
+  const js = srcText('js/channels.js');
   assert.ok(/RULER_RESIZE:\s*'win:ruler-resize'/.test(lib), 'lib/channels.js 没有 RULER_RESIZE');
   /* 锁的是：只改一份表 —— 渲染层拿到的常量名与主进程注册的不是同一条。 */
   assert.ok(/RULER_RESIZE:\s*'win:ruler-resize'/.test(js), 'js/channels.js 没有 RULER_RESIZE');

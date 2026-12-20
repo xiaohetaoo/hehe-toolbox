@@ -889,7 +889,9 @@ html.lite-mode *::after {
    grid-auto-rows: 1fr 让所有隐式行平分同一份高度 —— 容器高度不确定时，
    1fr 行会取「最高那一行」的高度，于是整张网格的卡片一样高。
    配合下面 .tc-name / .tc-desc 的行数钳制，内容多的卡片不会被撑高、也不会把整行拉长。 */
-.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }
+/* position: relative 让卡片成为定位后代：拖拽 FLIP 用 offsetLeft/offsetTop 读取
+   不受 transform 影响的布局位置（见 js/card-drag.js 的 layoutBoxOf）。 */
+.tool-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }
 /* 相似图片查找的结果格：缩略图 + 文件名（媒体模块 img-dedup） */
 .sim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .sim-cell {
@@ -1253,7 +1255,7 @@ html.lite-mode *::after {
 .recent-chip {
   display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent;
   border-radius: 19px; cursor: pointer; white-space: nowrap; font-size: 13px; color: var(--text-2);
-  background: var(--card-bg); box-shadow: var(--shadow-card); transition: all 0.15s; flex: none;
+  background: var(--card-bg); box-shadow: var(--shadow-card); transition: border-color 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; flex: none;
 }
 .recent-chip:hover { border-color: var(--primary); color: var(--primary-text); background: var(--hover-fill); }
 /* 【空态提示用 --text-2】empty-tip 承载的是「还没有收藏工具，在工具页面点击☆添加」
@@ -1294,7 +1296,7 @@ html.lite-mode *::after {
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 16px; border-radius: 6px; font-size: 14px; border: 1px solid transparent;
-  cursor: pointer; transition: all 0.15s; background: transparent; color: var(--text-1); font-family: inherit;
+  cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s; background: transparent; color: var(--text-1); font-family: inherit;
   /* 【nowrap 必须挂在 .btn 上，不能只挂在 .btn-label 上】原来只有
    * `.btn .btn-label { white-space: nowrap }`，那只保护了走 ui.btn() 创建的按钮。
    * 全仓还有 15 处直接 `h('button', { class: 'btn …' }, 文案)` 手写的按钮，
@@ -1486,7 +1488,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 /* 拖拽区 */
 .dropzone {
   border: 2px dashed var(--primary-mid); border-radius: 8px; padding: 32px; text-align: center;
-  color: var(--text-3); cursor: pointer; transition: all 0.2s; background: var(--card-bg);
+  color: var(--text-3); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s; background: var(--card-bg);
 }
 .dropzone:hover { background: var(--primary-light); }
 .dropzone.dragover { border-style: solid; border-color: var(--primary); background: var(--primary-light); color: var(--primary-text); }
@@ -1519,7 +1521,9 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .file-list .fl-body { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
 /* flex-wrap 是必需的：哈希页的摘要在行尾追加 .hash-result（flexBasis:100%），
  * 没有 wrap 它就挤在同一行末尾，摘要被压成一条窄缝。 */
-.file-list .fl-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--bg-2); transition: background 0.1s; flex-wrap: wrap; }
+.file-list .fl-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--bg-2); transition: background 0.1s; flex-wrap: wrap; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+/* 剪贴板历史上限 1000 条：屏幕外卡片跳过布局与绘制，滚动时再按需恢复。 */
+.clip-hist-card { content-visibility: auto; contain-intrinsic-size: auto 92px; }
 .file-list .fl-row:hover { background: var(--hover-fill); }
 .file-list .fl-idx { flex: none; min-width: 22px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .file-list .fl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -2619,8 +2623,10 @@ kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius
   top: 0;
   z-index: 9999;
   pointer-events: none;
-  /* 【必须留过渡】松手落位要滑回去，没有过渡会瞬间跳 */
-  transition: transform 200ms cubic-bezier(.2,.8,.2,1), box-shadow 160ms ease;
+  /* 拖拽跟随期间不能再带 transform 过渡：positionGhost 每次 pointermove 都直接
+     改内联 transform，200ms 过渡会让悬浮卡明显滞后、首次还会从左上角飞入。
+     松手落位动画由 js/card-drag.js 的 finishDrag 临时写内联 transition 完成。 */
+  transition: box-shadow 160ms ease;
   box-shadow: var(--shadow-drag);
   will-change: transform;
   cursor: grabbing;

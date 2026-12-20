@@ -22,7 +22,7 @@
  */
 const assert = require('assert');
 const path = require('path');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -142,7 +142,7 @@ t('LP2 扫描阶段与反查阶段的 phase 能区分开', async () => {
 });
 
 t('LP3 渲染层按 phase 分文案（否则会显示成"扫描中 3/30"）', () => {
-  const src = readSrc('js/tools/lan-scan.js');
+  const src = srcText('js/tools/lan-scan.js');
   /* 锁的是：渲染层不认 phase，所有进度都按「扫描中 x/y」显示 ——
    * 反查 30 个 IP 时会突然出现「扫描中 3/30」，用户以为扫描重来了。 */
   assert.ok(/d\.phase === 'resolve'/.test(src), '渲染层没有按 phase 区分反查阶段');

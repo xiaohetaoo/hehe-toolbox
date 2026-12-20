@@ -16,16 +16,16 @@
  */
 
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 【为什么要把 exec-process 的源码一起读】exec / process 域（运行命令 /
  * 结束进程 / 进程详情 / 电源门禁）已经从 main.js 搬到 ipc/exec-process.js。
  * 这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC) 格式一致；
  * 裸读保留注释会让切片错位（踩过一次）。 */
 const EXEC_SRC = (() => {
-  try { return readSrc('ipc/exec-process.js'); }
+  try { return srcText('ipc/exec-process.js'); }
   catch (e) { return ''; }
 })();
 
@@ -76,13 +76,13 @@ function makeS() {
 /* 锁的是 P0：arm 在 await EXEC.RUN 之后不检查返回码 ——
  * 系统拒绝排期（1116 权限/1190 已有计划）时界面照样倒计时并承诺会关机。 */
 t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async () => {
-  const src = readSrc('js/tools/sys-tools.js', { raw: true });
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
   const iApply = src.indexOf('async function apply()');
   assert.ok(iApply > 0, '找不到 apply');
   const applyBody = extractFn(src, 'async function apply()');
 
   /* 取"关机/重启"分支：从 `shutdown /` 的模板串开始，到 `} else {` 之前 */
-  const iRun = applyBody.indexOf('shutdown /');
+  const iRun = applyBody.indexOf("cmd: 'shutdown'");
   assert.ok(iRun > 0, '找不到 shutdown 的 invoke');
   /* 往前退到 `try {`，往后找到该 try 块的结尾（花括号配平） */
   const tryStart = applyBody.lastIndexOf('try {', iRun);
@@ -141,9 +141,9 @@ t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async ()
  * 计划是真的排上了，必须记下 mode/targetTs（回来才能显示倒计时、才能取消），
  * 但不能再 arm（cleanup 已跑过，这个 interval 没有人清）。 */
 t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
-  const src = readSrc('js/tools/sys-tools.js', { raw: true });
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
   const applyBody = extractFn(src, 'async function apply()');
-  const iRun = applyBody.indexOf('shutdown /');
+  const iRun = applyBody.indexOf("cmd: 'shutdown'");
   const tryStart = applyBody.lastIndexOf('try {', iRun);
   const armIdx = applyBody.indexOf('arm(m,', tryStart);
   const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
@@ -176,8 +176,8 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
 
 /* 锁的是：非零码的错误提示里要说明原因，不能只说"失败"。 */
 t('C1-2 shutdown 失败提示必须带退出码与原因', () => {
-  const src = readSrc('js/tools/sys-tools.js', { raw: true });
-  const iRun = src.indexOf("shutdown /");
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
+  const iRun = src.indexOf("cmd: 'shutdown'");
   assert.ok(iRun > 0);
   /* 【窗口 2600】排期与取消的说明都紧跟在第一条 shutdown 之后（含退出码对照表），
    * 1800 已切不到 code 判定；窗口只用来框住"排期那一段"，不是断言对象。 */
@@ -195,7 +195,7 @@ t('C1-2 shutdown 失败提示必须带退出码与原因', () => {
    【为什么是源码断言】主进程 handler 与 runCmd 都依赖 child_process/execFile，
    行为断言需要真实执行 shutdown（会真的关机），只能在源码层面锁契约。 */
 t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透传给 runCmd', () => {
-  const sys = readSrc('js/tools/sys-tools.js', { raw: true });
+  const sys = srcText('js/tools/sys-tools.js', { raw: true });
   /* 锁的是：排期调用（直接命令 + /s 或 /r 参数）丢掉 allowNonZero → 退出码分支变死代码。 */
   assert.ok(/cmd:\s*'shutdown'[^\n]*args:\s*\['\/' \+ \(m === 'shutdown' \? 's' : 'r'\)[^\n]*allowNonZero:\s*true/.test(sys), '排期调用没带 allowNonZero');
   /* 锁的是：取消调用（/a）丢掉 allowNonZero → 1116（无计划）会被当 reject 记成失败。 */
@@ -203,7 +203,7 @@ t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透�
   /* 【EXEC.RUN 的 handler 已随 exec/process 域搬到 ipc/exec-process.js】
    * 这里用 raw 读法（保留注释），所以搬走的那份也要用 raw 读，
    * 否则两边格式不一致、indexOf 定位不到。 */
-  const main = (readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC);
+  const main = (srcText('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})() + '\n' + EXEC_SRC);
   const i = main.indexOf('handle(CH.EXEC.RUN');
   assert.ok(i > 0, '找不到 EXEC.RUN handler');
   const seg = main.slice(i, i + 2600);
@@ -218,19 +218,19 @@ t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透�
    这些调用点必须声明 allowNonZero，把"判成败"的权力交回给已经写好的分支。
    【为什么是源码断言】要触发非零退出必须真实运行 7z / ffmpeg / icacls，属于实机测试，本轮不跑。 */
 t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => {
-  const main = readSrc('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
+  const main = srcText('main.js', { raw: true }) + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js","ipc/seven-zip.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i], { raw: true }));}catch(e){}}return o.join(String.fromCharCode(10));})();
   /* 锁的是：runSeven（解压/读目录的两条路径都按 code 分支）。 */
   assert.ok(/return await runCmd\(bin, realArgs, \{ timeout, allowNonZero: true \}\)/.test(main), 'runSeven 丢了 allowNonZero');
   /* 锁的是：压缩与列目录各自按 code 拼"压缩失败：/读取压缩包失败："。 */
   assert.ok(/runCmd\(bin, args, \{ timeout: 600000, allowNonZero: true \}\)/.test(main), '压缩调用丢了 allowNonZero');
   assert.ok(/runCmd\(bin, args, \{ timeout: 60000, allowNonZero: true \}\)/.test(main), '列目录调用丢了 allowNonZero');
-  const acl = readSrc('ipc/dir-acl-links.js', { raw: true });
+  const acl = srcText('ipc/dir-acl-links.js', { raw: true });
   /* 锁的是：ACL 修复按 code 取输出最后一行当原因。 */
   assert.ok(/runCmd\(step\.tool, step\.args, \{ timeout: 60000, allowNonZero: true \}\)/.test(acl), 'ACL 修复丢了 allowNonZero');
-  const env = readSrc('ipc/env-manager.js', { raw: true });
+  const env = srcText('ipc/env-manager.js', { raw: true });
   /* 锁的是：环境管理里解压 ×3、PowerShell 读/写用户变量 ×2、命令探测 safeCmd，共 ≥6 处按 code 分支。 */
   assert.ok((env.match(/allowNonZero: true/g) || []).length >= 6, 'env-manager 的按 code 分支调用点少于 6 处');
-  const ff = readSrc('ipc/media-ffmpeg.js', { raw: true });
+  const ff = srcText('ipc/media-ffmpeg.js', { raw: true });
   /* 锁的是：截帧 / 剪辑 / 分段拼接 / GIF 四处按 code 拼 ffmpeg 原话。 */
   assert.ok((ff.match(/allowNonZero: true/g) || []).length >= 4, 'media-ffmpeg 的按 code 分支调用点少于 4 处');
 });
@@ -243,7 +243,7 @@ t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => 
  * 【cancel 不能引用这里没注入的标识符】实现里新增了 arm / onceId，
  * 这里必须同步注入，否则测试会在 ReferenceError 上"失败"而不是在行为上失败。 */
 function buildCancel(invoke, extraState) {
-  const src = readSrc('js/tools/sys-tools.js', { raw: true });
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
   const cancelBody = extractFn(src, 'async function cancel()');
   const ui = {
     countdownText: '', countdownCls: '', statusText: '', statusHTML: '',
@@ -449,7 +449,7 @@ t('C2-3 全部成功时正常显示已取消并清空状态机', async () => {
 
 /* 锁的是 P1：stop 只在 jobId 存在时才 kill —— 取消窗口无效。 */
 t('C3-1 下载：首条流事件先认领 jobId、invoke 后返回、页面已离开 → 必须彻底收尾', async () => {
-  const src = readSrc('js/tools/net-tools.js', { raw: true });
+  const src = srcText('js/tools/net-tools.js', { raw: true });
   /* 【必须定位到**下载页**的 start】net-tools 里 Ping 也有一份
    * `async function start()` 且排在前面的。用下载页独有的状态声明做锚点。 */
   const anchor = src.indexOf('let jobId = null, unsub = null;');
@@ -543,7 +543,7 @@ t('C3-1 下载：首条流事件先认领 jobId、invoke 后返回、页面已�
 
 /* 锁的是 P2：onEnter 写"已触发"却不清 mode → cleanup 覆盖成"已交给系统"。 */
 t('C4-1 onEnter 过期分支必须清 mode/targetTs，之后 cleanup 不得改写文案', () => {
-  const src = readSrc('js/tools/sys-tools.js', { raw: true });
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
   /* 取 onEnter 回调里"过期"那一段 */
   const iOver = src.indexOf("targetTs - Date.now() <= 0");
   assert.ok(iOver > 0, '找不到 onEnter 的过期判定');
@@ -561,7 +561,7 @@ t('C4-1 onEnter 过期分支必须清 mode/targetTs，之后 cleanup 不得改�
 
 /* 锁的是 P2/P3：离开页面后返回，状态行仍写"正在扫描…"、按钮仍灰。 */
 t('C5-1 lan-scan 离开后必须复位状态行与按钮，返回后不显示"正在扫描中"', () => {
-  const src = readSrc('js/tools/lan-scan.js', { raw: true });
+  const src = srcText('js/tools/lan-scan.js', { raw: true });
   /* 取 cleanup 注册的那一段 */
   const iCl = src.indexOf('window.App.onCleanup(');
   assert.ok(iCl > 0, '找不到 cleanup');
@@ -580,7 +580,7 @@ t('C5-1 lan-scan 离开后必须复位状态行与按钮，返回后不显示"�
 /* 锁的是 P1：`if (jobId) kill` 在 jobId 还是 null 的窗口里完全无效，
  * 而 start 恢复后 token 未变 → 任务照样启动（ping -t 永不退出）。 */
 t('C6-1 Ping：invoke 返回前点停止 → 不得进入运行中，且返回后不得留下任务', async () => {
-  const src = readSrc('js/tools/net-tools.js', { raw: true });
+  const src = srcText('js/tools/net-tools.js', { raw: true });
   /* Ping 页的 start 在文件中第一个（下载页的在后） */
   const startBody = extractFn(src, 'async function start()');
 

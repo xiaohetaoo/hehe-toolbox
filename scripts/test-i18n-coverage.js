@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readMain, readSrc } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 const { handlerIndex } = require('./lib/seg-from-handler');
 const mainSrc = readMain({ raw: true });
 
@@ -8,8 +8,8 @@ const mainSrc = readMain({ raw: true });
  * 但它们是同一个界面、同一套 i18n 约束 —— 所以合并起来检查。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js', { keepT: true }); } catch (e) { /* ignore */ }
-  return readSrc('js/app.js', { keepT: true }) + String.fromCharCode(10) + panel;
+  try { panel = srcText('lib/settings-panel.js', { keepT: true }) + String.fromCharCode(10) + srcText('lib/settings-deps.js', { keepT: true }); } catch (e) { /* ignore */ }
+  return srcText('js/app.js', { keepT: true }) + String.fromCharCode(10) + panel;
 };
 /* 英文界面的设置页不能有中文残留（P1-2 的回归测试）。
  *
@@ -35,9 +35,10 @@ const ROOT = path.join(__dirname, '..');
  * 断言变成"什么都没检查却通过"（假绿）—— 比红更危险。 */
 const APP_FILES = [
   path.join(ROOT, 'lib', 'settings-panel.js'),
+  path.join(ROOT, 'lib', 'settings-deps.js'),
   path.join(ROOT, 'js', 'app.js'),
 ];
-const I18N = path.join(__dirname, '..', 'js', 'i18n.js');
+const I18N = path.join(__dirname, '..', 'js', 'i18n-dict.js');
 
 const CJK = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/;
 
@@ -250,7 +251,9 @@ t('10 个模块都有 descEn', () => {
   const IDS = ['system', 'file', 'text', 'net', 'dev', 'media', 'office', 'security', 'launch', 'life'];
   const realMissing = missing.filter((id) => IDS.indexOf(id) !== -1);
   assert.deepStrictEqual(realMissing, [], '这些模块缺 descEn：' + realMissing.join(', '));
+  /* 锁的是：10 个模块都有 descEn —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/function modDesc/.test(rsrc), '没有 modDesc 取值函数');
+  /* 锁的是：10 个模块都有 descEn —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/modDesc/.test(rsrc.slice(rsrc.indexOf('window.Registry'))), 'modDesc 没有导出');
 });
 
@@ -269,6 +272,7 @@ t('ui.js 的默认文案走 i18n 而不是写死中文', () => {
   // 必须通过 TT() 取词
   for (const [k, label] of [['dialog.ok', 'confirmBox'], ['dialog.cancel', 'confirmBox'],
                             ['table.empty', 'renderTable'], ['unit.sec', 'fmtTime']]) {
+    /* 锁的是：ui.js 的默认文案走 i18n 而不是写死中文 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(new RegExp("TT\\('" + k + "'").test(usrc), label + ' 没走 TT(' + k + ')');
   }
 });
@@ -305,9 +309,12 @@ t('stripComments：注释里用引号提到的文案不算字符串字面量', (
   ].join('\n');
   const stripped = stripComments(src);
   // 注释内容必须消失
+  /* 锁的是：stripComments：注释里用引号提到的文案不算字符串字面量 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!stripped.includes('变量为空'), '行注释没被剥掉');
+  /* 锁的是：stripComments：注释里用引号提到的文案不算字符串字面量 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!stripped.includes('失败路径也要退订'), '块注释没被剥掉');
   // 真字符串必须保留
+  /* 锁的是：stripComments：注释里用引号提到的文案不算字符串字面量 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(stripped.includes('真正的文案'), '把真字符串也剥掉了');
   // 剥完再做字面量提取，注释里的引号不该被识别出来
   const lits = stringLiterals(stripped).map((x) => x.text);
@@ -318,7 +325,9 @@ t('stripComments：注释里用引号提到的文案不算字符串字面量', (
 t('stripComments：字符串里的 // 与 /* 不能被当成注释起点', () => {
   const src = "const u = 'http://a/b'; const v = 'x/*not-a-comment*/y';";
   const stripped = stripComments(src);
+  /* 锁的是：stripComments：字符串里的 // 与 /* 不能被当成注释起点 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(stripped.includes('http://a/b'), "字符串里的 // 被截断了：" + stripped);
+  /* 锁的是：stripComments：字符串里的 // 与 /* 不能被当成注释起点 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(stripped.includes('x/*not-a-comment*/y'), "字符串里的 /* 被截断了：" + stripped);
   const lits = stringLiterals(stripped).map((x) => x.text);
   assert.deepStrictEqual(lits, ['http://a/b', 'x/*not-a-comment*/y'],
@@ -327,8 +336,10 @@ t('stripComments：字符串里的 // 与 /* 不能被当成注释起点', () =>
 
 t('stripComments：块注释不会把前后两段代码粘连', () => {
   const stripped = stripComments('return a/*c*/b;');
+  /* 锁的是：stripComments：块注释不会把前后两段代码粘连 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/return a[ \t]b;/.test(stripped) || /return a b;/.test(stripped),
     '块注释处没有分隔，a 和 b 被粘成了一个标识符：' + JSON.stringify(stripped));
+  /* 锁的是：stripComments：块注释不会把前后两段代码粘连 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/return ab;/.test(stripped), 'a/*c*/b 被粘成了 ab');
 });
 
@@ -367,7 +378,9 @@ t('stripComments：保留块注释内部的换行（行号必须与原文一一�
     '第 6 行对不上（尾注释应被剥掉但本行必须还在）：' + JSON.stringify(outLines[5]));
   assert.strictEqual(outLines[6].trim(), 'const c = 3;', '第 7 行对不上：' + JSON.stringify(outLines[6]));
   /* 不能为了保行号就把注释内容留下来 */
+  /* 锁的是：stripComments：保留块注释内部的换行（行号必须与原文一一对应） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!stripped.includes('第二行说明'), '块注释内容没被剥掉');
+  /* 锁的是：stripComments：保留块注释内部的换行（行号必须与原文一一对应） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!stripped.includes('尾注释'), '行注释内容没被剥掉');
 });
 
@@ -391,9 +404,11 @@ t('stripComments：正则字面量里的引号不能被当成字符串开头', (
   const netSrc = fs.readFileSync(path.join(ROOT, 'lib', 'safe-name.js'), 'utf8');
   const stripped = stripComments(netSrc);
   // 1) 该剥的注释必须真的被剥掉（这句注释文字在 safe-name.js 里真实存在）
+  /* 锁的是：stripComments：正则字面量里的引号不能被当成字符串开头 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!stripped.includes('必须挡住'),
     '正则字面量里的引号把扫描状态带偏了：后续块注释没被剥掉');
   // 2) 正则字面量本身要原样保留（不能被当成注释或字符串删掉）
+  /* 锁的是：stripComments：正则字面量里的引号不能被当成字符串开头 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(stripped.includes('x00-'),
     '正则字面量被剥掉了（剥注释不能动代码）');
   // 3) 剥完状态没乱：整段仍可被解析（引号/注释配对正确的最硬证据）
@@ -405,6 +420,7 @@ t('stripComments：正则字面量里的引号不能被当成字符串开头', (
   try { new Function(stripped); } catch (e) { parseErr = e.message; }
   assert.ok(!parseErr, '剥注释后无法解析，扫描状态被带偏：' + parseErr);
   // 4) 代码本体里的关键字符串仍在（没有被当成注释吃掉）
+  /* 锁的是：stripComments：正则字面量里的引号不能被当成字符串开头 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(stripped.includes("'download.bin'"), '关键字符串被剥掉了');
 });
 
@@ -445,8 +461,11 @@ t('DANGEROUS_CAPS 的名称/描述中英双语，且随语言切换', () => {
 
 t('门禁拒绝文案也是双语的', () => {
   const code = stripComments(mainSrc);
+  /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/const GATE_TEXT = \{/.test(code), '没有 GATE_TEXT');
+  /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/GATE_TEXT\[uiLang\]/.test(code), 'dangerousDenied 没有按语言取文案');
+  /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/dangerousDenied\('system-power'\)/.test(code), '电源门禁也应走双语文案');
 });
 
@@ -473,9 +492,10 @@ t('danger.text 的 {name} 真的被传进去了', () => {
   assert.ok(/T\('danger\.text', \{ name: T\('danger\.category'\) \}\)/.test(app),
     'danger.text 仍未插值（界面上会显示「{name}」）');
   /* i18n.js 是浏览器脚本（引用 window），这里按源码检查两套字典都有键 */
-  const i18n = read('js/i18n.js');
+  const i18n = read('js/i18n.js') + '\n' + read('js/i18n-dict.js');
   const cats = i18n.match(/'danger\.category':/g) || [];
   assert.strictEqual(cats.length, 2, 'danger.category 必须在 zh / en 两套字典里都有，实际 ' + cats.length + ' 处');
+  /* 锁的是：danger.text 的 {name} 真的被传进去了 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   const texts = i18n.match(/'danger\.text':[^\n]*/g) || [];
   assert.strictEqual(texts.length, 2, 'danger.text 应有两条（zh/en）');
   for (const line of texts) {

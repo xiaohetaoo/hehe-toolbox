@@ -10,7 +10,7 @@
 const CH = require('../lib/channels').CHANNELS;
 
 module.exports = function register(deps) {
-  const { handle, screen, desktopCapturer, clipboard, nativeImage, solarlunar } = deps;
+  const { handle, ps, screen, desktopCapturer, clipboard, nativeImage, solarlunar } = deps;
 
 /* screen */
 handle(CH.SCREEN.CURSOR, () => {
@@ -97,4 +97,17 @@ handle(CH.QR.GENERATE, async (e, text, opts = {}) => {
  * 这条通道曾经是「参数直接来自渲染层、却没有覆盖保护」的任意路径写文件入口，
  * 后来又补了闸门；但既无人调用，最干净的做法是删掉，
  * 少一个入口就少一处将来被人重新接上去的风险。 */
+/* ================= IPC: 电池健康度 ================= */
+handle(CH.SYS.BATTERY_DETAIL, async () => {
+  try {
+    const design = await ps(`@(Get-CimInstance -Namespace root\\wmi -ClassName BatteryStaticData | Select-Object DesignedCapacity) | ConvertTo-Json -Compress`, 15000);
+    const full = await ps(`@(Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity | Select-Object FullChargedCapacity) | ConvertTo-Json -Compress`, 15000);
+    const d = design.stdout.trim() ? JSON.parse(design.stdout) : null;
+    const f = full.stdout.trim() ? JSON.parse(full.stdout) : null;
+    const designCap = Array.isArray(d) ? d[0]?.DesignedCapacity : d?.DesignedCapacity;
+    const fullCap = Array.isArray(f) ? f[0]?.FullChargedCapacity : f?.FullChargedCapacity;
+    if (!designCap || !fullCap) return null;
+    return { designCap, fullCap, health: Math.min(100, Math.round(fullCap / designCap * 1000) / 10) };
+  } catch (err) { return null; }
+});
 };

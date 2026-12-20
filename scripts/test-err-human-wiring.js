@@ -9,10 +9,10 @@ const vm = require('vm');
 /* 【必须用 harness 的 readSrc，不要裸 readFileSync】
  * SA-3 检查的就是这条：项目源码要用会剥注释的读取器，
  * 否则源码断言会被注释里的示例代码误伤。 */
-const { readSrc, ROOT: HROOT } = require('./lib/harness');
+const { srcText, ROOT: HROOT } = require('./lib/harness');
 
 const ROOT = HROOT;
-const html = readSrc('index.html');
+const html = srcText('index.html');
 
 let pass = 0, fail = 0;
 const chk = (n, c, d) => { console.log((c ? '  PASS ' : '  FAIL ') + n + (c ? '' : '   -> ' + d)); c ? pass++ : fail++; };

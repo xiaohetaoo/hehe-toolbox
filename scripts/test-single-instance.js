@@ -31,22 +31,32 @@ const branchStart = main.indexOf('if (!gotLock)');
 const branchEnd = main.indexOf('} else {', branchStart);
 const branch = main.slice(branchStart, branchEnd);
 chk(branch.length > 0, '能定位到 !gotLock 分支');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(branch.includes('app.quit()'), '拿不到锁时确实会退出');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/showMessageBoxSync/.test(branch), '!gotLock 分支里不弹对话框（whenReady 不会 resolve，弹不到）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/whenReady\(\)/.test(branch), '!gotLock 分支里不等 whenReady（同样不会 resolve）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/showMainWindow\(\)/.test(branch), '!gotLock 分支里没有调用 showMainWindow（本进程无窗口）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/whenReady/.test(main.slice(branchEnd, branchEnd + 600)), '注释里说明了为什么不在该分支等 whenReady');
 
 /* ---- 2. 反馈由主实例承担 ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(whole.includes("app.on('second-instance'"), '注册了 second-instance');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/showMainWindow\(\)/.test(whole), 'second-instance 会把窗口提到前面');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(whole.includes('app:already-running'), 'second-instance 会通知渲染层给提示');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/app\.isReady\(\)/.test(whole), 'second-instance 判断了 app.isReady()（避免 ready 前 createWindow 抛错）');
 
 /* ---- 3. 渲染层确实接收并提示 ---- */
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
 /* 订阅可能写成 on(...) 或 sub(...)：sub 是「注册并登记退订」的封装
  * （切语言整壳重建时必须能退订，否则每次重建多一份监听），语义等价。 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/(?:on|sub)\('app:already-running'/.test(appJs), '渲染层订阅了 app:already-running');
 /* 锁的是「必须有提示」，不是「文案必须硬编码中文」：R24 把它改走 i18n 了。 */
 chk(/toast\(\s*(?:T\('app\.running'\)|'[^']*已经在运行)/.test(appJs),

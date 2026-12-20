@@ -15,8 +15,9 @@ const path = require('path');
 /* 用一个只按项目根解析路径的读源码助手：元测试 SA-3 要求读源码走 readSrc，
  * 而不是裸 readFileSync（后者会让「这段实现到底有没有写某句」的判定受注释影响）。 */
 const readSrcOf = (rel) => {
-  try { return require('./lib/harness').readSrc(rel); } catch (e) { return ''; }
+  try { return require('./lib/harness').src(rel); } catch (e) { return ''; }
 };
+const { readText } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -214,6 +215,39 @@ function setMtime(p, secEpoch) {
       } catch (e) { broke = true; }
       assert.ok(broke, '取消应当抛错');
       assert.deepStrictEqual(fs.readdirSync(dest3).sort(), before, '取消把已有备份改了');
+    });
+
+    /* ---- 第十：目标里恰好有用户自己的 .hehe-part 文件不能被覆盖/删掉 ---- */
+    await ta('I10 增量写入不破坏目标目录里同名的 .hehe-part 用户文件', async () => {
+      const s10 = path.join(ws, 'src10'), d10 = path.join(ws, 'dest10');
+      write(path.join(s10, 'a.txt'), 'one');
+      setMtime(path.join(s10, 'a.txt'), 1700000000);
+      await copyTree(s10, d10, { incremental: true });
+      write(path.join(d10, 'a.txt.hehe-part'), 'USER FILE');
+      write(path.join(s10, 'a.txt'), 'ONE2');
+      setMtime(path.join(s10, 'a.txt'), 1700000100);
+      const r10 = await copyTree(s10, d10, { incremental: true });
+      assert.strictEqual(r10.updated, 1, '变化的 a.txt 应更新');
+      assert.strictEqual(readText(path.join(d10, 'a.txt')), 'ONE2');
+      assert.strictEqual(readText(path.join(d10, 'a.txt.hehe-part')), 'USER FILE',
+        '目标里原本就存在的 .hehe-part 用户文件被删/覆盖了');
+      const parts = fs.readdirSync(d10).filter((n) => n.includes('.hehe-part'));
+      assert.deepStrictEqual(parts, ['a.txt.hehe-part'], '本轮临时件有残留：' + parts.join(', '));
+    });
+
+    /* ---- 第十一：目标同名项是目录时不能因 lstat 巧合(0 字节+同 mtime)被当未变跳过 ---- */
+    await ta('I11 目标同名目录不能被误判为“未变化”而静默漏备', async () => {
+      const s11 = path.join(ws, 'src11'), d11 = path.join(ws, 'dest11');
+      write(path.join(s11, 'zero.txt'), '');
+      setMtime(path.join(s11, 'zero.txt'), 1700000000);
+      await copyTree(s11, d11, { incremental: true });
+      fs.rmSync(path.join(d11, 'zero.txt'));
+      fs.mkdirSync(path.join(d11, 'zero.txt'));
+      setMtime(path.join(d11, 'zero.txt'), 1700000000);
+      let err = null;
+      try { await copyTree(s11, d11, { incremental: true }); } catch (e) { err = e; }
+      assert.ok(err, '目标同名目录应当报错，而不是被 isUnchanged 当成“没变”跳过');
+      assert.ok(/复制失败/.test(String(err && err.message)), '错误信息不对：' + (err && err.message));
     });
 
   } finally {

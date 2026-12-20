@@ -6,19 +6,19 @@
  * 锁源码形态并写清「锁的是哪个回归、为什么不能行为断言」。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 【为什么要把已拆模块的源码一起读】main.js 里 20+ 个 IPC 域正在陆续搬到
  * ipc/*.js。这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + SPLIT_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + '\n' + SPLIT_SRC) 格式一致；
  * 裸读保留注释会让 indexOf 定位与 slice 长度对不上（踩过两次）。 */
 const SPLIT_SRC = (() => {
   const parts = [];
   for (const p of ["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js",
     "ipc/system-tools.js","ipc/system-extra.js","ipc/system-basics.js","ipc/fs-backup.js",
     "ipc/content-search.js","ipc/context-menu.js","ipc/window-manager.js"]) {
-    try { parts.push(readSrc(p)); } catch (e) {}
+    try { parts.push(srcText(p)); } catch (e) {}
   }
   return parts.join('\n');
 })();
@@ -29,10 +29,10 @@ const SPLIT_SRC = (() => {
  * 搬完之后自然找不到 —— 不是功能坏了，是搜索位置要跟着走。
  * 这里合并两份源码再搜，既覆盖"实现搬走了"也覆盖"注册调用仍在 main.js"。 */
 const SYS_INFO_SRC = (() => {
-  /* 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + SPLIT_SRC) 格式一致。
+  /* 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + '\n' + SPLIT_SRC) 格式一致。
    * 裸 readFileSync 保留注释，两份源码格式不一致时切片会错位 ——
    * 表现是"代码明明是对的，断言却失败"。 */
-  try { return readSrc('ipc/sys-info.js'); }
+  try { return srcText('ipc/sys-info.js'); }
   catch (e) { return ''; }
 })();
 
@@ -41,7 +41,7 @@ const SYS_INFO_SRC = (() => {
  * 再搜，断言的内容不变 —— 它锁的是「四条搜索入口都先归一 limit」，与代码住在
  * 哪个文件无关。CONTENT.SEARCH 已搬到 ipc/content-search.js，SPLIT_SRC 覆盖。 */
 const FILE_SEARCH_SRC = (() => {
-  try { return readSrc('ipc/file-search.js'); }
+  try { return srcText('ipc/file-search.js'); }
   catch (e) { return ''; }
 })();
 
@@ -55,7 +55,7 @@ function handlerSlice(src, name) {
 }
 
 t('R26-01 Office COM 转换失败（含 ps 抛异常）不留下半截同名产物', () => {
-  const h = handlerSlice(((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'OFFICE.CONVERT');
+  const h = handlerSlice(((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'OFFICE.CONVERT');
   /* 锁的是：COM 分支在「ps 返回但没产出」和「ps 直接抛异常」两条失败路径
    * 都必须删掉 uniqueTarget 新建的目标。只修前者时，COM 卡死/超时抛错
    * 仍会在输出目录留下一个打不开的半截文件。行为断言需要真实 Office，
@@ -66,7 +66,7 @@ t('R26-01 Office COM 转换失败（含 ps 抛异常）不留下半截同名产�
 });
 
 t('R26-02 搜索 limit 非法值不会退化成无上限扫描', () => {
-  const main = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC + '\n' + FILE_SEARCH_SRC);
+  const main = ((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC + '\n' + FILE_SEARCH_SRC);
   const query = handlerSlice(main, 'SEARCH.QUERY');
   const content = handlerSlice(main, 'CONTENT.SEARCH');
   const quick = handlerSlice(main, 'SEARCH.QUICK');
@@ -84,14 +84,14 @@ t('R26-02 搜索 limit 非法值不会退化成无上限扫描', () => {
 });
 
 t('R26-03 空内容搜索直接拒绝，不拿空正则扫全盘', () => {
-  const h = handlerSlice(((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'CONTENT.SEARCH');
+  const h = handlerSlice(((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'CONTENT.SEARCH');
   /* 锁的是：空查询会编译成匹配一切的正则，等于把整盘每个文本文件都读一遍。
    * 行为断言需要真实目录树与 IPC，这里锁入口校验存在。 */
   assert.ok(/trim\(\)/.test(h) && /请输入搜索内容/.test(h), '内容搜索缺少空查询拦截');
 });
 
 t('R26-04 LAN 扫描并发：旧一趟收尾不能拆掉新一趟的订阅/进度条', () => {
-  const src = readSrc('js/tools/lan-scan.js');
+  const src = srcText('js/tools/lan-scan.js');
   /* 锁的是：run1 未返回时用户再点 run2，旧 finally 原来对共享 unsub
    * 执行 unsub()/置 null，会拆掉 run2 刚挂的监听，run2 全程无进度；
    * 同时 prog.hide() 会把 run2 正在显示的进度条藏掉。 */
@@ -103,7 +103,7 @@ t('R26-04 LAN 扫描并发：旧一趟收尾不能拆掉新一趟的订阅/进�
 });
 
 t('R26-05 HOSTS.BACKUP 与 WRITE/RESTORE 共用同一把串行锁', () => {
-  const h = handlerSlice(((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'HOSTS.BACKUP');
+  const h = handlerSlice(((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'HOSTS.BACKUP');
   /* 锁的是：备份与写入/还原都读写同一个 hosts 文件与备份目录。
    * 不串行时，备份可能取到写到一半的 hosts；还原时把半截内容写回去。
    * hosts 需要管理员权限与真实系统文件，行为断言在本机不可靠。 */
@@ -111,8 +111,8 @@ t('R26-05 HOSTS.BACKUP 与 WRITE/RESTORE 共用同一把串行锁', () => {
 });
 
 t('R26-06 辅助窗首次打开就带主窗语言，英文界面不再先闪中文提示', () => {
-  const main = ((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
-  const aux = readSrc('js/auxwin/pin-1.js') + readSrc('js/auxwin/snip-1.js') + readSrc('js/auxwin/ruler-1.js');
+  const main = ((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC);
+  const aux = srcText('js/auxwin/pin-1.js') + srcText('js/auxwin/snip-1.js') + srcText('js/auxwin/ruler-1.js');
   /* 锁的是：三个 loadFile 只传 accent 时，辅助窗不知道当前语言；
    * UI_PREFS_CHANGED 只在用户再次切语言时才推，首次打开必是中文。
    * 窗口渲染无法在纯静态测试里启动，故锁 query 与初始解析两处接线。 */
@@ -120,13 +120,13 @@ t('R26-06 辅助窗首次打开就带主窗语言，英文界面不再先闪中�
   /* 锁的是：三个初始脚本都要解析 query 里的 lang。 */
   assert.strictEqual((aux.match(/q\.get\('lang'\)/g) || []).length >= 3, true, '辅助窗初始脚本未解析 lang');
   /* 锁的是：贴图窗提示文本要按语言替换。 */
-  assert.ok(/Drag to move/.test(readSrc('js/auxwin/pin-2.js')), '贴图窗提示未按语言替换');
+  assert.ok(/Drag to move/.test(srcText('js/auxwin/pin-2.js')), '贴图窗提示未按语言替换');
   /* 锁的是：截图工具栏按钮文案要按语言替换。 */
-  assert.ok(/\['rect', 'rect', '矩形', 'Rectangle'\]/.test(readSrc('js/auxwin/snip-2.js')), '截图工具栏未按语言替换');
+  assert.ok(/\['rect', 'rect', '矩形', 'Rectangle'\]/.test(srcText('js/auxwin/snip-2.js')), '截图工具栏未按语言替换');
 });
 
 t('R26-09 视频裁剪在编码器探测后、spawn 前再次检查取消', () => {
-  const h = handlerSlice(readSrc('ipc/media-ffmpeg.js'), 'FFMPEG.TRIM');
+  const h = handlerSlice(srcText('ipc/media-ffmpeg.js'), 'FFMPEG.TRIM');
   /* 锁的是：jobs.set 后隔着一个异步 videoEncodeArgs（硬件探测可能数秒），
    * 用户在这段窗口点取消，原实现仍会 spawn 完整跑一遍再删成品。 */
   assert.ok(/if \(state\.cancel\) \{ jobs\.delete\(id\); throw new Error\('已取消'\); \}/.test(h), 'spawn 前没有取消检查');
@@ -134,7 +134,7 @@ t('R26-09 视频裁剪在编码器探测后、spawn 前再次检查取消', () =
 });
 
 t('R26-08 内容搜索根目录读取失败时也会发 done 并清掉任务', () => {
-  const h = handlerSlice(((readSrc('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'CONTENT.SEARCH');
+  const h = handlerSlice(((srcText('main.js') + '\n' + SPLIT_SRC) + '\n' + SYS_INFO_SRC), 'CONTENT.SEARCH');
   /* 锁的是：walkDir 在根目录不存在/无权读取时会抛。原实现没有 catch/finally，
    * 任务永远留在 jobs 表、界面收不到 done，只能一直显示「正在搜索」。
    * 搜索根由用户选择，盘符拔出/网络盘断线/权限变化都能触发。 */
@@ -144,14 +144,14 @@ t('R26-08 内容搜索根目录读取失败时也会发 done 并清掉任务', (
 });
 
 t('R26-10 实时坐标页离开时把开关复位，避免留下“开着但不刷新”', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：定时器在 cleanup 里被清掉，但开关视觉仍停在 on；保活复用回来
    * 用户看到“开始”亮着、坐标不动，会以为实时坐标坏了。开关必须一起复位。 */
   assert.ok(/onCleanup[\s\S]*sw\.set\(false\)/.test(src), '清理时没有复位实时坐标开关');
 });
 
 t('R26-07 i18n 源码断言守卫已递归到 scripts 子目录', () => {
-  const src = readSrc('scripts/test-i18n-assertions.js');
+  const src = srcText('scripts/test-i18n-assertions.js');
   /* 锁的是：守卫原来只读 scripts/ 顶层，子目录里的测试整片漏检。
    * 这条锁的是遍历实现本身，递归后的实际覆盖由该守卫自己跑。 */
   assert.ok(/function collectTests/.test(src), 'i18n 守卫仍是顶层扫描');

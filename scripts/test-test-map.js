@@ -15,7 +15,7 @@
  * ============ 判定口径 ============
  * 只认**直接引用**，两种形态：
  *   · require('<路径>/lib/xxx')            —— 真跑这个模块
- *   · readSrc('lib/xxx.js') / read('lib/xxx.js') —— 读它的源码做断言
+ *   · srcText('lib/xxx.js') / read('lib/xxx.js') —— 读它的源码做断言
  * 不认"间接覆盖"（A require B，测试 require A）。间接覆盖是真实的，
  * 但它不能告诉我们「这个模块的行为有没有被单独验证过」——而那正是本表要回答的。
  *
@@ -25,7 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 /* ============================================================
  * 白名单：确实没有独立测试、且理由成立的模块。
@@ -84,7 +84,7 @@ function libRefsIn(code) {
       || /['"`]lib['"`]\s*,\s*['"`]([A-Za-z0-9_-]+)(?:\.js)?['"`]/.exec(args);
     if (fileM) refs.add('lib/' + fileM[1] + '.js');
   }
-  /* 形态 3：readSrc('lib/xxx.js') / read('lib/xxx.js') / readTree 之类 */
+  /* 形态 3：srcText('lib/xxx.js') / read('lib/xxx.js') / readTree 之类 */
   const srcRe = /(['"`])lib\/([A-Za-z0-9_-]+)(?:\.js)?\1/g;
   for (const m of code.matchAll(srcRe)) refs.add('lib/' + m[2] + '.js');
   return refs;
@@ -98,7 +98,7 @@ const map = new Map(modules.map((m) => [m, new Set()]));
 for (const tf of tests) {
   /* 用 readSrc 而不是裸 readFileSync：它会剥注释，而注释里写着的
    * 'lib/xxx.js' 示例文字会把覆盖地图污染成假阳性。 */
-  const code = readSrc(tf);
+  const code = srcText(tf);
   /* 【排除自指】本文件的白名单里写着 'lib/errors.js' 这类字符串，
    * 扫描会把它当成"本文件引用了 errors.js"，于是 TM-2 判定白名单过期。
    * 元测试的字符串常量不是引用。 */

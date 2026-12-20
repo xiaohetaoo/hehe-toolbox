@@ -86,6 +86,7 @@ fs.writeFileSync(path.join(tmp, 'probe.js'), `
 let store = {
   'settings.dangerousCaps': []
 };
+let uiLang = 'zh';
 const CAPS = [
   { id: 'junk-clean',    name: '清理系统垃圾', desc: '删除临时文件与日志', enabled: false },
   { id: 'recycle-empty', name: '清空回收站',   desc: '永久删除回收站内容', enabled: false },
@@ -100,7 +101,7 @@ module.exports = {
     store[k]=v;
     /* 模拟主进程在 settings.prefs 写入后的 UI 偏好广播（含发给本窗口）。 */
     if (typeof k === 'string' && k.startsWith('settings.prefs.') && e && e.sender) {
-      try { e.sender.send('app:ui-prefs-changed', { lang: 'zh', accent: '', theme: 'light', prefs: { [k.slice('settings.prefs.'.length)]: v } }); } catch (err) {}
+      try { e.sender.send('app:ui-prefs-changed', { lang: uiLang, accent: '', theme: 'light', prefs: { [k.slice('settings.prefs.'.length)]: v } }); } catch (err) {}
     }
     return { ok:true, data:true };
   },
@@ -113,7 +114,7 @@ module.exports = {
   },
   'dangerous:tool-caps': () => ({ ok:true, data:{ 'clipboard-history': { caps:['file-delete'], enabled:false } } }),
   'app:get-autostart': () => ({ ok:true, data:false }),
-  'app:set-lang': () => ({ ok:true, data:true }),
+  'app:set-lang': (e, l) => { uiLang = l; return { ok:true, data:true }; },
   'app:set-accent': () => ({ ok:true, data:true }),
   'app:set-theme': () => ({ ok:true, data:true }),
   'update:cleanup': () => ({ ok:true, data:0 }),

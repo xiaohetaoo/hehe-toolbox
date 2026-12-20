@@ -144,6 +144,9 @@ module.exports = function register(deps) {
     async function isUnchanged(srcPath, destPath, srcStat) {
       try {
         const d = await fsp.lstat(destPath); if (d.isSymbolicLink()) return false;
+        /* 必须是普通文件：目标同名目录/特殊文件大小与 mtime 凑巧一致时不能当“没变”跳过，
+         * 否则备份会漏掉这个条目却仍报告成功。 */
+        if (!d.isFile()) return false;
         /* 【只比大小与 mtime，不比内容哈希】哈希要完整读两个文件，
          * 时间开销和直接复制差不多，失去了增量的意义。
          * 大小+mtime 是 rsync 默认的判据，实际够用；
@@ -212,11 +215,19 @@ module.exports = function register(deps) {
 
         try {
           if (incremental) {
-            /* 先写临时名再改名：单个文件不会留半截 */
-            const part = t + '.hehe-part'; await fsp.rm(part, { force: true }).catch(() => {});
-            await fsp.copyFile(f, part, fs.constants.COPYFILE_EXCL);
-            await keepTimes(part, srcStat);
-            await fsp.rename(part, t);
+            /* 先写唯一临时名再改名：单个文件不会留半截。
+             * 不能固定叫 `<文件>.hehe-part`：目标目录里若恰好有用户自己
+             * 同名的 `.hehe-part` 文件，先 rm 再写会把它永久删掉。 */
+            const part = t + '.hehe-part-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+            try {
+              await fsp.copyFile(f, part, fs.constants.COPYFILE_EXCL);
+              await keepTimes(part, srcStat);
+              await fsp.rename(part, t);
+            } catch (err) {
+              /* EEXIST 说明撞上的不是本次创建的文件，不能删；其它失败清理本轮临时件。 */
+              if (!err || err.code !== 'EEXIST') await fsp.rm(part, { force: true }).catch(() => {});
+              throw err;
+            }
             updated++;
           } else {
             await fsp.copyFile(f, t);

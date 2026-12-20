@@ -114,8 +114,8 @@ t('null / undefined 行按"没有这一行"处理', () => {
  * 测试无法 require 到它。所以用源码断言守住"两边逻辑一致"——
  * 一旦有人只改了一边（比如调换了 a / b 的判定顺序），这里会红。 */
 t('工具文件里的判定顺序与测试副本一致', () => {
-  const { readSrc } = require('./lib/harness');
-  const src = readSrc('js/tools/diff3.js');
+  const { srcText } = require('./lib/harness');
+  const src = srcText('js/tools/diff3.js');
   /* 锁的是：冲突判定必须排在 a/b 之前。
    * 如果先判 `al === bl → b` 再判冲突，那「两边都改」永远不会命中 both
    * （因为 al===bl 时它已经被判成 b 了）——冲突行会被静默吞掉。 */

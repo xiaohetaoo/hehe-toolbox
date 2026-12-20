@@ -21,10 +21,10 @@
  *   · 向左出界   → x < 0
  *   · 向右出界   → x > 600
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 const srcScan = require('../lib/src-scan');
 
-const appSrc = readSrc('js/app.js');
+const tabSrc = srcText('js/tab-drag.js');
 const BAR = { left: 0, top: 0, right: 600, bottom: 36, width: 600, height: 36 };
 
 /* 三个标签，各占 100px，从 x=16 开始 —— 与真实标签栏的内边距量级一致。 */
@@ -42,7 +42,7 @@ const TAB_RECTS = {
  * 换句话说，那条断言测的是测试文件自己的数字，不是实现的。
  * 现在直接从 js/app.js 解析，实现改了沙箱跟着改，变异才能被发现。 */
 function readConst(name, fallback) {
-  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(-?[0-9.]+)').exec(appSrc);
+  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(-?[0-9.]+)').exec(tabSrc);
   return m ? Number(m[1]) : fallback;
 }
 const TAB_DRAG_THRESHOLD = readConst('TAB_DRAG_THRESHOLD', 40);
@@ -175,8 +175,8 @@ function makeSandbox() {
 
 /* 把真源码装进受控作用域。computeDropTarget 也用 app.js 里的真实现。 */
 function compileAll() {
-  const computeSrc = srcScan.extractFn(appSrc, 'function computeDropTarget(', 'computeDropTarget');
-  const attachSrc = srcScan.extractFn(appSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
+  const computeSrc = srcScan.extractFn(tabSrc, 'function computeDropTarget(', 'computeDropTarget');
+  const attachSrc = srcScan.extractFn(tabSrc, 'function attachTabDragDelegation(', 'attachTabDragDelegation');
   return new Function(
     'document', 'div', 'h', 'icon', 'toast', 'requestAnimationFrame',
     'invoke', 'Channels', 'R', 'TN', 'hideDragGhost', 'ensureDragGhost',

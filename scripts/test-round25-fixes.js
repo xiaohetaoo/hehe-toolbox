@@ -7,7 +7,7 @@
  *     并逐条写明锁的是哪个历史回归、为什么不能行为断言。
  */
 const assert = require('assert');
-const { t, done, readSrc, readMain } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 const PG = require('../lib/path-guard');
 
 t('R25-01 盘符相对 C:foo / D:foo 在删除、覆盖、改权限三处一致拒绝', () => {
@@ -26,7 +26,7 @@ t('R25-01 盘符相对 C:foo / D:foo 在删除、覆盖、改权限三处一致�
 });
 
 t('R25-02 dir-move 的预检与执行都先过同一个路径入口闸门', () => {
-  const code = readSrc('ipc/dir-acl-links.js');
+  const code = srcText('ipc/dir-acl-links.js');
   /* 锁的是：空路径会被 path.resolve('') 变成应用 cwd；C:foo/D:foo 会被
    * 解析成盘符当前目录。这两个值都不能进入搬家流程。
    * 行为用例 test-dir-move 的 35 号直接执行 requireMovePaths；这里补的是
@@ -37,7 +37,7 @@ t('R25-02 dir-move 的预检与执行都先过同一个路径入口闸门', () =
 });
 
 t('R25-03 zip 清单缺失 size 时不再补 0 放行', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const start = code.indexOf('CH.ZIP.EXTRACT');
   const seg = code.slice(start, start + 1300);
   /* 锁的是：header.size 缺失时若补 0，archive-guard 会把它当成合法 0 字节
@@ -58,7 +58,7 @@ t('R25-04 7z 解压同样拒绝系统位置/盘符根作为目标', () => {
 });
 
 t('R25-05 下载 token 只发给 api.github.com，且先校验后改名', () => {
-  const code = readSrc('scripts/fetch-dist.js');
+  const code = srcText('scripts/fetch-dist.js');
   /* 锁的是两个真实缺陷：
    * 1) 镜像 ghfast.top 也收到 Authorization: token → GitHub 凭据泄漏；
    * 2) rename(tmp, dest) 在大小/哈希校验之前 → 坏下载会覆盖旧产物。
@@ -87,7 +87,7 @@ t('R25-06 hosts 写入/还原串行化，避免共用固定 tmp 交错', () => {
 t('R25-07 扫描根空串/盘符相对不能落到应用 cwd', () => {
   /* 行为断言：直接执行 normalizeRootForScan，原先空串会 path.resolve('')。
    * 现在在函数入口拒绝；这条同时保护 scan-tree / scan-empty-dirs / dedupe。 */
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const start = code.indexOf('function normalizeRootForScan');
   const end = code.indexOf('handle(CH.FS.SCAN_EMPTY_DIRS');
   const fn = new Function('path', code.slice(start, end) + '\nreturn normalizeRootForScan;')(require('path'));
@@ -100,8 +100,8 @@ t('R25-07 扫描根空串/盘符相对不能落到应用 cwd', () => {
 });
 
 t('R25-08 UI：表单行允许收缩、长文本可断行，测速统计列可压缩', () => {
-  const css = readSrc('css/app.css', { raw: true });
-  const net = readSrc('js/tools/net-tools.js');
+  const css = srcText('css/app.css', { raw: true });
+  const net = srcText('js/tools/net-tools.js');
   /* 锁的是窄工具窗（最小 560px）里长路径/长便签撑出横向滚动条：
    * flex 子项 min-width:auto 会让整行无法收缩。源码断言足够，因为
    * 这是纯布局规则，无法在无头 DOM 里稳定测量像素。 */
@@ -116,7 +116,7 @@ t('R25-08 UI：表单行允许收缩、长文本可断行，测速统计列可�
 });
 
 t('R25-09 scan-tree 先归一化再登记 job，非法根不再泄漏任务', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const start = code.indexOf('CH.FS.SCAN_TREE');
   const seg = code.slice(start, start + 500);
   const normAt = seg.indexOf('normalizeRootForScan(root)');
@@ -126,7 +126,7 @@ t('R25-09 scan-tree 先归一化再登记 job，非法根不再泄漏任务', ()
 });
 
 t('R25-10 空目录扫描/垃圾扫描不跟随 junction', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const empty = code.slice(code.indexOf('CH.FS.SCAN_EMPTY_DIRS'), code.indexOf('CH.FS.DELETE_EMPTY'));
   /* 锁的是：R25-10 空目录扫描/垃圾扫描不跟随 junction（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/if \(d\.isSymbolicLink\(\)\) \{ hasFile = true; continue; \}/.test(empty),
@@ -143,7 +143,7 @@ t('R25-10 空目录扫描/垃圾扫描不跟随 junction', () => {
 });
 
 t('R25-11 rename 在 resolve 之前拒绝盘符相对路径', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const seg = code.slice(code.indexOf('CH.FS.RENAME'), code.indexOf('CH.FS.DELETE'));
   /* 锁的是：R25-11 rename 在 resolve 之前拒绝盘符相对路径（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/isDriveRelativePath\(raw\.trim\(\)\)/.test(seg), 'rename 没有检查原始盘符相对路径');
@@ -152,20 +152,20 @@ t('R25-11 rename 在 resolve 之前拒绝盘符相对路径', () => {
 });
 
 t('R25-12 合并空文件清单时不跳过大小一致性校验', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   /* 锁的是：R25-12 合并空文件清单时不跳过大小一致性校验（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/if \(mergedBytes !== declSize\)/.test(code), 'declSize=0 时仍会跳过合并大小校验');
 });
 
 t('R25-13 walkDir 的 maxDepth 先转有限非负整数', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const seg = code.slice(code.indexOf('async function walkDir'), code.indexOf('/* disk/tree analysis job'));
   /* 锁的是：R25-13 walkDir 的 maxDepth 先转有限非负整数（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/Number\.isFinite\(maxDepthRaw\)/.test(seg), 'maxDepth 非数值时会退化成无限深度');
 });
 
 t('R25-14 音频剪辑/截帧/录制/转换的 ffmpeg 数值参数先归一', () => {
-  const media = readSrc('ipc/media-ffmpeg.js');
+  const media = srcText('ipc/media-ffmpeg.js');
   for (const needle of [
     'const ssNum = parseTimeSpec(ss',
     'const fadeInNum = (fadeIn == null',
@@ -212,7 +212,7 @@ t('R25-16 store 反序列化去原型键，主题值夹到合法枚举', () => {
 });
 
 t('R25-17 env manifest 只认 <envs>/<id>/...，坏 applied 归一成数组', () => {
-  const code = readSrc('ipc/env-manager.js');
+  const code = srcText('ipc/env-manager.js');
   /* 锁的是：R25-17 env manifest 只认 <envs>/<id>/...，坏 applied 归一成数组（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/function isSafeEnvDir\(dir, id\)/.test(code), 'isSafeEnvDir 没有绑定运行时 id');
   assert.ok(/rel\.split\(path\.sep\)\[0\] === id/.test(code), 'manifest 可指向 envs/downloads 或 staging');
@@ -220,7 +220,7 @@ t('R25-17 env manifest 只认 <envs>/<id>/...，坏 applied 归一成数组', ()
 });
 
 t('R25-18 UI：窄窗下设置页侧栏改为横向，内容区减小留白', () => {
-  const css = readSrc('css/app.css', { raw: true });
+  const css = srcText('css/app.css', { raw: true });
   /* 锁的是：R25-18 UI：窄窗下设置页侧栏改为横向，内容区减小留白（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/@media \(max-width: 760px\)/.test(css), '缺少设置页窄窗断点');
   assert.ok(/\.settings-wrap \{ flex-direction: column;/.test(css), '窄窗设置页仍强制左右两栏');
@@ -241,7 +241,7 @@ t('R25-19 解压最终复查不容忍根目录缺失，轮询阶段才允许', a
 });
 
 t('R25-20 空目录扫描不把用户选中的扫描根列进待删清单', () => {
-  const code = readSrc('ipc/fs-ops.js');
+  const code = srcText('ipc/fs-ops.js');
   const seg = code.slice(code.indexOf('CH.FS.SCAN_EMPTY_DIRS'), code.indexOf('CH.FS.DELETE_EMPTY'));
   /* 锁的是：R25-20 空目录扫描不把用户选中的扫描根列进待删清单（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/!isScanRoot\(dir\)/.test(seg), '扫描根自身仍会被列为可删空目录');
@@ -250,7 +250,7 @@ t('R25-20 空目录扫描不把用户选中的扫描根列进待删清单', () =
 });
 
 t('R25-21 窄窗搜索下拉框用 max() 居左，560px 以下不会左侧越界', () => {
-  const css = readSrc('css/app.css', { raw: true });
+  const css = srcText('css/app.css', { raw: true });
   const seg = css.slice(css.indexOf('.titlebar .search-dropdown'), css.indexOf('.search-dropdown.show'));
   /* 锁的是：R25-21 窄窗搜索下拉框用 max() 居左，560px 以下不会左侧越界（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/left:\s*max\(20px,\s*calc\(50%\s*-\s*280px\)\)/.test(seg), '搜索下拉仍用固定负外边距');
@@ -263,17 +263,17 @@ t('R25-22 局域网 IP 解析拒绝空段，查重模式/HTTP 读取有上限', 
   /* 锁的是：R25-22 局域网 IP 解析拒绝空段，查重模式/HTTP 读取有上限（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.strictEqual(LAN.subnetOf('1.2.3.'), null, '空段被 Number("") 当成 0');
   assert.strictEqual(LAN.isPrivateIp('10..1.1'), false, '空段被当成私有地址');
-  const fsOps = readSrc('ipc/fs-ops.js');
+  const fsOps = srcText('ipc/fs-ops.js');
   /* 锁的是：R25-22 局域网 IP 解析拒绝空段，查重模式/HTTP 读取有上限（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/if \(!\[\'content\', \'name\', \'size\'\].includes\(mode\)\)/.test(fsOps), '未知查重模式仍被当成按体积');
-  const net = readSrc('ipc/net-lan.js');
+  const net = srcText('ipc/net-lan.js');
   assert.ok(/const HTTP_MAX_BYTES = 64 \* 1024 \* 1024/.test(net), 'HTTP 探测没有响应体积上限');
   /* 锁的是：R25-22 局域网 IP 解析拒绝空段，查重模式/HTTP 读取有上限（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
   assert.ok(/readHttpCapped\(r, HTTP_MAX_BYTES\)/.test(net), 'HTTP 探测没有走限流读取');
 });
 
 t('R25-23 媒体批处理先校验输出目录，再登记可取消任务', () => {
-  const media = readSrc('ipc/media-ffmpeg.js');
+  const media = srcText('ipc/media-ffmpeg.js');
   for (const marker of ['CH.TARGET.COMPRESS_AV', 'CH.FFMPEG.CONVERT', 'CH.FFMPEG.PRESS', 'CH.FFMPEG.DOWNLOAD']) {
     const seg = media.slice(media.indexOf(marker), media.indexOf(marker) + 2400);
     const guardAt = seg.indexOf('assertOutDir') >= 0 ? seg.indexOf('assertOutDir') : seg.indexOf('fsp.mkdir');
@@ -285,7 +285,7 @@ t('R25-23 媒体批处理先校验输出目录，再登记可取消任务', () =
 });
 
 t('R25-24 更新包摘要与 PE 校验使用同一个文件句柄', () => {
-  const code = readSrc('lib/update-file.js');
+  const code = srcText('lib/update-file.js');
   /* 锁的是：先按路径校验 PE、再按路径 createReadStream 哈希，中间可被替换；
    * 旧 Release 没有 assetSha256 时，校验的和实际替换的可能不是同一份文件。 */
   assert.ok(!/createReadStream\(file\)/.test(code), '更新包仍在关闭句柄后按路径重新打开哈希');

@@ -7,26 +7,30 @@
   const { fmtBytes, fmtNum, pad2, fmtTime, fmtDate, debounce, escapeHtml, decorateToast } = UiFormat;
 
   /* ---------- DOM 构建 ---------- */
-  function h(tag, attrs, ...children) {
-    const el = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v == null) continue;
-        if (k === 'class') el.className = v;
-        else if (k === 'html') el.innerHTML = v;
-        else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
-        else if (k === 'dataset') Object.assign(el.dataset, v);
-        else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
-        else if (k in el && k !== 'type' && k !== 'value') { try { el[k] = v; } catch (e) { el.setAttribute(k, v); } }
-        else el.setAttribute(k, v);
-      }
-    }
+  function applyHAttr(el, k, v) {
+    if (v == null) return;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k in el && k !== 'type' && k !== 'value') { try { el[k] = v; } catch (e) { el.setAttribute(k, v); } }
+    else el.setAttribute(k, v);
+  }
+
+  function appendHChildren(el, children) {
     for (const c of children.flat(Infinity)) {
       if (c == null || c === false) continue;
       if (typeof c === 'string' || typeof c === 'number') { el.appendChild(document.createTextNode(String(c))); continue; }
       if (c instanceof Node) { el.appendChild(c); continue; }
-      if (typeof c === 'object' && c.style) { Object.assign(el.style, c.style); continue; } // 兼容 div(cls, {style}, text) 写法
+      if (typeof c === 'object' && c.style) { Object.assign(el.style, c.style); continue; }
     }
+  }
+
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) applyHAttr(el, k, v);
+    appendHChildren(el, children);
     return el;
   }
   const div = (cls, ...ch) => h('div', { class: cls }, ...ch);
@@ -217,8 +221,8 @@
     const entry = { close };
     openOverlays.add(entry);
     closeBtn.addEventListener('click', close);
-    /* 用 mousedown 而非 click：选字后松手落在遮罩上时 click 会误关弹窗 */
-    mask.addEventListener('mousedown', (e) => { if (e.target === mask) close(); });
+    /* mousedown 而非 click：选字后松手落在遮罩上，click 会误关弹窗；只认主键。 */
+    mask.addEventListener('mousedown', (e) => { if ((e.button === undefined || e.button === 0) && e.target === mask) close(); });
     /* 轻量 Tab 循环：不让焦点跑到遮罩后面的页面上。 */
     m.addEventListener('keydown', (e) => {
       if (e.key !== 'Tab') return;
@@ -240,7 +244,7 @@
     document.body.appendChild(mask);
     bindModalKeys();
     const firstBtn = m.querySelector('button, input, textarea');
-    if (firstBtn) firstBtn.focus();
+    if (firstBtn) firstBtn.focus(); else m.focus();
     return { close, el: m, body: bodyEl };
   }
   function confirmBox({ title, message, danger = false, okText, cancelText }) {
@@ -721,7 +725,7 @@
    * 现在默认内容（序号 / 文件名 / 路径 / 体积 / ×）永远渲染，
    * 扩展只能往两头插，谁也不会不小心把文件名挤掉。
    */
-  /** @param {{onChange?: Function, beforeRemove?: Function, rowStart?: Function, rowEnd?: Function, emptyText?: string, single?: boolean}} [opts] */ function fileList({ onChange, beforeRemove, rowStart, rowEnd, emptyText = '还没有添加文件', single = false } = {}) {
+  /** @param {{onChange?: Function, beforeRemove?: Function, rowStart?: Function, rowEnd?: Function, emptyText?: string, single?: boolean}} [opts] */ function fileList({ onChange, beforeRemove, rowStart, rowEnd, emptyText = TT('list.emptyFiles', '还没有添加文件'), single = false } = {}) {
     const items = [];
     const el = div('file-list');
     const head = h('div', { class: 'fl-head' });
@@ -777,7 +781,8 @@
      * 主进程排队处理，列表体积要等很久才逐个冒出来。
      * 现在 fillSize 只把 (item, sizeEl) 记进待查队列，等这一帧的行都建好后
      * 由 flushSizes() 按 50 个一批发 fs:stat-multi，一次拿回整批大小。 */
-    let pendingSizes = [];
+    let pendingSizes = [], rows = [];
+    let renderToken = 0;
     const SIZE_BATCH = 50;
 
     function fillSize(item, sizeEl) {
@@ -829,13 +834,13 @@
       const d = shortDir(item.path);
       if (d) main.appendChild(h('span', { class: 'fl-path', title: item.path }, d));
       row.appendChild(main);
-      const sizeEl = h('span', { class: 'fl-size' }, item.virtual ? (item.sizeLabel || '剪贴板') : '…');
+      const sizeEl = h('span', { class: 'fl-size' }, item.virtual ? (item.sizeLabel || TT('list.clipboard', '剪贴板')) : '…');
       row.appendChild(sizeEl);
       if (!item.virtual) fillSize(item, sizeEl);
       // 行尾插槽（状态标签、进度条、上下移按钮）
       if (rowEnd) { try { rowEnd(item, i, row); } catch (e) {} }
       const del = h('button', {
-        class: 'fl-del', title: '从列表移除', 'aria-label': '移除 ' + item.name,
+        class: 'fl-del', title: TT('list.remove', '从列表移除'), 'aria-label': TT('list.removePrefix', '移除 ') + item.name,
         onclick: (e) => { e.stopPropagation(); removeAt(i); }
       }, '×');
       del.disabled = locked;
@@ -843,24 +848,19 @@
       return row;
     }
 
+    /* 按序号取行：分批渲染尚未追加的行也按需建好并返回同一元素，摘要/进度可先写入，批次到位即显示。 */
+    function rowAt(i) { return items[i] ? rows[i] || (rows[i] = makeRow(items[i], i)) : null; }
+    /* 只取已经建好的行（含 rowAt 提前建好的），不触发建行 —— 调用方自行决定何时渲染。 */
+    function peekRow(i) { return rows[i] || null; }
     function refresh() {
-      body.innerHTML = '';
-      pendingSizes = [];
-      /* 【refresh 会重建所有行 —— 调用方的结果必须能在重建后重画】
-       * 这里不额外挂回调：makeRow 内部已经按 rowEnd(item, i, row) 调过一遍。
-       * 真实缺陷见 js/tools/hash.js：早期它把摘要 appendChild 到行元素上，
-       * 用户再添加/删除文件时 refresh 一重建，之前那行成了游离节点，
-       * 摘要画到看不见的地方；而「已算过」集合仍然命中，于是永不重算。
-       * 修法在工具侧：结果按路径存着，rowEnd 里按路径重画。
-       * （这里保留注释，是为了让后来者知道问题出在「行会被重建」这个前提上。） */
-      items.forEach((it, i) => body.appendChild(makeRow(it, i)));
+      body.innerHTML = ''; pendingSizes = []; rows = [];
+      const token = ++renderToken;
       emptyEl.style.display = items.length ? 'none' : '';
-      /* 原来还有一个 el.classList.toggle('has-items')，但样式表里没有这条规则、
-       * 也没有任何 JS 读它（空态完全由上面 emptyEl 的 display 控制）。
-       * 空转的钩子会让人以为"有内容时还有别的样式在生效"，已删。 */
       renderHead();
-      // 行都建好后再统一补体积，避免每行一次 IPC
-      flushSizes();
+      const finish = () => { if (token !== renderToken) return; renderHead(); flushSizes(); };
+      if (window.ChunkRender) window.ChunkRender.render({ container: body, total: items.length, chunkSize: 60,
+        buildRow: (i) => rows[i] || (rows[i] = makeRow(items[i], i)), isCancelled: () => token !== renderToken, onDone: finish });
+      else { items.forEach((it, i) => body.appendChild(rows[i] = makeRow(it, i))); finish(); }
     }
 
     function notify() { refresh(); if (onChange) onChange(items.slice()); }
@@ -870,11 +870,11 @@
       if (!item) return false;
       if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       if (beforeRemove) {
-        let ok;
-        try { ok = await beforeRemove(item, i); } catch (e) { ok = true; }
+        let ok; try { ok = await beforeRemove(item, i); } catch (e) { ok = true; }
         if (ok === false) return false;
+        if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       }
-      items.splice(i, 1);
+      const idx = items.indexOf(item); if (idx < 0) return false; items.splice(idx, 1);
       notify();
       return true;
     }
@@ -882,11 +882,11 @@
     async function clearAll() {
       if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       if (beforeRemove) {
-        for (const [i, it] of items.entries()) {
-          let ok;
-          try { ok = await beforeRemove(it, i); } catch (e) { ok = true; }
+        const snapshot = items.slice(); for (let i = 0; i < snapshot.length; i++) {
+          let ok; try { ok = await beforeRemove(snapshot[i], i); } catch (e) { ok = true; }
           if (ok === false) return false;
         }
+        if (locked) { toast(TT('list.locked', '任务进行中，无法修改文件列表'), 'warn'); return false; }
       }
       items.length = 0;
       notify();
@@ -958,14 +958,13 @@
       /* 【不能 refresh()】refresh 会重建所有行，把各工具已经写进行里的
        * 进度、状态标签、体积对比全部清掉 —— 一锁一定就把「已完成」变回「待处理」。
        * 这里只把已有的删除按钮禁用/启用，并重画表头（表头里有「清空」按钮）。 */
-      /* eslint-disable-next-line no-shadow -- 循环变量 btn 与外层同名。内层作用域只有循环体，不存在"想读外层却读到内层"的路径；改名会让这段与相邻代码写法不一致，收益只是消除告警。已逐行确认无语义影响。 */
-      for (const btn of el.querySelectorAll('.fl-del')) btn.disabled = locked;
+      rows.forEach((row) => { row.querySelector('.fl-del').disabled = locked; });
       renderHead();
     }
 
     refresh();
     const api = {
-      el, add, remove, clear: clearAll, refresh, setLocked, move, sortBy, rowAt: (i) => body.children[i] || null,
+      el, add, remove, clear: clearAll, refresh, setLocked, move, sortBy, rowAt, peekRow,
       get items() { return items; },
       get count() { return items.length; },
       get locked() { return locked; }
@@ -1098,6 +1097,15 @@
      * 文件躺 30 秒后静默蒸发；反向错位时还会把 C 的文件塞进 A 的列表。
      * 剪贴板那条路径（app.js 的 consumePendingClip(rec.el, v.toolId)）一直是
      * 显式传 id 的，唯独拖拽这条漏了。调用方传 id 时以它为准。 */
+    function filterPendingDropPaths(paths) {
+      if (!filter) return paths;
+      const ok = paths.filter((p) => { try { return filter(p); } catch (e) { return false; } });
+      const rejected = paths.length - ok.length;
+      if (rejected && onReject) onReject(rejected, paths.filter((p) => !ok.includes(p)));
+      else if (rejected) toast(TV('list.ignored', { n: rejected }, `已忽略 ${rejected} 个不支持的文件`), 'warn');
+      return ok;
+    }
+
     function consumePendingDrop(explicitToolId) {
       try {
         const toolId = explicitToolId || window.__renderingTool;
@@ -1105,24 +1113,9 @@
         const pending = window.DropOpen && window.DropOpen.takePending
           ? window.DropOpen.takePending(toolId, 30000) : null;
         if (!pending || !pending.paths || !pending.paths.length) return;
-        let ok = pending.paths;
-        if (filter) {
-          ok = pending.paths.filter((p) => { try { return filter(p); } catch (e) { return false; } });
-          const rejected = pending.paths.length - ok.length;
-          if (rejected && onReject) onReject(rejected, pending.paths.filter((p) => !ok.includes(p)));
-          /* 【文案要和拖拽主路径用同一套 key】
-           * 上面 dropzone 的 onFiles 已经走 TV('list.ignored' / 'list.dup')，
-           * 而这条「保活复用页接住全局拖拽」的路径原来是写死的中文。
-           * 结果同一件事（拖入不支持的文件/重复文件）在英文界面下，
-           * 新渲染的页面弹英文、复用回来的页面弹中文 —— 用户以为换了个功能。 */
-          else if (rejected) toast(TV('list.ignored', { n: rejected }, `已忽略 ${rejected} 个不支持的文件`), 'warn');
-        }
+        const ok = filterPendingDropPaths(pending.paths);
         if (!ok.length) return;
         const r = fl.add(single ? ok.slice(0, 1) : ok);
-        /* 把「被挡掉几个」说清楚 —— 静默少加会让用户以为拖拽没生效。
-         * 【字段名是 dup，不是 duplicated】fileList.add 返回 { added, dup }，
-         * 写错字段名会让这条提示永远不出现（判 undefined 恒假），
-         * 而"拖了 3 个只进来 2 个"正是最需要解释的情况。 */
         if (r && r.dup) toast(TV('list.dup', { n: r.dup }, `跳过 ${r.dup} 个重复项`), 'info', 1200);
       } catch (e) { /* 参数记忆/拖拽是增强，失败不能影响工具主功能 */ }
     }

@@ -13,15 +13,15 @@
  *   3. 这两个脚本本身的行为正确
  */
 const assert = require('assert');
-const { t, done, ROOT, readSrc } = require('./lib/harness');
+const { t, done, ROOT, srcText } = require('./lib/harness');
 
 /* ============ ensure-electron ============ */
 t('EE1 两个 workflow 都用同一份脚本下载 electron，不再各写一遍 bash', () => {
   /* 锁的是：ci.yml 与 release.yml 各内联一段 `node node_modules/electron/install.js`。
    * 两处独立维护必然分叉，而且内联版本**没有重试** —— 实测连续两次发版
    * 都栽在下载失败上。 */
-  const ci = readSrc('.github/workflows/ci.yml');
-  const rel = readSrc('.github/workflows/release.yml');
+  const ci = srcText('.github/workflows/ci.yml');
+  const rel = srcText('.github/workflows/release.yml');
   for (const [name, s] of [['ci.yml', ci], ['release.yml', rel]]) {
   /* 锁的是：两个 workflow 各写一份 electron 下载 bash —— 必然分叉且没有重试 */
     assert.ok(/node scripts\/ensure-electron\.js/.test(s),
@@ -35,7 +35,7 @@ t('EE2 重试次数有限且每次重试前清掉半成品', () => {
   /* 锁的是：把重试写成"原地再跑一遍 install.js"。
    * install.js 看到残缺的 dist/ 会认为已下载、直接跳过，
    * 于是重试 N 次其实什么都没做，最后报的错还是"文件不存在"。 */
-  const s = readSrc('scripts/ensure-electron.js');
+  const s = srcText('scripts/ensure-electron.js');
   /* 锁的是：重试写成"原地再跑 install.js" —— 半成品让 install.js 以为已下载 */
   assert.ok(/MAX_ATTEMPTS\s*=\s*\d/.test(s), '没有重试上限');
   assert.ok(/function cleanPartial\(/.test(s), '没有清半成品的函数');
@@ -51,7 +51,7 @@ t('EE2 重试次数有限且每次重试前清掉半成品', () => {
 t('EE3 已就绪时直接跳过（不重复下载 200MB）', () => {
   /* 锁的是：无条件重新下载 —— CI 每次都要多等几分钟，
    * 而且把"已缓存可用"这条路径堵死了。 */
-  const s = readSrc('scripts/ensure-electron.js');
+  const s = srcText('scripts/ensure-electron.js');
   assert.ok(/function hasExe\(/.test(s), '没有判断文件是否已就绪');
   const body = s.slice(s.indexOf('function main()'));
   /* 锁的是：无条件重新下载 200MB —— 堵死"已缓存可用"这条路径 */
@@ -61,7 +61,7 @@ t('EE3 已就绪时直接跳过（不重复下载 200MB）', () => {
 t('EE4 失败时给出可操作的结论（而不是只有退出码）', () => {
   /* 锁的是：最后只 process.exit(1)，日志里看不出发生了什么。
    * 看 CI 的人需要知道"重试了几次 / 该不该直接重跑"。 */
-  const s = readSrc('scripts/ensure-electron.js');
+  const s = srcText('scripts/ensure-electron.js');
   const tail = s.slice(s.indexOf('electron 二进制下载失败'));
   /* 锁的是：失败只 exit(1) —— 日志里看不出重试了几次、该不该重跑 */
   assert.ok(/::error::/.test(s), '没有输出 ::error:: 注解');
@@ -73,7 +73,7 @@ t('VR1 五条判据齐全：Release 存在 / 非 draft / 有 exe / 有 zip / 不
   /* 锁的是：只检查"Release 存在"就放行。
    * v0.6.9 那次正是「tag 在、Release 完全没有」；而更早的 v0.2.6 是
    * 「Release 在、产物在、但流程红灯让人以为失败」。两种都要能区分。 */
-  const s = readSrc('scripts/verify-release.js');
+  const s = srcText('scripts/verify-release.js');
   /* 锁的是：只检查"Release 存在"就放行 —— 漏掉 draft / 无产物两种情况 */
   assert.ok(/if \(!rel\)/.test(s), '没有"Release 不存在"的分支');
   assert.ok(/rel\.draft/.test(s), '没有检查 draft');
@@ -93,7 +93,7 @@ t('VR2 自动生成的源码包不能算数', () => {
    * `named = assets.filter(...)` 改成 `named = assets`（等于取消了后缀过滤）
    * 之后断言仍然绿。变异测试抓到了这个洞。
    * 现在直接检查过滤表达式里用了 WANT_SUFFIX.some(...endsWith)。 */
-  const s = readSrc('scripts/verify-release.js');
+  const s = srcText('scripts/verify-release.js');
   /* 锁的是：用 assets.length 当判据 —— GitHub 自动附的源码包会被算进去 */
   assert.ok(/WANT_SUFFIX/.test(s), '没有定义期望后缀清单');
   const namedLine = s.split('\n').find((l) => /const named\s*=/.test(l)) || '';
@@ -115,7 +115,7 @@ t('VR3 这一步会被 workflow 以 always() 调用（构建失败时也要验�
    *
    * 【必须读 raw】`Verify release result` 这个 step 名前面有一大段中文注释，
    * 而 readSrc 默认会剥注释 —— 用剥过的版本会找不到它。 */
-  const s = readSrc('.github/workflows/release.yml', { raw: true });
+  const s = srcText('.github/workflows/release.yml', { raw: true });
   const i = s.indexOf('Verify release result');
   assert.ok(i > 0, 'workflow 里没有 Verify release result 步骤');
   /* 从 step 名往后取到下一个 step 或文件尾 */
@@ -130,7 +130,7 @@ t('VR4 Release 不存在时的报错要说明「tag 已推送」', () => {
   /* 锁的是：只报"找不到 Release"。
    * 那种措辞会让人怀疑 tag 也没推成功，从而去重推 tag。
    * 实际场景是 tag 在、发布没完成 —— 报错必须点明这一点。 */
-  const s = readSrc('scripts/verify-release.js');
+  const s = srcText('scripts/verify-release.js');
   const seg = s.slice(s.indexOf('if (!rel)'), s.indexOf('if (rel.draft)'));
   /* 锁的是：只报"找不到 Release" —— 会让人误以为 tag 也没推成功 */
   assert.ok(/已推送/.test(seg), '报错没说"tag 已推送"');
@@ -160,12 +160,12 @@ t('VR6 兜底脚本在 Release 不存在时不该挂红（由 verify-release 判
    *     Release 不存在时安静跳过（退出 0）
    *   · verify-release —— 唯一有权判"发布失败"的地方
    * 三者都要有这个分工，否则又回到"到处报红但没人说清原因"。 */
-  const title = readSrc('scripts/fix-release-title.js');
+  const title = srcText('scripts/fix-release-title.js');
   /* 锁的是：兜底脚本在 Release 不存在时也 exit 1 —— 把真正失败盖住 */
   assert.ok(/--if-exists/.test(title), 'fix-release-title 没有 --if-exists 模式');
   assert.ok(/if \(probe\.status === 404\)/.test(title), '--if-exists 没有 404 探测分支');
 
-  const notes = readSrc('scripts/ensure-release-notes.js');
+  const notes = srcText('scripts/ensure-release-notes.js');
   const seg = notes.slice(notes.indexOf('if (!rel)'), notes.indexOf('const cur ='));
   /* 锁的是：ensure-release-notes 在 Release 不存在时仍 exit 1 */
   assert.ok(/没有对应的 Release/.test(seg), 'ensure-release-notes 没有"Release 不存在就跳过"的分支');
@@ -174,7 +174,7 @@ t('VR6 兜底脚本在 Release 不存在时不该挂红（由 verify-release 判
 
 t('VR7 workflow 调用时传了 --if-exists', () => {
   /* 锁的是：脚本加了开关但 workflow 没传 —— 等于没加。 */
-  const s = readSrc('.github/workflows/release.yml', { raw: true });
+  const s = srcText('.github/workflows/release.yml', { raw: true });
   assert.ok(/fix-release-title\.js --if-exists/.test(s),
     'workflow 调 fix-release-title 时没有传 --if-exists');
 });
@@ -183,7 +183,7 @@ t('VR8 --if-exists 不会把开头的开关当成 tag', () => {
   /* 锁的是：resolveTag 直接取 argv[2]。
    * 调用 `--if-exists v0.6.9` 时 argv[2] 是 '--if-exists'，
    * 会卡在 tag 格式校验上报"格式可疑"，而真正的问题是不该报错。 */
-  const s = readSrc('scripts/fix-release-title.js');
+  const s = srcText('scripts/fix-release-title.js');
   /* 锁的是：resolveTag 直接取 argv[2] —— 会把 --if-exists 当成 tag */
   assert.ok(/filter\(\(a\) => !a\.startsWith\('--'\)\)/.test(s),
     'resolveTag 没有跳过 --开头的开关');
@@ -205,7 +205,7 @@ t('EE5 两个 workflow 都缓存 electron 二进制（下载反复不可用）',
    * （name 改掉、uses 保留）仍然通过。现在要求同一段里出现
    * electron/Cache 路径，且键绑定 package-lock。 */
   for (const f of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
-    const s = readSrc(f, { raw: true });
+    const s = srcText(f, { raw: true });
     /* 定位到"缓存 electron"那个 step 的块（从 name 到下一个 - name: 之前） */
     const i = s.indexOf('Cache electron binary');
     assert.ok(i > 0, f + ' 没有 Cache electron binary 步骤');
@@ -241,7 +241,7 @@ t('EE7 下载完成后要校验版本（不只是看 exe 存在）', () => {
    * 两个检查点各一次 —— ① 开工前判"已就绪"  ② 每次下载成功后判"这次下的对不对"。
    * 第一版只断言"main 里出现过 verifyVersion"，而把它从下载成功分支里删掉
    * 仍然通过（① 还在），变异测试抓到了这个洞。 */
-  const s = readSrc('scripts/ensure-electron.js');
+  const s = srcText('scripts/ensure-electron.js');
     /* 锁的是：没有版本校验 —— 旧缓存会解出旧二进制，安装包版本号骗人 */
   assert.ok(/function verifyVersion\(/.test(s), '没有 verifyVersion');
   assert.ok(/'version'/.test(s) || /dist.*version/.test(s), '没有读 dist/version');
@@ -256,7 +256,7 @@ t('EE8 清理要覆盖 install.js 依赖的三个路径', () => {
   /* 锁的是：cleanPartial 只删 dist 目录、漏了 path.txt。
    * install.js 的 isInstalled() 要求 dist/version **和** path.txt 都对；
    * 只删一半时它可能直接 exit 0（认为已装），而我们判定失败 → 重试白跑。 */
-  const s = readSrc('scripts/ensure-electron.js');
+  const s = srcText('scripts/ensure-electron.js');
   const fn = s.slice(s.indexOf('function cleanPartial()'), s.indexOf('function run()'));
     /* 锁的是：cleanPartial 漏清 path.txt —— install.js 会误判已装、重试白跑 */
   assert.ok(/DIST/.test(fn), 'cleanPartial 没有清 dist 目录');

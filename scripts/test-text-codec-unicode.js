@@ -9,9 +9,9 @@
  *
  * 【为什么是行为断言】decodeUnicode 是纯函数，直接从源码里取出真实现来跑，
  * 不问源码长什么样，只问输入输出对不对。 */
-const { t, done, readSrc, extractFn } = require('./lib/harness');
+const { t, done, srcText, extractFn } = require('./lib/harness');
 
-const src = readSrc('js/tools/text-codec.js', { raw: true });
+const src = srcText('js/tools/text-codec.js', { raw: true });
 const fnSrc = extractFn(src, 'function decodeUnicode');
 // 函数声明形态：包一层 return 就能取到它本身
 const decodeUnicode = new Function('return ' + fnSrc)();

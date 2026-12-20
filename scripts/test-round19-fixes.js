@@ -9,7 +9,7 @@
  */
 
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /** 断言文件里存在 pattern。
  * 锁的是：每条 msg 已写明它防的是哪一次回归；统一加「锁的是」前缀，
@@ -33,7 +33,7 @@ function seg(src, from, to) {
  * ================================================================== */
 
 t('S1 fs-ops：scan-tree 的遍历参数必须是 scanRoot（不是原始 root）', () => {
-  const src = readSrc('ipc/fs-ops.js');
+  const src = srcText('ipc/fs-ops.js');
   const blk = seg(src, 'CH.FS.SCAN_TREE', 'CH.FS.SCAN_EMPTY_DIRS');
   /* 锁的是：相对根聚合失效 —— 遍历用 root 得到相对 item.path，
    * 聚合键是绝对 scanRoot，逐目录体积全部为 0（行为用例在 test-scan-tree 17d）。 */
@@ -42,7 +42,7 @@ t('S1 fs-ops：scan-tree 的遍历参数必须是 scanRoot（不是原始 root�
 });
 
 t('S2 fs-ops：空目录扫描与查重也必须用归一后的根', () => {
-  const src = readSrc('ipc/fs-ops.js');
+  const src = srcText('ipc/fs-ops.js');
   const empty = seg(src, 'CH.FS.SCAN_EMPTY_DIRS', 'CH.FS.SPLIT_FILE');
   /* 锁的是：相对路径清单被渲染层原样送回 delete-empty / delete，
    * 主进程按 cwd 解析 → 一个也删不掉。行为用例见 test-scan-tree 17e。 */
@@ -56,7 +56,7 @@ t('S2 fs-ops：空目录扫描与查重也必须用归一后的根', () => {
  * ================================================================== */
 
 t('S3 fs-ops：分片换片判据必须是 partBytes，不能是 ws.bytesWritten', () => {
-  const src = readSrc('ipc/fs-ops.js');
+  const src = srcText('ipc/fs-ops.js');
   const blk = seg(src, 'CH.FS.SPLIT_FILE', 'CH.FS.MERGE_PARTS');
   /* 锁的是：ws.bytesWritten 只统计已落盘字节（Node 文档明确不含写队列），
    * 慢盘上滞后 → 同一片多塞 chunk，用户选 1MB 拿到 2MB 的片。
@@ -71,7 +71,7 @@ t('S3 fs-ops：分片换片判据必须是 partBytes，不能是 ws.bytesWritten
  * ================================================================== */
 
 t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   const blk = seg(src, 'if (!recSegs.length)', 'let degraded = null;');
   /* 锁的是：早退分支直接 return，recOpts 留着 → 下次开始录制被
    * 「已有录制会话进行中」挡住，只能重启应用。 */
@@ -80,7 +80,7 @@ t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', ()
 });
 
 t('S5 media-ffmpeg：下载/挑选的 ffmpeg 必须"先临时名再改名"', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：直接 writeFileSync/copyFile 到 bin/ffmpeg.exe，写到一半失败
    * 会留下半截 exe，而检测只看"文件存在"→ 之后所有转码都失败。 */
   has(src, /tempNames\.writeTmp\(dest, 'ffdl'/, 'gz 解压产物又直接覆盖 bin/ffmpeg.exe');
@@ -94,7 +94,7 @@ t('S5 media-ffmpeg：下载/挑选的 ffmpeg 必须"先临时名再改名"', () 
  * ================================================================== */
 
 t('S6 dir-acl-links：预检链接超限时，用复制阶段实际遇到的链接补齐', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   /* 锁的是：collectLinks 的 20 万条上限截断后，复制阶段照样跳过链接，
    * 但恢复清单只来自预检 → 目标侧静默少掉一批链接，全流程不报错。
    * 现在 copyTreeExcludingLinks 把遇到但不在 skip 集合里的链接记进 stats.links，
@@ -110,15 +110,15 @@ t('S6 dir-acl-links：预检链接超限时，用复制阶段实际遇到的链�
  * ================================================================== */
 
 t('S7 path-guard：删除与覆盖都拦"另一个用户 home 深处"', () => {
-  const src = readSrc('lib/path-guard.js');
+  const src = srcText('lib/path-guard.js');
   /* 锁的是：Users 的「本身 + 一层」豁免被套到别人的 Documents 上，
    * 共享电脑/管理员场景可以递归删掉另一个用户的文档。
    * 行为用例：test-path-guard 25e。 */
   has(src, /function inOtherUserHome\(lower, b\)/, 'inOtherUserHome 判定丢失');
   const del = seg(src, 'function checkDeletable', 'function checkOverwritable');
-  has(del, /inOtherUserHome\(normalizeForCompare\(abs\), ub\)/, '删除侧没有拦另一个用户的家目录深处');
+  has(del, /inOtherUserHome\((?:normalizeForCompare\(abs\)|canon), ub\)/, '删除侧没有拦另一个用户的家目录深处');
   const ow = seg(src, 'function checkOverwritable', 'module.exports');
-  has(ow, /inOtherUserHome\(normalizeForCompare\(abs\), usersBoundary\(\)\)/, '覆盖侧没有拦另一个用户的家目录深处');
+  has(ow, /inOtherUserHome\((?:normalizeForCompare\(abs\)|canon), usersBoundary\(\)\)/, '覆盖侧没有拦另一个用户的家目录深处');
 });
 
 /* ==================================================================
@@ -126,7 +126,7 @@ t('S7 path-guard：删除与覆盖都拦"另一个用户 home 深处"', () => {
  * ================================================================== */
 
 t('S8 power-gate：schtasks/at/WMI 三种"参数里关机"的形态必须命中', () => {
-  const src = readSrc('lib/power-gate.js');
+  const src = srcText('lib/power-gate.js');
   /* 锁的是：主判据只看可执行位首词，而关机动作可以藏在参数里：
    *   schtasks /create ... /tr "shutdown /s"
    *   at 23:59 shutdown /s
@@ -145,7 +145,7 @@ t('S8 power-gate：schtasks/at/WMI 三种"参数里关机"的形态必须命中'
  * ================================================================== */
 
 t('S9 net-lan：测速必须有独立于"收到数据"的硬超时', () => {
-  const src = readSrc('ipc/net-lan.js');
+  const src = srcText('ipc/net-lan.js');
   /* 锁的是：下行只在收到数据时检查 seconds，服务器挂住连接就不结束；
    * 上行 fetch 无超时。硬超时必须夹住 seconds（Infinity → setTimeout 立刻触发）。
    * 这里不切片段：hardStop 与 clearTimeout 只出现在测速的 finally 里。 */
@@ -159,7 +159,7 @@ t('S9 net-lan：测速必须有独立于"收到数据"的硬超时', () => {
  * ================================================================== */
 
 t('S10 expr-eval：百分号判定的「左侧操作数结尾」必须包含常量', () => {
-  const src = readSrc('lib/expr-eval.js');
+  const src = srcText('lib/expr-eval.js');
   /* 锁的是：prev 只认 num / ) / %，`pi%`、`e%` 被当取余 → parser 报
    * 「表达式不完整」。行为用例：test-expr-eval 30。 */
   has(src, /prev\.t === 'num' \|\| prev\.t === 'const'/, '常量不再被当成操作数结尾（pi% 会报错）');
@@ -174,7 +174,7 @@ t('S11 冒烟布局：getComputedStyle 的 px 值不能用字符串全等', () =
    * （main.js 有棘轮行数上限，拆出去才不再撞 M3）。断言本身不变，
    * 但必须跟着搬家 —— 否则这条测试会因为「在 main.js 里找不到 pxNear」
    * 而误报，把一条好好的保护网变成噪音。 */
-  const src = readSrc('lib/smoke-test.js');
+  const src = srcText('lib/smoke-test.js');
   /* 锁的是：Windows 125% 缩放下 Chromium 会报 37.9921px / 179.995px，
    * 字符串全等把正确布局判成 LAYOUT 失败（本机冒烟实测命中）。
    * pxNear 必须同时被 expect 和卡片图标检查使用。 */
@@ -188,7 +188,7 @@ t('S11 冒烟布局：getComputedStyle 的 px 值不能用字符串全等', () =
  * ================================================================== */
 
 t('S12 剪贴板面板：空态与路径属性弹窗关闭后必须清掉 modalEl', () => {
-  const src = readSrc('js/clip-actions.js');
+  const src = srcText('js/clip-actions.js');
   /* 锁的是：没有 onClose 时，Esc/点遮罩关掉后 modalEl 仍指向已销毁实例，
    * 下一次 Ctrl+Shift+V 会走「再按一次就收起」分支，面板永远打不开。
    * 空剪贴板与路径属性两屏都必须清。 */
@@ -197,7 +197,7 @@ t('S12 剪贴板面板：空态与路径属性弹窗关闭后必须清掉 modalE
 });
 
 t('S13 剪贴板图片：先 SAVE_IMAGE 落盘，不能把 dataUrl 塞进 paths:[] 队列', () => {
-  const src = readSrc('js/app.js');
+  const src = srcText('js/app.js');
   /* 锁的是：DropOpen.takePending 只返回 paths/exts，旧写法
    * { paths: [], dataUrl } 会让图片内容在交接时静默丢失。 */
   has(src, /Ch\.CLIP\.SAVE_IMAGE/, '没有调用 clip:save-image 落盘');

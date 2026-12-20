@@ -4,17 +4,17 @@
  * 主进程真的返回任务、渲染层真的在查、界面真的显示了。 */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 /* 【为什么要把 exec-process 的源码一起读】exec / process 域（运行命令 /
  * 结束进程 / 进程详情 / 电源门禁）已经从 main.js 搬到 ipc/exec-process.js。
  * 这些断言原本在 main.js 里找源码片段，搬完之后自然找不到 ——
  * 不是功能坏了，是搜索位置要跟着走。
- * 【必须用 readSrc】它会剥注释，与 (readSrc('main.js') + '\n' + EXEC_SRC) 格式一致；
+ * 【必须用 readSrc】它会剥注释，与 (srcText('main.js') + '\n' + EXEC_SRC) 格式一致；
  * 裸读保留注释会让切片错位（踩过一次）。 */
 const EXEC_SRC = (() => {
-  try { return readSrc('ipc/exec-process.js'); }
+  try { return srcText('ipc/exec-process.js'); }
   catch (e) { return ''; }
 })();
 
@@ -28,9 +28,9 @@ const t = (name, fn) => {
 const ROOT = path.resolve(__dirname, '..');
 /* 【index.html 不能用 readSrc】readSrc 剥 // 注释会把 HTML 内容吃掉。 */
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const main = (readSrc('main.js') + '\n' + EXEC_SRC);
-const ind = readSrc('js/job-indicator.js');
-const app = readSrc('js/app.js');
+const main = (srcText('main.js') + '\n' + EXEC_SRC);
+const ind = srcText('js/job-indicator.js');
+const app = srcText('js/app.js');
 
 t('JQ1 JOB.LIST 在主进程里注册了', () => {
   /* 锁的是：通道登记在表里但没人实现 —— 渲染层轮询永远拿到 undefined，
@@ -65,7 +65,7 @@ t('JQ3 主进程按分级过滤（秒级任务不进列表）', () => {
 
 t('JQ4 任务登记时自动打 startedAt（不靠调用方记得传）', () => {
   /* 锁的是：几十个 handler 各自传时间戳，漏一个就显示"已运行 0 秒"。 */
-  const jo = readSrc('lib/job-owner.js');
+  const jo = srcText('lib/job-owner.js');
 /* 锁的是：startedAt 靠几十个 handler 各自记得传，漏一个就显示
    * "已运行 0 秒"。只能源码断言：要验的是登记入口里自动打点。 */
   assert.ok(/startedAt/.test(jo), 'OwnerJobMap 没有补 startedAt');

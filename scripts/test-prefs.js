@@ -13,15 +13,17 @@
  *     之后的行为取决于"哪条路径先跑到"，极难排查。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText, readMain } = require('./lib/harness');
 
 /* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
  * 断言含义不变，只是搜索范围跟着代码走 —— 设置页的绘制逻辑与
  * app.js 的外壳代码在语义上是同一个"渲染层"。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
-  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+  try { panel = srcText('lib/settings-panel.js'); } catch (e) { /* 没有就只用 app.js */ }
+  let views = '';
+  try { views = srcText('js/app-views.js'); } catch (e) {}
+  return srcText('js/app.js') + String.fromCharCode(10) + panel + String.fromCharCode(10) + views;
 };
 
 const spec = require('../lib/prefs-spec');
@@ -117,7 +119,7 @@ t('PS-9 normalize 必须把值对齐到步长网格', () => {
  * 这一条最容易漏 —— 设置页做好了，功能点忘了改。 */
 t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
   /* 锁的是：剪贴板条数退回常量 200。 */
-  const sec = readSrc('js/tools/security.js');
+  const sec = srcText('js/tools/security.js');
   assert.ok(/Prefs\.get\('clipHistoryLimit'\)/.test(sec),
     '剪贴板历史条数没有走 Prefs.get —— 设置页改了也不生效');
   /* 锁的是：单条文本上限退回常量 256KB。 */
@@ -153,7 +155,7 @@ t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
     '首页渲染没有按 recentCap 截断 —— 调小上限后仍显示旧数量');
 
   /* 锁的是：拖拽上限退回常量 3000/8。 */
-  const ui = readSrc('js/ui.js');
+  const ui = srcText('js/ui.js');
   /* 锁的是：文件数上限不读配置（用户调大也没用）。 */
   assert.ok(/Prefs\.get\('dragMaxFiles'\)/.test(ui), '拖拽文件数上限没有走 Prefs.get');
   /* 锁的是：深度上限不读配置。 */
@@ -162,10 +164,10 @@ t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
   assert.ok(!/EXPAND_MAX_FILES\s*=\s*3000/.test(ui), '还留着写死的 EXPAND_MAX_FILES');
 
   /* 锁的是：图片压缩默认质量仍写死 80。 */
-  const img = readSrc('js/tools/media/img-compress.js');
+  const img = srcText('js/tools/media/img-compress.js');
   assert.ok(/Prefs\.get\('imgCompressQuality'\)/.test(img), '图片压缩默认质量没有走 Prefs.get');
   /* 锁的是：录屏默认帧率仍写死 30。 */
-  const rec = readSrc('js/tools/media/screen-rec.js');
+  const rec = srcText('js/tools/media/screen-rec.js');
   assert.ok(/Prefs\.get\('recFps'\)/.test(rec), '录屏默认帧率没有走 Prefs.get');
 });
 
@@ -173,7 +175,7 @@ t('PS-5 各使用点必须读配置，不能还留着写死的常量', () => {
 t('PS-6 主进程侧也必须夹取（不能只靠渲染层校验）', () => {
   /* 锁的是：prefsGet 被绕过，直接用 storeGet 拿原始值 ——
    * 那样手工改一句配置文件就能把标尺下限设成 0（抓不住的窗口）。 */
-  const main = readSrc('main.js') + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(readSrc(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
+  const main = readMain();
   assert.ok(/function prefsGet\(/.test(main), '主进程缺少 prefsGet');
   /* 锁的是：主进程自己重新实现一份夹取（两边区间必然漂移）。 */
   assert.ok(/prefsSpec\.normalize\(key, raw\)/.test(main),

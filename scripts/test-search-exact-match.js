@@ -25,11 +25,11 @@
  * 让整串在两边都命中/都不命中，从而把差异逼到单 token 的分档上。
  */
 const vm = require('vm');
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 
 /* 在最小沙箱里加载 registry.js（它是 IIFE，挂到 window.Registry）。 */
 function loadRegistry(lang) {
-  const src = readSrc('js/registry.js', { raw: true });
+  const src = srcText('js/registry.js', { raw: true });
   const sb = { console: { log() {}, warn() {}, error() {} } };
   sb.window = sb;
   sb.globalThis = sb;

@@ -6,10 +6,10 @@
  * 这里锁住序号与"提交前再判一次"的接线，避免以后又退回无条件写状态。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 t('R28-01 磁盘分析页离开/返回后不会把扫描按钮永久锁死', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   const start = src.indexOf("id: 'disk-analyze'");
   const next = src.indexOf("id: 'junk-clean'", start);
   const seg = src.slice(start, next === -1 ? src.length : next);
@@ -26,7 +26,7 @@ t('R28-01 磁盘分析页离开/返回后不会把扫描按钮永久锁死', () 
 });
 
 t('R28-02 PDF 页面管理：换文件时旧读取晚到不能覆盖新文档', () => {
-  const src = readSrc('js/tools/pdf-pages.js');
+  const src = srcText('js/tools/pdf-pages.js');
   /* 锁的是：文件选择器可连续换文件，READ_FILE_B64 / PDFDocument.load
    * 是两个 await；没有 loadSeq 时 A 的结果会覆盖 B 的界面。 */
   assert.ok(/let loadSeq = 0;/.test(src), '没有为选文件加载建立序号');
@@ -40,7 +40,7 @@ t('R28-02 PDF 页面管理：换文件时旧读取晚到不能覆盖新文档', 
 });
 
 t('R28-03 压缩包预览：换包后旧 LIST 结果不能覆盖新包', () => {
-  const src = readSrc('js/tools/file-tools.js', { raw: true });
+  const src = srcText('js/tools/file-tools.js', { raw: true });
   const start = src.indexOf('/* 预览：不解压直接列出内容 */');
   const end = src.indexOf("id: 'global-search'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -54,7 +54,7 @@ t('R28-03 压缩包预览：换包后旧 LIST 结果不能覆盖新包', () => {
 });
 
 t('R28-04 文档预览：转换期间换文件不能把新文件塞进旧流程', () => {
-  const src = readSrc('js/tools/office.js');
+  const src = srcText('js/tools/office.js');
   /* 锁的是：Office 转换有多个 await，后续若继续读可变的 filePath，
    * 用户在转换期间换文件，旧请求会去转换新文件（结果与预览框错位）。 */
   assert.ok(/const target = filePath;/.test(src), 'previewRun 没有捕获本次文件');
@@ -69,7 +69,7 @@ t('R28-04 文档预览：转换期间换文件不能把新文件塞进旧流程'
 });
 
 t('R28-05 空目录扫描双击不会并发两趟递归扫描', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   /* 锁的是：SCAN_EMPTY_DIRS 是整棵目录树的递归调用；两趟并发后一趟的
    * dirs 会覆盖前一趟，删除按钮可能用半截列表去删。 */
   assert.ok(/if \(scanningDirs\) return toast\('正在扫描，请稍候'/.test(src), '空目录扫描没有拦截重复点击');
@@ -80,7 +80,7 @@ t('R28-05 空目录扫描双击不会并发两趟递归扫描', () => {
 });
 
 t('R28-06 PDF 水印/提取/瘦身：处理期间换文件不能把 A 内容存成 B 名', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：三个页面都在 await 之后读可变的 pdfPath；用户在处理期间
    * 换了 B，旧内容会以 B 的默认文件名保存，用户以为处理的是 B。 */
   assert.strictEqual((src.match(/const srcPath = pdfPath;/g) || []).length, 3, '三个 PDF 处理页没有全部捕获源路径');
@@ -92,21 +92,21 @@ t('R28-06 PDF 水印/提取/瘦身：处理期间换文件不能把 A 内容存�
 });
 
 t('R28-07 屏幕坐标 4 个数字块在窄工具窗自动落列', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：560px 工具窗里固定 repeat(4,1fr) 只剩 ~100px 一列，
    * 「X (物理像素)」标签会换行、四个数字块高低不齐。 */
   assert.ok(/repeat\(auto-fit, minmax\(120px, 1fr\)\)/.test(src), '坐标页仍是固定 4 列');
 });
 
 t('R28-08 网络实时速率 5 个指标在窄窗自动落列', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   /* 锁的是：560px 窗里 5 个固定列只剩 ~90px，速率/累计流量会挤成窄柱。 */
   assert.ok(/repeat\(auto-fit, minmax\(100px, 1fr\)\)/.test(src), '实时速率仍是固定 5 列');
 });
 
 t('R28-09 同一个 zip 重复拖入不会并发解压到同一目录', () => {
   /* ZIP 页已迁到 file-unlock.js；7z 页仍留在 file-tools.js。 */
-  const src = readSrc('js/tools/file-unlock.js');
+  const src = srcText('js/tools/file-unlock.js');
   /* 锁的是：onChange 自动解压，同一个包连续触发会并发写同一个 -extracted
    * 目标目录；不同包目标不同，不能用一个全局 busy 把换包也挡掉。 */
   assert.ok(/const unzipDirs = new Set\(\);/.test(src), '自动解压没有按目标目录占闸');
@@ -116,7 +116,7 @@ t('R28-09 同一个 zip 重复拖入不会并发解压到同一目录', () => {
 });
 
 t('R28-10 三栏 diff 的列允许收缩，长行不撑破页面', () => {
-  const src = readSrc('js/tools/diff3.js');
+  const src = srcText('js/tools/diff3.js');
   /* 锁的是：grid 的 1fr 默认 min-width:auto，超长行会把三栏撑出容器；
    * 两处（表头与数据行）都必须用 minmax(0,1fr) 才允许列内断行。 */
   assert.ok((src.match(/gridTemplateColumns: '44px minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(0, 1fr\)'/g) || []).length >= 2,

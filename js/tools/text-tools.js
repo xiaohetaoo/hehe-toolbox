@@ -224,7 +224,7 @@
       function fire() {
         out.value = ta.value ? convert(ta.value) : '';
       }
-      ta.addEventListener('input', fire);
+      ta.addEventListener('input', window.ui.debounce(fire, 120));
       ensureEngine();
       fire();
     }
@@ -376,7 +376,7 @@
           preview.textContent = ta.value || '';
         });
       }
-      ta.addEventListener('input', renderMd);
+      ta.addEventListener('input', window.ui.debounce(renderMd, 150));
       /* 【笔记内容缓存】refreshList 会在「搜索框每停 250ms」「点标签」「保存后」
        * 各跑一次，每次都把整个笔记目录逐篇 fs:read-text 一遍：笔记一多
        * （几十篇 × 每篇几 KB），一次刷新就是几十次 IPC 往返，输入明显发卡。

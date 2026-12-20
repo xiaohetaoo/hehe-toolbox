@@ -9,12 +9,17 @@ let pass = 0, fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; else pass++; };
 
 /* ---- 静态：关键实现就位 ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/let swElapsed = 0/.test(src), '声明了 swElapsed 累计变量');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/startTs = Date\.now\(\) - swElapsed \* 1000/.test(src), 'start() 里秒表用 swElapsed 扣回锚点');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/startTs = Date\.now\(\) - \(mode === 'stopwatch' \? 0 :/.test(src),
     '旧的「startTs = now - (stopwatch ? 0 : ...)」锚点写法已移除');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/if \(mode === 'stopwatch' && running\) swElapsed = \(Date\.now\(\) - startTs\) \/ 1000/.test(src),
     'stop() 里暂停时冻结秒表已计时间');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/swElapsed = 0;/.test(src), 'setMode() 里清零累计（重置/切模式都走这里）');
 
 /* ---- 行为：同构时间线 ---- */

@@ -25,7 +25,7 @@
  * 渲染层改为调用它。测试直接 require 这个模块跑真实现，不是复刻副本。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const csvTable = require('../lib/csv-table');
 
@@ -99,7 +99,7 @@ t('CV6 只有表头没有数据行时返回空数组（不是 [{}]）', () => {
 
 /* ============ 接线面 ============ */
 t('CV7 渲染层确实调用了这份实现（不是各写一份）', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：工具页里又内联了一份自己的组装逻辑 —— 那样修这里等于没修。 */
   /* 【报错信息必须说明两种入口都可接受】现在渲染层调的是 Detailed 版
    * （它额外返回 renamed，供界面提示"已自动改名"），两者都是这份实现的
@@ -113,7 +113,7 @@ t('CV7 渲染层确实调用了这份实现（不是各写一份）', () => {
 });
 
 t('CV8 index.html 引入了 lib/csv-table.js（且排在工具脚本之前）', () => {
-  const html = readSrc('index.html', { raw: true });
+  const html = srcText('index.html', { raw: true });
   const iLib = html.indexOf('lib/csv-table.js');
   /* 锁的是：忘了在 index.html 里挂 —— 渲染层 CsvTable 未定义，整个工具报错。 */
   assert.ok(iLib > 0, 'index.html 没有引入 lib/csv-table.js');

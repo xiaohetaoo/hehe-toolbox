@@ -5,7 +5,7 @@
  */
 const path = require('path');
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const TN = require(path.join(__dirname, '..', 'lib', 'temp-names'));
 
@@ -22,9 +22,9 @@ t('TN1 tempPathFor 的产出被认成自己的临时文件', () => {
 
 t('TN2 生成器与白名单现在在同一个文件里（结构上不会再分叉）', () => {
   /* 锁的是：又把 tempPathFor 挪回 lib/fs-ops.js —— 那正是漏登记的原因。 */
-  const tn = readSrc('lib/temp-names.js');
+  const tn = srcText('lib/temp-names.js');
   assert.ok(/function tempPathFor/.test(tn), 'tempPathFor 不在 temp-names 里');
-  const fso = readSrc('lib/fs-ops.js');
+  const fso = srcText('lib/fs-ops.js');
   /* 锁的是：两边各留一份实现 —— 生成形态与白名单迟早对不上。 */
   assert.ok(!/function tempPathFor\s*\(/.test(fso),
     'lib/fs-ops.js 里还留着一份 tempPathFor 实现（应改为 require）');
@@ -57,7 +57,7 @@ t('TN4 白名单不能把正常用户文件误判成临时产物', () => {
 
 /* ============ 14b) OCR 重入 ============ */
 t('OCR1 批量 OCR 的重入挡板给了可理解的提示（不是静默 return）', () => {
-  const src = readSrc('js/tools/media/batch-ocr.js');
+  const src = srcText('js/tools/media/batch-ocr.js');
   /* 锁的是：裸 `if (running) return;` —— 点了没反应也没提示，
    * 而超时并不会杀掉后台 worker，用户完全不知道发生了什么。 */
   const i = src.indexOf('if (running) {');
@@ -71,7 +71,7 @@ t('OCR1 批量 OCR 的重入挡板给了可理解的提示（不是静默 return
 });
 
 t('OCR2 批量 OCR 仍保留超时归因与 finally 复位', () => {
-  const src = readSrc('js/tools/media/batch-ocr.js');
+  const src = srcText('js/tools/media/batch-ocr.js');
   /* 锁的是：为了加提示而把已有的超时保护/复位弄丢 ——
    * 那会让整批卡死或按钮永久不可用。
    * v0.9 给批量识别加了停止按钮，finally 里同步复位按钮（取消后可回用）。 */
@@ -92,7 +92,7 @@ t('OCR2 批量 OCR 仍保留超时归因与 finally 复位', () => {
 
 /* ============ 17b) MB 口径 ============ */
 t('MB1 目标体积界面标明了 1 MB = 10^6 字节', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：界面只写「MB」而换算用 10^6，与项目 fmtBytes 的 1024² 不同 ——
    * 用户填 10 MB、结果列表显示 9.5 MiB，看着像算错了。 */
   assert.ok(/10⁶|1,000,000/.test(src), '界面没有说明 MB 的口径');

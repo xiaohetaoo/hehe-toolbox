@@ -2,15 +2,15 @@
 /* 快捷键自定义的接线检查。
  * 解析与校验逻辑由 test-hotkey.js（21 条）覆盖；这里锁的是
  * 「主程序真的读配置了」「设置界面真的能改」这两端。 */
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 /* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
  * 断言含义不变，只是搜索范围跟着代码走 —— 快捷键设置界面现在在设置页里。 */
 const readAppAndSettings = () => {
   let panel = '';
-  try { panel = readSrc('lib/settings-panel.js'); } catch (e) { /* ignore */ }
-  return readSrc('js/app.js') + String.fromCharCode(10) + panel;
+  try { panel = srcText('lib/settings-panel.js'); } catch (e) { /* ignore */ }
+  return srcText('js/app.js') + String.fromCharCode(10) + panel;
 };
 
 let pass = 0, fail = 0;
@@ -20,7 +20,7 @@ const t = (name, fn) => {
 };
 
 const app = readAppAndSettings();
-const html = readSrc('index.html');
+const html = srcText('index.html');
 
 t('H1 lib/hotkey.js 已加载且早于 app.js', () => {
   /* 锁的是：快捷键模块没引入 —— 主程序回退到硬编码，用户改了没用。 */
@@ -95,7 +95,7 @@ t('H7 设置区没有硬编码中文（走 i18n）', () => {
 });
 
 t('H8 词条中英都齐', () => {
-  const i18n = readSrc('js/i18n.js');
+  const i18n = srcText('js/i18n.js') + '\n' + srcText('js/i18n-dict.js');
   for (const k of ['settings.hotkeys', 'settings.hotkeySaved', 'settings.hotkeyReset',
     'settings.hotkeyReserved', 'settings.hotkeyNeedMod', 'settings.hotkeyDup']) {
     /* 锁的是：词条只加了一侧 —— 另一种语言下会直接露出 key 名。

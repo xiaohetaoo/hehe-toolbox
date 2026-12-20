@@ -27,14 +27,14 @@
  *    真的调两个模块注入的 send，断言事件落在 sender 上而不是主窗。
  *    走的是**真实现**（模块 register 一次，拿它注册进 handle 表里的 handler 调用）。
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 
 
 /* ---------- ① 结构 ---------- */
 
 t('W1 media-ffmpeg 不再从 ctx 取 send', () => {
   /* 锁的是：进度事件全发主窗口、独立窗进度条不动那条回归。 */
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 只查解构语句里有没有 send —— 注释里提到 send 是正常的（本文件就有
    * 大段解释），剥注释后不会误伤。 */
   /* 锁的是：模块从 ctx 取 send —— 那是不看 ALS 的旧实现，进度只会发主窗。 */
@@ -52,7 +52,7 @@ t('W1 media-ffmpeg 不再从 ctx 取 send', () => {
 
 t('W2 dir-acl-links 不再用 ctx.send', () => {
   /* 锁的是：目录搬家的 7 个阶段进度只进主窗，独立窗里点了没反应。 */
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   assert.strictEqual(/ctx\.send/.test(src), false,
     'dir-acl-links 仍在用 ctx.send —— 搬家进度只会发主窗');
   /* 锁的是：同上，搬家进度的 send 来源必须是 deps。 */
@@ -64,7 +64,7 @@ t('W3 main.js 的两次 register 都传了 ALS 版 send', () => {
   /* 锁的是：模块改成从 deps 取 send 之后，调用方忘了传 —— 那时 send 是
    * undefined，点开始就抛 TypeError，比原来更糟。
    * 只能用源码断言：要验的是"调用点有没有传"这个接线事实。 */
-  const main = readSrc('main.js');
+  const main = srcText('main.js');
   for (const mod of ['media-ffmpeg', 'dir-acl-links']) {
     const i = main.indexOf("require('./ipc/" + mod + "')");
     assert.ok(i > 0, '找不到 ' + mod + ' 的 register 调用');
@@ -212,7 +212,7 @@ t('W7 ctx.send 保持「只发主窗」的语义（不许反向调用 main.js �
    * 所以「注释里要写明它只是兜底」这种断言在这里永远为假。
    * 要保证的是**行为契约**：ctx.send 的实现只看 getWin()，
    * 不碰 ALS、不 require main.js。 */
-  const src = readSrc('ipc/ctx.js');
+  const src = srcText('ipc/ctx.js');
   /* 锁的是：ctx.js 反向 require main.js —— 那会成环（main.js 的 send 以 ctx.send 兜底）。 */
   assert.ok(!/require\(['"]\.\.\/main['"]\)/.test(src),
     'ctx.js 不许 require main.js —— 那会成环');
@@ -230,7 +230,7 @@ t('W7 ctx.send 保持「只发主窗」的语义（不许反向调用 main.js �
 t('W8 main.js 的 sender 推送失败必须丢弃，不能回退主窗', () => {
   /* 锁的是：isDestroyed 检查与 send 之间的关窗竞态 —— 失败后落到
    * ipcCtx.send 会把事件塞给主窗，主窗同页会认领别人的任务。 */
-  const main = readSrc('main.js');
+  const main = srcText('main.js');
   const i = main.indexOf('function send(ev, data)');
   assert.ok(i > 0, '找不到 main.js 的 send()');
   const seg = main.slice(i, i + 1400);

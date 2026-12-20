@@ -81,6 +81,7 @@ t('9c target:compress-av 与 office:convert 都不再用裸 fsp.rename 提交结
   assert.ok(/moveFile\(finalOut\.file, dst\)/.test(seg), '应改用 moveFile');
 
   const off = segFromHandler(mainSrc, 'office:convert');
+  /* 锁的是：9c target:compress-av 与 office:convert 都不再用裸 fsp.rename 提交结果 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/fsp\.rename\(produced, out\)/.test(off),
     'office:convert 仍在用裸 rename 提交（stage 在 %TEMP%，outDir 可能在别的盘）');
 });
@@ -261,6 +262,7 @@ t('1c 三个贴图 handler 取不到窗口时必须返回 false，不能假装�
     const seg = code.slice(i, code.indexOf('\n});', i));
     /* 旧写法：const bw = pinWins.get(id); if (bw && ...) ...; return true;
      * —— 取不到也 return true。新写法必须显式 return false。 */
+    /* 锁的是：1c 三个贴图 handler 取不到窗口时必须返回 false，不能假装成功 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
     assert.ok(/if\s*\(\s*!bw\s*\)\s*return false/.test(seg),
       ch + ' 取不到窗口时没有 return false（会静默假装成功）');
   /* 锁的是：「1c 三个贴图 handler 取不到窗口时必须返回 false，不能假装成功」这一组回归。

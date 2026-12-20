@@ -20,7 +20,7 @@
  * 恰好没测就没红灯）。这也是 test-job-prefix-sync 用的同一套思路。
  */
 const assert = require('assert');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const Q = require('../lib/job-queue');
 
 let pass = 0, fail = 0;
@@ -33,7 +33,7 @@ const t = (name, fn) => {
  * JOB_PREFIXES 不在导出面里（改导出面会牵动 renderer 的加载方式）。
  * 锁的是：分级表与任务前缀表这两张表必须在**键**上完全对齐（漏一个就退化为离页即杀）；
  * 行为断言只能验证已知的几个 id，验不到"以后新增的前缀忘了分级"。 */
-const SRC = readSrc('lib/job-id.js');
+const SRC = srcText('lib/job-id.js');
 const body = SRC.match(/JOB_PREFIXES\s*=\s*\{([\s\S]*?)\n\};/);
 assert.ok(body, 'job-id.js 里找不到 JOB_PREFIXES 定义');
 const prefixes = [...body[1].matchAll(/^\s{2}([a-z0-9]+):/gm)].map((m) => m[1]);

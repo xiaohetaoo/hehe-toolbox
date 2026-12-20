@@ -5,7 +5,7 @@
  *   · 5 个会在离页 kill 的页面改用了它
  *   · **用户点「停止」的路径不变**（那是明确意图，不该被分级影响）
  */
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
 let pass = 0, fail = 0;
@@ -14,7 +14,7 @@ const t = (name, fn) => {
   catch (e) { console.log('FAIL  ' + name + '  -> ' + (e && e.message)); fail++; }
 };
 
-const boot = readSrc('js/page-lifecycle-boot.js');
+const boot = srcText('js/page-lifecycle-boot.js');
 
 t('KC1 shouldKillJob 挂在全局上', () => {
   /* 锁的是：判据函数没导出 —— 各页面调 window.shouldKillJob 得到 undefined，
@@ -56,7 +56,7 @@ for (const [rel, name] of PAGES) {
   t('KC5 ' + name + ' 的离页 kill 走了分级判断', () => {
     /* 锁的是：页面仍然无条件 kill —— bg/long 档任务切页就白跑。
      * 只能源码断言：要验的是"kill 调用被 if 包住"这个形态。 */
-    const src = readSrc(rel);
+    const src = srcText(rel);
     assert.ok(/shouldKillJob\(/.test(src), name + ' 没有使用 shouldKillJob');
   });
 }
@@ -69,7 +69,7 @@ for (const [rel, name] of PAGES) {
  * 这条替换了原来把它塞进 PAGES 的写法 —— 那种写法会把"留任务"当成正确，
  * 正是本轮修掉的缺陷。 */
 t('KC5b target-size 离页必须无条件 kill（循环驱动型，留着就是孤儿）', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：把分级判据套到循环驱动型页面上 —— 任务留下、循环已退，成为孤儿。 */
   assert.ok(!/shouldKillJob\(/.test(src), 'target-size 的离页又用上了分级判据');
   const i = src.indexOf('onLeave() {');
@@ -80,7 +80,7 @@ t('KC5b target-size 离页必须无条件 kill（循环驱动型，留着就是�
 });
 
 t('KC6 net-tools 的多处 kill 都加了判断', () => {  /* 锁的是：只改了第一处，其余（Ping/追踪/下载/测速）仍然无条件杀。 */
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const n = (src.match(/shouldKillJob\(/g) || []).length;
   assert.ok(n >= 4, 'net-tools 只有 ' + n + ' 处用了判据，应 >= 4');
 });
@@ -89,7 +89,7 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
   /* 锁的是：把停止按钮也改成 shouldKillJob —— 用户点停止却没停，
    * 而界面上按钮已经变了，等于把任务留在后台且用户以为停了。
    * 判据：停止按钮的回调里应该是无条件 kill（doStop/stopXxx 函数）。 */
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   /* file-tools 的 doStop 是用户主动停，里面必须无条件 kill */
   const i = src.indexOf('function doStop');
   assert.ok(i > 0, '找不到 doStop');
@@ -114,7 +114,7 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
     ['js/tools/net-tools.js', 'function doCancel()'],
   ];
   for (const [rel, marker] of CANCEL_FNS) {
-    const s3 = readSrc(rel);
+    const s3 = srcText(rel);
     const k = s3.indexOf(marker);
     assert.ok(k > 0, rel + ' 找不到 ' + marker);
     const seg3 = s3.slice(k, k + 700);
@@ -124,7 +124,7 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
     assert.ok(/JOB\.KILL/.test(seg3), rel + ' 的取消函数里没有 kill');
   }
   for (const [rel, marker] of OTHERS) {
-    const s2 = readSrc(rel);
+    const s2 = srcText(rel);
     const j = s2.indexOf(marker);
     if (j < 0) continue;                       // 该页没有这个按钮就跳过
     const seg2 = s2.slice(j, j + 500);

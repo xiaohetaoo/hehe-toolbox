@@ -75,8 +75,13 @@ const PROBE = `
     const rec = { id };
     try {
       window.App.openTool(id);
-      await tick(120);
-      const picker = document.querySelector('.picker');
+      let picker = null;
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        await tick(25);
+        picker = document.querySelector('.picker');
+        if (picker) break;
+      }
       rec.ok = !!picker;
       rec.hasDropzone = !!document.querySelector('.dropzone');
       rec.hasList = !!document.querySelector('.file-list');

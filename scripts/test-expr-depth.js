@@ -20,7 +20,7 @@
  * 所以下面同时锁两件事 —— 能算的必须还能算、算不了的说中文。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const ev = require('../lib/expr-eval');
 
@@ -98,7 +98,7 @@ t('ED5 正常表达式结果不变（回归面最大）', () => {
 
 /* ============ 界面这一层 ============ */
 t('ED6 计算器界面要透出「嵌套太深」这类可操作提示', () => {
-  const src = readSrc('js/tools/convert.js');
+  const src = srcText('js/tools/convert.js');
   /* 锁的是：catch 只放行含「不允许」的那一种，其它一律显示「表达式有误」——
    * 于是"嵌套太深"这种能照着做的提示被吞掉。 */
   assert.ok(/嵌套太深/.test(src), '界面的放行名单里没有「嵌套太深」');

@@ -21,13 +21,13 @@
  *    调 FFMPEG.PICK，断言 dialog 收到的 browserWindow 是**后者**。
  *    这条能成立，靠的正是"每次读 getter"。
  */
-const { t, done, assert, readSrc } = require('./lib/harness');
+const { t, done, assert, srcText } = require('./lib/harness');
 
 t('P1 media-ffmpeg 不再把 ctx.win 解构成常量', () => {
   /* 锁的是：FFmpeg 选择对话框永远没有父窗口（不居中、非模态、可连点出多个）。
    * 只能用源码断言的一部分 —— "有没有解构"是文本事实；
    * 真正的行为由 P2 覆盖。 */
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   const decls = [...src.matchAll(/const\s*\{([^}]*)\}\s*=\s*ctx\s*;/g)].map((x) => x[1]);
   const hasWin = decls.some((d) => /(^|[,{\s])win([,}\s]|$)/.test(d));
   assert.strictEqual(hasWin, false,

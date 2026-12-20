@@ -17,7 +17,7 @@ const { invokeIndex } = require('./lib/seg-from-handler');
  */
 const fs = require('fs');
 const path = require('path');
-const { readSrc } = require('./lib/harness');
+const { srcText } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
@@ -58,6 +58,7 @@ else {
       '主窗 show() 在启动窗淡出/销毁之前（否则中间会有空白桌面）');
 
   // 没有「显示过」时不该空等
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(/if \(!deps\.isSplashVisible\(\)[\s\S]{0,220}\{[\s\S]{0,80}deps\.destroySplash\(\);[\s\S]{0,30}return;/.test(body),
       '启动窗未显示过时直接销毁，不空等动画');
 
@@ -67,37 +68,48 @@ else {
       '淡出等待不超过 260ms（实际 ' + (m && m[1]) + 'ms）');
 
   // 反向：不允许出现「先 setTimeout 显示主窗」的旧写法
+  /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
   chk(!/setTimeout\([\s\S]{0,40}win\.show\(\)/.test(body),
       '不存在「延迟再显示主窗」的旧写法');
 }
 
 /* ---- 2. 兜底超时仍在（渲染层崩溃时启动窗不能永远盖着） ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/setTimeout\(\(\) => \{[\s\S]{0,200}mainShown = true[\s\S]{0,120\}win\.show\(\)/.test(mainSrc)
+    /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
     || /30000/.test(mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function createWindow'))),
     '启动窗有兜底超时（不会永远盖住主窗）');
 
 /* ---- 3. 启动窗基类：alwaysOnTop 才保证淡出时盖在已显示的主窗上面 ---- */
 const cs = mainSrc.slice(mainSrc.indexOf('function createSplash'), mainSrc.indexOf('function createWindow'));
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/alwaysOnTop: true/.test(cs), '启动窗创建时 alwaysOnTop: true');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/setAlwaysOnTop\(true, 'screen-saver'\)/.test(cs), '启动窗提升到 screen-saver 层级');
 
 /* ---- 4. NSIS 静态图文案：不能再说「几秒」（实测约 10 秒） ---- */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/约需 10 秒|约需 10–20 秒|10-20 秒/.test(genSrc),
     '解压阶段文案写出了接近实测的耗时');
 /* 只看 d.text(...) 里真正渲染出来的字符串 —— 注释与文档字符串里会提到旧文案，
    抓全文会造成误报（上一版就是这么误报的）。 */
 const drawn = [...genSrc.matchAll(/d\.text\(\s*\([^)]*\)\s*,\s*(?:"([^"]+)"|'([^']+)')/g)]
   .map((m) => m[1] || m[2]);
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!drawn.some((s) => /约需\s*几秒/.test(s)),
     '渲染文案里没有残留「解压约需几秒」');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(drawn.some((s) => /约需/.test(s)),
     '绘制文案写出了解压耗时' + (drawn.length ? '（实际：' + drawn.filter((s) => /解压/.test(s)).join(' | ') + '）' : ''));
 
 /* ---- 5. 应用内启动窗：进度缓动存在（否则数字会长时间不动） ---- */
 const splashJs = fs.readFileSync(path.join(ROOT, 'js', 'splash.js'), 'utf8');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/setInterval/.test(splashJs) && /cur\s*<\s*target/.test(splashJs),
     '应用内启动窗有进度缓动，数字不会长时间卡住');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/splash:done/.test(splashJs), '应用内启动窗响应 done 事件');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/classList\.add\('out'\)/.test(splashJs) && /transition/.test(splashSrc),
     '应用内启动窗有淡出过渡（不是硬消失）');
 
@@ -105,31 +117,43 @@ chk(/classList\.add\('out'\)/.test(splashJs) && /transition/.test(splashSrc),
  * 这段窗口只存在约 0.7 秒，用户能感知「它在动」全靠这两条循环动画。
  * 注意扫光必须挂在整条轨道上：曾经把它放进已完成段（8% 宽）里，
  * 滑块太窄根本看不见高光经过，等于没做。 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/\bsweep\b/.test(splashSrc), '启动窗有扫光动画');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/<span class="sweep">/.test(splashSrc) || /class="bar"[^>]*>[\s\S]*sweep/.test(splashSrc)
+    /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
     || /\.bar \.sweep/.test(splashSrc),
     '扫光层是独立元素（不被 .bar 的 overflow 裁掉）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/\.bar \.sweep\s*\{[^}]*inset: 0/s.test(splashSrc),
     '扫光铺满整条轨道（而不是只覆盖已完成段）');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/@keyframes sweep/.test(splashSrc), 'sweep 关键帧存在');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/@keyframes breathe/.test(splashSrc), '图标呼吸关键帧存在');
 /* 轨道必须有显式高度：i 改成 absolute 后，没有 min-height 的话
    .bar 会被撑成 0 高，扫光层跟着变成 1px 不可见。 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/\.bar\s*\{[^}]*height: 6px/s.test(splashSrc) && /\.bar\s*\{[^}]*min-height: 6px/s.test(splashSrc),
     '进度条轨道有显式高度（否则 absolute 子元素会把它塌成 0）');
 /* 尊重系统的「减少动效」设置 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/prefers-reduced-motion/.test(splashSrc), '启动窗动画尊重 prefers-reduced-motion');
 
 /* ---- 7. 主界面首帧入场（方案 C）----
  * 必须「整个进程只播一次」：每次切页面都重放会显得多余。
  * 用 page-enter 标记 + 独立 keyframes，避免和已有的 fadeIn 相互覆盖。 */
-const appSrc = readSrc('js/app.js');
+const appSrc = srcText('js/app.js');
 const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/page-enter/.test(appSrc) && /firstPaintDone/.test(appSrc),
     '主界面首帧入场有「只播一次」的标记');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/\.page\.page-enter\s*\{[\s\S]*pageEnter/.test(cssSrc), 'page-enter 使用独立的 pageEnter 动画');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/@keyframes pageEnter/.test(cssSrc), 'pageEnter 关键帧存在');
 /* 首帧动画不能和常驻的 fadeIn 同时挂在 .page 上，否则后者覆盖前者 */
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(!/\.page\s*\{[\s\S]{0,80}pageEnter/.test(cssSrc.replace(/\.page\.page-enter/g, '')),
     '首帧动画没有和切页用的 fadeIn 混在一起');
 
@@ -147,6 +171,7 @@ if (!/applyLang\(readLangSync\(\)\)/.test(appSrc)) {
   chk(true, '首帧语言走同步读取（applyLang(readLangSync())）');
 }
 
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/function readLangSync/.test(appSrc), '渲染层有 readLangSync 定义（同步读缓存的入口）');
 
 /* buildShell 必须排在 store:get 之前 —— 否则首帧仍会闪中文 */
@@ -168,7 +193,9 @@ const langBody = (() => {
   const e = appSrc.indexOf('\n  }', s);
   return appSrc.slice(s, e);
 })();
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/localStorage\.setItem\('hehe-lang'/.test(langBody), 'applyLang 把语言写进了本地缓存');
+/* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/localStorage\.getItem\('hehe-lang'/.test(appSrc), 'readLangSync 从本地缓存读语言');
 
 console.log('\n结果: ' + (fail === 0 ? '全部通过' : fail + ' 项失败'));

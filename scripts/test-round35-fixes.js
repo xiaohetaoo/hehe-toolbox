@@ -19,7 +19,8 @@
  */
 const assert = require('assert');
 const vm = require('vm');
-const { t, readSrc, readTree, readMain, done } = require('./lib/harness');
+const { t, srcText, readTree, readMain, done } = require('./lib/harness');
+const readI18n = () => srcText('js/i18n.js') + String.fromCharCode(10) + srcText('js/i18n-dict.js');
 
 /* ---------------- 1. CSV 解析收口到 lib ---------------- */
 t('R35-01 parseRows 支持字段内换行（CLI 与界面必须一致）', () => {
@@ -52,8 +53,8 @@ t('R35-01b 裸引号不吞行、单字段空引号行不丢', () => {
 });
 
 t('R35-02 界面与 CLI 都调用同一份 parseRows（不再各写一份）', () => {
-  const gui = readSrc('js/tools/text-tools.js');
-  const cli = readSrc('cli/hehe-cli.js');
+  const gui = srcText('js/tools/text-tools.js');
+  const cli = srcText('cli/hehe-cli.js');
   /* 锁的是：text-tools 原来内联一份状态机、CLI 又逐行 split。两份实现的差异
    * 在"字段含换行"时才暴露，行为测试只能测到 lib 那一份，测不到"是否接上了"，
    * 所以这里断言调用点。 */
@@ -69,7 +70,7 @@ function loadPageHotkeys() {
   const ctx = /** @type {any} */ (vm.createContext({ console }));
   ctx.globalThis = ctx;
   ctx.Hotkey = require('../lib/hotkey.js');
-  vm.runInContext(readSrc('js/page-hotkeys.js'), ctx, { filename: 'page-hotkeys.js' });
+  vm.runInContext(srcText('js/page-hotkeys.js'), ctx, { filename: 'page-hotkeys.js' });
   return ctx;
 }
 
@@ -123,7 +124,7 @@ t('R35-04 输入框内 Ctrl+A 要让给文本框，页面动作不抢', () => {
 });
 
 t('R35-05 切页要清空页面内快捷键（否则旧页的键在新页生效）', () => {
-  const app = readSrc('js/app.js');
+  const app = srcText('js/app.js');
   /* 锁的是：PageHotkeys 只有一张全局表，注册在各页 render/onEnter 里。
    * 不清的话离开 A 页后它的 Ctrl+Enter 在任意页面都能启动 A 页的按钮。
    * 行为测试要起整个 app 并模拟切页，成本远超收益；这里锁"清空点存在且
@@ -138,8 +139,8 @@ t('R35-05 切页要清空页面内快捷键（否则旧页的键在新页生效�
 });
 
 t('R35-06 复用回来的页面要重新注册快捷键', () => {
-  const img = readSrc('js/tools/media/img-compress.js');
-  const bak = readSrc('js/tools/scheduled-backup.js');
+  const img = srcText('js/tools/media/img-compress.js');
+  const bak = srcText('js/tools/scheduled-backup.js');
   /* 锁的是：keepalive 复用不重跑 render，只在 onEnter 里复位按钮。
    * 快捷键的注册原来只在 render 里 —— 离开再回来 Ctrl+Enter 就死了。
    * 行为测试需要真实的保活+切页流程，只能锁源码形态：onEnter 里必须有 registerHotkeys()。 */
@@ -153,7 +154,7 @@ t('R35-06 复用回来的页面要重新注册快捷键', () => {
 
 /* ---------------- 3. 离页判据不能用在"用户主动停止"上 ---------------- */
 t('R35-07 备份的「停止」必须无条件杀任务', () => {
-  const src = readSrc('js/tools/scheduled-backup.js');
+  const src = srcText('js/tools/scheduled-backup.js');
   /* 锁的是：shouldKillJob 回答的是"离页时该不该杀"，bak 是 bg 档 → 不杀。
    * 它被误用到 stopBackup 里时，用户点停止：任务继续复制，界面写
    * "已停止：已复制的文件已清理"。行为测试要真起一次备份再点停止，
@@ -167,7 +168,7 @@ t('R35-07 备份的「停止」必须无条件杀任务', () => {
 });
 
 t('R35-08 target-size 离页必须无条件杀（循环驱动型任务不能留）', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：试压循环由渲染层驱动，by 离页 canceled=true 后循环自己会退出。
    * 若同时按分级"留着"，IPC 任务就没人跟进 —— 主进程继续写临时文件、
    * 没人收结果、也没人 kill。这是本轮发现的孤儿任务路径。 */
@@ -182,7 +183,7 @@ t('R35-08 target-size 离页必须无条件杀（循环驱动型任务不能留�
 /* ---------------- 4. 任务分级覆盖 ---------------- */
 t('R35-09 分级表覆盖全部已登记前缀（长任务不再被误杀）', () => {
   const Q = require('../lib/job-queue.js');
-  const src = readSrc('lib/job-id.js');
+  const src = srcText('lib/job-id.js');
   /* 锁的是：两张表（任务前缀 / 分级）必须键对齐 —— 漏分级的前缀会退化为离页即杀，
    * 这是"跑了十几分钟的任务看一眼别的工具就没了"的根因。 */
   const block = src.match(/JOB_PREFIXES\s*=\s*\{([\s\S]*?)\n\};/);
@@ -197,7 +198,7 @@ t('R35-09 分级表覆盖全部已登记前缀（长任务不再被误杀）', (
 
 /* ---------------- 5. 任务指示器的文案要走 i18n ---------------- */
 t('R35-10 任务指示器不留硬编码中文', () => {
-  const src = readSrc('js/job-indicator.js');
+  const src = srcText('js/job-indicator.js');
   /* 锁的是：英文模式下顶栏指示器与面板整片中文（后台任务/取消/已运行）。
    * 文案值在 js/i18n.js 里，行为测试要切语言并读 DOM 文本，成本高；
    * 这里只锁"这个文件里不该再有中文字面量"这一条形态。 */
@@ -209,7 +210,7 @@ t('R35-10 任务指示器不留硬编码中文', () => {
 
 /* ---------------- 6. PDF 页体积格式统一 ---------------- */
 t('R35-11 PDF 页不再自带 fmtBytes（统一走 ui.fmtBytes）', () => {
-  const src = readSrc('js/tools/pdf-pages.js');
+  const src = srcText('js/tools/pdf-pages.js');
   /* 锁的是：本页原来自己写 fmtBytes —— 固定两位小数、上限只到 MB，
    * 与文件列表的 ui.fmtBytes（100 以上不带小数、有 GB）并存，
    * 同一个文件在两处显示成不同的数字。 */
@@ -220,7 +221,7 @@ t('R35-11 PDF 页不再自带 fmtBytes（统一走 ui.fmtBytes）', () => {
 
 /* ---------------- 7. API 错误兜底也跟语言走 ---------------- */
 t('R35-12 errText 的兜底建议文案要分中英', () => {
-  const src = readSrc('js/api.js');
+  const src = srcText('js/api.js');
   /* 锁的是：英文界面下，识别不出的错误是"英文原文 + \n建议：中文"这种混排。 */
   assert.ok(/en2 \? '\\nTip: ' : '\\n建议：'/.test(src), 'errText 的兜底建议仍是中文写死');
 });
@@ -228,7 +229,7 @@ t('R35-12 errText 的兜底建议文案要分中英', () => {
 /* ---------------- 8. 第二轮深审新增（R35 续） ---------------- */
 
 t('R35-13 全量备份不能"先删旧目录再改名"（失败会两份都没）', () => {
-  const src = readSrc('ipc/fs-backup.js');
+  const src = srcText('ipc/fs-backup.js');
   /* 锁的是：`rm(destRoot) → rename(tmpDir, destRoot)` 这个顺序 —— rm 失败被
    * `.catch(() => {})` 吞掉后 rename 必然因目标非空而失败，随后 catch 又把
    * 刚复制好的 tmpDir 删掉：旧备份删残、新备份也没了。 */
@@ -240,7 +241,7 @@ t('R35-13 全量备份不能"先删旧目录再改名"（失败会两份都没�
 });
 
 t('R35-14 用户点「取消下载」必须无条件 kill（不能套离页分级）', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   const i = src.indexOf('function doCancel()');
   assert.ok(i > 0, '找不到下载器的 doCancel');
   const seg = src.slice(i, i + 800);
@@ -252,13 +253,13 @@ t('R35-14 用户点「取消下载」必须无条件 kill（不能套离页分�
 });
 
 t('R35-15 JSON→CSV 的嵌套值要序列化，不能变 [object Object]', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：单元格值直接 String(v) —— 对象/数组落格成 "[object Object]" / "1,2"。 */
   assert.ok(/typeof v === 'object' \? JSON\.stringify\(v\)/.test(src), '嵌套值还是直接被 String()');
 });
 
 t('R35-16 笔记自动保存不弹「是否覆盖」确认框', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：30 秒定时器调的 save() 与手动保存走同一条路径 —— 撞名时弹模态框，
    * 用户没在操作却被打断，不点它内容就一直不落盘。 */
   assert.ok(/save\(\{ auto: true \}\)/.test(src), '自动保存没有走 auto 分支');
@@ -266,7 +267,7 @@ t('R35-16 笔记自动保存不弹「是否覆盖」确认框', () => {
 });
 
 t('R35-17 工具参数记忆只写用户改过的键', () => {
-  const src = readSrc('js/app.js');
+  const src = srcText('js/app.js');
   const i = src.indexOf('toolParams.');
   assert.ok(i > 0, '找不到参数记忆');
   const seg = src.slice(i, i + 3200);
@@ -277,14 +278,14 @@ t('R35-17 工具参数记忆只写用户改过的键', () => {
 });
 
 t('R35-18 首页搜索回车要先落最新输入（防打开旧结果）', () => {
-  const src = readSrc('js/app.js');
+  const src = srcText('js/app-views.js');
   /* 锁的是：输入走 90ms 防抖、回车立即取 current[0] —— 手快时打开的是上一轮
    * 搜索的第一项（清空重打后回车，打开的还是上次那个工具）。 */
   assert.ok(/if \(inp\.value !== lastQuery\) renderResults\(\)/.test(src), '回车没有先同步重算');
 });
 
 t('R35-19 局域网反查要优先本网段（ARP 表是全机的）', () => {
-  const src = readSrc('ipc/net-lan.js');
+  const src = srcText('ipc/net-lan.js');
   /* 锁的是：直接取 arp -a 前 30 行 —— 接过投影/热点留下的条目占满名额，
    * 本网段刚扫到的设备一个都查不到名字，看起来像反查没生效。 */
   assert.ok(/const localArp = arpRows\.filter/.test(src), '没有按本网段过滤 ARP');
@@ -292,7 +293,7 @@ t('R35-19 局域网反查要优先本网段（ARP 表是全机的）', () => {
 });
 
 t('R35-20 剪贴板历史缩略图缓存 + 删除时失效', () => {
-  const src = readSrc('js/tools/security.js');
+  const src = srcText('js/tools/security.js');
   /* 锁的是：render() 对每个图片条目无条件 READ_FILE_B64。render 由 1.2 秒轮询、
    * 置顶/删除、改筛选触发，历史里 30 张图时一次渲染就是 30 次整文件读盘 +
    * base64，界面卡顿；而这些图绝大多数根本没变过。 */
@@ -309,7 +310,7 @@ t('R35-20 剪贴板历史缩略图缓存 + 删除时失效', () => {
 });
 
 t('R35-22 录屏强杀 ffmpeg 必须标降级（否则坏文件报成功）', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：recStopSeg 必须把"是否强杀"带回来 —— ffmpeg 不响应 q 时会被
    * taskkill /f 打死，moov 从未写出（体积非 0、播放器打不开），而它属于
    * "我们让它停的"，exit 监听不会记 recDeath。细节见 ipc 里的长注释。 */
@@ -323,7 +324,7 @@ t('R35-22 录屏强杀 ffmpeg 必须标降级（否则坏文件报成功）', ()
 });
 
 t('R35-23 录屏「停止并保存」返回时若已离页，不许重开摄像头', () => {
-  const src = readSrc('js/tools/media/screen-rec.js');
+  const src = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：REC.STOP 要真的封装（分段拼接 / 转 GIF，几秒到几十秒）。
    * 用户点完「停止并保存」立刻切页时，cleanup 已经 stopPreview() 并递增
    * recordingRunToken；原来 stop() 的 await 返回后仍会 setControlsLocked(false)
@@ -337,7 +338,7 @@ t('R35-23 录屏「停止并保存」返回时若已离页，不许重开摄像�
 });
 
 t('R36-01 截帧间隔小于 1 秒要真的生效（不能被静默抬到 1 秒）', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：旧写法 `1 / Math.max(1, everyRaw)` 把 every 夹到 ≥1，
    * 「每 0.5 秒一帧」被当成「每 1 秒一帧」—— 帧数少一半且不报错。 */
   assert.ok(!/Math\.max\(1,\s*everyRaw\)/.test(src), '截帧间隔仍被 Math.max(1, ·) 抬高');
@@ -349,7 +350,7 @@ t('R36-01 截帧间隔小于 1 秒要真的生效（不能被静默抬到 1 秒�
 });
 
 t('R36-02 重复截帧：本次帧数按 mtime 判，上次的旧帧要清掉', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：只数「集合差」会得到 count=0 而目录里仍有 20 张旧图，
    * 界面数字与真实产物对不上（详见 handler 里的长注释）。 */
   assert.ok(/const startedAt = Date\.now\(\) - 2000/.test(src), '没有记录截帧开始时间');
@@ -359,7 +360,7 @@ t('R36-02 重复截帧：本次帧数按 mtime 判，上次的旧帧要清掉', 
 });
 
 t('R36-03 音频剪辑失败必须清掉半成品（与 TRIM / CONVERT 同口径）', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   const at = src.indexOf('AUDIO_CUT');
   assert.ok(at > 0, '找不到 AUDIO_CUT');
   const seg = src.slice(at);
@@ -372,7 +373,7 @@ t('R36-03 音频剪辑失败必须清掉半成品（与 TRIM / CONVERT 同口径
 });
 
 t('R36-04 水印透明度必须夹在 0.05–1（越界会让 ctx 抛错并整张失败）', () => {
-  const src = readSrc('js/tools/media/img-watermark.js');
+  const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：globalAlpha 超界抛 IndexSizeError，用户只看到"失败 N 张"；
    * 0 也要抬起来，否则水印等于没加却算成功。 */
   assert.ok(/Math\.min\(1, Math\.max\(0\.05/.test(src), 'globalAlpha 没有夹取');
@@ -387,7 +388,7 @@ t('R36-05 媒体三页：旧一轮的完成/失败文案不许写回复用页面
     ['js/tools/media/video-trim.js', 'trimRunSeq'],
     ['js/tools/media/video-press.js', 'pressRunSeq'],
   ]) {
-    const src = readSrc(file);
+    const src = srcText(file);
     const guard = `runToken !== ${seq}) return;`;
     const hits = src.split(guard).length - 1;
     assert.ok(hits >= 3, file + ' 的 token 守卫不足（改前只有 2 处，缺 await 之后与 catch 首行）');
@@ -395,7 +396,7 @@ t('R36-05 媒体三页：旧一轮的完成/失败文案不许写回复用页面
 });
 
 t('R36-06 渲染层持续崩溃必须停止自动重载，并把死窗口销毁', () => {
-  const src = readSrc('main.js');
+  const src = srcText('main.js');
   /* 锁的是：一加载就崩的包会让 reload 无限循环（1.2 秒一轮），
    * 窗口一直闪、CPU 打满、崩溃日志被刷屏。 */
   assert.ok(/CRASH_LOOP_MAX/.test(src), '没有崩溃循环上限');
@@ -408,13 +409,13 @@ t('R36-06 渲染层持续崩溃必须停止自动重载，并把死窗口销毁'
 });
 
 t('R36-07 「保持原格式」对 AAC 源要落到 m4a，不能静默转 mp3', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：AAC → MP3 是两次有损编码，而界面写的是「保持原格式」。 */
   assert.ok(/e === 'aac' \? 'm4a' : 'mp3'/.test(src), 'AAC 源仍被静默转成 mp3');
 });
 
 t('R36-08 加密 PDF 必须明确拒绝，不能静默产出空白页', () => {
-  const src = readSrc('js/tools/office.js');
+  const src = srcText('js/tools/office.js');
   /* 锁的是：ignoreEncryption 只让 pdf-lib 不抛错、并不解密，
    * copyPages/save 得到的是空页或乱码，界面却报「合并完成」。 */
   assert.ok(/function rejectEncrypted\(doc\)/.test(src), '没有加密 PDF 的拦截函数');
@@ -424,7 +425,7 @@ t('R36-08 加密 PDF 必须明确拒绝，不能静默产出空白页', () => {
 });
 
 t('R36-09 剪贴板图片落盘失败不能把 dataURL 塞进 store', () => {
-  const src = readSrc('js/tools/security.js');
+  const src = srcText('js/tools/security.js');
   /* 锁的是：SAVE_IMAGE 失败时 entry 退回 content=<dataURL>，1~3MB 的截图
    * 进 hehe-data.json；而 load() 只收带 file 的图片条目，下次启动被丢掉。 */
   assert.ok(!/content: img, time: Date\.now\(\)/.test(src), '落盘失败时仍在用 dataURL 兜底入库');
@@ -433,7 +434,7 @@ t('R36-09 剪贴板图片落盘失败不能把 dataURL 塞进 store', () => {
 });
 
 t('R36-10 PDF 页面管理页也要拦加密文档（不只 office.js 那四个操作）', () => {
-  const src = readSrc('js/tools/pdf-pages.js');
+  const src = srcText('js/tools/pdf-pages.js');
   /* 锁的是：加密文档能列出页面、能重排，直到「另存为」才产出一份空白 PDF
    * 并 toast 成功 —— 用户拿去打印才发现是空的。 */
   assert.ok(/loaded\.isEncrypted/.test(src), 'loadDoc 没有拦加密文档');
@@ -442,7 +443,7 @@ t('R36-10 PDF 页面管理页也要拦加密文档（不只 office.js 那四个�
 });
 
 t('R36-11 pdf-plus 的水印与瘦身也要拦加密文档', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：加密 PDF 加完水印/瘦身，成品可能整页空白或解不开，界面却全程不报错。 */
   assert.ok(/function assertNotEncrypted\(doc\)/.test(src), '没有加密拦截函数');
   /* 锁的是：水印与瘦身两处 load 后都必须调用（漏一处留一条静默路径）。 */
@@ -451,13 +452,13 @@ t('R36-11 pdf-plus 的水印与瘦身也要拦加密文档', () => {
 });
 
 t('R36-12 PDF 提取文字：加密文档要给中文提示', () => {
-  const src = readSrc('js/tools/pdf-plus.js');
+  const src = srcText('js/tools/pdf-plus.js');
   /* 锁的是：pdf.js 抛的是 "No password given"，用户不知道要先去取消密码保护。 */
   assert.ok(/PasswordException/.test(src), '没有识别 pdf.js 的密码异常');
 });
 
 t('R36-13 空目录清理：扫描中与删除中都不许再删', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   /* 锁的是：删除后会立刻重扫，这期间旧 dirs 仍在，连点会让两趟 DELETE_EMPTY
    * 并发，第二趟目标大多已不存在 —— 用户看到一堆看不懂的失败。 */
   assert.ok(/let deleting = false;/.test(src), '没有删除进行中标志');
@@ -465,7 +466,7 @@ t('R36-13 空目录清理：扫描中与删除中都不许再删', () => {
 });
 
 t('R36-14 定时关机：必须先判退出码，再判页面是否还在', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   const at = src.indexOf('const code = runRes && typeof runRes.code');
   assert.ok(at > 0, '找不到退出码判断');
   /* 锁的是：先判 pageShown 会把「切走 + 排期失败」记成一条并不存在的计划，
@@ -477,7 +478,7 @@ t('R36-14 定时关机：必须先判退出码，再判页面是否还在', () =
 });
 
 t('R36-15 工具链：逐文件操作在文件之间要能停', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：拖 50 张图点开始再切走，后台仍把 50 张全压完（每张读盘+编码+写盘）。 */
   assert.ok(/class ChainStopped/.test(src), '没有专用的停止信号');
   assert.ok(/function checkStop\(ctx\)/.test(src), '没有 checkStop 辅助');
@@ -489,7 +490,7 @@ t('R36-15 工具链：逐文件操作在文件之间要能停', () => {
 });
 
 t('R36-16 目标体积压缩：音视频的 okCount 不能双计', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：主进程既发 done 事件、又在 results 里给结论，两处都 ++
    * 会把压 1 个文件报成「成功 2」「共 2 个」。计数只认 results。 */
   const at = src.indexOf('if (j.done)');
@@ -504,7 +505,7 @@ t('R36-16 目标体积压缩：音视频的 okCount 不能双计', () => {
 });
 
 t('R36-17 目录搬家失败后不能留一张「进行中」的步骤卡', () => {
-  const src = readSrc('js/tools/dir-move.js');
+  const src = srcText('js/tools/dir-move.js');
   /* 锁的是：主进程抛错时失败那一步的 stage 事件可能没发出，
    * 卡片永远停在「进行中」，用户以为还在跑。 */
   assert.ok(/for \(const s of state\.steps\) if \(s\.status === 'running'\) s\.status = 'fail'/.test(src),
@@ -512,7 +513,7 @@ t('R36-17 目录搬家失败后不能留一张「进行中」的步骤卡', () =
 });
 
 t('R36-18 文本批量处理：空分隔符不能退化成「按字符拆」', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：`''.split('')` 把每行拆成单字符，行数暴涨、文本被打碎，
    * 而用户的本意只是把分隔符清空（不想拆分）。 */
   assert.ok(/if \(!realSep\) return toast/.test(src), '空分隔符没有拦下');
@@ -520,7 +521,7 @@ t('R36-18 文本批量处理：空分隔符不能退化成「按字符拆」', (
 });
 
 t('R36-19 便签写盘失败必须说，不能装作成功', () => {
-  const src = readSrc('js/tools/life.js');
+  const src = srcText('js/tools/life.js');
   /* 锁的是：STORE.SET 失败（磁盘满/文件被占/配额）时界面照常打勾，
    * 重启全部回滚，用户以为是「便签老丢东西」。 */
   assert.ok(/便签保存失败：/.test(src), '写盘失败没有提示');
@@ -529,8 +530,8 @@ t('R36-19 便签写盘失败必须说，不能装作成功', () => {
 });
 
 t('R36-20 PDF 页面管理列表的五个类必须两边都对得上', () => {
-  const css = readSrc('css/app.css');
-  const js = readSrc('js/tools/pdf-pages.js');
+  const css = srcText('css/app.css');
+  const js = srcText('js/tools/pdf-pages.js');
   const classes = ['pdfp-list', 'pdfp-row', 'pdfp-idx', 'pdfp-origin', 'pdfp-ops'];
   /* 锁的是：renderList() 用这五个类搭列表，样式表里却一条规则都没有 ——
    * 序号/来源/四个按钮退化成无分隔的块级堆叠，30 页的 PDF 会变成
@@ -541,7 +542,7 @@ t('R36-20 PDF 页面管理列表的五个类必须两边都对得上', () => {
 });
 
 t('R36-21 PDF 页面管理：加密已拦截，说明文字不能再写「忽略加密」', () => {
-  const js = readSrc('js/tools/pdf-pages.js');
+  const js = srcText('js/tools/pdf-pages.js');
   /* 锁的是：代码已改成拒绝加密 PDF，页面底的「注意」却还写着
    * 「会被忽略加密状态后另存、结果可能打不开」—— 与真实行为相反。 */
   assert.ok(!/忽略加密状态后另存/.test(js), '说明文字仍称会忽略加密');
@@ -550,8 +551,8 @@ t('R36-21 PDF 页面管理：加密已拦截，说明文字不能再写「忽略
 });
 
 t('R36-22 僵尸链接批量清理：单项失败不能中断整批', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
-  const ui = readSrc('js/tools/link-doctor.js');
+  const src = srcText('ipc/dir-acl-links.js');
+  const ui = srcText('js/tools/link-doctor.js');
   /* 锁的是：removeLinkOnly 抛 EPERM（被占用/权限不足）时原来直接冒出去，
    * 已删除的那些一个都不回报，界面只显示「删除失败」。 */
   assert.ok(src.includes('failed.push({ path: p, target: cls.target, error: shortErr(err) })'),
@@ -563,8 +564,8 @@ t('R36-22 僵尸链接批量清理：单项失败不能中断整批', () => {
 });
 
 t('R36-23 模态框关闭按钮的读屏名两边都要有（dialog.close）', () => {
-  const dict = readSrc('js/i18n.js');
-  const ui = readSrc('js/ui.js');
+  const dict = readI18n();
+  const ui = srcText('js/ui.js');
   /* 锁的是：ui.js 用 TT('dialog.close','关闭') 取词，字典缺键时
    * 英文界面下所有模态框的关闭按钮读屏名永远是中文。 */
   assert.ok(/'dialog\.close': '关闭'/.test(dict), '中文表缺 dialog.close');
@@ -575,7 +576,7 @@ t('R36-23 模态框关闭按钮的读屏名两边都要有（dialog.close）', (
 });
 
 t('R37-01 输入法选词的 Enter 不能当作「确认」提交', () => {
-  const ui = readSrc('js/ui.js');
+  const ui = srcText('js/ui.js');
   /* 锁的是：判据必须同时看 isComposing 与 keyCode 229，只判前者漏老输入法、
    * 只判后者漏合成事件，两者缺一都会让拼音还没选完就提交。 */
   assert.ok(/function isEnterCommit\(e\)/.test(ui), '缺少 isEnterCommit');
@@ -600,15 +601,15 @@ t('R37-02 所有「输入框回车提交」都要走 isEnterCommit', () => {
   ];
   for (const [file, re] of cases) {
     /* 锁的是：每个真实文本输入框都必须换成 isEnterCommit，任一处漏改就退回组合态误提交。 */
-    assert.ok(re.test(readSrc(file)), file + ' 仍在用旧式 Enter 判断');
+    assert.ok(re.test(srcText(file)), file + ' 仍在用旧式 Enter 判断');
   }
   /* 锁的是：命令面板与首页搜索是「误提交即误执行」，单独确认没有残留旧判断。 */
-  const cmdk = readSrc('js/cmdk.js');
+  const cmdk = srcText('js/cmdk.js');
   assert.ok(!/e\.key === 'Enter'/.test(cmdk), 'cmdk 仍有旧判断');
 });
 
 t('R37-03 失败清单必须绑定目录，换目录后不能再贴上去', () => {
-  const ui = readSrc('js/tools/link-doctor.js');
+  const ui = srcText('js/tools/link-doctor.js');
   /* 锁的是：lastRemove 只存 failed 数组时，A 目录的失败项会被渲染到 B 目录
    * 的体检结果上，且文案仍是「扫描结果里它们还在」——指向完全不相干的路径。 */
   assert.ok(/state\.lastRemove = anyFail \? \{ root: state\.root, failed: res\.failed \}/.test(ui),
@@ -639,12 +640,12 @@ t('R38-01 拖拽路由不能把文件送给不认这个格式的工具', () => {
   assert.ok(R.MAP.bmp.includes('img-dedup'), 'bmp 行漏了 img-dedup');
   /* 锁的是：上面这些判断的依据是 shared.js 的 IMG_EXT，它若扩了（例如加了 tif），
    * 这条测试就要跟着改 —— 把当前口径钉死。 */
-  assert.ok(/'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'/.test(readSrc('js/tools/media/shared.js')),
+  assert.ok(/'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'/.test(srcText('js/tools/media/shared.js')),
     'IMG_EXT 变了，drop-route 的候选需要重新核对');
 });
 
 t('R38-02 目标工具不收拖入文件时必须说出来，不能让文件静默蒸发', () => {
-  const s = readSrc('js/drop-open.js');
+  const s = srcText('js/drop-open.js');
   /* 锁的是：交接靠 filePicker 在 setTimeout(0) 里自取，纯粘贴型工具
    * （text-stats / json-format / diff3 …）没有 picker，文件会在队列里躺 30 秒
    * 后消失，界面没有任何解释 —— 真机现象是「页开了、列表 0 行」。 */
@@ -659,7 +660,7 @@ t('R38-02 目标工具不收拖入文件时必须说出来，不能让文件静�
 });
 
 t('R39-01 按钮不换行要挂在 .btn 上，且不能顺手让子元素也继承 nowrap', () => {
-  const css = readSrc('css/app.css');
+  const css = srcText('css/app.css');
   /* 锁的是：手写按钮（h('button',{class:'btn'},文案)）的文案是裸文本节点，
    * 没有 .btn-label 包着，nowrap 只写在 .btn .btn-label 上时它照样折行被裁。 */
   assert.ok(
@@ -673,9 +674,9 @@ t('R39-01 按钮不换行要挂在 .btn 上，且不能顺手让子元素也继�
 });
 
 t('R39-02 只有 title 一个文字来源的控件必须走 TT，且中英表都有这些键', () => {
-  const office = readSrc('js/tools/office.js');
-  const textTools = readSrc('js/tools/text-tools.js');
-  const i18n = readSrc('js/i18n.js');
+  const office = srcText('js/tools/office.js');
+  const textTools = srcText('js/tools/text-tools.js');
+  const i18n = readI18n();
   /* 锁的是：这 6 个控件（排序 4 个、滑杆 2 个）没有可见文字，
    * title 既是悬停提示也是读屏名，写死中文等于英文界面下完全没翻译。 */
   assert.ok(!/title: '上移'/.test(office), 'office.js 仍有写死中文的 title');
@@ -712,7 +713,7 @@ t('R39-03 时间格式化遇到空值与非法输入不能拼出 NaN-NaN-NaN', (
  * 而它下面每一处校验（tool / parts / size）都给中文原因，唯独最外层
  * 的 JSON.parse 原来会把英文 SyntaxError 原样抛给用户。 */
 t('R40-01 分片合并遇到损坏清单要报中文，不能漏出 JSON 的英文 SyntaxError', () => {
-  const s = readSrc('ipc/fs-ops.js');
+  const s = srcText('ipc/fs-ops.js');
   /* 锁的是：JSON.parse 必须包在 try 里，且捕获后抛出中文归因。 */
   assert.ok(
     /try \{\s*man = JSON\.parse\(await fsp\.readFile\(manifestPath, 'utf8'\)\);/.test(s),
@@ -728,7 +729,7 @@ t('R40-01 分片合并遇到损坏清单要报中文，不能漏出 JSON 的英�
  * arrayB64(bytes)，画布超限时 toDataURL 返回 "data:,"、split 后是空串，
  * Buffer.from('', 'base64') 会写出 0 字节文件并返回 true，界面还报「已保存」。 */
 t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节文件', () => {
-  const s = readSrc('ipc/fs-ops.js');
+  const s = srcText('ipc/fs-ops.js');
   /* 锁的是：非字符串要先于空串判断，否则 undefined 仍会落到 Buffer.from 抛英文 TypeError。 */
   assert.ok(/if \(typeof b64 !== 'string'\)/.test(s), 'WRITE_FILE_B64 未校验类型');
   /* 锁的是：空串是最常见的失败形态（"data:,".split(',')[1] === ''）。 */
@@ -738,7 +739,7 @@ t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节�
 });
 
 t('R41-02 拼接页的进度文案要走 T，且不留空 if 死代码', () => {
-  const s = readSrc('js/tools/media/img-stitch.js', { keepT: true });
+  const s = srcText('js/tools/media/img-stitch.js', { keepT: true });
   /* 工具词典已按域拆进 js/tools/i18n/<域>.js（英文模式按需加载），合并读取。 */
   const i18n = readTree('js/tools/i18n', { raw: true });
   /* 锁的是：`if (!picker.move(i, -1)) {}` 是空 if —— 判断了返回值却什么都不做，
@@ -757,7 +758,7 @@ t('R41-02 拼接页的进度文案要走 T，且不留空 if 死代码', () => {
  * 然后进度条直接消失 —— 看起来像卡住后被打断。同目录其余三个批量页都是 (i+1)/n。
  * 锁的是：这一页必须和另外三页保持同一口径，且不能残留旧写法。 */
 t('R42-01 相似图查找的进度要用 (i+1)/n，不能停在 96%', () => {
-  const s = readSrc('js/tools/media/img-dedup.js');
+  const s = srcText('js/tools/media/img-dedup.js');
   /* 锁的是：正向口径 —— 进度必须带 +1，否则最后一张到不了 100%。 */
   assert.ok(/prog\.set\(\(i \+ 1\) \/ imgs\.length \* 100\)/.test(s), '进度仍用 i/n，最后一张到不了 100%');
   /* 锁的是：顺手确认没有残留旧写法（i / imgs.length 不带 +1）。 */
@@ -769,9 +770,9 @@ t('R42-01 相似图查找的进度要用 (i+1)/n，不能停在 96%', () => {
  * 而 app.js 靠 tool.i18n 标记决定是否显示「正文未翻译」提示，
  * 不标记就等于把这条提示也藏了（比不翻译更糟）。 */
 t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
-  const s = readSrc('js/tools/media/img-watermark.js');
+  const s = srcText('js/tools/media/img-watermark.js');
   const i18n = readTree('js/tools/i18n', { raw: true });
-  const test = readSrc('scripts/test-tool-i18n.js');
+  const test = srcText('scripts/test-tool-i18n.js');
   /* 锁的是：标记与取词必须同时存在，只加 i18n:true 会隐藏提示却不换文案。 */
   assert.ok(/i18n: true/.test(s), '缺少 i18n: true 标记');
   assert.ok(/const T = \(zh\) => TT\('imgwatermark', zh\)/.test(s), '缺少本页的 T 别名');
@@ -786,7 +787,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：标了 i18n:true 就是承诺「正文已翻完」，app.js 会据此隐藏
    * 「正文未翻译」提示 —— 编辑态还留裸中文，等于把提示藏了又没翻。 */
   t('R43-01 text-codec 的编辑态（按钮/标签/归因）必须走 T', () => {
-    const s = readSrc('js/tools/text-codec.js', { keepT: true });
+    const s = srcText('js/tools/text-codec.js', { keepT: true });
     /* 锁的是：切换按钮文案不能是裸中文字面量。 */
     assert.ok(!/ui\.btn\('解码'/.test(s), '切换按钮仍写死 btn(解码)');
     assert.ok(!/textContent = decode \? '编码' : '解码'/.test(s), '按钮标签仍在裸中文间切换');
@@ -799,14 +800,14 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
 
   /* 锁的是：拼接式的英文分支容易少拼一段 —— 少的那段在英文界面直接消失。 */
   t('R43-02 定时备份的英文分支必须与中文同构', () => {
-    const s = readSrc('js/tools/scheduled-backup.js');
+    const s = srcText('js/tools/scheduled-backup.js');
     /* 锁的是：incNote 必须同时出现在英文那条串里。 */
     assert.ok(/'Done: '[\s\S]{0,120}?\+ incNote/.test(s), '英文分支漏了 incNote（增量说明在英文界面消失）');
   });
 
   /* 锁的是：模板字符串进不了 T() 查表，含中文的模板必须改成占位符写法。 */
   t('R43-03 音视频信息页的单位与卡标题不能是裸中文', () => {
-    const s = readSrc('js/tools/media/av-info.js', { keepT: true });
+    const s = srcText('js/tools/media/av-info.js', { keepT: true });
     /* 锁的是：卡标题不能是含中文的模板串。 */
     assert.ok(!/card-title', `流信息/.test(s), '卡标题仍是含中文的模板串');
     assert.ok(/\+\s*T\(' 秒'\)/.test(s), '时长单位仍是裸「 秒」');
@@ -816,7 +817,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：hash 的 toast 用全角冒号拼接，与词表 '计算失败: {e}' 不是同一个键，
    * 查询落空后英文模式回退中文。 */
   t('R43-04 哈希失败提示必须和词表同键', () => {
-    const s = readSrc('js/tools/hash.js', { keepT: true });
+    const s = srcText('js/tools/hash.js', { keepT: true });
     /* 锁的是：不能再用全角冒号拼接。 */
     assert.ok(!/toast\('计算失败：' \+/.test(s), '仍在用全角冒号拼接（与词表键不一致）');
     /* 锁的是：走带占位符的那条，且插入值已过人话层（R44 起的口径）。 */
@@ -826,7 +827,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：侧栏固定 224px、nav-scroll 又是 overflow-x:hidden，英文模块名
    * 没有省略号就会被硬切，末尾半个字母像渲染坏。 */
   t('R43-05 侧栏模块名要有省略号', () => {
-    const css = readSrc('css/app.css');
+    const css = srcText('css/app.css');
     /* 锁的是：侧栏文字要有省略号，否则英文模块名被硬切。 */
     assert.ok(/\.nav-item > span \{[\s\S]{0,220}?text-overflow: ellipsis/.test(css), '侧栏文字缺省略号');
     /* 锁的是：flex 子元素不加 min-width:0，overflow:hidden 不生效。 */
@@ -847,7 +848,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 锁的是：`.textarea` 在 app.css 里不存在（只有 `textarea.input`），
    * 挂这个类等于没有样式 —— 深色主题下是一块白底框。 */
   t('R43-07 乱码修复的输入框要挂存在的类', () => {
-    const s = readSrc('js/tools/mojibake-fix.js');
+    const s = srcText('js/tools/mojibake-fix.js');
     /* 锁的是：不能再挂不存在的 .textarea。 */
     assert.ok(!/class: 'textarea mono'/.test(s), '仍在用不存在的 .textarea 类');
     assert.ok(/class: 'input mono'/.test(s), '没有改挂 .input');
@@ -857,7 +858,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * —— 一次批量把 e.message 收敛到 errText 时，函数内部那条兜底也被改了，
    * 结果 errText 调用自己，栈溢出（实测过，lint 帮不上忙）。 */
   t('R44-01 errText 内部不能回调自己', () => {
-    const s = readSrc('js/api.js');
+    const s = srcText('js/api.js');
     const body = /function errText\(e\)[\s\S]{0,1600}?\n  \}/.exec(s);
     assert.ok(body, '抓不到 errText 函数体');
     /* 锁的是：函数体内不得出现 window.api.errText。 */
@@ -874,7 +875,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
       'js/tools/media/video-trim.js', 'js/tools/media/img-dedup.js', 'js/ui.js',
     ];
     for (const rel of files) {
-      const s = readSrc(rel);
+      const s = srcText(rel);
       /* 锁的是：状态行/吐司都不能再出现「✗ + 裸 e.message」。 */
       assert.ok(!/'✗ '\s*\+\s*e\.message/.test(s), rel + ' 仍有 ✗ + e.message 直出');
       assert.ok(!/toast\(e\.message,/.test(s), rel + ' 仍有 toast(e.message) 直出');
@@ -890,7 +891,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
       'js/tools/sys-tools.js', 'js/tools/file-tools.js',
     ];
     for (const rel of files) {
-      const s = readSrc(rel);
+      const s = srcText(rel);
       /* 锁的是：合法写法只有 `.window.api` 或 `(window.api` 或空格，不能是 \wwindow。 */
       assert.ok(!/[A-Za-z0-9_$]window\.api/.test(s), rel + ' 出现标识符与 window.api 粘连');
     }
@@ -927,7 +928,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   t('R51-01 拖拽落位动画必须有强制回流，且偏移量不再自抵消', () => {
     /* 用 raw 读，并以**代码锚点**定位（文件头注释里也有"落位动画"四个字，
      * 用它会锚到第 5 行，段落范围就落空了） */
-    const s = readSrc('js/card-drag.js', { raw: true });
+    const s = srcText('js/card-drag.js', { raw: true });
     const i = s.indexOf('const nowRect = rectOf(el)');
     assert.ok(i > 0, '没找到落位动画的代码段（锚点可能改了）');
     const seg = s.slice(i, i + 1600);
@@ -947,7 +948,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * 序号是「startPreview 自己领的」，永远比不过期 —— 摄像头会被重新打开，
    * 页面已销毁却没人能关。必须有显式的 disposed 标记，且三处齐备。 */
   t('R54-01 屏录页离页后不得由迟到的 camOn 重新打开摄像头', () => {
-    const s = readSrc('js/tools/media/screen-rec.js', { raw: true });
+    const s = srcText('js/tools/media/screen-rec.js', { raw: true });
     /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）。
      * 只能源码断言：复现条件是真实摄像头 + IPC 时序，CI 上无法构造。 */
     assert.ok(/let disposed = false;/.test(s), '没有 disposed 标记');
@@ -981,7 +982,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * uniqueTarget / moveFile / copyFile 任一抛错就冒到外层 finally，整批中断，
    * 已经压好的 results 随异常一起消失。两处提交都必须降级成单条失败。 */
   t('R55-01 目标体积压缩的单条提交失败不得毁掉整批', () => {
-    const s = readSrc('ipc/media-ffmpeg.js', { raw: true });
+    const s = srcText('ipc/media-ffmpeg.js', { raw: true });
     const a = s.indexOf('if (srcSize <= want) {');
     assert.ok(a > 0, '没找到"源文件已达标"分支');
     const segA = s.slice(a, a + 1400);
@@ -1005,7 +1006,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * 进程被杀时 err.message 是**完整命令行**，里面 -p<密码> 是明文；它会被
    * handle 包成信封、渲染层 toast 出去。runSeven 有脱敏，压缩这条路原先没有。 */
   t('R56-01 加密压缩的超时错误不得回显明文密码', () => {
-    const s = readSrc('ipc/seven-zip.js', { raw: true });
+    const s = srcText('ipc/seven-zip.js', { raw: true });
     /* 锁的是：这条修复的实现形态必须保持（缺了回归会重现）。
      * 只能源码断言：要复现得让 7z 真的超时，CI 上不可控。 */
     assert.ok(/function scrubPwd\(err, password\)/.test(s), '没有可复用的脱敏函数');
@@ -1026,7 +1027,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * 下次进页面又变回去（删除更糟，用户以为删干净了）。顺序也反了 ——
    * 先删图片再写盘，写盘失败会留下一条打不开的空图条目。 */
   t('R57-01 剪贴板置顶/删除要在写盘失败时回滚，密码框不得进自动填充', () => {
-    const s = readSrc('js/tools/security.js', { raw: true });
+    const s = srcText('js/tools/security.js', { raw: true });
     const p = s.indexOf("btn(item.pinned ? T('取消置顶') : T('置顶')");
     assert.ok(p > 0, '没找到置顶按钮');
     const segP = s.slice(p, p + 1200);
@@ -1057,7 +1058,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 外壳的收藏/最近使用写入原先裸 await：写盘失败时星标已亮、success 却不会弹，
    * 重启后收藏又消失。收藏必须回滚，最近使用至少不能让异常冒泡。 */
   t('R58-01 收藏写盘失败要回滚，最近使用写盘失败不得冒泡', () => {
-    const s = readSrc('js/app.js', { raw: true });
+    const s = srcText('js/app.js', { raw: true });
     const f = s.indexOf('async function toggleFavorite(');
     assert.ok(f > 0, '没找到 toggleFavorite');
     const segF = s.slice(f, f + 1400);
@@ -1090,7 +1091,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * type 是 clean，那个条件永远为假 —— 定时备份一次都没执行过，
    * 到点只发一条用户填的描述，看起来像备份完成。这是数据安全级缺陷。 */
   t('R65-01 定时备份必须与清理平级分派，不得再嵌进清扫循环', () => {
-    const s = readSrc('ipc/scheduler.js');
+    const s = srcText('ipc/scheduler.js');
     /* 锁的是：schedFire 必须按类型平级分派（clean / backup / 提醒）。
      * 只要备份又变回 clean 分支内部的 else-if，这条就会红。 */
     assert.ok(/if \(s\.type === 'clean'\) fireClean\(s\);[\s\S]{0,80}?else if \(s\.type === 'backup'\) fireBackup\(s\);/.test(s),
@@ -1109,7 +1110,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   /* 状态栏的内存百分比来自 os.totalmem()，虚拟化/受限容器里它可能返回 0，
    * 于是 1-0/0 得 NaN，界面显示「内存 NaN%」。硬件页早就防了，状态栏没防。 */
   t('R66-01 sys:stats 的内存百分比要在数据出口防 NaN', () => {
-    const s = readSrc('main.js');
+    const s = srcText('main.js');
     /* 锁的是：memPct 必须先判 totalMem > 0 再算 —— 防线要收在数据出口，
      * 否则每个订阅点（状态栏、进程页）都得各防一遍。 */
     assert.ok(/const memPct = totalMem > 0 \? /.test(s), 'memPct 没有防 totalMem 为 0');
@@ -1121,7 +1122,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
    * 而主进程这条链路发的是 job:progress —— 一条都收不到；同时 curJobId 从未赋值，
    * 「停止」只改文案、杀不掉任务，离页也留不下 keptJobId。 */
   t('R67-01 定时备份：进度订阅走 job:progress 且能认领 jobId', () => {
-    const s = readSrc('js/tools/scheduled-backup.js');
+    const s = srcText('js/tools/scheduled-backup.js');
     /* 锁的是：必须监听 job:progress —— JobPrefix.subscribe 只认 job:stream，
      * 用它订阅等于永远收不到进度，界面卡在「正在统计并复制…」。 */
     assert.ok(/api\.on\('job:progress'/.test(s), '没有订阅 job:progress');
@@ -1129,13 +1130,13 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
     assert.ok(/d\.kind !== 'backup'/.test(s), '没有按 kind 过滤');
     /* 锁的是：首个事件必须认领 id 存进 curJobId —— 否则停止/离页都杀不掉主进程的复制。 */
     assert.ok(/if \(!curJobId\) curJobId = d\.id;/.test(s), 'curJobId 没有被赋值');
-    const m = readSrc('ipc/fs-backup.js');
+    const m = srcText('ipc/fs-backup.js');
     /* 锁的是：开跑前补发一条 0 进度，扫描期（首个真实进度到来前）也能被认领与取消。 */
     assert.ok(/kind: 'backup', files: 0, size: 0/.test(m), '主进程没有补发初始进度');
   });
 
   t('R67-02 目录列举要带 mtime，备份历史才能按时间排序', () => {
-    const m = readSrc('ipc/fs-ops.js');
+    const m = srcText('ipc/fs-ops.js');
     /* 锁的是：children 项必须带 mtime ——「最近备份」按它倒序并显示时间，
      * 缺了就是恒 undefined：排序失真、时间列永远「—」。 */
     assert.ok(/isDir, size, files: n, mtime \}/.test(m), 'children 项没有 mtime');
@@ -1143,14 +1144,14 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R67-03 增量备份的停止文案不能说「已清理」', () => {
-    const s = readSrc('js/tools/scheduled-backup.js');
+    const s = srcText('js/tools/scheduled-backup.js');
     /* 锁的是：增量模式是直接写进上次的备份目录、写完的文件不会回滚，
      * 沿用全量的「已复制的文件已清理」会让用户以为目标还是干净的上一次备份。 */
     assert.ok(/增量模式下已复制完的文件会保留/.test(s), '增量停止文案仍是全量的「已清理」');
   });
 
   t('R67-04 备份历史的表格必须走 renderTable 的对象签名', () => {
-    const s = readSrc('js/tools/scheduled-backup.js');
+    const s = srcText('js/tools/scheduled-backup.js');
     /* 锁的是：必须用对象签名调用 renderTable（唯一支持的形态）。 */
     assert.ok(/renderTable\(\{/.test(s), 'renderTable 没有用对象签名');
     /* 锁的是：列定义要走 columns 数组，而不是把标题当第一个位置参数。 */
@@ -1160,7 +1161,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R71-01 PDF 页码范围必须先把两端夹进 [1,max] 再循环', () => {
-    const s = readSrc('js/tools/pdf-pages.js');
+    const s = srcText('js/tools/pdf-pages.js');
     /* 锁的是：`1-1000000000` 这种手滑输入，原来要跑十亿次循环靠 if 过滤，
      * 渲染进程会卡死几十秒（「删除这些页」看起来没反应）。 */
     assert.ok(/a = Math\.max\(1, a\)/.test(s), '区间左端没有夹取');
@@ -1170,7 +1171,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R72-01 音频剪辑的「起点」单位必须和主进程一致（秒）', () => {
-    const s = readSrc('js/tools/media/audio-cut.js');
+    const s = srcText('js/tools/media/audio-cut.js');
     /* 锁的是：placeholder 不能是 "00:00" —— 主进程只做 Number(ss)，
      * 时间码会变 NaN 被拦成「必须是秒数」，提示语与填写格式自相矛盾。 */
     assert.ok(!/placeholder: '00:00'/.test(s), '起点的 placeholder 仍是时间码');
@@ -1181,20 +1182,20 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R74-01 相似图比对的汉明距离要提前剪枝', () => {
-    const s = readSrc('js/tools/media/img-dedup.js');
+    const s = srcText('js/tools/media/img-dedup.js');
     /* 锁的是：距离一旦超过阈值就停 —— 大目录里 O(n²)×64 的比较会把界面卡住几十秒。 */
     assert.ok(/k < 64 && dist <= thresh/.test(s), '汉明距离循环没有提前退出');
   });
 
   t('R75-01 ffprobe 输出解析失败要给中文原因', () => {
-    const s = readSrc('ipc/media-ffmpeg.js');
+    const s = srcText('ipc/media-ffmpeg.js');
     /* 锁的是：JSON.parse(ffprobe.stdout) 必须包 try —— 损坏文件会抛
      * 「Unexpected end of JSON input」，用户看不出是文件问题。 */
     assert.ok(/无法解析该文件的音视频信息/.test(s), 'ffprobe 解析失败没有中文提示');
   });
 
   t('R76-01 重复文件查找要能中止大目录扫描', () => {
-    const s = readSrc('js/tools/file-tools.js');
+    const s = srcText('js/tools/file-tools.js');
     /* 锁的是：DEDUPE 是逐文件算 MD5，几十万文件要几分钟，必须有可点的停止按钮。 */
     assert.ok(/const stopDedupeBtn = btn\('停止'/.test(s), '查重页没有停止按钮');
     /* 锁的是：job id 由主进程生成，只能从 job:progress 认领，否则停止时无 id 可杀。 */
@@ -1204,8 +1205,8 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R77-01 局域网扫描要能中止（主进程早就支持，界面没接）', () => {
-    const s = readSrc('js/tools/lan-scan.js');
-    const m = readSrc('ipc/net-lan.js');
+    const s = srcText('js/tools/lan-scan.js');
+    const m = srcText('ipc/net-lan.js');
     /* 锁的是：界面必须有「停止」按钮，并且真的发 job:kill 去中止这一轮扫描。 */
     assert.ok(/const stopBtn = btn\('停止'/.test(s), '局域网扫描页没有停止按钮');
     /* 锁的是：job id 由主进程生成，只能从 job:progress 认领，否则停止时没 id 可杀。 */
@@ -1218,8 +1219,8 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R78-01 破坏性确认必须走 danger（覆盖 hosts / 删快捷项）', () => {
-    const net = readSrc('js/tools/net-tools.js');
-    const launch = readSrc('js/tools/launch.js');
+    const net = srcText('js/tools/net-tools.js');
+    const launch = srcText('js/tools/launch.js');
     /* 锁的是：还原 hosts 是拿备份整体覆盖系统文件，确认框必须 danger: true。 */
     const iHosts = net.indexOf("'还原 Hosts'");
     assert.ok(iHosts > 0, '找不到「还原 Hosts」确认框');
@@ -1231,7 +1232,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R79-01 本机端口扫描要有进度、能停止、防重入', () => {
-    const s = readSrc('js/tools/net-tools.js');
+    const s = srcText('js/tools/net-tools.js');
     /* 锁的是：主进程每 100 个端口发一次 kind:'ports' 的进度，界面必须订上并显示 done/total。 */
     assert.ok(/d\.kind !== 'ports'/.test(s), '端口扫描没有订阅 kind:ports 进度');
     /* 锁的是：扫 1-65535 要等一两分钟，必须有能真的杀主进程任务的停止按钮。 */
@@ -1241,7 +1242,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R80-01 PDF 页码页的「另存为」必须防重入', () => {
-    const s = readSrc('js/tools/pdf-pages.js');
+    const s = srcText('js/tools/pdf-pages.js');
     /* 锁的是：saveAs 里的 ++pagesRunSeq 又是"离页不写盘"的判据，双击两次会让
      * 第一个保存框选完路径后静默 return（用户以为存了，其实没存）。 */
     assert.ok(/guard\(saveAs,/.test(s), '「另存为」没有用 guard 防重入');
@@ -1251,7 +1252,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R81-01 图片打乱的像素上限要按十进制写、提示说人话', () => {
-    const s = readSrc('js/tools/media/img-scramble.js');
+    const s = srcText('js/tools/media/img-scramble.js');
     /* 锁的是：像素计数不能用 1024 进位（16*1024*1024 = 1677 万，和注释/提示都对不上）。 */
     assert.ok(/MAX_PIXELS = 16 \* 1000 \* 1000/.test(s), '像素上限还在用 1024 进位');
     /* 锁的是：超限提示要直接说「1600 万像素」，不能出现 MAX_PIXELS/1048576 这种「16 百万像素」。 */
@@ -1260,7 +1261,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R83-01 周期任务行的「删除」必须先确认（同页其余删除都确认）', () => {
-    const s = readSrc('js/tools/sys-tools.js');
+    const s = srcText('js/tools/sys-tools.js');
     /* 锁的是：删除一条「每天 03:00 自动备份」的配置原来是点一下就没，
      * 而同一页的结束进程 / 永久删除自启项 / 清空回收站都有 confirmBox ——
      * 列表行窄、删除按钮紧贴文字，误触成本不对等。 */
@@ -1274,7 +1275,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R83-02 定时备份在列表里不能被写成「自动清理临时文件」', () => {
-    const s = readSrc('js/tools/sys-tools.js');
+    const s = srcText('js/tools/sys-tools.js');
     /* 锁的是：SCHED 的类型里有 backup，但列表文案原来只有一个 else 兜「清理」，
      * 于是「每天 03:00 自动备份 D:\a → E:\b」被显示成「每天 03:00 自动清理
      * 本应用临时文件」、标签还是「提醒」—— 到点其实在复制整个目录。 */
@@ -1287,7 +1288,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
 t('R85-01 pdf-plus 两处页码范围都容错反向区间与波浪号', () => {
-  const s = readSrc('js/tools/pdf-plus.js');
+  const s = srcText('js/tools/pdf-plus.js');
   /* 锁的是：pdf-plus 里「生成 PDF」与「提取文字」各有一份内联的页码范围解析，
    * 原来只认 `-`、且不交换两端。同一串 `5-3` / `1~3` 在「PDF 页面管理」
    * （parseRange 会交换并认 `~`）能生效，在这两个功能里却静默无效。 */
@@ -1303,7 +1304,7 @@ t('R85-01 pdf-plus 两处页码范围都容错反向区间与波浪号', () => {
 });
 
 t('R86-01 sys-tools 三处慢查询在刷新/操作后必须绕过缓存', () => {
-  const s = readSrc('js/tools/sys-tools.js');
+  const s = srcText('js/tools/sys-tools.js');
   /* 锁的是：主进程给 RESTORE_LIST(60s) / RESTORE_STORAGE(120s) /
    * WINMGR.LIST(30s) 加了缓存，而这三个页面在「刷新」和每次写操作之后
    * 都重读一次 —— 不传 force 的话列表最多两分钟不变，用户会以为
@@ -1322,11 +1323,11 @@ t('R86-01 sys-tools 三处慢查询在刷新/操作后必须绕过缓存', () =>
 });
 
 t('R86-02 win-layout 与磁盘用量也走强制刷新', () => {
-  const wl = readSrc('js/tools/win-layout.js');
+  const wl = srcText('js/tools/win-layout.js');
   /* 锁的是：窗口布局页的「刷新」点下去仍是 30 秒前的窗口列表 ——
    * 刚关掉的窗口还在、刚打开的看不见。 */
   assert.ok(/WINMGR\.LIST, \{ force: true \}/.test(wl), '窗口布局页枚举窗口没有绕缓存');
-  const st = readSrc('js/tools/sys-tools.js');
+  const st = srcText('js/tools/sys-tools.js');
   /* 锁的是：离开再回来时磁盘容量仍读 60 秒缓存，插拔 U 盘看不出来。 */
   assert.ok(/function loadDisks\(force\)/.test(st), 'loadDisks 没有 force 参数');
   assert.ok(/SYS\.HW_INFO, !!force\)/.test(st), '磁盘用量没有把 force 传下去');
@@ -1335,7 +1336,7 @@ t('R86-02 win-layout 与磁盘用量也走强制刷新', () => {
 });
 
 t('R87-01 内容搜索遇到灾难性回溯：首个超时就整趟停，并说清原因', () => {
-  const s = readSrc('ipc/content-search.js');
+  const s = srcText('ipc/content-search.js');
   /* 锁的是：正则超时只跳过当个文件、继续扫下一个 —— 灾难性回溯是表达式本身
    * 的性质，200 个文本文件的目录要空转 10 分钟（每个 3 秒），进度条一直在动、
    * 命中一直是 0，用户会以为只是"搜得慢"。 */
@@ -1349,8 +1350,8 @@ t('R87-01 内容搜索遇到灾难性回溯：首个超时就整趟停，并说�
 });
 
 t('R88-01 内容搜索的正则改为按批复用同一个 worker（不再每文件起一个）', () => {
-  const m = readSrc('ipc/content-search.js');
-  const w = readSrc('lib/regex-worker.js');
+  const m = srcText('ipc/content-search.js');
+  const w = srcText('lib/regex-worker.js');
   /* 锁的是：每文件调一次 run()，实测单次 24ms 里 23ms 是 worker 启动——
    * 50 个文件 1100ms，批量后 29ms，差 38 倍。 */
   assert.ok(/RegexWorker\.runMany\(q, ci \? 'gi' : 'g', items/.test(m), '主进程没走批量接口');
@@ -1364,7 +1365,7 @@ t('R88-01 内容搜索的正则改为按批复用同一个 worker（不再每文
 });
 
 t('R90-01 正则测试页的「替换」真的算出替换结果', () => {
-  const s = readSrc('js/tools/json-regex.js');
+  const s = srcText('js/tools/json-regex.js');
   /* 锁的是：页面有替换输入框、替换结果框、复制按钮，desc 还写着「批量替换」，
    * 但 fire() 从没读过 replaceIn、也没往 replOut 写过 —— 用户填好替换串
    * 只看到一个空盒子，复制按钮永远复制空字符串。 */
@@ -1380,7 +1381,7 @@ t('R90-01 正则测试页的「替换」真的算出替换结果', () => {
 });
 
 t('R90-02 PDF 转图片的清晰度夹取、翻译截断要说出来', () => {
-  const s = readSrc('js/tools/office.js');
+  const s = srcText('js/tools/office.js');
   /* 锁的是：input 的 max=4 只挡步进按钮，用户直接敲 40 就按 40 倍渲染 ——
    * A4 单页 23800px 宽、约 3GB 的 canvas，渲染线程崩溃白屏。 */
   assert.ok(/const scale = Number\.isFinite\(rawScale\) \? Math\.min\(4, Math\.max\(1, rawScale\)\) : 2;/.test(s),
@@ -1394,7 +1395,7 @@ t('R90-02 PDF 转图片的清晰度夹取、翻译截断要说出来', () => {
 });
 
 t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄悄换成 10MB', () => {
-  const s = readSrc('js/tools/office.js');
+  const s = srcText('js/tools/office.js');
   /* 锁的是：pdf-tools 的 status span 创建了、塞进卡片了，四个操作却只弹 toast ——
    * 卡片底部永远空一行，toast 消失后用户再看不出结果存在哪。 */
   assert.ok(/status\.innerHTML = '<span class="status-ok">✓ 已合并 \{v0\} 份<\/span>/.test(s),
@@ -1403,7 +1404,7 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
   assert.ok(/✓ 已提取 \{v0\} 页/.test(s), '提取没有写状态行');
   assert.ok(/✓ 已拆分为 \{v0\} 个文件/.test(s), '拆分没有写状态行');
   assert.ok(/✓ 已旋转 \{v0\}°/.test(s), '旋转没有写状态行');
-  const ft = readSrc('js/tools/file-tools.js');
+  const ft = srcText('js/tools/file-tools.js');
   /* 锁的是：`parseInt(0.5) || 10` —— 想要 0.5MB 分片，得到 10MB，粗了 20 倍。 */
   assert.ok(!/parseInt\(sizeIn\.value\) \|\| 10/.test(ft), '分片大小还在用 `|| 10` 兜底');
   /* 锁的是：非法输入仍然被静默替换成默认值，用户以为按自己的值分了。 */
@@ -1411,7 +1412,7 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
 });
 
 t('R93-01 端口扫描收尾后的「停止」不能把状态卡在正在停止；PNG+指定质量要说明滑杆无效', () => {
-  const net = readSrc('js/tools/net-tools.js');
+  const net = srcText('js/tools/net-tools.js');
   /* 锁的是：没有 scanning 标记 —— 对话框在扫描刚结束那一瞬仍是「正在停止…」，
    * JOB.KILL 抛错被吞掉，状态永远停在那一句，结果表却已画出来。 */
   assert.ok(/let scanning = false;/.test(net), '没有扫描中标记');
@@ -1420,7 +1421,7 @@ t('R93-01 端口扫描收尾后的「停止」不能把状态卡在正在停止�
   /* 锁的是：KILL 之后不校正状态 —— 又回到卡在「正在停止…」。 */
   assert.ok(/if \(!scanning\) status\.textContent = '已停止扫描';/.test(net), 'KILL 后没有校正状态行');
 
-  const ic = readSrc('js/tools/media/img-compress.js');
+  const ic = srcText('js/tools/media/img-compress.js');
   /* 锁的是：选 PNG + 指定质量时滑杆仍可调 —— toDataURL 忽略 quality，
    * 用户调到 10 发现体积一点没变（甚至更大）。 */
   assert.ok(/const pngAtQuality = fmtSel\.value === 'image\/png' && modeSel\.value === 'quality';/.test(ic),
@@ -1430,7 +1431,7 @@ t('R93-01 端口扫描收尾后的「停止」不能把状态卡在正在停止�
 });
 
 t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理）', () => {
-  const vf = readSrc('js/tools/media/video-frames.js');
+  const vf = srcText('js/tools/media/video-frames.js');
   /* 锁的是：宽度仍走 `+value || 0` 再 Math.max(1) —— 敲 `abc` 得到 1px。 */
   assert.ok(/if \(!Number\.isFinite\(wv\) \|\| wv <= 0\) \{/.test(vf), '抽帧宽度没有校验');
   /* 锁的是：校验了却没有中止（照样弹目录框、照样导出 1px 图）。 */
@@ -1438,7 +1439,7 @@ t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理�
   /* 锁的是：只改校验、请求参数仍用旧表达式 —— 等于没改。 */
   assert.ok(/width: widthParam/.test(vf), '抽帧请求没有用校验后的宽度');
 
-  const ib = readSrc('js/tools/media/img-batch.js');
+  const ib = srcText('js/tools/media/img-batch.js');
   /* 锁的是：宽/高仍用 `Math.max(1, Math.round(+el.value) || 0)` —— 整批压成 1px。 */
   assert.ok(/const dimOf = \(el, label\) => \{/.test(ib), '批量处理的宽高没有校验');
   /* 锁的是：在建输出目录之后才报错，留一个空目录。 */
@@ -1449,11 +1450,11 @@ t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理�
 });
 
 t('R95-01 随机字符串的「长度上限」只提示一次；链条「包名」不能当路径用', () => {
-  const dev = readSrc('js/tools/dev.js');
+  const dev = srcText('js/tools/dev.js');
   /* 锁的是：toast 仍在 1000 次的循环体里 —— 长度填 10 万会被同一条提示糊满屏幕。 */
   assert.ok(/if \(i === 0 && wantLen > len\) toast\('长度上限 65536', 'warn'\);/.test(dev),
     '长度上限提示没有收成一次');
-  const ch = readSrc('js/tools/chain.js');
+  const ch = srcText('js/tools/chain.js');
   /* 锁的是：包名原样拼进 `dir + '/' + name + '.zip'` —— 填 ..\..\x 就写出源目录外。 */
   const safeLine = ch.split('\n').find((l) => l.includes('const safeName =')) || '';
   assert.ok(safeLine.includes('name.replace(/[\\\\/:*?"<>|]/g, \'_\')'),
@@ -1463,7 +1464,7 @@ t('R95-01 随机字符串的「长度上限」只提示一次；链条「包名�
 });
 
 t('R96-01 文本统计两把尺要一致；Title Case 不能把 don\'t 拆成 Don\'T', () => {
-  const tt = readSrc('js/tools/text-tools.js');
+  const tt = srcText('js/tools/text-tools.js');
   /* 锁的是：「不含空白」用 UTF-16 码元、总字符用码点 —— 含 emoji 时
    * 不含空白会比总字符还大，两个数字并排自相矛盾。 */
   assert.ok(/const noSpace = \[\.\.\.text\.replace\(\/\\s\/g, ''\)\]\.length;/.test(tt),
@@ -1478,7 +1479,7 @@ t('R96-01 文本统计两把尺要一致；Title Case 不能把 don\'t 拆成 Do
 });
 
 t('R97-01 浏览器演示模式写满 localStorage 时不能静默成功', () => {
-  const api = readSrc('js/api.js');
+  const api = srcText('js/api.js');
   /* 锁的是：lsSet 仍空 catch 吞掉 QuotaExceededError，STORE.SET 照旧回 true。 */
   assert.ok(/catch \(e\) \{ return false; \}/.test(api), 'lsSet 没有把写入失败返回给调用方');
   /* 锁的是：模拟分支直接 return true，界面会弹「已保存」而内容已经丢了。 */
@@ -1488,7 +1489,7 @@ t('R97-01 浏览器演示模式写满 localStorage 时不能静默成功', () =>
 });
 
 t('R97-02 剪贴板预览截断要留痕', () => {
-  const src = readSrc('js/clip-actions.js');
+  const src = srcText('js/clip-actions.js');
   /* 锁的是：预览仍是裸 slice(0,600)，用户看不出后面还有内容。 */
   assert.ok(!/textContent = \(clip && clip\.text \? clip\.text : ''\)\.slice\(0, 600\)/.test(src), '剪贴板预览仍是硬切 600 字');
   /* 锁的是：超长时要有省略号与「全文 N 字」说明。 */
@@ -1497,7 +1498,7 @@ t('R97-02 剪贴板预览截断要留痕', () => {
 });
 
 t('R98-01 三栏对比必须按内容对齐（否则合并会多行/丢尾行）', () => {
-  const d3 = readSrc('js/tools/diff3.js');
+  const d3 = srcText('js/tools/diff3.js');
   /* 锁的是：页面又退回按行号逐行比较 —— 中间插/删一行后面全错位。 */
   assert.ok(/window\.Diff3Align/.test(d3), '三栏对比没有使用 LCS 对齐');
   /* 锁的是：对齐失败时也要有兜底，不能整页空白。 */
@@ -1505,7 +1506,7 @@ t('R98-01 三栏对比必须按内容对齐（否则合并会多行/丢尾行）
   /* 锁的是：行号列回到「槽序号」，插入行会显示一个对不上原文的行号。 */
   assert.ok(!/String\(r\.i \+ 1\)\)\)/.test(d3), '行号列仍在用槽序号');
   /* 锁的是：lib 必须排在页面脚本之前，否则 window.Diff3Align 恒为 undefined。 */
-  const html = readSrc('index.html', { raw: true });
+  const html = srcText('index.html', { raw: true });
   const libAt = html.indexOf('lib/diff3-align.js');
   const toolAt = html.indexOf('js/tools/diff3.js');
   /* 锁的是：脚本顺序反了（工具先加载，对齐算法还没挂到 window）。 */
@@ -1513,7 +1514,7 @@ t('R98-01 三栏对比必须按内容对齐（否则合并会多行/丢尾行）
 });
 
 t('R99-01 批量处理：无扩展名的源图不能产出「没有扩展名」的文件', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：输出名仍用 `replace(/\.\w+$/)`，源文件没有扩展名时正则不命中，
    * 写出一个 JPEG 字节但没有 .jpg 的文件。 */
   assert.ok(/const name = baseName\.replace\(\/\\\.\[\^\.\]\+\$\/, ''\) \+ wantExt;/.test(src), '输出名没有强制补扩展名');
@@ -1522,7 +1523,7 @@ t('R99-01 批量处理：无扩展名的源图不能产出「没有扩展名」�
 });
 
 t('R100-01 进制转换要接受 0x / 0b / 0o 前缀', () => {
-  const src = readSrc('js/tools/convert.js');
+  const src = srcText('js/tools/convert.js');
   /* 锁的是：带前缀的输入被当成「包含非法字符」—— 用户以为不支持十六进制。 */
   assert.ok(/const prefix = from === 16 \? \/\^0x\/i/.test(src), '没有识别 0x 前缀');
   /* 锁的是：剥完前缀变成空串（如只输入 0x）时仍要报错，不能抛 BigInt 的英文异常。 */
@@ -1530,7 +1531,7 @@ t('R100-01 进制转换要接受 0x / 0b / 0o 前缀', () => {
 });
 
 t('R101-01 哈希页点已选中的标签不应切回另一个标签', () => {
-  const src = readSrc('js/tools/hash.js', { keepT: true });
+  const src = srcText('js/tools/hash.js', { keepT: true });
   /* 锁的是：原来「文本校验」按钮写成 tab==='file'? 'text':'file'，
    * 在文本页再点一次会跳回文件页，用户以为点错了。 */
   assert.ok(!/switchTab\('file' === tab \? 'text' : 'file'\)/.test(src), '文本校验按钮仍在做反向切换');
@@ -1538,15 +1539,15 @@ t('R101-01 哈希页点已选中的标签不应切回另一个标签', () => {
 });
 
 t('R102-01 便签勾选写盘失败后界面要退回真实状态', () => {
-  const src = readSrc('js/tools/life.js');
+  const src = srcText('js/tools/life.js');
   /* 锁的是：mutate 失败后只弹 toast、不重画列表，勾选框一直显示「已勾上」，
    * 用户以为存下了，实际磁盘里没变。 */
   assert.ok(/mutate\(\(cur\) => \{\s*const t = cur\.find\(x => x\.id === it\.id\);\s*if \(t\) t\.done = cb\.checked;\s*\}\)\.catch\(\(\) => \{ load\(\)\.catch\(\(\) => \{\}\); \}\)/.test(src), '勾选失败后没有重画列表');
 });
 
 t('R103-01 工具参数自动保存失败要说一次原因', () => {
-  const src = readSrc('js/app.js');
-  const dict = readSrc('js/i18n.js');
+  const src = srcText('js/app.js');
+  const dict = readI18n();
   /* 锁的是：STORE.SET 的 rejection 被 `.catch(() => {})` 吞掉，
    * 参数只在内存里生效，重启后静默回默认值。 */
   assert.ok(/paramSaveWarned/.test(src) && /app\.paramSaveFail/.test(src), '参数保存失败没有提示');
@@ -1555,9 +1556,9 @@ t('R103-01 工具参数自动保存失败要说一次原因', () => {
 });
 
 t('R106-01 主进程保存数据文件失败要通知界面一次', () => {
-  const main = readSrc('main.js');
-  const app = readSrc('js/app.js');
-  const dict = readSrc('js/i18n.js');
+  const main = srcText('main.js');
+  const app = srcText('js/app.js');
+  const dict = readI18n();
   /* 锁的是：flushStore 的 catch 只写 console，store:set 早已返回成功 ——
    * 磁盘满时设置/笔记看着保存了，重启后全部回旧值。 */
   assert.ok(/storeFailNotified/.test(main), '没有「只提示一次」的闸');
@@ -1569,18 +1570,18 @@ t('R106-01 主进程保存数据文件失败要通知界面一次', () => {
 });
 
 t('R107-01 多屏截图不能默认取第一个捕获源', () => {
-  const src = readSrc('ipc/snip.js');
+  const src = srcText('ipc/snip.js');
   /* 锁的是：`find(...display_id...) || sources[0]` —— 驱动拿不到 display_id 时，
    * 副屏截图会拿到主屏画面，遮罩铺在副屏、底图却是主屏，框选内容全错。 */
   assert.ok(!/find\(s => s\.display_id === String\(display\.id\)\)\s*\|\|\s*sources\[0\]/.test(src), '仍然无条件回退到 sources[0]');
   assert.ok(/String\(primary\.id\) === String\(display\.id\)/.test(src), '缺少「只有主屏才兜底」的判据');
   /* 锁的是：主进程 SCREEN.CAPTURE（标签拖出的跟手预览）同一处兜底。 */
-  const main = readSrc('main.js');
+  const main = srcText('main.js');
   assert.ok(!/find\(s => s\.display_id === String\(display\.id\)\)\s*\|\|\s*sources\[0\]/.test(main), 'SCREEN.CAPTURE 仍无条件回退到 sources[0]');
 });
 
 t('R108-01 批量处理选 PNG 时质量滑杆要禁用并说明', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：canvas.toDataURL('image/png', q) 忽略 q，滑杆照样能拖 ——
    * 用户调到 60 以为文件会变小，输出一点没变。 */
   assert.ok(/function syncQuality\(\)/.test(src), '没有同步质量的函数');
@@ -1593,7 +1594,7 @@ t('R108-01 批量处理选 PNG 时质量滑杆要禁用并说明', () => {
 });
 
 t('R109-01 正则替换结果被截断时要有可见说明', () => {
-  const src = readSrc('js/tools/json-regex.js');
+  const src = srcText('js/tools/json-regex.js');
   /* 锁的是：文本超 20 万字符时只替换了前一段，替换结果卡片却没有任何提示，
    * 用户复制去覆盖原文件会丢后半段内容。 */
   assert.ok(/const truncHint = div\('field-hint', ''\)/.test(src), '没有截断提示元素');
@@ -1604,7 +1605,7 @@ t('R109-01 正则替换结果被截断时要有可见说明', () => {
 });
 
 t('R110-01 保活复用页接住拖拽时的提示要走 i18n', () => {
-  const src = readSrc('js/ui.js');
+  const src = srcText('js/ui.js');
   /* 锁的是：consumePendingDrop 里的「已忽略 N 个不支持的文件」是写死的中文，
    * 而同一件事在 dropzone.onFiles 里走的是 TV('list.ignored' / 'list.dup')。 */
   /* 锁的是：忽略提示的硬编码中文（英文界面下复用页弹中文，与主路径不一致）。 */
@@ -1617,7 +1618,7 @@ t('R110-01 保活复用页接住拖拽时的提示要走 i18n', () => {
 });
 
 t('R110-02 批量查完体积回填目录时也要走 i18n', () => {
-  const src = readSrc('js/ui.js');
+  const src = srcText('js/ui.js');
   /* 锁的是：flushSizes 回填时写死 `'文件夹'`，而 fillSize 的即时路径走的是
    * TT('list.folder') —— 英文界面下同一列表里先出现的行显示 Folder，
    * 后补上的行变成「文件夹」。 */
@@ -1627,8 +1628,8 @@ t('R110-02 批量查完体积回填目录时也要走 i18n', () => {
 });
 
 t('R111-01 拖拽文件夹提示用标志位而不是比对中文文案', () => {
-  const src = readSrc('js/ui.js');
-  const dict = readSrc('js/i18n.js');
+  const src = srcText('js/ui.js');
+  const dict = readI18n();
   /* 锁的是：dragleave 里用 `textContent === '松开即可导入整个文件夹'` 判断
    * 「提示是否显示」。这句一旦走 i18n，英文界面下比较恒假，提示语再也
    * 还原不回来（拖拽区永久停在「松开即可导入…」）。 */
@@ -1649,7 +1650,7 @@ t('R111-01 拖拽文件夹提示用标志位而不是比对中文文案', () => 
 });
 
 t('R112-01 音频剪辑的状态机不能靠中文文案判断', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：离页/回页用 `/处理中/`、`/^已离开页面/` 去测 status.textContent。
    * 这两句都走 T()，英文界面下是 "Working…" / "Left the page…"，
    * 中文正则永远不匹配 —— 离页不写「结果不再写回」，回来也不清，
@@ -1663,7 +1664,7 @@ t('R112-01 音频剪辑的状态机不能靠中文文案判断', () => {
 });
 
 t('R113-01 自启项「禁用」失败要回滚备份记录', () => {
-  const src = readSrc('ipc/sys-info.js');
+  const src = srcText('ipc/sys-info.js');
   /* 锁的是：先写 autostartBackup 再 reg delete，删除失败（HKLM 非管理员）时
    * 备份里留下一条「已禁用」，界面把它列进已禁用列表，而它其实仍在自启。 */
   /* 锁的是：删除动作必须包在 try 里，失败要能用操作前的快照回滚。 */
@@ -1674,7 +1675,7 @@ t('R113-01 自启项「禁用」失败要回滚备份记录', () => {
 });
 
 t('R114-01 手动检查更新不能走 electron-updater 的默认「自动下载 + 退出静默安装」', () => {
-  const src = readSrc('ipc/update.js');
+  const src = srcText('ipc/update.js');
   /* 锁的是：electron-updater 的 autoDownload / autoInstallOnAppQuit 默认都是 true。
    * 「手动检查更新」这条路径原来只关掉了便携版与 app-update.yml 两个条件，
    * 于是关掉自动更新开关的用户点一下「检查更新」，新版就被静默下载，
@@ -1687,7 +1688,7 @@ t('R114-01 手动检查更新不能走 electron-updater 的默认「自动下载
 });
 
 t('R115-01 三栏对比合并模式：「采用基准」必须算已决定', () => {
-  const src = readSrc('js/tools/diff3.js');
+  const src = srcText('js/tools/diff3.js');
   /* 锁的是：待定徽标原来用 `choice.get(i) === 'base'` 判断「还没决定」。
    * 冲突行的默认选择正好是基准，于是用户明确点了「基准」（合法决定：保留原稿）
    * 之后，徽标仍显示「还有 N 行冲突未决定」，用户以为点击没生效。 */
@@ -1700,7 +1701,7 @@ t('R115-01 三栏对比合并模式：「采用基准」必须算已决定', () 
 });
 
 t('R116-01 正则测试页的 Worker 结果回写要先比序号', () => {
-  const src = readSrc('js/tools/json-regex.js');
+  const src = srcText('js/tools/json-regex.js');
   /* 锁的是：匹配跑在 Worker 里（最长 3 秒）、输入是 debounce 触发的。
    * 没有轮次序号时，改完表达式后上一轮的 promise 仍会 resolve，把旧正则的
    * 匹配写进结果框和状态行 —— 界面显示"新正则匹配到了这些"，结论是错的。 */
@@ -1711,7 +1712,7 @@ t('R116-01 正则测试页的 Worker 结果回写要先比序号', () => {
 });
 
 t('R117-01 工具卡片的收藏星标要能用键盘操作', () => {
-  const src = readSrc('js/app.js');
+  const src = srcText('js/app.js');
   /* 锁的是：卡片本身是 makeButtonLike（Tab 能到、回车打开），而星标是嵌在
    * 卡片里的纯 div —— 键盘用户只能打开工具、永远收藏不了。工具卡是首页主入口，
    * 收藏又是高频操作，这条缺口在「能用键盘走完整个应用」的口径下是硬伤。 */
@@ -1723,7 +1724,7 @@ t('R117-01 工具卡片的收藏星标要能用键盘操作', () => {
 });
 
 t('R118-01 端口扫描的 scanning 标记不能在校验之前置位', () => {
-  const src = readSrc('js/tools/net-tools.js');
+  const src = srcText('js/tools/net-tools.js');
   /* 锁的是：`scanning = true` 原来写在「端口为空 / 端口过多」两处 return 之前。
    * 用户输错范围点开始 → 立即 return，但 scanning 永远停在 true，
    * 之后点「停止」会一直提示「还没拿到任务号，请稍候」，而实际什么都没在跑。 */
@@ -1736,7 +1737,7 @@ t('R118-01 端口扫描的 scanning 标记不能在校验之前置位', () => {
 });
 
 t('R119-01 CLI 不能把 hash 的读取失败退出码改回 0', () => {
-  const src = readSrc('cli/hehe-cli.js');
+  const src = srcText('cli/hehe-cli.js');
   /* 锁的是：cmdHash 是流式读文件，读取出错只能先 process.exitCode = 1；
    * 原结尾 `process.exitCode = main(process.argv)` 会把它无条件覆盖回 0，
    * 脚本里 `hehe-cli hash 坏文件 || …` 永远不触发，用户以为校验成功。 */
@@ -1746,7 +1747,7 @@ t('R119-01 CLI 不能把 hash 的读取失败退出码改回 0', () => {
 });
 
 t('R120-01 时间戳工具：切秒/毫秒要同步刷新「日期→时间戳」回显', () => {
-  const src = readSrc('js/tools/convert.js');
+  const src = srcText('js/tools/convert.js');
   /* 锁的是：unitSel 的 change 只调了 fireTs()，于是「日期 → 时间戳」卡片里
    * 的回显与「复制上方时间戳」停在旧单位 —— 界面标着毫秒、复制出来是秒，
    * 相差 1000 倍且没有任何提示。 */
@@ -1757,7 +1758,7 @@ t('R120-01 时间戳工具：切秒/毫秒要同步刷新「日期→时间戳�
 });
 
 t('R123-01 乱码修复：「用这个结果重新分析」不能被防重入挡掉', () => {
-  const src = readSrc('js/tools/mojibake-fix.js');
+  const src = srcText('js/tools/mojibake-fix.js');
   /* 锁的是：analyzeBtn 的处理器被 guard() 包住，而这段按钮处在 render() 里，
    * render() 又是在 analyzeOnce() 内部调用的 —— 此刻 busy 仍为 true。
    * 直接 click() 会被当成连点静默丢弃，按钮永远没反应。 */
@@ -1768,7 +1769,7 @@ t('R123-01 乱码修复：「用这个结果重新分析」不能被防重入挡
 });
 
 t('R124-01 定时备份：id 还没到就点停止，必须补杀而不是只改文案', () => {
-  const src = readSrc('js/tools/scheduled-backup.js');
+  const src = srcText('js/tools/scheduled-backup.js');
   /* 锁的是：job id 只能从首个 job:progress 里认领。用户点停止早于这个事件时
    * curJobId 仍是 null，旧实现直接退订 + 写「已停止：已复制的文件已清理」——
    * 主进程的复制其实还在写盘，界面给的是假结论。 */
@@ -1782,7 +1783,7 @@ t('R124-01 定时备份：id 还没到就点停止，必须补杀而不是只改
 });
 
 t('R125-01 日历过夜后「今天」不能停在昨天', () => {
-  const src = readSrc('js/tools/life.js');
+  const src = srcText('js/tools/life.js');
   /* 锁的是：工具箱常驻后台，用户开着过夜很常见。today 若是 render 时的
    * 固定值，第二天整月高亮仍停在昨天，「今天」按钮也跳回昨天 ——
    * 而它是用户唯一的纠正入口。 */
@@ -1794,7 +1795,7 @@ t('R125-01 日历过夜后「今天」不能停在昨天', () => {
 });
 
 t('R126-01 自启项的「刷新」必须绕过 120 秒缓存', () => {
-  const src = readSrc('js/tools/sys-tools.js');
+  const src = srcText('js/tools/sys-tools.js');
   /* 【force 必须能传进来】autostart:inventory 在主进程有 120 秒 TTL 缓存（单次约 4.5 秒）。
    * R303 把 loadExtra 的具体实现拆到了 lib/autostart-extra.js，sys-tools 只做委托；
    * 因此 force 透传在 lib 里验，刷新按钮接线仍在 sys-tools 里验。 */
@@ -1808,8 +1809,8 @@ t('R126-01 自启项的「刷新」必须绕过 120 秒缓存', () => {
 });
 
 t('R127-01 安装版检查更新必须给出真实 Release 链接', () => {
-  const src = readSrc('ipc/update.js');
-  const panel = readSrc('lib/settings-panel.js', { keepT: true });
+  const src = srcText('ipc/update.js');
+  const panel = srcText('lib/settings-panel.js', { keepT: true });
   /* 锁的是：electron-updater 分支原来只回 current/latest/hasUpdate/engine/notes，
    * 设置页按 r.assetUrl 判空后回退到 r.htmlUrl —— 安装版点「检查更新」会显示
    * 「请到 GitHub Releases 下载：undefined」，用户拿不到可点的地址。 */
@@ -1823,7 +1824,7 @@ t('R127-01 安装版检查更新必须给出真实 Release 链接', () => {
 });
 
 t('R127-02 自启项写入/删除必须限定在 Run 白名单内', () => {
-  const src = readSrc('ipc/sys-info.js');
+  const src = srcText('ipc/sys-info.js');
   /* 锁的是：AUTOSTART.DELETE/ENABLE 的 key 来自渲染层。原实现直接交给
    * reg add/delete，等于把「改写 HKCU/HKLM 任意注册表值」的能力暴露给渲染层；
    * 而且 item 缺失时 `item.key` 会抛 TypeError。 */
@@ -1838,7 +1839,7 @@ t('R127-02 自启项写入/删除必须限定在 Run 白名单内', () => {
 });
 
 t('R127-03 空回收站不能报「清空失败」', () => {
-  const src = readSrc('ipc/sys-info.js');
+  const src = srcText('ipc/sys-info.js');
   /* 锁的是：Clear-RecycleBin 在空回收站上会非零退出。原实现用 ps() 直抛，
    * 用户点「清空回收站」看到红字错误，以为功能坏了。 */
   /* 锁的是：失败要先识别「空」这种目标已达成的状态。 */
@@ -1848,7 +1849,7 @@ t('R127-03 空回收站不能报「清空失败」', () => {
 });
 
 t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', () => {
-  const src = readSrc('js/tools/text-tools.js');
+  const src = srcText('js/tools/text-tools.js');
   /* 锁的是：自动保存原来要求 curName 非空。新建笔记后没手动保存过，
    * 写再久也不会落盘，界面却写着「自动保存 30 秒」。 */
   /* 锁的是：定时器只按正文且内容有变化才保存（空的/没改的不白写一次 IPC）；离页要静默保存一次。 */
@@ -1861,8 +1862,8 @@ t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', 
 });
 
 t('R128-01 端口扫描的进度必须按本轮 token 隔离，离页要停', () => {
-  const ipc = readSrc('ipc/net-lan.js');
-  const ui = readSrc('js/tools/net-tools.js');
+  const ipc = srcText('ipc/net-lan.js');
+  const ui = srcText('js/tools/net-tools.js');
   /* 锁的是：job:progress 是全局广播。多个窗口同时扫描时，只按 kind:'ports'
    * 过滤会把别的窗口的进度画进本页，并把 curJobId 换成别人的任务号 ——
    * 「停止」随后对非属主任务发 KILL（被拒），本页自己的扫描反而停不掉。
@@ -1880,19 +1881,19 @@ t('R128-01 端口扫描的进度必须按本轮 token 隔离，离页要停', ()
   assert.ok(/if \(jid && \(!window\.shouldKillJob \|\| window\.shouldKillJob\(jid\)\)\)/.test(ui), '离页没有按分级杀任务');
   /* 锁的是：局域网扫描同属 kill 档，离页只作废界面不杀任务会白跑 10–30 秒。
    * 以及首条进度必须让渲染层立刻拿到 job id。 */
-  const lan = readSrc('js/tools/lan-scan.js');
+  const lan = srcText('js/tools/lan-scan.js');
   assert.ok(/send\('job:progress', \{ id, kind: 'lan', token, phase: 'scan', done: 0, total: hosts\.length, found: 0 \}\)/.test(ipc), '局域网扫描没有立即发 id');
   /* 锁的是：lan-scan 离页既要注册钩子，也要真的对 job 发 KILL，而不是只复位界面。 */
   assert.ok(/window\.registerPageLifecycle\('lan-scan'/.test(lan) && /invoke\(Channels\.CHANNELS\.JOB\.KILL, jid\)/.test(lan), '局域网扫描离页没有杀任务');
 });
 
 t('R131-01 pdf.js 文档用完必须 destroy，避免 worker/内存累积', () => {
-  const office = readSrc('js/tools/office.js');
+  const office = srcText('js/tools/office.js');
   /* 锁的是：PDF 转图片与文档预览各建一份 pdf 文档，两处都必须 destroy。 */
   assert.strictEqual((office.match(/pdf\.destroy\(\)/g) || []).length, 2, 'office.js 有 pdf 文档没有 destroy');
   /* 锁的是：销毁必须放在 finally，提前 return/抛错也要释放 worker。 */
   assert.strictEqual((office.match(/let pdf = null;/g) || []).length, 2, 'office.js 的 pdf 变量没有提到 try 外');
-  const plus = readSrc('js/tools/pdf-plus.js');
+  const plus = srcText('js/tools/pdf-plus.js');
   /* 锁的是：PDF 提取文字同样要 destroy，否则每次提取都留一份页面缓存。 */
   const iLet = plus.indexOf('let pdf = null;');
   const iFin = plus.indexOf('} finally {', iLet);
@@ -1901,7 +1902,7 @@ t('R131-01 pdf.js 文档用完必须 destroy，避免 worker/内存累积', () =
 });
 
 t('R132-01 快速扫描启动失败必须退订，避免下次任务被重复接收', () => {
-  const src = readSrc('js/tools/file-tools.js');
+  const src = srcText('js/tools/file-tools.js');
   /* 锁的是：SEARCH.QUICK 失败时只改标签、不退订，残余监听器会在下一次
    * qs 任务里与新监听器同时 append，同一批结果出现两遍。 */
   assert.ok(/if \(runToken !== quickRunSeq\) return;[\s\S]{0,700}quickUnsub\(\); quickUnsub = null;/.test(src), '快扫失败路径没有退订');
@@ -1910,16 +1911,16 @@ t('R132-01 快速扫描启动失败必须退订，避免下次任务被重复接
 });
 
 t('R133-01 音频剪辑/视频截帧的过期 finally 不能复位新一轮状态', () => {
-  const a = readSrc('js/tools/media/audio-cut.js');
+  const a = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：旧 IPC 返回时无条件把 running/按钮复位，会让新一轮并发起第二个 ffmpeg。 */
   assert.ok(/if \(runToken === cutRunSeq\) \{ goBtn\.disabled = false; running = false; \}/.test(a), 'audio-cut 的 finally 没有按轮次收口');
-  const v = readSrc('js/tools/media/video-frames.js');
+  const v = srcText('js/tools/media/video-frames.js');
   /* 锁的是：同一条竞态在视频截帧页 —— 两轮 ffmpeg 会抢同一输出目录。 */
   assert.ok(/if \(runToken === frameRunSeq\) \{ goBtn\.disabled = false; running = false; \}/.test(v), 'video-frames 的 finally 没有按轮次收口');
 });
 
 t('R133-02 批量处理缩小比例不能算出 0 像素，画布面积要有上限', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：1–4px 小图按 10% 缩放后 Math.round 成 0，canvas.width=0 会抛异常。 */
   assert.ok(/w = Math\.max\(1, w\); h2 = Math\.max\(1, h2\);/.test(src), '批量处理没有把输出尺寸夹到至少 1px');
   /* 锁的是：宽高各 16384 时画布约 1GB，渲染进程 OOM；必须按面积拒绝。 */
@@ -1927,7 +1928,7 @@ t('R133-02 批量处理缩小比例不能算出 0 像素，画布面积要有上
 });
 
 t('R134-01 文档预览离页要作废在飞渲染并释放 pdf worker', () => {
-  const src = readSrc('js/tools/office.js');
+  const src = srcText('js/tools/office.js');
   /* 锁的是：PDF 逐页渲染每页一次 await，离页不递增序号会继续画完整本。 */
   assert.ok(/registerPageLifecycle\('office-doc-preview', \{ onLeave\(\) \{ previewSeq\+\+; closePdfSession\(\); \} \}\)/.test(src),
     'doc-preview 没有离页作废渲染并释放 pdf 会话');
@@ -1937,7 +1938,7 @@ t('R134-01 文档预览离页要作废在飞渲染并释放 pdf worker', () => {
 });
 
 t('R135-01 相似图片阈值 0 不能被默认值 6 吃掉', () => {
-  const src = readSrc('js/tools/media/img-dedup.js');
+  const src = srcText('js/tools/media/img-dedup.js');
   /* 锁的是：min=0 的输入框输入 0 会走 `|| 6`，最严阈值变成默认 6。 */
   assert.ok(/Number\.isFinite\(rawThresh\)/.test(src), '阈值没有先做有限数判断');
   /* 锁的是：仍然残留 `+threshIn.value || 6` 就会在 0 时回落到 6。 */
@@ -1945,7 +1946,7 @@ t('R135-01 相似图片阈值 0 不能被默认值 6 吃掉', () => {
 });
 
 t('R136-01 音视频信息页的启动探测不能覆盖用户已选文件/离页', () => {
-  const src = readSrc('js/tools/media/av-info.js');
+  const src = srcText('js/tools/media/av-info.js');
   /* 锁的是：STATUS 返回慢时，用户已选文件或离页，回调仍 probe('') 覆盖界面。 */
   assert.ok(/const bootSeq = probeSeq;/.test(src), '没有记录启动时的探测轮次');
   /* 锁的是：回调里必须比对轮次，否则旧探测会把「读取中」重新画出来。 */
@@ -1953,7 +1954,7 @@ t('R136-01 音视频信息页的启动探测不能覆盖用户已选文件/离�
 });
 
 t('R137-01 批量重命名的起始序号 0 不能被 || 1 吃掉', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：参数 min=0，旧写法 Number(start)||1 会把 0 改成 1。 */
   assert.ok(/Number\.isFinite\(startRaw\)/.test(src), '起始序号没有先做有限数判断');
   /* 锁的是：残留 `Number(ctx.params.start) || 1` 就仍会吞掉 0。 */
@@ -1961,7 +1962,7 @@ t('R137-01 批量重命名的起始序号 0 不能被 || 1 吃掉', () => {
 });
 
 t('R138-01 图片压缩的最大宽不能把负数当有效值，输出画布要限面积', () => {
-  const src = readSrc('js/tools/media/img-compress.js');
+  const src = srcText('js/tools/media/img-compress.js');
   /* 锁的是：输入 -100 时旧写法会算出负宽再夹成 1px，整批图静默变小。 */
   assert.ok(!/parseInt\(maxWIn\.value\)\s*\|\|\s*0/.test(src), '最大宽仍会把负数/非数字当有效宽度');
   /* 锁的是：只有宽高各 16384 时不报错，但 268M 像素的 canvas 会直接 OOM。 */
@@ -1971,7 +1972,7 @@ t('R138-01 图片压缩的最大宽不能把负数当有效值，输出画布要
 });
 
 t('R139-01 图片水印建 canvas 前要拒绝超大原图', () => {
-  const src = readSrc('js/tools/media/img-watermark.js');
+  const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：直接把 naturalWidth 赋给 canvas.width，超大图会吃光渲染内存。 */
   assert.ok(/iw \* ih > MAX_CANVAS_AREA/.test(src), '水印没有画布面积上限');
   /* 锁的是：单边超限同样会让 canvas 分配失败，必须一起挡。 */
@@ -1979,7 +1980,7 @@ t('R139-01 图片水印建 canvas 前要拒绝超大原图', () => {
 });
 
 t('R140-01 随机数字的上限 0 不能被 || 100 吃掉', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：输入 0~0 时仍会生成 0~100，因为 parseInt(max)||100 把 0 当空。 */
   assert.ok(/Number\.isFinite\(bRaw\)/.test(src), '随机数字上限没有先做有限数判断');
   /* 锁的是：残留旧写法就仍会把上限 0 改成 100。 */
@@ -1987,7 +1988,7 @@ t('R140-01 随机数字的上限 0 不能被 || 100 吃掉', () => {
 });
 
 t('R141-01 音视频转换的时间输入要接受界面占位符的 mm:ss', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：输入框占位符是 00:00，旧实现 Number('00:30') 会直接报「必须是非负数字」。 */
   assert.ok(/function parseTimeSpec/.test(src), '没有统一的时间格式解析');
   /* 锁的是：CONVERT 分支仍用 Number(opts.ss) 就会把 00:30 判成非法。 */
@@ -2006,7 +2007,7 @@ t('R141-01 音视频转换的时间输入要接受界面占位符的 mm:ss', () 
 });
 
 t('R142-01 视频预览的 file:// URL 必须转义 # / ? / %', () => {
-  const src = readSrc('js/tools/media/video-trim.js');
+  const src = srcText('js/tools/media/video-trim.js');
   /* 锁的是：文件名含 # 时浏览器把后半段当 fragment，预览黑屏且 seek 失效。 */
   assert.ok(/encodeURI\(String\(p\)/.test(src), '预览 URL 没有 encodeURI');
   /* 锁的是：encodeURI 不会转义 #/?，仍需要显式替换成百分号编码。 */
@@ -2014,16 +2015,16 @@ t('R142-01 视频预览的 file:// URL 必须转义 # / ? / %', () => {
 });
 
 t('R143-01 时间码里的空段不能被当成 0 秒', () => {
-  const v = readSrc('js/tools/media/video-trim.js');
+  const v = srcText('js/tools/media/video-trim.js');
   /* 锁的是：`00:` / `1::2` 旧写法会静默得到 0 / 62 秒，切点与用户输入不符。 */
   assert.ok(/parts\.some\(\(p\) => String\(p\)\.trim\(\) === ''\)/.test(v), '视频裁剪没有拒绝空时间段');
-  const a = readSrc('js/tools/media/audio-cut.js');
+  const a = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：音频剪辑的同一解析器也要拒绝空段，不能只修一个页面。 */
   assert.ok(/rawParts\.every\(\(x\) => x\.trim\(\) !== ''\)/.test(a), '音频剪辑没有拒绝空时间段');
 });
 
 t('R144-01 图片水印开始后主按钮要变灰，结束/离页要恢复', () => {
-  const src = readSrc('js/tools/media/img-watermark.js');
+  const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：running 只能挡第二次点击，按钮仍亮着会让用户以为没反应。 */
   assert.ok(/wmStopBtn\.disabled = false;[\s\S]{0,160}wmRunBtn\.disabled = true;/.test(src), '开始水印后主按钮没有禁用');
   /* 锁的是：正常结束/异常都必须恢复主按钮，否则一次失败整页卡死。 */
@@ -2035,23 +2036,23 @@ t('R144-01 图片水印开始后主按钮要变灰，结束/离页要恢复', ()
 });
 
 t('R145-01 笔记编辑/预览在窄窗口下要能换行', () => {
-  const t = readSrc('js/tools/text-tools.js');
+  const t = srcText('js/tools/text-tools.js');
   /* 锁的是：编辑区和预览区仍是不可换行的 flex，窄窗口会压到 150px 以下。 */
   assert.ok(/div\('notes-panes'\)/.test(t), '笔记编辑/预览容器没有换成 notes-panes');
-  const c = readSrc('css/app.css');
+  const c = srcText('css/app.css');
   /* 锁的是：CSS 必须给 notes-panes 允许换行。 */
   assert.ok(/\.notes-panes\s*\{[^}]*flex-wrap:\s*wrap/.test(c), 'notes-panes 没有 flex-wrap');
 });
 
 t('R146-01 批量图片缩放的输出单边不能超过画布上限', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：50000×1 这种窄长输出面积很小，但单边超 32767 会让 canvas 编码失败。 */
   assert.ok(/outW > 32767 \|\| outH > 32767/.test(src), '批量图片缩放没有单边上限');
   assert.ok(/单边过大（超过 32767 像素）/.test(src), '单边超限文案缺失');
 });
 
 t('R147-01 工具链里的图片压缩/合 PDF 也要挡超大图', () => {
-  const src = readSrc('js/tools/chain.js');
+  const src = srcText('js/tools/chain.js');
   /* 锁的是：两个 canvas 入口都必须过同一道尺寸闸门，不能只修独立工具页。 */
   assert.ok(/function guardCanvasSize/.test(src), '工具链缺少画布尺寸闸门');
   assert.ok(/const \[iw, ih\] = guardCanvasSize\(img, baseName\(p\)\)/.test(src), '图片压缩没有接尺寸闸门');
@@ -2059,7 +2060,7 @@ t('R147-01 工具链里的图片压缩/合 PDF 也要挡超大图', () => {
 });
 
 t('R148-01 音频剪辑时长写错不能被当成整段', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：-5 / abc 旧写法会变 0，主进程把 0 当“不截时长”，实际输出整段。 */
   assert.ok(/const durRaw = Number\(toIn\.value\)/.test(src), '音频剪辑没有单独解析时长');
   assert.ok(/!Number\.isFinite\(durRaw\) \|\| durRaw < 0/.test(src), '音频剪辑没有拒绝负/非法时长');
@@ -2067,28 +2068,28 @@ t('R148-01 音频剪辑时长写错不能被当成整段', () => {
 });
 
 t('R149-01 音频剪辑输出名对无扩展名源文件也要带 _cut', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：旧正则只在有扩展名时命中，无扩展名源会输出原名/无扩展名文件。 */
   assert.ok(src.includes("const outBase = src.replace(/\\.[^.\\\\/]+$/, '');"), '音频剪辑没有先剥扩展名');
   assert.ok(src.includes("outBase + '_cut.' + fmt"), '音频剪辑输出名没有拼 _cut 后缀');
 });
 
 t('R150-01 目标大小压缩也要先挡超大原图', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：第一轮 canvas 直接按原图尺寸建，超大图会在逼近循环前把内存吃光。 */
   assert.ok(/iw > 32767 \|\| ih > 32767 \|\| iw \* ih > 268435456/.test(src), '目标大小压缩没有画布尺寸闸门');
   assert.ok(/请先用「图片压缩」缩小再压缩到目标大小/.test(src), '目标大小压缩的超限文案不可操作');
 });
 
 t('R151-01 图片打乱也要挡单边超 32767 的窄长图', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   /* 锁的是：50000×1 面积只有 5 万，旧面积守卫放行，但 canvas 单边超限会失败。 */
   assert.ok(/w > 32767 \|\| h0 > 32767 \|\| w \* h0 > MAX_PIXELS/.test(src), '图片打乱主流程没有单边上限');
   assert.ok(/img\.naturalWidth > 32767 \|\| img\.naturalHeight > 32767 \|\| n > MAX_PIXELS/.test(src), '图片打乱批量入口没有单边上限');
 });
 
 t('R152-01 批量图片处理开始后主按钮要变灰，结束/离页要恢复', () => {
-  const src = readSrc('js/tools/media/img-batch.js');
+  const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：running 只挡第二次点击，按钮仍亮着会让用户以为没点上。 */
   assert.ok(/const startBtn = btn\('开始处理'/.test(src), '批量图片没有保存开始按钮引用');
   assert.ok(/running = true;\s*startBtn\.disabled = true;/.test(src), '批量图片开始后没有禁用主按钮');
@@ -2098,7 +2099,7 @@ t('R152-01 批量图片处理开始后主按钮要变灰，结束/离页要恢�
 });
 
 t('R153-01 相似图片扫描开始后主按钮要变灰，结束/离页要恢复', () => {
-  const src = readSrc('js/tools/media/img-dedup.js');
+  const src = srcText('js/tools/media/img-dedup.js');
   /* 锁的是：running 只挡第二次点击，按钮仍亮着会让用户以为没点上。 */
   assert.ok(/const startBtn = btn\('查找相似'/.test(src), '相似图片没有保存开始按钮引用');
   assert.ok(/running = true;\s*startBtn\.disabled = true;/.test(src), '相似图片开始后没有禁用主按钮');
@@ -2108,7 +2109,7 @@ t('R153-01 相似图片扫描开始后主按钮要变灰，结束/离页要恢�
 });
 
 t('R154-01 音频剪辑开始后主按钮要立即变灰，早退要恢复', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：running 只挡第二次点击，STATUS 预检期间按钮仍亮着会误导。 */
   assert.ok(/running = true;\s*goBtn\.disabled = true;/.test(src), '音频剪辑开始后没有立即禁用主按钮');
   assert.ok(/if \(!picker\.count\) \{ running = false; goBtn\.disabled = false;/.test(src), '音频剪辑无文件早退没有恢复按钮');
@@ -2116,15 +2117,15 @@ t('R154-01 音频剪辑开始后主按钮要立即变灰，早退要恢复', () 
 });
 
 t('R155-01 转换/压制的 CRF 0 不能被 || 23 吃掉', () => {
-  const av = readSrc('js/tools/media/av-convert.js');
-  const vp = readSrc('js/tools/media/video-press.js');
+  const av = srcText('js/tools/media/av-convert.js');
+  const vp = srcText('js/tools/media/video-press.js');
   /* 锁的是：CRF 0 是合法的无损档，必须走 Number.isFinite 而不是 || 默认值。 */
   assert.ok(/crf: Number\.isFinite\(crfNum\) \? Math\.min\(51, Math\.max\(0, crfNum\)\) : 23/.test(av), 'av-convert 仍会把 CRF 0 吞成 23');
   assert.ok(/crf: Number\.isFinite\(crfNum\) \? Math\.min\(51, Math\.max\(0, crfNum\)\) : 23/.test(vp), 'video-press 仍会把 CRF 0 吞成 23');
 });
 
 t('R156-01 批量识别的开始按钮要跟着任务状态走', () => {
-  const src = readSrc('js/tools/media/batch-ocr.js');
+  const src = srcText('js/tools/media/batch-ocr.js');
   /* 锁的是：running 只挡第二次点击，按钮本身也要灰掉并在结束/离页恢复。 */
   assert.ok(/running = true; prog\.show\(\); out\.value = '';\s*ocrRunBtn\.disabled = true;/.test(src), '批量识别开始后没有禁用按钮');
   assert.ok(/finally \{[\s\S]{0,260}ocrRunBtn\.disabled = false;/.test(src), '批量识别结束没有恢复按钮');
@@ -2132,7 +2133,7 @@ t('R156-01 批量识别的开始按钮要跟着任务状态走', () => {
 });
 
 t('R157-01 视频截帧开始后主按钮要立即变灰，早退要恢复', () => {
-  const src = readSrc('js/tools/media/video-frames.js');
+  const src = srcText('js/tools/media/video-frames.js');
   /* 锁的是：STATUS 预检和目录选择框期间按钮不能还亮着，早退都要恢复。 */
   assert.ok(/running = true; goBtn\.disabled = true;/.test(src)
     && /if \(!picker\.count\) \{ running = false; goBtn\.disabled = false;/.test(src)
@@ -2142,7 +2143,7 @@ t('R157-01 视频截帧开始后主按钮要立即变灰，早退要恢复', () 
 });
 
 t('R158-01 PDF 转图片开始时主按钮要变灰并在收尾恢复', () => {
-  const src = readSrc('js/tools/office.js');
+  const src = srcText('js/tools/office.js');
   /* 锁的是：rendering 只挡第二次调用，按钮亮着会让用户以为没点上；finally 必须恢复。 */
   assert.ok(/const renderBtn = btn\('开始转换'/.test(src)
     && /rendering = true;\s*renderBtn\.disabled = true;/.test(src)
@@ -2151,7 +2152,7 @@ t('R158-01 PDF 转图片开始时主按钮要变灰并在收尾恢复', () => {
 });
 
 t('R159-01 屏幕录制开始后按钮要立即变灰，没开成要恢复', () => {
-  const src = readSrc('js/tools/media/screen-rec.js');
+  const src = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：STATUS 预检和保存框期间按钮不能还亮着；未真正开录时 finally 必须放回。 */
   assert.ok(/starting = true;\s*startBtn\.disabled = true;/.test(src)
     && /if \(!recording\) startBtn\.disabled = false;/.test(src),
@@ -2159,7 +2160,7 @@ t('R159-01 屏幕录制开始后按钮要立即变灰，没开成要恢复', () 
 });
 
 t('R160-01 录屏会话结束后不能留下上一条 recOut', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：START 回滚、STOP 无分段早退、STOP 正常收尾三处都必须清 recOut，
    * 否则下一次无分段的 STOP 会把上一条录像路径当成“已保存”。 */
   const hits = (src.match(/recOpts = null; recSegs = \[\]; recSegDir = null;(?: recProc = null;)? recOwner = null; recDeath = null; recOut = null;/g) || []).length;
@@ -2167,21 +2168,21 @@ t('R160-01 录屏会话结束后不能留下上一条 recOut', () => {
 });
 
 t('R161-01 水印页建目录失败也必须在离页后闭嘴', () => {
-  const src = readSrc('js/tools/media/img-watermark.js');
+  const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：MKDIR 的 await 期间用户可能已经切页，迟到的失败 toast 不能弹到新页面。 */
   assert.ok(/MKDIR, outDir\); \} catch \(e\) \{ if \(wmToken !== wmRunSeq\) return;/.test(src),
     '水印页建目录失败的 catch 没有先判本轮是否过期');
 });
 
 t('R162-01 目标大小页建目录失败也必须在离页后闭嘴', () => {
-  const src = readSrc('js/tools/target-size.js');
+  const src = srcText('js/tools/target-size.js');
   /* 锁的是：MKDIR 的 await 期间用户可能已经切页，迟到失败不能复位新轮或弹错。 */
   assert.ok(/MKDIR, outDirBase\); \} catch \(e\) \{[\s\S]{0,160}?if \(runToken !== targetRunSeq\) return;/.test(src),
     '目标大小页建目录失败的 catch 没有先判本轮是否过期');
 });
 
 t('R163-01 音频剪辑的淡入淡出/增益写错不能静默变 0', () => {
-  const src = readSrc('js/tools/media/audio-cut.js');
+  const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：-1/abc 这类非法值必须在界面拦下，而不是被 `|| 0` 折成默认值。 */
   assert.ok(/fadeInRaw < 0\)[\s\S]{0,120}淡入时长必须是非负数字/.test(src),
     '淡入时长没有拦非法值');
@@ -2206,7 +2207,7 @@ t('R163-01 音频剪辑的淡入淡出/增益写错不能静默变 0', () => {
 });
 
 t('R164-01 主进程 CPU 编码也不能把 CRF 0 吞成 23', () => {
-  const src = readSrc('ipc/media-ffmpeg.js');
+  const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：CPU 路径必须走 crfOrDefault，显式 0 要保留，空值才回退 23。 */
   assert.ok(/crfOrDefault\(o\.crf, 23\)/.test(src), 'CPU 编码路径没有保留 CRF 0');
   /* 锁的是：VP9 的 CRF 0 同样合法，webm 分支不能 `|| 34`。 */
@@ -2216,8 +2217,8 @@ t('R164-01 主进程 CPU 编码也不能把 CRF 0 吞成 23', () => {
 });
 
 t('R165-01 录屏勾了 GIF 但转码失败，界面不能只报"已保存"', () => {
-  const main = readSrc('ipc/media-ffmpeg.js');
-  const ui = readSrc('js/tools/media/screen-rec.js');
+  const main = srcText('ipc/media-ffmpeg.js');
+  const ui = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：GIF 失败原因要从主进程带出来。 */
   assert.ok(/gifError = err\.message \|\| 'GIF 转码失败'/.test(main), '主进程没有把 GIF 失败原因写进返回值');
   /* 锁的是：渲染层必须把 gifError 显示出来。 */
@@ -2225,17 +2226,17 @@ t('R165-01 录屏勾了 GIF 但转码失败，界面不能只报"已保存"', ()
 });
 
 t('R166-01 纯音频容器下「移除音频」必须被禁用并取消', () => {
-  const src = readSrc('js/tools/media/av-convert.js');
+  const src = srcText('js/tools/media/av-convert.js');
   /* 锁的是：MP3/WAV 等音频输出 + 移除音频 = 空文件，控件必须禁用且取消勾选。 */
   assert.ok(/\[vcodecSel, crfIn, scaleSel, fpsIn, muteChk\]/.test(src), '音频格式没有禁用移除音频');
   /* 锁的是：仅禁用不够，已勾选的「移除音频」必须一并取消。 */
   assert.ok(/if \(isAudio\) \{ try \{ muteChk\.checked = false;/.test(src), '音频格式没有取消已勾选的移除音频');
   /* 锁的是：主进程也要兜底，纯音频容器不能再被 -an 清成空文件。 */
-  assert.ok(/if \(opts\.mute && !isAudioOut\)/.test(readSrc('ipc/media-ffmpeg.js')), '主进程仍可能对纯音频输出加 -an');
+  assert.ok(/if \(opts\.mute && !isAudioOut\)/.test(srcText('ipc/media-ffmpeg.js')), '主进程仍可能对纯音频输出加 -an');
 });
 
 t('R167-01 无扩展名/隐藏图片的输出名不能拼出非法路径', () => {
-  const src = readSrc('js/tools/media/img-compress.js');
+  const src = srcText('js/tools/media/img-compress.js');
   /* 锁的是：源文件没有扩展名时，不能把整个路径当成扩展名。 */
   assert.ok(/const dot = name\.lastIndexOf\('\.'\)[\s\S]{0,160}const origExt = dot > 0/.test(src),
     '无扩展名源仍会把路径当扩展名');
@@ -2245,7 +2246,7 @@ t('R167-01 无扩展名/隐藏图片的输出名不能拼出非法路径', () =>
 });
 
 t('R168-01 二维码识别先挡超大图且按真实 MIME 装载', () => {
-  const src = readSrc('js/tools/qr.js');
+  const src = srcText('js/tools/qr.js');
   /* 锁的是：getImageData 之前必须先有单边/面积上限，否则大图能把标签页撑崩。 */
   assert.ok(/const MAX_QR_PIXELS = 16 \* 1000 \* 1000;/.test(src),
     '缺少二维码识别的像素上限');
@@ -2260,7 +2261,7 @@ t('R168-01 二维码识别先挡超大图且按真实 MIME 装载', () => {
 });
 
 t('R169-01 图片拼接的 toDataURL 失败要回界面', () => {
-  const src = readSrc('js/tools/media/img-stitch.js');
+  const src = srcText('js/tools/media/img-stitch.js');
   /* 锁的是：stitch() 外层只有 try/finally，按钮事件也没接 Promise，
    * toDataURL 抛错会变成 unhandled rejection，界面只看到按钮复位。 */
   assert.ok(/catch \(e\) \{[\s\S]{0,220}?runToken === stitchSeq[\s\S]{0,160}?拼接失败：/.test(src),
@@ -2268,14 +2269,14 @@ t('R169-01 图片拼接的 toDataURL 失败要回界面', () => {
 });
 
 t('R170-01 录屏保存框失败不能变成未捕获拒绝', () => {
-  const src = readSrc('js/tools/media/screen-rec.js');
+  const src = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：DIALOG.SAVE 在 startOnce 的 try 之外，start 必须自己接住异常并提示。 */
   assert.ok(/try \{ await startOnce\(\); \}[\s\S]{0,80}?catch \(e\) \{[\s\S]{0,160}?toast\(window\.api\.errText\(e\), 'error'\);[\s\S]{0,80}?finally/.test(src),
     'startOnce 的保存框异常没有界面提示');
 });
 
 t('R171-01 截图窗口/贴图建窗失败要回收临时图', () => {
-  const src = readSrc('ipc/snip.js');
+  const src = srcText('ipc/snip.js');
   /* 锁的是：loadFile/show 在 try 之外时，覆盖页加载失败会留下全屏临时 PNG 和隐藏窗口。 */
   assert.ok(/let win = null;\s*try \{[\s\S]{0,4000}?await win\.loadFile\('snip\.html'[\s\S]{0,1000}?await dropSnipSrc\(\);[\s\S]{0,80}?throw e;/.test(src),
     'snipStart 失败没有回收临时图');
@@ -2288,14 +2289,14 @@ t('R171-01 截图窗口/贴图建窗失败要回收临时图', () => {
 });
 
 t('R172-01 图片打乱选目录失败不能静默', () => {
-  const src = readSrc('js/tools/media/img-scramble.js');
+  const src = srcText('js/tools/media/img-scramble.js');
   /* 锁的是：DIALOG.OPEN 在内部 try 之外，guard 会重新抛出，必须自己 toast。 */
   assert.ok(/try \{\s*outDir = await invoke\(Channels\.CHANNELS\.DIALOG\.OPEN[\s\S]{0,260}?catch \(e\) \{[\s\S]{0,180}?打开目录选择框失败：/.test(src),
     '选目录异常没有界面提示');
 });
 
 t('R173-01 截图直达 OCR 的临时图读完要删', () => {
-  const src = readSrc('js/tools/media/screenshot-ocr.js');
+  const src = srcText('js/tools/media/screenshot-ocr.js');
   /* 锁的是：__ocrPendingPath 是主进程写的临时 PNG，读完不删会每截一次图漏一张。
    * 【2026-12-10】改走 FS.OWN_DELETE —— 原来走 FS.DELETE，默认配置
    * （高危开关关闭）下每次都静默失败，%TEMP% 会一直堆全屏 PNG。 */
@@ -2304,43 +2305,43 @@ t('R173-01 截图直达 OCR 的临时图读完要删', () => {
 });
 
 t('R174-01 框选越界时坐标要夹在窗口内', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：鼠标拖出窗口后 clientX 可能为负，不夹紧会把负坐标带进导出裁剪。 */
   assert.ok(/const cx = Math\.max\(0, Math\.min\(window\.innerWidth, e\.clientX\)\)/.test(src),
     '框选坐标没有夹紧到窗口内');
 });
 
 t('R175-01 一次截图只能提交一次', () => {
-  const src = readSrc('js/auxwin/snip-2.js');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：按住回车/双击保存会在窗口关闭前重复触发 finish，必须只认第一次。 */
   assert.ok(/let finished = false;[\s\S]{0,80}?if \(finished\) return;[\s\S]{0,60}?finished = true;/.test(src),
     'finish 没有防重复提交');
 });
 
 t('R176-01 截图启动要防并发重入', () => {
-  const src = readSrc('ipc/snip.js');
+  const src = srcText('ipc/snip.js');
   /* 锁的是：两次并发 snipStart 都会看到「没有旧窗」，各自建窗写临时图。 */
   assert.ok(/if \(snipPending\) return Promise\.resolve\(\{ ok: false, busy: true \}\);[\s\S]{0,120}?snipStartOnce\(mode\)\.finally/.test(src),
     'snipStart 没有并发闸');
 });
 
 t('R177-01 屏幕捕获返回空画面要报错而不是写空图', () => {
-  const src = readSrc('ipc/snip.js');
+  const src = srcText('ipc/snip.js');
   /* 锁的是：录屏权限被拒时 thumbnail 为空，原实现会写 0 字节 PNG 并打开空白遮罩。 */
   assert.ok(/src\.thumbnail\.isEmpty\(\)/.test(src) && /屏幕捕获返回空画面/.test(src),
     '空截图没有在捕获阶段拦住');
 });
 
 t('R178-01 截图文字标注要能显示多行', () => {
-  const html = readSrc('snip.html');
-  const src = readSrc('js/auxwin/snip-2.js');
+  const html = srcText('snip.html');
+  const src = srcText('js/auxwin/snip-2.js');
   /* 锁的是：单行 <input> 会剥掉换行，Shift+Enter 虽然写了 \n 却看不见。 */
   assert.ok(/<textarea id="textInput"/.test(html) && /textInput\.scrollHeight/.test(src),
     '文字标注仍是单行控件');
 });
 
 t('R179-01 贴图滚轮缩放要封顶且按帧合并', () => {
-  const src = readSrc('js/auxwin/pin-2.js');
+  const src = srcText('js/auxwin/pin-2.js');
   /* 锁的是：滚轮连发会请求超大窗口，且每个 wheel 都发一次 IPC。 */
   assert.ok(/maxW \/ window\.innerWidth[\s\S]{0,120}?maxH \/ window\.innerHeight/.test(src),
     '贴图滚轮缩放没有封顶');
@@ -2350,7 +2351,7 @@ t('R179-01 贴图滚轮缩放要封顶且按帧合并', () => {
 });
 
 t('R180-01 连续截图 OCR 不能覆盖上一张临时图', () => {
-  const src = readSrc('js/app.js');
+  const src = srcText('js/app.js');
   /* 锁的是：__ocrPendingPath 被新路径覆盖时，上一张就再没人删。
    * 【2026-12-10】改走 FS.OWN_DELETE（同 R173-01）。 */
   assert.ok(/const prev = window\.__ocrPendingPath;[\s\S]{0,400}?FS\.OWN_DELETE, prev/.test(src),
@@ -2358,21 +2359,21 @@ t('R180-01 连续截图 OCR 不能覆盖上一张临时图', () => {
 });
 
 t('R181-01 贴图页加载失败要销毁隐藏窗', () => {
-  const src = readSrc('main.js');
+  const src = srcText('main.js') + String.fromCharCode(10) + srcText('ipc/window-manager.js');
   /* 锁的是：loadFile 失败时窗口没 show，不 destroy 会一直挂在 pinWins 里。 */
   assert.ok(/await bw\.loadFile\('pin\.html'[\s\S]{0,260}?catch \(e\) \{[\s\S]{0,180}?bw\.destroy\(\)/.test(src),
     '贴图页加载失败没有回收窗口');
 });
 
 t('R182-01 托盘截图失败要给出可见提示', () => {
-  const src = readSrc('main.js');
+  const src = srcText('main.js');
   /* 锁的是：托盘截图原先 catch 里什么都不做，捕获失败时用户以为快捷键坏了。 */
   assert.ok(/snipStart\('annotate'\)\.catch\(\(e\) => \{ showMainWindow\(\); send\('tray:err', e\.message\); \}\)/.test(src),
     '托盘截图失败被静默吞掉');
 });
 
 t('R183-01 取色器要防重入且离页作废在飞截图', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：连点两次会并发两次 SCREEN.CAPTURE，两个遮罩叠在一起，
    * pickCleanup 只留最后一个，先建的那个再也清不掉。 */
   assert.ok(/if \(picking\) return;[\s\S]{0,80}?const my = \+\+pickSeq;/.test(src),
@@ -2385,7 +2386,7 @@ t('R183-01 取色器要防重入且离页作废在飞截图', () => {
 });
 
 t('R184-01 取色截图加载失败要报错，不能打开 0×0 画布', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：图片加载失败时 onload 永远不触发，800ms 后拿 0×0 画布继续建遮罩，
    * 表现为“取色器打开了但取不到色”。 */
   assert.ok(/shot\.onerror = resolve/.test(src) && /屏幕截图加载失败（图片为空或格式不受支持）/.test(src),
@@ -2393,7 +2394,7 @@ t('R184-01 取色截图加载失败要报错，不能打开 0×0 画布', () => 
 });
 
 t('R185-01 本地服务状态查询失败不能显示成「未启动」', () => {
-  const src = readSrc('js/tools/dev.js');
+  const src = srcText('js/tools/dev.js');
   /* 锁的是：服务实际在跑、STATUS 查询失败时，页面若仍显示「未启动」，
    * 用户点启动会拿到「已有服务在运行」，而停止按钮是禁用的 —— 死局。 */
   assert.ok(/状态查询失败：[\s\S]{0,220}?running = true;[\s\S]{0,120}?stopBtn\.disabled = false;/.test(src),
@@ -2401,7 +2402,7 @@ t('R185-01 本地服务状态查询失败不能显示成「未启动」', () => 
 });
 
 t('R186-01 批量 OCR 的保存框异常不能变成未处理拒绝', () => {
-  const src = readSrc('js/tools/media/batch-ocr.js');
+  const src = srcText('js/tools/media/batch-ocr.js');
   /* 锁的是：DIALOG.SAVE 原来在 try 之外，保存框 IPC 失败时是未处理拒绝，
    * 界面什么都不显示。 */
   assert.ok(/let p;[\s\S]{0,120}?try \{[\s\S]{0,160}?DIALOG\.SAVE[\s\S]{0,160}?打开保存框失败：/.test(src),
@@ -2409,7 +2410,7 @@ t('R186-01 批量 OCR 的保存框异常不能变成未处理拒绝', () => {
 });
 
 t('R187-01 重命名不能借文件名里的分隔符跨目录移动', () => {
-  const src = readSrc('ipc/fs-ops.js');
+  const src = srcText('ipc/fs-ops.js');
   /* 锁的是：批量改名页的前缀/后缀/替换框是自由文本，拼进 `/` 或 `\\` 后
    * 目标会从「同目录换名」变成「移动到别处」，配合 `..` 还能搬出当前目录。 */
   assert.ok(/path\.dirname\(rf\)\.toLowerCase\(\) !== path\.dirname\(rt\)\.toLowerCase\(\)/.test(src) &&
@@ -2421,7 +2422,7 @@ t('R187-01 重命名不能借文件名里的分隔符跨目录移动', () => {
 });
 
 t('R188-01 目录搬家的体积扫描失败要传「未知」，不能当成 0 字节', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   /* 锁的是：collectLinks 失败时 needBytes 是 null（未知），若在传给
    * validateMove 前写成 `needBytes || 0`，就没有 needBytesUnknown 标记，
    * 界面会把「量不出来」显示成「0 字节」。 */
@@ -2435,7 +2436,7 @@ t('R188-01 目录搬家的体积扫描失败要传「未知」，不能当成 0 
 });
 
 t('R189-01 音视频信息页的 FFmpeg 状态查询失败不能停在转圈', () => {
-  const src = readSrc('js/tools/media/av-info.js');
+  const src = srcText('js/tools/media/av-info.js');
   /* 锁的是：FFMPEG.STATUS 的 catch 原来是空的，查询失败时页面既不报错
    * 也不探测，用户看到「启动探测」永远不结束。 */
   assert.ok(/FFMPEG\.STATUS[\s\S]{0,340}?无法检测 FFmpeg 状态：/.test(src),

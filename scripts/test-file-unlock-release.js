@@ -18,7 +18,7 @@
  *    所以只能结束进程 —— 把手段如实告诉用户，而不是假装"有魔法"。
  */
 const assert = require('assert');
-const { t, done, readSrc } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 const safety = require('../lib/unlock-safety');
 
@@ -27,8 +27,8 @@ t('UL1 系统关键进程一律拒绝（与 PROC.KILL 同一份名单）', () =>
   /* 锁的是：解锁自己写一份名单，加了一个新关键进程却只改了一边 ——
    * 那样解锁能杀掉 PROC.KILL 明令禁止的进程。 */
   /* 【PROTECTED_PROC_NAMES 已随 exec/process 域搬到 ipc/exec-process.js】 */
-  const mainSrc = readSrc('main.js') + '\n' + (() => {
-    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+  const mainSrc = srcText('main.js') + '\n' + (() => {
+    try { return srcText('ipc/exec-process.js'); } catch (e) { return ''; }
   })();
   const i = mainSrc.indexOf('const PROTECTED_PROC_NAMES = new Set([');
   assert.ok(i > 0, '找不到 PROC.KILL 用的名单');
@@ -130,7 +130,7 @@ t('UL4 结果文案要区分「已结束」「失败」「不允许」三种，�
 
 /* ============ ③ 主进程通道 ============ */
 t('UL5 UNLOCK 通道会重新查占用，不采信渲染层的结论', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   const i = src.indexOf('handle(dirMoveCh.ACL_LINKS.UNLOCK');
   assert.ok(i > 0, '找不到 UNLOCK handler');
   /* 【窗口必须止于下一个 handler】
@@ -161,15 +161,15 @@ t('UL5 UNLOCK 通道会重新查占用，不采信渲染层的结论', () => {
 });
 
 t('UL6 UNLOCK 走统一的 killProc（安全判据只有一份）', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   /* 锁的是：模块自己 taskkill —— 白名单与低 PID 拦截变成两份。 */
   assert.ok(!/taskkill/.test(src), 'ipc 模块里出现了自己的 taskkill');
   /* 锁的是：没有注入 killProc 就用别的方式结束进程。 */
   assert.ok(/killProc/.test(src), '没有用注入的 killProc');
   /* main.js 必须真的把它注进去 */
   /* 【killProcessChecked 已随 exec/process 域搬到 ipc/exec-process.js】 */
-  const mainSrc = readSrc('main.js') + '\n' + (() => {
-    try { return readSrc('ipc/exec-process.js'); } catch (e) { return ''; }
+  const mainSrc = srcText('main.js') + '\n' + (() => {
+    try { return srcText('ipc/exec-process.js'); } catch (e) { return ''; }
   })();
   /* 锁的是：忘了注入 —— 运行到解锁时抛"能力未注入"。 */
   assert.ok(/killProc:\s*killProcessChecked/.test(mainSrc), 'main.js 没有注入 killProc');
@@ -180,7 +180,7 @@ t('UL6 UNLOCK 走统一的 killProc（安全判据只有一份）', () => {
 
 /* ============ ④ 渲染层 ============ */
 t('UL7 界面提供解锁入口，且按钮文案点明「并解锁」', () => {
-  const src = readSrc('js/tools/file-unlock.js');
+  const src = srcText('js/tools/file-unlock.js');
   /* 锁的是：只有查询没有解锁 —— 这正是用户提的问题："只检测，不解锁就不实用"。 */
   assert.ok(/ACL_LINKS\.UNLOCK/.test(src), '界面没有调用 UNLOCK 通道');
   /* 锁的是：按钮还叫「结束」 —— 用户不知道结束之后文件就能删了。 */
@@ -190,7 +190,7 @@ t('UL7 界面提供解锁入口，且按钮文案点明「并解锁」', () => {
 });
 
 t('UL8 解锁前必须确认，且确认框讲明代价', () => {
-  const src = readSrc('js/tools/file-unlock.js');
+  const src = srcText('js/tools/file-unlock.js');
   const i = src.indexOf('async function unlockOne(');
   assert.ok(i > 0, '找不到 unlockOne');
   /* 【按函数体截断，不按固定字符数】取了 2200 字符会漏到下一个函数
@@ -211,7 +211,7 @@ t('UL8 解锁前必须确认，且确认框讲明代价', () => {
 });
 
 t('UL9 工具描述与说明不再声称"只做查询"（那是解锁前的文案）', () => {
-  const src = readSrc('js/tools/file-unlock.js');
+  const src = srcText('js/tools/file-unlock.js');
   /* 锁的是：功能加了解锁，说明还写着"只做查询与诊断" —— 自相矛盾。 */
   assert.ok(!/只做查询与诊断/.test(src), '说明里还写着「只做查询与诊断」');
   /* 锁的是：说明里不提"结束进程是唯一手段"，用户以为有魔法强删。 */
@@ -219,7 +219,7 @@ t('UL9 工具描述与说明不再声称"只做查询"（那是解锁前的文�
 });
 
 t('UL10 四种「没做成」都要在界面上说清（真机验证时踩到的空洞）', () => {
-  const src = readSrc('js/tools/file-unlock.js');
+  const src = srcText('js/tools/file-unlock.js');
   const i = src.indexOf('async function unlockOne(');
   assert.ok(i > 0, '找不到 unlockOne');
   const end = src.indexOf('\n      async function ', i + 10);
@@ -269,7 +269,7 @@ t('UL11 复核失败不能说成"已解锁"（R89）', () => {
 });
 
 t('UL12 UNLOCK 通道会带上 recheckFailed，界面也要展示', () => {
-  const src = readSrc('ipc/dir-acl-links.js');
+  const src = srcText('ipc/dir-acl-links.js');
   const i = src.indexOf('handle(dirMoveCh.ACL_LINKS.UNLOCK');
   const nextHandle = src.indexOf('handle(dirMoveCh.', i + 10);
   const seg = src.slice(i, nextHandle > i ? nextHandle : i + 3200);
@@ -278,7 +278,7 @@ t('UL12 UNLOCK 通道会带上 recheckFailed，界面也要展示', () => {
   /* 锁的是：ok 只看 stillLocked，复核失败仍然报成功。 */
   assert.ok(/ok:\s*killed\.length > 0 && !stillLocked && !recheckFailed/.test(seg),
     'ok 没有把复核失败算进去');
-  const ui = readSrc('js/tools/file-unlock.js');
+  const ui = srcText('js/tools/file-unlock.js');
   /* 锁的是：后端说了复核失败，界面一个字都不显示。 */
   assert.ok(/r\.recheckFailed/.test(ui), '界面没有处理 recheckFailed');
 });

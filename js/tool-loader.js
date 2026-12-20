@@ -63,6 +63,16 @@
     'js/tools/win-layout.js': 'winlayout',
   };
 
+  const EXTRA_DEPS = {
+    'js/tools/sys-tools.js': ['lib/startup-advice.js', 'lib/autostart-extra.js', 'lib/op-journal.js', 'js/op-journal.js'],
+    'js/tools/net-tools.js': ['lib/op-journal.js', 'js/op-journal.js', 'lib/net-diagnose.js'],
+    'js/tools/app-library.js': ['lib/app-groups.js'],
+    'js/tools/feedback.js': ['lib/diag-report.js'],
+    'js/tools/op-history.js': ['lib/op-journal.js', 'js/op-journal.js'],
+    'js/tools/file-tools.js': ['lib/dedupe-delete.js'],
+    'js/tools/festival.js': ['lib/holidays.js'],
+  };
+
   function depsFor(file) {
     const deps = [];
     if (file === 'js/tools/target-size.js' ||
@@ -75,6 +85,7 @@
     if (file === 'js/tools/file-tools.js' || file === 'js/tools/json-regex.js') {
       deps.push('lib/regex-worker.js');
     }
+    if (EXTRA_DEPS[file]) deps.push(...EXTRA_DEPS[file]);
     return deps;
   }
 
@@ -105,9 +116,19 @@
 
   async function ensure(file) {
     if (!file) return;
-    for (const dep of depsFor(file)) await ensure(dep);
+    const deps = depsFor(file);
+    if (!deps.length) {
+      const dict = dictFor(file);
+      if (dict) await loadOne(dict);
+      await loadOne(file);
+      return;
+    }
+    /* 依赖脚本先同步入队（async=false 保序），词典与它们并行下载；
+     * 全部就绪后再插入工具主脚本，任何依赖失败都不会把主脚本先执行掉。 */
+    const jobs = deps.map((dep) => ensure(dep));
     const dict = dictFor(file);
-    if (dict) await loadOne(dict);
+    if (dict) jobs.push(loadOne(dict));
+    await Promise.all(jobs);
     await loadOne(file);
   }
 
