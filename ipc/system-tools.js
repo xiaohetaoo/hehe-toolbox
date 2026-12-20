@@ -161,6 +161,7 @@ const PROTECTED_SVCS = new Set([
 ]);
 handle(CH.SVC.ACTION, async (e, name, action) => {
   if (!['start', 'stop'].includes(action)) throw new Error('不支持的操作');
+  if (typeof name !== 'string' || !name.trim() || /[\r\n]/.test(name)) throw new Error('服务名无效');
   // 启动服务是无害的恢复操作；停止服务会让依赖它的程序异常退出，才需要高危授权
   if (action === 'stop' && !dangerousEnabled('service-stop')) throw new Error(dangerousDenied('service-stop'));
   if (action === 'stop' && PROTECTED_SVCS.has(String(name || '').toLowerCase())) {

@@ -31,5 +31,6 @@
       '间隔（秒）': 'Interval (s)',
       '最多': 'Max',
       '宽度': 'Width',
+      '检测到 TypeScript 源代码（.ts），不是视频，已忽略': 'TypeScript source file (.ts) detected — not a video, ignored',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

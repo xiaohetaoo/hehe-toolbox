@@ -62,10 +62,13 @@ function lineAt(code, idx) {
  *   3) 脚本自带的读源码小助手（const read = (p) => fs.readFileSync(...)）
  * 然后做几轮别名传播（const a = read(x); const b = a.slice(...)）。
  *
- * 【刻意不传播的一种】`const r = JSON.parse(fs.readFileSync(f, 'utf8'))`。
+ * 【刻意不传播的两类】`const r = JSON.parse(fs.readFileSync(f, 'utf8'))`：
  * 那是解析测试自己落盘的结果 JSON，得到的是**运行期数据**，
  * 后续 `r.repair.msg` 之类的断言是行为断言，不是源码断言。
- * 早期没排除它，e2e 脚本多出三十多条假阳性。 */
+ * 早期没排除它，e2e 脚本多出三十多条假阳性。
+ * 同理，`extractFn(src, 'foo')` 取出的是**可执行函数**，对它返回值的
+ * 正则判断是行为断言；此前沿着 `fn = extractFn(src)` 把 fn 也当源码文本，
+ * 把一批 R250 行为用例误算进了源码断言。 */
 function sourceTextVars(codeLines) {
   const wrappers = new Set();
   for (const ln of codeLines) {
@@ -98,6 +101,7 @@ function sourceTextVars(codeLines) {
   });
   const isSourceRhs = (rhs) => {
     if (/JSON\.parse\s*\(/.test(rhs)) return false;
+    if (/\b(?:extractFn|extractFunction)\s*\(|\bnew\s+Function\s*\(/.test(rhs)) return false;
     return /\b(?:readSrc|srcText|readTree|readMain)\s*\(/.test(rhs)
       || /readFileSync\s*\(/.test(rhs)
       || (wrapperRe && wrapperRe.test(rhs));
@@ -107,6 +111,7 @@ function sourceTextVars(codeLines) {
     for (const a of assigns) {
       if (vars.has(a.name)) continue;
       if (/JSON\.parse\s*\(/.test(a.rhs)) continue;
+      if (/\b(?:extractFn|extractFunction)\s*\(|\bnew\s+Function\s*\(/.test(a.rhs)) continue;
       for (const v of vars) {
         if (new RegExp('(?<![\\w$.])' + esc(v) + '(?![\\w$])').test(a.rhs)) { vars.add(a.name); break; }
       }

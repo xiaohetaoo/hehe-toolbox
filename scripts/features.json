@@ -345,7 +345,8 @@
       "test-img-*",
       "test-video-*",
       "test-strip-exif.js",
-      "test-batch-cancel.js"
+      "test-batch-cancel.js",
+      "test-ts-sniff.js"
     ]
   },
   "screen": {

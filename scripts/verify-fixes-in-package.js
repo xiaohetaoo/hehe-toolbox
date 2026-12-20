@@ -1044,6 +1044,17 @@ const CHECKS_BY_VERSION = {
       (s2) => /const inflight = new Map\(\);/.test(s2) && /paintProgress/.test(s2)],
   ],
 
+  /* v0.14.1：.ts 内容嗅探消歧、高危 IPC 参数补闸。 */
+  '0.14.1': [
+    ['lib/ts-sniff.js', 'R323 .ts 按 188 字节同步字节区分 MPEG-TS 与 TypeScript 源码',
+      (s2) => /function isMpegTs/.test(s2) && /function kindFromBytes/.test(s2) && /188/.test(s2)],
+    ['dist-renderer/core.min.js', 'R323 核心包已包含 TsSniff',
+      (s2) => /TsSniff/.test(s2)],
+    ['ipc/system-tools.js', 'R323 sc 服务名参数校验', (s2) => /服务名无效/.test(s2)],
+    ['ipc/fs-ops.js', 'R323 showItemInFolder 仅接受绝对路径', (s2) => /shell\.showItemInFolder\(p\.trim\(\)\)/.test(s2)],
+    ['ipc/sys-info.js', 'R323 hosts 写入仅接受文本', (s2) => /hosts 内容必须是文本/.test(s2)],
+  ],
+
   /* v0.14.0：启动壳与核心打包、主进程模块化、2D 画布 helper、定时任务看门狗、页面生命周期接线。 */
   '0.14.0': [
     ['main/ipc-runtime.js', 'R321 高风险 IPC 通道走 CAP_GATED_CHANNELS 懒查表',

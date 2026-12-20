@@ -55,5 +55,6 @@
       '音视频': 'Audio/video',
       '音视频压缩失败：': 'Audio/video compression failed: ',
       '音视频采用两遍编码：先完整分析一遍画面复杂度，再按目标码率精确分配，因此体积更贴近上限（同体积下画质更好）。代价是分析阶段要额外过一遍文件，大文件会稍久。': 'Audio/video uses two-pass encoding: it analyzes visual complexity first, then allocates bits precisely to the target bitrate, getting closer to the size limit (better quality at the same size). The tradeoff is an extra analysis pass, so large files take a little longer.',
+      '检测到 TypeScript 源代码（.ts），不是视频，已忽略：{v0}': 'TypeScript source file (.ts) detected — not a video, ignored: {v0}',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

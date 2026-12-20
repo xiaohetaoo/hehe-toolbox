@@ -525,6 +525,7 @@ function withHostsLock(fn) {
   return run;
 }
 handle(CH.HOSTS.WRITE, async (e, content) => withHostsLock(async () => {
+  if (typeof content !== 'string') throw new Error('hosts 内容必须是文本');
   // 直接覆盖系统 hosts 有风险（写入中途失败会留下半截文件，影响全机 DNS）。
   // 先自动备份，再写临时文件后原子替换。
   const dir = path.join(app.getPath('userData'), 'hosts-backup');

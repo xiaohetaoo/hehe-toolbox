@@ -4,6 +4,12 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R323 复核（0.14.1）
+
+- 已修复：第 5 条 `.ts` 歧义（`lib/ts-sniff.js` 读前 1024 字节按 188 字节 0x47 同步字节区分 MPEG-TS 与文本源码；目标大小移除误拖入的 `.ts` 源码，视频裁剪/抽帧拒绝并把提示显示在页面内，新增 `test-ts-sniff.js` 4 条）。
+- 已修复/加固：第 9 条 `page-lifecycle` 已有生产调用（`js/tools/chain.js` 的 `beginRun/onEnter`，0.14.0）；高危通道逐条复核后为 `svc:action` 补服务名类型/换行校验、`hosts:write` 补文本类型校验、`fs:show-item` 补绝对路径校验；`lib/store-defaults.js` 与 `main/store-runtime.js` 的统一默认值链路复核无漂移（`test-store-schema` / `test-store-migrations` 覆盖）。
+- 保留：第 4 条 DPI 真机缩放、第 7 条 8 个环境跳过脚本，需按 `docs/manual-verification.md` 在真机回填；源码断言总数 2850（100% 带「锁的是」，基线只降不升），按 `docs/decisions/source-assertions-not-bulk-rewritten.md` 不再做无判据的批量删改，改为修正扫描器把 `extractFn` 行为断言误计为源码断言的问题并加 SA-7 回归。
+
 ## R321–R322 复核（0.14.0）
 
 - 已修复：canvas `getContext('2d')` 统一入口（第 3 条）、`schedBusy` 超时与 token 所有权（第 8 条）、`chain.js` 页面生命周期接线（`lcchain.beginRun` / `onEnter`）；`.ts` 扩展名歧义、DPI 150%/187.5% 真机缩放与 8 个环境跳过脚本仍保留，需产品决策或真机验收。
@@ -28,10 +34,7 @@
    不改原因：属于环境相关，静态代码无法证明。
    验收：150% / 187.5% 缩放各跑一遍截图覆盖、标尺、贴图。
 
-5. **`.ts` 同时是 MPEG-TS 与 TypeScript**
-   现象：文件路由按音视频处理，TypeScript 文件会被送进视频工具。
-   不改原因：扩展名本身有歧义，改路由会影响既有用户习惯。
-   验收：按内容或用户选择消歧，错误路由有提示。
+5. ~~**`.ts` 同时是 MPEG-TS 与 TypeScript**~~（0.14.1 已修复：按内容嗅探消歧，TypeScript 源码从视频输入移除并提示，不能识别的仍按原路由放行）。
 
 ## 工程/测试
 
@@ -48,10 +51,7 @@
 8. ~~**`ipc/scheduler.js` 的 `schedBusy` 仍没有超时/僵尸兜底（可见化已补）**~~（0.14.0 已完成：新增 30 分钟看门狗与本轮 token 所有权，超时释放占用并发送 `timeout:true` 提示，旧轮迟到 finally 不会误清新占用；`test-schedule.js` 覆盖）。
    验收：超时后除了提示，还能按明确策略终止/放行；在此之前保留可见化提示。
 
-9. **`lib/page-lifecycle.js` 的 `beginRun`/`trackJob`/`killJobs` 全仓无生产调用**
-   现象：模块和测试都在，但页面没有接入，读代码的人会误以为生命周期已有统一保护。
-   不改原因：接入需要逐页替换现有的 token/disposed 状态机，属于行为改动。
-   验收：至少一个长任务页面接入并有回归测试；否则在模块头标注“未接线”，不要继续扩散。
+9. ~~**`lib/page-lifecycle.js` 的 `beginRun`/`trackJob`/`killJobs` 全仓无生产调用**~~（0.14.0 已接线：`js/tools/chain.js` 使用 `beginRun/onEnter`，旧轮结果按 token 丢弃；其余页面仍沿用各自 token 状态机，后续按页迁移）。
 
 10. **全量备份的临时目录 `.hehe-bak-<时间戳>` 可能残留**
     现象：上次全量复制失败后若删除临时目录被占用/强杀，同名临时目录会留在目标位置。R194+ 后 `copyTree` 会先 `lstat`，发现同名条目直接拒绝，不再复用它，因此陈年文件不会混进正式备份；代价是该时间戳对应的重试会提示“临时备份目录已存在”，需要用户手动删除。

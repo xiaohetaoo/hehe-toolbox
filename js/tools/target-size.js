@@ -25,6 +25,8 @@
   const extOf = (p) => String(p).split('.').pop().toLowerCase();
   const isImg = (p) => IMG_EXT.includes(extOf(p));
   const isAv = (p) => AV_EXT.includes(extOf(p));
+  const TsSniff = window.TsSniff;
+  const isTsFile = (p) => extOf(p) === 'ts';
 
   function loadImg(path) {
     /* 同 media/shared.js：async 作 Promise executor 会吞掉 executor 内的异常，
@@ -50,6 +52,7 @@
     render(page) {
       let files = [];
       let running = false;
+      let tsCheckSeq = 0;
       let canceled = false;
 
       const picker = filePicker({
@@ -60,7 +63,24 @@
           if (running) { toast(T('正在处理中，请先等待完成或点停止'), 'warn'); return false; }
           return true;
         },
-        onChange: (items) => { files = items.map((x) => x.path); },
+        onChange: (items) => {
+          files = items.map((x) => x.path);
+          const tsItems = items.filter((x) => isTsFile(x.path) && !x.virtual);
+          if (!tsItems.length || !TsSniff) return;
+          const seq = ++tsCheckSeq;
+          (async () => {
+            const bad = [];
+            for (const it of tsItems) {
+              const kind = await TsSniff.sniffPath(invoke, Channels.CHANNELS.FS.READ_RANGE, it.path);
+              if (seq !== tsCheckSeq) return;
+              if (kind === 'code') bad.push(it);
+            }
+            if (!bad.length) return;
+            for (const it of bad) await picker.list.remove(it.path);
+            const first = bad[0];
+            toast(T('检测到 TypeScript 源代码（.ts），不是视频，已忽略：{v0}', { v0: first.name || first.path.split(/[\\/]/).pop() }), 'warn');
+          })().catch(() => {});
+        },
         rowEnd: (item, i, row) => {
           // 类型（图片/音视频）放进状态标签的 title，不再单独占一列 —— 行内横向空间要留给文件名
           const tag = h('span', {

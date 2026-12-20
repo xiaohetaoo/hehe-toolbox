@@ -59,6 +59,7 @@ interface Window {
   ui: any;
   UiFormat: any;
   Canvas2d: { get(canvas: any): any };
+  TsSniff: any;
   UiTable: any;
   SearchHighlight: any;
   SysFormat: any;

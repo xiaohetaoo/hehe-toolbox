@@ -17,6 +17,7 @@ register({
       /* 【per-run 序号】FFMPEG.FRAMES 是阻塞式 IPC，切页后 ffmpeg 会跑完，
        * 但结果不该 toast 到新页面（用户此刻在做别的事）。 */
       let frameRunSeq = 0;
+      let tsCheckSeq = 0;
       /* 清理注册：离开页面既要作废在飞的结果，也要把"运行中"状态复位 */
       /* 【页面生命周期】走统一接入（模块缺失时是空壳，但 onLeave 仍执行）。 */
       const lc = window.registerPageLifecycle
@@ -55,7 +56,20 @@ register({
         text: T('拖入或选择视频文件'),
         single: true,
         emptyText: T('还没有选择视频'),
-        filters: [{ name: T('视频'), extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts'] }]
+        filters: [{ name: T('视频'), extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts'] }],
+        onChange: (items) => {
+          if (!items.length) return;
+          const p = items[0].path;
+          if (String(p).split('.').pop().toLowerCase() !== 'ts' || !window.TsSniff) return;
+          const seq = ++tsCheckSeq;
+          window.TsSniff.sniffPath(invoke, Channels.CHANNELS.FS.READ_RANGE, p).then((kind) => {
+            if (seq !== tsCheckSeq) return;
+            if (kind === 'code') {
+              picker.clear();
+              toast(T('检测到 TypeScript 源代码（.ts），不是视频，已忽略'), 'warn');
+            }
+          }).catch(() => {});
+        }
       });
       const modeSel = h('select', { class: 'select input-sm' },
         h('option', { value: 'single' }, T('抽单帧（指定时间点）')),

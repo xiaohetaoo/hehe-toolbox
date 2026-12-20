@@ -210,4 +210,15 @@ t('SA-6 统计：当前源码断言的规模（只打印，不做断言）', () 
   if (aAll === 0) throw new Error('一处 readFileSync 都没扫到——扫描逻辑坏了');
 });
 
+t('SA-7 extractFn 取出的可执行函数不再被当作源码文本', () => {
+  const { sourceTextVars } = scan;
+  const { vars } = sourceTextVars([
+    "const src = srcText('a.js');",
+    "const fn = extractFn(src, 'foo');",
+    "const seg = src.slice(1);",
+  ]);
+  if (vars.has('fn')) throw new Error('extractFn 派生函数被误判为源码变量，行为断言会被误计');
+  if (!vars.has('seg')) throw new Error('src.slice 派生片段应继续按源码变量统计');
+});
+
 done();

@@ -202,7 +202,7 @@ handle(CH.FS.OPEN_PATH, async (e, p, opts) => {
   if (err) throw new Error(err);
   return true;
 });
-handle(CH.FS.SHOW_ITEM, (e, p) => { shell.showItemInFolder(p); return true; });
+handle(CH.FS.SHOW_ITEM, (e, p) => { if (typeof p !== 'string' || !p.trim() || !path.isAbsolute(p.trim())) throw new Error('需要绝对路径'); shell.showItemInFolder(p.trim()); return true; });
 // 只允许 http/https：shell.openExternal 会把任意协议交给系统处理，
 // file:// 能直接打开本地文件，smb:// / ms-msdt: 等还能被系统协议处理器放大成提权或 RCE 链。
 handle(CH.SHELL.OPEN_URL, async (e, url) => {

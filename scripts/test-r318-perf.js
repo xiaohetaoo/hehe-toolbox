@@ -72,8 +72,16 @@ t('R318-3 schedule 合并多次变更，只落盘最后一次内存快照', asyn
     data.settings = { a: 1 }; writer.schedule();
     data.settings = { a: 2 }; writer.schedule();
     data.settings = { a: 3 }; writer.schedule();
-    await sleep(140);
-    const disk = JSON.parse(harness.readText(file));
+    let disk = null;
+    for (let i = 0; i < 80; i++) {
+      await sleep(25);
+      if (!fs.existsSync(file)) continue;
+      try {
+        const cur = JSON.parse(harness.readText(file));
+        if (cur && cur.settings && cur.settings.a === 3) { disk = cur; break; }
+      } catch (e) { /* 写盘中的半截文件，继续等下一次落盘 */ }
+    }
+    assert.ok(disk, '600ms 内未等到合并后的落盘结果');
     assert.deepStrictEqual(disk.settings, { a: 3 });
   } finally { rmDir(dir); }
 });

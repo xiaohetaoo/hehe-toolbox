@@ -58,5 +58,6 @@
       '预览与定位': 'Preview & position',
       '（比请求的 ': ' (than requested ',
       '（超出片尾，将截到视频结束）': ' (beyond the end; will cut to the end of the video)',
+      '检测到 TypeScript 源代码（.ts），不是视频，已忽略': 'TypeScript source file (.ts) detected — not a video, ignored',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

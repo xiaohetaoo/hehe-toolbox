@@ -74,7 +74,24 @@
         single: true,
         emptyText: T('还没有选择视频'),
         filters: [{ name: T('视频'), extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv', 'm4v', 'ts'] }],
-        onChange: (items) => { if (items.length) loadVideo(items[0].path); else clearVideo(); }
+        onChange: (items) => {
+          if (!items.length) { clearVideo(); return; }
+          const it = items[0];
+          const ext = String(it.path).split('.').pop().toLowerCase();
+          if (ext !== 'ts' || !window.TsSniff) { loadVideo(it.path); return; }
+          const my = ++loadSeq;
+          window.TsSniff.sniffPath(invoke, Channels.CHANNELS.FS.READ_RANGE, it.path).then((kind) => {
+            if (my !== loadSeq) return;
+            if (kind === 'code') {
+              picker.clear();
+              const msg = T('检测到 TypeScript 源代码（.ts），不是视频，已忽略');
+              videoInfo.textContent = msg;
+              toast(msg, 'warn');
+              return;
+            }
+            loadVideo(it.path);
+          }).catch(() => { if (my === loadSeq) loadVideo(it.path); });
+        }
       });
 
       /* ---------- 预览区 ---------- */
