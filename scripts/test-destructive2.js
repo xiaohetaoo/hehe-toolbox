@@ -225,15 +225,17 @@ t('P0 runCmd 失败信息会脱敏', () => {
   /* 锁的是：P0 runCmd 失败信息会脱敏 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('sanitizeCmdError'), 'runCmd 没调脱敏');
 });
-t('P0 脱敏覆盖 -p 密码与常见 key=value', () => {
-  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  const fn = main.match(/function sanitizeCmdError[\s\S]*?\n\}/)[0];
-  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/\\\\s-p\\\\S\+|\\s-p\\S\+/.test(fn) || fn.includes("-p"), '没有抹 -p 密码');
-  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(fn.toLowerCase().includes('password'), '没有抹 password=');
-  /* 锁的是：P0 脱敏覆盖 -p 密码与常见 key=value —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(fn.toLowerCase().includes('token'), '没有抹 token=');
+t('P0 sanitizeCmdError masks -p password, password= and token= (behavior)', () => {
+  /* R335 split the masking rules into helper functions in the same file (lib/cmd-sanitize.js).
+   * The old assertion only matched the whole function body inside main.js, which is empty after the split.
+   * Assert on the real exported implementation instead. */
+  const sanitize = require('../lib/cmd-sanitize').sanitizeCmdError;
+  const r1 = sanitize(new Error('Command failed: 7z a -psecret123 out.7z'), ['a', '-psecret123', 'out.7z']).message;
+  assert.ok(!r1.includes('secret123'), 'password after -p was not masked');
+  const r2 = sanitize(new Error('bad password=hunter2xyz failed'), []).message;
+  assert.ok(!r2.includes('hunter2xyz'), 'password= value was not masked');
+  const r3 = sanitize(new Error('curl token=ghp_abcdef123456 fail'), []).message;
+  assert.ok(!r3.includes('ghp_abcdef123456'), 'token= value was not masked');
 });
 t('P0 runSeven 额外做一次密码脱敏', () => {
   /* 锁的是：7z 的失败信息里是**完整命令行**（含 -p 明文），runSeven 必须抹掉它。

@@ -6,6 +6,7 @@ module.exports = function buildWindowShell({
   storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow,
 }) {
   let win = null;
+  let mainPageReady = false;
   /* ---------------- 启动进度窗 ---------------- */
   // 两条启动路径的耗时结构完全不同，所以启动窗只对慢的那条启用：
   //
@@ -180,6 +181,7 @@ module.exports = function buildWindowShell({
      * 主窗口上启动的任务无法在关窗时取消；同时 win 可能已被重建替换，必须只清自己。
      * 在创建时把 id 与窗口引用固定下来。 */
     const ownerId = self.webContents.id;
+    mainPageReady = false;
     hardenWindow(self);
     Menu.setApplicationMenu(null);
     bootMark('window-created');
@@ -192,7 +194,9 @@ module.exports = function buildWindowShell({
       if (message === '[boot] home-rendered') bootMark('home-rendered');
       else if (message === '[boot] home-interactive') bootMark('home-interactive');
     });
+    self.webContents.on('did-start-loading', () => { mainPageReady = false; });
     self.webContents.on('render-process-gone', (e, details) => {
+      mainPageReady = false;
       const reason = details && details.reason;
       const exitCode = details && details.exitCode;
       recordCrash('render-process-gone', {
@@ -232,9 +236,12 @@ module.exports = function buildWindowShell({
     });
     self.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
     self.webContents.once('did-finish-load', () => {
+      mainPageReady = true;
       bootMark('renderer-loaded');
       warmUpNow();
     });
+    /* once 只用于首次启动标记；重载/崩溃恢复后也要重新标记页面就绪。 */
+    self.webContents.on('did-finish-load', () => { mainPageReady = true; });
     self.on('maximize', () => send('win:maximized', true));
     self.on('unmaximize', () => send('win:maximized', false));
     self.on('close', (e) => {
@@ -244,36 +251,23 @@ module.exports = function buildWindowShell({
     });
     self.on('closed', () => {
       try { getJobs().cancelOwnedBy(ownerId); } catch (err) {}
+      mainPageReady = false;
       if (win === self) win = null;
     });
   }
 
   const showMainWindow = () => {
     const hadWin = !!(win && !win.isDestroyed());
-    WindowShow.showMainWindow(win, createWindow);
+    /* 已有但正在启动/重载的窗口也要等页面就绪；旧实现只在重建时等，
+     * 启动期/崩溃恢复期的托盘事件仍可能早于 preload 监听器。 */
+    try { WindowShow.showMainWindow(hadWin ? win : null, createWindow); }
+    catch (e) { return Promise.resolve(false); }
     const w = win;
-    if (!w || w.isDestroyed()) return Promise.resolve(false);
-    if (hadWin) return Promise.resolve(true);
-    /* 主窗被销毁后从托盘重建时，页面还没加载完；调用方（托盘 OCR/快捷工具）
-     * 若立刻 send，事件会在 preload 注册监听器之前丢失，OCR 临时文件也会变孤儿。
-     * 新窗返回一个在 did-finish-load（或失败/超时）时落定的 Promise。 */
-    return new Promise((resolve) => {
-      let done = false;
-      let timer = null;
-      const finish = (ok) => {
-        if (done) return;
-        done = true;
-        if (timer) clearTimeout(timer);
-        try { w.removeListener('closed', onClosed); } catch (e) {}
-        resolve(ok);
-      };
-      const onClosed = () => finish(false);
-      try {
-        w.webContents.once('did-finish-load', () => finish(true));
-        w.once('closed', onClosed);
-        timer = setTimeout(() => finish(false), 8000);
-      } catch (e) { finish(false); }
-    });
+    if (!w || w.isDestroyed() || !w.webContents || w.webContents.isDestroyed()) return Promise.resolve(false);
+    if (hadWin && mainPageReady) return Promise.resolve(true);
+    /* 新窗、启动中、重载/崩溃恢复中的窗口：调用方（托盘 OCR/快捷工具）
+     * 若立刻 send，事件会在 preload 注册监听器之前丢失，OCR 临时文件也会变孤儿。 */
+    return WindowShow.waitForPageReady(w, () => mainPageReady, 8000);
   };
 
   return {

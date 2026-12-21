@@ -44,6 +44,20 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.5：主窗启动/重载期间也等页面就绪再发事件；托盘工具项判断 false；
+   * 托盘 OCR 失败路径删除临时图。 */
+  '0.14.5': [
+    ['main/window-shell.js', 'R327 主窗启动/重载期间也要等页面就绪',
+      (s2) => /let mainPageReady = false;/.test(s2) && /WindowShow\.waitForPageReady\(w/.test(s2)
+        && /hadWin \? win : null/.test(s2) && /did-start-loading/.test(s2)],
+    ['lib/window-show.js', 'R327 waitForPageReady 覆盖 did-finish-load/closed/超时',
+      (s2) => /function waitForPageReady\(win, isReady/.test(s2)
+        && /did-finish-load', onLoaded/.test(s2) && /onClosed/.test(s2)],
+    ['lib/tray-menu-items.js', 'R327 托盘工具等待 false，OCR 失败删除临时图',
+      (s2) => /if \(ok !== false\) open\(\)/.test(s2) && /sent = true/.test(s2)
+        && /if \(file && !sent\)/.test(s2)],
+  ],
+
   /* v0.14.4：主窗重建/托盘事件等待加载、贴图窗句柄固定与幂等清理、OCR 临时图统一消费回收、
    * 激活标签不重绘、进度条 NaN/复位、空文件分片进度与 RENAME 解析路径一致。 */
   '0.14.4': [

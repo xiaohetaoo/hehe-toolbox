@@ -193,9 +193,31 @@ function writeStorePrompt(root, version) {
   if (text !== null) {
     const before = text;
     text = text.replace(/(\| 上传文件 \| `)[^`]*(` \|)/, '$1' + appx + '$2');
-    text = text.replace(/(\| 字节数 \| \*\*)[\d,]+( 字节\*\*)/, '$1' + commaNum(size) + '$2');
+    /* 【字节数与 MiB 必须一起换】只换数字会留下上一次的「（约 149.13 MiB…）」，
+     * 两个值对不上，而 checkStorePrompt 只校验字节数，这种过期会静默通过。 */
+    text = text.replace(/(\| 字节数 \| \*\*)[\d,]+ 字节\*\*(?:（约 [^）]*）)?( \|)/,
+      '$1' + commaNum(size) + ' 字节**（约 ' + (size / 1048576).toFixed(2) + ' MiB，资源管理器/网页可能显示不同单位）$2');
     text = text.replace(/(\| 本地修改时间 \| )[^|\n]+( \|)/, '$1' + mtime + '（本地时间）$2');
     text = text.replace(/(\| SHA-256 \| `)[0-9A-Fa-f]{64}(` \|)/, '$1' + sha + '$2');
+    /* 【发行说明定稿晚于提示词生成时必须同步替换内嵌正文】
+     * 旧实现只刷新四个包信息字段：提示词在发行说明定稿前生成时，第二节会永远
+     * 留着草稿占位句（0.12.9 就踩过）。这里从 docs/release-notes/v<版本>.md
+     * 重新抽取正文，替换「## 二、本次版本变更」到下一个 `---` 之间的内容；
+     * 其余章节（提交步骤、授权边界等）原样保留。 */
+    const notesPath = path.join(root, 'docs', 'release-notes', 'v' + version + '.md');
+    const notes = readOrNull(notesPath);
+    if (notes !== null) {
+      const marker = '## 二、本次版本变更（来自发行说明）';
+      const at = text.indexOf(marker);
+      if (at !== -1) {
+        const after = at + marker.length;
+        const endM = /\r?\n---\r?\n/.exec(text.slice(after));
+        if (endM) {
+          const notesBody = notes.replace(/^\uFEFF?#.*\r?\n+/, '').trim();
+          text = text.slice(0, after) + '\n\n' + notesBody + '\n' + text.slice(after + endM.index);
+        }
+      }
+    }
     if (text === before && !(text.includes(sha) && text.includes(commaNum(size) + ' 字节'))) {
       return { ok: false, problems: ['现有 ' + path.basename(target) + ' 找不到可刷新的包信息字段（上传文件/字节数/本地修改时间/SHA-256）'] };
     }

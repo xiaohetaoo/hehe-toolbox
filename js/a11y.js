@@ -3,10 +3,22 @@
  * 不覆盖工具自己写好的语义；对后续新增工具同样是自动兜底。 */
 (function () {
   'use strict';
+  /* TT 的域是工具 ID，不是 'ui'；直接传 'ui' 英文下永远回退中文。用已有外壳词条并带英文兜底。 */
+  const UI = { '开关': 'Switch', '选项': 'Options', '文本内容': 'Text content', '控件': 'Control' };
+  const uiText = (zh) => {
+    try {
+      const api = typeof window !== 'undefined' && window.i18n;
+      if (api && api.lang === 'en') {
+        const t = typeof api.t === 'function' ? api.t(zh) : null;
+        return (t && t !== zh) ? t : (UI[zh] || zh);
+      }
+    } catch (e) { /* 回退中文原文 */ }
+    return zh;
+  };
 
   function enhanceAccessibility(root) {
     if (!root || typeof root.querySelectorAll !== 'function') return;
-    const tr = (zh) => (typeof TT === 'function' ? TT('ui', zh) : zh);
+    const tr = (zh) => uiText(zh);
     const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 60);
     const selector = 'button, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"], a[href], input:not([type="hidden"]), select, textarea';
     const controlSel = 'button, input, select, textarea, [role="button"], [role="switch"], [role="checkbox"], [role="tab"], a[href]';

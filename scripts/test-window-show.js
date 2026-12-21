@@ -96,4 +96,58 @@ t('WS-4 独立工具窗 ready-to-show 也遵守隐藏策略', () => {
   if (old === undefined) delete process.env.HEHE_TEST_HIDDEN; else process.env.HEHE_TEST_HIDDEN = old;
 });
 
+function fakePageWin() {
+  const listeners = { closed: [], loaded: [] };
+  const win = {
+    destroyed: false,
+    isDestroyed: () => win.destroyed,
+    webContents: {
+      once(ev, fn) { if (ev === 'did-finish-load') listeners.loaded.push(fn); },
+      removeListener(ev, fn) { if (ev === 'did-finish-load') listeners.loaded = listeners.loaded.filter((x) => x !== fn); },
+    },
+    once(ev, fn) {
+      if (ev === 'closed') listeners.closed.push(fn);
+      else if (ev === 'did-finish-load') listeners.loaded.push(fn);
+    },
+    removeListener(ev, fn) {
+      if (ev === 'closed') listeners.closed = listeners.closed.filter((x) => x !== fn);
+      if (ev === 'did-finish-load') listeners.loaded = listeners.loaded.filter((x) => x !== fn);
+    },
+    fireLoaded() { for (const fn of listeners.loaded.splice(0)) fn(); },
+    fireClosed() { win.destroyed = true; for (const fn of listeners.closed.splice(0)) fn(); },
+  };
+  return win;
+}
+
+t('WS-5 waitForPageReady：已就绪立即返回 true', async () => {
+  assert.strictEqual(await WindowShow.waitForPageReady(fakePageWin(), () => true), true);
+});
+
+t('WS-6 waitForPageReady：加载中等到 did-finish-load', async () => {
+  const win = fakePageWin();
+  const p = WindowShow.waitForPageReady(win, () => false, 200);
+  win.fireLoaded();
+  assert.strictEqual(await p, true);
+});
+
+t('WS-7 waitForPageReady：加载中窗口被关闭返回 false', async () => {
+  const win = fakePageWin();
+  const p = WindowShow.waitForPageReady(win, () => false, 200);
+  win.fireClosed();
+  assert.strictEqual(await p, false);
+});
+
+t('WS-8 waitForPageReady：超时返回 false，不悬挂', async () => {
+  const win = fakePageWin();
+  const started = Date.now();
+  assert.strictEqual(await WindowShow.waitForPageReady(win, () => false, 20), false);
+  assert.ok(Date.now() - started < 200, '等待超时没有及时落定');
+});
+
+t('WS-9 waitForPageReady：已销毁窗口直接 false', async () => {
+  const win = fakePageWin();
+  win.destroyed = true;
+  assert.strictEqual(await WindowShow.waitForPageReady(win, () => true), false);
+});
+
 done();

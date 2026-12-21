@@ -107,6 +107,10 @@ async function captureAll(w) {
     }
     if (process.env.UIPX_DEBUG === '1') console.log('READY ' + v.key + ' ' + isReady + ' same=' + same);
     await new Promise((r) => setTimeout(r, 300));
+    /* 等真正出帧再截图：隐藏窗口的 capturePage 有时拿到上一页/空白合成帧（实测 home 偶发 2.69%~8.06% 差异且整页内容缺失）。与工具页基线相同的做法：两次 rAF + invalidate + 短等待。 */
+    try { await w.webContents.executeJavaScript("new Promise(function(r){var done=false;function fin(){if(!done){done=true;r(true)}}requestAnimationFrame(function(){requestAnimationFrame(fin)});setTimeout(fin,500)})", true); } catch (e) {}
+    try { w.webContents.invalidate(); } catch (e) {}
+    await new Promise((r) => setTimeout(r, 200));
     const img = await w.webContents.capturePage();
     const png = img.toPNG();
     const file = path.join(OUT_DIR, v.key + '.png');

@@ -131,4 +131,55 @@ t('TA9 托盘创建模块拼出固定出口与自定义项，错误有可见回�
   assert.deepStrictEqual(pushed, ['tray:err', '截图失败']);
 });
 
+t('TA10 托盘工具快捷项要等 showMainWindow 落定，false 时不发 open-tool', async () => {
+  const TM = require('../lib/tray-menu-items');
+  const opened = [];
+  const failed = [];
+  const base = {
+    TrayActions: TA, stored: ['notes'], lang: 'zh',
+    send: (channel, arg) => { if (channel === 'app:open-tool') opened.push(arg); },
+    onError: (e) => failed.push(e),
+  };
+  const denied = TM.build(Object.assign({}, base, { showMainWindow: () => Promise.resolve(false) }));
+  denied[0].click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepStrictEqual(opened, [], '主窗重建失败时仍发送了 app:open-tool');
+  assert.deepStrictEqual(failed, [], 'false 不是异常，不应走 onError');
+
+  const ready = TM.build(Object.assign({}, base, { showMainWindow: () => Promise.resolve(true) }));
+  ready[0].click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepStrictEqual(opened, ['local-notes'], '主窗就绪后没有打开工具');
+});
+
+t('TA11 托盘 OCR 临时图在 showMainWindow 失败/抛错时必须删除', async () => {
+  const TM = require('../lib/tray-menu-items');
+  const writes = [], deletes = [], sent = [], failed = [];
+  const base = {
+    TrayActions: TA, stored: ['ocr'], lang: 'zh',
+    clipboard: { readImage: () => ({ isEmpty: () => false, toPNG: () => Buffer.from('png') }) },
+    fsp: {
+      writeFile: async (p) => { writes.push(p); },
+      rm: async (p) => { deletes.push(p); },
+    },
+    snipTmp: () => 'C:/tmp/hehe-ocr.png',
+    noClipImg: '剪贴板中没有图片',
+    send: (channel, p) => { if (channel === 'snip:ocr') sent.push(p); },
+    onError: (e) => failed.push(e),
+  };
+  const rejected = TM.build(Object.assign({}, base, { showMainWindow: () => Promise.reject(new Error('rebuild failed')) }));
+  rejected[0].click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(writes.length, 1);
+  assert.deepStrictEqual(deletes, ['C:/tmp/hehe-ocr.png'], '重建 rejected 时临时图没有删除');
+  assert.deepStrictEqual(sent, [], '主窗未就绪却发送了 snip:ocr');
+  assert.strictEqual(failed.length, 1, '重建 rejected 没有交给 onError');
+
+  const thrown = TM.build(Object.assign({}, base, { showMainWindow: () => { throw new Error('boom'); } }));
+  thrown[0].click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepStrictEqual(deletes, ['C:/tmp/hehe-ocr.png', 'C:/tmp/hehe-ocr.png'], '同步抛错时临时图没有删除');
+  assert.deepStrictEqual(sent, [], '同步抛错却发送了 snip:ocr');
+});
+
 done();

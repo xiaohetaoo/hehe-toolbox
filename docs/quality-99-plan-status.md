@@ -1,7 +1,7 @@
 # 综合质量 99 分方案落地状态（2026-12-21，R337）
 
 > 依据：上一轮给出的 99 分完整方案。本文件只记录事实，防止“做了一部分却被当成全部完成”。
-> R328–R334 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），R332 新增未接线的 `lib/fs-tx.js`；因此 0.14.5 既有四产物**不包含**这些源码改动，正式发布前需要重打或升版重打。
+> R328–R337 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），R332 新增未接线的 `lib/fs-tx.js`。**R338 已重打四产物并入这些改动**（旧 R327 包归档到 `dist/archive/0.14.5-r327/`），详见文末 R338 记录。
 
 ## 已完成并验证
 
@@ -81,7 +81,7 @@
 - 体验验证：已有 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本）、240 组 DOM 结构签名基线、R333 的 13 个一级视图逐像素截图基线与 R336 的 120 个工具页逐页像素截图基线（均容差 0.5%）；尚未引入 axe-core（仍为自研探针）、未做完整任务式小白验收；静态资产与热路径 PERF 预算已强制化（R337），冷启动 `bench-startup --gate` 已接线但本机隐藏冒烟多次超时仍需排查。
 - 安全/可靠性：事务性重命名引擎 `lib/fs-tx.js` 与故障注入测试已落地，但尚未接入批量重命名/改后缀 UI 与 IPC；`pdfjs-dist` 仍为 `3.11.174`（主版本升级需重写三处渲染层加载与 worker 加载，并做跨主版本回归）；其余辅窗之外的 CSP 已严格化，但无硬性指标监控。
 - 发布闭环：可复现构建验证已完成（渲染层两次构建与固定时间戳 SBOM 两次生成一致，已接入 CI）；代码签名证书、升级回滚实机演练、8 小时真实浸泡、独立外部审计仍未完成。
-- 环境缺口：7 个环境跳过测试（第二磁盘、8.3 短名、打包资产 0.14.5 旧产物、ACL、aux-csp 实时部分、Restart Manager、DPI 真机序列）仍需真机/管理员/第二磁盘回填；其中 `test-packaged-assets` 需重打 0.14.5 之后的新产物才能验证最新源码。
+- 环境缺口：7 个环境跳过测试（第二磁盘、8.3 短名、打包资产检查、ACL、aux-csp 实时部分、Restart Manager、DPI 真机序列）仍需真机/管理员/第二磁盘回填；其中 `test-packaged-assets` 在 R338 重打后仍需在下次全量里复核是否不再跳过（其跳过原因是脚本内置的产物新旧判据）。
 
 ## 复核命令
 
@@ -106,3 +106,11 @@ node scripts/check-dependency-audit.js
 node scripts/coverage-report.js --gate
 node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 ```
+
+### R338 复核收口与四产物重打
+
+- 复核另一个 AI 的 R328–R337 九个提交（HEAD `e054515`），修复两处真问题：`js/a11y.js` 英文兜底名走不存在的 `TT('ui', zh)` 域（改为 `window.i18n`，仅英文查词，并带英文兜底词，中文直返原文）；`scripts/test-destructive2.js` 的脱敏源码断言在 R335 拆分 `lib/cmd-sanitize.js` 后恒失败（改为对真实导出做行为断言）。
+- 修复 `scripts/test-ui-pixel-baseline.js` 偶发失败：隐藏窗 `capturePage` 有时截到上一页/空白合成帧（home 2.69%–8.06%）；补两次 rAF + `invalidate` + 200ms 后连续 7 次全过（home 与基线差 0.031%）。
+- 重打四产物（旧 R327 包归档 `dist/archive/0.14.5-r327/`）：Portable 101,158,136 B / 96.47 MiB / `5974584D…01A3`；Setup 102,745,186 B / 97.99 MiB / `A2C2EDCB…E8EB`；zip 146,918,417 B / 140.11 MiB / `ACB26B35…EF21`；appx 156,408,225 B / 149.16 MiB / `FE1189D5…1EAB3`（Identity `0E3B96CF.609877AA4824A`、Version `0.14.5.0`）。新包抽查 16 个文件与当前源码一致（包内 `package.json` 为 electron-builder 精简版）。
+- 验证：完整 `node scripts/run-tests.js` **388 脚本 / 4579 PASS / 0 失败**（7 个环境跳过，718.9s，打包后复跑）；`release:verify`、`release:check` 11/11、`verify-fixes-in-package 0.14.5` 3/3、`verify-appx-icons`、`check-store-ready` 0 失败 0 警告、`check-dist-freshness`、`verify-reproducible`（渲染层两次一致、SBOM 两次一致）、`check-dependency-audit`、`generate-sbom`（123 组件）、`release-preflight --write-store-prompt` 通过；商店提交文案已按新 appx 哈希刷新。
+- 仍未完成：118 个超标文件、235 个高复杂度函数、2856 条源码断言行为化、覆盖率 85/90/80、全仓变异、axe-core、完整小白任务验收、PDF.js 升版、事务引擎接线、签名证书/升级回滚/8 小时真实浸泡/外部审计与 7 个环境跳过项；冷启动 `bench-startup --gate` 本机稳定性仍待排查。未 commit/push/tag/上传商店。
