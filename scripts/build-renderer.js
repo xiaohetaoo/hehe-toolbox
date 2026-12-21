@@ -18,18 +18,25 @@ const OUT_PRELOAD = path.join(ROOT, 'preload.bundle.js');
 const BUDGET_BYTES = 450 * 1024;   // 首屏 JS 预算：450 KiB
 const MAX_SCRIPTS = 6;             // 首屏 <script src> 预算
 
+/* R338：可复现构建不依赖 git 的换行属性。没有 .gitattributes 的旧检出或
+ * 外部同步工具仍可能把源码写成 CRLF，而 esbuild 会把输入里的 \r 带进输出，
+ * 与仓库中的 LF 产物逐字节比对时被误判为过期。读入后统一归一成 LF，
+ * 写入也用 LF —— 与仓库内已提交的三份渲染层产物保持完全一致。 */
+const lf = (s) => String(s).replace(/\r\n?/g, '\n');
+const readLf = (file) => lf(fs.readFileSync(file, 'utf8'));
+
 function readCoreList(html) {
   return [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
 }
 
 function build() {
-  const html = fs.readFileSync(SRC_HTML, 'utf8');
+  const html = readLf(SRC_HTML);
   const list = readCoreList(html);
   if (!list.length) throw new Error('index.html 里没有找到核心脚本');
   for (const rel of list) {
     if (!fs.existsSync(path.join(ROOT, rel))) throw new Error('核心脚本不存在：' + rel);
   }
-  const parts = list.map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+  const parts = list.map((rel) => readLf(path.join(ROOT, rel)));
   const raw = parts.join('\n;\n');
   const out = esbuild.transformSync(raw, {
     minify: true,
@@ -41,7 +48,7 @@ function build() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const head = '/* 自动生成：node scripts/build-renderer.js；源顺序见 index.html，勿手改 */\n';
   const content = head + out + '\n';
-  fs.writeFileSync(OUT_JS, content, 'utf8');
+  fs.writeFileSync(OUT_JS, lf(content), 'utf8');
 
   /* 生成 index.bundled.html：去掉所有首屏 <script src>，在原第一个脚本位置放 bundle。
    * `defer` 让静态壳先参与首帧绘制，解析完 DOM 后再执行核心脚本。 */
@@ -52,7 +59,7 @@ function build() {
     return '  <script src="dist-renderer/core.min.js" defer></script>\n';
   });
   if (!inserted) throw new Error('生成 index.bundled.html 失败');
-  fs.writeFileSync(OUT_HTML, bundled, 'utf8');
+  fs.writeFileSync(OUT_HTML, lf(bundled), 'utf8');
 
   /* 预加载脚本打进单文件：sandbox:true 的 preload 不能 require 本地模块，
    * 只能 require('electron') 与少量内置模块；把 lib/channels、lib/expr-eval
@@ -72,7 +79,7 @@ function build() {
   const preloadCode = preloadOut.outputFiles && preloadOut.outputFiles[0] && preloadOut.outputFiles[0].text;
   if (!preloadCode) throw new Error('预加载脚本打包输出为空');
   const preloadHead = '/* 自动生成：node scripts/build-renderer.js；源文件 preload.js，勿手改 */\n';
-  fs.writeFileSync(OUT_PRELOAD, preloadHead + preloadCode + '\n', 'utf8');
+  fs.writeFileSync(OUT_PRELOAD, lf(preloadHead + preloadCode + '\n'), 'utf8');
 
   return {
     list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled,

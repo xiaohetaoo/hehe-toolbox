@@ -1,0 +1,41 @@
+# 行尾与二进制属性的单一真相源（R338）。
+#
+# 背景：仓库里没有 .gitattributes 时，Windows 上 core.autocrlf=true 的检出会把
+# 文本源码转成 CRLF。测试侧已用 harness 归一化兜底，但可复现构建校验
+# （scripts/verify-reproducible.js）比较的是「仓库里已提交的产物」与
+# 「当前工作树重建的产物」的原始字节 —— CRLF 源码会压出与 LF 基线不同的
+# esbuild 输出，在 Windows CI 上误报为产物过期（R338 实证）。
+# 因此这里显式声明：所有文本文件在仓库与检出中都用 LF；产物与源码两侧一致。
+* text=auto eol=lf
+
+# 二进制：禁止任何行尾转换与差异文本化（Git 内置识别之外再显式声明一次）。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.bmp binary
+*.webp binary
+*.exe binary
+*.dll binary
+*.zip binary
+*.7z binary
+*.asar binary
+*.pdf binary
+*.docx binary
+*.mp3 binary
+*.mp4 binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.wasm binary
+
+# Windows 专属脚本必须是 CRLF（与 .editorconfig 一致）：cmd.exe 对 LF 的
+# .bat/.cmd 跳转标签处理不可靠；PowerShell 脚本沿用 CRLF 以免既有行为变化。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 安装包脚本由 makensis 以 /INPUTCHARSET UTF8 编译，沿用仓库现有风格。
+*.nsi text eol=lf
