@@ -124,3 +124,6 @@
 
 - 新增 `scripts/test-ui-pixel-baseline.js`：真 Electron、1280×800、1x 缩放、统一 IPC 桩、禁用动画、关闭首页引导浮卡，等待活跃页面就绪且 DOM 签名连续 2 秒稳定后截图；覆盖 13 个一级视图（首页/收藏/设置 + 9 模块），逐像素对比 `scripts/ui-pixel-baseline/*.png`（阈值 16、容差 0.5%）。`--update-baseline` 重拍，`--verbose` 输出亮度统计，`UIPX_KEEP=1` 保留当前截图。修复了隐藏窗口下 `showView`、设置页异步重绘与引导卡挂载三处竞态，连续复跑 3/3 通过。
 - 验证：`npm run release:verify` 通过；`node scripts/test-ui-pixel-baseline.js` 3/0。仍需完成 120 工具页逐页像素、axe-core、完整小白任务验收，以及结构/断言/覆盖率/变异/PDF.js/事务接线/签名/回滚/8 小时浸泡/外部审计/7 个环境跳过项；本轮未改运行时源码。
+## 0.14.5 质量深化（R334，无应用版本变化）
+
+- `lib/hash-text.js`、`lib/cmd-sanitize.js`、`lib/net-diagnose.js` 拆分高复杂度函数并从代码健康基线移除；代码健康 350 文件 / 86,590 行 / 242 高复杂度函数 / 125 超标文件（基线 125）。`npm run release:verify` 与定向测试（hash-results 2/0、hash-chunk-progress 3/0、cmd-mask 3/0、newcomer-tools 4/0、r318-perf 12/0）全过。本轮改运行时代码中的纯函数实现（行为不变），0.14.5 既有产物需重打。

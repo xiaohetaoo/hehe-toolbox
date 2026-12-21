@@ -419,11 +419,6 @@
     "over": 1,
     "max": 25
   },
-  "lib/cmd-sanitize.js": {
-    "lines": 52,
-    "over": 1,
-    "max": 19
-  },
   "lib/config-bundle.js": {
     "lines": 332,
     "over": 1,
@@ -494,11 +489,6 @@
     "over": 1,
     "max": 20
   },
-  "lib/hash-text.js": {
-    "lines": 50,
-    "over": 1,
-    "max": 19
-  },
   "lib/holidays.js": {
     "lines": 219,
     "over": 1,
@@ -538,11 +528,6 @@
     "lines": 840,
     "over": 3,
     "max": 20
-  },
-  "lib/net-diagnose.js": {
-    "lines": 46,
-    "over": 1,
-    "max": 16
   },
   "lib/op-journal.js": {
     "lines": 80,
