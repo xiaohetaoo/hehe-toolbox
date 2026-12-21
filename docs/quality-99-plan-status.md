@@ -114,3 +114,12 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 重打四产物（旧 R327 包归档 `dist/archive/0.14.5-r327/`）：Portable 101,158,136 B / 96.47 MiB / `5974584D…01A3`；Setup 102,745,186 B / 97.99 MiB / `A2C2EDCB…E8EB`；zip 146,918,417 B / 140.11 MiB / `ACB26B35…EF21`；appx 156,408,225 B / 149.16 MiB / `FE1189D5…1EAB3`（Identity `0E3B96CF.609877AA4824A`、Version `0.14.5.0`）。新包抽查 16 个文件与当前源码一致（包内 `package.json` 为 electron-builder 精简版）。
 - 验证：完整 `node scripts/run-tests.js` **388 脚本 / 4579 PASS / 0 失败**（7 个环境跳过，718.9s，打包后复跑）；`release:verify`、`release:check` 11/11、`verify-fixes-in-package 0.14.5` 3/3、`verify-appx-icons`、`check-store-ready` 0 失败 0 警告、`check-dist-freshness`、`verify-reproducible`（渲染层两次一致、SBOM 两次一致）、`check-dependency-audit`、`generate-sbom`（123 组件）、`release-preflight --write-store-prompt` 通过；商店提交文案已按新 appx 哈希刷新。
 - 仍未完成：118 个超标文件、235 个高复杂度函数、2856 条源码断言行为化、覆盖率 85/90/80、全仓变异、axe-core、完整小白任务验收、PDF.js 升版、事务引擎接线、签名证书/升级回滚/8 小时真实浸泡/外部审计与 7 个环境跳过项；冷启动 `bench-startup --gate` 本机稳定性仍待排查。未 commit/push/tag/上传商店。
+
+### R338 发版与 CI 收口（2026-12-21/22）
+
+- 已在 GitHub 发布 `v0.14.5`（Release run 50831515443 success，6 个附件 + 商店工件 `appx-for-store`）；`main` 最终 `4a38fd9`，标签 `v0.14.5` 指向发布对应提交 `45f3153`。
+- CI 适配（`45f3153`）：harness 读源码 CRLF→LF；file-list 期望值按实际界面语言；两个像素基线在桌面放不下 1280×800（截图 1008×681）时输出 SKIP 归为环境跳过，正常尺寸仍严格比对。
+- 覆盖率（`268fc4b`）：`test-update-file.js` 注释含 `require('electron')` 字样被误分到 UI 组，修正后回到 unit；新增 `archive-guard` 7z 列表解析与边界、`update-file` 元数据/多块哈希/PE 校验/isOwnUpdateArtifact 行为测试。CI 最终覆盖率 **47.0%**（22886/48674）≥ 45.3%，受保护模块无回退。
+- 可复现构建（`4a38fd9`）：新增 `.gitattributes`（文本 LF），`build-renderer.js` 输入输出换行归一化；Windows CRLF 检出下重建产物与已提交 LF 产物逐字节一致。
+- 最终 CI run 50845191577（`4a38fd9`）：**Success**，387 脚本 / 4588 PASS / 0 失败 / 10 环境跳过（Windows runner 缺 ffmpeg、第二磁盘、小桌面等环境项）；变异测试 7/7；可复现构建通过。
+- 仍未完成（如实）：118 个超标文件、235 个高复杂度函数、2856 条源码断言行为化、覆盖率 85/90/80 目标、全仓变异、axe-core、完整小白任务验收、PDF.js 升版、事务引擎接线、签名证书/升级回滚/8 小时真实浸泡/外部审计；冷启动 `bench-startup --gate` 稳定性待排查。微软商店上传需人工完成。
