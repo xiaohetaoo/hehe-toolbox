@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "description": "性能与首屏资产预算：tests 强制校验，bench-startup --gate 强制校验冷启动耗时。",
+  "staticBytes": {
+    "css/app.css": 190000,
+    "dist-renderer/core.min.js": 470000,
+    "preload.bundle.js": 45000,
+    "index.bundled.html": 21000,
+    "js/tool-manifest.js": 50000
+  },
+  "runtimeMs": {
+    "store-load-5000": 1200,
+    "hash-text-2mb": 2500,
+    "chunk-render-first-batch-5000": 250
+  },
+  "startupMs": {
+    "store-loaded": { "median": 1500, "p90": 2500 },
+    "ready-to-show": { "median": 4000, "p90": 6500 },
+    "home-rendered": { "median": 3000, "p90": 5000 },
+    "home-interactive": { "median": 6000, "p90": 9000 },
+    "renderer-loaded": { "median": 3000, "p90": 5000 }
+  }
+}

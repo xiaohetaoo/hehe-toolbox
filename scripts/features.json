@@ -177,6 +177,7 @@
       "test-r277-fixes.js",
       "test-r317-fixes.js",
       "test-r318-perf.js",
+      "test-perf-budget.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
       "test-ci-env.js",

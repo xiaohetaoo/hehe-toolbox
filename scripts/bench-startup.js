@@ -23,7 +23,37 @@ const getArg = (name, def) => {
 };
 const RUNS = Math.max(1, Math.min(20, Number(getArg('runs', '5')) || 5));
 const AS_JSON = args.includes('--json');
+const GATE = args.includes('--gate');
 const OUT = getArg('out', '');
+
+function loadBudget() {
+  const file = path.resolve(ROOT, getArg('budget', 'scripts/perf-budget.json'));
+  if (!fs.existsSync(file)) {
+    console.error('[bench] 找不到预算文件：' + file);
+    process.exit(2);
+  }
+  return require(file);
+}
+
+function checkGate(summary) {
+  const budget = loadBudget();
+  const startup = (budget && budget.startupMs) || {};
+  const violations = [];
+  for (const [name, rule] of Object.entries(startup)) {
+    const s = summary[name];
+    if (!s || s.median == null) {
+      violations.push(name + ' 缺少有效样本');
+      continue;
+    }
+    if (typeof rule.median === 'number' && s.median > rule.median) {
+      violations.push(name + ' median=' + s.median + 'ms 超过预算 ' + rule.median + 'ms');
+    }
+    if (typeof rule.p90 === 'number' && s.p90 != null && s.p90 > rule.p90) {
+      violations.push(name + ' p90=' + s.p90 + 'ms 超过预算 ' + rule.p90 + 'ms');
+    }
+  }
+  return violations;
+}
 
 const METRICS = [
   ['electron-loaded', '主进程 require(electron) 完成'],
@@ -121,6 +151,19 @@ function main() {
       const s = summary[name];
       if (s.median == null) continue;
       console.log('  ' + String(s.median).padStart(5) + ' ms (P90 ' + String(s.p90).padStart(5) + ')  ' + name + '  ' + desc);
+    }
+  }
+  if (GATE) {
+    if (failed) {
+      console.error('[bench] 存在失败轮次，无法通过性能预算门禁');
+    } else {
+      const violations = checkGate(summary);
+      if (violations.length) {
+        for (const v of violations) console.error('[bench] 预算超标：' + v);
+        failed += violations.length;
+      } else {
+        console.log('[bench] 性能预算门禁通过（' + Object.keys((loadBudget().startupMs) || {}).length + ' 项）');
+      }
     }
   }
   process.exit(failed ? 1 : 0);
