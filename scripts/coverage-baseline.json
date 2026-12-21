@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "scope": "主进程与 Node 侧可执行源码（scripts/run-tests.js --unit，V8 内置 coverage；口径以 coverage-report.js 为准）",
+  "updated": "2026-12-21",
+  "overallMinPct": 45.3,
+  "maxUncoveredFiles": 0,
+  "protected": {
+    "lib/archive-guard.js": 97.2,
+    "lib/csv-table.js": 91.8,
+    "lib/ipc-schemas.js": 93.1,
+    "lib/net-parse.js": 90.0,
+    "lib/ocr-guard.js": 54.0,
+    "lib/path-guard.js": 83.6,
+    "lib/safe-name.js": 91.4,
+    "lib/update-file.js": 21.5
+  },
+  "note": "只降不升：低于基线即失败。阈值按 2026-12-21 实测值向下取一位小数，新增测试应只升不降；更新基线需在提交信息中说明原因。"
+}

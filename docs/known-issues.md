@@ -4,6 +4,12 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R328 工程加固（0.14.5 周期，无应用版本变化）
+
+- 新增并接入门禁：确定性属性/模糊测试（`scripts/test-property-fuzz.js`，8 组）、依赖审计豁免门禁（`scripts/check-dependency-audit.js`，7 项现行告警已显式豁免至 2027-03-31）、CycloneDX 1.5 SBOM 生成（`scripts/generate-sbom.js`，生产依赖 123 个组件）、覆盖率 JSON 摘要与基线门禁（`scripts/coverage-report.js --gate`，当前主进程/Node 侧行覆盖率 45.4%，受保护模块基线写入 `scripts/coverage-baseline.json`）、可配置浸泡测试框架（`scripts/soak-test.js`，默认 8 小时）。
+- 已接入 CI 与 Release：CI 增加依赖审计、SBOM、覆盖率门禁；Release 构建生成 SBOM 并作为第五个发布资产。`release:verify` 与新增定向测试通过。
+- 仍未完成（如实）：127 个 >800 行 JS 与 245 个高复杂度函数、3104 行 `css/app.css`、2854 条源码断言行为化；全量覆盖率 85%/高危模块 90%/分支 80% 目标（当前整体 45.4%，仅建立只降不升基线）；视觉回归/axe/小白任务验收；PDF.js 主版本升级；全通道 IPC schema、事务性文件操作；8 小时浸泡尚未在本轮实际跑满（仅验证框架与 2 秒 19 轮冒烟）；严格 CSP、代码签名证书、可复现构建、升级回滚与独立外部审计；7 个环境跳过项仍需真机/管理员/第二磁盘回填。
+
 ## R326 复核（0.14.4）
 
 - 已修复/加固：主窗口创建时固定 `ownerId`，`closed` 用它取消本窗口任务并校验 `win === self`，旧窗事件不再误清新窗；`showMainWindow` 在重建时返回等待 `did-finish-load` 的 Promise（8 秒超时/失败返回 false），托盘 OCR、快捷工具、托盘错误提示、全局热键与第二实例提示均等页面就绪后再发事件，同步 mock 仍保持原行为；贴图窗创建时固定 `pinId = bw.id`，`closed` 与 `loadFile` 失败共用幂等 `cleanupPin`。

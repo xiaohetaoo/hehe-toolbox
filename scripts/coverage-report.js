@@ -30,14 +30,63 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const RAW_DIR = path.join(ROOT, '.tmp-coverage-raw');
+let unitRunFailed = false;
 const REPORT = path.join(ROOT, 'reports', 'coverage-summary.txt');
+const JSON_REPORT = path.join(ROOT, 'reports', 'coverage-summary.json');
+const BASELINE = path.join(ROOT, 'scripts', 'coverage-baseline.json');
 
 const args = process.argv.slice(2);
 const argValue = (name, dflt) => {
   const i = args.indexOf(name);
   return i >= 0 && args[i + 1] ? Number(args[i + 1]) : dflt;
 };
+const argString = (name, dflt) => {
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] ? String(args[i + 1]) : dflt;
+};
 const TOP = argValue('--top', 25);
+
+/**
+ * 纯函数：用基线门禁评估覆盖率摘要。
+ * @param {{overallPct:number, byFile:Array<{rel:string,pct:number}>, files?:number, uncoveredFiles?:string[]}} summary
+ * @param {{overallMinPct?:number, filesMinPct?:number, protected?:Record<string,number>, maxUncoveredFiles?:number}} baseline
+ */
+function evaluateGate(summary, baseline) {
+  const errors = [];
+  if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline)) {
+    return { ok: false, errors: ['覆盖率基线文件格式非法'] };
+  }
+  const overallMin = Number(baseline.overallMinPct);
+  if (!Number.isFinite(overallMin)) errors.push('基线缺少数值型 overallMinPct');
+  else if (summary.overallPct + 1e-9 < overallMin) {
+    errors.push('主进程行覆盖率 ' + summary.overallPct.toFixed(1) + '% 低于基线 ' + overallMin + '%');
+  }
+  const filesMin = baseline.filesMinPct == null ? null : Number(baseline.filesMinPct);
+  if (filesMin != null && Number.isFinite(filesMin)) {
+    for (const row of (summary.byFile || [])) {
+      if (row.pct + 1e-9 < filesMin) {
+        errors.push('文件覆盖率低于单文件下限 ' + filesMin + '%：' + row.rel + '（' + row.pct.toFixed(1) + '%）');
+      }
+    }
+  }
+  const protectedMap = baseline.protected && typeof baseline.protected === 'object' ? baseline.protected : {};
+  const byRel = new Map((summary.byFile || []).map((r) => [r.rel, r]));
+  for (const rel of Object.keys(protectedMap).sort()) {
+    const min = Number(protectedMap[rel]);
+    if (!Number.isFinite(min)) continue;
+    const row = byRel.get(rel);
+    if (!row) errors.push('受保护模块未出现在覆盖率报告中：' + rel);
+    else if (row.pct + 1e-9 < min) {
+      errors.push('受保护模块覆盖率回退：' + rel + ' ' + row.pct.toFixed(1) + '% < ' + min + '%');
+    }
+  }
+  const maxUncovered = baseline.maxUncoveredFiles == null ? null : Number(baseline.maxUncoveredFiles);
+  if (maxUncovered != null && Number.isFinite(maxUncovered)) {
+    const n = Array.isArray(summary.uncoveredFiles) ? summary.uncoveredFiles.length : 0;
+    if (n > maxUncovered) errors.push('零覆盖文件数 ' + n + ' 超过上限 ' + maxUncovered);
+  }
+  return { ok: errors.length === 0, errors };
+}
 
 /* ---- 1. 收集原始 coverage JSON（或复用上一轮的） ---- */
 function collectRaw() {
@@ -57,6 +106,7 @@ function collectRaw() {
     fs.writeFileSync(path.join(ROOT, 'reports', 'coverage-unit-run.log'),
       String(r.stdout || '') + String(r.stderr || ''), 'utf8');
     if (r.status !== 0) {
+      unitRunFailed = true;
       console.error('[coverage] --unit 有失败项，覆盖率只统计已执行的部分（见 reports/coverage-unit-run.log）');
     }
   } else {
@@ -194,5 +244,44 @@ function main() {
   fs.writeFileSync(REPORT, text, 'utf8');
   console.log(text);
   console.log('报告已写入 ' + REPORT);
+
+  const summary = {
+    schemaVersion: 1,
+    scope: 'Node 可执行源码（scripts/run-tests.js --unit，V8 内置 coverage）',
+    unitRunFailed,
+    overallPct: totalAll ? (totalHit / totalAll) * 100 : 0,
+    totalHit,
+    totalAll,
+    files: rows.length,
+    uncoveredFiles,
+    byFile: rows.map((r) => ({ rel: r.rel, all: r.all, hit: r.hit, pct: Math.round(r.pct * 10000) / 100 })),
+  };
+  const jsonPath = path.resolve(ROOT, argString('--json', JSON_REPORT));
+  fs.writeFileSync(jsonPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');
+  console.log('JSON 摘要已写入 ' + jsonPath);
+  if (args.includes('--gate')) {
+    const baselinePath = path.resolve(ROOT, argString('--baseline', BASELINE));
+    let baseline = null;
+    try { baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')); }
+    catch (e) {
+      console.error('FAIL  读取覆盖率基线失败：' + baselinePath + '（' + (e && e.message || e) + '）');
+      process.exit(1);
+    }
+    const verdict = evaluateGate(summary, baseline);
+    if (unitRunFailed) {
+      verdict.ok = false;
+      verdict.errors.unshift('--unit 测试存在失败项，覆盖率门禁不允许通过');
+    }
+    if (verdict.ok) {
+      console.log('PASS  覆盖率门禁通过（基线 ' + baseline.overallMinPct + '%）');
+    } else {
+      console.error('FAIL  覆盖率门禁未通过：');
+      for (const e of verdict.errors) console.error('  · ' + e);
+      process.exit(1);
+    }
+  }
 }
-main();
+
+if (require.main === module) main();
+
+module.exports = { evaluateGate };

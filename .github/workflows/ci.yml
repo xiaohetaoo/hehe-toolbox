@@ -100,6 +100,17 @@ jobs:
       - name: Type check (jsconfig + checkJs)
         run: npm run typecheck
 
+      # 依赖审计门禁：高危/严重告警必须命中 docs/security/dependency-audit-waivers.json
+      # 中未过期且版本匹配的显式豁免；新告警默认失败。
+      - name: Dependency audit gate
+        run: node scripts/check-dependency-audit.js
+
+      # 生成 CycloneDX SBOM 并验证 JSON 可解析（发布产物清单）。
+      - name: Generate SBOM
+        run: |
+          node scripts/generate-sbom.js
+          node -e "const s=require('./dist/sbom.cdx.json'); if(s.bomFormat!=='CycloneDX'||!Array.isArray(s.components)||!s.components.length) process.exit(1); console.log('SBOM components:', s.components.length);"
+
       # 全仓代码健康棘轮：文件行数与单函数复杂度只降不升。
       - name: Code health ratchet (file length / complexity)
         run: node scripts/check-code-health.js
@@ -204,6 +215,11 @@ jobs:
             exit 1
           fi
           echo "全部测试步骤通过（共 $I 步）"
+
+      # 覆盖率门禁：--unit 全量跑一遍并比对 scripts/coverage-baseline.json；
+      # 任何单测失败或整体/受保护模块覆盖率回退都会让该步失败。
+      - name: Coverage gate (unit, V8)
+        run: node scripts/coverage-report.js --gate
 
       # 【断言总数护栏：防止「悄悄变少」】
       # 前面每一步都只看「通过的算通过、失败的算失败」——

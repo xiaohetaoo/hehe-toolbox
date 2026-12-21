@@ -501,7 +501,8 @@
     ],
     "tests": [
       "test-cmd-mask.js",
-      "test-csp*"
+      "test-csp*",
+      "test-property-fuzz.js"
     ]
   },
   "dev": {
@@ -715,7 +716,10 @@
       "test-sweep-preview.js",
       "test-two-pass-e2e.js",
       "test-code-health-gate.js",
-      "test-sandbox-preload.js"
+      "test-sandbox-preload.js",
+      "test-sbom-audit.js",
+      "test-soak-harness.js",
+      "test-coverage-gate.js"
     ]
   }
 }

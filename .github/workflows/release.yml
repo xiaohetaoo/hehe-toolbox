@@ -244,6 +244,14 @@ jobs:
           echo "--- 产物 ---"
           ls -la dist/*.appx
 
+      # 生成 CycloneDX 1.5 SBOM，随 Release 一并发布；发布前先验证内容非空。
+      - name: Generate SBOM
+        shell: bash
+        run: |
+          set -e
+          node scripts/generate-sbom.js
+          node -e "const s=require('./dist/sbom.cdx.json'); if(s.bomFormat!=='CycloneDX'||s.specVersion!=='1.5'||!Array.isArray(s.components)||s.components.length<50) throw new Error('SBOM 内容异常'); console.log('SBOM components:', s.components.length);"
+
       # appx 不进 GitHub Release（用户从商店装，不从 Release 下），
       # 但必须作为 artifact 保留下来，供人工下载后上传 Partner Center。
       - name: Upload appx for Microsoft Store
@@ -284,17 +292,19 @@ jobs:
           draft: false
           name: 核核工具箱 ${{ github.ref_name }}
           generate_release_notes: true
-          # 【四个资产】
+          # 【五个资产】
           #   Portable exe  : 免安装版
           #   win-x64 zip   : 绿色版压缩包
           #   Setup exe     : 正式安装版
           #   latest.yml    : electron-updater 的元数据，**自动更新靠它**
           #                   （不放上去的话，安装版永远查不到新版）
+          #   sbom.cdx.json : CycloneDX 1.5 软件物料清单
           files: |
             dist/hehe-toolbox-Portable-*.exe
             dist/hehe-toolbox-*-win-x64.zip
             dist/hehe-toolbox-Setup-*.exe
             dist/latest.yml
+            dist/sbom.cdx.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
