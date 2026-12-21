@@ -4,20 +4,10 @@
     "over": 0,
     "max": 0
   },
-  "ipc/app-reset.js": {
-    "lines": 131,
-    "over": 1,
-    "max": 16
-  },
   "ipc/content-search.js": {
     "lines": 195,
     "over": 1,
     "max": 16
-  },
-  "ipc/context-menu.js": {
-    "lines": 80,
-    "over": 1,
-    "max": 17
   },
   "ipc/dir-acl-links.js": {
     "lines": 1265,
@@ -409,11 +399,6 @@
     "over": 2,
     "max": 20
   },
-  "lib/clip-exit.js": {
-    "lines": 51,
-    "over": 1,
-    "max": 17
-  },
   "lib/clip-thumbs.js": {
     "lines": 127,
     "over": 1,
@@ -484,11 +469,6 @@
     "over": 1,
     "max": 17
   },
-  "lib/ffmpeg-integrity.js": {
-    "lines": 56,
-    "over": 1,
-    "max": 20
-  },
   "lib/holidays.js": {
     "lines": 219,
     "over": 1,
@@ -528,11 +508,6 @@
     "lines": 840,
     "over": 3,
     "max": 20
-  },
-  "lib/op-journal.js": {
-    "lines": 80,
-    "over": 1,
-    "max": 18
   },
   "lib/open-check.js": {
     "lines": 255,
@@ -579,11 +554,6 @@
     "over": 2,
     "max": 28
   },
-  "lib/startup-advice.js": {
-    "lines": 62,
-    "over": 1,
-    "max": 23
-  },
   "lib/store-load.js": {
     "lines": 156,
     "over": 1,
@@ -613,11 +583,6 @@
     "lines": 154,
     "over": 1,
     "max": 17
-  },
-  "lib/update-file.js": {
-    "lines": 75,
-    "over": 1,
-    "max": 18
   },
   "lib/yaml-codec.js": {
     "lines": 408,

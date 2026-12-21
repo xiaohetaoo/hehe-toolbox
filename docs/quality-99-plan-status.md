@@ -55,9 +55,14 @@
 - `lib/hash-text.js` 拆分 `addHasher`/`digestAll`/`yieldTick`/`chunkEnd`（复杂度 19→11，50→44 行）；`lib/cmd-sanitize.js` 拆分 `maskInlineArgs`/`maskFlagPairs`/`maskPatterns`/`maskLongArgs`（19→9，52→50 行）；`lib/net-diagnose.js` 拆分 `adapterFlags`/`collectIssues`/`levelOf`（16→10，46→46 行）。三文件均移出 `scripts/code-health-baseline.json`。
 - 验证：`npm run release:verify` 通过；`test-hash-results` 2/0、`test-hash-chunk-progress` 3/0、`test-cmd-mask` 3/0、`test-newcomer-tools` 4/0、`test-r318-perf` 12/0。代码健康扫描 350 文件 / 86,590 行 / 242 高复杂度函数 / 125 超标文件（基线 125）。
 
+### R335 七个超标文件复杂度收敛
+
+- 拆分纯函数并移出代码健康基线：`lib/clip-exit.js`（51→37 行，17→8，拆 `isClipImgPath`/`removeClipImages`）、`lib/ffmpeg-integrity.js`（56→55 行，20→9，拆 `entryName`/`isUnsafePath`/`declaredSize`/`targetBase`）、`lib/startup-advice.js`（62→62 行，23→8，拆 `pushItem`/`addRun`/`addDirs`/`addTasks`/`addServices`/`summarize`）、`ipc/app-reset.js`（131→81 行，16→11，拆 `disableAutostart`）、`ipc/context-menu.js`（80→73 行，17→9，拆 `applyValue`/`parseRegLines`）、`lib/update-file.js`（75→66 行，18→7，拆 `updateMeta`/`assertPeExecutable`/`hashHandle`）、`lib/op-journal.js`（80→65 行，18→10，拆 `strOr`/`numOr`/`shapeEntry`/`nextId`）。行为与对外 API 保持不变。
+- 验证：代码健康扫描 350 文件 / 86,494 行 / 235 个复杂度>15 函数 / 118 个超标文件（基线 118）；定向测试 `test-clip-exit` 11/0、`test-newcomer-tools` 4/0、`test-factory-reset` 11/0、`test-factory-reset-e2e` 7/0、`test-context-menu` 相关 `test-ipc-split` 10/0、`test-round20-fixes` 14/0、`test-round26-fixes` 10/0、`test-destructive` 56/0、`test-update-file` 4/0、`test-round25-fixes` 26/0、`test-lib-wiring` 4/0；`npm run release:verify` 通过。
+
 ## 尚未完成（如实保留）
 
-- 结构/复杂度：代码健康基线仍有 125 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），242 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理；当前扫描 350 文件 / 86,590 行（R334 已收敛 3 个文件）。
+- 结构/复杂度：代码健康基线仍有 118 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），235 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理；当前扫描 350 文件 / 86,494 行（R334–R335 共收敛 10 个文件）。
 - 测试质量：源码匹配断言现有 **2856 条**，距 ≤300 目标仍差 2556 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
 - 覆盖率目标：全量 85% / 高危 90% / 分支 80% 未达到（当前仅建立 45.4% 只降不升基线与 8 个受保护模块下限）；本轮新增文件尚未纳入覆盖率基线重算。
 - 体验验证：已有 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本）、240 组 DOM 结构签名基线，以及 R333 新增的 13 个一级视图逐像素截图基线（容差 0.5%）；尚未做 120 工具页逐页像素截图对比；未引入 axe-core（仍为自研探针）；未做完整任务式小白验收；PERF 预算尚未强制化。
