@@ -113,3 +113,10 @@
 - R330 全通道 IPC 参数契约：新增 `lib/ipc-arg-specs.js`（214 个 handle 通道全登记，排除 5 个只推送通道；加载时核对缺漏/未知）与 `lib/ipc-arg-guard.js`（体积/深度/节点数上限、有限数字、普通对象/数组类型、原型污染键拒绝、元数校验）；`lib/ipc-schemas.js` 对高危通道先执行原有显式 schema，再对所有通道统一走形状契约与通用守卫；新增 `scripts/test-ipc-arg-specs.js`（16/0）并登记 `features.json` security 域。修复收口期发现的三处真实调用形状偏差：`app:update-history` 允许无参、`super:info` 第二参数接受偏好对象、`store:get` 允许无参。
 - 验证：`npm run release:verify` 通过（边界检查 184 文件、bundle 5/0、lint、typecheck、源码断言、维护性棘轮、代码健康 348 文件 / 86,359 行 / 245 高复杂度函数 / 128 超标文件与基线持平）；完整 `node scripts/run-tests.js` **382 脚本 / 4432 PASS / 0 失败**（7 个环境跳过，561.6s，`reports/full-test-r330-final.log`）；定向 `test-ui-a11y-visual` 8/0、`test-ipc-arg-specs` 16/0、`test-csp-wasm` 14/0、`test-danger-ipc-schemas` 5/0、`test-super-drop-e2e` 70/0、`test-app-smoke` 20/0、`test-window-security-e2e` 1/0、`test-ci-env` 通过。
 - 如实说明：R329/R330 改动运行时代码，0.14.5 既有四产物不含这两轮改动，发布前需重打；99 分方案仍未全部完成（127 个 >800 行 JS、245 个高复杂度函数、3104 行 CSS、2855 条源码断言行为化、覆盖率 85/90/80 目标、变异测试、100+ 工具页视觉基线/axe/小白验收、PDF.js 主版本升级、事务性文件操作、签名证书/可复现构建/回滚/8 小时实跑/外部审计、7 个环境跳过项）。
+
+## 0.14.5 质量深化（R332，无应用版本变化）
+
+- 可复现构建：新增 `scripts/verify-reproducible.js`、`scripts/lib/repro-manifest.js`、`scripts/test-repro-build.js`（RB1–RB4）；验证渲染层两次构建逐字节一致（`8c4e2c7985d5`）且与已提交产物一致，SBOM 固定 `SOURCE_DATE_EPOCH=1700000000` 两次生成一致（`61e4bfe11f15`）；接入 CI `Reproducible build check`，报告写入 `dist/reproducible-build.json`。
+- 工具页结构基线：`scripts/test-all-tools-render.js` 增加 DOM 结构签名（卡片/按钮/主按钮/输入/select/textarea/img/table），新增 `scripts/tool-layout-baseline.json` 覆盖 2 视口 × 120 工具 = 240 组；实跑 240 页全部一致。
+- 事务引擎：新增 `lib/fs-tx.js` 与 `scripts/test-fs-tx.js`（TX1–TX6，6/0），验证全有或全无的两阶段重命名、故障注入全量回滚与 `recover()`；当前尚未接入 UI/IPC，不宣称事务性文件操作全部完成。
+- 验证：`npm run release:verify` 通过（350 文件 / 86,598 行 / 245 复杂度>15 / 128 超标文件持平；源码断言 440 脚本 / 2856 条）；`test-repro-build` 4/0、`test-fs-tx` 6/0、`verify-reproducible` 通过、`test-all-tools-render` 240/0；完整 `node scripts/run-tests.js` **385 脚本 / 4568 PASS / 0 失败**（7 个环境跳过，611.3s，`reports/full-test-r332.log`）。99 分方案仍未全部完成（结构拆分、2856 条源码断言行为化、覆盖率 85/90/80、全仓变异、像素截图/axe/小白验收、PDF.js 升级、事务接线、签名/回滚/8 小时浸泡/外部审计、7 个环境跳过项）。

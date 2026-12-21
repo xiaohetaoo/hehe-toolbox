@@ -225,6 +225,10 @@ jobs:
       - name: Mutation smoke (security guards)
         run: node scripts/mutation-test.js
 
+      # 可复现构建：连续两次渲染层构建与固定时间戳 SBOM 必须逐字节一致。
+      - name: Reproducible build check
+        run: node scripts/verify-reproducible.js
+
       # 【断言总数护栏：防止「悄悄变少」】
       # 前面每一步都只看「通过的算通过、失败的算失败」——
       # 但如果在某个测试文件里删掉 50 条用例，剩下的仍然全绿，CI 不会报警。

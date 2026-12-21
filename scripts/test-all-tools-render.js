@@ -139,6 +139,12 @@ const PROBE = `
       rec.nodes = nodes;
       rec.textLen = text.length;
       rec.head = text.slice(0, 40).replace(/\\s+/g, ' ');
+      const cnt = (sel) => scope.querySelectorAll(sel).length;
+      rec.sig = {
+        card: cnt('.card'), btn: cnt('button'), primary: cnt('.btn-primary'),
+        input: cnt('input:not([type=hidden])'), select: cnt('select'), textarea: cnt('textarea'),
+        img: cnt('img'), table: cnt('table'),
+      };
       rec.errs = errs.slice(0, 3);
       rec.ms = Math.round(performance.now() - t0);
     } catch (e) {
@@ -269,6 +275,38 @@ for (const run of runs) {
     chk(true, label + ' 渲染就绪且检查通过（' + r.nodes + ' 节点 / ' + r.textLen + ' 字 / '
       + r.interactive + ' 控件 / ' + r.ms + 'ms）'
       + (noise ? ' [桩数据噪声 ' + noise + ' 条]' : ''));
+  }
+}
+
+/* 120 工具页结构签名基线：控件/卡片/表格数量逐页固化，防止重构后页面骨架悄悄变样。
+ * 更新基线：HEHE_UPDATE_LAYOUT_BASELINE=1 node scripts/test-all-tools-render.js */
+const layoutBaselinePath = path.join(__dirname, 'tool-layout-baseline.json');
+const sigs = {};
+for (const run of runs) {
+  const key = run.width + 'x' + run.height;
+  sigs[key] = {};
+  for (const r of run.rows) if (r.sig) sigs[key][r.id] = r.sig;
+}
+if (process.env.HEHE_UPDATE_LAYOUT_BASELINE === '1') {
+  fs.writeFileSync(layoutBaselinePath, JSON.stringify({ schemaVersion: 1, viewports: sigs }, null, 2) + '\n', 'utf8');
+  console.log('已更新 120 工具页结构签名基线：' + layoutBaselinePath);
+} else {
+  let base = null;
+  try { base = require(layoutBaselinePath); } catch (e) {}
+  if (!base || !base.viewports) {
+    chk(false, '缺少 120 工具页结构签名基线 ' + layoutBaselinePath + '（运行 HEHE_UPDATE_LAYOUT_BASELINE=1 生成）');
+  } else {
+    let same = 0, diff = 0;
+    for (const vp of Object.keys(sigs)) {
+      const expectVp = base.viewports[vp] || {};
+      for (const id of Object.keys(sigs[vp])) {
+        const got = JSON.stringify(sigs[vp][id]);
+        const exp = JSON.stringify(expectVp[id]);
+        if (got === exp) same++;
+        else { diff++; chk(false, id + '@' + vp + ' 页面结构与基线不一致：' + exp + ' -> ' + got); }
+      }
+    }
+    chk(diff === 0, '120 工具页结构签名基线逐页一致（' + same + ' 页）');
   }
 }
 

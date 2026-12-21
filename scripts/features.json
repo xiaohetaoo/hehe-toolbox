@@ -218,7 +218,8 @@
       "test-phase2-storage-perf.js",
       "test-harness.js",
       "test-lazy-require.js",
-      "test-main-modules.js"
+      "test-main-modules.js",
+      "test-repro-build.js"
     ]
   },
   "ui-shell": {
@@ -283,6 +284,7 @@
       "ipc/fs-ops.js",
       "ipc/fs-backup.js",
       "lib/atomic-write.js",
+      "lib/fs-tx.js",
       "lib/fs-ops.js",
       "lib/fs-exists.js",
       "lib/path-guard.js",
@@ -305,7 +307,8 @@
       "test-picker-*",
       "test-stat-batch.js",
       "test-fs-exists.js",
-      "test-atomic-write.js"
+      "test-atomic-write.js",
+      "test-fs-tx.js"
     ]
   },
   "acl": {

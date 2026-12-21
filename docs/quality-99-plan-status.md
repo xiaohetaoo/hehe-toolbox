@@ -1,7 +1,7 @@
-# 综合质量 99 分方案落地状态（2026-12-21，R331）
+# 综合质量 99 分方案落地状态（2026-12-21，R332）
 
 > 依据：上一轮给出的 99 分完整方案。本文件只记录事实，防止“做了一部分却被当成全部完成”。
-> R328–R331 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），因此 0.14.5 既有四产物**不包含**这三轮改动，正式发布前需要重打或升版重打。
+> R328–R332 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），R332 新增未接线的 `lib/fs-tx.js`；因此 0.14.5 既有四产物**不包含**这些源码改动，正式发布前需要重打或升版重打。
 
 ## 已完成并验证
 
@@ -35,14 +35,22 @@
 - 修复与新增：新增 `js/a11y.js`（`window.A11yEnhance`，只给缺名控件从同一行左侧标签 / 外层 label / 卡片标题推断 `aria-label`，不覆盖已有语义），`js/app.js` 在工具渲染与参数恢复后用同一行挂接（不增加巨型文件行数）；`js/tools/qr.js` 对二维码生成返回值做 `b64` 字符串防御并补三处图片 alt；`index.html` 引入 a11y 脚本并重建 `index.bundled.html`/`dist-renderer/core.min.js`/`preload.bundle.js`。
 - 验证：`npm run release:verify` 通过（边界 185 文件、bundle 5/0、lint、typecheck、源码断言 437 脚本 / 2855 条（不变）、维护性 5/0、features 9/0、test-map 6/0、lib-globals 3/0、代码健康 349 文件 / 86,432 行 / 245 高复杂度 / 128 超标文件与基线持平）；`test-all-tools-render.js` 240/0；`test-ui-a11y-visual.js` 8/0；`test-ipc-arg-specs.js` 16/0；`mutation-test.js` 7/7。
 
+
+### R332 可复现构建、120 工具页结构基线与事务引擎
+
+- 可复现构建：新增 `scripts/verify-reproducible.js` 与 `scripts/lib/repro-manifest.js`、`scripts/test-repro-build.js`（RB1–RB4）。验证脚本连续运行两次 `build-renderer.js`，要求 `index.bundled.html` / `dist-renderer/core.min.js` / `preload.bundle.js` 逐字节一致且与已提交产物一致；再以固定 `SOURCE_DATE_EPOCH=1700000000` 连续生成两份 SBOM 并比对哈希；结果写入 `dist/reproducible-build.json`。实测通过：渲染层 2 次一致（`8c4e2c7985d5`），SBOM 2 次一致（`61e4bfe11f15`）。已接入 CI `Reproducible build check` 步骤，并登记 `features.json` core 域。
+- 120 工具页结构签名基线：`scripts/test-all-tools-render.js` 逐页采集可见性无关的 DOM 结构计数（卡片/按钮/主按钮/输入/下拉/文本域/图片/表格），新增 `scripts/tool-layout-baseline.json`（2 视口 × 120 工具 = 240 组）；设置 `HEHE_UPDATE_LAYOUT_BASELINE=1` 可重拍。实测 240 页全部与基线一致。
+- 事务性批量重命名引擎：新增 `lib/fs-tx.js`（可注入 fsp/path/journal）与 `scripts/test-fs-tx.js`（TX1–TX6，6/0）：预检拒绝相对路径/跨目录/重复源目标/计划外占用；暂存-提交两阶段，交换重命名全量成功；暂存或提交任一阶段故障注入都会全量回滚；回滚本身失败时保留未解决记录，`recover()` 能处理 staged/committed/临时与目标同时存在/两边都消失四种状态且不对歧义状态擅自覆盖。该引擎当前为基础设施，**尚未接入现有批量重命名/改后缀 UI 流程**，也没有新增 IPC 通道，因此不能算“事务性文件操作全部完成”。
+- 验证：`npm run release:verify` 通过（350 文件 / 86,598 行 / 245 高复杂度 / 128 超标文件持平，源码断言 440 脚本 / 2856 条，新增均带「锁的是」）；`test-all-tools-render.js` 240/0；`test-fs-tx.js` 6/0；`test-repro-build.js` 4/0；`verify-reproducible.js` 通过；完整 `node scripts/run-tests.js` **385 脚本 / 4568 PASS / 0 失败**（7 个环境跳过，611.3s，`reports/full-test-r332.log`）。
+
 ## 尚未完成（如实保留）
 
-- 结构/复杂度：代码健康基线仍有 128 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），245 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理。
-- 测试质量：源码匹配断言现有 **2855 条**，距 ≤300 目标仍差 2555 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
+- 结构/复杂度：代码健康基线仍有 128 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），245 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理；当前扫描 350 文件 / 86,598 行。
+- 测试质量：源码匹配断言现有 **2856 条**，距 ≤300 目标仍差 2556 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
 - 覆盖率目标：全量 85% / 高危 90% / 分支 80% 未达到（当前仅建立 45.4% 只降不升基线与 8 个受保护模块下限）；本轮新增文件尚未纳入覆盖率基线重算。
-- 体验验证：新增 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本），但尚未做逐页像素截图对比与几何基线；未引入 axe-core（仍为自研探针）；未做完整任务式小白验收；PERF 预算尚未强制化。
-- 安全/可靠性：事务性文件操作未完成；`pdfjs-dist` 仍为 `3.11.174`（主版本升级需重写三处渲染层加载与 worker 加载，并做跨主版本回归）；其余辅窗之外的 CSP 已严格化，但无硬性指标监控。
-- 发布闭环：代码签名证书、可复现构建验证、升级回滚实机演练、8 小时真实浸泡、独立外部审计均未完成。
+- 体验验证：已有 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本）与 240 组 DOM 结构签名基线，但尚未做逐页像素截图对比；未引入 axe-core（仍为自研探针）；未做完整任务式小白验收；PERF 预算尚未强制化。
+- 安全/可靠性：事务性重命名引擎 `lib/fs-tx.js` 与故障注入测试已落地，但尚未接入批量重命名/改后缀 UI 与 IPC；`pdfjs-dist` 仍为 `3.11.174`（主版本升级需重写三处渲染层加载与 worker 加载，并做跨主版本回归）；其余辅窗之外的 CSP 已严格化，但无硬性指标监控。
+- 发布闭环：可复现构建验证已完成（渲染层两次构建与固定时间戳 SBOM 两次生成一致，已接入 CI）；代码签名证书、升级回滚实机演练、8 小时真实浸泡、独立外部审计仍未完成。
 - 环境缺口：7 个环境跳过测试（第二磁盘、8.3 短名、打包资产 0.14.5 旧产物、ACL、aux-csp 实时部分、Restart Manager、DPI 真机序列）仍需真机/管理员/第二磁盘回填；其中 `test-packaged-assets` 需重打 0.14.5 之后的新产物才能验证最新源码。
 
 ## 复核命令
@@ -51,6 +59,9 @@
 npm run release:verify
 node scripts/test-ipc-arg-specs.js
 node scripts/mutation-test.js
+node scripts/test-fs-tx.js
+node scripts/test-repro-build.js
+node scripts/verify-reproducible.js
 node scripts/test-mutation-harness.js
 node scripts/test-all-tools-render.js
 node scripts/test-ui-a11y-visual.js
