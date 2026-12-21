@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "size": {
+    "width": 1280,
+    "height": 800
+  },
+  "diffLimit": 0.005,
+  "shots": [
+    "home",
+    "fav",
+    "settings",
+    "module-system",
+    "module-file",
+    "module-text",
+    "module-net",
+    "module-dev",
+    "module-media",
+    "module-office",
+    "module-security",
+    "module-life",
+    "module-launch"
+  ]
+}

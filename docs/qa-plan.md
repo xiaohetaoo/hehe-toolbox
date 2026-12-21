@@ -120,3 +120,7 @@
 - 工具页结构基线：`scripts/test-all-tools-render.js` 增加 DOM 结构签名（卡片/按钮/主按钮/输入/select/textarea/img/table），新增 `scripts/tool-layout-baseline.json` 覆盖 2 视口 × 120 工具 = 240 组；实跑 240 页全部一致。
 - 事务引擎：新增 `lib/fs-tx.js` 与 `scripts/test-fs-tx.js`（TX1–TX6，6/0），验证全有或全无的两阶段重命名、故障注入全量回滚与 `recover()`；当前尚未接入 UI/IPC，不宣称事务性文件操作全部完成。
 - 验证：`npm run release:verify` 通过（350 文件 / 86,598 行 / 245 复杂度>15 / 128 超标文件持平；源码断言 440 脚本 / 2856 条）；`test-repro-build` 4/0、`test-fs-tx` 6/0、`verify-reproducible` 通过、`test-all-tools-render` 240/0；完整 `node scripts/run-tests.js` **385 脚本 / 4568 PASS / 0 失败**（7 个环境跳过，611.3s，`reports/full-test-r332.log`）。99 分方案仍未全部完成（结构拆分、2856 条源码断言行为化、覆盖率 85/90/80、全仓变异、像素截图/axe/小白验收、PDF.js 升级、事务接线、签名/回滚/8 小时浸泡/外部审计、7 个环境跳过项）。
+## 0.14.5 质量深化（R333，无应用版本变化）
+
+- 新增 `scripts/test-ui-pixel-baseline.js`：真 Electron、1280×800、1x 缩放、统一 IPC 桩、禁用动画、关闭首页引导浮卡，等待活跃页面就绪且 DOM 签名连续 2 秒稳定后截图；覆盖 13 个一级视图（首页/收藏/设置 + 9 模块），逐像素对比 `scripts/ui-pixel-baseline/*.png`（阈值 16、容差 0.5%）。`--update-baseline` 重拍，`--verbose` 输出亮度统计，`UIPX_KEEP=1` 保留当前截图。修复了隐藏窗口下 `showView`、设置页异步重绘与引导卡挂载三处竞态，连续复跑 3/3 通过。
+- 验证：`npm run release:verify` 通过；`node scripts/test-ui-pixel-baseline.js` 3/0。仍需完成 120 工具页逐页像素、axe-core、完整小白任务验收，以及结构/断言/覆盖率/变异/PDF.js/事务接线/签名/回滚/8 小时浸泡/外部审计/7 个环境跳过项；本轮未改运行时源码。

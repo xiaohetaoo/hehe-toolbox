@@ -4,6 +4,11 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R333 一级视图逐像素截图基线（0.14.5 周期，无应用版本变化）
+
+- 已落地：新增 `scripts/test-ui-pixel-baseline.js`、`scripts/ui-pixel-baseline.json` 与 13 张 1280×800 基线图（首页/收藏/设置 + 9 个模块页）；校验尺寸/非空白/清单一致/逐像素差异（阈值 16、容差 0.5%）。修复隐藏窗口异步渲染竞态后连续复跑 3/3 通过。
+- 未完成（如实）：仅 13 个一级视图，不是 120 工具页逐页像素；axe-core、完整小白任务验收、结构拆分、2856 条源码断言行为化、覆盖率 85/90/80、全仓变异、PDF.js 升版、事务引擎接线、签名/回滚/8 小时浸泡/外部审计、7 个环境跳过项仍未完成。
+- 验证：`npm run release:verify` 通过；`node scripts/test-ui-pixel-baseline.js` 3/0。本轮未改运行时源码。
 ## R332 可复现构建、工具页结构基线与事务引擎（0.14.5 周期，无应用版本变化）
 
 - 已落地：新增 `scripts/verify-reproducible.js`（连续两次渲染层构建逐字节一致 + 固定 `SOURCE_DATE_EPOCH` 两次 SBOM 一致，已接入 CI 与 `test-repro-build.js` 4/0）；`test-all-tools-render.js` 新增 120 工具 × 2 视口 = 240 组 DOM 结构签名与 `scripts/tool-layout-baseline.json`（实跑 240 页全部一致）；新增可注入的批量重命名事务引擎 `lib/fs-tx.js` 与故障注入测试 `scripts/test-fs-tx.js`（TX1–TX6，6/0），覆盖交换重命名、预检拒绝、暂存/提交失败回滚、回滚失败保留记录与 `recover()` 四种状态。
