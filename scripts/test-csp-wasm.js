@@ -101,6 +101,18 @@ function chk(name, ok, detail) {
   /* 锁的是：网速测试迁到主进程后，渲染层 CSP 仍留着 speed.cloudflare.com 这个
    * 不安全的外联通道（XSS 时可当数据外带出口）。 */
   chk('S3b connect-src 不再放行 speed.cloudflare.com', !/speed\.cloudflare\.com/.test(csp), csp);
+  /* 锁的是：CSP 只收紧脚本来源却留下 <object>/<base>/表单外发/iframe 四个缺口。 */
+  chk('S3c CSP 禁用 object/base/form-action/frame 四类入口',
+    /object-src 'none'/.test(csp) && /base-uri 'none'/.test(csp) &&
+    /form-action 'none'/.test(csp) && /frame-src 'none'/.test(csp), csp);
+  /* 锁的是：只改主窗 CSP，贴图/标尺/截图/启动四个辅助窗仍留 object/base/form/frame 缺口。 */
+  const auxCspBad = ['pin.html', 'ruler.html', 'snip.html', 'splash.html'].filter((f) => {
+    const html = require('./lib/harness').readText(f);
+    const m2 = /<meta[^>]*Content-Security-Policy[^>]*content="([^"]+)"/i.exec(html);
+    const c = m2 ? m2[1] : '';
+    return !(/object-src 'none'/.test(c) && /base-uri 'none'/.test(c) && /form-action 'none'/.test(c) && /frame-src 'none'/.test(c));
+  });
+  chk('S3d 四个辅助窗 CSP 同样禁用 object/base/form-action/frame', auxCspBad.length === 0, auxCspBad.join(','));
   /* OCR 工具必须真的用到那个守卫 —— 否则 CSP 修好了、卡死仍然会卡死 */
   const ocrSrc = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'media', 'screenshot-ocr.js'), 'utf8');
   const batchSrc = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'media', 'batch-ocr.js'), 'utf8');

@@ -4,6 +4,12 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+## R329 + R330 质量深化（0.14.5 周期，无应用版本变化）
+
+- 已落地：R329 真 Electron 视觉/无障碍验收（`scripts/test-ui-a11y-visual.js` 8/0，52 组几何基线、234 组对比度 AA、4 视口无横向溢出、设置页缺失可访问名称全部补齐）；R330 严格 CSP（6 个 HTML 全部补 `object-src/base-uri/form-action/frame-src 'none'`）与全通道 IPC 参数契约（214 个 handle 通道全部登记，通用守卫对未登记通道也生效，`scripts/test-ipc-arg-specs.js` 16/0）。
+- 仍未完成（如实）：127 个 >800 行 JS 与 245 个高复杂度函数、3104 行 `css/app.css`、2855 条源码断言行为化；全量覆盖率 85%/高危 90%/分支 80%（当前 45.4% 基线）；变异测试；100+ 工具页视觉回归、axe-core 无障碍、完整小白任务验收；PDF.js 主版本升级；事务性文件操作；代码签名证书、可复现构建、升级回滚、8 小时真实浸泡与独立外部审计；7 个环境跳过项需真机/管理员/第二磁盘回填。
+- 发布注意：R329/R330 改动运行时代码（设置页标签、CSP、IPC 校验），0.14.5 既有四产物早于这两轮改动；正式发布前需重打或升版重打；`test-packaged-assets` 在本机仍因旧产物跳过。
+
 ## R328 工程加固（0.14.5 周期，无应用版本变化）
 
 - 新增并接入门禁：确定性属性/模糊测试（`scripts/test-property-fuzz.js`，8 组）、依赖审计豁免门禁（`scripts/check-dependency-audit.js`，7 项现行告警已显式豁免至 2027-03-31）、CycloneDX 1.5 SBOM 生成（`scripts/generate-sbom.js`，生产依赖 123 个组件）、覆盖率 JSON 摘要与基线门禁（`scripts/coverage-report.js --gate`，当前主进程/Node 侧行覆盖率 45.4%，受保护模块基线写入 `scripts/coverage-baseline.json`）、可配置浸泡测试框架（`scripts/soak-test.js`，默认 8 小时）。

@@ -502,6 +502,7 @@
     "tests": [
       "test-cmd-mask.js",
       "test-csp*",
+      "test-ipc-arg-specs.js",
       "test-property-fuzz.js"
     ]
   },
