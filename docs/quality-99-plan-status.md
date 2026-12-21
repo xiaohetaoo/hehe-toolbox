@@ -60,12 +60,19 @@
 - 拆分纯函数并移出代码健康基线：`lib/clip-exit.js`（51→37 行，17→8，拆 `isClipImgPath`/`removeClipImages`）、`lib/ffmpeg-integrity.js`（56→55 行，20→9，拆 `entryName`/`isUnsafePath`/`declaredSize`/`targetBase`）、`lib/startup-advice.js`（62→62 行，23→8，拆 `pushItem`/`addRun`/`addDirs`/`addTasks`/`addServices`/`summarize`）、`ipc/app-reset.js`（131→81 行，16→11，拆 `disableAutostart`）、`ipc/context-menu.js`（80→73 行，17→9，拆 `applyValue`/`parseRegLines`）、`lib/update-file.js`（75→66 行，18→7，拆 `updateMeta`/`assertPeExecutable`/`hashHandle`）、`lib/op-journal.js`（80→65 行，18→10，拆 `strOr`/`numOr`/`shapeEntry`/`nextId`）。行为与对外 API 保持不变。
 - 验证：代码健康扫描 350 文件 / 86,494 行 / 235 个复杂度>15 函数 / 118 个超标文件（基线 118）；定向测试 `test-clip-exit` 11/0、`test-newcomer-tools` 4/0、`test-factory-reset` 11/0、`test-factory-reset-e2e` 7/0、`test-context-menu` 相关 `test-ipc-split` 10/0、`test-round20-fixes` 14/0、`test-round26-fixes` 10/0、`test-destructive` 56/0、`test-update-file` 4/0、`test-round25-fixes` 26/0、`test-lib-wiring` 4/0；`npm run release:verify` 通过。
 
+### R336 120 个工具页逐页像素截图基线
+
+- 新增 `scripts/test-ui-tool-pixel-baseline.js`、`scripts/tool-pixel-baseline.json` 与 `scripts/tool-pixel-baseline/`（120 张 1280×800 PNG，约 7.3 MB）。固定 1280×800、1x 缩放、中文界面、统一 IPC 桩（含 env:catalog/env:detect/hosts:read 最小固定数据）、隐藏动画/过渡与旧 toast，固定随机源（`Math.random`/`crypto.randomUUID`/`crypto.getRandomValues`）；每个工具页等待 `App.state.view` 切到当前工具、`.tool-header` 出现、无 `.loading-block`，同时结构/文本/滚动高度/表单值长度连续 3 次稳定后再经两次 requestAnimationFrame 与 `invalidate` 截图。
+- 像素截图用离屏可见窗口（`x/y=-32000`、`skipTaskbar`）保证 Chromium 合成器持续出帧，避免隐藏窗口 `capturePage` 偶发截到上一页；`toast` 在截图前清除。校验：P1 120 张尺寸 1280×800 且非空白；P2 清单与 Registry.all 一致；P3 逐页逐像素阈值 16、容差 0.5%。支持 `--update-baseline`、`--verbose`、`TOOLPX_KEEP=1`、`TOOLPX_ONLY=id1,id2`。
+- 调试中消除的抖动源：隐藏窗口不出新帧、异步 IPC 返回前截到占位态或旧输入值、`env-manager` 因空桩停在加载块、`hosts-edit` 异步填 textarea、`random-gen` 随机内容与 `url-codec` 被截成上一页。最终连续 3 次完整复跑全部通过（单次约 120–130 秒），归属 `ui-shell` 域 `test-ui-*`，随 `run-tests.js` 自动运行（低于单测 300 秒超时）。
+- 验证：`npm run release:verify` 通过（350 文件 / 86,494 行 / 235 复杂度>15 / 118 超标文件，基线 118）；`test-ui-tool-pixel-baseline.js` 3/0 连续 3 次通过。
+
 ## 尚未完成（如实保留）
 
 - 结构/复杂度：代码健康基线仍有 118 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），235 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理；当前扫描 350 文件 / 86,494 行（R334–R335 共收敛 10 个文件）。
 - 测试质量：源码匹配断言现有 **2856 条**，距 ≤300 目标仍差 2556 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
 - 覆盖率目标：全量 85% / 高危 90% / 分支 80% 未达到（当前仅建立 45.4% 只降不升基线与 8 个受保护模块下限）；本轮新增文件尚未纳入覆盖率基线重算。
-- 体验验证：已有 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本）、240 组 DOM 结构签名基线，以及 R333 新增的 13 个一级视图逐像素截图基线（容差 0.5%）；尚未做 120 工具页逐页像素截图对比；未引入 axe-core（仍为自研探针）；未做完整任务式小白验收；PERF 预算尚未强制化。
+- 体验验证：已有 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本）、240 组 DOM 结构签名基线、R333 的 13 个一级视图逐像素截图基线与 R336 的 120 个工具页逐页像素截图基线（均容差 0.5%）；尚未引入 axe-core（仍为自研探针）、未做完整任务式小白验收、PERF 预算尚未强制化。
 - 安全/可靠性：事务性重命名引擎 `lib/fs-tx.js` 与故障注入测试已落地，但尚未接入批量重命名/改后缀 UI 与 IPC；`pdfjs-dist` 仍为 `3.11.174`（主版本升级需重写三处渲染层加载与 worker 加载，并做跨主版本回归）；其余辅窗之外的 CSP 已严格化，但无硬性指标监控。
 - 发布闭环：可复现构建验证已完成（渲染层两次构建与固定时间戳 SBOM 两次生成一致，已接入 CI）；代码签名证书、升级回滚实机演练、8 小时真实浸泡、独立外部审计仍未完成。
 - 环境缺口：7 个环境跳过测试（第二磁盘、8.3 短名、打包资产 0.14.5 旧产物、ACL、aux-csp 实时部分、Restart Manager、DPI 真机序列）仍需真机/管理员/第二磁盘回填；其中 `test-packaged-assets` 需重打 0.14.5 之后的新产物才能验证最新源码。
