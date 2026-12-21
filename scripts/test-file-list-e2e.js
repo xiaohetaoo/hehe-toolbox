@@ -239,7 +239,7 @@ const PROBE = `
   host.appendChild(virt.el);
   virt.add([{ path: '剪贴板图片', name: '剪贴板图片', virtual: true }]);
   await tick(40);
-  log('virtual', { count: virt.count, sizeText: (virt.el.querySelector('.fl-size') || {}).textContent });
+  log('virtual', { count: virt.count, sizeText: (virt.el.querySelector('.fl-size') || {}).textContent, lang: (window.i18n && window.i18n.lang) || 'zh' });
 
   /* ---------- 13. 分批渲染尚未追加的行：rowAt 仍返回同一行，写入可保留 ---------- */
   const many = Array.from({ length: 130 }, (_, i) => 'C:/chunk-test/f' + i + '.txt');
@@ -393,9 +393,12 @@ else {
   chk(by.shortpath && by.shortpath.shortened && by.shortpath.titleIsFull,
       '深层路径被缩短且 title 保留完整路径: ' + JSON.stringify(by.shortpath));
   chk(by.single && by.single.count === 1 && by.single.pathIsB, 'single 模式下新文件顶替旧文件');
-  const clipLabel = String(process.env.HEHE_TEST_LANG || '').trim().toLowerCase() === 'en' ? 'Clipboard' : '剪贴板';
+  /* 期望值按调试探针看到的实际界面语言取：runner 是英文系统语言，启动时会把界面设成 en，
+   * 而 HEHE_TEST_LANG 未必设置；原先只看环境变量，英文 runner 上必失败（R338 CI 实证）。 */
+  const probeLang = (by.virtual && by.virtual.lang) || String(process.env.HEHE_TEST_LANG || 'zh').trim().toLowerCase();
+  const clipLabel = probeLang === 'en' ? 'Clipboard' : '剪贴板';
   chk(by.virtual && by.virtual.count === 1 && by.virtual.sizeText === clipLabel,
-      '虚拟条目（剪贴板）不 stat 且显示来源: ' + (by.virtual && by.virtual.sizeText));
+      '虚拟条目（剪贴板）不 stat 且显示来源: ' + (by.virtual && by.virtual.sizeText) + ' (lang=' + probeLang + ')');
   chk(by['chunk-rowAt'] && by['chunk-rowAt'].total === 130 && by['chunk-rowAt'].initialRows === 60
       && by['chunk-rowAt'].earlyQueued === 1 && !by['chunk-rowAt'].earlyAttached,
       '130 项仍分批渲染（首帧 60 行，其余排队）: ' + JSON.stringify(by['chunk-rowAt']));

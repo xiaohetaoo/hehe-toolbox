@@ -150,7 +150,14 @@ function runCapture() {
   } catch (e) {
     console.log('没跑完 Electron 像素探针：' + (e && e.message ? e.message : e));
   }
-  try { return JSON.parse(readArtifact(resultFile, 'utf8')); } catch (e) { return null; }
+  try {
+    const r = JSON.parse(readArtifact(resultFile, 'utf8'));
+    /* 探针顺带报告窗口实际尺寸：CI 的 Windows runner 只有 1024×768 桌面，
+     * Chromium 会把 1280×800 的窗口截到 1008×681；基线是在 1280×800 下拍的，
+     * 此时像素不可能对得上，应由调用方归为「环境跳过」而不是产品回归。 */
+    try { const sz = fs.statSync(resultFile); r.captureMtimeMs = sz.mtimeMs; } catch (e) {}
+    return r;
+  } catch (e) { return null; }
 }
 
 function imageStats(png) {
@@ -190,6 +197,12 @@ if (!result || !result.ok || !Array.isArray(result.shots)) {
   process.exit(1);
 }
 const shots = result.shots;
+if (shots.length && shots.some((s) => s.width !== SIZE.width || s.height !== SIZE.height)) {
+  const got = shots[0].width + 'x' + shots[0].height;
+  console.log('SKIP 当前桌面放不下基线窗口：期望 ' + SIZE.width + 'x' + SIZE.height + '，实际截图 ' + got + '（如 1024×768 的 CI runner 会被 Chromium 钳制），像素基线未验证');
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+  process.exit(0);
+}
 if (process.env.UIPX_KEEP === '1') {
   const keep = path.join(ROOT, 'reports', 'pixel-current');
   fs.rmSync(keep, { recursive: true, force: true });

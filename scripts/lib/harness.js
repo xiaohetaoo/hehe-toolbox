@@ -128,7 +128,9 @@ function unwrapToolT(text) {
 function readSrc(relPath, opts) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js' && !(opts && opts.fileOnly)) return readMain(opts);
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
-  const text = fs.readFileSync(abs, 'utf8');
+  /* 统一成 LF：Windows runner 检出源码时可能把换行转成 CRLF，而测试断言按仓库里的 LF 书写；
+   * 不归一化会让同一份代码在本机全绿、在英文/Windows CI 上整批失败（R338 实证 5 个测试）。 */
+  const text = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
   if (opts && opts.raw) return text;
   const clean = srcScan.stripComments(text);
   /* 源码断言按迁移前的字面形态匹配：T('原文') 视为 '原文'（仅测试读取时展开）。 */
@@ -139,7 +141,7 @@ function readSrc(relPath, opts) {
 function readText(relPath) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js') return readMain({ raw: true });
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
-  return fs.readFileSync(abs, 'utf8');
+  return fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
 }
 
 /* 测试源码读取缓存：同一进程里同一文件/同一选项只读盘一次。
@@ -178,7 +180,7 @@ function readTree(relDir, opts) {
   const names = fs.readdirSync(abs).filter((n) => n.endsWith('.js')).sort();
   const parts = names.map((n) => {
     const absFile = path.join(abs, n);
-    const text = fs.readFileSync(absFile, 'utf8');
+    const text = fs.readFileSync(absFile, 'utf8').replace(/\r\n/g, '\n');
     if (opts && opts.raw) return text;
     const clean = srcScan.stripComments(text);
     return (opts && opts.keepT) ? clean : unwrapToolT(clean);
@@ -204,7 +206,7 @@ function readTree(relDir, opts) {
  */
 function readMain(opts) {
   const mainAbs = path.join(ROOT, 'main.js');
-  const parts = [fs.readFileSync(mainAbs, 'utf8')];
+  const parts = [fs.readFileSync(mainAbs, 'utf8').replace(/\r\n/g, '\n')];
   const mainDir = path.join(ROOT, 'main');
   const ORDER = ['system-helpers.js', 'store-runtime.js', 'ipc-runtime.js', 'danger-gates.js', 'window-shell.js', 'desktop.js', 'ipc-register.js', 'sweeps.js', 'lifecycle.js'];
   if (fs.existsSync(mainDir)) {
@@ -214,12 +216,12 @@ function readMain(opts) {
       if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
       return a.localeCompare(b);
     });
-    for (const n of names) parts.push(fs.readFileSync(path.join(mainDir, n), 'utf8'));
+    for (const n of names) parts.push(fs.readFileSync(path.join(mainDir, n), 'utf8').replace(/\r\n/g, '\n'));
   }
   const ipcDir = path.join(ROOT, 'ipc');
   if (fs.existsSync(ipcDir)) {
     for (const n of fs.readdirSync(ipcDir).filter((x) => x.endsWith('.js')).sort()) {
-      parts.push(fs.readFileSync(path.join(ipcDir, n), 'utf8'));
+      parts.push(fs.readFileSync(path.join(ipcDir, n), 'utf8').replace(/\r\n/g, '\n'));
     }
   }
   const joined = parts.join('\n/* ---- 文件分隔 ---- */\n');
