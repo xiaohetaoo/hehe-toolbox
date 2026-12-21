@@ -293,4 +293,66 @@ t('37 archive-guard：同名文件条目出现两次必须拒绝', () => {
     true, '重复的目录条目被误拒');
 });
 
+/* ==================== 38. archive-guard：7z -slt 目录解析与边界输入 ==================== */
+
+t('38 archive-guard：7z -slt 目录解析（正常列表、空块、坏字段、链接、压缩比）', () => {
+  const AGr = require(path.join(ROOT, 'lib', 'archive-guard'));
+  /* 7z 的 -slt -ba 输出按空行分块；这里的每一条都是解析器必须拒绝或放行的真实形态。 */
+  const seven = (text, archiveBytes, limits) => AGr.inspectSevenListing(text, archiveBytes, limits);
+  // 正常：目录块 + 文件块；空块/空行被忽略；目录 Folder=+ 不需要 Size；文件块带 Packed Size 供压缩比判断。
+  const okText = [
+    'Path = sub',
+    'Folder = +',
+    'Attributes = D',
+    'Size = 0',
+    'Packed Size = 0',
+    '',
+    '   ',
+    'Path = sub/file.txt',
+    'Folder = -',
+    'Size = 100',
+    'Packed Size = 100',
+    'Attributes = A',
+    '',
+  ].join('\r\n');
+  const ok = seven(okText, 500);
+  assert.strictEqual(ok.ok, true, '正常 7z 列表应放行');
+  assert.deepStrictEqual(ok.entries.map((e) => e.name), ['sub', 'sub/file.txt']);
+  assert.strictEqual(ok.entries[0].isDir, true);
+  assert.strictEqual(ok.totalBytes, 100);
+  // 空文本：没有条目也没有异常。
+  assert.strictEqual(seven('   \n', 1).ok, true);
+  // 坏行：没有 " = " 分隔符。
+  expectCode(() => seven('Path sub/file.txt\nSize = 1', 1), 'BAD_LISTING');
+  // 重复字段。
+  expectCode(() => seven('Path = a.txt\nPath = b.txt\nSize = 1', 1), 'BAD_LISTING');
+  // 缺少有效大小（负数/非数字）与缺少路径。
+  expectCode(() => seven('Path = a.txt\nSize = abc', 1), 'BAD_LISTING');
+  expectCode(() => seven('Path = a.txt\nSize = -3', 1), 'BAD_LISTING');
+  expectCode(() => seven('Size = 1', 1), 'BAD_LISTING');
+  // 链接/设备类条目必须拒绝。
+  expectCode(() => seven('Path = link\nSize = 1\nSymbolic Link = target', 1), 'SYMLINK');
+  expectCode(() => seven('Path = hard\nSize = 1\nHard Link = original', 1), 'HARDLINK');
+  expectCode(() => seven('Path = dev\nSize = 1\nAnti = +', 1), 'SPECIAL_ENTRY');
+  // 累计压缩比过高：声明 10GB / 压缩包 1KB，远超默认 1000:1。
+  expectCode(() => seven('Path = bomb.bin\nSize = 10737418240\nPacked Size = 10', 1024, { maxEntryBytes: 20 * 1024 * 1024 * 1024, maxTotalBytes: 40 * 1024 * 1024 * 1024 }), 'BOMB_RATIO');
+  // 单条压缩比（compressedSize 来自 Packed Size）异常也必须拒绝。
+  expectCode(() => seven('Path = a.bin\nSize = 100000\nPacked Size = 10', 100000), 'BOMB_RATIO');
+});
+
+t('38b archive-guard：normalizeName / resolveTarget 的根目录与边界输入', () => {
+  const AGr = require(path.join(ROOT, 'lib', 'archive-guard'));
+  assert.strictEqual(AGr.normalizeName(null), '');
+  assert.strictEqual(AGr.normalizeName(undefined), '');
+  assert.strictEqual(AGr.normalizeName('a\\b\\c.txt'), 'a/b/c.txt');
+  // 根目录本身以分隔符结尾（Windows 盘符根 D:\）时不能拼出双分隔符而误判越界。
+  const root = path.parse(process.cwd()).root; // 例如 D:\ 或 C:\
+  assert.strictEqual(AGr.resolveTarget(root, 'file.txt'), path.join(root, 'file.txt'), '盘符根目标应放行');
+  // 普通子目录仍必须拦住向上穿越；盘符根下 ".." 归一后仍是根本身，不算逃逸。
+  expectCode(() => AGr.resolveTarget(path.join(root, 'base'), '../escape.txt'), 'ESCAPE');
+  // inspectEntries 传入非数组时按空列表处理。
+  assert.strictEqual(AGr.inspectEntries(null).ok, true);
+  assert.strictEqual(AGr.inspectEntries(undefined).ok, true);
+});
+
 done();
