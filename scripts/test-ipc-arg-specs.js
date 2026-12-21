@@ -33,7 +33,9 @@ ok('B5 可选参数可省/可 null，尾部 undefined 忽略', validateArgs('fs:
   validateArgSpec('fs:delete', ['C:/a', null]) === null &&
   validateArgs('fs:delete', ['C:/a', undefined]).ok === true &&
   validateArgs('fs:delete', ['C:/a', true, undefined]).ok === true);
-ok('B6 数字必须有限', rejects('win:ruler-move', [NaN, 1]) && rejects('win:ruler-move', [1, Infinity]));
+ok('B6 数字必须有限', rejects('win:ruler-move', [NaN, 1]) && rejects('win:ruler-move', [1, Infinity]) &&
+  validateArgSpec('no-such-channel', [NaN]) !== null && validateArgSpec('no-such-channel', [Infinity]) !== null &&
+  validateArgSpec('win:ruler-move', [NaN, 1]) !== null);
 ok('B7 真实调用形状：无参加载历史/读取 store、SUPER.INFO 接受偏好对象', validateArgs('app:update-history', []).ok === true &&
   validateArgs('store:get', []).ok === true && validateArgs('store:get', ['k', {}]).ok === true &&
   validateArgSpec('super:info', [['C:/a.txt'], { 'txt:open': 'notepad' }]) === null);

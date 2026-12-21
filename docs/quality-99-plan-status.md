@@ -1,7 +1,7 @@
-# 综合质量 99 分方案落地状态（2026-12-21，R330）
+# 综合质量 99 分方案落地状态（2026-12-21，R331）
 
 > 依据：上一轮给出的 99 分完整方案。本文件只记录事实，防止“做了一部分却被当成全部完成”。
-> R328–R330 均无应用版本变化（应用仍为 0.14.5）。R329/R330 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验），因此 0.14.5 既有四产物**不包含**这两轮改动，正式发布前需要重打或升版重打。
+> R328–R331 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），因此 0.14.5 既有四产物**不包含**这三轮改动，正式发布前需要重打或升版重打。
 
 ## 已完成并验证
 
@@ -28,12 +28,19 @@
 - 新增 `scripts/test-ipc-arg-specs.js`（A1–A2、B1–B7、C1–C4、D1–D3，共 16 条），已登记 `scripts/features.json` 的 `security` 域；配套把契约与守卫拆成两个文件，避免新增 >400 行超标文件（代码健康扫描仍为基线 128 个超标文件）。
 - 最终验证：`npm run release:verify` 通过；完整 `node scripts/run-tests.js` **382 脚本 / 4432 PASS / 0 失败**（7 个环境跳过，561.6s，`reports/full-test-r330-final.log`）；`test-ui-a11y-visual` 8/0、`test-ipc-arg-specs` 16/0、`test-csp-wasm` 14/0、`test-danger-ipc-schemas` 5/0、`test-super-drop-e2e` 70/0、`test-app-smoke` 20/0、`test-window-security-e2e` 1/0、`test-ci-env` 通过。
 
+### R331 变异测试与 120 工具页双视口界面检查
+
+- 变异测试：新增 `scripts/mutation-test.js`（7 个安全判定变异体，覆盖 `archive-guard` 的 UNC/路径穿越/条目上限、`ipc-arg-guard` 的原型污染键/元数上限/非有限数字、`path-guard` 的分隔符拒绝）与 `scripts/lib/mutate-preload.js`（子进程 `Module._extensions` 内存注入，磁盘源码零改动；锚点缺失 exit 2 与测试失败 exit 1 区分）；新增 `scripts/test-mutation-harness.js`（MH1–MH4）。首次运行 6/7 杀死、M6 存活，暴露 `test-ipc-arg-specs.js` 的 B6 只走显式 schema 而未覆盖通用守卫；补 `validateArgSpec('no-such-channel',[NaN/Infinity])` 与 `win:ruler-move` 直测后 7/7、score 100%。已接入 CI（Mutation smoke）与 `features.json` security 域。
+- 全工具页界面检查：扩展 `scripts/test-all-tools-render.js` 为 2 视口（`1280×860`、`1024×768`）× 120 个工具 = 240 组，逐页检查无横向溢出、可见交互控件有可访问名称、图片有 alt、无 undefined/NaN/[object Object]/调用失败脏文本；首次查出 39 页失败（38 页缺可访问名称、qr-generate 出现 `data:image/png;base64,undefined` 破图），全部修复后 240/0、4 条最小桩噪声（不计失败）。
+- 修复与新增：新增 `js/a11y.js`（`window.A11yEnhance`，只给缺名控件从同一行左侧标签 / 外层 label / 卡片标题推断 `aria-label`，不覆盖已有语义），`js/app.js` 在工具渲染与参数恢复后用同一行挂接（不增加巨型文件行数）；`js/tools/qr.js` 对二维码生成返回值做 `b64` 字符串防御并补三处图片 alt；`index.html` 引入 a11y 脚本并重建 `index.bundled.html`/`dist-renderer/core.min.js`/`preload.bundle.js`。
+- 验证：`npm run release:verify` 通过（边界 185 文件、bundle 5/0、lint、typecheck、源码断言 437 脚本 / 2855 条（不变）、维护性 5/0、features 9/0、test-map 6/0、lib-globals 3/0、代码健康 349 文件 / 86,432 行 / 245 高复杂度 / 128 超标文件与基线持平）；`test-all-tools-render.js` 240/0；`test-ui-a11y-visual.js` 8/0；`test-ipc-arg-specs.js` 16/0；`mutation-test.js` 7/7。
+
 ## 尚未完成（如实保留）
 
-- 结构/复杂度：127 个 >800 行 JS 文件、245 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理。
-- 测试质量：源码匹配断言现有 **2855 条**（R330 为 CSP 新增 1 条配置断言，较 R328 的 2854 条 +1），距 ≤300 目标仍差 2555 条；变异测试尚未落地。
+- 结构/复杂度：代码健康基线仍有 128 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），245 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理。
+- 测试质量：源码匹配断言现有 **2855 条**，距 ≤300 目标仍差 2555 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
 - 覆盖率目标：全量 85% / 高危 90% / 分支 80% 未达到（当前仅建立 45.4% 只降不升基线与 8 个受保护模块下限）；本轮新增文件尚未纳入覆盖率基线重算。
-- 体验验证：视觉基线只覆盖主壳/9 模块/设置（52 组），不含 100+ 工具页的逐页几何与像素截图对比；未引入 axe-core，无障碍用自研探针检查名称/alt/对比度；未做完整任务式小白验收；PERF 预算尚未强制化。
+- 体验验证：新增 120 工具页 × 2 视口 DOM 级界面检查（无溢出/可访问名/alt/脏文本），但尚未做逐页像素截图对比与几何基线；未引入 axe-core（仍为自研探针）；未做完整任务式小白验收；PERF 预算尚未强制化。
 - 安全/可靠性：事务性文件操作未完成；`pdfjs-dist` 仍为 `3.11.174`（主版本升级需重写三处渲染层加载与 worker 加载，并做跨主版本回归）；其余辅窗之外的 CSP 已严格化，但无硬性指标监控。
 - 发布闭环：代码签名证书、可复现构建验证、升级回滚实机演练、8 小时真实浸泡、独立外部审计均未完成。
 - 环境缺口：7 个环境跳过测试（第二磁盘、8.3 短名、打包资产 0.14.5 旧产物、ACL、aux-csp 实时部分、Restart Manager、DPI 真机序列）仍需真机/管理员/第二磁盘回填；其中 `test-packaged-assets` 需重打 0.14.5 之后的新产物才能验证最新源码。
@@ -43,6 +50,9 @@
 ```bash
 npm run release:verify
 node scripts/test-ipc-arg-specs.js
+node scripts/mutation-test.js
+node scripts/test-mutation-harness.js
+node scripts/test-all-tools-render.js
 node scripts/test-ui-a11y-visual.js
 node scripts/test-csp-wasm.js
 node scripts/test-danger-ipc-schemas.js

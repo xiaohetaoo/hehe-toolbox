@@ -77,6 +77,63 @@ const PROBE = `
       const content = document.querySelector('.content') || document.querySelector('#content');
       const kids = content ? content.children.length : -1;
       const nodes = content ? content.querySelectorAll('*').length : 0;
+      const vis = (el) => {
+        if (!el || !el.isConnected) return false;
+        if (el.closest('[aria-hidden="true"]')) return false;
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0.5 && r.height > 0.5;
+      };
+      const nameOf = (el) => {
+        const aria = (el.getAttribute('aria-label') || '').trim();
+        if (aria) return aria;
+        const lb = (el.getAttribute('aria-labelledby') || '').trim();
+        if (lb) {
+          const t = lb.split(/\\s+/).map((id) => {
+            const n = document.getElementById(id);
+            return n ? (n.textContent || '').trim() : '';
+          }).join(' ').trim();
+          if (t) return t;
+        }
+        const title = (el.getAttribute('title') || '').trim();
+        if (title) return title;
+        if (el.labels && el.labels.length) {
+          const t = [...el.labels].map((l) => (l.textContent || '').trim()).filter(Boolean).join(' ').trim();
+          if (t) return t;
+        }
+        const txt = (el.textContent || '').trim();
+        if (txt) return txt;
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
+          const ph = (el.getAttribute('placeholder') || '').trim();
+          if (ph) return 'placeholder:' + ph;
+        }
+        return '';
+      };
+      const scope = content || document.body;
+      const interactive = [...scope.querySelectorAll(
+        'button, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"], a[href], input:not([type="hidden"]), select, textarea'
+      )].filter(vis);
+      const missingNames = [];
+      for (const el of interactive) {
+        if (!nameOf(el)) {
+          const cls = typeof el.className === 'string' ? el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '';
+          missingNames.push(el.tagName.toLowerCase() + (cls ? '.' + cls : '') + (el.id ? '#' + el.id : ''));
+        }
+      }
+      const missingAlt = [...scope.querySelectorAll('img')].filter(vis)
+        .filter((im) => !im.hasAttribute('alt')).map((im) => (im.getAttribute('src') || '').slice(-32));
+      const dirty = [];
+      const rawText = content ? (content.textContent || '') : '';
+      for (const pat of [/\\bundefined\\b/, /\\bNaN\\b/, /\\[object Object\\]/, /调用失败/]) {
+        if (pat.test(rawText)) dirty.push(pat.source);
+      }
+      rec.overflowX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+      rec.interactive = interactive.length;
+      rec.missingNames = missingNames.slice(0, 5);
+      rec.missingNamesTotal = missingNames.length;
+      rec.missingAlt = missingAlt.slice(0, 3);
+      rec.dirty = dirty;
       const text = content ? (content.innerText || '').trim() : '';
       rec.kids = kids;
       rec.nodes = nodes;
@@ -115,7 +172,7 @@ const runner = [
   '  const leaf = (o) => { const r = []; for (const v of Object.values(o || {})) { if (v && typeof v === "object") r.push(...leaf(v)); else if (typeof v === "string") r.push(v); } return r; };',
   '  const CH = leaf(require(path.join(ROOT, "lib", "channels")).CHANNELS);',
   '  for (const name of CH) { try { ipcMain.handle(name, (e, k, d) => ({ ok: true, data: d === undefined ? null : d })); } catch (err) {} }',
-  '  const w = new BrowserWindow({ width: 1280, height: 860, show: process.env.HEHE_TEST_HIDDEN !== "1", x: 20, y: 20,',
+  '  const w = new BrowserWindow({ width: Number(process.env.HEHE_TEST_WIDTH || 1280), height: Number(process.env.HEHE_TEST_HEIGHT || 860), show: process.env.HEHE_TEST_HIDDEN !== "1", x: 20, y: 20,',
   '    webPreferences: { preload: path.join(ROOT, "preload.js"), contextIsolation: true, sandbox: false } });',
   '  await w.loadFile(path.join(ROOT, "index.html"));',
   '  await new Promise(r => setTimeout(r, 1600));',
@@ -132,30 +189,37 @@ fs.writeFileSync(scriptPath, runner, 'utf8');
 
 if (!fs.existsSync(ELECTRON_EXE)) { console.log('SKIP 无 electron.exe'); process.exit(0); }
 
-const env = Object.assign({}, process.env);
-delete env.ELECTRON_RUN_AS_NODE;
-env.HEHE_TEST_DATA = path.join(tmp, 'ud');
-env.HEHE_NOSPLASH = '1';
-
-let raw = '';
-try {
-  raw = execFileSync(ELECTRON_EXE, [...CHROMIUM_FLAGS, ...__ensureScratch(env), scriptPath], { env, encoding: 'utf8', timeout: 300000 });
-} catch (e) { raw = String(e.stdout || '') + String(e.stderr || ''); }
-
-const line = String(raw).split(/\r?\n/).find((l) => l.startsWith('ALLTOOLS '));
-if (!line) {
-  console.log('SKIP 探针未落盘（ALLTOOLS）：该环境可能无交互桌面，本脚本未被验证');
-  console.log(String(raw).slice(-3000));
-  fs.rmSync(tmp, { recursive: true, force: true });
-  process.exit(0);
+const VIEWPORTS = [[1280, 860], [1024, 768]];
+const runs = [];
+for (const [width, height] of VIEWPORTS) {
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.HEHE_TEST_DATA = path.join(tmp, 'ud-' + width);
+  env.HEHE_NOSPLASH = '1';
+  env.HEHE_TEST_WIDTH = String(width);
+  env.HEHE_TEST_HEIGHT = String(height);
+  let raw = '';
+  const scratchArgs = __ensureScratch(env).map((a) => a.startsWith('--user-data-dir=')
+    ? '--user-data-dir=' + path.join(tmp, 'udd-' + width) : a);
+  try {
+    raw = execFileSync(ELECTRON_EXE, [...CHROMIUM_FLAGS, ...scratchArgs, scriptPath], { env, encoding: 'utf8', timeout: 180000 });
+  } catch (e) { raw = String(e.stdout || '') + String(e.stderr || ''); }
+  const line = String(raw).split(/\r?\n/).find((l) => l.startsWith('ALLTOOLS '));
+  if (!line) {
+    console.log('SKIP 探针未落盘（ALLTOOLS，' + width + '×' + height + '）：该环境可能无交互桌面，本脚本未被验证');
+    console.log(String(raw).slice(-3000));
+    fs.rmSync(tmp, { recursive: true, force: true });
+    process.exit(0);
+  }
+  const rows = JSON.parse(line.slice('ALLTOOLS '.length));
+  if (rows && rows.fatal) {
+    console.log('FAIL 探针整体失败（' + width + '×' + height + '）：' + rows.fatal);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    process.exit(1);
+  }
+  runs.push({ width, height, rows });
 }
-const rows = JSON.parse(line.slice('ALLTOOLS '.length));
 fs.rmSync(tmp, { recursive: true, force: true });
-
-if (rows && rows.fatal) {
-  console.log('FAIL 探针整体失败：' + rows.fatal);
-  process.exit(1);
-}
 
 let fail = 0, soft = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; };
@@ -166,32 +230,49 @@ const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail
  * 会全部通过 —— 因为"少了一个工具"在逐项断言里看不出来。
  * 删除工具是合理需求，但那时应当显式把这条数字改小（diff 里看得见）。 */
 const TOOL_FLOOR = 116;
-chk(rows.length >= TOOL_FLOOR,
-  '工具总数 ' + rows.length + ' 个（下限 ' + TOOL_FLOOR + '）');
-
 /* 判据见文件头：只认「残留引用」与「白屏」两类，其余算噪音。 */
 const isResidualRef = (s) => /ReferenceError|is not defined|Cannot access .* before initialization/i.test(s || '');
+let totalRows = 0;
 
-for (const r of rows) {
-  if (r.throw) {
-    chk(false, r.id + ' 打开时抛异常：' + r.throw);
-    continue;
+for (const run of runs) {
+  const rows = run.rows;
+  const vp = run.width + '×' + run.height;
+  totalRows += rows.length;
+  chk(rows.length >= TOOL_FLOOR,
+    '[' + vp + '] 工具总数 ' + rows.length + ' 个（下限 ' + TOOL_FLOOR + '）');
+  for (const r of rows) {
+    const label = r.id + '@' + vp;
+    if (r.throw) {
+      chk(false, label + ' 打开时抛异常：' + r.throw);
+      continue;
+    }
+    const resid = (r.errs || []).filter(isResidualRef);
+    if (resid.length) {
+      chk(false, label + ' 打开后报残留引用：' + resid.join(' | '));
+      continue;
+    }
+    if (!(r.kids > 0)) {
+      chk(false, label + ' 页面空白（.content 子元素 ' + r.kids + ' 个）');
+      continue;
+    }
+    const noise = (r.errs || []).length;
+    if (noise) soft++;
+    const issues = [];
+    if (r.overflowX > 0) issues.push('横向溢出 ' + r.overflowX + 'px');
+    if (r.missingNamesTotal > 0) issues.push('缺可访问名称 ' + r.missingNamesTotal + ' 个(' + r.missingNames.join(',') + ')');
+    if (r.missingAlt.length) issues.push('图片缺 alt：' + r.missingAlt.join(','));
+    if (r.dirty.length) issues.push('脏文本 ' + r.dirty.join(','));
+    if (issues.length) {
+      chk(false, label + ' 界面检查未通过：' + issues.join('；'));
+      continue;
+    }
+    chk(true, label + ' 渲染就绪且检查通过（' + r.nodes + ' 节点 / ' + r.textLen + ' 字 / '
+      + r.interactive + ' 控件 / ' + r.ms + 'ms）'
+      + (noise ? ' [桩数据噪声 ' + noise + ' 条]' : ''));
   }
-  const resid = (r.errs || []).filter(isResidualRef);
-  if (resid.length) {
-    chk(false, r.id + ' 打开后报残留引用：' + resid.join(' | '));
-    continue;
-  }
-  if (!(r.kids > 0)) {
-    chk(false, r.id + ' 页面空白（.content 子元素 ' + r.kids + ' 个）');
-    continue;
-  }
-  const noise = (r.errs || []).length;
-  if (noise) soft++;
-  chk(true, r.id + ' 渲染就绪（' + r.nodes + ' 节点 / ' + r.textLen + ' 字 / ' + r.ms + 'ms）'
-    + (noise ? ' [桩数据噪声 ' + noise + ' 条]' : ''));
 }
 
-console.log('\n结果: ' + rows.length + ' 个工具，' + (fail === 0 ? '全部可打开' : fail + ' 个失败')
+console.log('\n结果: ' + runs.length + ' 个视口 × ' + (totalRows / runs.length) + ' 个工具 = ' + totalRows + ' 组，'
+  + (fail === 0 ? '全部可打开且界面检查通过' : fail + ' 个失败')
   + (soft ? '；另有 ' + soft + ' 个页面在最小桩下报过非致命错误（不计失败）' : ''));
 process.exit(fail === 0 ? 0 : 1);

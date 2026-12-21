@@ -503,6 +503,7 @@
       "test-cmd-mask.js",
       "test-csp*",
       "test-ipc-arg-specs.js",
+      "test-mutation-harness.js",
       "test-property-fuzz.js"
     ]
   },

@@ -1049,7 +1049,7 @@ function renderModulePage(page, moduleId) {
       return;
     }
     // 渲染成功后恢复上次用过的参数（见 rememberToolParams 的说明）
-    rememberToolParams(toolId, page);
+    rememberToolParams(toolId, page); try { const a = /** @type {any} */ (window).A11yEnhance; if (a) a(page); } catch (e) { console.warn('a11y enhance', e); }
     setTimeout(() => { try { consumePendingClip(page, toolId); } catch (e) {} }, 0);
   }
 

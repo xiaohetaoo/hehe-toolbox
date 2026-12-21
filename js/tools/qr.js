@@ -42,9 +42,9 @@
         try {
           const r = await invoke(Channels.CHANNELS.QR.GENERATE, ta.value, { size: parseInt(sizeSel.value), level: levelSel.value });
           if (t !== genSeq) return; // 旧请求不覆盖新结果
-          lastB64 = r.b64;
+          lastB64 = r && typeof r.b64 === 'string' && r.b64 ? r.b64 : null; if (!lastB64) throw new Error(T('生成失败：返回数据无效'));
           imgBox.innerHTML = '';
-          imgBox.appendChild(h('img', { src: 'data:image/png;base64,' + r.b64, style: { maxWidth: '320px', borderRadius: '8px', border: '1px solid var(--border)' } }));
+          imgBox.appendChild(h('img', { src: 'data:image/png;base64,' + r.b64, alt: T('生成的二维码'), style: { maxWidth: '320px', borderRadius: '8px', border: '1px solid var(--border)' } }));
         } catch (e) { if (t === genSeq) { imgBox.innerHTML = ''; imgBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); } }
       }
       const saveBtn = btn(T('保存 PNG'), 'btn-secondary btn-sm', async () => {
@@ -136,7 +136,7 @@
         let img;
         if (blob) {
           lastObjUrl = URL.createObjectURL(blob);
-          img = h('img', { src: lastObjUrl });
+          img = h('img', { src: lastObjUrl, alt: T('待识别的图片') });
         } else {
           let r;
           try {
@@ -153,7 +153,7 @@
             : ext === 'webp' ? 'image/webp'
               : ext === 'bmp' ? 'image/bmp'
                 : ext === 'gif' ? 'image/gif' : 'image/png';
-          img = h('img', { src: `data:${mime};base64,` + r.b64 });
+          img = h('img', { src: `data:${mime};base64,` + r.b64, alt: T('待识别的图片') });
         }
         preview.appendChild(img);
         img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img, my); });
@@ -218,7 +218,7 @@
           if (my !== loadSeq) return;
           if (!imgData) return toast(T('剪贴板中没有图片'), 'warn');
           preview.innerHTML = '';
-          const img = h('img', { src: imgData, style: { maxWidth: '100%' } });
+          const img = h('img', { src: imgData, alt: T('待识别的图片'), style: { maxWidth: '100%' } });
           preview.appendChild(img);
           img.addEventListener('load', () => { if (my === loadSeq) decodeImage(img, my); });
           img.addEventListener('error', () => { if (my !== loadSeq) return; preview.innerHTML = ''; result.value = ''; if (page.isConnected !== false) toast(T('图片加载失败，请确认剪贴板里是有效的图片'), 'error'); });

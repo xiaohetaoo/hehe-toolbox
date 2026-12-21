@@ -221,6 +221,10 @@ jobs:
       - name: Coverage gate (unit, V8)
         run: node scripts/coverage-report.js --gate
 
+      # 变异测试：7 个安全判定变异体必须全部被现有断言杀死（内存注入，不改磁盘源码）。
+      - name: Mutation smoke (security guards)
+        run: node scripts/mutation-test.js
+
       # 【断言总数护栏：防止「悄悄变少」】
       # 前面每一步都只看「通过的算通过、失败的算失败」——
       # 但如果在某个测试文件里删掉 50 条用例，剩下的仍然全绿，CI 不会报警。
@@ -275,3 +279,4 @@ jobs:
             echo "::error::冒烟测试未通过（未出现 SMOKE_RESULT ... PASS）"
             exit 1
           fi
+

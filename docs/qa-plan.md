@@ -100,6 +100,12 @@
 - 验证：`npm run release:verify` 通过（边界 183 文件、bundle 5/0、lint、typecheck、源码断言 7/0、维护性 5/0、features 9/0、test-map 6/0、lib-globals 3/0、code-health 通过）；定向 4 个新测试脚本 24/0；完整 `node scripts/run-tests.js` **380 脚本 / 4406 PASS / 0 失败**（7 个环境跳过，584.2s，`reports/full-test.log`）。
 - 99 分路线如实剩余：127 个 >800 行 JS 文件、245 个复杂度 >15 函数、3104 行 `css/app.css`；2854 条源码断言行为化；全量覆盖率 85%/高危 90%/分支 80%（当前整体 45.4%，仅建立只降不升基线）；变异测试、视觉回归、axe 无障碍、小白任务验收；`pdfjs-dist` 主版本升级；全通道 IPC schema（当前 19+1）、事务性文件操作、严格 CSP、代码签名证书、可复现构建、升级回滚、8 小时真实浸泡与独立外部审计；7 个环境跳过项仍需真机/管理员/第二磁盘回填。本轮未改应用运行时代码与版本，既有 0.14.5 四产物无需重打。
 
+## 0.14.5 质量深化（R331，无应用版本变化）
+
+- 变异测试：新增 `scripts/mutation-test.js` 与 `scripts/lib/mutate-preload.js`，7 个安全变异体覆盖归档预检（UNC/穿越/条目上限）、IPC 参数守卫（原型污染键/元数/有限数字）、文件名校验（分隔符），首次运行发现并补上通用守卫对 NaN/Infinity 的直测遗漏，最终 7/7 杀死、score 100%；`test-mutation-harness.js` 4/0，CI 增加 Mutation smoke，`features.json` security 域登记。
+- 全工具页界面检查：`scripts/test-all-tools-render.js` 扩展为 `1280×860`、`1024×768` 两视口 × 120 工具 = 240 组，逐页断言无横向溢出、可见交互控件有可访问名称、图片有 alt、无 undefined/NaN/[object Object]/调用失败脏文本；首次查出 39 页缺失，补齐 `js/a11y.js` 自动补名（不覆盖已有名称）与 `js/tools/qr.js` 返回值防御/alt 后 240/0。
+- 验证：`npm run release:verify` 通过；`test-all-tools-render.js` 240/0；`test-ui-a11y-visual.js` 8/0；`test-ipc-arg-specs.js` 16/0；`mutation-test.js` 7/7。99 分方案仍未全部完成（结构拆分、2855 条源码断言行为化、覆盖率 85/90/80、全仓变异、axe/截图/小白验收、PDF.js 升级、事务性文件、签名/可复现/回滚/8 小时浸泡/外部审计、7 个环境跳过项）；本轮改运行时，0.14.5 旧产物需重打。
+
 ## 0.14.5 质量深化（R329 + R330，无应用版本变化）
 
 - R329 视觉/无障碍/小白验收：新增 `scripts/test-ui-a11y-visual.js`（真 Electron、预加载真实 preload、IPC 桩、`--force-device-scale-factor=1`），8/0 通过；4 个视口 × 13 个视图（home/fav/settings + 9 个模块）= 52 组几何基线写入 `scripts/ui-visual-baseline.json`（±2px）；9 套配色 × 明暗 234 组对比度全部达到 AA 4.5:1；首页分类网格在 640/800/1024/1280 视口下分别为 1/2/3/3 列且无横向溢出。修复 `lib/settings-panel.js` 与 `lib/settings-extra.js` 设置页 15 处控件缺少可访问名称（3 个 `div.switch`、语言/热键/保活上限/硬件加速/开机自启/关闭到托盘/启动轻量模式等），补齐 `aria-label` 或 label 关联。
