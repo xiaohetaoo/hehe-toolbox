@@ -179,6 +179,7 @@
       READ_RANGE: 'fs:read-range',
       READ_TEXT: 'fs:read-text',
       RENAME: 'fs:rename',
+      TX_RENAME: 'fs:tx-rename',
     COPY_TREE: 'fs:copy-tree',
       SCAN_EMPTY_DIRS: 'fs:scan-empty-dirs',
       SCAN_JUNK: 'fs:scan-junk',

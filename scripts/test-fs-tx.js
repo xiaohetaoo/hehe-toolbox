@@ -189,4 +189,47 @@ t('TX6 recover 对 staged/committed/两边都在/两边都不在 四种状态处
     assert.ok(!fs.existsSync(fromC));
   } finally { rm(dir); }
 });
+t('TX7 仅大小写不同的重命名允许执行且不误报源目标相同', async () => {
+  const dir = mk();
+  try {
+    const a = path.join(dir, 'photo.txt'), A = path.join(dir, 'Photo.txt');
+    fs.writeFileSync(a, 'case');
+    const tx = makeFsTx({ fsp: fsp, path, isWin: true, nonce: 'n7' });
+    const r = await tx.run([{ from: a, to: A }]);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.renamed, 1);
+    assert.strictEqual(await fsp.readFile(A, 'utf8'), 'case');
+  } finally { rm(dir); }
+});
+
+t('TX8 事务 IPC：路径闸门、原子落盘与崩溃日志恢复', async () => {
+  const dir = mk();
+  const ud = path.join(dir, 'ud');
+  try {
+    const handlers = {};
+    const reg = require('../ipc/fs-tx-rename');
+    reg.register({ handle: (ch, fn) => { handlers[ch] = fn; }, fsp, path, pathGuard: require('../lib/path-guard'), userDataDir: () => ud });
+    const fn = handlers['fs:tx-rename'];
+    assert.strictEqual(typeof fn, 'function');
+    const a = path.join(dir, 'a.txt'), b = path.join(dir, 'b.txt');
+    fs.writeFileSync(a, 'ABC');
+    const res = await fn(null, [{ from: a, to: b }]);
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(await fsp.readFile(b, 'utf8'), 'ABC');
+    assert.deepStrictEqual(JSON.parse(await fsp.readFile(path.join(ud, 'rename-tx-journal.json'), 'utf8')), []);
+    let rejected = false;
+    try { await fn(null, [{ from: 'rel.txt', to: 'rel2.txt' }]); } catch (e) { rejected = /绝对路径/.test(e.message); }
+    assert.strictEqual(rejected, true);
+    const c = path.join(dir, 'c.txt'), tmpC = path.join(dir, '.hehe-tx-crash-1.txt');
+    fs.writeFileSync(tmpC, 'C');
+    await fsp.writeFile(path.join(ud, 'rename-tx-journal.json'), JSON.stringify([
+      { from: c, to: path.join(dir, 'c2.txt'), tmp: tmpC, state: 'staged', seq: 1 },
+    ]));
+    const rec = await fn(null, null);
+    assert.strictEqual(rec.ok, true);
+    assert.strictEqual(rec.restored, 1);
+    assert.strictEqual(await fsp.readFile(c, 'utf8'), 'C');
+    assert.ok(!fs.existsSync(tmpC));
+  } finally { rm(dir); }
+});
 done();

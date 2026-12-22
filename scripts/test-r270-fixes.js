@@ -55,16 +55,14 @@ t('R270-04 本地笔记打开与保存异步提示补轮次/存活守卫', () =>
     '笔记保存失败提示缺少离页守卫');
 });
 
-t('R270-05 批量重命名崩溃恢复弹框与提示补离页守卫', () => {
-  /* 锁的是：崩溃恢复读取登记表后页面已离开则不再弹确认框。 */
-  assert.ok(/const reg = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'renameStaged', \[\]\); if \(page\.isConnected === false\) return;/.test(TOOLS),
-    '崩溃恢复读取登记表后缺少离页守卫');
-  /* 锁的是：恢复确认框返回后页面已离开则不再执行重命名。 */
-  assert.ok(/\}\)\)\) return; if \(page\.isConnected === false\) return;\s+let restored = 0;/.test(TOOLS),
-    '崩溃恢复确认后缺少离页守卫');
-  /* 锁的是：恢复结果提示只在页面仍存活时弹出。 */
-  assert.ok(/if \(page\.isConnected !== false\) toast\(restored \?/.test(TOOLS),
-    '崩溃恢复结果提示缺少离页守卫');
+t('R270-05 批量重命名崩溃恢复走事务恢复通道并补离页守卫', () => {
+  /* 锁的是：事务恢复调用后页面已离开则不再弹恢复提示。 */
+  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\); if \(page\.isConnected === false\) return;/.test(TOOLS),
+    '崩溃恢复调用事务恢复后缺少离页守卫');
+  /* 锁的是：恢复成功与失败提示都在页面存活时弹出。 */
+  assert.ok(/if \(r && r\.restored\) toast\(/.test(TOOLS) &&
+    /r && r\.failed && r\.failed\.length\) toast\(/.test(TOOLS),
+    '崩溃恢复结果提示文本或分支缺失');
 });
 
 t('R270-06 其余异步提示补离页守卫', () => {

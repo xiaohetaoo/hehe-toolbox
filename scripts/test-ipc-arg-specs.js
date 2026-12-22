@@ -19,8 +19,8 @@ function rejects(channel, args) {
 
 const flat = flatten(CHANNELS);
 const handledPaths = Object.keys(flat).filter((k) => !PUSH_ONLY.includes(k));
-ok('A1 覆盖 214 个非推送通道', Object.keys(specByChannel).length === 214 && handledPaths.every((k) => ARG_SPECS[k] !== undefined));
-ok('A2 ARG_SPECS 无重复通道（键数=214）', Object.keys(ARG_SPECS).length === 214);
+ok('A1 覆盖 215 个非推送通道', Object.keys(specByChannel).length === 215 && handledPaths.every((k) => ARG_SPECS[k] !== undefined));
+ok('A2 ARG_SPECS 无重复通道（键数=215）', Object.keys(ARG_SPECS).length === 215);
 
 ok('B1 合法调用放行', validateArgs('fs:read-text', ['C:/a.txt']).ok === true &&
   validateArgs('app:set-autostart', [true]).ok === true &&

@@ -13,7 +13,7 @@
 
   const buildFailText = window.FailText.buildFailText;
 
-  const { canWriteOnPage, snapMatches, runLimited, buildRenamePlan } = window.FileToolsUtil;
+  const { canWriteOnPage, snapMatches, buildRenamePlan } = window.FileToolsUtil;
   const collectFiles = (d, r, a) => window.FileToolsUtil.collectFiles(invoke, Channels.CHANNELS.FS.LIST, d, r, a);
   function finishBatchOnPage(page, ok, failures, report) {
     return window.FileToolsUtil.finishBatchOnPage(page, ok, failures, report, toast, T);
@@ -33,25 +33,9 @@
 
       (async () => {
         try {
-          const reg = await invoke(Channels.CHANNELS.STORE.GET, 'renameStaged', []); if (page.isConnected === false) return;
-          const pending = (Array.isArray(reg) ? reg : []).filter((x) => x && x.tmp && !x.done);
-          if (!pending.length) return;
-          const lines = pending.map((x) => '· ' + x.tmp + '\n  → ' + x.from).join('\n');
-          if (!(await confirmBox({
-            title: T('上次重命名未完成'),
-            message: T('检测到上次批量重命名中途被打断，') + pending.length + T(' 个文件还停在临时名下：\n\n')
-              + lines + T('\n\n是否把它们全部恢复成原来的文件名？（也可以之后手动去掉文件名的 .hehe-ren-… 前缀部分）'),
-            okText: T('一键恢复'),
-          }))) return; if (page.isConnected === false) return;
-          let restored = 0;
-          const stillPending = [];
-          for (const x of pending) {
-            try { await invoke(Channels.CHANNELS.FS.RENAME, x.tmp, x.from, false); restored++; }
-            catch (e) { stillPending.push(x); }
-          }
-          await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stillPending);
-          if (page.isConnected !== false) toast(restored ? T('已恢复 ') + restored + T(' 个文件') + (stillPending.length ? '，' + stillPending.length + T(' 个失败（可能已被移动）') : '')
-            : T('恢复失败：文件可能已被移动或删除'), restored ? 'success' : 'warn');
+          const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, null); if (page.isConnected === false) return;
+          if (r && r.restored) toast(T('已恢复上次未完成的 ') + r.restored + T(' 个文件'), 'success');
+          if (r && r.failed && r.failed.length) toast(T('有 ') + r.failed.length + T(' 个上次中断的文件未能自动恢复，请检查文件是否被占用或移动'), 'warn');
         } catch (e) { /* 恢复是增强功能，失败不影响工具本身 */ }
       })();
 
@@ -294,65 +278,24 @@
         let ok = 0;
         const failures = [];
         const plan = files.map((p, i) => ({ from: p, to: newName(p, i) })).filter((x) => x.from !== x.to);
-        const staged = [];   // { tmp, from, to }
-        const REN_TS = Date.now();
-        let tmpSeq = 0;
-        const stagedReg = plan.map((x, i) => ({ tmp: '', from: x.from, to: x.to, seq: i + 1, done: false }));
-        await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg);
         applyBtn.disabled = true;
         prog.show();
         try {
-          for (const item of plan) {
-            tmpSeq++;
-            const dir = window.PathText.dirname(item.from);
-            const tmp = dir + '\\.hehe-ren-' + REN_TS + '-' + tmpSeq
-              + (item.from.match(/\.[^.\\/]+$/)?.[0] || '');
-            try {
-              await invoke(Channels.CHANNELS.FS.RENAME, item.from, tmp, false);
-            } catch (e) {
-              failures.push({ from: item.from, to: item.to, err: window.api.errText(e) });
-              continue;
-            }
-            staged.push({ tmp, from: item.from, to: item.to });
-            const reg = stagedReg.find((x) => x.seq === tmpSeq);
-            if (reg) reg.tmp = tmp;
-            try { await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg); } catch (e) {}
+          prog.set(50);
+          const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, plan) || {};
+          ok = r.ok ? plan.length : 0;
+          for (const f of (r.failures || [])) {
+            failures.push({ from: f.from, to: f.to, err: f.err + (f.phase === 'stage' ? T('（暂存阶段）') : T('（提交阶段）')) });
           }
-          for (let i = 0; i < staged.length; i++) {
-            const s = staged[i];
-            prog.set((i + 1) / Math.max(1, staged.length) * 100);
-            try {
-              await invoke(Channels.CHANNELS.FS.RENAME, s.tmp, s.to, false);
-              ok++;
-              const reg = stagedReg.find((x) => x.tmp === s.tmp);
-              if (reg) reg.done = true;
-            } catch (e) {
-              let restored = false;
-              try {
-                await invoke(Channels.CHANNELS.FS.RENAME, s.tmp, s.from, false);
-                restored = true;
-              } catch (e2) {
-                failures.push({
-                  from: s.from, to: s.to,
-                  err: window.api.errText(e) + T('；且无法还原原名：') + window.api.errText(e2)
-                    + T('（文件暂存为 ') + s.tmp + T('，可在本工具的重命名恢复里处理）'),
-                });
-              }
-              const reg = stagedReg.find((x) => x.tmp === s.tmp);
-              /* 只有还原成功才标 done（此时文件回到原名，登记可以清） */
-              if (reg && restored) reg.done = true;
-              /* 还原失败：reg 保持 done=false，tmp/from/to 原样保留 —— 恢复页能列出来 */
-              if (restored) failures.push({ from: s.from, to: s.to, err: window.api.errText(e) });
-            }
-            try { await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', stagedReg); } catch (e) {}
+          if (r.rollbackFailures && r.rollbackFailures.length) {
+            failures.push({ from: plan[0] && plan[0].from || '', to: '', err: T('回滚时有 ') + r.rollbackFailures.length + T(' 个文件未能还原，请重新打开本工具尝试自动恢复') });
           }
+          prog.set(100);
+        } catch (e) {
+          failures.push({ from: '', to: '', err: window.api.errText(e) });
         } finally {
           prog.hide();
           try { syncApplyState(conflictIdx.size); } catch (e) { applyBtn.disabled = false; }
-          try {
-            const rest = stagedReg.filter((x) => x.tmp && !x.done);
-            await invoke(Channels.CHANNELS.STORE.SET, 'renameStaged', rest);
-          } catch (e) {}
         }
         // 失败原因必须可见（原来只进 console.error），否则用户只看到「失败 1」，
         // 不知道是哪个文件、为什么，也无法判断批量操作后的半成功状态。
@@ -442,13 +385,19 @@
         let ok = 0;
         const failures = [];
         try {
-          await runLimited(plan, 4, async (p) => {
-            try { await invoke(Channels.CHANNELS.FS.RENAME, p.path, p.newPath); ok++; }
-            catch (e) { failures.push({ from: p.path, to: p.newPath, err: window.api.errText(e) }); }
-          }, () => !canWriteOnPage(page, true));
+          const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, plan.map((p) => ({ from: p.path, to: p.newPath }))) || {};
+          ok = r.ok ? plan.length : 0;
+          for (const f of (r.failures || [])) {
+            failures.push({ from: f.from, to: f.to, err: f.err + (f.phase === 'stage' ? T('（暂存阶段）') : T('（提交阶段）')) });
+          }
+          if (r.rollbackFailures && r.rollbackFailures.length) {
+            failures.push({ from: '', to: '', err: T('回滚时有 ') + r.rollbackFailures.length + T(' 个文件未能还原，请重新打开本工具尝试自动恢复') });
+          }
           // 失败明细必须列出来，否则用户不知道半成功状态该怎么处理。
           if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), T('部分文件未能修改')).catch(() => {})))) return;
           scanBtn.click();
+        } catch (e) {
+          toast(window.api.errText(e), 'error');
         } finally {
           applyBtn.disabled = false; scanBtn.disabled = false;
         }
