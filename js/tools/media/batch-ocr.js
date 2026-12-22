@@ -117,20 +117,91 @@ register({ i18n: true,
       const ocrRunBtn = btn(T('开始批量识别'), 'btn-primary', run, 'search');
       const ocrStopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelWork(); ocrStopBtn.disabled = true; }, 'square');
       ocrStopBtn.disabled = true;
-      async function run() {
-        if (!dir) return toast(T('请先选择文件夹'), 'warn');
-        /* 引擎按需加载期间可能离页：onLeave 已递增 ocrSeq，晚到后不再开跑。 */
-        const startSeq = ocrSeq;
+      async function ensureOcrEngine(startSeq) {
         /* 同 screenshot-ocr：OCR 引擎按需加载，失败时说清是引擎问题。 */
         if (!window.Tesseract && Vendor) {
           try { await Vendor.ensure('tesseract'); }
           catch (e) {
             if (startSeq === ocrSeq) toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error');
-            return;
+            return false;
           }
         }
-        if (startSeq !== ocrSeq) return;
-        if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
+        if (startSeq !== ocrSeq) return false;
+        if (!window.Tesseract) { toast(T('OCR 引擎未加载，请重启应用'), 'error'); return false; }
+        return true;
+      }
+      async function ocrOneImage(it, runDir, runLang, myRun) {
+        const name = it.name || it;
+        const p = (runDir.replace(/[\\/]+$/, '')) + '/' + name;
+        try {
+          const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
+          if (cancelFlag || myRun !== ocrSeq) return 'break';
+          if (!ocrWorker) {
+            const w = await startWorker(runLang, myRun);
+            if (!w) return 'break';
+          }
+          const res = await raceCancel(OcrGuard.withTimeout(
+            ocrWorker.recognize(imgDataUrl(p, r.b64)),
+            OcrGuard.DEFAULT_TIMEOUT_MS
+          ));
+          if (myRun !== ocrSeq) return 'stale';
+          out.value += `===== ${name} =====\n${(res.data.text || '').trim()}\n\n`;
+        } catch (e) {
+          if (myRun !== ocrSeq) return 'stale';
+          if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) return 'break';
+          out.value += T('===== {v0} =====\n（识别失败：{v1}）\n\n', { v0: name, v1: OcrGuard.failReason(e) });
+          const bad = ocrWorker; ocrWorker = null; terminateWorker(bad);
+        }
+        return 'ok';
+      }
+      function announceBatchDone(done, total) {
+        if (cancelFlag) {
+          S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: done, v1: total }));
+          toast(T('已停止（已识别 {v0} / {v1} 张）', { v0: done, v1: total }), 'warn');
+        } else {
+          S.set(status, 'done', T('完成：{v0} 张', { v0: total }));
+          toast(T('批量识别完成'), 'success');
+        }
+      }
+      function handleBatchError(e, state) {
+        if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) {
+          S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: state.done, v1: state.total }));
+          toast(T('已停止'), 'warn');
+        } else {
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
+          toast(window.api.errText(e), 'error');
+        }
+      }
+      async function executeBatch(runDir, runLang, myRun, state) {
+        try {
+          const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
+          if (myRun !== ocrSeq) return;
+          const imgs = items.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name || x));
+          if (!imgs.length) { running = false; toast(T('该文件夹没有图片'), 'warn'); return; }
+          state.total = imgs.length;
+          S.set(status, 'running', T('正在初始化 OCR 引擎…'));
+          if (!(await startWorker(runLang, myRun))) return;
+          for (const it of imgs) {
+            if (cancelFlag || myRun !== ocrSeq) break;   // 用户点了停止，或已离开页面
+            const name = it.name || it;
+            S.set(status, 'running', T('识别中 {v0}/{v1}：', { v0: state.done + 1, v1: imgs.length }) + name);
+            const result = await ocrOneImage(it, runDir, runLang, myRun);
+            if (result === 'stale') return;
+            if (result === 'break') break;
+            state.done++; prog.set(state.done / imgs.length * 100);
+          }
+          if (myRun !== ocrSeq) return;
+          announceBatchDone(state.done, imgs.length);
+        } catch (e) {
+          if (myRun !== ocrSeq) return;
+          handleBatchError(e, state);
+        }
+      }
+      async function run() {
+        if (!dir) return toast(T('请先选择文件夹'), 'warn');
+        /* 引擎按需加载期间可能离页：onLeave 已递增 ocrSeq，晚到后不再开跑。 */
+        const startSeq = ocrSeq;
+        if (!(await ensureOcrEngine(startSeq))) return;
         /* 【防重入，并且要说清楚「上一轮还活着」】
          * 原来是一个裸 `if (running) return;` —— 用户点了没反应、也没有任何提示。
          * 现在停止会立刻杀 worker；这里仍挡住并发启动，避免两批同时改 out。 */
@@ -153,67 +224,9 @@ register({ i18n: true,
          * 但原实现没有在开工时解开：整批识别期间「停止」一直是灰的，
          * 而 cancelFlag 的整套停止机制都以"用户能按到它"为前提。 */
         ocrStopBtn.disabled = false;
-        let done = 0, total = 0;
+        const state = { done: 0, total: 0 };
         try {
-          const items = await invoke(Channels.CHANNELS.FS.LIST, runDir);
-          if (myRun !== ocrSeq) return;
-          const imgs = items.filter(x => /\.(png|jpe?g|bmp|webp)$/i.test(x.name || x));
-          if (!imgs.length) { running = false; toast(T('该文件夹没有图片'), 'warn'); return; }
-          total = imgs.length;
-          S.set(status, 'running', T('正在初始化 OCR 引擎…'));
-          let worker = await startWorker(runLang, myRun);
-          if (!worker) return;
-          for (const it of imgs) {
-            if (cancelFlag || myRun !== ocrSeq) break;   // 用户点了停止，或已离开页面
-            const name = it.name || it;
-            const p = (runDir.replace(/[\\/]+$/, '')) + '/' + name;
-            S.set(status, 'running', T('识别中 {v0}/{v1}：', { v0: done + 1, v1: imgs.length }) + name);
-            try {
-              const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
-              if (cancelFlag || myRun !== ocrSeq) break;
-              if (!ocrWorker) { worker = await startWorker(runLang, myRun); if (!worker) break; } else worker = ocrWorker;
-              /* 【单张也要超时】批量场景下"卡住"更致命：一张图永挂，
-               * 整个循环停在它上面，用户看到的是"识别中 3/20"再也不动。
-               * 超时后按单张失败记并终止该 worker，下一张重建后继续 ——
-               * 宁可跳过一张，不要让整批停死。 */
-              const res = await raceCancel(OcrGuard.withTimeout(
-                worker.recognize(imgDataUrl(p, r.b64)),
-                OcrGuard.DEFAULT_TIMEOUT_MS
-              ));
-              /* 单张识别可能跑几十秒；返回时页面若已切走，结果不能再追加。 */
-              if (myRun !== ocrSeq) return;
-              out.value += `===== ${name} =====\n${(res.data.text || '').trim()}\n\n`;
-            } catch (e) {
-              if (myRun !== ocrSeq) return;
-              if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) break;
-              /* 失败原因走同一套归因，批量导出的文本里也要能看懂为什么失败。 */
-              out.value += T('===== {v0} =====\n（识别失败：{v1}）\n\n', { v0: name, v1: OcrGuard.failReason(e) });
-              /* 超时/worker 报错后杀掉旧 worker，避免卡住的 worker 继续挂起下一张。 */
-              const bad = ocrWorker; ocrWorker = null; terminateWorker(bad);
-            }
-            done++; prog.set(done / imgs.length * 100);
-          }
-          /* 旧批收尾不能改写复用页面：用户可能已经重新开始一批。 */
-          if (myRun !== ocrSeq) return;
-          /* 【点了停止就不能说"完成"】原来 break 之后照样写「完成：N 张」并弹
-           * 「批量识别完成」—— 20 张停在第 3 张也报完成。停了就说停了，并给出
-           * 已识别的张数（结果仍然可以导出）。 */
-          if (cancelFlag) {
-            S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: done, v1: imgs.length }));
-            toast(T('已停止（已识别 {v0} / {v1} 张）', { v0: done, v1: imgs.length }), 'warn');
-          } else {
-            S.set(status, 'done', T('完成：{v0} 张', { v0: imgs.length }));
-            toast(T('批量识别完成'), 'success');
-          }
-        } catch (e) {
-          if (myRun !== ocrSeq) return;
-          if (cancelFlag || (e && e.code === 'OCR_CANCELLED')) {
-            S.set(status, 'cancelled', T('已停止：已识别 {v0} / {v1} 张，已识别的结果可导出', { v0: done, v1: total }));
-            toast(T('已停止'), 'warn');
-          } else {
-            S.set(status, 'error', '✗ ' + window.api.errText(e));
-            toast(window.api.errText(e), 'error');
-          }
+          await executeBatch(runDir, runLang, myRun, state);
         } finally {
           /* 旧批 finally 不能清掉新批的 running/按钮。 */
           if (myRun === ocrSeq) { running = false; prog.hide(); ocrStopBtn.disabled = true; ocrRunBtn.disabled = false; }

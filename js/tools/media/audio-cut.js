@@ -84,6 +84,54 @@ register({
       const gainIn = h('input', { type: 'number', class: 'input input-sm', value: '0', step: '0.5', style: { width: '60px' }, title: T('音量增益（dB，0=不变，负值降低）') });
       const fmtSel = h('select', { class: 'select input-sm' }, h('option', { value: 'keep' }, T('保持原格式')), h('option', { value: 'mp3' }, 'MP3'), h('option', { value: 'm4a' }, 'M4A'), h('option', { value: 'wav' }, 'WAV'));
       const status = h('div', { class: 'field-hint' }, '');
+      function parseStartSeconds(input) {
+        /* 【起点两种写法都认】主进程 AUDIO_CUT 只做 Number(ss)，时间码
+         * "00:30" 会变成 NaN 被拦。这里在渲染层先归一：含冒号就按
+         * mm:ss / hh:mm:ss 折算成秒，否则原样交给主进程校验。 */
+        const ssText = input.value.trim();
+        let ssVal = ssText;
+        if (ssText.includes(':')) {
+          const rawParts = ssText.split(':');
+          const parts = rawParts.map((x) => Number(x));
+          /* 空段不能当 0：`00:` / `1::2` 旧写法会静默折算成 0 / 62 秒，
+           * 用户以为格式错了会被拦，实际却从错误的位置开始截。 */
+          if (rawParts.length <= 3 && rawParts.every((x) => x.trim() !== '')
+              && parts.every((x) => Number.isFinite(x) && x >= 0)) {
+            ssVal = String(parts.reduce((acc, x) => acc * 60 + x, 0));
+          }
+        }
+        return ssVal;
+      }
+      function readAudioNumber(input) {
+        if (input.validity && input.validity.badInput) return NaN;
+        return input.value.trim() === '' ? 0 : Number(input.value);
+      }
+      function readAudioParams(durEl, fadeInEl, fadeOutEl, gainEl) {
+        const durRaw = readAudioNumber(durEl);
+        if (!Number.isFinite(durRaw) || durRaw < 0) return { error: T('时长必须是非负数字（留空 = 到结尾）') };
+        /* 淡入/淡出与增益原来用 `+value || 0` 兜底：用户敲 -1 或 abc 会被
+         * 静默折成 0，主进程的「非负数字」校验根本没机会看到，最后提示成功
+         * 却按"不淡入/不增益"处理。这里先按主进程同一口径校验，写错就明说。 */
+        const fadeInRaw = readAudioNumber(fadeInEl);
+        if (!Number.isFinite(fadeInRaw) || fadeInRaw < 0) return { error: T('淡入时长必须是非负数字（秒）') };
+        const fadeOutRaw = readAudioNumber(fadeOutEl);
+        if (!Number.isFinite(fadeOutRaw) || fadeOutRaw < 0) return { error: T('淡出时长必须是非负数字（秒）') };
+        const gainRaw = readAudioNumber(gainEl);
+        if (!Number.isFinite(gainRaw) || gainRaw < -96 || gainRaw > 60) return { error: T('音量增益必须在 -96 ~ 60 dB 之间') };
+        return { dur: Math.max(0, durRaw), fi: fadeInRaw, fo: fadeOutRaw, gain: gainRaw };
+      }
+      function resolveAudioFormat(fmt, src) {
+        if (fmt !== 'keep') return fmt;
+        /* 【「保持原格式」要真的尽量保持】
+         * 白名单里原来只有 mp3/m4a/wav/flac，.aac 源会一律落到 mp3 ——
+         * 那是两次有损编码（AAC → MP3），而界面上写的是「保持原格式」。
+         * AAC 的正确去向是 m4a（同一套 AAC 编码，只是换个封装），
+         * 主进程 AUDIO_CUT 对 m4a 就是 `-c:a aac`。
+         * ogg 没有对应的编码器（需要 libvorbis），只能转 mp3 ——
+         * 此时输出名会变成 _cut.mp3，文件名不说谎，只是格式变了。 */
+        const e = src.split('.').pop().toLowerCase();
+        return ['mp3', 'm4a', 'wav', 'flac'].includes(e) ? e : (e === 'aac' ? 'm4a' : 'mp3');
+      }
       const goBtn = btn(T('开始剪辑'), 'btn-primary', run, 'scissors');
       async function run() {
         if (running) return; // 防重入
@@ -98,73 +146,14 @@ register({
         if (runToken !== cutRunSeq) return;
         if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
         const src = picker.paths[0];
-        /* 【起点两种写法都认】主进程 AUDIO_CUT 只做 Number(ss)，时间码
-         * "00:30" 会变成 NaN 被拦。这里在渲染层先归一：含冒号就按
-         * mm:ss / hh:mm:ss 折算成秒，否则原样交给主进程校验。 */
-        const ssText = ssIn.value.trim();
-        let ssVal = ssText;
-        if (ssText.includes(':')) {
-          const rawParts = ssText.split(':');
-          const parts = rawParts.map((x) => Number(x));
-          /* 空段不能当 0：`00:` / `1::2` 旧写法会静默折算成 0 / 62 秒，
-           * 用户以为格式错了会被拦，实际却从错误的位置开始截。 */
-          if (rawParts.length <= 3 && rawParts.every((x) => x.trim() !== '')
-              && parts.every((x) => Number.isFinite(x) && x >= 0)) {
-            ssVal = String(parts.reduce((acc, x) => acc * 60 + x, 0));
-          }
-        }
-        /* 【时长写错不能悄悄变成"整段"】旧写法 `Math.max(0, +toIn.value || 0)`
-         * 把 -5、abc 都折成 0；主进程把 0 当作"不截时长"，于是用户本意
-         * 是截 5 秒/输错单位，实际却输出了整段音频还提示成功。 */
-        /* type=number 的输入框在用户敲字母时 value 会变成空串，
-         * Number('') 仍是 0 —— 只判 Number 的话「abc」仍会被当成"留空=整段"。
-         * badInput 才能区分「真的没填」与「填了但浏览器拒绝接受」。 */
-        if (toIn.validity && toIn.validity.badInput) {
+        const ssVal = parseStartSeconds(ssIn);
+        const params = readAudioParams(toIn, fadeInIn, fadeOutIn, gainIn);
+        if (params.error) {
           running = false;
           goBtn.disabled = false;
-          return toast(T('时长必须是非负数字（留空 = 到结尾）'), 'warn');
+          return toast(params.error, 'warn');
         }
-        const durRaw = Number(toIn.value);
-        if (!Number.isFinite(durRaw) || durRaw < 0) {
-          running = false;
-          goBtn.disabled = false;
-          return toast(T('时长必须是非负数字（留空 = 到结尾）'), 'warn');
-        }
-        const dur = Math.max(0, durRaw);
-        /* 淡入/淡出与增益原来用 `+value || 0` 兜底：用户敲 -1 或 abc 会被
-         * 静默折成 0，主进程的「非负数字」校验根本没机会看到，最后提示成功
-         * 却按"不淡入/不增益"处理。这里先按主进程同一口径校验，写错就明说。 */
-        const fadeInRaw = fadeInIn.value.trim() === '' ? 0 : Number(fadeInIn.value);
-        if ((fadeInIn.validity && fadeInIn.validity.badInput) || !Number.isFinite(fadeInRaw) || fadeInRaw < 0) {
-          running = false;
-          goBtn.disabled = false;
-          return toast(T('淡入时长必须是非负数字（秒）'), 'warn');
-        }
-        const fadeOutRaw = fadeOutIn.value.trim() === '' ? 0 : Number(fadeOutIn.value);
-        if ((fadeOutIn.validity && fadeOutIn.validity.badInput) || !Number.isFinite(fadeOutRaw) || fadeOutRaw < 0) {
-          running = false;
-          goBtn.disabled = false;
-          return toast(T('淡出时长必须是非负数字（秒）'), 'warn');
-        }
-        const gainRaw = gainIn.value.trim() === '' ? 0 : Number(gainIn.value);
-        if ((gainIn.validity && gainIn.validity.badInput) || !Number.isFinite(gainRaw) || gainRaw < -96 || gainRaw > 60) {
-          running = false;
-          goBtn.disabled = false;
-          return toast(T('音量增益必须在 -96 ~ 60 dB 之间'), 'warn');
-        }
-        const fi = fadeInRaw, fo = fadeOutRaw, gain = gainRaw;
-        let fmt = fmtSel.value;
-        /* 【「保持原格式」要真的尽量保持】
-         * 白名单里原来只有 mp3/m4a/wav/flac，.aac 源会一律落到 mp3 ——
-         * 那是两次有损编码（AAC → MP3），而界面上写的是「保持原格式」。
-         * AAC 的正确去向是 m4a（同一套 AAC 编码，只是换个封装），
-         * 主进程 AUDIO_CUT 对 m4a 就是 `-c:a aac`。
-         * ogg 没有对应的编码器（需要 libvorbis），只能转 mp3 ——
-         * 此时输出名会变成 _cut.mp3，文件名不说谎，只是格式变了。 */
-        if (fmt === 'keep') {
-          const e = src.split('.').pop().toLowerCase();
-          fmt = ['mp3', 'm4a', 'wav', 'flac'].includes(e) ? e : (e === 'aac' ? 'm4a' : 'mp3');
-        }
+        const fmt = resolveAudioFormat(fmtSel.value, src);
         // 固定 _cut 名会让「反复调参数试听剪辑」每次都覆盖上一次的成果
         // （ffmpeg 带 -y 直接改写）。用 fs:unique-path 生成不重名的目标。
         goBtn.disabled = true; status.textContent = T('处理中…'); statusPhase = 'working';
@@ -177,7 +166,7 @@ register({
           /* UNIQUE_PATH 也是一次 IPC；期间切页就不能再真正开剪。 */
           if (runToken !== cutRunSeq) return;
           const r = await invoke(Channels.CHANNELS.FFMPEG.AUDIO_CUT, {
-            input: src, out, ss: ssVal, dur, fadeIn: fi, fadeOut: fo, gain, format: fmt
+            input: src, out, ss: ssVal, dur: params.dur, fadeIn: params.fi, fadeOut: params.fo, gain: params.gain, format: fmt
           });
           /* 页面已离开：结果不写回（文件已生成，但用户此刻在看别的页面） */
           if (runToken !== cutRunSeq) return;

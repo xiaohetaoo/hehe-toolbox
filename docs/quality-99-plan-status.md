@@ -327,3 +327,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 54 个超标文件 / 132 个高复杂度函数收紧到 **51 个超标文件 / 126 个高复杂度函数**（357 文件 / 89,965 行），基线差异仅 15 行删除、0 行新增。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-schedule` 10/0、`test-once-schedule` 7/0、`test-hosts-restore` 4/0、`test-hosts-fallback` 6/0、`test-all-tools-render` 240/240 通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 21 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R365 高复杂度模块收敛第十一批：48 超标文件 / 120 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`js/tools/media/audio-cut.js` 抽出数字字段读取、参数校验与格式解析 helper（`run` 37→11）；`js/tools/media/batch-ocr.js` 抽出引擎准备、单张识别、完成/失败播报与批次执行 helper（`run` 36→13）；`js/tools/scheduled-backup.js` 抽出备份前置检查、目标名生成、完成文案、进度处理与收尾 helper，以及计划项删除与列表渲染 helper（`backupOnce` 34、`loadSchedules` 16 均降为低复杂度）；`js/tools/text-tools.js` 抽出笔记缓存读取、标签 chip/列表渲染、自动保存跳过提示与撞名确认 helper（`refreshList` 28、`saveNow` 27 均降为低复杂度）。
+- 代码健康：`scripts/code-health-baseline.json` 从 51 个超标文件 / 126 个高复杂度函数收紧到 **48 个超标文件 / 120 个高复杂度函数**（357 文件 / 90,005 行），无放宽条目。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-all-tools-render` 240/240、`test-source-assertions` 7/0 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 18 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

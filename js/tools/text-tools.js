@@ -385,6 +385,38 @@
        * 保存后同一次刷新也能命中（save 之后会 refreshList，此时 mtime 已变，
        * 正好重读刚写的那一篇）。 */
       const noteCache = new Map();
+      async function loadNoteEntry(n, my) {
+        let entry = noteCache.get(n.path);
+        if (!entry || entry.size !== n.size || entry.mtime !== n.mtime) {
+          let content = null;
+          try { content = (await invoke(Channels.CHANNELS.FS.READ_TEXT, n.path)).content; } catch (e) {}
+          if (my !== listSeq || page.isConnected === false) return null;
+          let tags = [];
+          if (content) { const m = content.match(TAG_MARK); if (m) tags = m[1].split(',').map(x => x.trim()).filter(Boolean); }
+          entry = { size: n.size, mtime: n.mtime, content, tags };
+          noteCache.set(n.path, entry);
+        }
+        return entry;
+      }
+      function appendTagChip(label, val, on) {
+        const el = h('span', { class: 'tag ' + (on ? 'tag-blue' : 'tag-gray'), style: { cursor: 'pointer' } }, label);
+        makeButtonLike(el, label);
+        el.addEventListener('click', () => { curTag = val; refreshList(); });
+        tagFilter.appendChild(el);
+      }
+      function renderNoteItems(notesWithTags, q, tagNow) {
+        for (const { n, tags, content } of notesWithTags) {
+          if (q && !(content && content.toLowerCase().includes(q)) && !n.name.toLowerCase().includes(q)) continue;
+          if (tagNow && !tags.includes(tagNow)) continue;
+          const it = div('nav-item' + (curName === n.name ? ' active' : ''), { style: { padding: '6px 8px', fontSize: '12px', cursor: 'pointer', borderRadius: '6px', wordBreak: 'break-all' } },
+            n.name.replace(/\.md$/i, '') + (tags.length ? ' · ' + tags.map(t => '#' + t).join(' ') : ''));
+          /* 笔记列表是工具内的主要导航入口：纯鼠标的话键盘用户
+           * 根本没法切换笔记（只能看见却打不开）。 */
+          makeButtonLike(it, n.name);
+          it.addEventListener('click', () => openNote(n));
+          sideList.appendChild(it);
+        }
+      }
       async function refreshList() {
         const my = ++listSeq;
         const q = searchIn.value.trim().toLowerCase();
@@ -398,16 +430,8 @@
         const alive = new Set();
         for (const n of notes) {
           alive.add(n.path);
-          let entry = noteCache.get(n.path);
-          if (!entry || entry.size !== n.size || entry.mtime !== n.mtime) {
-            let content = null;
-            try { content = (await invoke(Channels.CHANNELS.FS.READ_TEXT, n.path)).content; } catch (e) {}
-            if (my !== listSeq || page.isConnected === false) return;
-            let tags = [];
-            if (content) { const m = content.match(TAG_MARK); if (m) tags = m[1].split(',').map(x => x.trim()).filter(Boolean); }
-            entry = { size: n.size, mtime: n.mtime, content, tags };
-            noteCache.set(n.path, entry);
-          }
+          const entry = await loadNoteEntry(n, my);
+          if (!entry) return;
           entry.tags.forEach(t => allTags.add(t));
           notesWithTags.push({ n, tags: entry.tags, content: entry.content });
         }
@@ -416,25 +440,9 @@
         for (const p of noteCache.keys()) if (!alive.has(p)) noteCache.delete(p);
         sideList.innerHTML = '';
         tagFilter.innerHTML = '';
-        const mkTag = (label, val, on) => {
-          const el = h('span', { class: 'tag ' + (on ? 'tag-blue' : 'tag-gray'), style: { cursor: 'pointer' } }, label);
-          makeButtonLike(el, label);
-          el.addEventListener('click', () => { curTag = val; refreshList(); });
-          tagFilter.appendChild(el);
-        };
-        mkTag(T('全部'), '', !tagNow);
-        [...allTags].sort().forEach(t => mkTag(t, t, tagNow === t));
-        for (const { n, tags, content } of notesWithTags) {
-          if (q && !(content && content.toLowerCase().includes(q)) && !n.name.toLowerCase().includes(q)) continue;
-          if (tagNow && !tags.includes(tagNow)) continue;
-          const it = div('nav-item' + (curName === n.name ? ' active' : ''), { style: { padding: '6px 8px', fontSize: '12px', cursor: 'pointer', borderRadius: '6px', wordBreak: 'break-all' } },
-            n.name.replace(/\.md$/i, '') + (tags.length ? ' · ' + tags.map(t => '#' + t).join(' ') : ''));
-          /* 笔记列表是工具内的主要导航入口：纯鼠标的话键盘用户
-           * 根本没法切换笔记（只能看见却打不开）。 */
-          makeButtonLike(it, n.name);
-          it.addEventListener('click', () => openNote(n));
-          sideList.appendChild(it);
-        }
+        appendTagChip(T('全部'), '', !tagNow);
+        [...allTags].sort().forEach(t => appendTagChip(t, t, tagNow === t));
+        renderNoteItems(notesWithTags, q, tagNow);
         /* 列表计数是常驻信息，不是进行中的任务；挂 running 会让「正在运行」语义失真。 */
         S.set(status, 'idle', notes.length + T(' 篇') + (q || tagNow ? T('（已过滤）') : ''));
       }
@@ -484,6 +492,54 @@
         saveChain = run.catch(() => {});
         return run;
       }
+      function noteUiAlive() { return page.isConnected !== false; }
+      function skipAutoSave(auto, quiet, statusMsg, toastMsg) {
+        if (auto) {
+          if (noteUiAlive()) S.set(status, 'cancelled', statusMsg);
+          return;
+        }
+        if (!quiet && noteUiAlive()) toast(toastMsg, 'error', 5000);
+      }
+      async function confirmNoteOverwrite(name) {
+        if (page.isConnected === false) return false;
+        const ok = await window.ui.confirmBox({
+          title: T('笔记已存在'),
+          message: T('已有一篇名为「{v0}」的笔记。\n\n继续保存会覆盖它的内容（不可恢复）。是否覆盖？', { v0: name.replace(/\.md$/i, '') }),
+          danger: true, okText: T('覆盖'), cancelText: T('取消')
+        });
+        if (page.isConnected === false) return false;
+        if (!ok) { if (noteUiAlive()) toast(T('已取消保存（避免覆盖已有笔记）'), 'warn'); return false; }
+        return true;
+      }
+      async function mayWriteNote(name, auto, quiet) {
+        /* 撞名保护：净化的规则会把不同标题映射到同一个文件名
+           （"季度/a" 与 "季度_a" 都变成 "季度_a.md"），
+           而 Windows 又不区分大小写。不检测的话，在「新建」状态下把标题
+           填成已有笔记的名字，会静默覆盖掉那篇笔记的内容。 */
+        const key = name.toLowerCase();
+        const curKey = curName ? String(curName).toLowerCase() : null;
+        if (key === curKey) return true;
+        let exists = false;
+        try {
+          exists = await invoke(Channels.CHANNELS.FS.EXISTS, notesDir + '/' + name);
+        } catch (e) {
+          /* 【「查不到」不是「不存在」】FS.EXISTS 只在 ENOENT/ENOTDIR 时返回
+           * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
+           * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
+          skipAutoSave(auto, quiet,
+            T('自动保存已跳过：无法确认同名笔记是否存在'),
+            T('无法确认同名笔记是否存在，已取消保存：') + window.api.errText(e));
+          return false;
+        }
+        if (!exists) return true;
+        if (auto) {
+          skipAutoSave(true, quiet,
+            T('自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖'),
+            T('自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖'));
+          return false;
+        }
+        return confirmNoteOverwrite(name);
+      }
       async function saveNow(opts) {
         /* 【自动保存不许弹模态确认框】
          * 定时器每 30 秒调一次 save()，而 save() 在"标题改成了另一篇已有笔记的
@@ -513,59 +569,24 @@
            notes 目录被删）旧笔记已经没了、新文件也没写成 —— 整篇内容丢失。
            而且下面的 30 秒自动保存会反复触发这个破坏性操作。 */
 
-        /* 撞名保护：净化的规则会把不同标题映射到同一个文件名
-           （"季度/a" 与 "季度_a" 都变成 "季度_a.md"），
-           而 Windows 又不区分大小写。不检测的话，在「新建」状态下把标题
-           填成已有笔记的名字，会静默覆盖掉那篇笔记的内容。 */
-        const key = name.toLowerCase();
-        const curKey = curName ? String(curName).toLowerCase() : null;
-        if (key !== curKey) {
-          let exists = false;
-          try {
-            exists = await invoke(Channels.CHANNELS.FS.EXISTS, notesDir + '/' + name);
-          } catch (e) {
-            /* 【「查不到」不是「不存在」】FS.EXISTS 只在 ENOENT/ENOTDIR 时返回
-             * false；权限/占用等错误会抛。此时若继续写，可能直接盖掉同名笔记。
-             * 自动保存不弹窗，只更新状态；手动保存明确告知并中止。 */
-            if (auto) {
-              if (page.isConnected !== false) S.set(status, 'cancelled', T('自动保存已跳过：无法确认同名笔记是否存在'));
-              return;
-            }
-            if (!quiet && page.isConnected !== false) toast(T('无法确认同名笔记是否存在，已取消保存：') + window.api.errText(e), 'error', 5000);
-            return;
-          }
-          if (exists) {
-            if (auto) {
-              if (page.isConnected !== false) S.set(status, 'cancelled', T('自动保存已跳过：已有同名笔记，请手动「保存」并确认覆盖'));
-              return;
-            }
-            if (page.isConnected === false) return;
-            const ok = await window.ui.confirmBox({
-              title: T('笔记已存在'),
-              message: T('已有一篇名为「{v0}」的笔记。\n\n继续保存会覆盖它的内容（不可恢复）。是否覆盖？', { v0: name.replace(/\.md$/i, '') }),
-              danger: true, okText: T('覆盖'), cancelText: T('取消')
-            });
-            if (page.isConnected === false) return;
-            if (!ok) { if (page.isConnected !== false) toast(T('已取消保存（避免覆盖已有笔记）'), 'warn'); return; }
-          }
-        }
+        if (!(await mayWriteNote(name, auto, quiet))) return;
 
         try {
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, notesDir + '/' + name, body);
         } catch (e) {
-          if (page.isConnected !== false) toast(T('保存失败：') + window.api.errText(e), 'error');
+          if (noteUiAlive()) toast(T('保存失败：') + window.api.errText(e), 'error');
           return;
         }
         // 大小写不敏感比较：Windows 上 "A.md" 与 "a.md" 是同一个文件，
         // 用 !== 判断会误以为换了名字，进而把刚写好的文件当成旧副本删掉。
-        if (prevName && String(prevName).toLowerCase() !== key) {
+        if (prevName && String(prevName).toLowerCase() !== name.toLowerCase()) {
           await invoke(Channels.CHANNELS.FS.DELETE, notesDir + '/' + prevName).catch(() => {}); // 旧副本删不掉也不影响新内容
         }
         if (curName === prevName) {
           curName = name;
           savedSnapshot = snap;
         }
-        if (!quiet && page.isConnected !== false) {
+        if (!quiet && noteUiAlive()) {
           toast(T('已保存'), 'success', 1200);
           refreshList();
         }

@@ -163,28 +163,27 @@
       }
 
       /* ---------- 立即备份一次 ---------- */
-      async function backupOnce() {
-        if (!src) { toast(T('请先选择要备份的目录', 'Choose a folder to back up first'), 'warn'); return; }
-        if (!dest) { toast(T('请先选择备份到哪里', 'Choose where to back up first'), 'warn'); return; }
+      function backupPrecheck() {
+        if (!src) return T('请先选择要备份的目录', 'Choose a folder to back up first');
+        if (!dest) return T('请先选择备份到哪里', 'Choose where to back up first');
         /* 目标目录在源目录里时，生成的 <源名>.bak-... 会落在源树内部，
          * 复制途中会把新备份再扫进自己。主进程也会拒，但这里先给出可读提示。 */
         if (sameOrInside(dest, src)) {
-          toast(T('备份位置不能是源目录或源目录的子目录', 'The destination cannot be the source folder or inside it'), 'warn');
-          return;
+          return T('备份位置不能是源目录或源目录的子目录', 'The destination cannot be the source folder or inside it');
         }
         /* 上一个任务还在等 id 补杀时不能再开一轮：那会把等待中的监听器换掉，
          * 补杀永远发生不了，而主进程的复制还在跑。 */
-        if (stopPending) { toast(T('上一个任务正在停止，请稍候再试', 'The previous job is still stopping, please wait'), 'warn'); return; }
+        if (stopPending) return T('上一个任务正在停止，请稍候再试', 'The previous job is still stopping, please wait');
         /* 进页时正在向主进程认领遗留的 bak 任务；这段查询返回前不能放行，
          * 否则用户手快会与上一页留下的复制并发写同一个目标。 */
-        if (adopting) { toast(T('正在确认后台任务状态，请稍候', 'Checking for a background job, please wait'), 'warn'); return; }
+        if (adopting) return T('正在确认后台任务状态，请稍候', 'Checking for a background job, please wait');
         /* 【同一条闸门也要挡住 keptJobId】认领成功后立刻会禁用按钮，但按钮
          * 状态与函数入口之间仍有窗口（快捷键、页面重建、脚本触发）；只靠
          * disabled 不是互斥，第二趟仍可能和后台那趟并发写同一个目标。 */
-        if (keptJobId) { toast(T('后台备份仍在运行，请等它结束或到任务列表取消', 'A backup is still running in the background; wait for it or cancel it from the task list'), 'warn'); return; }
-
-        const runToken = ++runSeq;
-        runIncremental = incremental;
+        if (keptJobId) return T('后台备份仍在运行，请等它结束或到任务列表取消', 'A backup is still running in the background; wait for it or cancel it from the task list');
+        return '';
+      }
+      function buildBackupTarget() {
         /* 【目标必须是 dest 下的独立子目录，不能直接拿 dest 当复制根】
          * 旧实现把用户选的「备份位置」直接传给 COPY_TREE，而全量 copyTree
          * 的语义是「用本次结果替换 dest」：第二次备份会把上一次整份覆盖掉，
@@ -196,7 +195,87 @@
           .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').slice(0, 48)) || 'backup';
         const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 17);
         const targetName = runIncremental ? srcName + '.' + shortHash(src) + '.latest' : srcName + '.bak-' + stamp;
-        const target = dest.replace(/[\\/]+$/, '') + '\\' + targetName;
+        return dest.replace(/[\\/]+$/, '') + '\\' + targetName;
+      }
+      function backupDoneText(r) {
+        const skipped = r && r.skippedLinks ? T('，跳过 ' + r.skippedLinks + ' 个链接',
+          ', skipped ' + r.skippedLinks + ' links') : '';
+        /* 【非普通文件单独说】主进程把设备/其它非文件从 skippedLinks 里拆出去了，
+         * 这里必须跟着显示，否则那部分会被静默忽略。 */
+        const specials = r && r.skippedSpecial ? T('，跳过 ' + r.skippedSpecial + ' 个特殊文件',
+          ', skipped ' + r.skippedSpecial + ' special files') : '';
+        const oldNote = r && r.oldDirLeft ? T('。旧备份未能删除，已保留在 ' + r.oldDirLeft + '（下次备份开始时会重试）',
+          '. Old snapshot could not be removed and was kept at ' + r.oldDirLeft + ' (will retry on the next backup)') : '';
+        /* 增量执行时如实说「跳过多少个没变的」，否则用户会疑惑为什么这么快 */
+        const incNote = (runIncremental && r.skippedUnchanged)
+          ? T('，其中 ' + r.skippedUnchanged + ' 个未变已跳过', ', ' + r.skippedUnchanged + ' unchanged skipped')
+          : '';
+        /* 【英文分支也要带上 incNote】原来只有中文串拼了 incNote，英文模式
+         * 增量备份"跳过了多少没变的"这条说明会整句消失 —— 用户看到的还是
+         * "Done: N files"，与中文界面不同。两边结构必须一致。 */
+        return T(
+          '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote,
+          'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote);
+      }
+      function handleBackupProgress(d, runToken) {
+        if (!d || d.kind !== 'backup') return;      // 同通道还有 hash/split/scan 等，按 kind 过滤
+        /* 【补杀：停止点得比 id 到达还早】这一段必须排在 runToken 检查之前 ——
+         * 用户点停止时已经 runSeq++（作废本轮界面），若先比 runToken 就直接
+         * return 掉，这唯一一个带 id 的事件被丢弃，复制进程再也没人杀。 */
+        if (stopPending) {
+          if (!curJobId) curJobId = d.id;
+          const killingId = curJobId;
+          invoke(Channels.CHANNELS.JOB.KILL, killingId).catch(() => {});
+          curJobId = null;
+          stopPending = false;
+          keptJobId = killingId;
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+          status.textContent = T('已请求停止，正在等待任务真正退出…', 'Stop requested; waiting for the job to actually exit…');
+          status.style.color = '';
+          /* 与“有 id 的停止”同一条收尾：KILL 只是置取消标记，主进程可能
+           * 还在复制当前文件；等它还出现在任务表里时不能放开下一轮。 */
+          runBtn.disabled = true;
+          stopBtn.disabled = true;
+          watchKeptJob();
+          return;
+        }
+        if (runToken !== runSeq) return;            // 过期轮不写界面
+        if (curJobId && d.id !== curJobId) return;  // 认领之后只认自己的 id
+        if (!curJobId) curJobId = d.id;
+        try {
+          if (typeof d.files === 'number') {
+            status.textContent = T('已复制 ' + d.files + ' 个文件，' + fmtBytes(d.size || 0),
+              'Copied ' + d.files + ' files, ' + fmtBytes(d.size || 0));
+          }
+        } catch (e) {}
+      }
+      function finishBackupRun(runToken) {
+        /* 【停止请求可能永远等不到 id】invoke 在进入主进程 handler 之前就失败
+         * （能力门禁 / 通道异常）时，不会有首个 job:progress，stopPending 会
+         * 永久卡住，下一次「立即备份」一直被“上一任务正在停止”挡住。
+         * 本轮已结束且没有认领到 id，就把补杀标记收掉。 */
+        if (stopPending && !curJobId) {
+          stopPending = false;
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+          /* 本轮已结束但没有 id 可补杀：把停止时禁用的按钮恢复，
+           * 否则页面会永远停在「正在结束」且不能再次备份。 */
+          runBtn.disabled = false;
+          stopBtn.disabled = true;
+        }
+        if (runToken === runSeq) {
+          runBtn.disabled = false;
+          stopBtn.disabled = true;
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+          curJobId = null;
+          setTimeout(() => { if (runToken === runSeq) prog.hide(); }, 1200);
+        }
+      }
+      async function backupOnce() {
+        const pre = backupPrecheck();
+        if (pre) { toast(pre, 'warn'); return; }
+        const runToken = ++runSeq;
+        runIncremental = incremental;
+        const target = buildBackupTarget();
         runBtn.disabled = true;
         stopBtn.disabled = false;
         prog.show();
@@ -215,62 +294,14 @@
          * 的复制，离页时也既杀不掉也留不下（keptJobId 永远是 null）。
          * 主进程已在本轮开头补发一条 0 进度，扫描期（首个真实进度到来前）点停止同样有效。 */
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-        unsub = window.api.on('job:progress', (d) => {
-          if (!d || d.kind !== 'backup') return;      // 同通道还有 hash/split/scan 等，按 kind 过滤
-          /* 【补杀：停止点得比 id 到达还早】这一段必须排在 runToken 检查之前 ——
-           * 用户点停止时已经 runSeq++（作废本轮界面），若先比 runToken 就直接
-           * return 掉，这唯一一个带 id 的事件被丢弃，复制进程再也没人杀。 */
-          if (stopPending) {
-            if (!curJobId) curJobId = d.id;
-            const killingId = curJobId;
-            invoke(Channels.CHANNELS.JOB.KILL, killingId).catch(() => {});
-            curJobId = null;
-            stopPending = false;
-            keptJobId = killingId;
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            status.textContent = T('已请求停止，正在等待任务真正退出…', 'Stop requested; waiting for the job to actually exit…');
-            status.style.color = '';
-            /* 与“有 id 的停止”同一条收尾：KILL 只是置取消标记，主进程可能
-             * 还在复制当前文件；等它还出现在任务表里时不能放开下一轮。 */
-            runBtn.disabled = true;
-            stopBtn.disabled = true;
-            watchKeptJob();
-            return;
-          }
-          if (runToken !== runSeq) return;            // 过期轮不写界面
-          if (curJobId && d.id !== curJobId) return;  // 认领之后只认自己的 id
-          if (!curJobId) curJobId = d.id;
-          try {
-            if (typeof d.files === 'number') {
-              status.textContent = T('已复制 ' + d.files + ' 个文件，' + fmtBytes(d.size || 0),
-                'Copied ' + d.files + ' files, ' + fmtBytes(d.size || 0));
-            }
-          } catch (e) {}
-        });
+        unsub = window.api.on('job:progress', (d) => handleBackupProgress(d, runToken));
 
         try {
           /* 第三个参数是增量开关；未勾选时走全量（失败不留半套） */
-        const r = await invoke(Channels.CHANNELS.FS.COPY_TREE, src, target, runIncremental);
+          const r = await invoke(Channels.CHANNELS.FS.COPY_TREE, src, target, runIncremental);
           if (runToken !== runSeq || disposed) return;   // 页面已离开：不写界面
           prog.set(100);
-          const skipped = r && r.skippedLinks ? T('，跳过 ' + r.skippedLinks + ' 个链接',
-            ', skipped ' + r.skippedLinks + ' links') : '';
-          /* 【非普通文件单独说】主进程把设备/其它非文件从 skippedLinks 里拆出去了，
-           * 这里必须跟着显示，否则那部分会被静默忽略。 */
-          const specials = r && r.skippedSpecial ? T('，跳过 ' + r.skippedSpecial + ' 个特殊文件',
-            ', skipped ' + r.skippedSpecial + ' special files') : '';
-          const oldNote = r && r.oldDirLeft ? T('。旧备份未能删除，已保留在 ' + r.oldDirLeft + '（下次备份开始时会重试）',
-            '. Old snapshot could not be removed and was kept at ' + r.oldDirLeft + ' (will retry on the next backup)') : '';
-          /* 增量执行时如实说「跳过多少个没变的」，否则用户会疑惑为什么这么快 */
-          const incNote = (runIncremental && r.skippedUnchanged)
-            ? T('，其中 ' + r.skippedUnchanged + ' 个未变已跳过', ', ' + r.skippedUnchanged + ' unchanged skipped')
-            : '';
-          /* 【英文分支也要带上 incNote】原来只有中文串拼了 incNote，英文模式
-           * 增量备份"跳过了多少没变的"这条说明会整句消失 —— 用户看到的还是
-           * "Done: N files"，与中文界面不同。两边结构必须一致。 */
-          status.textContent = T(
-            '备份完成：' + r.copied + ' 个文件，' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote,
-            'Done: ' + r.copied + ' files, ' + fmtBytes(r.bytes) + skipped + specials + incNote + oldNote);
+          status.textContent = backupDoneText(r);
           status.style.color = 'var(--success-text, #046B2A)';
           toast(T('备份完成', 'Backup finished'), 'success');
           /* 【刷新历史失败不能算备份失败】这条 await 原来直接放在 try 里，
@@ -286,25 +317,7 @@
           status.style.color = 'var(--danger-text, #C62828)';
           toast(msg, 'error', 8000);
         } finally {
-          /* 【停止请求可能永远等不到 id】invoke 在进入主进程 handler 之前就失败
-           * （能力门禁 / 通道异常）时，不会有首个 job:progress，stopPending 会
-           * 永久卡住，下一次「立即备份」一直被“上一任务正在停止”挡住。
-           * 本轮已结束且没有认领到 id，就把补杀标记收掉。 */
-          if (stopPending && !curJobId) {
-            stopPending = false;
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            /* 本轮已结束但没有 id 可补杀：把停止时禁用的按钮恢复，
-             * 否则页面会永远停在「正在结束」且不能再次备份。 */
-            runBtn.disabled = false;
-            stopBtn.disabled = true;
-          }
-          if (runToken === runSeq) {
-            runBtn.disabled = false;
-            stopBtn.disabled = true;
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            curJobId = null;
-            setTimeout(() => { if (runToken === runSeq) prog.hide(); }, 1200);
-          }
+          finishBackupRun(runToken);
         }
       }
 
@@ -318,45 +331,49 @@
       const schedStatus = h('span', { class: 'field-hint' }, '');
       const schedList = div('');
       let schedSaving = false;
+      async function removeScheduleItem(s) {
+        if (disposed) return;
+        if (!(await confirmBox({
+          title: T('删除定时备份', 'Delete scheduled backup'),
+          message: T(`删除每天 ${s.hhmm || '--:--'} 的备份计划？`, `Delete the daily backup at ${s.hhmm || '--:--'}?`),
+          danger: true, okText: T('删除', 'Delete'),
+        }))) return;
+        if (disposed) return;
+        try {
+          await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id);
+          if (disposed) return;
+          toast(T('已删除', 'Deleted'), 'success'); loadSchedules();
+        }
+        catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
+      }
+      function renderScheduleList(list) {
+        schedList.innerHTML = '';
+        const backups = (Array.isArray(list) ? list : []).filter((s) => s && s.type === 'backup');
+        if (!backups.length) {
+          schedList.appendChild(div('empty-tip', T('还没有定时备份计划', 'No scheduled backups yet')));
+          return;
+        }
+        for (const s of backups) {
+          schedList.appendChild(div('form-row',
+            h('span', { class: 'tag tag-blue', style: { width: '48px', justifyContent: 'center' } }, T('备份', 'Backup')),
+            h('span', { class: 'field-hint', style: { flex: '1', wordBreak: 'break-all' } },
+              T(`每天 ${s.hhmm || '--:--'}：${s.srcDir || '?'} → ${s.destDir || '?'}`,
+                `Daily ${s.hhmm || '--:--'}: ${s.srcDir || '?'} → ${s.destDir || '?'}`)),
+            btn(T('删除', 'Delete'), 'btn-sm btn-text', () => removeScheduleItem(s), 'trash')));
+          /* 【挂载失败要可见】主进程 armAllSchedules 会把坏任务的原因写进
+           * lastArmError（类型非法、源目录不可用、目标受保护等）；这里跟着
+           * 列表一起显示，用户才知道「为什么这条备份从来没跑」。 */
+          if (s.lastArmError) {
+            schedList.appendChild(div('field-err', '✗ ' + T('这条计划当前无效：', 'This plan is invalid: ') + s.lastArmError));
+          }
+        }
+      }
       async function loadSchedules() {
         const my = ++schedSeq;
         try {
           const list = await invoke(Channels.CHANNELS.SCHED.LIST);
           if (disposed || my !== schedSeq) return;
-          schedList.innerHTML = '';
-          const backups = (Array.isArray(list) ? list : []).filter((s) => s && s.type === 'backup');
-          if (!backups.length) {
-            schedList.appendChild(div('empty-tip', T('还没有定时备份计划', 'No scheduled backups yet')));
-            return;
-          }
-          for (const s of backups) {
-            schedList.appendChild(div('form-row',
-              h('span', { class: 'tag tag-blue', style: { width: '48px', justifyContent: 'center' } }, T('备份', 'Backup')),
-              h('span', { class: 'field-hint', style: { flex: '1', wordBreak: 'break-all' } },
-                T(`每天 ${s.hhmm || '--:--'}：${s.srcDir || '?'} → ${s.destDir || '?'}`,
-                  `Daily ${s.hhmm || '--:--'}: ${s.srcDir || '?'} → ${s.destDir || '?'}`)),
-              btn(T('删除', 'Delete'), 'btn-sm btn-text', async () => {
-                if (disposed) return;
-                if (!(await confirmBox({
-                  title: T('删除定时备份', 'Delete scheduled backup'),
-                  message: T(`删除每天 ${s.hhmm || '--:--'} 的备份计划？`, `Delete the daily backup at ${s.hhmm || '--:--'}?`),
-                  danger: true, okText: T('删除', 'Delete'),
-                }))) return;
-                if (disposed) return;
-                try {
-                  await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id);
-                  if (disposed) return;
-                  toast(T('已删除', 'Deleted'), 'success'); loadSchedules();
-                }
-                catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
-              }, 'trash')));
-            /* 【挂载失败要可见】主进程 armAllSchedules 会把坏任务的原因写进
-             * lastArmError（类型非法、源目录不可用、目标受保护等）；这里跟着
-             * 列表一起显示，用户才知道「为什么这条备份从来没跑」。 */
-            if (s.lastArmError) {
-              schedList.appendChild(div('field-err', '✗ ' + T('这条计划当前无效：', 'This plan is invalid: ') + s.lastArmError));
-            }
-          }
+          renderScheduleList(list);
         } catch (e) {
           if (disposed || my !== schedSeq) return;
           schedList.innerHTML = '';
