@@ -404,3 +404,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 22 个超标文件 / 57 个高复杂度函数收紧到 **21 个超标文件 / 54 个高复杂度函数**（357 文件 / 90,624 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）、`test-all-tools-render` 240/240、`test-pdf-plus` 9/0、`test-round28-fixes` 10/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-r256-fixes` 4/0、`test-r264-fixes` 4/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 21 个函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`js/tools/net-tools.js`、`ipc/fs-ops.js`、`js/tools/office.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R376 高复杂度模块收敛第二十二批：21 超标文件 / 49 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/tools/office.js` 5 个超标函数全部清零（最高 31→15），抽出清晰度夹取与提示、pdf.js 预检、PDF 转图片逐页渲染、预览文本扩展名与分片传输判断、PDF 预览数据源准备、单页画布渲染、分页预览挂载与翻页、Office 预览转换、转换结果汇总与结果行渲染 helper；保留 R28-04/R30-24/R36-08/R90-02/R92-01/R131-01/R134-01/R158-01、S5、R2 与 reentry-guard 所需的精确源码形态和两处 `let pdf = null;` / `pdf.destroy()`。
+- 代码健康：`scripts/code-health-baseline.json` 从 21 个超标文件 / 54 个高复杂度函数收紧到 **21 个超标文件 / 49 个高复杂度函数**（357 文件 / 90,684 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.5 s）、`test-all-tools-render` 240/240、`test-markdown-sanitize` 4/0、`test-reentry-guard` 15/0、`test-round12-fixes` 5/0、`test-round22-fixes` 8/0、`test-round24-fixes` 49/0、`test-round28-fixes` 10/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-round-fixes` 18/0、`test-tool-loader` 6/0 通过。
+- 未完成（如实）：仍有 49 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`js/tools/net-tools.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

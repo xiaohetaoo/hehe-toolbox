@@ -44,6 +44,195 @@
 
   /* ---------- PDF 基础处理 ---------- */
   const T = (zh, vars) => (typeof TT === 'function' ? TT('office', zh, vars) : zh);
+
+  function normalizePdfImgScale(rawScale) {
+    const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(1, rawScale)) : 2;
+    const scaleNote = Number.isFinite(rawScale) && (rawScale > 4 || rawScale < 1)
+      ? T('（清晰度 {v0} 倍超出 1-4 的范围，已按 {v1} 倍渲染）', { v0: rawScale, v1: scale }) : '';
+    return { scale, scaleNote };
+  }
+
+  async function ensurePdfJsForRender(startSeq, getSeq, reset) {
+    try { await ensurePdfJs(); } catch (e) {
+      reset();
+      if (startSeq === getSeq()) toast(window.api.errText(e), 'error');
+      return false;
+    }
+    if (startSeq !== getSeq()) { reset(); return false; }
+    if (!window.pdfjsLib) {
+      reset();
+      if (startSeq === getSeq()) toast(T('pdf.js 未加载'), 'error');
+      return false;
+    }
+    return true;
+  }
+
+  async function renderPdfImagePages(pdf, outDir, scale, runToken, getSeq, status) {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      if (runToken !== getSeq()) { S.set(status, 'left', T('已停止（离开页面）')); return false; }
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
+      const b64 = canvas.toDataURL('image/png').split(',')[1];
+      if (runToken !== getSeq()) { S.set(status, 'left', T('已停止（离开页面）')); return false; }
+      const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
+      if (runToken !== getSeq()) { S.set(status, 'left', T('已停止（离开页面）')); return false; }
+      await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, pagePath, b64);
+      S.set(status, 'running', T('渲染中… {v0}/{v1}', { v0: i, v1: pdf.numPages }));
+    }
+    return true;
+  }
+
+  function isPreviewTextExt(ext) { return ext === 'txt' || ext === 'md' || ext === 'markdown'; }
+  function hasPdfRangeTransport() {
+    const PR = window.PdfRange;
+    return !!(PR && typeof window.pdfjsLib.PDFDataRangeTransport === 'function');
+  }
+  function isPreviewStale(seq, seqToken) { return seqToken != null && seqToken !== seq; }
+
+  async function preparePdfPreviewSource(p, seqToken, getSeq) {
+    try { await ensurePdfJs(); } catch (e) {
+      if (!isPreviewStale(getSeq(), seqToken)) toast(window.api.errText(e), 'error');
+      return null;
+    }
+    if (isPreviewStale(getSeq(), seqToken)) return null;
+    if (!window.pdfjsLib) {
+      if (!isPreviewStale(getSeq(), seqToken)) toast(T('pdf.js 未加载'), 'error');
+      return null;
+    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
+    const stat = await invoke(Channels.CHANNELS.FS.STAT, p);
+    if (isPreviewStale(getSeq(), seqToken)) return null;
+    const size = stat && Number(stat.size) || 0;
+    if (!size) throw new Error(T('PDF 文件为空或无法读取：') + p);
+    const PR = window.PdfRange;
+    const useRange = hasPdfRangeTransport();
+    let bytes = null;
+    let transport = null;
+    if (useRange) {
+      const first = await readPdfRange(p, 0, Math.min(size, PR.CHUNK));
+      if (isPreviewStale(getSeq(), seqToken)) return null;
+      transport = PR.createTransport(window.pdfjsLib, {
+        size,
+        initialData: first,
+        readRange: (begin, len) => readPdfRange(p, begin, len),
+      });
+    }
+    if (!transport) bytes = await readBytes(p);
+    if (isPreviewStale(getSeq(), seqToken)) return null;
+    const docOpts = useRange
+      ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true, isEvalSupported: false }
+      : { data: bytes, isEvalSupported: false };
+    return { docOpts };
+  }
+
+  async function renderPdfPageCanvas(pdf, pageNo, isStale, trackTask) {
+    const pg = await pdf.getPage(pageNo);
+    if (isStale()) return null;
+    let vp = pg.getViewport({ scale: 1.4 });
+    const maxPixels = 16 * 1024 * 1024;
+    if (vp.width * vp.height > maxPixels) {
+      const scale = 1.4 * Math.sqrt(maxPixels / (vp.width * vp.height));
+      vp = pg.getViewport({ scale });
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    canvas.style.cssText = 'display:block;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff;max-width:100%;height:auto';
+    const task = pg.render({ canvasContext: window.Canvas2d.get(canvas), viewport: vp });
+    trackTask(task, false);
+    try { await task.promise; } finally { trackTask(task, true); }
+    if (isStale()) {
+      canvas.width = 0; canvas.height = 0;
+      return null;
+    }
+    return canvas;
+  }
+
+  async function mountPdfPreview(pdf, view, status, getStale, getActive) {
+    const total = pdf.numPages;
+    const bar = h('div', { class: 'form-row', style: { justifyContent: 'center', alignItems: 'center', margin: '0 0 8px' } });
+    const stage = h('div', { class: 'doc-preview-stage', style: { textAlign: 'center', minHeight: '40px' } });
+    const prevBtn = btn(T('上一页'), 'btn-secondary btn-sm', () => showPage(cur - 1));
+    const nextBtn = btn(T('下一页'), 'btn-secondary btn-sm', () => showPage(cur + 1));
+    const pageIn = h('input', { type: 'number', class: 'input input-sm mono', min: '1', max: String(total), value: '1', style: { width: '72px', textAlign: 'center' } });
+    pageIn.addEventListener('change', () => showPage(Number(pageIn.value)));
+    bar.append(prevBtn, pageIn, h('span', { class: 'field-hint' }, T('/ {v0} 页', { v0: total })), nextBtn);
+    view.append(bar, stage);
+    let cur = 1;
+    let pageRenderSeq = 0;
+    let pageTask = null;
+    async function showPage(n) {
+      if (!getActive()) {
+        S.set(status, 'idle', T('预览已关闭，请重新点「预览」'));
+        return;
+      }
+      const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
+      const my = ++pageRenderSeq;
+      cur = pageNo;
+      pageIn.value = String(pageNo);
+      prevBtn.disabled = pageNo <= 1;
+      nextBtn.disabled = pageNo >= total;
+      S.set(status, 'running', T('渲染 {v0}/{v1} 页', { v0: pageNo, v1: total }));
+      if (pageTask) { try { pageTask.cancel(); } catch (e) { /* 已结束 */ } pageTask = null; }
+      /* 只保留当前页画布：旧页先清零再移除，内存不随页数累积。 */
+      const oldCanvas = stage.querySelector('canvas');
+      if (oldCanvas) { oldCanvas.width = 0; oldCanvas.height = 0; oldCanvas.remove(); }
+      try {
+        const stale = () => my !== pageRenderSeq || !getActive() || getStale();
+        const trackTask = (t, done) => {
+          if (!done) pageTask = t;
+          else if (pageTask === t) pageTask = null;
+        };
+        const canvas = await renderPdfPageCanvas(pdf, pageNo, stale, trackTask);
+        if (!canvas) return;
+        stage.appendChild(canvas);
+        S.set(status, 'done', T('✓ 共 {v0} 页 · 第 {v1} / {v2} 页', { v0: total, v1: pageNo, v2: total }));
+      } catch (e) {
+        if (e && e.name === 'RenderingCancelledException') return;
+        if (my !== pageRenderSeq || !getActive() || getStale()) return;
+        S.set(status, 'error', '✗ ' + window.api.errText(e));
+        toast(window.api.errText(e), 'error');
+      }
+    }
+    await showPage(1);
+    if (!getActive() || getStale()) return false;
+    return true;
+  }
+
+  async function convertOfficePreview(target, mySeq, getSeq, status, previewTmpDir) {
+    const st = await invoke(Channels.CHANNELS.OFFICE.STATUS);
+    if (mySeq !== getSeq()) return null;
+    if (!st.soffice) {
+      S.set(status, 'idle', T('Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）'));
+      toast(T('未检测到 LibreOffice，无法预览 Office 文档'), 'warn');
+      return null;
+    }
+    S.set(status, 'running', T('经 LibreOffice 转换中…（首次较慢）'));
+    const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: [target], target: 'pdf', outDir: previewTmpDir });
+    if (mySeq !== getSeq()) return null;
+    const res = r.results && r.results[0];
+    if (!res || !res.ok) throw new Error(T('转换失败：') + ((res && res.err) || T('未知')));
+    S.set(status, 'running', T('转换完成，渲染中…'));
+    return res.out;
+  }
+
+  function officeResultSummary(r) {
+    return T('完成（引擎：{v0}）：成功 {v1} / {v2}', { v0: r.engine, v1: r.results.filter(x => x.ok).length, v2: r.results.length });
+  }
+
+  function appendOfficeResults(listBox, results) {
+    for (const res of results) {
+      const row = div('form-row',
+        h('span', { class: 'tag ' + (res.ok ? 'tag-green' : 'tag-red') }, res.ok ? T('✓ 完成') : T('✗ 失败')),
+        h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, res.input.split(/[\\/]/).pop()),
+        h('span', { class: 'field-err', style: { fontSize: '11px', maxWidth: '260px' } }, res.err || ''),
+        res.ok ? btn(T('打开'), 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, res.out).catch(() => {})) : '');
+      listBox.appendChild(row);
+    }
+  }
   register({ i18n: true,
     id: 'pdf-tools', name: 'PDF 合并拆分', nameEn: 'PDF Merge & Split', module: MOD, icon: 'file-text',
     desc: 'PDF 合并、拆分、提取页面、旋转页面（pdf-lib 本地处理）', descEn: 'Merge, split and reorder PDF pages',
@@ -364,17 +553,8 @@
         const startSeq = pdfImgRunSeq;
         rendering = true;
         renderBtn.disabled = true;
-        try { await ensurePdfJs(); } catch (e) {
-          rendering = false; renderBtn.disabled = false;
-          if (startSeq === pdfImgRunSeq) toast(window.api.errText(e), 'error');
-          return;
-        }
-        if (startSeq !== pdfImgRunSeq) { rendering = false; renderBtn.disabled = false; return; }
-        if (!window.pdfjsLib) {
-          rendering = false; renderBtn.disabled = false;
-          if (startSeq === pdfImgRunSeq) toast(T('pdf.js 未加载'), 'error');
-          return;
-        }
+        const ready = await ensurePdfJsForRender(startSeq, () => pdfImgRunSeq, () => { rendering = false; renderBtn.disabled = false; });
+        if (!ready) return;
         const runToken = ++pdfImgRunSeq;
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
         S.set(status, 'running', T('渲染中…'));
@@ -392,31 +572,12 @@
           const stamp = window.TimeStamp.localStampCompact();
           const outDir = pdfPath.replace(/\.pdf$/i, '') + '-images-' + stamp;
           await invoke(Channels.CHANNELS.FS.MKDIR, outDir);
-          /* 【清晰度必须夹取，不能只靠 input 的 max】
-           * max=4 只约束步进按钮和上下箭头，用户直接敲 40 是能填进去的：
-           * A4 单页 595pt × 40 = 23800px 宽，canvas 约 3 GB 内存，
-           * 渲染线程直接崩（窗口白屏），而且崩之前已经建好输出目录、
-           * 写过前几页 —— 留下一堆半成品。上限 4 倍（约 384dpi）时
+          /* 【清晰度必须夹取，不能只靠 input 的 max】上限 4 倍（约 384dpi）时
            * 单页已是 4200×5900，再高只是白烧内存。 */
           const rawScale = parseFloat(scaleIn.value);
-          const scale = Number.isFinite(rawScale) ? Math.min(4, Math.max(1, rawScale)) : 2;
-          const scaleNote = Number.isFinite(rawScale) && (rawScale > 4 || rawScale < 1)
-            ? T('（清晰度 {v0} 倍超出 1-4 的范围，已按 {v1} 倍渲染）', { v0: rawScale, v1: scale }) : '';
-          for (let i = 1; i <= pdf.numPages; i++) {
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
-            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-            const page = await pdf.getPage(i);
-            const viewport = page.getViewport({ scale });
-            const canvas = document.createElement('canvas');
-            canvas.width = viewport.width; canvas.height = viewport.height;
-            await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
-            const b64 = canvas.toDataURL('image/png').split(',')[1];
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
-            const pagePath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, `${outDir}/page-${String(i).padStart(3, '0')}.png`);
-            if (runToken !== pdfImgRunSeq) { S.set(status, 'left', T('已停止（离开页面）')); return; }
-            await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, pagePath, b64);
-            S.set(status, 'running', T('渲染中… {v0}/{v1}', { v0: i, v1: pdf.numPages }));
-          }
+          const { scale, scaleNote } = normalizePdfImgScale(rawScale);
+          const ok = await renderPdfImagePages(pdf, outDir, scale, runToken, () => pdfImgRunSeq, status);
+          if (!ok) return;
           if (runToken !== pdfImgRunSeq) return;   // 页面已离开，不 toast
           status.innerHTML = T('<span class="status-ok">✓ 完成</span> 共 {v0} 页，输出目录 {v1}', { v0: pdf.numPages, v1: escapeHtml(outDir) }) + escapeHtml(scaleNote);
           S.set(status, 'done');
@@ -505,25 +666,15 @@
         let previewTmpDir = null;
         try {
           if (ext === 'pdf') return await renderPdf(target, mySeq);
-          if (ext === 'txt' || ext === 'md' || ext === 'markdown') return await renderText(target, ext !== 'txt', mySeq);
+          if (isPreviewTextExt(ext)) return await renderText(target, ext !== 'txt', mySeq);
           if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf'].includes(ext)) {
-            const st = await invoke(Channels.CHANNELS.OFFICE.STATUS);
-            if (mySeq !== previewSeq) return;
-            if (!st.soffice) {
-              S.set(status, 'idle', T('Office 文档预览需要 LibreOffice（PDF/TXT/MD 可直接预览）'));
-              toast(T('未检测到 LibreOffice，无法预览 Office 文档'), 'warn');
-              return;
-            }
-            S.set(status, 'running', T('经 LibreOffice 转换中…（首次较慢）'));
+            /* Office 预览要先转成 PDF。每次预览用独立子目录，避免 preview-tmp 越堆越多。 */
             const tmpRoot = (await invoke(Channels.CHANNELS.APP.GET_INFO)).userData + '/preview-tmp';
             if (mySeq !== previewSeq) return;
             previewTmpDir = tmpRoot + '/run-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-            const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: [target], target: 'pdf', outDir: previewTmpDir });
-            if (mySeq !== previewSeq) return;
-            const res = r.results && r.results[0];
-            if (!res || !res.ok) throw new Error(T('转换失败：') + ((res && res.err) || T('未知')));
-            S.set(status, 'running', T('转换完成，渲染中…'));
-            const adopted = await renderPdf(res.out, mySeq);
+            const outPdf = await convertOfficePreview(target, mySeq, () => previewSeq, status, previewTmpDir);
+            if (!outPdf) return;
+            const adopted = await renderPdf(outPdf, mySeq);
             if (adopted && previewTmpDir) {
               activePreviewTmpDir = previewTmpDir;
               previewTmpDir = null;
@@ -550,103 +701,19 @@
        * 连点会并发拉起两个 soffice 进程、预览框内容互相覆盖。 */
       const preview = window.ui.guard(previewRun);
       async function renderPdf(p, seqToken) {
-        try { await ensurePdfJs(); } catch (e) {
-          if (seqToken == null || seqToken === previewSeq) toast(window.api.errText(e), 'error');
-          return;
-        }
-        if (seqToken != null && seqToken !== previewSeq) return;
-        if (!window.pdfjsLib) {
-          if (seqToken == null || seqToken === previewSeq) toast(T('pdf.js 未加载'), 'error');
-          return;
-        }
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-        const stat = await invoke(Channels.CHANNELS.FS.STAT, p);
-        if (seqToken != null && seqToken !== previewSeq) return;
-        const size = stat && Number(stat.size) || 0;
-        if (!size) throw new Error(T('PDF 文件为空或无法读取：') + p);
-        const PR = window.PdfRange;
-        const useRange = !!(PR && typeof window.pdfjsLib.PDFDataRangeTransport === 'function');
-        let bytes = null;
-        let transport = null;
-        if (useRange) {
-          const first = await readPdfRange(p, 0, Math.min(size, PR.CHUNK));
-          if (seqToken != null && seqToken !== previewSeq) return;
-          transport = PR.createTransport(window.pdfjsLib, {
-            size,
-            initialData: first,
-            readRange: (begin, len) => readPdfRange(p, begin, len),
-          });
-        }
-        if (!transport) bytes = await readBytes(p);
-        if (seqToken != null && seqToken !== previewSeq) return;
+        const src = await preparePdfPreviewSource(p, seqToken, () => previewSeq);
+        if (!src) return;
         /* pdf.js 的 document 自带 worker 与页面缓存；预览换文件、离开页面
          * 或渲染中途被新预览顶掉时都必须 destroy，否则每预览一次留一份。 */
         let pdf = null;
         let handedOff = false;
         try {
-          pdf = await window.pdfjsLib.getDocument(useRange ? { range: transport, rangeChunkSize: PR.CHUNK, disableStream: true, disableAutoFetch: true, isEvalSupported: false } : { data: bytes, isEvalSupported: false }).promise;
-          if (seqToken != null && seqToken !== previewSeq) return;
+          pdf = await window.pdfjsLib.getDocument(src.docOpts).promise;
+          if (isPreviewStale(previewSeq, seqToken)) return;
           activePdf = pdf;
-          const total = pdf.numPages;
-          const bar = h('div', { class: 'form-row', style: { justifyContent: 'center', alignItems: 'center', margin: '0 0 8px' } });
-          const stage = h('div', { class: 'doc-preview-stage', style: { textAlign: 'center', minHeight: '40px' } });
-          const prevBtn = btn(T('上一页'), 'btn-secondary btn-sm', () => showPage(cur - 1));
-          const nextBtn = btn(T('下一页'), 'btn-secondary btn-sm', () => showPage(cur + 1));
-          const pageIn = h('input', { type: 'number', class: 'input input-sm mono', min: '1', max: String(total), value: '1', style: { width: '72px', textAlign: 'center' } });
-          pageIn.addEventListener('change', () => showPage(Number(pageIn.value)));
-          bar.append(prevBtn, pageIn, h('span', { class: 'field-hint' }, T('/ {v0} 页', { v0: total })), nextBtn);
-          view.append(bar, stage);
-          let cur = 1;
-          let pageRenderSeq = 0;
-          let pageTask = null;
-          async function showPage(n) {
-            if (activePdf !== pdf) {
-              S.set(status, 'idle', T('预览已关闭，请重新点「预览」'));
-              return;
-            }
-            const pageNo = Math.max(1, Math.min(total, Math.floor(Number(n)) || 1));
-            const my = ++pageRenderSeq;
-            cur = pageNo;
-            pageIn.value = String(pageNo);
-            prevBtn.disabled = pageNo <= 1;
-            nextBtn.disabled = pageNo >= total;
-            S.set(status, 'running', T('渲染 {v0}/{v1} 页', { v0: pageNo, v1: total }));
-            if (pageTask) { try { pageTask.cancel(); } catch (e) { /* 已结束 */ } pageTask = null; }
-            /* 只保留当前页画布：旧页先清零再移除，内存不随页数累积。 */
-            const oldCanvas = stage.querySelector('canvas');
-            if (oldCanvas) { oldCanvas.width = 0; oldCanvas.height = 0; oldCanvas.remove(); }
-            try {
-              const pg = await pdf.getPage(pageNo);
-              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
-              let vp = pg.getViewport({ scale: 1.4 });
-              const maxPixels = 16 * 1024 * 1024;
-              if (vp.width * vp.height > maxPixels) {
-                const scale = 1.4 * Math.sqrt(maxPixels / (vp.width * vp.height));
-                vp = pg.getViewport({ scale });
-              }
-              const canvas = document.createElement('canvas');
-              canvas.width = Math.max(1, Math.floor(vp.width));
-              canvas.height = Math.max(1, Math.floor(vp.height));
-              canvas.style.cssText = 'display:block;margin:0 auto;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff;max-width:100%;height:auto';
-              const task = pg.render({ canvasContext: window.Canvas2d.get(canvas), viewport: vp });
-              pageTask = task;
-              await task.promise;
-              if (pageTask === task) pageTask = null;
-              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) {
-                canvas.width = 0; canvas.height = 0;
-                return;
-              }
-              stage.appendChild(canvas);
-              S.set(status, 'done', T('✓ 共 {v0} 页 · 第 {v1} / {v2} 页', { v0: total, v1: pageNo, v2: total }));
-            } catch (e) {
-              if (e && e.name === 'RenderingCancelledException') return;
-              if (my !== pageRenderSeq || activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
-              S.set(status, 'error', '✗ ' + window.api.errText(e));
-              toast(window.api.errText(e), 'error');
-            }
-          }
-          await showPage(1);
-          if (activePdf !== pdf || (seqToken != null && seqToken !== previewSeq)) return;
+          const mounted = await mountPdfPreview(pdf, view, status,
+            () => isPreviewStale(previewSeq, seqToken), () => activePdf === pdf);
+          if (!mounted) return;
           handedOff = true;
           return true;
         } finally {
@@ -824,15 +891,8 @@
         try {
           const r = await invoke(Channels.CHANNELS.OFFICE.CONVERT, { files: picker.paths, target: targetSel.value, outDir });
           if (runToken !== officeRunSeq) return;   // 页面已离开，结果不写回
-          S.set(status, 'done', T('完成（引擎：{v0}）：成功 {v1} / {v2}', { v0: r.engine, v1: r.results.filter(x => x.ok).length, v2: r.results.length }));
-          for (const res of r.results) {
-            const row = div('form-row',
-              h('span', { class: 'tag ' + (res.ok ? 'tag-green' : 'tag-red') }, res.ok ? T('✓ 完成') : T('✗ 失败')),
-              h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, res.input.split(/[\\/]/).pop()),
-              h('span', { class: 'field-err', style: { fontSize: '11px', maxWidth: '260px' } }, res.err || ''),
-              res.ok ? btn(T('打开'), 'btn-sm btn-text', () => invoke(Channels.CHANNELS.FS.SHOW_ITEM, res.out).catch(() => {})) : '');
-            listBox.appendChild(row);
-          }
+          S.set(status, 'done', officeResultSummary(r));
+          appendOfficeResults(listBox, r.results);
           toast(T('转换完成'), r.results.some(x => x.ok) ? 'success' : 'error');
         } catch (e) {
           if (runToken !== officeRunSeq) return;

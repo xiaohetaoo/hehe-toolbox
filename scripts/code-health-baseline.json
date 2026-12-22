@@ -65,9 +65,9 @@
     "max": 24
   },
   "js/tools/office.js": {
-    "lines": 859,
-    "over": 5,
-    "max": 31
+    "lines": 919,
+    "over": 0,
+    "max": 15
   },
   "js/tools/sys-tools.js": {
     "lines": 1470,
