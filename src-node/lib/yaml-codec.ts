@@ -64,14 +64,20 @@ function unquote(text: unknown): string | null {
   return null;
 }
 
+function advanceInQuote(s: string, i: number, quote: string): { i: number; quote: string } {
+  if (s[i] === '\\' && quote === '"') return { i: i + 1, quote };
+  if (s[i] === quote) return { i, quote: '' };
+  return { i, quote };
+}
+
 function splitTopLevel(s: string, sep: string): string[] {
   const parts: string[] = [];
   let quote = '', depth = 0, start = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (quote) {
-      if (ch === '\\' && quote === '"') { i++; continue; }
-      if (ch === quote) quote = '';
+      const st = advanceInQuote(s, i, quote);
+      i = st.i; quote = st.quote;
       continue;
     }
     if (ch === '"' || ch === "'") { quote = ch; continue; }
@@ -90,8 +96,8 @@ function splitKeyValue(text: string): [string, string] | null {
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quote) {
-      if (ch === '\\' && quote === '"') { i++; continue; }
-      if (ch === quote) quote = '';
+      const st = advanceInQuote(text, i, quote);
+      i = st.i; quote = st.quote;
       continue;
     }
     if (ch === '"' || ch === "'") { quote = ch; continue; }
@@ -109,29 +115,25 @@ function defineKey(obj: Record<string, unknown>, key: string, value: unknown): v
   Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true });
 }
 
-function parseScalar(raw: string): unknown {
-  const s = raw.trim();
-  if (!s) return null;
-  if (s[0] === '[' && s[s.length - 1] === ']') {
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return [];
-    return splitTopLevel(inner, ',').map((x) => parseScalar(x));
+function parseFlowArray(inner: string): unknown[] {
+  if (!inner) return [];
+  return splitTopLevel(inner, ',').map((x) => parseScalar(x));
+}
+
+function parseFlowObject(inner: string): Record<string, unknown> {
+  const obj: Record<string, unknown> = {};
+  if (!inner) return obj;
+  for (const part of splitTopLevel(inner, ',')) {
+    const kv = splitKeyValue(part);
+    if (!kv) throw new Error('YAML 流式对象缺少冒号：' + part.trim());
+    const key = unquote(kv[0]) || kv[0].trim();
+    if (!key) throw new Error('YAML 流式对象键名为空');
+    defineKey(obj, key, parseScalar(kv[1]));
   }
-  if (s[0] === '{' && s[s.length - 1] === '}') {
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return {};
-    const obj: Record<string, unknown> = {};
-    for (const part of splitTopLevel(inner, ',')) {
-      const kv = splitKeyValue(part);
-      if (!kv) throw new Error('YAML 流式对象缺少冒号：' + part.trim());
-      const key = unquote(kv[0]) || kv[0].trim();
-      if (!key) throw new Error('YAML 流式对象键名为空');
-      defineKey(obj, key, parseScalar(kv[1]));
-    }
-    return obj;
-  }
-  const uq = unquote(s);
-  if (uq !== null) return uq;
+  return obj;
+}
+
+function parseScalarText(s: string): unknown {
   if (/^(null|~)$/i.test(s)) return null;
   if (/^(true|yes)$/i.test(s)) return true;
   if (/^(false|no)$/i.test(s)) return false;
@@ -144,6 +146,16 @@ function parseScalar(raw: string): unknown {
     if (Number.isFinite(n)) return n;
   }
   return s;
+}
+
+function parseScalar(raw: string): unknown {
+  const s = raw.trim();
+  if (!s) return null;
+  if (s[0] === '[' && s[s.length - 1] === ']') return parseFlowArray(s.slice(1, -1).trim());
+  if (s[0] === '{' && s[s.length - 1] === '}') return parseFlowObject(s.slice(1, -1).trim());
+  const uq = unquote(s);
+  if (uq !== null) return uq;
+  return parseScalarText(s);
 }
 
 function isBlockIndicator(s: string): boolean {
@@ -197,6 +209,28 @@ function tokenize(text: unknown): { lines: YamlLine[]; rawLines: string[] } {
   return { lines, rawLines };
 }
 
+function firstContentIndent(items: YamlLine[]): number | null {
+  for (const ln of items) {
+    if (!ln.blank) return ln.indent;
+  }
+  return null;
+}
+
+function foldBlockBody(body: string[]): string {
+  let out = '';
+  let pendingBlanks = 0;
+  let hasText = false;
+  for (const c of body) {
+    if (c === '') { pendingBlanks++; continue; }
+    if (hasText) out += pendingBlanks ? '\n'.repeat(pendingBlanks) : ' ';
+    else if (pendingBlanks) out += '\n'.repeat(pendingBlanks);
+    out += c;
+    hasText = true;
+    pendingBlanks = 0;
+  }
+  return out;
+}
+
 function parseBlockScalar(lines: YamlLine[], i: number, _parentIndent: number, indicator: string, _rawLines: string[], _lineNo: number): [string, number] {
   const folded = indicator[0] === '>';
   const keep = indicator.includes('+');
@@ -208,36 +242,16 @@ function parseBlockScalar(lines: YamlLine[], i: number, _parentIndent: number, i
     items.push(lines[cursor]);
     cursor++;
   }
-  let base: number | null = null;
-  for (const ln of items) {
-    if (!ln.blank) { base = ln.indent; break; }
-  }
-  if (base === null) {
+  const baseIndent = firstContentIndent(items);
+  if (baseIndent === null) {
     return [keep ? '\n'.repeat(items.length) : '', cursor];
   }
-  const baseIndent = base;
   const rawChunks = items.map((ln) => (ln.blank ? '' : ' '.repeat(Math.max(0, ln.indent - baseIndent)) + ln.text));
   let end = rawChunks.length;
   while (end > 0 && rawChunks[end - 1] === '') end--;
   const trailingBlanks = rawChunks.length - end;
   const body = rawChunks.slice(0, end);
-  let value: string;
-  if (folded) {
-    let out = '';
-    let pendingBlanks = 0;
-    let hasText = false;
-    for (const c of body) {
-      if (c === '') { pendingBlanks++; continue; }
-      if (hasText) out += pendingBlanks ? '\n'.repeat(pendingBlanks) : ' ';
-      else if (pendingBlanks) out += '\n'.repeat(pendingBlanks);
-      out += c;
-      hasText = true;
-      pendingBlanks = 0;
-    }
-    value = out;
-  } else {
-    value = body.join('\n');
-  }
+  let value = folded ? foldBlockBody(body) : body.join('\n');
   if (strip) return [value, cursor];
   value += '\n';
   if (keep) value += '\n'.repeat(trailingBlanks);
@@ -287,42 +301,60 @@ function parseSequence(lines: YamlLine[], i: number, indent: number, rawLines: s
   return [arr, i];
 }
 
+interface MappingEntry {
+  text: string;
+  lineNo: number;
+  nextI: number;
+  pending: YamlLine | null;
+}
+
+function nextMappingEntry(lines: YamlLine[], i: number, indent: number, pending: YamlLine | null): MappingEntry | null {
+  if (pending) return { text: pending.text, lineNo: pending.no, nextI: i, pending: null };
+  if (i >= lines.length) return null;
+  const line = lines[i];
+  if (line.indent < indent) return null;
+  if (line.indent > indent) throw new Error('YAML 缩进过深（第 ' + line.no + ' 行）');
+  if (line.text === '-' || line.text.startsWith('- ')) return null;
+  return { text: line.text, lineNo: line.no, nextI: i + 1, pending: null };
+}
+
+function isMappingChildLine(lines: YamlLine[], i: number, indent: number): boolean {
+  if (i >= lines.length) return false;
+  const line = lines[i];
+  if (line.indent > indent) return true;
+  if (line.indent !== indent) return false;
+  return line.text === '-' || line.text.startsWith('- ');
+}
+
+function readMappingValue(rest: string, lines: YamlLine[], i: number, indent: number, rawLines: string[], lineNo: number): [unknown, number] {
+  if (isBlockIndicator(rest)) {
+    const got = parseBlockScalar(lines, i, indent, rest, rawLines, lineNo);
+    return [got[0], got[1]];
+  }
+  if (rest === '') {
+    if (!isMappingChildLine(lines, i, indent)) return [null, i];
+    const got = parseNode(lines, i, lines[i].indent, rawLines);
+    return [got[0], got[1]];
+  }
+  return [parseScalar(rest), i];
+}
+
 function parseMapping(lines: YamlLine[], _startIndex: number, indent: number, rawLines: string[], firstLine: YamlLine | null, nextCursor: number): [Record<string, unknown>, number] {
   const obj: Record<string, unknown> = {};
   let i = nextCursor;
   let pending: YamlLine | null = firstLine;
   while (true) {
-    let text: string;
-    let lineNo: number;
-    if (pending) { text = pending.text; lineNo = pending.no; pending = null; }
-    else {
-      if (i >= lines.length) break;
-      const line = lines[i];
-      if (line.indent < indent) break;
-      if (line.indent > indent) throw new Error('YAML 缩进过深（第 ' + line.no + ' 行）');
-      if (line.text === '-' || line.text.startsWith('- ')) break;
-      text = line.text; lineNo = line.no; i++;
-    }
-    const kv = splitKeyValue(text);
-    if (!kv) throw new Error('YAML 映射缺少冒号（第 ' + lineNo + ' 行）');
+    const entry = nextMappingEntry(lines, i, indent, pending);
+    if (!entry) break;
+    pending = entry.pending;
+    i = entry.nextI;
+    const kv = splitKeyValue(entry.text);
+    if (!kv) throw new Error('YAML 映射缺少冒号（第 ' + entry.lineNo + ' 行）');
     const key = unquote(kv[0]) || kv[0].trim();
-    if (!key) throw new Error('YAML 映射键名为空（第 ' + lineNo + ' 行）');
-    const rest = kv[1].trim();
-    let value: unknown;
-    if (isBlockIndicator(rest)) {
-      const got = parseBlockScalar(lines, i, indent, rest, rawLines, lineNo);
-      value = got[0]; i = got[1];
-    } else if (rest === '') {
-      if (i < lines.length && (lines[i].indent > indent || (lines[i].indent === indent && (lines[i].text === '-' || lines[i].text.startsWith('- '))))) {
-        const got = parseNode(lines, i, lines[i].indent, rawLines);
-        value = got[0]; i = got[1];
-      } else {
-        value = null;
-      }
-    } else {
-      value = parseScalar(rest);
-    }
-    defineKey(obj, key, value);
+    if (!key) throw new Error('YAML 映射键名为空（第 ' + entry.lineNo + ' 行）');
+    const got = readMappingValue(kv[1].trim(), lines, i, indent, rawLines, entry.lineNo);
+    defineKey(obj, key, got[0]);
+    i = got[1];
   }
   return [obj, i];
 }
@@ -353,57 +385,57 @@ function scalarText(v: unknown): string {
   return JSON.stringify(v) as string;
 }
 
+function isEmptyContainer(v: object): boolean {
+  if (Array.isArray(v)) return v.length === 0;
+  return Object.keys(v).length === 0;
+}
+
+function emitYamlArray(items: unknown[], depth: number, step: number, lines: string[]): void {
+  const pad = ' '.repeat(depth * step);
+  if (!items.length) { lines.push(pad + '[]'); return; }
+  for (const item of items) {
+    if (item && typeof item === 'object') {
+      if (isEmptyContainer(item)) {
+        lines.push(pad + '- ' + (Array.isArray(item) ? '[]' : '{}'));
+        continue;
+      }
+      lines.push(pad + '-');
+      emitYaml(item, depth + 1, step, lines);
+      continue;
+    }
+    lines.push(pad + '- ' + scalarText(item));
+  }
+}
+
+function emitYamlObject(obj: Record<string, unknown>, depth: number, step: number, lines: string[]): void {
+  const pad = ' '.repeat(depth * step);
+  const keys = Object.keys(obj);
+  if (!keys.length) { lines.push(pad + '{}'); return; }
+  for (const k of keys) {
+    const val = obj[k];
+    const key = yamlString(k);
+    if (val && typeof val === 'object') {
+      if (isEmptyContainer(val)) {
+        lines.push(pad + key + ': ' + (Array.isArray(val) ? '[]' : '{}'));
+        continue;
+      }
+      lines.push(pad + key + ':');
+      emitYaml(val, depth + 1, step, lines);
+      continue;
+    }
+    lines.push(pad + key + ': ' + scalarText(val));
+  }
+}
+
+function emitYaml(v: unknown, depth: number, step: number, lines: string[]): void {
+  if (Array.isArray(v)) { emitYamlArray(v, depth, step, lines); return; }
+  if (v && typeof v === 'object') { emitYamlObject(v as Record<string, unknown>, depth, step, lines); return; }
+  lines.push(' '.repeat(depth * step) + scalarText(v));
+}
+
 export function stringify(value: unknown, indentSize?: unknown): string {
   const step = Number.isInteger(indentSize) && (indentSize as number) > 0 ? indentSize as number : 2;
   const lines: string[] = [];
-  function emit(v: unknown, depth: number): void {
-    const pad = ' '.repeat(depth * step);
-    if (Array.isArray(v)) {
-      if (!v.length) { lines.push(pad + '[]'); return; }
-      for (const item of v) {
-        if (item && typeof item === 'object') {
-          if ((Array.isArray(item) && !item.length) || (!Array.isArray(item) && !Object.keys(item).length)) {
-            lines.push(pad + '- ' + (Array.isArray(item) ? '[]' : '{}'));
-          } else {
-            lines.push(pad + '-');
-            emit(item, depth + 1);
-          }
-        } else {
-          lines.push(pad + '- ' + scalarText(item));
-        }
-      }
-      return;
-    }
-    if (v && typeof v === 'object') {
-      const obj = v as Record<string, unknown>;
-      const keys = Object.keys(obj);
-      if (!keys.length) { lines.push(pad + '{}'); return; }
-      for (const k of keys) {
-        const val = obj[k];
-        const key = yamlString(k);
-        if (val && typeof val === 'object') {
-          if ((Array.isArray(val) && !val.length) || (!Array.isArray(val) && !Object.keys(val).length)) {
-            lines.push(pad + key + ': ' + (Array.isArray(val) ? '[]' : '{}'));
-          } else {
-            lines.push(pad + key + ':');
-            emit(val, depth + 1);
-          }
-        } else {
-          lines.push(pad + key + ': ' + scalarText(val));
-        }
-      }
-      return;
-    }
-    lines.push(pad + scalarText(v));
-  }
-  if (Array.isArray(value)) {
-    if (!value.length) return '[]\n';
-    emit(value, 0);
-  } else if (value && typeof value === 'object') {
-    if (!Object.keys(value).length) return '{}\n';
-    emit(value, 0);
-  } else {
-    return scalarText(value) + '\n';
-  }
+  emitYaml(value, 0, step, lines);
   return lines.join('\n') + '\n';
 }

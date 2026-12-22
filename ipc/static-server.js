@@ -72,123 +72,117 @@ module.exports = function register(ctx) {
        * .wasm 必须 application/wasm，否则 WebAssembly.instantiateStreaming 直接失败；
        * .webmanifest / .map / .csv / .xml / .yaml 同理会影响 PWA 与 sourcemap 调试。 */
       '.wasm': 'application/wasm', '.avif': 'image/avif', '.webmanifest': 'application/manifest+json', '.map': 'application/json', '.csv': 'text/csv; charset=utf-8', '.xml': 'application/xml', '.yaml': 'text/yaml; charset=utf-8', '.yml': 'text/yaml; charset=utf-8', '.otf': 'font/otf', '.m4a': 'audio/mp4', '.webm': 'video/webm', '.ogg': 'audio/ogg' };
-    const srv = http.createServer(async (req, res) => {
-      /* 先验 Host / Origin：DNS rebinding 与跨站请求必须在读取路径之前被拦下。
-       * Origin 仅在浏览器发送时检查；同源导航/子资源通常不带 Origin，主要依赖 Host。 */
+const realpathSafe = (p0) => {
+      try { return fs.existsSync(p0) ? fs.realpathSync.native(p0) : p0; } catch (err) { return p0; }
+    };
+    /** @returns {string|null} 落在 root 内的真实文件路径；越界返回 null */
+    const resolveInsideRoot = (realRoot, candidate) => {
+      const real = realpathSafe(candidate);
+      const lq = real.toLowerCase(), lr = realRoot.toLowerCase();
+      /* 根目录本身可能以分隔符结尾（例如用户把 D:\ 当站点根）。 */
+      const prefix = lr.endsWith(path.sep) ? lr : lr + path.sep;
+      const ok = lq === lr || lq.startsWith(prefix) || lq.startsWith(lr + '/');
+      if (!ok) return null;
+      return real;
+    };
+
+    function requestAllowed(req, res) {
+      /* 先验 Host / Origin：DNS rebinding 与跨站请求必须在读取路径之前被拦下。 */
       const host = req.headers && req.headers.host;
       const origin = req.headers && req.headers.origin;
       if (!isAllowedHost(host) || !isAllowedOrigin(origin)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         res.end('403 Forbidden Host');
         logReq(`403  ${req.method} 非法Host/Origin`);
-        return;
+        return false;
       }
       /* 静态站点只读：拒绝写方法；HEAD 只回头不传正文。 */
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD', 'X-Content-Type-Options': 'nosniff' });
         res.end('405 Method Not Allowed');
-        return;
+        return false;
       }
-      /* 【畸形百分号回 400，不要回 500】`/%zz` 这类请求是客户端写错了，
-       * 不是服务器崩了。原来 decodeURIComponent 抛 URIError 时和读文件失败、
-       * 越界拒绝共用一个 500 兜底，日志里全是 500，排查时会把用户带偏。
-       * 这里只单独拦解码失败，其它错误仍走下面的 500。 */
-      let urlPath;
+      return true;
+    }
+
+    function decodeRequestPath(req, res) {
+      /* 畸形百分号回 400，不要回 500。 */
       try {
-        urlPath = decodeURIComponent(req.url.split('?')[0]);
+        return decodeURIComponent(req.url.split('?')[0]);
       } catch (err) {
         logReq(`400  ${req.method} ${req.url}  畸形URL`);
         res.writeHead(400); res.end('400');
+        return null;
+      }
+    }
+
+    async function locateStaticFile(absRoot, realRoot, urlPath) {
+      const fp = path.resolve(path.join(absRoot, urlPath));
+      let realFp = resolveInsideRoot(realRoot, fp);
+      if (realFp === null) return { status: 403 };
+      let st = await fsp.stat(realFp).catch(() => null);
+      if (st && st.isDirectory()) {
+        /* 目录 → 追加 index.html 后重新走完整 realpath + root 包含检查。 */
+        realFp = resolveInsideRoot(realRoot, path.join(realFp, 'index.html'));
+        if (realFp === null) return { status: 403 };
+        st = await fsp.stat(realFp).catch(() => null);
+      }
+      /* 必须是普通文件：目录、符号链接指向的设备、FIFO 都不该被吐出去。 */
+      if (!st || !st.isFile()) return { status: 404 };
+      return { status: 200, fp: realFp, st };
+    }
+
+    function streamStaticFile(req, res, urlPath, fp, st) {
+      const headers = {
+        'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream',
+        'Content-Length': st.size,
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      };
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') {
+        res.end();
+        logReq(`200  HEAD ${urlPath}  ${st.size}B`);
         return;
       }
+      const stream = fs.createReadStream(fp);
+      /* 用 pipeline 负责客户端断开/出错时销毁读流，避免 fd 泄漏。 */
       try {
+        const { pipeline } = require('stream');
+        pipeline(stream, res, () => { /* 资源已由 pipeline 释放 */ });
+      } catch (e) {
+        res.on('close', () => { try { stream.destroy(); } catch (x) {} });
+        stream.on('error', () => { try { res.destroy(); } catch (x) {} });
+        stream.pipe(res);
+      }
+      logReq(`200  ${req.method} ${urlPath}  ${st.size}B`);
+    }
+
+    async function handleStaticRequest(req, res) {
+      try {
+        if (!requestAllowed(req, res)) return;
+        const urlPath = decodeRequestPath(req, res);
+        if (urlPath === null) return;
         const absRoot = path.resolve(rootDir);
-        let fp = path.resolve(path.join(absRoot, urlPath));
         let realRoot;
         try { realRoot = fs.realpathSync.native(absRoot); } catch (err) { realRoot = absRoot; }
-
-        /* 【解析"最终要读的那个文件"，并且每一跳都必须落在 root 内】
-         * 逃逸检查必须解析真实路径：只做字符串比较时，root 内若有指向外部的
-         * symlink / junction（node_modules\.bin 类目录里就有），可以读到 root
-         * 之外的文件。
-         *
-         * 【目录分支必须二次 realpath】
-         * 原实现只在第一步对请求路径做了 realpath + 包含检查，然后
-         *   fp = path.join(fp, 'index.html'); st = stat(fp)
-         * —— 只 stat、不再 realpath，也不再做包含检查。
-         * 于是 root 里放一个指向 root 外的 index.html 符号链接，
-         * 请求 / 会返回 200 并把外部文件的内容吐出去。
-         * 现在统一收进 resolveInsideRoot：无论直接命中的文件还是目录里追加的
-         * index.html，都走同一套 realpath + 大小写不敏感包含检查。
-         * 最终目标还必须是普通文件（isFile）—— 目录/设备不算。 */
-        const realpathSafe = (p0) => {
-          try { return fs.existsSync(p0) ? fs.realpathSync.native(p0) : p0; } catch (err) { return p0; }
-        };
-        /** @returns {string|null} 落在 root 内的真实文件路径；越界返回 null */
-        const resolveInsideRoot = (candidate) => {
-          const real = realpathSafe(candidate);
-          const lq = real.toLowerCase(), lr = realRoot.toLowerCase();
-          /* 根目录本身可能以分隔符结尾（例如用户把 D:\ 当站点根）。
-           * 直接拼 lr + sep 会得到 D:\\，任何子文件都不再匹配。 */
-          const prefix = lr.endsWith(path.sep) ? lr : lr + path.sep;
-          const ok = lq === lr || lq.startsWith(prefix) || lq.startsWith(lr + '/');
-          if (!ok) return null;
-          return real;
-        };
-        let realFp = resolveInsideRoot(fp);
-        if (realFp === null) { res.writeHead(403); res.end('403'); return; }
-        let st = await fsp.stat(realFp).catch(() => null);
-        if (st && st.isDirectory()) {
-          /* 目录 → 追加 index.html，**然后重新走一遍完整检查**（这一步原来漏了） */
-          const idx = path.join(realFp, 'index.html');
-          realFp = resolveInsideRoot(idx);
-          if (realFp === null) { res.writeHead(403); res.end('403'); return; }
-          st = await fsp.stat(realFp).catch(() => null);
-        }
-        /* 必须是普通文件：目录、符号链接指向的设备、FIFO 都不该被当文件吐出去 */
-        if (!st || !st.isFile()) {
+        const found = await locateStaticFile(absRoot, realRoot, urlPath);
+        if (found.status === 403) { res.writeHead(403); res.end('403'); return; }
+        if (found.status === 404) {
           res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('404 Not Found');
           logReq(`404  ${req.method} ${urlPath}`);
           return;
         }
-        fp = realFp;
-        const headers = {
-          'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream',
-          'Content-Length': st.size,
-          'X-Content-Type-Options': 'nosniff',
-          'Referrer-Policy': 'no-referrer',
-        };
-        res.writeHead(200, headers);
-        if (req.method === 'HEAD') {
-          res.end();
-          logReq(`200  HEAD ${urlPath}  ${st.size}B`);
-          return;
-        }
-        const stream = fs.createReadStream(fp);
-        /* 【客户端断开时必须销毁读流，否则 fd 泄漏】
-         * 原来只有 stream.on('error')，没有 res.on('close')。
-         * pipe 在目标端失效时只会 unpipe，**不会**销毁源流；
-         * 浏览器关标签、刷新页面、取消下载都会让 createReadStream 停在半途，
-         * 文件句柄一直开着 —— 反复刷新一个大文件页面就能把句柄耗光。
-         * 现在用 pipeline 让 Node 自己负责销毁与清理（它会在任一端结束/出错时
-         * 销毁另一端），比手写 res.on('close') 更完整。 */
-        try {
-          const { pipeline } = require('stream');
-          pipeline(stream, res, () => { /* 结束/出错都无需额外处理，资源已由 pipeline 释放 */ });
-        } catch (e) {
-          // 极端兜底：pipeline 不可用时至少保证客户端断开能销毁读流
-          res.on('close', () => { try { stream.destroy(); } catch (x) {} });
-          stream.on('error', () => { try { res.destroy(); } catch (x) {} });
-          stream.pipe(res);
-        }
-        logReq(`200  ${req.method} ${urlPath}  ${st.size}B`);
+        streamStaticFile(req, res, urlPath, found.fp, found.st);
       } catch (err) {
         if (!res.headersSent) {
           try { res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' }); } catch (e) {}
         }
         try { res.end('500'); } catch (e) {}
       }
-    });
+    }
+
+    const srv = http.createServer((req, res) => { handleStaticRequest(req, res); });
     srv.maxHeadersCount = 64;
     srv.headersTimeout = 15000;
     srv.requestTimeout = 15000;

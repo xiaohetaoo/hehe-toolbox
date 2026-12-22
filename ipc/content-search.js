@@ -89,6 +89,16 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit, clientToken 
         if (matched >= cap) break;
       }
     };
+    const appendPlainMatches = (item, text) => {
+      const lines = text.split(/\r?\n/);
+      for (let ln = 0; ln < lines.length; ln++) {
+        if (!re.test(lines[ln])) continue;
+        matched++;
+        batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
+        if (batch.length >= 30) sendBatch();
+        if (matched >= cap) break;
+      }
+    };
     /* 【并发读取】walkDir 是串行 DFS：一次只读一个文件，磁盘等待与 UTF-8 解码
      * 全部叠在时间线上。实测 12478 个文件的内容搜索要 9.0 秒，占大头的是
      * 「等 readFile + 解码」而不是匹配本身。
@@ -139,15 +149,7 @@ handle(CH.CONTENT.SEARCH, (e, { root, q, useRegex, ci, exts, limit, clientToken 
            * 现在立刻中止并说清原因。 */
           if (rxPending.length >= RX_BATCH_FILES || rxBytes >= RX_BATCH_BYTES) await flushRegex();
         } else {
-          const lines = text.split(/\r?\n/);
-          for (let ln = 0; ln < lines.length; ln++) {
-            if (re.test(lines[ln])) {
-              matched++;
-              batch.push({ path: item.path, line: ln + 1, text: lines[ln].length > 300 ? lines[ln].slice(0, 300) + '…' : lines[ln] });
-              if (batch.length >= 30) sendBatch();
-              if (matched >= cap) break;
-            }
-          }
+          appendPlainMatches(item, text);
         }
         const now = Date.now();
         if (now - lastSend > 400) { lastSend = now; sendBatch(); emit({ data: JSON.stringify({ scanned, matched, walked }) }); }

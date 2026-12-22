@@ -45,32 +45,28 @@ export function shouldAutoUpdate(env: AutoUpdateEnv | null | undefined): Decisio
 
 export interface StatusInfo { version?: string; percent?: number; error?: string }
 
+function downloadProgressText(i: StatusInfo, en: boolean): string {
+  const p = typeof i.percent === 'number' ? Math.round(i.percent) : null;
+  if (p == null) return en ? 'Downloading update…' : '正在下载更新…';
+  return en ? 'Downloading update… ' + p + '%' : '正在下载更新… ' + p + '%';
+}
+
 export function statusText(state: string, info?: StatusInfo | null, lang?: string): string {
   const i: StatusInfo = info || {};
   const en = lang === 'en';
-  switch (state) {
-    case 'idle':
-      return '';
-    case 'checking':
-      return en ? 'Checking for updates…' : '正在检查更新…';
-    case 'available':
-      return en
-        ? 'Version ' + (i.version || '?') + ' is available'
-        : '发现新版本 ' + (i.version || '?');
-    case 'downloading': {
-      const p = typeof i.percent === 'number' ? Math.round(i.percent) : null;
-      if (p == null) return en ? 'Downloading update…' : '正在下载更新…';
-      return en ? 'Downloading update… ' + p + '%' : '正在下载更新… ' + p + '%';
-    }
-    case 'downloaded':
-      return en
-        ? 'Version ' + (i.version || '?') + ' is ready. Restart to install.'
-        : '新版本 ' + (i.version || '?') + ' 已下载完成，重启后安装';
-    case 'error':
-      return (en ? 'Update failed: ' : '更新失败：') + (i.error || (en ? 'unknown reason' : '未知原因'));
-    default:
-      return '';
-  }
+  const handlers: Record<string, () => string> = {
+    checking: () => (en ? 'Checking for updates…' : '正在检查更新…'),
+    available: () => (en
+      ? 'Version ' + (i.version || '?') + ' is available'
+      : '发现新版本 ' + (i.version || '?')),
+    downloading: () => downloadProgressText(i, en),
+    downloaded: () => (en
+      ? 'Version ' + (i.version || '?') + ' is ready. Restart to install.'
+      : '新版本 ' + (i.version || '?') + ' 已下载完成，重启后安装'),
+    error: () => (en ? 'Update failed: ' : '更新失败：') + (i.error || (en ? 'unknown reason' : '未知原因')),
+  };
+  const handler = handlers[state];
+  return handler ? handler() : '';
 }
 
 export interface InstallEnv { downloaded?: boolean; userConfirmed?: boolean; busy?: boolean }

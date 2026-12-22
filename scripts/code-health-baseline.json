@@ -4,11 +4,6 @@
     "over": 0,
     "max": 0
   },
-  "ipc/content-search.js": {
-    "lines": 195,
-    "over": 1,
-    "max": 16
-  },
   "ipc/dir-acl-links.js": {
     "lines": 1391,
     "over": 8,
@@ -48,16 +43,6 @@
     "lines": 322,
     "over": 3,
     "max": 31
-  },
-  "ipc/snip.js": {
-    "lines": 304,
-    "over": 1,
-    "max": 30
-  },
-  "ipc/static-server.js": {
-    "lines": 249,
-    "over": 1,
-    "max": 22
   },
   "ipc/sys-info.js": {
     "lines": 675,
@@ -188,11 +173,6 @@
     "lines": 398,
     "over": 1,
     "max": 20
-  },
-  "js/tools/jwt-debug.js": {
-    "lines": 159,
-    "over": 1,
-    "max": 17
   },
   "js/tools/launch.js": {
     "lines": 374,
@@ -344,16 +324,6 @@
     "over": 1,
     "max": 25
   },
-  "lib/archive-process.js": {
-    "lines": 87,
-    "over": 1,
-    "max": 18
-  },
-  "lib/auto-update.js": {
-    "lines": 97,
-    "over": 1,
-    "max": 22
-  },
   "lib/card-menu.js": {
     "lines": 441,
     "over": 3,
@@ -364,90 +334,30 @@
     "over": 2,
     "max": 20
   },
-  "lib/clip-thumbs.js": {
-    "lines": 127,
-    "over": 1,
-    "max": 25
-  },
-  "lib/config-bundle.js": {
-    "lines": 332,
-    "over": 1,
-    "max": 16
-  },
   "lib/cron-expr.js": {
     "lines": 173,
     "over": 2,
     "max": 26
-  },
-  "lib/csv-table.js": {
-    "lines": 159,
-    "over": 1,
-    "max": 23
   },
   "lib/diff3-align.js": {
     "lines": 120,
     "over": 2,
     "max": 19
   },
-  "lib/disk-health.js": {
-    "lines": 227,
-    "over": 1,
-    "max": 28
-  },
-  "lib/drop-route.js": {
-    "lines": 223,
-    "over": 1,
-    "max": 16
-  },
-  "lib/env-catalog.js": {
-    "lines": 156,
-    "over": 1,
-    "max": 20
-  },
-  "lib/errors.js": {
-    "lines": 108,
-    "over": 1,
-    "max": 21
-  },
-  "lib/exif.js": {
-    "lines": 159,
-    "over": 1,
-    "max": 26
-  },
   "lib/expr-eval.js": {
     "lines": 322,
     "over": 3,
     "max": 24
-  },
-  "lib/fav-batch-ui.js": {
-    "lines": 437,
-    "over": 1,
-    "max": 17
-  },
-  "lib/holidays.js": {
-    "lines": 219,
-    "over": 1,
-    "max": 17
   },
   "lib/hotkey.js": {
     "lines": 161,
     "over": 1,
     "max": 18
   },
-  "lib/hw-encode.js": {
-    "lines": 331,
-    "over": 1,
-    "max": 17
-  },
   "lib/jwt-debug.js": {
     "lines": 300,
     "over": 2,
     "max": 24
-  },
-  "lib/lan-scan.js": {
-    "lines": 294,
-    "over": 1,
-    "max": 20
   },
   "lib/mojibake.js": {
     "lines": 840,
@@ -463,11 +373,6 @@
     "lines": 559,
     "over": 2,
     "max": 18
-  },
-  "lib/release-notes.js": {
-    "lines": 155,
-    "over": 1,
-    "max": 17
   },
   "lib/settings-deps.js": {
     "lines": 637,
@@ -489,24 +394,9 @@
     "over": 2,
     "max": 28
   },
-  "lib/store-load.js": {
-    "lines": 156,
-    "over": 1,
-    "max": 19
-  },
   "lib/subnet-calc.js": {
     "lines": 227,
     "over": 2,
     "max": 19
-  },
-  "lib/unlock-safety.js": {
-    "lines": 154,
-    "over": 1,
-    "max": 17
-  },
-  "lib/yaml-codec.js": {
-    "lines": 524,
-    "over": 6,
-    "max": 22
   }
 }

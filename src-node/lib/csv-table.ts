@@ -71,36 +71,65 @@ export function rowsToObjectsDetailed(rows: unknown): RowsObjectsDetailed {
   return { rows: out, renamed };
 }
 
+interface CsvParseState {
+  rows: string[][];
+  row: string[];
+  field: string;
+  inQ: boolean;
+  quoted: boolean;
+}
+
+function shouldPushRow(st: CsvParseState): boolean {
+  return st.quoted || st.row.length > 1 || st.row[0] !== '';
+}
+
+function finishCsvRow(st: CsvParseState): void {
+  st.row.push(st.field);
+  if (shouldPushRow(st)) st.rows.push(st.row);
+  st.row = [];
+  st.field = '';
+  st.quoted = false;
+}
+
+function stepQuotedChar(st: CsvParseState, c: string, s: string, i: number): number {
+  if (c !== '"') { st.field += c; return i; }
+  if (s[i + 1] === '"') { st.field += '"'; return i + 1; }
+  st.inQ = false;
+  return i;
+}
+
+function stepUnquotedChar(st: CsvParseState, s: string, i: number, d: string, multi: boolean): number {
+  const c = s[i]!;
+  if (c === '"') {
+    if (st.field.trim() === '') { st.field = ''; st.inQ = true; st.quoted = true; } else st.field += c;
+    return i;
+  }
+  const isSep = multi ? s.startsWith(d, i) : c === d;
+  if (isSep) {
+    st.row.push(st.field); st.field = ''; st.quoted = false;
+    return multi ? i + d.length - 1 : i;
+  }
+  if (c === '\n' || c === '\r') {
+    let next = i;
+    if (c === '\r' && s[next + 1] === '\n') next++;
+    finishCsvRow(st);
+    return next;
+  }
+  st.field += c;
+  return i;
+}
+
 export function parseRows(text: unknown, sep?: string): string[][] {
   const s = String(text == null ? '' : text);
   const d = sep == null || sep === '' ? ',' : String(sep);
   const multi = d.length > 1;
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQ = false;
-  let quoted = false;
+  const st: CsvParseState = { rows: [], row: [], field: '', inQ: false, quoted: false };
   for (let i = 0; i < s.length; i++) {
-    const c = s[i]!;
-    if (inQ) {
-      if (c === '"') {
-        if (s[i + 1] === '"') { field += '"'; i++; } else inQ = false;
-      } else field += c;
-    } else if (c === '"') {
-      if (field.trim() === '') { field = ''; inQ = true; quoted = true; } else field += c;
-    } else if (multi ? s.startsWith(d, i) : c === d) {
-      row.push(field); field = ''; quoted = false;
-      if (multi) i += d.length - 1;
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && s[i + 1] === '\n') i++;
-      row.push(field);
-      if (quoted || row.length > 1 || row[0] !== '') rows.push(row);
-      row = []; field = ''; quoted = false;
-    } else field += c;
+    if (st.inQ) { i = stepQuotedChar(st, s[i]!, s, i); continue; }
+    i = stepUnquotedChar(st, s, i, d, multi);
   }
-  row.push(field);
-  if (quoted || row.length > 1 || row[0] !== '') rows.push(row);
-  return rows;
+  finishCsvRow(st);
+  return st.rows;
 }
 
 const FORMULA_TRIGGER = /^[\s]*[=+\-@]|^[\t\r]/;

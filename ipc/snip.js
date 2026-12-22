@@ -194,45 +194,19 @@ module.exports = function register(ctx) {
     return snipPending;
   }
   handle(CH.SNIP.START, (e, mode) => snipStart(mode));
-  handle(CH.SNIP.FINISH, async (e, { action, dataUrl, rect }) => {
-    const winToClose = snipWinRef.get();
-    snipWinRef.set(null);
-    try { if (winToClose && !winToClose.isDestroyed()) winToClose.close(); } catch (err) {}
-    /* 【取消也必须回一条 snip:region，否则调用方会干等到超时】
-     * 渲染层（screen-rec 的 pickRegion）用 Promise 等两个出口之一：
-     *   · 'snip:region' 事件
-     *   · 120 秒定时器
-     * 而 cancel 分支原来直接 return，一个事件都不发 ——
-     * 用户按 Esc 取消后，状态行会停在「请在屏幕上框选录制区域…」整整两分钟，
-     * 那期间订阅与定时器都不释放，切页也不会清（App.onCleanup 没登记它们）。
-     * 现在：cancel 也发一条 snip:region 且载荷为 null，
-     * 让调用方立刻按「未选择区域」收尾。 */
-    if (action === 'cancel' || action === 'region') {
-      /* rect 只有在真框选了区域时才存在；取消时传 null，语义是"用户放弃了" */
-      if (action === 'region' && rect) send('snip:region', rect); // 区域录制等用途
-      else send('snip:region', null);
-      return { ok: true };
-    }
-    if (!dataUrl) return { ok: false };
-    if (action === 'copy') {
-      /* 与 CLIP.WRITE_IMAGE 同一条边界：坏 dataUrl 解析成空图，
-       * writeImage(空图) 会清掉用户原来的剪贴板却仍报 ok。 */
-      const img = nativeImage.createFromDataURL(String(dataUrl));
-      if (img.isEmpty()) throw new Error('截图数据无效，未能复制到剪贴板');
-      clipboard.writeImage(img);
-      return { ok: true };
-    }
-    const file = snipTmp();
-    /* 其他图片格式（clip-actions 的贴图会直接把剪贴板里的 JPEG/GIF/WebP/BMP data URL 送进来）
-     * 先用 nativeImage 解码并统一转成 PNG，再走下方同一道严格 PNG 校验；
-     * 解码失败保持原样，由严格的 data URL 正则拒绝（不会写出坏文件）。 */
-    let normalizedDataUrl = dataUrl;
-    if (typeof dataUrl === 'string' && /^data:image\/(?:jpe?g|gif|webp|bmp);base64,/i.test(dataUrl.trim())) {
-      const im = nativeImage.createFromDataURL(dataUrl);
-      if (im && !im.isEmpty()) normalizedDataUrl = 'data:image/png;base64,' + im.toPNG().toString('base64');
-    }
-    const m = typeof normalizedDataUrl === 'string'
-      ? /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(normalizedDataUrl.trim())
+
+  function normalizeSnipDataUrl(dataUrl) {
+    /* 其他图片格式先解码并统一转 PNG，失败则保持原样交给严格 PNG 校验拒绝。 */
+    if (typeof dataUrl !== 'string' || !/^data:image\/(?:jpe?g|gif|webp|bmp);base64,/i.test(dataUrl.trim())) return dataUrl;
+    const im = nativeImage.createFromDataURL(dataUrl);
+    if (im && !im.isEmpty()) return 'data:image/png;base64,' + im.toPNG().toString('base64');
+    return dataUrl;
+  }
+
+  function decodeSnipPng(dataUrl) {
+    const normalized = normalizeSnipDataUrl(dataUrl);
+    const m = typeof normalized === 'string'
+      ? /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i.exec(normalized.trim())
       : null;
     if (!m) throw new Error('截图数据格式不合法（仅支持 PNG data URL）');
     const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
@@ -240,40 +214,63 @@ module.exports = function register(ctx) {
         !buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
       throw new Error('截图数据为空、超过 32MB 或不是有效 PNG');
     }
-    /* 用异步写：4K 标注后的 PNG 有十几 MB，writeFileSync 会在主进程上
-     * 同步阻塞几十到上百毫秒 —— 那期间所有窗口的 IPC 都停住（进度条不动、
-     * 取消按钮点不动）。上面 snipStart 存原图走的就是 fsp.writeFile，
-     * 这里与它保持一致。 */
+    return buf;
+  }
+
+  function copySnipToClipboard(dataUrl) {
+    /* 与 CLIP.WRITE_IMAGE 同一条边界：坏 dataUrl 解析成空图时必须拒绝。 */
+    const img = nativeImage.createFromDataURL(String(dataUrl));
+    if (img.isEmpty()) throw new Error('截图数据无效，未能复制到剪贴板');
+    clipboard.writeImage(img);
+    return { ok: true };
+  }
+
+  async function pinSnipFile(file) {
+    await new Promise(r => setTimeout(r, 120));
+    try {
+      await createPinWindow(file);
+    } catch (e) {
+      /* 建贴图窗失败时这张标注图没人引用，不能留在 %TEMP%。 */
+      try { await fsp.rm(file, { force: true }); } catch (e2) {}
+      throw e;
+    }
+    return { ok: true, path: file };
+  }
+
+  async function saveSnipFile(file) {
+    const p = await dialog.showSaveDialog(winRef.get() || null, { defaultPath: '截图-' + Date.now() + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
+    try {
+      if (!p.canceled && p.filePath) {
+        await fsp.copyFile(file, p.filePath);
+        return { ok: true, path: p.filePath };
+      }
+      return { ok: false };
+    } finally {
+      /* 「另存为」的临时文件在保存/取消后都必须清掉。 */
+      try { fs.rmSync(file, { force: true }); } catch (e) {}
+    }
+  }
+
+  handle(CH.SNIP.FINISH, async (e, { action, dataUrl, rect }) => {
+    const winToClose = snipWinRef.get();
+    snipWinRef.set(null);
+    try { if (winToClose && !winToClose.isDestroyed()) winToClose.close(); } catch (err) {}
+    /* 取消也必须回一条 snip:region（null），否则区域选择调用方会干等到超时。 */
+    if (action === 'cancel' || action === 'region') {
+      if (action === 'region' && rect) send('snip:region', rect);
+      else send('snip:region', null);
+      return { ok: true };
+    }
+    if (!dataUrl) return { ok: false };
+    if (action === 'copy') return copySnipToClipboard(dataUrl);
+    const file = snipTmp();
+    const buf = decodeSnipPng(dataUrl);
+    /* 异步写盘，避免 4K 标注图同步阻塞主进程 IPC。 */
     await fsp.writeFile(file, buf);
-    if (action === 'pin') {
-      await new Promise(r => setTimeout(r, 120));
-      try {
-        await createPinWindow(file);
-      } catch (e) {
-        /* 建贴图窗失败时这张标注图没人引用，不能留在 %TEMP%。 */
-        try { await fsp.rm(file, { force: true }); } catch (e2) {}
-        throw e;
-      }
-      return { ok: true, path: file };
-    }
+    if (action === 'pin') return pinSnipFile(file);
     if (action === 'ocr') { send('snip:ocr', file); return { ok: true, path: file }; }
-    if (action === 'save') {
-      const p = await dialog.showSaveDialog(winRef.get() || null, { defaultPath: '截图-' + Date.now() + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
-      try {
-        if (!p.canceled && p.filePath) {
-          await fsp.copyFile(file, p.filePath);
-          return { ok: true, path: p.filePath };
-        }
-        return { ok: false };
-      } finally {
-        /* 【"另存为"这条路必须自己收尾】
-         * 上面那张 file 是为「落盘」临时写的；用户点了保存/取消之后它就没用了。
-         * 原实现不删，于是每执行一次「保存截图」都在 %TEMP% 留一张：
-         * 保存成功留一张（和用户要的那份重复）、取消也留一张（纯垃圾）。 */
-        try { fs.rmSync(file, { force: true }); } catch (e) {}
-      }
-    }
-    /* 走到这里说明 action 不认识：刚写的临时文件同样要清掉 */
+    if (action === 'save') return saveSnipFile(file);
+    /* 走到这里说明 action 不认识：刚写的临时文件同样要清掉。 */
     try { fs.rmSync(file, { force: true }); } catch (e) {}
     return { ok: false };
   });
