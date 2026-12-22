@@ -118,7 +118,7 @@ t('R25-08 UI：表单行允许收缩、长文本可断行，测速统计列可�
 t('R25-09 scan-tree 先归一化再登记 job，非法根不再泄漏任务', () => {
   const code = srcText('ipc/fs-ops.js');
   const start = code.indexOf('CH.FS.SCAN_TREE');
-  const seg = code.slice(start, start + 500);
+  const seg = code.slice(start, start + 1200);
   const normAt = seg.indexOf('normalizeRootForScan(root)');
   const jobsAt = seg.indexOf('jobs.set(id');
   /* 锁的是：R25-09 scan-tree 先归一化再登记 job，非法根不再泄漏任务（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */

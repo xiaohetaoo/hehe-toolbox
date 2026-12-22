@@ -452,3 +452,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 属性/模糊测试：`scripts/test-property-fuzz.js` 新增 PF9–PF11，覆盖畸形大小（NaN/Infinity/负值/字符串/1e309）、异常压缩比、累计 8GB 上限、非对象条目、255/256/5000 字符名称边界；覆盖 IPC 参数守卫的缺参、多参、类型错误、循环对象、NaN/Infinity、20 层嵌套、`__proto__` 非法键、200001 项数组、超 32MB 字符串；覆盖表达式求值随机畸形串与超长/深嵌套/溢出表达式，断言只返回有限数或可读 Error。
 - 验证：`node scripts/build-ts.js`、`npm run typecheck:ts`、`npm run typecheck`、`npm run lint`、`test-property-fuzz` 11/0、`test-archive-guard` 35/0、`test-extract-safety` 7/0、`npm run release:verify` 全部通过；代码健康维持 21 超标文件/10 高复杂度函数。
 - 未完成（如实）：仍有 10 个高复杂度函数待收敛（全部位于核心包禁区），`css/app.css` 因并行 WIP 未拆分；启动、Worker 迁移、状态机接入、覆盖率/变异、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R383 目录树扫描迁入 worker_threads 并补齐取消/进度行为测试（2026-12-23）
+
+- 并发治理：新增 `src-node/lib/scan-tree-worker.ts`（编译为 `lib/scan-tree-worker.js`）与 `src-node/lib/scan-tree-run.ts`（`lib/scan-tree-run.js`），把 `fs:scan-tree` 的递归遍历、同层并发 stat、祖先体积聚合与 topFiles/topDirs 计算迁到 worker_threads；worker 不可用时回退主线程异步遍历，保持进度事件 `job:progress { id, kind:'scan', files, size }`、取消语义、任务表清理与结果字段不变。`ipc/fs-ops.ts` 的 `SCAN_TREE` 处理器改为调用 `runScanTree({ root: scanRoot, maxDepth, id, cancelRef, send })`，归一化根路径仍在登记任务之前完成；取消令牌会 termination worker 并释放句柄。
+- 测试：`scripts/test-scan-tree.js` 新增 17f–17h，验证真实启动 worker、worker 与内联回退结果逐字段一致、进度字段、取消后拒绝并清理句柄、通过 fs:scan-tree 任务表取消 worker 并清空任务；`scripts/test-round19-fixes.js` 的源码锚点跟随新调用更新，`scripts/test-round25-fixes.js` 保持“先归一化再登记 job”检查窗口覆盖新增参数处理。`scripts/code-health-baseline.json` 收紧 `ipc/fs-ops.js` 1613→1590 行。
+- 验证：`test-scan-tree` 8/0、`test-round19-fixes` 13/0、`test-round25-fixes` 26/0、`test-round28-fixes` 10/0、`test-fs-ops` 16/0、`test-clip-history` 3/0、`test-test-map` 6/0（159/159 模块有直接测试引用）、`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify` 全部通过；代码健康 359 文件/91,097 行/10 个高复杂度函数/21 超标文件。
+- 未完成（如实）：仍有 10 个高复杂度函数待收敛（全部位于核心包禁区），`css/app.css` 因并行 WIP 未拆分；媒体转码/OCR/归档枚举仍需继续迁移或确认子进程边界，状态机接入、覆盖率/变异、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

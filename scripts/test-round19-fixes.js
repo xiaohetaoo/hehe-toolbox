@@ -35,10 +35,10 @@ function seg(src, from, to) {
 t('S1 fs-ops：scan-tree 的遍历参数必须是 scanRoot（不是原始 root）', () => {
   const src = srcText('ipc/fs-ops.js');
   const blk = seg(src, 'CH.FS.SCAN_TREE', 'CH.FS.SCAN_EMPTY_DIRS');
-  /* 锁的是：相对根聚合失效 —— 遍历用 root 得到相对 item.path，
+  /* 锁的是：相对根聚合失效 —— 遍历/worker 参数用 root 得到相对 item.path，
    * 聚合键是绝对 scanRoot，逐目录体积全部为 0（行为用例在 test-scan-tree 17d）。 */
-  has(blk, /walkDir\(scanRoot, \{ maxDepth/, 'scan-tree 又改用原始 root 遍历（相对根下目录体积会归零）');
-  hasNot(blk, /walkDir\(root, \{ maxDepth/, 'scan-tree 遍历用回了未归一的 root');
+  has(blk, /runScanTree\(\{ root: scanRoot, maxDepth/, 'scan-tree 又改用原始 root 遍历（相对根下目录体积会归零）');
+  hasNot(blk, /root: root\b|walkDir\(root, \{ maxDepth/, 'scan-tree 遍历用回了未归一的 root');
 });
 
 t('S2 fs-ops：空目录扫描与查重也必须用归一后的根', () => {

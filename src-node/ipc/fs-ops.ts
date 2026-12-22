@@ -93,9 +93,7 @@ const lazyRequire = require('../lib/lazy-require');
 const CH = (require('../lib/channels') as { CHANNELS: ChannelsLike }).CHANNELS;
 const FileKind = require('../lib/file-kind') as FileKindLike;
 /* 祖先体积聚合独立成文件：见 lib/scan-tree-agg.js 头部说明（M3 巨型文件棘轮）。 */
-const { addFileSizeToAncestors } = require('../lib/scan-tree-agg') as {
-  addFileSizeToAncestors: (map: Map<string, number>, root: string, file: string, size: number) => void;
-};
+/* fs-ops 不再直接做 scan-tree 聚合，聚合由 lib/scan-tree-run 与 worker 共用 lib/scan-tree-agg。 */
 const { statSizes, statEach } = require('../lib/stat-batch') as {
   statSizes: (fsp: FspLike, paths: string[], concurrency?: number, shouldStop?: () => boolean) => Promise<Map<string, number>>;
   statEach: (fsp: FspLike, paths: string[], concurrency?: number, shouldStop?: () => boolean) => Promise<Map<string, { size: number; mtimeMs: number } | null>>;
@@ -348,38 +346,22 @@ async function walkDir(root: string, opts: WalkOpts | null | undefined, onItem?:
 handle(CH.FS.SCAN_TREE, async (e: unknown, root: unknown, opts: Rec = {}) => {
   opts = opts || {};
   const scanRoot = normalizeRootForScan(root);
+  const rawDepth = Number(opts.maxDepth);
+  const maxDepth = Number.isFinite(rawDepth) ? Math.max(0, Math.floor(rawDepth)) : 64;
   const id = 'scan' + ctx.nextJobSeq();
-  const cancelRef: Cancellable = { canceled: false };
-  jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
-  setLatestCancelable(() => { cancelRef.canceled = true; });
-  const dirSize = new Map<string, number>();
-  let files = 0, totalSize = 0, dirCount = 0, lastEmit = 0;
-  const topFiles: Array<{ path: string; size: number }> = [];
+  type ScanCancel = { canceled: boolean; worker: { terminate(): Promise<number> } | null };
+  const cancelRef: ScanCancel = { canceled: false, worker: null };
+  const cancel = () => { cancelRef.canceled = true; const w = cancelRef.worker; if (w) { try { void w.terminate(); } catch (err) {} } };
+  jobs.set(id, { cancel });
+  setLatestCancelable(cancel);
+  const { runScanTree } = require('../lib/scan-tree-run') as {
+    runScanTree: (deps: { root: string; maxDepth: number; id: string; cancelRef: ScanCancel; send: (ch: string, payload: unknown) => void }) => Promise<{ totalSize: number; files: number; dirCount: number; topFiles: Array<{ path: string; size: number }>; topDirs: Array<{ path: string; size: number }> }>;
+  };
   try {
-    await walkDir(scanRoot, { maxDepth: opts.maxDepth ?? 64, _cancelRef: cancelRef }, async (item) => {
-      if (item.type === 'dir') {
-        dirCount++;
-        dirSize.set(item.path, 0);
-      } else {
-        files++; totalSize += item.size;
-        topFiles.push({ path: item.path, size: item.size });
-        if (topFiles.length > 400) { topFiles.sort((a, b) => b.size - a.size); topFiles.length = 200; }
-        // aggregate to ancestors（盘符根的尾分隔符归一在 lib/scan-tree-agg.js 里）
-        addFileSizeToAncestors(dirSize, scanRoot, item.path, item.size);
-      }
-      if (onProgressTick(item)) emitProgress();
-    });
-    function onProgressTick(item: WalkItem): boolean { return item.type === 'file'; }
-    function emitProgress(): void {
-      const now = Date.now();
-      if (now - lastEmit > 250) { lastEmit = now; send('job:progress', { id, kind: 'scan', files, size: totalSize }); }
-    }
+    const r = await runScanTree({ root: scanRoot, maxDepth, id, cancelRef, send });
+    if (cancelRef.canceled) throw new Error('已取消');
+    return { id, root: scanRoot, totalSize: r.totalSize, files: r.files, dirCount: r.dirCount, topFiles: r.topFiles, topDirs: r.topDirs };
   } finally { jobs.delete(id); }
-  topFiles.sort((a, b) => b.size - a.size);
-  const topDirs = [...dirSize.entries()].filter(([p]) => p !== scanRoot).map(([p, size]) => ({ path: p, size }))
-    .sort((a, b) => b.size - a.size).slice(0, 30);
-  if (cancelRef.canceled) throw new Error('已取消');
-  return { id, root: scanRoot, totalSize, files, dirCount, topFiles: topFiles.slice(0, 30), topDirs };
 });
 
 async function describeDirChild(abs: string, ent: import('fs').Dirent, dirSizeFast: DirSizeFn): Promise<DirChild | null> {

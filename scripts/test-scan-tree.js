@@ -13,6 +13,8 @@ const { handlerIndex } = require('./lib/seg-from-handler');
 const assert = require('assert');
 const os = require('os');
 const path = require('path');
+const fs = require('fs');
+const scanWorkerPath = path.join(__dirname, '..', 'lib', 'scan-tree-worker.js');
 const stripComments = require('../lib/src-scan').stripComments;
 const mainSrc = require('./lib/harness').readMain({ raw: true });
 
@@ -163,6 +165,92 @@ t('17e 行为：相对根下空目录扫描与查重结果都是绝对路径', (
     fs.rmSync(base, { recursive: true, force: true });
   }
 }));
+
+/* ==================== 17f-17h worker_threads 扫描 ==================== */
+
+t('17f 行为：目录扫描优先走 worker_threads，结果与内联回退逐字段一致', async () => {
+  assert.ok(fs.existsSync(scanWorkerPath), '扫描 worker 脚本不存在');
+  const { runScanTree } = require('../lib/scan-tree-run');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'r19-scan-worker-'));
+  try {
+    fs.mkdirSync(path.join(base, 'sub', 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(base, 'big.bin'), Buffer.alloc(500000));
+    fs.writeFileSync(path.join(base, 'sub', 'a.bin'), Buffer.alloc(300000));
+    fs.writeFileSync(path.join(base, 'sub', 'deep', 'c.bin'), Buffer.alloc(120000));
+    const make = (useWorker, onWorker) => {
+      const events = [];
+      const cancelRef = { canceled: false, worker: null };
+      return {
+        events, cancelRef,
+        deps: {
+          root: base, maxDepth: 64, id: 'scan-t', cancelRef,
+          send: (ch, payload) => events.push({ ch, payload }),
+          useWorker, onWorker,
+        },
+      };
+    };
+    let workerSpawned = false;
+    const w = make(true, () => { workerSpawned = true; });
+    const rw = await runScanTree(w.deps);
+    assert.strictEqual(workerSpawned, true, 'useWorker=true 时没有真正启动 worker_threads');
+    assert.strictEqual(w.cancelRef.worker, null, '扫描结束后没有释放 worker 引用');
+    const ri = await runScanTree(make(false).deps);
+    assert.deepStrictEqual(rw, ri, 'worker 与内联回退的统计口径不一致');
+    assert.strictEqual(rw.totalSize, 920000);
+    assert.strictEqual(rw.files, 3);
+    assert.strictEqual(rw.dirCount, 2);
+    assert.strictEqual(rw.topDirs.find((d) => path.basename(d.path) === 'sub').size, 420000);
+    assert.ok(w.events.length >= 1, '扫描期间没有发出任何进度事件');
+    for (const ev of w.events) {
+      assert.strictEqual(ev.ch, 'job:progress');
+      assert.strictEqual(ev.payload.id, 'scan-t');
+      assert.strictEqual(ev.payload.kind, 'scan');
+      assert.ok(Number.isFinite(ev.payload.files) && Number.isFinite(ev.payload.size));
+    }
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+t('17g 行为：扫描 worker 被取消后立即以「已取消」拒绝并清理句柄', async () => {
+  const { runScanTree } = require('../lib/scan-tree-run');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'r19-scan-cancel-'));
+  try {
+    fs.writeFileSync(path.join(base, 'a.bin'), Buffer.alloc(1024));
+    const cancelRef = { canceled: false, worker: null };
+    let spawned = false, err = null;
+    try {
+      await runScanTree({
+        root: base, maxDepth: 64, id: 'scan-c', cancelRef, send: () => {}, useWorker: true,
+        onWorker: (worker) => { spawned = true; cancelRef.canceled = true; void worker.terminate(); },
+      });
+    } catch (e) { err = e; }
+    assert.strictEqual(spawned, true, '取消用例没有走到 worker 路径');
+    assert.ok(err && /已取消/.test(err.message), '取消后没有返回可读的已取消错误');
+    assert.strictEqual(cancelRef.worker, null, '取消后仍保留 worker 句柄');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+t('17h 行为：fs:scan-tree 任务取消通过任务表终止 worker 并清理任务', async () => {
+  const { loadFsOps } = require('./lib/fs-handlers');
+  const { CH, handlers, jobs } = loadFsOps();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'r19-scan-handler-'));
+  try {
+    for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(base, 'f' + i + '.bin'), Buffer.alloc(2048));
+    const p = handlers.get(CH.FS.SCAN_TREE)({}, base, {});
+    assert.strictEqual(jobs.size, 1, 'scan-tree 启动后没有登记任务');
+    const job = [...jobs.values()][0];
+    job.cancel();
+    let err = null;
+    try { await p; } catch (e) { err = e; }
+    assert.ok(err && /已取消/.test(err.message), '取消 scan-tree 任务后没有返回已取消');
+    assert.strictEqual(jobs.size, 0, '取消后任务表没有清理');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
 
 /* ==================== 执行 ==================== */
 
