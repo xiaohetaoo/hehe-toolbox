@@ -262,6 +262,40 @@
        * 据此判断"新正则匹配到了这些"，结论直接是错的（还会把状态行改回旧结论）。
        * 这是本项目统一约定：凡异步回写界面都要先比序号。 */
       let runSeq = 0;
+
+      function resultNotes(fullText, result) {
+        const notes = [];
+        if (fullText.length > MAX_TEXT) {
+          notes.push(T('文本过长，只测了前 {v0} 个字符', { v0: MAX_TEXT.toLocaleString() }));
+        }
+        if (result.truncated) notes.push(T('匹配超过 {v0} 处，只列前 {v1} 处', { v0: MAX_MATCHES, v1: MAX_MATCHES }));
+        return notes.length ? '（' + notes.join('；') + '）' : '';
+      }
+
+      function formatMatches(matches) {
+        return matches.map((m, i) => {
+          const groups = (m.groups || [])
+            .map((g, gi) => (g != null ? T('  组{v0}: {v1}', { v0: gi + 1, v1: g }) : '')).join('');
+          return `[${i}] "${m.s}" @${m.i}${groups ? '\n' + groups : ''}`;
+        }).join('\n');
+      }
+
+      function runReplacePreview(text, flags, token, matches) {
+        if (!replaceIn.value || !matches.length) return;
+        const RW = window.RegexWorker;
+        if (RW && typeof RW.replace === 'function') {
+          RW.replace(patternIn.value, flags, text, replaceIn.value, { timeoutMs: 3000 }).then((rr) => {
+            if (token !== runSeq) return;
+            if (rr.timeout) { replOut.value = ''; status.textContent = T('替换已中止：这个正则会灾难性回溯'); status.style.color = 'var(--warning-text)'; }
+            else if (!rr.ok) { replOut.value = ''; status.textContent = T('替换失败：') + (rr.err || T('未知错误')); status.style.color = 'var(--danger-text)'; }
+            else replOut.value = rr.text || '';
+          });
+          return;
+        }
+        try { replOut.value = text.replace(new RegExp(patternIn.value, flags), replaceIn.value); }
+        catch (e) { replOut.value = ''; status.textContent = T('替换失败：') + window.api.errText(e); status.style.color = 'var(--danger-text)'; }
+      }
+
       function fire() {
         const token = ++runSeq;
         status.textContent = '';
@@ -287,18 +321,10 @@
       
         const finishWith = (result) => {
           if (token !== runSeq) return;   // 过期一轮：输入已变，旧结果一律丢弃
-          const notes = [];
-          if (fullText.length > MAX_TEXT) {
-            notes.push(T('文本过长，只测了前 {v0} 个字符', { v0: MAX_TEXT.toLocaleString() }));
-          }
-          if (result.truncated) notes.push(T('匹配超过 {v0} 处，只列前 {v1} 处', { v0: MAX_MATCHES, v1: MAX_MATCHES }));
-          const note = notes.length ? '（' + notes.join('；') + '）' : '';
+          const note = resultNotes(fullText, result);
           truncHint.textContent = fullText.length > MAX_TEXT
             ? T('只处理了前 {v0} 个字符：替换结果不包含后面的内容，不要直接拿它覆盖原文件。', { v0: MAX_TEXT.toLocaleString() })
             : '';
-      
-          /* 【超时是"中止"不是"失败"】必须说清界面为什么停住了、以及该改什么，
-           * 否则用户会以为工具坏了。 */
           if (result.timeout) {
             status.textContent = T('已中止：这个正则会灾难性回溯');
             status.style.color = 'var(--warning-text)';
@@ -312,47 +338,17 @@
             status.style.color = 'var(--danger-text)';
             return;
           }
-      
           const matches = result.matches || [];
-          /* 【替换结果必须真的算出来】
-           * 这个页面从写下那天起就有「替换为（支持 $1 $2）」输入框、一张
-           * 「替换结果」卡片和一个「复制替换结果」按钮，desc 也写着「批量替换」，
-           * 但 fire() 从头到尾没读过 replaceIn、也没往 replOut 写过一个字 ——
-           * 用户填好替换串、看着空盒子，复制按钮永远复制空字符串。
-           * 这里在**同一条正则刚被 worker 成功跑完**之后才做替换：
-           * 既然 worker 在 3 秒内跑完了这份（已被截到 20 万字符的）文本，
-           * 同一正则再跑一遍 replace 的复杂度是同一量级，不会把界面卡死；
-           * 超时 / 正则无效这两条早退路径已经在上面 return，不走这里。 */
-          /* 替换也交给 Worker：与匹配同一正则、同样的 3 秒超时隔离，
-           * 避免在渲染线程里再跑一遍可能回溯的 replace。 */
-          if (replaceIn.value && matches.length) {
-            const RW = window.RegexWorker;
-            if (RW && typeof RW.replace === 'function') {
-              RW.replace(patternIn.value, flags, text, replaceIn.value, { timeoutMs: 3000 }).then((rr) => {
-                if (token !== runSeq) return;
-                if (rr.timeout) { replOut.value = ''; status.textContent = T('替换已中止：这个正则会灾难性回溯'); status.style.color = 'var(--warning-text)'; }
-                else if (!rr.ok) { replOut.value = ''; status.textContent = T('替换失败：') + (rr.err || T('未知错误')); status.style.color = 'var(--danger-text)'; }
-                else replOut.value = rr.text || '';
-              });
-            } else {
-              try { replOut.value = text.replace(new RegExp(patternIn.value, flags), replaceIn.value); }
-              catch (e) { replOut.value = ''; status.textContent = T('替换失败：') + window.api.errText(e); status.style.color = 'var(--danger-text)'; return; }
-            }
-          }
+          runReplacePreview(text, flags, token, matches);
+          const warnTail = warns.length ? T('　注意：这个形态有回溯风险') : '';
           if (!matches.length) {
-            status.textContent = T('无匹配') + note
-              + (warns.length ? T('　注意：这个形态有回溯风险') : '');
+            status.textContent = T('无匹配') + note + warnTail;
             status.style.color = warns.length ? 'var(--warning-text)' : '';
             return;
           }
-          status.textContent = T('匹配 {v0} 处', { v0: matches.length }) + note
-            + (warns.length ? T('　注意：这个形态有回溯风险') : '');
+          status.textContent = T('匹配 {v0} 处', { v0: matches.length }) + note + warnTail;
           status.style.color = warns.length ? 'var(--warning-text)' : 'var(--success-text)';
-          matchOut.value = matches.map((m, i) => {
-            const groups = (m.groups || [])
-              .map((g, gi) => (g != null ? T('  组{v0}: {v1}', { v0: gi + 1, v1: g }) : '')).join('');
-            return `[${i}] "${m.s}" @${m.i}${groups ? '\n' + groups : ''}`;
-          }).join('\n');
+          matchOut.value = formatMatches(matches);
         };
       
         if (!window.RegexWorker) {

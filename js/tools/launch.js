@@ -134,55 +134,54 @@
        * 现在 onClose 里 resolve(null)，并在 await 之后立刻判空返回。
        * 【注意】实体定义已提到本文件顶层（见文件开头的 pickOne）——
        * 因为「命令收藏」那个 register 也要用它，跨作用域引用会直接抛 ReferenceError。 */
+      async function pickLaunchTarget(type) {
+        if (type === 'url') {
+          let target = await promptBox({ title: T('添加网址'), label: T('网址：'), placeholder: 'https://' });
+          if (!alive()) return '';
+          target = String(target || '').trim();
+          if (target && !/^https?:\/\//i.test(target)) { toast(T('网址需以 http:// 或 https:// 开头'), 'error'); return ''; }
+          return target;
+        }
+        const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: type === 'dir' ? ['openDirectory'] : ['openFile'] });
+        return p && p[0] ? p[0] : '';
+      }
+
+      function suggestLaunchName(type, rawTarget) {
+        const s = String(rawTarget);
+        if (type === 'url') {
+          const noQuery = s.replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
+          return noQuery.split(/[\\/]/).pop() || T('链接');
+        }
+        let suggested = s.split(/[\\/]/).filter(Boolean).pop() || '';
+        const dot = suggested.lastIndexOf('.');
+        if (dot > 0) suggested = suggested.slice(0, dot);
+        return suggested;
+      }
+
+      async function persistLaunchItem(name, target, type) {
+        const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
+        if (!alive()) return false;
+        const items = Array.isArray(rawItems) ? rawItems : [];
+        items.push({ id: nextId('ql'), name, target, type });
+        await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', items);
+        return alive();
+      }
+
       async function add() {
         try {
           const type = await pickOne(T('添加快捷项 - 选择类型'), [
             ['app', T('软件 / 文件')], ['dir', T('文件夹')], ['url', T('网址')],
           ]);
-          if (!type) return;   // 用户关掉了弹窗
-          if (!alive()) return;
-          let target = '';
-          if (type === 'url') {
-            target = await promptBox({ title: T('添加网址'), label: T('网址：'), placeholder: 'https://' });
-            if (!alive()) return;
-            target = String(target || '').trim();
-            // 提前校验协议，避免存进去之后点击「打开」才报错
-            if (target && !/^https?:\/\//i.test(target)) { toast(T('网址需以 http:// 或 https:// 开头'), 'error'); return; }
-          } else {
-            const p = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: type === 'dir' ? ['openDirectory'] : ['openFile'] });
-            if (!alive()) return;
-            target = p && p[0];
-          }
-          if (!target) return;
-          /* 默认名从目标推导：URL 去掉查询/锚点，文件去掉最后一个扩展名。
-           * 旧写法 `/\.\\w+$/` 匹配的是「一个点 + 反斜杠 + w+」，
-           * 对 `报告.docx` 完全不命中，弹窗里永远显示带扩展名的全名。
-           * 点开头文件（.gitignore）不能把整个名字剥空。 */
-          const rawTarget = String(target);
-          let suggested = '';
-          if (type === 'url') {
-            const noQuery = rawTarget.replace(/[?#].*$/, '').replace(/[/\\]+$/, '');
-            suggested = noQuery.split(/[\\/]/).pop() || T('链接');
-          } else {
-            suggested = rawTarget.split(/[\\/]/).filter(Boolean).pop() || '';
-            const dot = suggested.lastIndexOf('.');
-            if (dot > 0) suggested = suggested.slice(0, dot);
-          }
+          if (!type || !alive()) return;
+          const target = await pickLaunchTarget(type);
+          if (!target || !alive()) return;
+          const suggested = suggestLaunchName(type, target);
           const name = await promptBox({ title: T('命名'), label: T('显示名称：'), value: suggested || T('快捷项') });
-          if (!name) return;
-          if (!alive()) return;
-          const rawItems = await invoke(Channels.CHANNELS.STORE.GET, 'quicklaunch', []);
-          if (!alive()) return;
-          /* 与 load 同一口径：旧 store 可能不是数组，直接 push 会抛。 */
-          const items = Array.isArray(rawItems) ? rawItems : [];
-          items.push({ id: nextId('ql'), name, target, type });
-          await invoke(Channels.CHANNELS.STORE.SET, 'quicklaunch', items);
-          if (!alive()) return;
+          if (!name || !alive()) return;
+          if (!(await persistLaunchItem(name, target, type))) return;
           toast(T('已添加'), 'success');
           load();
         } catch (e) {
-          /* 外层兜底：invoke 失败曾经完全没有提示（add 里没有 try/catch），
-           * 用户点「添加」后只有「什么都没发生」。 */
           if (alive()) toast(T('添加失败：') + window.api.errText(e), 'error');
         }
       }

@@ -6,6 +6,38 @@
 
   /* ---------- 进制转换（支持大数 BigInt） ---------- */
   const T = (zh, vars) => (typeof TT === 'function' ? TT('convert', zh, vars) : zh);
+
+  function assertRadixRaw(raw, from) {
+    if (!raw || !/^[0-9a-fA-F]+$/.test(raw)) throw new Error(T('包含非法字符'));
+    const baseOk = from === 2 ? /^[01]+$/ : from === 8 ? /^[0-7]+$/ : from === 10 ? /^[0-9]+$/ : /^[0-9a-fA-F]+$/;
+    if (!baseOk.test(raw)) throw new Error(T('包含非法字符'));
+  }
+
+  function radixValueOf(val, from) {
+    const neg = val.startsWith('-');
+    let raw = neg ? val.slice(1) : val;
+    const prefix = from === 16 ? /^0x/i : from === 8 ? /^0o/i : from === 2 ? /^0b/i : null;
+    if (prefix && prefix.test(raw)) raw = raw.slice(2);
+    assertRadixRaw(raw, from);
+    const abs = BigInt((from === 16 ? '0x' : from === 8 ? '0o' : from === 2 ? '0b' : '') + raw);
+    return neg ? -abs : abs;
+  }
+
+  function radixRows(val, from) {
+    const big = radixValueOf(val, from);
+    return [[T('十进制'), big.toString(10)], [T('二进制'), big.toString(2)], [T('八进制'), big.toString(8)], [T('十六进制'), big.toString(16).toUpperCase()]];
+  }
+
+  function radixResultRow(name, v) {
+    const row = div('form-row');
+    row.appendChild(h('span', { class: 'form-label' }, name));
+    const inp = h('input', { class: 'input mono', readonly: true, value: v, style: { flex: '1', userSelect: 'text' } });
+    inp.addEventListener('click', () => inp.select());
+    row.appendChild(inp);
+    row.appendChild(btn(T('复制'), 'btn-sm btn-text', () => copyText(v)));
+    return row;
+  }
+
   register({ i18n: true,
     id: 'radix', name: '进制转换', nameEn: 'Radix Convert', module: 'text', icon: 'calculator',
     desc: '2/8/10/16 进制互转，支持任意大数（BigInt）', descEn: 'Convert between base 2 / 8 / 10 / 16, with BigInt for large numbers',
@@ -22,32 +54,7 @@
         grid.innerHTML = '';
         if (!val) return;
         try {
-          const neg = val.startsWith('-');
-          let raw = neg ? val.slice(1) : val;
-          /* 【允许用户带进制前缀】`0xFF`、`0b1010`、`0o17` 是大家最顺手的写法，
-           * 原来一律判「包含非法字符」—— 用户会以为工具不支持十六进制。
-           * 只剥与所选进制匹配的那一个前缀，剥完仍要过字符集校验。 */
-          const prefix = from === 16 ? /^0x/i : from === 8 ? /^0o/i : from === 2 ? /^0b/i : null;
-          if (prefix && prefix.test(raw)) raw = raw.slice(2);
-          if (!raw || !/^[0-9a-fA-F]+$/.test(raw)) throw new Error(T('包含非法字符'));
-          /* 字符集要与所选进制匹配：二进制里出现 2、十进制里出现 a 时，旧实现会交给
-           * BigInt 抛英文 SyntaxError（Cannot convert … to a BigInt），用户看不懂。 */
-          const baseOk = from === 2 ? /^[01]+$/ : from === 8 ? /^[0-7]+$/ : from === 10 ? /^[0-9]+$/ : /^[0-9a-fA-F]+$/;
-          if (!baseOk.test(raw)) throw new Error(T('包含非法字符'));
-          // 注意：BigInt('-0xFF') / BigInt('-0b101') 按规范是 SyntaxError（带符号的字符串只允许十进制）。
-          // 所以必须先按进制取绝对值，再取反。
-          const abs = BigInt((from === 16 ? '0x' : from === 8 ? '0o' : from === 2 ? '0b' : '') + raw);
-          const big = neg ? -abs : abs;
-          const rows = [[T('十进制'), big.toString(10)], [T('二进制'), big.toString(2)], [T('八进制'), big.toString(8)], [T('十六进制'), big.toString(16).toUpperCase()]];
-          for (const [name, v] of rows) {
-            const row = div('form-row');
-            row.appendChild(h('span', { class: 'form-label' }, name));
-            const inp = h('input', { class: 'input mono', readonly: true, value: v, style: { flex: '1', userSelect: 'text' } });
-            inp.addEventListener('click', () => inp.select());
-            row.appendChild(inp);
-            row.appendChild(btn(T('复制'), 'btn-sm btn-text', () => copyText(v)));
-            grid.appendChild(row);
-          }
+          for (const [name, v] of radixRows(val, from)) grid.appendChild(radixResultRow(name, v));
         } catch (e) {
           grid.appendChild(div('field-err', '⚠ ' + window.api.errText(e) + T('（请确认与所选进制匹配）')));
         }

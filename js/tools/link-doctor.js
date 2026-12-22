@@ -83,36 +83,25 @@
         }
       }
 
-      function render() {
-        resultBox.innerHTML = '';
-        const r = state.result;
-        if (!r) return;
+      function renderLastRemoveCard(lr) {
+        const fcard = div('card', { style: { borderLeft: '3px solid var(--warning)' } });
+        fcard.appendChild(div('card-title', T('上次清理有 ') + lr.failed.length + T(' 个没删掉')));
+        fcard.appendChild(div('field-hint', { style: { marginBottom: '8px' } },
+          T('扫描结果里它们还在。常见原因是链接正被某个程序打开、或权限不足 —— ') +
+          T('关掉相关程序（或用管理员身份重开工具箱）后再点一次「清理」。')));
+        fcard.appendChild(renderTable({
+          columns: [
+            { key: 'path', title: T('链接位置'), render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' }, title: row.path }, row.path) },
+            { key: 'error', title: T('原因'), width: '240px', render: (row) => h('span', { class: 'field-err', style: { fontSize: '11px' } }, row.error || T('未知')) },
+          ],
+          rows: lr.failed,
+          rowKey: (row) => row.path,
+          empty: T('无'),
+        }));
+        return fcard;
+      }
 
-        /* ---- 上次清理没删掉的（一次性展示，刷新后自然消失） ---- */
-        const lr = state.lastRemove;
-        state.lastRemove = null;
-        /* 必须带上「这份失败清单属于哪个目录」。否则用户在 A 目录清理失败后
-         * 把路径改成 B 再点体检，render() 会照旧把 A 的那几条贴到 B 的结果上，
-         * 卡片里还写着「扫描结果里它们还在」—— 用户会去 B 里找根本不存在的路径。 */
-        if (lr && lr.failed && lr.failed.length && lr.root === state.root) {
-          const fcard = div('card', { style: { borderLeft: '3px solid var(--warning)' } });
-          fcard.appendChild(div('card-title', T('上次清理有 ') + lr.failed.length + T(' 个没删掉')));
-          fcard.appendChild(div('field-hint', { style: { marginBottom: '8px' } },
-            T('扫描结果里它们还在。常见原因是链接正被某个程序打开、或权限不足 —— ') +
-            T('关掉相关程序（或用管理员身份重开工具箱）后再点一次「清理」。')));
-          fcard.appendChild(renderTable({
-            columns: [
-              { key: 'path', title: T('链接位置'), render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' }, title: row.path }, row.path) },
-              { key: 'error', title: T('原因'), width: '240px', render: (row) => h('span', { class: 'field-err', style: { fontSize: '11px' } }, row.error || T('未知')) },
-            ],
-            rows: lr.failed,
-            rowKey: (row) => row.path,
-            empty: T('无'),
-          }));
-          resultBox.appendChild(fcard);
-        }
-
-        /* ---- 概览 ---- */
+      function renderOverview(r) {
         const overview = div('card');
         overview.appendChild(div('card-title',
           T('扫了 ') + r.scanned + T(' 个条目，找到 ') + r.total + T(' 个链接')));
@@ -127,25 +116,16 @@
           chip.appendChild(h('span', { class: 'field-hint' }, String(n) + T(' 个')));
           chips.appendChild(chip);
         }
-        if (!r.total) {
-          overview.appendChild(div('field-hint', T('这个目录里没有找到任何链接。')));
-        } else {
-          overview.appendChild(chips);
-        }
+        if (!r.total) overview.appendChild(div('field-hint', T('这个目录里没有找到任何链接。')));
+        else overview.appendChild(chips);
         if (r.truncated) {
           overview.appendChild(div('field-hint', { style: { marginTop: '6px' } },
             T('⚠ 条目数超过上限，结果可能不完整。建议缩小扫描范围。')));
         }
-        /* 【类型查不出来时要说】
-         * 链接类型（junction / symlink）是展示字段，批量查询失败不影响判定结果，
-         * 但『类型那列是空的』必须说清原因 —— 否则用户会以为这些链接没有类型。
-         * 以前这条查询失败是全静默的（外层一个空 catch）。 */
         if (r.typeQueryError) {
           overview.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--warning-text)' } },
             T('⚠ 链接类型查询失败：') + r.typeQueryError + T('（判定结果不受影响，只是「类型」那列会是空的）')));
         }
-
-        /* ---- 僵尸链接批量清理 ---- */
         const deads = (r.groups && r.groups.dead) || [];
         if (deads.length) {
           const bar = div('form-row', { style: { marginTop: '8px' } });
@@ -160,10 +140,6 @@
             try {
               const res = await invoke(Channels.CHANNELS.ACL_LINKS.LINK_REMOVE, deads.map((x) => x.path));
               if (!alive()) return;
-              /* 【部分失败不能报成功】主进程现在逐项删除、逐项记失败：
-               * 一条被占用就中断整批的时代结束了，但「清掉 8 个、失败 2 个」
-               * 若还用绿色 toast 说"已清理"，用户会以为全清干净了 ——
-               * 下次体检这几个还在，就会怀疑工具没起作用。 */
               const anyFail = !!(res && res.failed && res.failed.length);
               toast(res.advice || T('已清理'), anyFail ? 'warn' : 'success', anyFail ? 7000 : undefined);
               state.lastRemove = anyFail ? { root: state.root, failed: res.failed } : null;
@@ -172,61 +148,67 @@
           })));
           overview.appendChild(bar);
         }
-        resultBox.appendChild(overview);
+        return overview;
+      }
 
-        /* ---- 分组明细 ---- */
+      function renderGroupCard(k, items) {
+        const meta = KIND_META[k];
+        const card = div('card');
+        card.appendChild(div('card-title',
+          h('span', { class: 'tag ' + meta.cls, style: { marginRight: '8px' } }, meta.title),
+          h('span', { class: 'field-hint' }, meta.hint)));
+        const shown = k === 'ok' ? items.slice(0, 20) : items;
+        card.appendChild(renderTable({
+          columns: [
+            {
+              key: 'path', title: T('链接位置'),
+              render: (row) => h('span', {
+                style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' },
+                title: row.path,
+              }, row.path),
+            },
+            {
+              key: 'target', title: T('指向目标'),
+              render: (row) => h('span', {
+                style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text', color: row.kind === 'dead' ? 'var(--text-3)' : '' },
+                title: row.target || '',
+              }, row.target || T('（未知）')),
+            },
+            {
+              key: 'linkType', title: T('类型'), width: '110px',
+              render: (row) => h('span', { class: 'field-hint', style: { fontSize: '11px' } },
+                row.linkType || T('未知')),
+            },
+            {
+              key: 'reason', title: T('判定'),
+              render: (row) => h('span', { style: { fontSize: '11px' } }, row.reason || ''),
+            },
+          ],
+          rows: shown,
+          rowKey: (row) => row.path,
+          empty: T('无'),
+        }));
+        if (k === 'ok' && items.length > 20) {
+          card.appendChild(div('field-hint', { style: { padding: '6px 4px' } },
+            T('仅显示前 20 项（共 ') + items.length + T(' 项正常链接）')));
+        }
+        return card;
+      }
+
+      function render() {
+        resultBox.innerHTML = '';
+        const r = state.result;
+        if (!r) return;
+        const lr = state.lastRemove;
+        state.lastRemove = null;
+        if (lr && lr.failed && lr.failed.length && lr.root === state.root) {
+          resultBox.appendChild(renderLastRemoveCard(lr));
+        }
+        resultBox.appendChild(renderOverview(r));
         for (const k of ORDER) {
           const items = (r.groups && r.groups[k]) || [];
           if (!items.length) continue;
-          const meta = KIND_META[k];
-          const card = div('card');
-          card.appendChild(div('card-title',
-            h('span', { class: 'tag ' + meta.cls, style: { marginRight: '8px' } }, meta.title),
-            h('span', { class: 'field-hint' }, meta.hint)));
-
-          /* 正常类项目太多时不铺满整页：只列前 20 个 */
-          const shown = k === 'ok' ? items.slice(0, 20) : items;
-          card.appendChild(renderTable({
-            columns: [
-              {
-                key: 'path', title: T('链接位置'),
-                render: (row) => h('span', {
-                  style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text' },
-                  title: row.path,
-                }, row.path),
-              },
-              {
-                key: 'target', title: T('指向目标'),
-                render: (row) => h('span', {
-                  style: { fontSize: '11px', wordBreak: 'break-all', userSelect: 'text', color: row.kind === 'dead' ? 'var(--text-3)' : '' },
-                  title: row.target || '',
-                }, row.target || T('（未知）')),
-              },
-              /* 【类型列】
-               * 主进程一直在算 linkType（junction / SymbolicLink），但界面从来没有
-               * 显示过它 —— 于是那条「类型那列会是空的」的提示就成了空话，
-               * 而且用户没法从界面上区分自己遇到的是目录联接还是符号链接
-               * （两者在跨机器拷贝、权限要求上完全不同）。
-               * 查不到时显示「未知」，不猜。 */
-              {
-                key: 'linkType', title: T('类型'), width: '110px',
-                render: (row) => h('span', { class: 'field-hint', style: { fontSize: '11px' } },
-                  row.linkType || T('未知')),
-              },
-              {
-                key: 'reason', title: T('判定'),
-                render: (row) => h('span', { style: { fontSize: '11px' } }, row.reason || ''),
-              },
-            ],
-            rows: shown,
-            rowKey: (row) => row.path,
-            empty: T('无'),
-          }));
-          if (k === 'ok' && items.length > 20) {
-            card.appendChild(div('field-hint', { style: { padding: '6px 4px' } },
-              T('仅显示前 20 项（共 ') + items.length + T(' 项正常链接）')));
-          }
-          resultBox.appendChild(card);
+          resultBox.appendChild(renderGroupCard(k, items));
         }
       }
 

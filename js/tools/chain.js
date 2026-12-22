@@ -315,84 +315,73 @@
    * 返回逐文件的执行报告，供 UI 展示。
    * 【为什么按文件记状态而不是只记步骤】用户最关心「我这个文件到底成了没成」，
    * 而不是「第 2 步整体成功」。所以每个文件带一条状态链。 */
+  function aliveOutputs(state) {
+    return state.filter((s) => !s.failed && !s.merged).map((s) => s.cur);
+  }
+
+  function assignStepOutputs(state, alive, op, res, inputs, onProgress, stepNo, totalSteps) {
+    const outFiles = (res && res.files) || inputs;
+    if (!outFiles.length) {
+      alive.forEach((s) => { s.failed = op.name + T('：没有产出文件'); });
+      return false;
+    }
+    if (outFiles.length === inputs.length) {
+      alive.forEach((s, i) => { s.cur = outFiles[i]; s.doneSteps++; });
+    } else {
+      alive.forEach((s, i) => {
+        if (i === 0) { s.cur = outFiles[0]; s.doneSteps++; }
+        else { s.doneSteps++; s.merged = true; s.mergedInto = outFiles[0]; }
+      });
+    }
+    if (res && Array.isArray(res.extras) && res.extras.length === inputs.length) {
+      alive.forEach((s, i) => {
+        if (res.extras[i]) s.extras = (s.extras || []).concat(res.extras[i]);
+      });
+    }
+    if (res && res.note && onProgress) onProgress({ step: stepNo, totalSteps, label: res.note });
+    return true;
+  }
+
+  async function invokeChainStep(op, inputs, chain, shouldStop, onProgress, stepNo, totalSteps) {
+    try {
+      const res = await op.run({
+        files: inputs,
+        params: chain.params && chain.params[op.id] ? chain.params[op.id] : {},
+        shouldStop,
+        onProgress: (d, t2, label) => onProgress && onProgress({
+          step: stepNo, totalSteps, label: label || op.name, subDone: d, subTotal: t2,
+        }),
+      });
+      return { res };
+    } catch (e) {
+      if (e && e.isChainStop) return { canceled: true, stoppedAt: op.name };
+      return { error: e };
+    }
+  }
+
   async function runChain(chain, files, onProgress, shouldStop) {
     const steps = (chain.steps || []).map((id) => OP_BY_ID.get(id)).filter(Boolean);
     if (!steps.length) throw new Error(T('这条工具链没有可用步骤'));
-    /* 每个文件维护自己的当前路径与失败信息 */
     let state = files.map((p) => ({ orig: p, cur: p, failed: null, doneSteps: 0 }));
     let cur = state.map((s) => s.cur);
 
     for (let si = 0; si < steps.length; si++) {
-      /* 页面已经离开（或用户放弃这一轮）时，不再启动下一步。
-       * 当前正在执行的这一步无法中断（IPC 操作没有取消通道），
-       * 但它完成后不会再拿产出继续改下一批文件。 */
-      if (shouldStop && shouldStop()) {
-        return { state, outputs: cur, canceled: true };
-      }
+      if (shouldStop && shouldStop()) return { state, outputs: cur, canceled: true };
       const op = steps[si];
-      /* 只把上一轮还活着、且未被合并进别的产物的文件投进去。
-       * 【merged 必须排除】zip 这类 N→1 的步骤之后，被合并文件的 cur
-       * 仍是它自己的旧路径；不排除的话，下一步（如解压）收到的又是
-       * 原始 N 个文件而不是那个 zip —— 链条从这一步起整个跑偏。 */
       const alive = state.filter((s) => !s.failed && !s.merged);
       if (!alive.length) break;
       const inputs = alive.map((s) => s.cur);
-      onProgress && onProgress({ step: si + 1, totalSteps: steps.length, label: op.name, files: inputs.length });
-
-      let res;
-      try {
-        res = await op.run({
-          files: inputs,
-          params: chain.params && chain.params[op.id] ? chain.params[op.id] : {},
-          /* 逐文件操作在文件之间检查它（见 ChainStopped 的说明）。 */
-          shouldStop,
-          onProgress: (d, t2, label) => onProgress && onProgress({
-            step: si + 1, totalSteps: steps.length, label: label || op.name, subDone: d, subTotal: t2,
-          }),
-        });
-      } catch (e) {
-        /* 【用户要求停止 ≠ 这一步失败】ChainStopped 由逐文件循环抛出，
-         * 表示"剩下的文件不再处理"。不能给存活文件记 failed ——
-         * 那会在报告里变成「压缩图片：已停止」，像是文件坏了。 */
-        if (e && e.isChainStop) {
-          return { state, outputs: cur, canceled: true, stoppedAt: op.name };
-        }
-        /* 整步失败：给所有存活文件记上同一条原因 */
+      if (onProgress) onProgress({ step: si + 1, totalSteps: steps.length, label: op.name, files: inputs.length });
+      const out = await invokeChainStep(op, inputs, chain, shouldStop, onProgress, si + 1, steps.length);
+      if (out.canceled) return { state, outputs: cur, canceled: true, stoppedAt: out.stoppedAt };
+      if (out.error) {
+        const e = out.error;
         alive.forEach((s) => { s.failed = op.name + '：' + (window.api.errText(e)); });
-        /* 若这是第一步，说明参数或环境就不对，直接抛出更清楚 */
         if (si === 0) throw e;
         break;
       }
-
-      /* 把返回的新路径按顺序对回文件。操作可能改变数量（如 ZIP 把多个
-       * 文件收成一个），此时只能把结果记到第一个文件上，其余标记为"已合并"。 */
-      const outFiles = (res && res.files) || inputs;
-      if (!outFiles.length) {
-        /* 空产出不是"合并"，是这一步什么都没做成 —— 如实记失败，
-         * 否则 cur 会被赋成 undefined，下一步拿着 undefined 去读盘。 */
-        alive.forEach((s) => { s.failed = op.name + T('：没有产出文件'); });
-        break;
-      }
-      if (outFiles.length === inputs.length) {
-        alive.forEach((s, i) => { s.cur = outFiles[i]; s.doneSteps++; });
-      } else {
-        alive.forEach((s, i) => {
-          if (i === 0) { s.cur = outFiles[0]; s.doneSteps++; }
-          else { s.doneSteps++; s.merged = true; s.mergedInto = outFiles[0]; }
-        });
-      }
-      cur = state.filter((s) => !s.failed && !s.merged).map((s) => s.cur);
-      /* 【把操作附带的明细挂到对应文件上】哈希这类操作算出的 sha256 原本
-       * 只用来拼一句 note，报告里看不到任何值。extras 与 inputs 同序，
-       * 只在数量一致时对齐（ZIP 那种一对多合并的操作没有逐文件明细）。 */
-      if (res && Array.isArray(res.extras) && res.extras.length === inputs.length) {
-        alive.forEach((s, i) => {
-          if (res.extras[i]) s.extras = (s.extras || []).concat(res.extras[i]);
-        });
-      }
-      if (res && res.note) onProgress && onProgress({
-        step: si + 1, totalSteps: steps.length, label: res.note,
-      });
+      if (!assignStepOutputs(state, alive, op, out.res, inputs, onProgress, si + 1, steps.length)) break;
+      cur = aliveOutputs(state);
     }
     return { state, outputs: cur };
   }

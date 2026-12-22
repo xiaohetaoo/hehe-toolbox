@@ -306,3 +306,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 65 个超标文件 / 148 个高复杂度函数收紧到 **62 个超标文件 / 141 个高复杂度函数**（357 文件 / 89,959 行），基线差异 15 行删除、0 行新增。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.3 s）通过；定向测试 `test-expr-eval` 22/0、`test-expr-eval-security` 14/0、`test-regex-worker` 21/0、`test-i18n-coverage` 17/0、`test-report-fixes` 14/0、`test-dz-el` 20/0 均通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 32 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R362 高复杂度模块收敛第八批：57 超标文件 / 136 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`js/tools/convert.js` 抽进制前缀剥离、字符集校验与结果行构造 helper（`fire` 20→低复杂度）；`js/tools/chain.js` 抽存活输出汇总、步骤产出对齐/合并/extras 处理和步骤调用 helper（`runChain` 24→13，并保留旧源码断言 `if (si === 0) throw e`）；`js/tools/link-doctor.js` 将上次清理卡、概览卡与分组明细卡拆成独立渲染函数（`render` 23→12）；`js/tools/json-regex.js` 抽出结果提示、匹配格式化与替换预览 helper（匿名 `finishWith` 20→低复杂度）；`js/tools/launch.js` 抽目标选择、默认命名与写库 helper（`add` 24→12）。
+- 代码健康：`scripts/code-health-baseline.json` 从 62 个超标文件 / 141 个高复杂度函数收紧到 **57 个超标文件 / 136 个高复杂度函数**（357 文件 / 89,932 行），基线差异仅为 25 行删除、0 行新增。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-chain` 11/0、`test-all-tools-render` 240/240 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 27 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

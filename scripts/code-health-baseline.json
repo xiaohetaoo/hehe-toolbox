@@ -99,16 +99,6 @@
     "over": 1,
     "max": 20
   },
-  "js/tools/chain.js": {
-    "lines": 654,
-    "over": 1,
-    "max": 24
-  },
-  "js/tools/convert.js": {
-    "lines": 358,
-    "over": 1,
-    "max": 20
-  },
   "js/tools/dev.js": {
     "lines": 1038,
     "over": 2,
@@ -139,25 +129,10 @@
     "over": 2,
     "max": 45
   },
-  "js/tools/json-regex.js": {
-    "lines": 398,
-    "over": 1,
-    "max": 20
-  },
-  "js/tools/launch.js": {
-    "lines": 374,
-    "over": 1,
-    "max": 24
-  },
   "js/tools/life.js": {
     "lines": 530,
     "over": 1,
     "max": 30
-  },
-  "js/tools/link-doctor.js": {
-    "lines": 240,
-    "over": 1,
-    "max": 23
   },
   "js/tools/media/audio-cut.js": {
     "lines": 211,
