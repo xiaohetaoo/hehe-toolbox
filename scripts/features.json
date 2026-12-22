@@ -730,7 +730,8 @@
       "test-r341-perf.js",
       "test-startup-taskcenter.js",
       "test-tx-recovery-startup.js",
-      "test-suite-runner.js"
+      "test-suite-runner.js",
+      "test-state-machine.js"
     ]
   }
 }

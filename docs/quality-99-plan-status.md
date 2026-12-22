@@ -240,3 +240,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 8 小时连续浸泡：耗时条件，本轮未实际跑满 8 小时（仅有框架与冒烟）。
 - 基准机器 P90 启动对比：需稳定基准环境与多轮实测，本轮未给出可信下降 25% 结论。
 - 未经用户同意未 push、未打 tag、未上传网络；四产物未重新打包。
+### R352 纯状态机基础设施与任务状态转移表（2026-12-22）
+
+- 新增 `src-node/lib/state-machine.ts`（生成 `lib/state-machine.js`）：泛型 `createStateMachine` 用显式状态集合 + 转移表约束流程，支持 `current/can/send/reset/history`；非法转移不改变当前状态、返回 `ILLEGAL_TRANSITION` 并触发 `onIllegal` 记录；构造期拒绝未登记初始状态和转移目标；回调异常不影响已提交状态；`history` 返回副本。
+- `task-center.ts` 新增 `TASK_TRANSITIONS` 与 `isAllowedTaskTransition`，`settle` 在写状态前复核转移合法性，非法转移打印拒绝日志且不落状态；终态仍然不可迁移。
+- 新增 `scripts/test-state-machine.js` 3/0（合法/自转移、非法拒绝记录、reset、构造校验、回调异常）；`test-startup-taskcenter` 7/0；状态机加入快速集核心冒烟列表。
+- 说明：本轮只落地通用状态机与任务中心转移表，卡片拖拽/标签排序/虚拟列表/媒体处理/目录搬家/归档解压/自动更新/批量面板的具体转移表接入与真实指针事件回归仍未全部完成；未重新打包、未 push、未上传。

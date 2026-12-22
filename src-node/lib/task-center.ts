@@ -77,6 +77,19 @@ export interface AdoptTaskOptions {
   timeoutMs?: number;
 }
 
+export const TASK_TRANSITIONS: Record<TaskState, readonly TaskState[]> = {
+  queued: ['running', 'cancelled', 'failed', 'timed_out'],
+  running: ['succeeded', 'failed', 'cancelled', 'timed_out'],
+  succeeded: [],
+  failed: [],
+  cancelled: [],
+  timed_out: [],
+};
+
+export function isAllowedTaskTransition(from: TaskState, to: TaskState): boolean {
+  return TASK_TRANSITIONS[from].includes(to);
+}
+
 export interface TaskCenter {
   start<T>(opts: StartTaskOptions<T>): TaskHandle<T>;
   adopt(opts: AdoptTaskOptions): TaskSnapshot;
@@ -194,6 +207,10 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
 
   function settle(rec: InternalTask, state: TaskState, ok: boolean, value: unknown, errorCode: string | null): void {
     if (isTerminal(rec.state)) return;
+    if (!isAllowedTaskTransition(rec.state, state)) {
+      console.warn('[task-center] 拒绝非法状态转移：' + rec.state + ' → ' + state);
+      return;
+    }
     rec.state = state;
     rec.endedAt = now();
     rec.errorCode = errorCode;

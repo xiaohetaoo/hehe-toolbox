@@ -251,7 +251,7 @@ function main() {
     if (plan.full && args.includes('--quick-core')) {
       const curated = [
         'test-ipc-contract.js', 'test-startup-taskcenter.js', 'test-tx-recovery-startup.js',
-        'test-suite-runner.js', 'test-job-ownership.js', 'test-window-job-owner.js',
+        'test-suite-runner.js', 'test-state-machine.js', 'test-job-ownership.js', 'test-window-job-owner.js',
         'test-ipc-send-wiring.js', 'test-fs-tx.js', 'test-errors.js', 'test-window-security.js',
         'test-ipc-ctx.js', 'test-ipc-split.js', 'test-channels-sync.js', 'test-main-modules.js',
         'test-single-instance.js', 'test-ipc-channels.js', 'test-ipc-arg-specs.js',
