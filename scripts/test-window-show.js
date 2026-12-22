@@ -150,4 +150,125 @@ t('WS-9 waitForPageReady：已销毁窗口直接 false', async () => {
   assert.strictEqual(await WindowShow.waitForPageReady(win, () => true), false);
 });
 
+t('WS-10 shouldShowImmediately 判定：非测试隐藏且非启动窗才立即显示', () => {
+  assert.strictEqual(WindowShow.shouldShowImmediately(), true);
+  assert.strictEqual(WindowShow.shouldShowImmediately(null), true);
+  assert.strictEqual(WindowShow.shouldShowImmediately({ hideTest: true }), false);
+  assert.strictEqual(WindowShow.shouldShowImmediately({ splash: true }), false);
+  assert.strictEqual(WindowShow.shouldShowImmediately({ hideTest: false, splash: false }), true);
+});
+
+t('WS-11 createShowWindowAfterSplash 幂等：已显示过直接返回；窗口缺失则销毁启动窗', () => {
+  const prev = process.env.HEHE_TEST_HIDDEN;
+  process.env.HEHE_TEST_HIDDEN = '0';
+  try {
+    const state = { mainShown: true, splashVisible: true, splashWin: fakeWin() };
+    const d = depsFor(fakeWin(), state);
+    WindowShow.createShowWindowAfterSplash(d.api)();
+    assert.strictEqual(d.calls.destroyed, 0);
+    assert.deepStrictEqual(d.calls.boot, []);
+
+    const state2 = { mainShown: false, splashVisible: true, splashWin: fakeWin() };
+    const d2 = depsFor(null, state2);
+    WindowShow.createShowWindowAfterSplash(d2.api)();
+    assert.strictEqual(state2.mainShown, true);
+    assert.strictEqual(d2.calls.destroyed, 1);
+    assert.deepStrictEqual(d2.calls.boot, []);
+
+    const dead = fakeWin();
+    dead.calls.destroyed = true;
+    const state3 = { mainShown: false, splashVisible: true, splashWin: fakeWin() };
+    const d3 = depsFor(dead, state3);
+    WindowShow.createShowWindowAfterSplash(d3.api)();
+    assert.strictEqual(d3.calls.destroyed, 1);
+  } finally {
+    if (prev === undefined) delete process.env.HEHE_TEST_HIDDEN; else process.env.HEHE_TEST_HIDDEN = prev;
+  }
+});
+
+t('WS-12 createShowWindowAfterSplash 启动窗不可用或 show 抛错时仍安全收尾', () => {
+  const prev = process.env.HEHE_TEST_HIDDEN;
+  process.env.HEHE_TEST_HIDDEN = '0';
+  try {
+    for (const mode of ['notVisible', 'nullWin', 'deadWin']) {
+      const splash = fakeWin();
+      if (mode === 'deadWin') splash.calls.destroyed = true;
+      const state = { mainShown: false, splashVisible: mode !== 'notVisible', splashWin: mode === 'nullWin' ? null : splash };
+      const d = depsFor(fakeWin(), state);
+      WindowShow.createShowWindowAfterSplash(d.api)();
+      assert.strictEqual(d.calls.destroyed, 1, mode + ' 应销毁启动窗');
+      assert.deepStrictEqual(d.calls.splash, [], mode + ' 不应发送 splash:done');
+    }
+    const throwing = fakeWin();
+    throwing.show = () => { throw new Error('window closing'); };
+    const state = { mainShown: false, splashVisible: true, splashWin: fakeWin() };
+    const d = depsFor(throwing, state);
+    WindowShow.createShowWindowAfterSplash(d.api)();
+    assert.deepStrictEqual(d.calls.boot, ['window-shown']);
+    assert.deepStrictEqual(d.calls.splash.map(([ev]) => ev), ['splash:done']);
+  } finally {
+    if (prev === undefined) delete process.env.HEHE_TEST_HIDDEN; else process.env.HEHE_TEST_HIDDEN = prev;
+  }
+});
+
+t('WS-13 showMainWindow 正常模式：最小化先还原再显示并聚焦', () => {
+  const prev = process.env.HEHE_TEST_HIDDEN;
+  process.env.HEHE_TEST_HIDDEN = '0';
+  try {
+    const win = fakeWin();
+    let minimized = true;
+    win.isMinimized = () => minimized;
+    win.restore = () => { minimized = false; win.calls.restore++; };
+    WindowShow.showMainWindow(win, () => {});
+    assert.strictEqual(win.calls.restore, 1);
+    assert.strictEqual(win.calls.show, 1);
+    assert.strictEqual(win.calls.focus, 1);
+    const minimal = { calls: { show: 0 }, isDestroyed: () => false, show() { this.calls.show++; } };
+    WindowShow.showMainWindow(minimal, () => {});
+    assert.strictEqual(minimal.calls.show, 1);
+  } finally {
+    if (prev === undefined) delete process.env.HEHE_TEST_HIDDEN; else process.env.HEHE_TEST_HIDDEN = prev;
+  }
+});
+
+t('WS-14 waitForPageReady：空窗口/isDestroyed 抛错/无 webContents/注册抛错均返回 false', async () => {
+  assert.strictEqual(await WindowShow.waitForPageReady(null, () => true), false);
+  const badDestroy = { isDestroyed: () => { throw new Error('boom'); } };
+  assert.strictEqual(await WindowShow.waitForPageReady(badDestroy, () => true), false);
+  const noWC = { isDestroyed: () => false, once() {}, removeListener() {} };
+  assert.strictEqual(await WindowShow.waitForPageReady(noWC, () => false), false);
+  const onceThrows = { isDestroyed: () => false, webContents: { once() { throw new Error('once'); }, removeListener() {} }, once() {}, removeListener() {} };
+  assert.strictEqual(await WindowShow.waitForPageReady(onceThrows, () => false), false);
+
+  /* isReady 抛错不打断等待，随后 did-finish-load 成功 */
+  let onLoaded = null;
+  const w = {
+    isDestroyed: () => false,
+    webContents: { once(ev, fn) { if (ev === 'did-finish-load') onLoaded = fn; }, removeListener() { throw new Error('remove wc'); } },
+    once() {},
+    removeListener() { throw new Error('remove win'); },
+  };
+  const p = WindowShow.waitForPageReady(w, () => { throw new Error('ready boom'); }, 200);
+  onLoaded();
+  assert.strictEqual(await p, true, 'isReady 抛错后仍应等待 did-finish-load，且清理异常不应影响结果');
+});
+
+t('WS-15 showWhenReady 正常模式：ready-to-show 后显示；show 抛错被吞', () => {
+  const prev = process.env.HEHE_TEST_HIDDEN;
+  process.env.HEHE_TEST_HIDDEN = '0';
+  try {
+    const win = fakeWin();
+    let cb = null;
+    win.once = (ev, fn) => { if (ev === 'ready-to-show') cb = fn; };
+    WindowShow.showWhenReady(win);
+    cb();
+    assert.strictEqual(win.calls.show, 1);
+    const bad = { once(ev, fn) { cb = fn; }, show() { throw new Error('closed'); } };
+    WindowShow.showWhenReady(bad);
+    cb();
+  } finally {
+    if (prev === undefined) delete process.env.HEHE_TEST_HIDDEN; else process.env.HEHE_TEST_HIDDEN = prev;
+  }
+});
+
 done();

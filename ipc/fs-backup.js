@@ -311,6 +311,7 @@ module.exports = function register(deps) {
       }
       if (hadDest) await cleanupOldSnapshot(oldDir);
     }
+    let failedCode = null;
     try {
       await walk(src, writeRoot);
       if (isCanceled()) throw new Error('已取消');
@@ -318,12 +319,18 @@ module.exports = function register(deps) {
       /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {
       failed = errorText(err);
+      failedCode = (err && err.code) || null;
       /* 全量失败要删掉 tmp；增量失败不能删 destRoot（里面是上次完整备份与本次已成功文件）。 */
       if (writeRoot === tmpDir) {
         await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
       }
     }
-    if (failed) { locks.delete(destKey); throw new Error(failed); }
+    if (failed) {
+      locks.delete(destKey);
+      const outErr = /** @type {Error & {code?: string}} */ (new Error(failed));
+      if (failedCode) outErr.code = failedCode;
+      throw outErr;
+    }
     locks.delete(destKey);
     return {
       ok: true, src, dest: destRoot, copied, bytes, skippedLinks, skippedSpecial,

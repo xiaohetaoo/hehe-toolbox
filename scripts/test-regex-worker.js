@@ -222,6 +222,163 @@ ta('RW19 replace：语义同 String.replace（非 g 只换第一处）且非法�
   assert.ok(inv.err && /Invalid regular expression/i.test(inv.err), '非法正则缺少可读错误：' + inv.err);
 });
 
+/* ---------- 浏览器后端与无 Worker 降级分支 ---------- */
+
+async function withGlobals(patch, fn) {
+  const saved = new Map();
+  for (const k of Object.keys(patch)) {
+    saved.set(k, { exists: Object.prototype.hasOwnProperty.call(globalThis, k), value: globalThis[k] });
+    globalThis[k] = patch[k];
+  }
+  try { return await fn(); }
+  finally {
+    for (const [k, old] of saved) {
+      if (old.exists) globalThis[k] = old.value;
+      else delete globalThis[k];
+    }
+  }
+}
+
+ta('RW20 浏览器无 Blob 降级：run 同步回退、截断/空匹配/非法正则与后向引用告警', async () => {
+  await withGlobals({ Worker: function FakeWorker() {}, Blob: undefined, URL }, async () => {
+    const r = await W.run('b', 'g', 'abcb', { max: 10 });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.noWorker, true);
+    assert.strictEqual(r.matches.length, 2);
+    assert.strictEqual(r.matches[1].i, 3);
+    const trunc = await W.run('a', 'g', 'banana', { max: 2 });
+    assert.strictEqual(trunc.ok, true);
+    assert.strictEqual(trunc.truncated, true);
+    assert.strictEqual(trunc.matches.length, 2);
+    const one = await W.run('an', '', 'banana');
+    assert.strictEqual(one.matches.length, 1, '非 g 正则只应返回第一个匹配');
+    const empty = await W.run('(a)?', '', '');
+    assert.strictEqual(empty.ok, true);
+    assert.deepStrictEqual(empty.matches, []);
+    const gEmpty = await W.run('a*', 'g', 'b', { max: 5 });
+    assert.strictEqual(gEmpty.ok, true);
+    assert.strictEqual(gEmpty.matches.length, 0, '带 g 的空匹配应跳过以避免死循环');
+    const bad = await W.run('[', 'g', 'x');
+    assert.strictEqual(bad.ok, false);
+    assert.ok(/Invalid regular expression/i.test(bad.err));
+    const warns = W.audit('(a)\\1+');
+    assert.ok(warns.some((w) => w.kind === 'backreference-quantifier'), '后向引用配量词未告警');
+  });
+});
+
+ta('RW21 浏览器无 Blob 降级：replaceMany 同步回退、非法正则与空列表', async () => {
+  await withGlobals({ Worker: function FakeWorker() {}, Blob: undefined, URL }, async () => {
+    const r = await W.replaceMany('a', 'g', ['a1', 'a2'], 'X');
+    assert.strictEqual(r.noWorker, true);
+    assert.strictEqual(r.timedOutAt, null);
+    assert.deepStrictEqual(r.results.map((x) => x.text), ['X1', 'X2']);
+    const bad = await W.replaceMany('[', 'g', ['x'], 'X');
+    assert.ok(bad.err && /Invalid regular expression/i.test(bad.err));
+    assert.strictEqual(bad.noWorker, true);
+    const empty = await W.replaceMany('a', 'g', [], 'X');
+    assert.deepStrictEqual(empty.results, []);
+    const notArray = await W.replaceMany('a', 'g', null, 'X');
+    assert.deepStrictEqual(notArray.results, []);
+  });
+});
+
+ta('RW22 浏览器 Worker 后端：run 成功/onerror/超时/构造抛错', async () => {
+  const instances = [];
+  function FakeWorker() { this.terminated = false; instances.push(this); }
+  FakeWorker.prototype.postMessage = function (msg) { this.lastMsg = msg; };
+  FakeWorker.prototype.terminate = function () { this.terminated = true; };
+  const savedUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  await withGlobals({
+    Worker: FakeWorker,
+    Blob: function FakeBlob(parts) { this.parts = parts; },
+    URL: Object.assign(URL, { createObjectURL: () => 'blob:fake', revokeObjectURL: () => {} }),
+  }, async () => {
+    const p1 = W.run('a', 'g', 'banana');
+    assert.strictEqual(instances.length, 1);
+    const w1 = instances.pop();
+    assert.deepStrictEqual(w1.lastMsg, { pattern: 'a', flags: 'g', text: 'banana', max: W.MAX_MATCHES });
+    w1.onmessage({ data: { ok: true, matches: [{ i: 1, s: 'a', groups: [] }], truncated: false, err: null } });
+    const r1 = await p1;
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(r1.matches.length, 1);
+    assert.strictEqual(w1.terminated, true);
+
+    const p2 = W.run('a', 'g', 'x');
+    const w2 = instances.pop();
+    w2.onerror({ message: 'worker boom' });
+    const r2 = await p2;
+    assert.strictEqual(r2.ok, false);
+    assert.ok(r2.err.includes('worker boom'));
+
+    const p3 = W.run('a', 'g', 'x', { timeoutMs: 15 });
+    const r3 = await p3;
+    assert.strictEqual(r3.timeout, true);
+    assert.ok(r3.err.includes('已中止'));
+    assert.ok(r3.err.includes('15ms'));
+
+    const savedW = globalThis.Worker;
+    globalThis.Worker = function BadWorker() { throw new Error('ctor fail'); };
+    const r4 = await W.run('a', 'g', 'x');
+    globalThis.Worker = savedW;
+    assert.strictEqual(r4.ok, false);
+    assert.ok(r4.err.includes('ctor fail'));
+  });
+  if (savedUrl.create === undefined) delete URL.createObjectURL; else URL.createObjectURL = savedUrl.create;
+  if (savedUrl.revoke === undefined) delete URL.revokeObjectURL; else URL.revokeObjectURL = savedUrl.revoke;
+});
+
+ta('RW23 浏览器 Worker 后端：replaceMany 成功/onerror/超时/构造抛错', async () => {
+  const instances = [];
+  function FakeWorker() { this.terminated = false; instances.push(this); }
+  FakeWorker.prototype.postMessage = function (msg) { this.lastMsg = msg; };
+  FakeWorker.prototype.terminate = function () { this.terminated = true; };
+  const savedUrl = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  await withGlobals({
+    Worker: FakeWorker,
+    Blob: function FakeBlob(parts) { this.parts = parts; },
+    URL: Object.assign(URL, { createObjectURL: () => 'blob:fake2', revokeObjectURL: () => {} }),
+  }, async () => {
+    const p = W.replaceMany('a', 'g', ['ba', 'ca'], 'X');
+    assert.strictEqual(instances.length, 1);
+    const w = instances[0];
+    assert.strictEqual(w.lastMsg.id, 0);
+    assert.strictEqual(w.lastMsg.text, 'ba');
+    w.onmessage({ data: { id: 0, ok: true, text: 'bX', err: null } });
+    assert.strictEqual(w.lastMsg.id, 1);
+    w.onmessage({ data: { id: 1, ok: true, text: 'cX', err: null } });
+    const r = await p;
+    assert.deepStrictEqual(r.results.map((x) => x.text), ['bX', 'cX']);
+    assert.strictEqual(r.timedOutAt, null);
+    assert.strictEqual(w.terminated, true);
+
+    const pe = W.replaceMany('a', 'g', ['ba'], 'X');
+    const we = instances[instances.length - 1];
+    we.onerror({ message: 'replace worker boom' });
+    const re = await pe;
+    assert.ok(re.err.includes('replace worker boom'));
+
+    const pt = W.replaceMany('a', 'g', ['ba'], 'X', { timeoutMs: 15 });
+    const rt = await pt;
+    assert.strictEqual(rt.timedOutAt, 0);
+    assert.strictEqual(rt.results[0].timeout, true);
+
+    const savedW = globalThis.Worker;
+    globalThis.Worker = function BadWorker() { throw new Error('replace ctor'); };
+    const rc = await W.replaceMany('a', 'g', ['ba'], 'X');
+    globalThis.Worker = savedW;
+    assert.ok(rc.err.includes('replace ctor'));
+
+    /* onerror 无 message 时使用默认文案 */
+    const pd = W.replaceMany('a', 'g', ['ba'], 'X');
+    const wd = instances[instances.length - 1];
+    wd.onerror({});
+    const rd = await pd;
+    assert.ok(rd.err.includes('Worker 出错'));
+  });
+  if (savedUrl.create === undefined) delete URL.createObjectURL; else URL.createObjectURL = savedUrl.create;
+  if (savedUrl.revoke === undefined) delete URL.revokeObjectURL; else URL.revokeObjectURL = savedUrl.revoke;
+});
+
 (async () => {
   for (const c of cases) {
     try { await c.fn(); console.log('PASS  ' + c.name); pass++; }
