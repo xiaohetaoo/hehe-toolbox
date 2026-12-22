@@ -80,9 +80,9 @@
     "max": 39
   },
   "js/tools/dev.js": {
-    "lines": 1038,
-    "over": 2,
-    "max": 28
+    "lines": 1062,
+    "over": 0,
+    "max": 15
   },
   "js/tools/diff3.js": {
     "lines": 385,
@@ -159,11 +159,6 @@
     "over": 3,
     "max": 31
   },
-  "js/tools/media/video-trim.js": {
-    "lines": 567,
-    "over": 2,
-    "max": 33
-  },
   "js/tools/net-tools.js": {
     "lines": 1195,
     "over": 6,
@@ -190,9 +185,9 @@
     "max": 47
   },
   "js/tools/sys-tools.js": {
-    "lines": 1471,
-    "over": 2,
-    "max": 44
+    "lines": 1470,
+    "over": 0,
+    "max": 15
   },
   "js/tools/target-size.js": {
     "lines": 577,

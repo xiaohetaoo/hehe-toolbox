@@ -1223,65 +1223,67 @@
           } else countdown.textContent = `${modeLabel(modeKey)} ${fmtLeft(left)}`;
         }, 500);
       }
+      function scheduleRemind(mins) {
+        arm('remind', mins * 60, () => { try { new Notification(T('核核工具箱 · 定时提醒'), { body: msgIn.value }); } catch (e) {} toast('⏰ ' + msgIn.value, 'info', 5000); });
+        S.set(status, 'running', T('将在 {v0} 分钟后提醒', { v0: mins }));
+      }
+      async function handlePowerArmError(e) {
+        const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
+        const denied = (e && e.code === 'CAP_DENIED') || /高危功能|已默认关闭/.test(msg);
+        if (!denied) return toast(msg, 'error');
+        /* 已离开页面就不再弹二级确认框（它会出现在别的工具页上），只留一句提示 */
+        if (!pageShown) return toast(msg, 'error', 8000);
+        const go = await confirmBox({ title: T('需要先开启「系统电源操作」'),
+          message: msg + T('\n\n是否现在前往设置页开启？开启后即可使用定时关机 / 重启。'), okText: T('去设置开启') });
+        if (go && window.App.openSettings) window.App.openSettings('danger');
+      }
+      function handlePowerArmNonZero(runRes, confirmMsg) {
+        const code = runRes && typeof runRes.code === 'number' ? runRes.code : 0;
+        if (code === 0) return false;
+        const detail = (runRes && (runRes.stderr || runRes.stdout)) || '';
+        if (!pageShown) return true;   // 已离开：不弹错，也不记倒计时
+        S.set(status, 'error', T('✗ 排期失败'));
+        toast(T('无法安排定时{v0}（shutdown 退出码 {v1}）', { v0: confirmMsg, v1: code }) + (detail ? '：' + String(detail).split(/\r?\n/)[0] : '')
+          + T('。常见原因：已有一个关机/重启计划在排队（先点「取消」），或当前权限不足。'), 'error', 8000);
+        return true;
+      }
+      async function armPowerSchedule(m, mins, confirmMsg) {
+        let runRes = null;
+        try {
+          runRes = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown', args: ['/' + (m === 'shutdown' ? 's' : 'r'), '/t', String(mins * 60)], allowNonZero: true });
+        } catch (e) { await handlePowerArmError(e); return; }
+        if (handlePowerArmNonZero(runRes, confirmMsg)) return;
+        if (!pageShown) { mode = m; targetTs = Date.now() + mins * 60 * 1000; return; }
+        arm(m, mins * 60, () => {});
+        S.set(status, 'running', T('系统将在 {v0} 分钟后{v1}（shutdown 计划，可点击取消）', { v0: mins, v1: confirmMsg }));
+      }
+      async function armOnceAction(m, mins, confirmMsg) {
+        try {
+          const r = await invoke(Channels.CHANNELS.SCHED.ONCE_ADD, { action: m === 'sleep' ? 'sleep' : 'lock', minutes: mins });
+          onceId = r && r.item ? r.item.id : null;
+          if (!pageShown) { mode = m; targetTs = Date.now() + mins * 60 * 1000; return; }
+          /* 界面仍显示倒计时，但它只是"展示"，真正的执行在主进程 */
+          arm(m, mins * 60, () => {});
+          const at = new Date(r.item.fireAt);
+          S.set(status, 'running', T('将在 {v0}（{v1}）—— 已交给主进程，切换页面不影响', { v0: minutesLaterText(at), v1: confirmMsg }));
+          loadOnce();
+        } catch (e) { return toast(window.api.errText(e), 'error'); }
+      }
       async function apply() {
         const mins = Math.max(1, +minIn.value || 1);
         const m = modeSel.value;
         if (m === 'remind') {
           if (!msgIn.value.trim()) return toast(T('请输入提醒内容'), 'warn');
-          arm('remind', mins * 60, () => {
-            try { new Notification(T('核核工具箱 · 定时提醒'), { body: msgIn.value }); } catch (e) {}
-            toast('⏰ ' + msgIn.value, 'info', 5000);
-          });
-          S.set(status, 'running', T('将在 {v0} 分钟后提醒', { v0: mins }));
+          scheduleRemind(mins);
           return;
         }
         const confirmMsg = { shutdown: T('关机'), restart: T('重启'), sleep: T('睡眠'), lock: T('锁屏') }[m];
         if (m === 'shutdown' || m === 'restart') {
           if (!(await confirmBox({ title: T('定时') + confirmMsg, message: T('{v0} 分钟后执行「{v1}」，确定？（期间可在此取消）', { v0: mins, v1: confirmMsg }), okText: T('确定') }))) return;
-          let runRes = null;
-          try {
-            runRes = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown', args: ['/' + (m === 'shutdown' ? 's' : 'r'), '/t', String(mins * 60)], allowNonZero: true });
-          } catch (e) {
-            const msg = window.api.errText ? window.api.errText(e) : (e && e.message) || String(e);
-            const denied = (e && e.code === 'CAP_DENIED') || /高危功能|已默认关闭/.test(msg);
-            if (denied) {
-              /* 已离开页面就不再弹二级确认框（它会出现在别的工具页上），只留一句提示 */
-              if (!pageShown) return toast(msg, 'error', 8000);
-              const go = await confirmBox({
-                title: T('需要先开启「系统电源操作」'),
-                message: msg + T('\n\n是否现在前往设置页开启？开启后即可使用定时关机 / 重启。'),
-                okText: T('去设置开启')
-              });
-              if (go && window.App.openSettings) window.App.openSettings('danger');
-              return;
-            }
-            return toast(msg, 'error');
-          }
-          const code = runRes && typeof runRes.code === 'number' ? runRes.code : 0;
-          if (code !== 0) {
-            const detail = (runRes && (runRes.stderr || runRes.stdout)) || '';
-            if (!pageShown) return;   // 已离开：不弹错，也不记倒计时
-            S.set(status, 'error', T('✗ 排期失败'));
-            return toast(T('无法安排定时{v0}（shutdown 退出码 {v1}）', { v0: confirmMsg, v1: code }) + (detail ? '：' + String(detail).split(/\r?\n/)[0] : '')
-              + T('。常见原因：已有一个关机/重启计划在排队（先点「取消」），或当前权限不足。'), 'error', 8000);
-          }
-          if (!pageShown) { mode = m; targetTs = Date.now() + mins * 60 * 1000; return; }
-          arm(m, mins * 60, () => {});
-          S.set(status, 'running', T('系统将在 {v0} 分钟后{v1}（shutdown 计划，可点击取消）', { v0: mins, v1: confirmMsg }));
+          await armPowerSchedule(m, mins, confirmMsg);
         } else {
           if (!(await confirmBox({ title: T('定时') + confirmMsg, message: T('{v0} 分钟后执行「{v1}」？', { v0: mins, v1: confirmMsg }), okText: T('确定') }))) return;
-          try {
-            const r = await invoke(Channels.CHANNELS.SCHED.ONCE_ADD, { action: m === 'sleep' ? 'sleep' : 'lock', minutes: mins });
-            onceId = r && r.item ? r.item.id : null;
-            if (!pageShown) { mode = m; targetTs = Date.now() + mins * 60 * 1000; return; }
-            /* 界面仍显示倒计时，但它只是"展示"，真正的执行在主进程 */
-            arm(m, mins * 60, () => {});
-            const at = new Date(r.item.fireAt);
-            S.set(status, 'running', T('将在 {v0}（{v1}）—— 已交给主进程，切换页面不影响', { v0: minutesLaterText(at), v1: confirmMsg }));
-            loadOnce();
-          } catch (e) {
-            return toast(window.api.errText(e), 'error');
-          }
+          await armOnceAction(m, mins, confirmMsg);
         }
       }
       /* 「还有多久」的人话表述：只给小时分钟，不给秒 —— 用户设的是分钟级 */
@@ -1290,22 +1292,17 @@
         const h = Math.floor(left / 60), mm = left % 60;
         return (h ? h + T(' 小时 ') : '') + mm + T(' 分钟后执行');
       }
-      async function cancel() {
-        if (timer) { clearInterval(timer); timer = null; }
-        /* ---- ① 提醒：纯应用内计时，不发任何 IPC ---- */
-        if (mode === 'remind') {
-          mode = ''; targetTs = 0; onceId = null;
-          countdown.textContent = T('已取消'); countdown.className = 'tag tag-gray';
-          S.set(status, 'cancelled', T('已取消提醒'));
-          return;
-        }
-        const failures = [];
-        const isShutdownPlan = mode === 'shutdown' || mode === 'restart';
-        const isOncePlan = mode === 'sleep' || mode === 'lock';
-        let sideNote = '';
-
+      function recordAbortCatch(e, isShutdownPlan, failures) {
+        const msg = (window.api.errText ? window.api.errText(e) : (e && e.message)) || String(e);
+        const noPlan = e && (e.code === 1116 || /no shutdown was in progress/i.test(e.stderr || e.stdout || (e.message || '')));
+        const gated = e && e.code === 'CAP_DENIED';
+        if (noPlan || (gated && !isShutdownPlan)) return '';
+        if (isShutdownPlan) { failures.push(T('取消防关机计划失败：') + msg); return ''; }
+        return T('未能确认系统关机计划：') + msg;
+      }
+      async function abortSystemShutdown(isShutdownPlan, failures) {
+        let planAborted = false, sideNote = '';
         /* ---- ② 系统关机计划（兜底，总是试一次） ---- */
-        let planAborted = false;
         try {
           const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'shutdown', args: ['/a'], allowNonZero: true });
           const code = r && typeof r.code === 'number' ? r.code : 0;
@@ -1317,60 +1314,62 @@
             if (isShutdownPlan) failures.push(T('取消防关机计划失败：') + msg);
             else sideNote = T('未能确认系统关机计划：') + msg;
           }
-        } catch (e) {
-          const msg = (window.api.errText ? window.api.errText(e) : (e && e.message)) || String(e);
-          const noPlan = e && (e.code === 1116 || /no shutdown was in progress/i.test(e.stderr || e.stdout || (e.message || '')));
-          const gated = e && e.code === 'CAP_DENIED';
-          if (noPlan || (gated && !isShutdownPlan)) { /* 本来就没有（可由本应用排出的）计划：算成功 */ }
-          else if (isShutdownPlan) failures.push(T('取消防关机计划失败：') + msg);
-          else sideNote = T('未能确认系统关机计划：') + msg;
-        }
-
+        } catch (e) { sideNote = recordAbortCatch(e, isShutdownPlan, failures); }
+        return { planAborted, sideNote };
+      }
+      async function revokeOncePlan(failures) {
         /* ---- ③ 主进程里的一次性睡眠/锁屏：只撤本页建的那条 ---- */
-        if (isOncePlan) {
-          try {
-            const list = await invoke(Channels.CHANNELS.SCHED.ONCE_LIST);
-            const all = Array.isArray(list) ? list : [];
-            /* onceId 对不上（已被到点消费 / 在列表里手动删过）→ 没有东西要撤，直接算成功 */
-            const targets = onceId ? all.filter((it) => it && it.id === onceId) : all;
-            for (const it of targets) {
-              try {
-                await invoke(Channels.CHANNELS.SCHED.ONCE_REMOVE, it.id);
-              } catch (e) {
-                failures.push(T('撤销「') + (it.action === 'lock' ? T('锁屏') : T('睡眠')) + T('」定时失败：') + window.api.errText(e));
-              }
-            }
-          } catch (e) {
-            failures.push(T('读取一次性定时列表失败：') + window.api.errText(e));
+        try {
+          const list = await invoke(Channels.CHANNELS.SCHED.ONCE_LIST);
+          const all = Array.isArray(list) ? list : [];
+          /* onceId 对不上（已被到点消费 / 在列表里手动删过）→ 没有东西要撤，直接算成功 */
+          const targets = onceId ? all.filter((it) => it && it.id === onceId) : all;
+          for (const it of targets) {
+            try { await invoke(Channels.CHANNELS.SCHED.ONCE_REMOVE, it.id); }
+            catch (e) { failures.push(T('撤销「') + (it.action === 'lock' ? T('锁屏') : T('睡眠')) + T('」定时失败：') + window.api.errText(e)); }
           }
+        } catch (e) { failures.push(T('读取一次性定时列表失败：') + window.api.errText(e)); }
+      }
+      function cancelOkText(hadMode, planAborted, isShutdownPlan, sideNote) {
+        let ok = T('已取消定时任务');
+        if (!hadMode) ok = planAborted ? T('已中止系统里遗留的关机计划') : T('没有正在倒计时的定时，系统里也没有待执行的关机计划');
+        else if (isShutdownPlan) ok += planAborted ? T('（系统关机计划已中止）') : T('（系统里已没有待执行的关机计划）');
+        if (sideNote) ok += '；' + sideNote + T('，如排过关机请手动运行 shutdown /a');
+        return ok;
+      }
+      function reportCancelFailure(failures, isShutdownPlan, isOncePlan) {
+        /* 有失败：不清 mode/targetTs（计划可能仍在），把问题如实摆出来 */
+        status.innerHTML = '<span class="status-err">' + T('✗ 取消失败，计划可能仍在生效') + '</span>'; S.set(status, 'error');
+        countdown.className = 'tag tag-red';
+        if (isShutdownPlan || isOncePlan) { arm(mode, Math.max(1, Math.ceil((targetTs - Date.now()) / 1000)), () => {}); countdown.className = 'tag tag-red'; }
+        else countdown.textContent = T('取消失败');
+        /* 明确给出下一步：用户可以重试，或手动执行 shutdown /a */
+        toast(T('取消失败：') + failures[0] + (failures.length > 1 ? T('（共 {v0} 项失败）', { v0: failures.length }) : '')
+          + T('\n如仍显示已排期，可手动运行 shutdown /a'), 'error', 10000);
+      }
+      async function cancel() {
+        if (timer) { clearInterval(timer); timer = null; }
+        /* ---- ① 提醒：纯应用内计时，不发任何 IPC ---- */
+        if (mode === 'remind') {
+          mode = ''; targetTs = 0; onceId = null;
+          countdown.textContent = T('已取消'); countdown.className = 'tag tag-gray'; S.set(status, 'cancelled', T('已取消提醒'));
+          return;
         }
-
+        const failures = [];
+        const isShutdownPlan = mode === 'shutdown' || mode === 'restart';
+        const isOncePlan = mode === 'sleep' || mode === 'lock';
+        const { planAborted, sideNote } = await abortSystemShutdown(isShutdownPlan, failures);
+        if (isOncePlan) await revokeOncePlan(failures);
         /* ---- ④ 决策：全成功才真正清状态 ---- */
         loadOnce();
         if (!failures.length) {
           const hadMode = !!mode;
-          mode = ''; targetTs = 0;
-          onceId = null;
+          mode = ''; targetTs = 0; onceId = null;
           countdown.textContent = T('已取消'); countdown.className = 'tag tag-gray';
-          let ok = T('已取消定时任务');
-          if (!hadMode) ok = planAborted ? T('已中止系统里遗留的关机计划') : T('没有正在倒计时的定时，系统里也没有待执行的关机计划');
-          else if (isShutdownPlan) ok += planAborted ? T('（系统关机计划已中止）') : T('（系统里已没有待执行的关机计划）');
-          if (sideNote) ok += '；' + sideNote + T('，如排过关机请手动运行 shutdown /a');
-          S.set(status, 'cancelled', ok);
+          S.set(status, 'cancelled', cancelOkText(hadMode, planAborted, isShutdownPlan, sideNote));
           return;
         }
-        /* 有失败：不清 mode/targetTs（计划可能仍在），把问题如实摆出来 */
-        status.innerHTML = '<span class="status-err">' + T('✗ 取消失败，计划可能仍在生效') + '</span>'; S.set(status, 'error');
-        countdown.className = 'tag tag-red';
-        if (isShutdownPlan || isOncePlan) {
-          arm(mode, Math.max(1, Math.ceil((targetTs - Date.now()) / 1000)), () => {});
-          countdown.className = 'tag tag-red';
-        } else {
-          countdown.textContent = T('取消失败');
-        }
-        /* 明确给出下一步：用户可以重试，或手动执行 shutdown /a */
-        toast(T('取消失败：') + failures[0] + (failures.length > 1 ? T('（共 {v0} 项失败）', { v0: failures.length }) : '')
-          + T('\n如仍显示已排期，可手动运行 shutdown /a'), 'error', 10000);
+        reportCancelFailure(failures, isShutdownPlan, isOncePlan);
       }
       /* 列出主进程里挂着的一次性定时，让用户看得见、能单独删 */
       const onceList = div('');

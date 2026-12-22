@@ -334,3 +334,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 51 个超标文件 / 126 个高复杂度函数收紧到 **48 个超标文件 / 120 个高复杂度函数**（357 文件 / 90,005 行），无放宽条目。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-all-tools-render` 240/240、`test-source-assertions` 7/0 通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 18 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R366 高复杂度模块收敛第十二批：47 超标文件 / 114 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`js/tools/sys-tools.js` 抽出提醒/电源/一次性定时调度、关机计划中止、失败记录与取消结果播报 helper（`apply` 33、`cancel` 44 均降为低复杂度，且文件行数压到 1470 不超过原基线）；`js/tools/media/video-trim.js` 抽出参数读取、进度处理、成功/失败收尾与中止收尾 helper（`run` 33、`pageCleanup` 16 均降为低复杂度）；`js/tools/dev.js` 抽出颜色输入解析/应用、随机数/字符串/手机号/姓名生成与结果渲染 helper（`update` 28、`gen` 18 均降为低复杂度）。
+- 代码健康：`scripts/code-health-baseline.json` 从 48 个超标文件 / 120 个高复杂度函数收紧到 **47 个超标文件 / 114 个高复杂度函数**（357 文件 / 90,047 行），无放宽条目。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.7 s）通过；`test-all-tools-render` 240/240、`test-source-assertions` 7/0 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 17 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

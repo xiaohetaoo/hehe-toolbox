@@ -341,24 +341,13 @@
           status.style.color = '';
         } catch (e) {}
       }
-      function pageCleanup(leftPage) {
-        onScreen = false;
-        /* 预览正在播放时切页：DOM 摘除不会自动暂停 <video>，音轨会继续输出。
-         * 只 pause 不清 src —— 回页时用户还要看到原来的预览位置（R24-10）。 */
-        try { video.pause(); } catch (e) {}
-        if (adoptedId) { detachAdopted(); return; }
-        if (!running) return;
+      function shouldKeepTrimJob(leftPage) {
         /* 长任务已在主进程运行且分级为可续跑（vtr 是 long 档）：保留任务与订阅，
          * 原 run() 收尾会继续更新这块保活 DOM；回页 onEnter 恢复按钮状态。 */
-        const keep = leftPage !== false && jobStarted
+        return leftPage !== false && jobStarted
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
-        if (keep) {
-          if (!S.isFinished(status)) {
-            S.set(status, 'running', T('裁剪在后台继续，可在顶栏任务中心查看进度'));
-            status.style.color = '';
-          }
-          return;
-        }
+      }
+      function abortTrimRun(leftPage) {
         trimRunSeq++;
         jobStarted = false;
         if (runJobId) {
@@ -378,6 +367,22 @@
             status.style.color = '';
           }
         } catch (e) {}
+      }
+      function pageCleanup(leftPage) {
+        onScreen = false;
+        /* 预览正在播放时切页：DOM 摘除不会自动暂停 <video>，音轨会继续输出。
+         * 只 pause 不清 src —— 回页时用户还要看到原来的预览位置（R24-10）。 */
+        try { video.pause(); } catch (e) {}
+        if (adoptedId) { detachAdopted(); return; }
+        if (!running) return;
+        if (shouldKeepTrimJob(leftPage)) {
+          if (!S.isFinished(status)) {
+            S.set(status, 'running', T('裁剪在后台继续，可在顶栏任务中心查看进度'));
+            status.style.color = '';
+          }
+          return;
+        }
+        abortTrimRun(leftPage);
       }
       function enterPage() {
         onScreen = true;
@@ -400,6 +405,88 @@
       const cancelBtn = btn(T('取消'), 'btn-danger-plain', () => { cancelRun(); }, 'square');
       cancelBtn.disabled = true;
 
+      function readTrimParams() {
+        const src = picker.paths[0];
+        const start = parseClock(startIn.value);
+        const du = parseClock(durIn.value);
+        if (!isFinite(start) || start < 0) return { error: T('起点无效，请用 mm:ss.mmm 或秒数') };
+        if (!isFinite(du) || du <= 0) return { error: T('时长无效，请用 mm:ss.mmm 或秒数') };
+        if (meta && meta.duration > 0 && start >= meta.duration) {
+          return { error: T('起点超过了视频长度（') + fmtClock(meta.duration) + '）' };
+        }
+        /* 输出路径：源文件名 + _trim + 原扩展名，走 fs:unique-path 保证不覆盖。
+         * 【为什么保留原扩展名】copy 模式下流复制不改容器格式，
+         * 把 mkv 改成 mp4 会得到一个扩展名说谎的文件；
+         * encode 模式下输出永远是 mp4 容器，所以那种情况才换扩展名。 */
+        const mode = modeSel.value;
+        const base = src.replace(/\.[^.\\/]+$/, '');
+        const ext = mode === 'copy' ? (src.match(/\.[^.\\/]+$/) || ['.mp4'])[0] : '.mp4';
+        return { src, start, du, mode, outPath: base + '_trim' + ext };
+      }
+      function handleTrimProgress(d, runToken, unsub) {
+        const jid = String(d.id || '');
+        if (runToken !== trimRunSeq) {
+          if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+          try { unsub(); } catch (e) {}
+          if (pageUnsub === unsub) pageUnsub = null;
+          return;
+        }
+        if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
+        try {
+          const j = JSON.parse(d.data);
+          if (j.pct != null) prog.set(j.pct);
+        } catch (e) {}
+      }
+      function showTrimSuccess(r, du) {
+        prog.set(100);
+        /* 【必须显示"实际时长"而不是"请求时长"】
+         * 快速模式会把起点吸附到关键帧，成品与实际要求可能差一两秒。
+         * 实测：请求从 3.0s 切 2 秒，copy 模式下成品是 3.08 秒。
+         * 界面若只回显用户填的 2.00 秒，他下次就不敢信这个工具了。 */
+        const actual = r.duration ? fmtClock(r.duration) : fmtClock(du);
+        /* 【方向必须如实：短了就说短了】
+         * 原来用 Math.abs 再固定写「长了」。快速模式吸附关键帧后
+         * 实际**常常比请求短**，界面却一律说长了 —— 描述与事实相反，
+         * 用户会以为是"成品超长"而去反复调整参数。
+         * 现在用带符号差值：>0 长了、<0 短了、|差| < 0.15s 不提示。
+         * 展示同时保留实际时长（actual）与请求时长（fmtClock(du)）。 */
+        const drift = r.duration ? (r.duration - du) : 0;
+        S.set(status, 'done', T('完成：') + actual + '，' + fmtBytes(r.size) + ' → ' + r.out);
+        if (Math.abs(drift) > 0.15) {
+          const dirWord = drift > 0 ? T('长了') : T('短了');
+          status.textContent += T('（比请求的 ') + fmtClock(du) + ' ' + dirWord + ' '
+            + Math.abs(drift).toFixed(2) + T(' 秒，快速模式会把起点吸附到最近的关键帧）');
+          status.style.color = 'var(--warning-text)';
+        }
+        if (onScreen) toast(T('裁剪完成'), 'success');
+      }
+      function handleTrimFailure(e, runToken) {
+        /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
+        if (runToken !== trimRunSeq) return;
+        /* 任务中心点了取消（JOB.KILL）时 TRIM 以带 code=CANCELLED 的错误 reject，
+         * 这不是失败；不要把「失败：任务已按你的操作停止」与红色错误 toast 印给用户。 */
+        if (e && e.code === 'CANCELLED') {
+          S.set(status, 'cancelled', T('已取消裁剪（残片已清理）'));
+          status.style.color = '';
+        } else {
+          S.set(status, 'error', T('失败：') + window.api.errText(e));
+          status.style.color = 'var(--danger-text)';
+          if (onScreen) toast(window.api.errText(e), 'error');
+        }
+      }
+      function finishTrimRun(runToken, unsub) {
+        jobStarted = false;
+        /* 【过期的那趟不许改界面】用户点了取消或切走了，界面属于下一趟。 */
+        if (runToken === trimRunSeq) {
+          /* 复位必须无条件执行 —— 包括"参数无效"这类早退路径，
+           * 否则按钮会永久禁用、用户以为工具坏了。 */
+          running = false; goBtn.disabled = false; cancelBtn.disabled = true;
+          try { picker.setLocked(false); } catch (e) {}
+          try { prog.hide(); } catch (e) {}
+        }
+        if (unsub) { try { unsub(); } catch (e) {} }
+        if (pageUnsub === unsub) pageUnsub = null;
+      }
       async function run() {
         if (running) return;
         if (!picker.count) return toast(T('请先选择视频'), 'warn');
@@ -418,27 +505,13 @@
           const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
           if (runToken !== trimRunSeq) return;   // 预检期间被取消/切页
           if (!st.ffmpeg) {
-          toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn');
-          window.App.openTool('ffmpeg-setup');
-          return;
-        }
-          const src = picker.paths[0];
-          const start = parseClock(startIn.value);
-          const du = parseClock(durIn.value);
-          if (!isFinite(start) || start < 0) return toast(T('起点无效，请用 mm:ss.mmm 或秒数'), 'warn');
-          if (!isFinite(du) || du <= 0) return toast(T('时长无效，请用 mm:ss.mmm 或秒数'), 'warn');
-          if (meta && meta.duration > 0 && start >= meta.duration) {
-          return toast(T('起点超过了视频长度（') + fmtClock(meta.duration) + '）', 'warn');
-        }
-
-          /* 输出路径：源文件名 + _trim + 原扩展名，走 fs:unique-path 保证不覆盖。
-           * 【为什么保留原扩展名】copy 模式下流复制不改容器格式，
-           * 把 mkv 改成 mp4 会得到一个扩展名说谎的文件；
-           * encode 模式下输出永远是 mp4 容器，所以那种情况才换扩展名。 */
-          const mode = modeSel.value;
-          const base = src.replace(/\.[^.\\/]+$/, '');
-          const ext = mode === 'copy' ? (src.match(/\.[^.\\/]+$/) || ['.mp4'])[0] : '.mp4';
-          const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, base + '_trim' + ext);
+            toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn');
+            window.App.openTool('ffmpeg-setup');
+            return;
+          }
+          const params = readTrimParams();
+          if (params.error) return toast(params.error, 'warn');
+          const out = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, params.outPath);
           /* UNIQUE_PATH 期间切页：不再启动 ffmpeg（finally 负责复位 running/按钮）。 */
           if (runToken !== trimRunSeq) return;
 
@@ -446,82 +519,28 @@
           picker.setLocked(true); prog.show(); prog.set(0);
           S.set(status, 'running', T('处理中…')); status.style.color = '';
           runJobId = null;
-          unsub = window.JobPrefix.subscribe('vtr', (d) => {
-          const jid = String(d.id || '');
-          if (runToken !== trimRunSeq) {
-            if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
-            try { unsub(); } catch (e) {}
-            if (pageUnsub === unsub) pageUnsub = null;
-            return;
-          }
-          if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
-          try {
-            const j = JSON.parse(d.data);
-            if (j.pct != null) prog.set(j.pct);
-          } catch (e) {}
-        });
+          unsub = window.JobPrefix.subscribe('vtr', (d) => handleTrimProgress(d, runToken, unsub));
           /* 【交给页面级清理，不在这里追加 App.onCleanup】
            * 见 pageCleanup 的说明：在这里注册会挂到"当前页面"的全局队列，
            * 用户已切页时就成了新页面的负担。 */
           pageUnsub = unsub;
           if (runToken !== trimRunSeq) return;
           jobStarted = true;
-        try {
-          const r = await invoke(Channels.CHANNELS.FFMPEG.TRIM, {
-            input: src, out, start, duration: du, mode
-          });
-          /* 【过期的那趟不许写界面】用户点取消/切页时 pageCleanup 已递增
-           * trimRunSeq，TRIM 会以「已取消」reject。旧实现直接进 catch，
-           * 把「失败：已取消」和红 toast 印在用户已经切到的页面上 ——
-           * 而在那一页他并没有发起过任何裁剪。 */
-          if (runToken !== trimRunSeq) return;
-          prog.set(100);
-          /* 【必须显示"实际时长"而不是"请求时长"】
-           * 快速模式会把起点吸附到关键帧，成品与实际要求可能差一两秒。
-           * 实测：请求从 3.0s 切 2 秒，copy 模式下成品是 3.08 秒。
-           * 界面若只回显用户填的 2.00 秒，他下次就不敢信这个工具了。 */
-          const actual = r.duration ? fmtClock(r.duration) : fmtClock(du);
-          /* 【方向必须如实：短了就说短了】
-           * 原来用 Math.abs 再固定写「长了」。快速模式吸附关键帧后
-           * 实际**常常比请求短**，界面却一律说长了 —— 描述与事实相反，
-           * 用户会以为是"成品超长"而去反复调整参数。
-           * 现在用带符号差值：>0 长了、<0 短了、|差| < 0.15s 不提示。
-           * 展示同时保留实际时长（actual）与请求时长（fmtClock(du)）。 */
-          const drift = r.duration ? (r.duration - du) : 0;
-          S.set(status, 'done', T('完成：') + actual + '，' + fmtBytes(r.size) + ' → ' + r.out);
-          if (Math.abs(drift) > 0.15) {
-            const dirWord = drift > 0 ? T('长了') : T('短了');
-            status.textContent += T('（比请求的 ') + fmtClock(du) + ' ' + dirWord + ' '
-              + Math.abs(drift).toFixed(2) + T(' 秒，快速模式会把起点吸附到最近的关键帧）');
-            status.style.color = 'var(--warning-text)';
+          try {
+            const r = await invoke(Channels.CHANNELS.FFMPEG.TRIM, {
+              input: params.src, out, start: params.start, duration: params.du, mode: params.mode
+            });
+            /* 【过期的那趟不许写界面】用户点取消/切页时 pageCleanup 已递增
+             * trimRunSeq，TRIM 会以「已取消」reject。旧实现直接进 catch，
+             * 把「失败：已取消」和红 toast 印在用户已经切到的页面上 ——
+             * 而在那一页他并没有发起过任何裁剪。 */
+            if (runToken !== trimRunSeq) return;
+            showTrimSuccess(r, params.du);
+          } catch (e) {
+            handleTrimFailure(e, runToken);
           }
-          if (onScreen) toast(T('裁剪完成'), 'success');
-        } catch (e) {
-          /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */
-          if (runToken !== trimRunSeq) return;
-          /* 任务中心点了取消（JOB.KILL）时 TRIM 以带 code=CANCELLED 的错误 reject，
-           * 这不是失败；不要把「失败：任务已按你的操作停止」与红色错误 toast 印给用户。 */
-          if (e && e.code === 'CANCELLED') {
-            S.set(status, 'cancelled', T('已取消裁剪（残片已清理）'));
-            status.style.color = '';
-          } else {
-            S.set(status, 'error', T('失败：') + window.api.errText(e));
-            status.style.color = 'var(--danger-text)';
-            if (onScreen) toast(window.api.errText(e), 'error');
-          }
-        }
         } finally {
-          jobStarted = false;
-          /* 【过期的那趟不许改界面】用户点了取消或切走了，界面属于下一趟。 */
-          if (runToken === trimRunSeq) {
-            /* 复位必须无条件执行 —— 包括"参数无效"这类早退路径，
-             * 否则按钮会永久禁用、用户以为工具坏了。 */
-            running = false; goBtn.disabled = false; cancelBtn.disabled = true;
-            try { picker.setLocked(false); } catch (e) {}
-            try { prog.hide(); } catch (e) {}
-          }
-          if (unsub) { try { unsub(); } catch (e) {} }
-          if (pageUnsub === unsub) pageUnsub = null;
+          finishTrimRun(runToken, unsub);
         }
       }
 

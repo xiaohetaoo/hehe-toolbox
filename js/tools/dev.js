@@ -20,51 +20,61 @@
       let updating = false;
       let currentRgb = [22, 93, 255];
       const lumEl = h('div', { style: { marginTop: '8px', fontSize: '14px', fontWeight: 500 } });
+      function parseRgbColor(raw) {
+        const m = raw.match(/(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/);
+        if (!m) throw new Error(T('RGB 需要「r, g, b」三个数字'));
+        const rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+        if (rgb.some(x => !Number.isFinite(x) || x < 0 || x > 255)) throw new Error(T('RGB 每个分量必须在 0–255 之间'));
+        return rgb.map(Math.round);
+      }
+      function parseHslHsvColor(raw, from) {
+        const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
+        if (!m) throw new Error(T('请输入「数字, 数字, 数字」'));
+        const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
+        if (![a, b, c].every(Number.isFinite) || b < 0 || b > 100 || c < 0 || c > 100) {
+          throw new Error(T('百分比分量必须在 0–100 之间'));
+        }
+        const got = from === 'hsl' ? C.hslToRgb(a, b, c) : C.hsvToRgb(a, b, c);
+        return got.map((x) => C.clampByte(x));
+      }
+      function parseCmykColor(raw) {
+        const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
+        if (!m) throw new Error(T('CMYK 需要「c, m, y, k」四个数字'));
+        const vals = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+        if (vals.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) throw new Error(T('CMYK 分量必须在 0–100 之间'));
+        return C.cmykToRgb(vals[0], vals[1], vals[2], vals[3]).map((x) => C.clampByte(x));
+      }
+      function parseColorValue(from, raw) {
+        if (from === 'hex') return C.hexToRgb(raw);
+        if (from === 'rgb') return parseRgbColor(raw);
+        if (from === 'hsl' || from === 'hsv') return parseHslHsvColor(raw, from);
+        if (from === 'cmyk') return parseCmykColor(raw);
+        throw new Error(T('未知颜色格式'));
+      }
+      function applyColorValue(from, rgb) {
+        const [r, g, b] = rgb;
+        currentRgb = [r, g, b];
+        const hex = C.rgbToHex(r, g, b);
+        preview.style.background = hex;
+        const [hh, ss, ll] = C.rgbToHsl(r, g, b);
+        const [hv, sv, vv] = C.rgbToHsv(r, g, b);
+        const [cc, mm, yy, kk] = C.rgbToCmyk(r, g, b);
+        if (from !== 'hex') inputs.hex.value = hex;
+        if (from !== 'rgb') inputs.rgb.value = `${r}, ${g}, ${b}`;
+        if (from !== 'hsl') inputs.hsl.value = `${hh}, ${ss}%, ${ll}%`;
+        if (from !== 'hsv') inputs.hsv.value = `${hv}, ${sv}%, ${vv}%`;
+        if (from !== 'cmyk') inputs.cmyk.value = `${cc}%, ${mm}%, ${yy}%, ${kk}%`;
+        lumEl.textContent = T('亮度参考文本 · 对比度自检（点击色块可复制）');
+        lumEl.style.color = hex;
+        renderDerived(rgb);
+      }
       function update(from, val) {
         if (updating) return;
         updating = true;
         try {
           const raw = String(val == null ? '' : val).trim();
           if (!raw) { lumEl.textContent = ''; updating = false; return; }
-          let rgb;
-          if (from === 'hex') rgb = C.hexToRgb(raw);
-          else if (from === 'rgb') {
-            const m = raw.match(/(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error(T('RGB 需要「r, g, b」三个数字'));
-            rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
-            if (rgb.some(x => !Number.isFinite(x) || x < 0 || x > 255)) throw new Error(T('RGB 每个分量必须在 0–255 之间'));
-            rgb = rgb.map(Math.round);
-          } else if (from === 'hsl' || from === 'hsv') {
-            const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error(T('请输入「数字, 数字, 数字」'));
-            const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
-            if (![a, b, c].every(Number.isFinite) || b < 0 || b > 100 || c < 0 || c > 100) {
-              throw new Error(T('百分比分量必须在 0–100 之间'));
-            }
-            const got = from === 'hsl' ? C.hslToRgb(a, b, c) : C.hsvToRgb(a, b, c);
-            rgb = got.map((x) => C.clampByte(x));
-          } else if (from === 'cmyk') {
-            const m = raw.match(/(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)/);
-            if (!m) throw new Error(T('CMYK 需要「c, m, y, k」四个数字'));
-            const vals = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
-            if (vals.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) throw new Error(T('CMYK 分量必须在 0–100 之间'));
-            rgb = C.cmykToRgb(vals[0], vals[1], vals[2], vals[3]).map((x) => C.clampByte(x));
-          }
-          const [r, g, b] = rgb;
-          currentRgb = [r, g, b];
-          const hex = C.rgbToHex(r, g, b);
-          preview.style.background = hex;
-          const [hh, ss, ll] = C.rgbToHsl(r, g, b);
-          const [hv, sv, vv] = C.rgbToHsv(r, g, b);
-          const [cc, mm, yy, kk] = C.rgbToCmyk(r, g, b);
-          if (from !== 'hex') inputs.hex.value = hex;
-          if (from !== 'rgb') inputs.rgb.value = `${r}, ${g}, ${b}`;
-          if (from !== 'hsl') inputs.hsl.value = `${hh}, ${ss}%, ${ll}%`;
-          if (from !== 'hsv') inputs.hsv.value = `${hv}, ${sv}%, ${vv}%`;
-          if (from !== 'cmyk') inputs.cmyk.value = `${cc}%, ${mm}%, ${yy}%, ${kk}%`;
-          lumEl.textContent = T('亮度参考文本 · 对比度自检（点击色块可复制）');
-          lumEl.style.color = hex;
-          renderDerived(rgb);
+          applyColorValue(from, parseColorValue(from, raw));
         } catch (e) {
           /* 【非法输入不能静默】原来这里只有空 catch：用户把 HEX 写成
            * `#12`、RGB 写成 `999,0,0` 时，预览仍停在上一组颜色、亮度文本
@@ -586,66 +596,80 @@
        *   · 两边还共用一个值：改字符串长度就等于改随机数下限。
        * 现在长度单独一个 lenIn，默认 16。 */
       const lenIn = h('input', { type: 'number', class: 'input input-sm', value: '16', min: '1', max: '65536', style: { width: '90px' }, 'data-role': 'str-len' });
-      function gen(kind) {
-        let n = Math.min(1000, Math.max(1, parseInt(countIn.value) || 10));
-        const lines = [];
-        /* 【条数 × 长度 才是真正的规模】
-         * 两个上限各自合法时叠起来仍然能爆：1000 条 × 65536 字符 = 6500 万字符
-         * （约 130MB 的字符串），拼进 textarea 会让整个页面卡死几十秒甚至 OOM。
-         * 这里加一个总量上限，按长度反推最多能生成几条，并如实告知被截断。 */
+      function randomNumberLine() {
+        /* 【上限 0 是合法值】旧写法 `parseInt(rangeB.value) || 100` 会把
+         * 用户填的 0 改成 100，想生成 0~0 的水印编号时永远得到 0~100。 */
+        const aRaw = parseInt(rangeA.value, 10), bRaw = parseInt(rangeB.value, 10);
+        let a = Number.isFinite(aRaw) ? aRaw : 0, b = Number.isFinite(bRaw) ? bRaw : 100;
+        /* 【下限大于上限时要对调】原来直接算 b-a+1：用户把 100 填在前、
+         * 10 填在后时 b-a+1 = -89，Math.random() 乘负数得到负值，
+         * 「随机数」就变成了小于下限的数（100~10 会生成 10 以下的数）。
+         * 对调是最符合直觉的处理：用户只是把区间写反了。 */
+        if (a > b) { const t = a; a = b; b = t; }
+        return String(Math.floor(Math.random() * (b - a + 1)) + a);
+      }
+      function prepareStringGen(n) {
         const STR_TOTAL_CAP = 2 * 1000 * 1000;
-        for (let i = 0; i < n; i++) {
-          if (kind === 'uuid') lines.push(uuid());
-          else if (kind === 'num') {
-            /* 【上限 0 是合法值】旧写法 `parseInt(rangeB.value) || 100` 会把
-             * 用户填的 0 改成 100，想生成 0~0 的水印编号时永远得到 0~100。 */
-            const aRaw = parseInt(rangeA.value, 10), bRaw = parseInt(rangeB.value, 10);
-            let a = Number.isFinite(aRaw) ? aRaw : 0, b = Number.isFinite(bRaw) ? bRaw : 100;
-            /* 【下限大于上限时要对调】原来直接算 b-a+1：用户把 100 填在前、
-             * 10 填在后时 b-a+1 = -89，Math.random() 乘负数得到负值，
-             * 「随机数」就变成了小于下限的数（100~10 会生成 10 以下的数）。
-             * 对调是最符合直觉的处理：用户只是把区间写反了。 */
-            if (a > b) { const t = a; a = b; b = t; }
-            lines.push(String(Math.floor(Math.random() * (b - a + 1)) + a));
-          } else if (kind === 'str') {
-            // crypto.getRandomValues 单次上限 65536 字节，超了抛 QuotaExceededError
-            // （长度填 10 万会直接报错且 gen() 无 try/catch，用户看不到任何提示）。
-            // 这里钳到 65536，并分块填充避免一次申请过大。
-            const wantLen = parseInt(lenIn.value, 10) || 16;
-            const len = Math.max(1, Math.min(65536, wantLen));
-            /* 首次进入字符串分支时按总量上限收紧条数（见 STR_TOTAL_CAP 的说明） */
-            const maxByCap = Math.max(1, Math.floor(STR_TOTAL_CAP / len));
-            if (i === 0 && n > maxByCap) {
-              toast(T('长度 {v0} 时最多生成 {v1} 条（总量 200 万字符），已按上限截断', { v0: len, v1: maxByCap }), 'warn', 3000);
-              n = maxByCap;
-            }
-            const cs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-            const arr = new Uint32Array(len);
-            const CHUNK = 16384;
-            /* eslint-disable-next-line no-shadow -- 循环变量 i 与外层同名。内层作用域只有循环体，不存在"想读外层却读到内层"的路径；改名会让这段与相邻代码写法不一致，收益只是消除告警。已逐行确认无语义影响。 */
-            for (let i = 0; i < len; i += CHUNK) {
-              crypto.getRandomValues(arr.subarray(i, Math.min(i + CHUNK, len)));
-            }
-            /* 【提示只能弹一次】原来这句在 1000 次的循环体里：长度填 10 万时
-             * 每生成一条就 toast 一次「长度上限 65536」，屏幕被同一条提示糊满、
-             * 生成过程也被拖慢。只在第一条时提示。 */
-            if (i === 0 && wantLen > len) toast(T('长度上限 65536'), 'warn');
-            lines.push([...arr].map(x => cs[x % cs.length]).join(''));
-          } else if (kind === 'phone') {
-            const prefixes = ['130','131','132','133','135','136','137','138','139','150','151','152','155','157','158','159','170','176','177','178','180','181','182','185','186','187','188','189','191','198'];
-            const p = prefixes[Math.floor(Math.random() * prefixes.length)];
-            lines.push(p + String(Math.floor(Math.random() * 1e8)).padStart(8, '0'));
-          } else if (kind === 'name') {
-            const surnames = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜';
-            const given = '伟芳娜秀英敏静丽强磊军洋勇艳杰娟涛明超霞平刚桂华建文军鑫宇浩然子轩雨桐思远';
-            lines.push(surnames[Math.floor(Math.random() * surnames.length)] + given[Math.floor(Math.random() * given.length)] + (Math.random() > 0.5 ? given[Math.floor(Math.random() * given.length)] : ''));
-          }
+        const wantLen = parseInt(lenIn.value, 10) || 16;
+        const len = Math.max(1, Math.min(65536, wantLen));
+        /* 首次进入字符串分支时按总量上限收紧条数（见 STR_TOTAL_CAP 的说明） */
+        const maxByCap = Math.max(1, Math.floor(STR_TOTAL_CAP / len));
+        if (n > maxByCap) {
+          toast(T('长度 {v0} 时最多生成 {v1} 条（总量 200 万字符），已按上限截断', { v0: len, v1: maxByCap }), 'warn', 3000);
+          n = maxByCap;
         }
+        /* 【提示只能弹一次】原来这句在 1000 次的循环体里：长度填 10 万时
+         * 每生成一条就 toast 一次「长度上限 65536」，屏幕被同一条提示糊满、
+         * 生成过程也被拖慢。只在第一条时提示。 */
+        if (wantLen > len) toast(T('长度上限 65536'), 'warn');
+        return { n, len };
+      }
+      function randomStringLine(len) {
+        const cs = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        const arr = new Uint32Array(len);
+        const CHUNK = 16384;
+        for (let i = 0; i < len; i += CHUNK) {
+          crypto.getRandomValues(arr.subarray(i, Math.min(i + CHUNK, len)));
+        }
+        return [...arr].map(x => cs[x % cs.length]).join('');
+      }
+      function randomPhoneLine() {
+        const prefixes = ['130','131','132','133','135','136','137','138','139','150','151','152','155','157','158','159','170','176','177','178','180','181','182','185','186','187','188','189','191','198'];
+        const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+        return p + String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+      }
+      function randomNameLine() {
+        const surnames = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜';
+        const given = '伟芳娜秀英敏静丽强磊军洋勇艳杰娟涛明超霞平刚桂华建文军鑫宇浩然子轩雨桐思远';
+        return surnames[Math.floor(Math.random() * surnames.length)] + given[Math.floor(Math.random() * given.length)] + (Math.random() > 0.5 ? given[Math.floor(Math.random() * given.length)] : '');
+      }
+      function showGenResult(lines) {
         out.innerHTML = '';
         const ta = h('textarea', { class: 'pane-ta readonly', readonly: true, style: { minHeight: '220px' } });
         ta.value = lines.join('\n');
         out.appendChild(div('form-row', btn(T('复制全部'), 'btn-sm btn-secondary', () => copyText(ta.value)), h('span', { class: 'field-hint' }, T('{v0} 条', { v0: lines.length }))));
         out.appendChild(ta);
+      }
+      function gen(kind) {
+        let n = Math.min(1000, Math.max(1, parseInt(countIn.value) || 10));
+        let strLen = 0;
+        if (kind === 'str') {
+          const cfg = prepareStringGen(n);
+          n = cfg.n; strLen = cfg.len;
+        }
+        const lines = [];
+        /* 【条数 × 长度 才是真正的规模】
+         * 两个上限各自合法时叠起来仍然能爆：1000 条 × 65536 字符 = 6500 万字符
+         * （约 130MB 的字符串），拼进 textarea 会让整个页面卡死几十秒甚至 OOM。
+         * 这里加一个总量上限，按长度反推最多能生成几条，并如实告知被截断。 */
+        for (let i = 0; i < n; i++) {
+          if (kind === 'uuid') lines.push(uuid());
+          else if (kind === 'num') lines.push(randomNumberLine());
+          else if (kind === 'str') lines.push(randomStringLine(strLen));
+          else if (kind === 'phone') lines.push(randomPhoneLine());
+          else if (kind === 'name') lines.push(randomNameLine());
+        }
+        showGenResult(lines);
       }
       page.appendChild(div('card', div('card-title', T('数量')), countIn));
       page.appendChild(div('card', div('card-title', T('生成')),
