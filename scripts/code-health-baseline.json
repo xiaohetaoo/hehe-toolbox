@@ -60,9 +60,9 @@
     "max": 15
   },
   "js/tools/net-tools.js": {
-    "lines": 1195,
-    "over": 6,
-    "max": 24
+    "lines": 1215,
+    "over": 0,
+    "max": 15
   },
   "js/tools/office.js": {
     "lines": 919,

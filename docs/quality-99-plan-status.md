@@ -411,3 +411,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 21 个超标文件 / 54 个高复杂度函数收紧到 **21 个超标文件 / 49 个高复杂度函数**（357 文件 / 90,684 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.5 s）、`test-all-tools-render` 240/240、`test-markdown-sanitize` 4/0、`test-reentry-guard` 15/0、`test-round12-fixes` 5/0、`test-round22-fixes` 8/0、`test-round24-fixes` 49/0、`test-round28-fixes` 10/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-round-fixes` 18/0、`test-tool-loader` 6/0 通过。
 - 未完成（如实）：仍有 49 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`js/tools/net-tools.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R377 高复杂度模块收敛第二十三批：21 超标文件 / 43 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/tools/net-tools.js` 6 个超标函数全部清零（最高 24→15）：路由追踪开始回调抽出清订阅、杀旧任务与错误呈现 helper；端口占用查询抽出 netstat 行解析、stale 判定与进程表构建 helper；测速页 run 抽出成功回写、轮次收尾、任务 ID 前缀认领与流事件处理 helper；下载器 start 抽出输出路径解析、下载执行、过期清理、失败提示、收尾复位与流事件完成 helper（均保留在 `start` 内以兼容测试源码抽取自包含要求）。同时移除 4 条已失效的 `eslint-disable-next-line no-shadow` 注释，`npm run lint` 零警告。
+- 代码健康：`scripts/code-health-baseline.json` 从 21 个超标文件 / 49 个高复杂度函数收紧到 **21 个超标文件 / 43 个高复杂度函数**（357 文件 / 90,704 行），无放宽条目。
+- 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4、`test-all-tools-render` 240/240、`test-download-finish` 7/0、`test-download-finish` 行为抽取、`test-round13-fixes` D5、`test-round14-fixes` S7、`test-round16-behavior` C3/C6、`test-round24-fixes` 49/0、`test-round25-fixes` 26/0、`test-round28-fixes` 10/0、`test-round29-fixes` R29、`test-round35-fixes` 214/0、`test-net-error-text` 9/0、`test-job-continue-wiring` 13/0、`test-job-prefix-sync` 9/0、`test-r340-perf` 6/0 通过（`test-destructive` 的 `writeFileAtomic` 备份搬回断言为既有失败，与本次改动无关）。
+- 未完成（如实）：仍有 43 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

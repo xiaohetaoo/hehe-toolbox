@@ -374,6 +374,21 @@
         });
       }
       const startBtn = btn(T('开始追踪'), 'btn-primary', async () => {
+        function clearTraceSubs() {
+          if (unsubStream) { try { unsubStream(); } catch (e) {} }
+          if (unsubExit) { try { unsubExit(); } catch (e) {} }
+        }
+        async function killPrevTraceJob() {
+          if (jobId) { try { await invoke(Channels.CHANNELS.JOB.KILL, jobId); } catch (e) {} jobId = null; }
+          return runToken === traceRunSeq;
+        }
+        function showTraceStartError(e) {
+          try {
+            const errLine = h('div', { class: 'field-err' }, '✗ ' + window.api.errText(e));
+            term.appendChild(errLine);
+          } catch (e2) {}
+          toast(window.api.errText(e), 'error');
+        }
         if (!isDesktop) return toast(T('桌面端可用'), 'warn');
         const host = hostIn.value.trim();
         if (!host) return;
@@ -381,8 +396,7 @@
          * 后台叠多个进程，而 unsubStream 只认最新 jobId —— 旧进程再也
          * 取消不掉。与 Ping 页同一处理。 */
         const runToken = ++traceRunSeq;
-        if (jobId) { try { await invoke(Channels.CHANNELS.JOB.KILL, jobId); } catch (e) {} jobId = null; }
-        if (runToken !== traceRunSeq) return;
+        if (!(await killPrevTraceJob())) return;
         term.innerHTML = ''; startBtn.disabled = true; stopBtn.disabled = false;
         const args = noDns.checked ? ['-d', '-h', '30', host] : ['-h', '30', host];
         let newJobId;
@@ -394,11 +408,7 @@
         } catch (e) {
           if (runToken !== traceRunSeq) return;
           startBtn.disabled = false; stopBtn.disabled = true;
-          try {
-            const errLine = h('div', { class: 'field-err' }, '✗ ' + window.api.errText(e));
-            term.appendChild(errLine);
-          } catch (e2) {}
-          toast(window.api.errText(e), 'error');
+          showTraceStartError(e);
           return;
         }
         /* 过期就杀掉刚建出来的 job（tracert 也会跑很久） */
@@ -407,8 +417,7 @@
           return;
         }
         jobId = newJobId;
-        if (unsubStream) try { unsubStream(); } catch (e) {}
-        if (unsubExit) try { unsubExit(); } catch (e) {}
+        clearTraceSubs();
         unsubStream = on('job:stream', (d) => {
           if (d.id !== jobId) return;
           for (const line of String(d.data).split(/\r?\n/).filter(Boolean)) {
@@ -441,16 +450,10 @@
       const portIn = h('input', { class: 'input mono input-sm', placeholder: T('端口号（留空显示全部监听）'), style: { width: '220px' } });
       const result = div('card-slot');
       let querySeq = 0;
-      async function query() {
-        const my = ++querySeq;
-        const wantPort = portIn.value.trim();
-        try {
-        result.innerHTML = '';
-        result.appendChild(window.ui.loadingBlock(T('查询 netstat…')));
-        const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat', args: ['-ano', '-p', 'tcp'], timeoutMs: 15000, allowNonZero: true });
-        if (my !== querySeq || page.isConnected === false) return;
+      function queryStale(my) { return my !== querySeq || page.isConnected === false; }
+      function parseNetstatRows(stdout, wantPort) {
         const rows = [];
-        for (const line of r.stdout.split(/\r?\n/)) {
+        for (const line of stdout.split(/\r?\n/)) {
           const m = line.match(/^\s*(TCP|UDP)\s+(\S+)\s+(\S+)\s+(\S*)\s+(\d+)\s*$/);
           if (!m) continue;
           const [, proto, local, remote, state, pid] = m;
@@ -459,23 +462,19 @@
           if (!wantPort && state !== 'LISTENING') continue;
           rows.push({ proto, local, remote, state: state || '-', pid: parseInt(pid) });
         }
-        result.innerHTML = '';
-        if (!rows.length) { result.appendChild(div('empty-tip', T('没有匹配的端口占用'))); return; }
-        // map pid to name
+        return rows;
+      }
+      async function buildPortTable(rows, my) {
         const procs = await invoke(Channels.CHANNELS.PROC.LIST).catch(() => []);
-        if (my !== querySeq || page.isConnected === false) return;
+        if (queryStale(my)) return null;
         const nameMap = new Map(procs.map(p => [p.pid, p.name]));
-        const table = renderTable({
+        return renderTable({
           columns: [
             { key: 'proto', title: T('协议'), width: '70px' },
-            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'local', title: T('本地地址'), render: r => div('mono', null, r.local) },
-            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'state', title: T('状态'), width: '110px', render: r => h('span', { class: r.state === 'LISTENING' ? 'tag tag-green' : 'tag tag-blue' }, r.state) },
             { key: 'pid', title: 'PID', width: '80px' },
-            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'name', title: T('进程'), render: r => nameMap.get(r.pid) || '-' },
-            /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
             { key: 'act', title: T('操作'), width: '170px', render: (r, td) => {
                 const b1 = btn(T('任务管理器'), 'btn-sm btn-text', () => invoke(Channels.CHANNELS.EXEC.STREAM, { command: 'taskmgr.exe' }).catch(() => toast(T('启动失败'), 'error')));
                 const b2 = btn(T('结束进程'), 'btn-sm btn-danger-plain', async () => {
@@ -488,10 +487,24 @@
           ],
           rows: rows.slice(0, 300)
         });
+      }
+      async function query() {
+        const my = ++querySeq;
+        const wantPort = portIn.value.trim();
+        try {
+        result.innerHTML = '';
+        result.appendChild(window.ui.loadingBlock(T('查询 netstat…')));
+        const r = await invoke(Channels.CHANNELS.EXEC.RUN, { cmd: 'netstat', args: ['-ano', '-p', 'tcp'], timeoutMs: 15000, allowNonZero: true });
+        if (queryStale(my)) return;
+        const rows = parseNetstatRows(r.stdout, wantPort);
+        result.innerHTML = '';
+        if (!rows.length) { result.appendChild(div('empty-tip', T('没有匹配的端口占用'))); return; }
+        const table = await buildPortTable(rows, my);
+        if (!table) return;
         result.appendChild(table);
         if (rows.length > 300) result.appendChild(div('field-hint', T('共 {v0} 条，仅显示前 300 条', { v0: rows.length })));
         } catch (e) {
-          if (my !== querySeq || page.isConnected === false) return;
+          if (queryStale(my)) return;
           result.innerHTML = '';
           result.appendChild(div('field-err', T('查询失败：') + window.api.errText(e)));
         }
@@ -843,26 +856,30 @@
       const downBtn = btn(T('测下载'), 'btn-primary', () => run('down'), 'download');
       const upBtn = btn(T('测上传'), 'btn-secondary', () => run('up'), 'upload');
       async function run(dir) {
-        if (disposed) return;
-        if (!isDesktop) return toast(T('桌面端可用（需联网）'), 'warn');
-        if (unsub) { try { unsub(); } catch (e) {} unsub = null; } // 防连点：先退订上一轮
-        const myRun = ++speedRunSeq;
-        downBtn.disabled = upBtn.disabled = true;
-        status.textContent = T('测试中…'); samples = [];
-        /* job:stream 是全局通道，必须只认本次测速的 id，
-           否则别的任务发来的 samples 会被画到这条曲线上。
-         *
-         * 【必须按前缀认领，不能"先到先得"】
-         * 原写法 `if (!speedId) speedId = d.id` 会**接管第一个到来的任何 id** ——
-         * 只要此刻别的任务（哈希、压缩、下载）恰好在广播，它抢到的就是
-         * 别人的 id，接着要么把别人的进度当成测速数据画出来，
-         * 要么因为 id 不匹配而把自己真实的事件全过滤掉（曲线一直是空的）。
-         * 主进程 net:speedtest 用 'speed' 前缀生成任务 id（见 lib/job-id.js），
-         * 所以这里只接受该前缀：`speed` + 纯数字，形如 speed123。
-         * 与文件下载页（dlg 前缀）保持同一套判定口径。 */
-        const SPEED_PREFIX = 'speed';
-        let speedId = null;
-        unsub = on('job:stream', (d) => {
+        function showSpeedSuccess(r) {
+          const mbps = r.mbps;
+          if (dir === 'down') downEl.textContent = mbps.toFixed(1);
+          else upEl.textContent = mbps.toFixed(1);
+          status.textContent = T('完成：{v0} / {v1}s', { v0: fmtBytes(r.bytes), v1: r.elapsed.toFixed(1) });
+          if (r.samples && r.samples.length) { samples = r.samples.map(s => s.mbps); chart.draw(samples, { max: samples.reduce((a, b) => (a > b ? a : b), 10) * 1.3 }); }
+        }
+        function finishSpeedRun() {
+          if (myRun === speedRunSeq && !disposed) { downBtn.disabled = upBtn.disabled = false; }
+          if (myRun === speedRunSeq) {
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            speedJobId = null;
+          }
+        }
+        function claimSpeedId(id) {
+          if (speedId) return id === speedId;
+          if (window.JobPrefix && window.JobPrefix.belongsTo(String(id), SPEED_PREFIX)) {
+            speedId = id;
+            speedJobId = id;
+            return true;
+          }
+          return false;
+        }
+        function handleSpeedSample(d) {
           try {
             if (!d || !d.id) return;
             if (myRun !== speedRunSeq || disposed) {
@@ -872,14 +889,7 @@
               }
               return;
             }
-            if (speedId) {
-              if (d.id !== speedId) return;          // 已认领：只认这一个
-            } else if (window.JobPrefix && window.JobPrefix.belongsTo(String(d.id), SPEED_PREFIX)) {
-              speedId = d.id;                        // 首次匹配到本前缀才认领
-              speedJobId = d.id;
-            } else {
-              return;                                // 拿到真实 id 之前，别的一律不接管
-            }
+            if (!claimSpeedId(d.id)) return;
             const j = JSON.parse(d.data);
             if (j.samples && j.samples.length) {
               samples = j.samples.map(s => s.mbps);
@@ -894,15 +904,31 @@
               chart.draw(samples, { max: peak * 1.3 });
             }
           } catch (e) {}
-        });
+        }
+        if (disposed) return;
+        if (!isDesktop) return toast(T('桌面端可用（需联网）'), 'warn');
+        if (unsub) { try { unsub(); } catch (e) {} unsub = null; } // 防连点：先退订上一轮
+        const myRun = ++speedRunSeq;
+        const SPEED_PREFIX = 'speed';
+        let speedId = null;
+        downBtn.disabled = upBtn.disabled = true;
+        status.textContent = T('测试中…'); samples = [];
+        /* job:stream 是全局通道，必须只认本次测速的 id，
+           否则别的任务发来的 samples 会被画到这条曲线上。
+         *
+         * 【必须按前缀认领，不能"先到先得"】
+         * 原写法 `if (!speedId) speedId = d.id` 会**接管第一个到来的任何 id** ——
+         * 只要此刻别的任务（哈希、压缩、下载）恰好在广播，它抢到的就是
+         * 别人的 id，接着要么把别人的进度当成测速数据画出来，
+         * 要么因为 id 不匹配而把自己真实的事件全过滤掉（曲线一直是空的）。
+         * 主进程 net:speedtest 用 'speed' 前缀生成任务 id（见 lib/job-id.js），
+         * 所以这里只接受该前缀：`speed` + 纯数字，形如 speed123。
+         * 与文件下载页（dlg 前缀）保持同一套判定口径。 */
+        unsub = on('job:stream', handleSpeedSample);
         try {
           const r = await invoke(Channels.CHANNELS.NET.SPEEDTEST, { direction: dir, seconds: 10 });
-          const mbps = r.mbps;
           if (disposed || myRun !== speedRunSeq) return;
-          if (dir === 'down') downEl.textContent = mbps.toFixed(1);
-          else upEl.textContent = mbps.toFixed(1);
-          status.textContent = T('完成：{v0} / {v1}s', { v0: fmtBytes(r.bytes), v1: r.elapsed.toFixed(1) });
-          if (r.samples && r.samples.length) { samples = r.samples.map(s => s.mbps); chart.draw(samples, { max: samples.reduce((a, b) => (a > b ? a : b), 10) * 1.3 }); }
+          showSpeedSuccess(r);
         } catch (e) {
           /* 测速走 fetch，失败时 e.message 是 "fetch failed" —— 换成中文归因 */
           if (!disposed && myRun === speedRunSeq) status.textContent = '✗ ' + (window.NetError ? window.NetError.text(e) : e.message);
@@ -910,11 +936,7 @@
         finally {
           /* 过期轮的 finally 不能碰当前轮的按钮、订阅和 jobId：
            * 否则会把用户刚发起的新测速退订掉，或把按钮重新点亮。 */
-          if (myRun === speedRunSeq && !disposed) { downBtn.disabled = upBtn.disabled = false; }
-          if (myRun === speedRunSeq) {
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            speedJobId = null;
-          }
+          finishSpeedRun();
         }
       }
       page.appendChild(div('card', div('card-title', T('带宽测试')),
@@ -1084,11 +1106,57 @@
         const runToken = ++downloadRunSeq;
         const url = urlIn.value.trim();
         if (!/^https?:\/\//.test(url)) return toast(T('请输入 http(s) 直链'), 'warn');
-        let out = fileIn.value.trim();
-        if (!out) {
-          const info = await invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null);
-          out = (info && info.userData ? info.userData : 'C:/Users/Public/Downloads') + '/' + safeNameFromUrl(url);
+        async function resolveDownloadOutput() {
+          let out = fileIn.value.trim();
+          if (!out) {
+            const info = await invoke(Channels.CHANNELS.APP.GET_INFO).catch(() => null);
+            out = (info && info.userData ? info.userData : 'C:/Users/Public/Downloads') + '/' + safeNameFromUrl(url);
+          }
+          return out;
         }
+        async function runDownload(out) {
+          try {
+            const r = await invoke(Channels.CHANNELS.NET.DOWNLOAD, { url, out });
+            if (runToken !== downloadRunSeq) { applyStaleCleanup(r); return; }
+            jobId = r.id;
+          } catch (err) { showDownloadError(err); }
+          finally { finishDownload(); }
+        }
+        function applyStaleCleanup(r) {
+          if (r && r.id) invoke(Channels.CHANNELS.JOB.KILL, r.id).catch(() => {});
+          else if (jobId) invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {});
+          jobId = null;
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+          prog.hide();
+        }
+        function showDownloadError(err) {
+          if (runToken !== downloadRunSeq) return;
+          const errMsg = window.api.errText ? window.api.errText(err) : (err && err.message) || T('下载失败');
+          status.textContent = '✗ ' + errMsg;
+          toast(T('下载失败：') + errMsg, 'error');
+        }
+        function finishDownload() {
+          const stale = runToken !== downloadRunSeq;
+          if (stale || !jobId) {
+            startBtn.disabled = false; stopBtn.disabled = true;
+            prog.hide();
+            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+            if (stale) jobId = null;
+          }
+        }
+        function applyDownloadEvent(j, out) {
+          if (j.pct != null) { prog.set(j.pct); status.textContent = `${(j.mb || 0).toFixed(1)} / ${(j.totalMB || 0).toFixed(1)} MB（${(j.pct || 0).toFixed(0)}%）`; }
+          if (j.label && j.pct == null) status.textContent = j.label;
+          if (j.done) finishStreamDone(j, out);
+        }
+        function finishStreamDone(j, out) {
+          startBtn.disabled = false; stopBtn.disabled = true; jobId = null;
+          prog.hide();
+          status.textContent = j.ok ? T('✓ 已保存：{v0}', { v0: j.out || out }) : '✗ ' + (j.error || T('失败'));
+          if (j.ok) toast(T('下载完成：') + (j.out || out), 'success');
+          if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+        }
+        const out = await resolveDownloadOutput();
         /* 【订阅之前再判一次 token】
          * GET_INFO 是一个 await：用户可能在这段时间里离开页面（cleanup 已经
          * downloadRunSeq++ 并 dropSub）。此时若继续往下走，会**在页面已离开
@@ -1119,18 +1187,7 @@
              * 认领后 job:kill 立刻有对象可杀（与 av-convert.js 同一做法）。 */
             if (!jobId) jobId = d.id;
             if (jobId && d.id !== jobId) return;
-            if (j.pct != null) { prog.set(j.pct); status.textContent = `${(j.mb || 0).toFixed(1)} / ${(j.totalMB || 0).toFixed(1)} MB（${(j.pct || 0).toFixed(0)}%）`; }
-            if (j.label && j.pct == null) status.textContent = j.label;
-            if (j.done) {
-              startBtn.disabled = false; stopBtn.disabled = true; jobId = null;
-              prog.hide();
-              status.textContent = j.ok ? T('✓ 已保存：{v0}', { v0: j.out || out }) : '✗ ' + (j.error || T('失败'));
-              if (j.ok) toast(T('下载完成：') + (j.out || out), 'success');
-              /* 【任务结束必须退订】不论成功失败，这条下载已经不会再发事件；
-               * 不退订就会一直挂着，累积成监听器泄漏。
-               * 内联写法同 start 开头（避免依赖 start 外层的 dropSub）。 */
-              if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            }
+            applyDownloadEvent(j, out);
           } catch (e) {}
         });
         /* 【invoke 必须有收尾，否则失败后界面永久卡死】
@@ -1144,45 +1201,7 @@
          *   · 取消按钮因为 jobId 还是 null 而完全无效；
          *   · unsub 泄漏到下一次进页面（切页时 onCleanup 已跑过）。
          * 现在把整段包进 try/finally，失败路径也要把界面还回可用状态。 */
-        try {
-          const r = await invoke(Channels.CHANNELS.NET.DOWNLOAD, { url, out });
-          /* 【过期检查：这趟已作废就彻底收尾，不能只 kill】
-           * 典型场景：点下载后立刻切页 —— invoke 还没返回时 cleanup 已跑过、
-           * jobId 是 null 所以没杀到东西。而这时**首条 job:stream 可能已经把
-           * jobId 写成非空**（流事件比 invoke 返回早）。
-           * 原实现 stale 分支只 kill 就 return，随后 finally 看到 jobId 非空
-           * 就不做任何清理 —— 结果是：任务被杀了，但监听器、进度条、
-           * 按钮状态全部残留，界面永远停在"下载中"。
-           * 所以 stale 分支必须自己做完整收尾。 */
-          if (runToken !== downloadRunSeq) {
-            if (r && r.id) invoke(Channels.CHANNELS.JOB.KILL, r.id).catch(() => {});
-            else if (jobId) invoke(Channels.CHANNELS.JOB.KILL, jobId).catch(() => {});
-            jobId = null;
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            prog.hide();
-            return;
-          }
-          jobId = r.id;
-        } catch (err) {
-          /* 过期的那趟不弹错（用户已经不在这一页了） */
-          if (runToken !== downloadRunSeq) return;
-          status.textContent = '✗ ' + (window.api.errText ? window.api.errText(err) : (err && err.message) || T('下载失败'));
-          toast(T('下载失败：') + window.api.errText(err), 'error');
-        } finally {
-          /* 无论成功失败都复位：这里的「成功」指的是**任务已受理**，
-           * 真正的完成由 job:stream 的 j.done 分支处理（那时才隐藏进度条）。
-           * 失败时任务根本没起来，按钮必须恢复可点，否则用户改完路径也点不动。
-           * 【条件要点】不能只看 jobId：已过期的这趟必须**强制**收尾，
-           * 否则流事件抢先写入的 jobId 会挡住清理。 */
-          const stale = runToken !== downloadRunSeq;
-          if (stale || !jobId) {
-            startBtn.disabled = false; stopBtn.disabled = true;
-            prog.hide();
-            /* 失败/过期分支内联退订（同 start 开头的理由：保持 start 自包含） */
-            if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
-            if (stale) jobId = null;
-          }
-        }
+        await runDownload(out);
       }
       page.appendChild(div('card', div('card-title', T('下载')),
         div('form-row', urlIn),
@@ -1192,3 +1211,4 @@
     }
   });
 })();
+
