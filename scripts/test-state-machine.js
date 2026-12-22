@@ -79,4 +79,40 @@ t('SM3 构造期拒绝未登记初始状态与未登记转移目标，回调异�
   assert.strictEqual(m.current(), 'b');
 });
 
+t('SM4 fs-tx 事务状态表覆盖全部七态，非法转移明确为 false', () => {
+  const tx = require('../lib/fs-tx');
+  assert.deepStrictEqual(Object.keys(tx.TX_TRANSITIONS).sort(),
+    ['blocked', 'committed', 'committing', 'pending', 'restored', 'staged', 'staging']);
+  const legal = [
+    ['pending', 'staging'], ['staging', 'staged'], ['staging', 'pending'],
+    ['staged', 'committing'], ['staged', 'restored'], ['staged', 'blocked'],
+    ['committing', 'committed'], ['committing', 'staged'],
+    ['committed', 'restored'], ['committed', 'staged'],
+  ];
+  for (const [from, to] of legal) assert.strictEqual(tx.canTransitionTx(from, to), true, from + '→' + to + ' 应合法');
+  const illegal = [
+    ['pending', 'committed'], ['pending', 'restored'], ['staging', 'committing'],
+    ['staged', 'pending'], ['committed', 'committing'], ['restored', 'staged'],
+    ['restored', 'pending'], ['blocked', 'staged'], ['blocked', 'restored'],
+  ];
+  for (const [from, to] of illegal) assert.strictEqual(tx.canTransitionTx(from, to), false, from + '→' + to + ' 应非法');
+});
+
+t('SM5 transitionTx 拒绝非法转移并记录日志，合法转移原地更新并返回记录', () => {
+  const tx = require('../lib/fs-tx');
+  const rec = { from: 'a', to: 'b', tmp: 't', state: 'staged' };
+  const warns = [];
+  const oldWarn = console.warn;
+  console.warn = (...args) => { warns.push(args.join(' ')); };
+  let err = null;
+  try { tx.transitionTx(rec, 'pending'); } catch (e) { err = e; } finally { console.warn = oldWarn; }
+  assert.ok(err && err.code === 'FS_TX_BAD_TRANSITION', '非法转移必须抛出稳定错误码');
+  assert.strictEqual(rec.state, 'staged', '非法转移不能改动原状态');
+  assert.ok(warns.some((w) => w.includes('staged') && w.includes('pending')), '非法转移没有记录日志');
+  const rec2 = { from: 'a', to: 'b', tmp: 't', state: 'staged' };
+  const out = tx.transitionTx(rec2, 'committing');
+  assert.strictEqual(out, rec2, '合法转移应原地更新并返回同一条记录');
+  assert.strictEqual(rec2.state, 'committing');
+});
+
 done();

@@ -83,6 +83,30 @@ interface RecoverCtx { entries: TxSnapshot[]; leftover: TxSnapshot[]; failed: Tx
 type StateHandler = (rec: TxSnapshot, ex: ExistingState, ctx: RecoverCtx) => Promise<void>;
 interface RawRecord { from?: unknown; to?: unknown; tmp?: unknown; state?: unknown }
 
+export const TX_TRANSITIONS: Record<TxState, readonly TxState[]> = {
+  pending: ['staging'],
+  staging: ['staged', 'pending'],
+  staged: ['committing', 'restored', 'blocked'],
+  committing: ['committed', 'staged'],
+  committed: ['restored', 'staged'],
+  restored: [],
+  blocked: [],
+};
+
+export function canTransitionTx(from: TxState, to: TxState): boolean {
+  const allowed = TX_TRANSITIONS[from];
+  return !!allowed && allowed.includes(to);
+}
+
+export function transitionTx(rec: TxSnapshot, to: TxState): TxSnapshot {
+  if (!canTransitionTx(rec.state, to)) {
+    console.warn('[fs-tx] 拒绝非法状态转移：' + rec.state + ' → ' + to);
+    throw Object.assign(new Error('非法的事务状态转移：' + rec.state + ' → ' + to), { code: 'FS_TX_BAD_TRANSITION' });
+  }
+  rec.state = to;
+  return rec;
+}
+
 export function validateShape(plan: unknown, path: TxPathOps, norm: (p: string) => string): string[] {
   const errors: string[] = [];
   if (!Array.isArray(plan) || !plan.length) return ['重命名计划为空'];
@@ -176,7 +200,7 @@ export function makeFsTx(deps: FsTxDeps) {
         let occupied = false;
         try { occupied = await pathExists(rec.from); } catch (e) { occupied = true; }
         if (occupied) continue;
-        try { await fsp.rename(rec.to, rec.from); rec.state = 'restored'; }
+        try { await fsp.rename(rec.to, rec.from); transitionTx(rec, 'restored'); }
         catch (e) { blocked.add(rec); restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') }); }
         progressed = true;
       }
@@ -200,7 +224,7 @@ export function makeFsTx(deps: FsTxDeps) {
       let tmpOccupied = true;
       try { tmpOccupied = await pathExists(rec.tmp); } catch (e) { tmpOccupied = true; }
       if (tmpOccupied) continue;
-      try { await fsp.rename(rec.to, rec.tmp); rec.state = 'staged'; }
+      try { await fsp.rename(rec.to, rec.tmp); transitionTx(rec, 'staged'); }
       catch (e) {
         blocked.add(rec);
         restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: '无法暂存待还原文件：' + errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') });
@@ -226,10 +250,10 @@ export function makeFsTx(deps: FsTxDeps) {
           if (!rec.tmp) throw new Error('缺少暂存路径');
           if (norm(rec.tmp) !== norm(rec.from) && await pathExists(rec.from)) continue;  // 稍后重试
           await fsp.rename(rec.tmp, rec.from);
-          rec.state = 'restored';
+          transitionTx(rec, 'restored');
           progressed = true;
         } catch (e) {
-          rec.state = 'blocked';
+          transitionTx(rec, 'blocked');
           restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') });
           progressed = true;
         }
@@ -237,7 +261,7 @@ export function makeFsTx(deps: FsTxDeps) {
       if (progressed) continue;
       for (const rec of pending) {
         if (rec.state !== 'staged') continue;
-        rec.state = 'blocked';
+        transitionTx(rec, 'blocked');
         restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: '原路径被其它文件占用，无法自动还原', code: 'FS_TX_CONFLICT' });
       }
       return;
@@ -247,8 +271,8 @@ export function makeFsTx(deps: FsTxDeps) {
   /* 回滚内存中的本次事务。先把预写状态归位到文件真实所在位置。 */
   async function rollback(records: TxRecord[]): Promise<{ restoreFailures: TxRestoreFailure[]; unresolved: TxRecord[] }> {
     for (const rec of records) {
-      if (rec.state === 'staging') { rec.state = 'pending'; rec.tmp = ''; }
-      else if (rec.state === 'committing') rec.state = 'staged';
+      if (rec.state === 'staging') { transitionTx(rec, 'pending'); rec.tmp = ''; }
+      else if (rec.state === 'committing') transitionTx(rec, 'staged');
     }
     const restoreFailures: TxRestoreFailure[] = [];
     await restoreCommitted(records, new Set<TxSnapshot>(), restoreFailures);
@@ -281,18 +305,18 @@ export function makeFsTx(deps: FsTxDeps) {
     for (const rec of records) {
       try {
         rec.tmp = await tempName(rec.from, rec.seq);
-        rec.state = 'staging';
+        transitionTx(rec, 'staging');
         await journal(snapshot(records));          // 预写：崩溃后据此判断 from 是否已挪走
         await renameSafe(rec.from, rec.tmp);
-        rec.state = 'staged';
+        transitionTx(rec, 'staged');
       } catch (e) { return abort(records, rec, 'stage', e); }
     }
     for (const rec of records) {
       try {
-        rec.state = 'committing';
+        transitionTx(rec, 'committing');
         await journal(snapshot(records));          // 预写：崩溃后据此判断 tmp 是否已变成 to
         await renameSafe(rec.tmp, rec.to);
-        rec.state = 'committed';
+        transitionTx(rec, 'committed');
       } catch (e) { return abort(records, rec, 'commit', e); }
     }
     try { await journal([]); }

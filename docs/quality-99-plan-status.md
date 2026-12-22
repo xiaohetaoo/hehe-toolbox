@@ -459,3 +459,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 测试：`scripts/test-scan-tree.js` 新增 17f–17h，验证真实启动 worker、worker 与内联回退结果逐字段一致、进度字段、取消后拒绝并清理句柄、通过 fs:scan-tree 任务表取消 worker 并清空任务；`scripts/test-round19-fixes.js` 的源码锚点跟随新调用更新，`scripts/test-round25-fixes.js` 保持“先归一化再登记 job”检查窗口覆盖新增参数处理。`scripts/code-health-baseline.json` 收紧 `ipc/fs-ops.js` 1613→1590 行。
 - 验证：`test-scan-tree` 8/0、`test-round19-fixes` 13/0、`test-round25-fixes` 26/0、`test-round28-fixes` 10/0、`test-fs-ops` 16/0、`test-clip-history` 3/0、`test-test-map` 6/0（159/159 模块有直接测试引用）、`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify` 全部通过；代码健康 359 文件/91,097 行/10 个高复杂度函数/21 超标文件。
 - 未完成（如实）：仍有 10 个高复杂度函数待收敛（全部位于核心包禁区），`css/app.css` 因并行 WIP 未拆分；媒体转码/OCR/归档枚举仍需继续迁移或确认子进程边界，状态机接入、覆盖率/变异、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R384 文件事务显式状态转移表与非法转移拒绝（2026-12-23）
+
+- 状态机闭环：`src-node/lib/fs-tx.ts` 新增导出 `TX_TRANSITIONS`、`canTransitionTx`、`transitionTx`，为 pending/staging/staged/committing/committed/restored/blocked 七态定义显式转移表；事务暂存、提交、回滚与恢复中的状态写入全部改走 `transitionTx`，非法转移会写 `console.warn` 日志、保持原状态并抛出 `FS_TX_BAD_TRANSITION`。
+- 测试：`scripts/test-state-machine.js` 新增 SM4/SM5，校验七态表完整、合法转移为真、9 组非法转移为假，以及 `transitionTx` 非法时拒绝并记录日志、合法时原地更新并返回同一条记录。
+- 验证：`node scripts/build-ts.js`、`npm run typecheck:ts`、`test-state-machine` 5/0、`test-fs-tx` 15/0（并行工作区版本）、`test-tx-recovery-startup` 4/0、`test-atomic-write` 4/0、`npm run lint`、`npm run release:verify` 全部通过。
+- 未完成（如实）：核心包禁区仍有 10 个高复杂度函数且重建 core.min.js 会混入并行 WIP；`css/app.css` 未拆分；媒体/目录搬家/归档解压/拖拽/虚拟列表等其余流程状态机接入受核心包与巨型文件棘轮限制；启动 P90 对照、覆盖率/变异、UI 显示环境回归、PDF.js 升级、更新包签名回滚、8 小时浸泡、四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
