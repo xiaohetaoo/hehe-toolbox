@@ -28,7 +28,7 @@ chk(startIdx >= 0, '能定位到单实例锁代码');
 const whole = main.slice(startIdx, startIdx + 1400);
 
 const branchStart = main.indexOf('if (!gotLock)');
-const branchEnd = main.indexOf('} else {', branchStart);
+const branchEnd = main.indexOf('else {', branchStart);
 const branch = main.slice(branchStart, branchEnd);
 chk(branch.length > 0, '能定位到 !gotLock 分支');
 /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */

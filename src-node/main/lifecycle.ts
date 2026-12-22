@@ -1,0 +1,209 @@
+/* 主进程生命周期：测试数据隔离、单实例锁、启动编排、退出清理与崩溃记录入口。 */
+
+interface AppLike {
+  setPath(name: string, value: string): void;
+  requestSingleInstanceLock(): boolean;
+  quit(): void;
+  isReady(): boolean;
+  whenReady(): Promise<void>;
+  on(event: string, listener: (...args: unknown[]) => void): void;
+  getVersion(): string;
+  getPath(name: string): string;
+}
+interface WebContentsLike {
+  isLoading(): boolean;
+  once(event: string, listener: () => void): void;
+}
+interface WinLike { webContents: WebContentsLike }
+interface CrashMarker { startedAt?: string }
+interface CrashLogLike {
+  readMarker(dir: string): CrashMarker | null;
+  writeMarker(dir: string, data: Record<string, unknown>): void;
+  clearMarker(dir: string): void;
+}
+interface LifecycleCtx {
+  app: AppLike;
+  process: NodeJS.Process;
+  BrowserWindow: unknown;
+  path: { join(...parts: string[]): string };
+  fs: unknown;
+  appDir: string;
+  nativeTheme: { themeSource: string };
+  globalShortcut: { unregisterAll(): void };
+  crashLog: CrashLogLike;
+  crashLogDir: () => string;
+  recordCrash: (kind: string, payload: Record<string, unknown>) => void;
+  runSmokeTest: (args: { win: WinLike | null | undefined; app: AppLike; BrowserWindow: unknown; hardenWindow: (...args: unknown[]) => unknown }) => unknown;
+  bootMark: (name: string) => void;
+  loadStore: () => void;
+  storeGet: (key: string, def: unknown) => unknown;
+  storeSet: (key: string, val: unknown) => void;
+  flushStore: () => void;
+  prefsGet: (key: string) => unknown;
+  createSplash: () => void;
+  splashSend: (channel: string, payload: unknown) => void;
+  createWindow: () => void;
+  destroySplash: () => void;
+  hardenWindow: (...args: unknown[]) => unknown;
+  scheduleStartupSweeps: () => void;
+  createTray: () => void;
+  applyHotkey: (acc: unknown) => unknown;
+  armAllSchedules: () => void;
+  armOnceAll: () => void;
+  updateCheckImpl: (opts: { force: boolean }) => Promise<{ hasUpdate?: boolean }>;
+  autoUpdateMaybeDownload: (r: unknown) => void;
+  jobs: Map<string, { cancel?: () => void }>;
+  showMainWindow: () => unknown;
+  send: (channel: string, payload?: unknown) => void;
+  getWin: () => WinLike | null | undefined;
+  setLastSessionCrashed: (v: boolean) => void;
+  setQuitting: (v: boolean) => void;
+  fmtErr: (e: unknown) => string;
+}
+
+function isPromiseLike(v: unknown): v is Promise<unknown> {
+  return !!v && (typeof v === 'object' || typeof v === 'function') && typeof (v as { then?: unknown }).then === 'function';
+}
+
+export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
+  const {
+    app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut,
+    crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark,
+    loadStore, storeGet, storeSet, flushStore, prefsGet,
+    createSplash, splashSend, createWindow, destroySplash, hardenWindow,
+    scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll,
+    updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin,
+    setLastSessionCrashed, setQuitting, fmtErr,
+  } = ctx;
+  if (process.env.HEHE_TEST_DATA) app.setPath('userData', process.env.HEHE_TEST_DATA);
+
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    /* 拿不到锁时 app.whenReady() 不会 resolve，所以 !gotLock 分支只退出，反馈交给主实例的 second-instance。 */
+
+    const showThenNotify = (): void => {
+      let r: unknown;
+      try { r = showMainWindow(); } catch (e) { return; }
+      if (isPromiseLike(r)) {
+        r.then((ok) => { if (ok !== false) send('app:already-running', {}); }).catch(() => {});
+      } else {
+        send('app:already-running', {});
+      }
+    };
+    const onSecondInstance = (): void => {
+      if (app.isReady()) {
+        showThenNotify();
+      } else {
+        app.whenReady().then(() => { showThenNotify(); }).catch(() => {});
+      }
+    };
+    app.on('second-instance', onSecondInstance);
+
+    function markCrashSession(): void {
+      if (process.env.HEHE_SMOKE) return;
+      try {
+        const prev = crashLog.readMarker(crashLogDir());
+        const lastSessionCrashed = !!prev;
+        setLastSessionCrashed(lastSessionCrashed);
+        if (lastSessionCrashed) {
+          recordCrash('previous-session-abnormal-exit', {
+            detail: '上次会话没有走完正常退出流程（可能是被系统终止、断电或崩溃）。' +
+              '上次启动时间：' + (prev && prev.startedAt ? prev.startedAt : '未知'),
+          });
+        }
+        crashLog.writeMarker(crashLogDir(), {
+          startedAt: new Date().toISOString(),
+          pid: process.pid,
+          version: app.getVersion(),
+          electron: process.versions.electron,
+        });
+      } catch (e) { /* 标记失败不能挡住启动 */ }
+    }
+
+    function armStartupSchedules(): void {
+      const win = getWin();
+      if (win && !win.webContents.isLoading()) {
+        armAllSchedules();
+      } else if (win) {
+        win.webContents.once('did-finish-load', () => { try { armAllSchedules(); } catch (e) {} });
+      }
+      try { armOnceAll(); } catch (e) { console.warn('[sched] 一次性定时恢复失败：', fmtErr(e)); }
+    }
+
+    function scheduleStartupUpdateCheck(): void {
+      if (prefsGet('updateCheckOnStart') !== true) return;
+      setTimeout(() => {
+        try {
+          updateCheckImpl({ force: false }).then((r) => {
+            if (r && r.hasUpdate) send('update:available', r);
+            if (r && r.hasUpdate) autoUpdateMaybeDownload(r);
+          }).catch((e: { message?: unknown }) => { console.log('[update] 启动自动检查失败（静默）', e && e.message); });
+        } catch (e) { /* 不阻塞启动 */ }
+      }, 8000);
+    }
+
+    app.whenReady().then(() => {
+      bootMark('app-ready');
+      markCrashSession();
+      loadStore();
+      bootMark('store-loaded');
+      const bootTheme = storeGet('settings.theme', 'system');
+      nativeTheme.themeSource = (bootTheme === 'light' || bootTheme === 'dark' || bootTheme === 'system') ? bootTheme : 'system';
+      createSplash();
+      splashSend('splash:step', { pct: 62, label: '读取配置…' });
+      createWindow();
+      splashSend('splash:step', { pct: 70, label: '加载界面…' });
+      scheduleStartupSweeps();
+      const bootWin = getWin();
+      const afterPageLoad = (fn: () => void): void => {
+        if (bootWin && !bootWin.webContents.isLoading()) fn();
+        else if (bootWin && bootWin.webContents.isLoading()) bootWin.webContents.once('did-finish-load', fn);
+        else fn();
+      };
+      afterPageLoad(() => {
+        setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
+        setTimeout(() => { try { armStartupSchedules(); } catch (e) {} }, 600);
+      });
+      scheduleStartupUpdateCheck();
+      if (process.env.HEHE_BENCH) {
+        afterPageLoad(() => setTimeout(() => { try { app.quit(); } catch (e) {} }, 1500));
+      } else if (process.env.HEHE_SMOKE) {
+        runSmokeTest({ win: getWin(), app, BrowserWindow, hardenWindow });
+      }
+      if (process.env.HEHE_SHOT) {
+        const devShot = require('../lib/dev-shot') as (args: Record<string, unknown>) => void;
+        devShot({ win: getWin(), app, path, fs, __dirname: appDir });
+      }
+    });
+    app.on('before-quit', () => { setQuitting(true); destroySplash(); });
+    app.on('will-quit', () => {
+      try { crashLog.clearMarker(crashLogDir()); } catch (err) {}
+      try {
+        for (const [id, job] of Array.from(jobs.entries())) {
+          try { if (job && typeof job.cancel === 'function') job.cancel(); } catch (err) {}
+          jobs.delete(id);
+        }
+      } catch (err) {}
+      const clipExit = require('../lib/clip-exit') as {
+        clearHistoryOnExit(opts: { storeGet: (k: string, d: unknown) => unknown; storeSet: (k: string, v: unknown) => void; fs: unknown; clipImgDir: string }): void;
+      };
+      clipExit.clearHistoryOnExit({ storeGet, storeSet, fs, clipImgDir: path.join(app.getPath('userData'), 'clip-img') });
+      flushStore();
+      try { globalShortcut.unregisterAll(); } catch (err) {}
+    });
+    app.on('window-all-closed', () => { app.quit(); });
+  }
+
+  process.on('uncaughtException', (err: unknown) => {
+    recordCrash('uncaughtException', { err });
+    console.error('uncaught', err);
+  });
+
+  process.on('unhandledRejection', (reason: unknown) => {
+    recordCrash('unhandledRejection', { err: reason });
+    console.error('unhandledRejection', reason);
+  });
+  return { gotLock };
+};
