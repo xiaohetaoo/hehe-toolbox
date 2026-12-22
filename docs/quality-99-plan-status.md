@@ -172,3 +172,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `src-node/main/desktop.ts`、`src-node/main/lifecycle.ts`，对应 `main/desktop.js`、`main/lifecycle.js` 由构建生成，累计 21 个 TS 模块；托盘、热键、CPU/内存采样、单实例锁、启动编排、退出清理与崩溃标记行为保持不变。`desktop.ts` 用 `isPromiseLike` 收窄启动回调返回值，`lifecycle.ts` 显式声明崩溃日志、任务表、启动回调和依赖注入接口，并对 `dev-shot`、`clip-exit` 动态加载做局部类型断言。
 - 测试兼容：`tsc` 生成的 `else` 换行使 `test-single-instance.js` 对 `} else {` 的切片失效，测试改为查找最近的 `else {`，同时在 `lifecycle.ts` 保留单实例分支不放宽等待的逻辑说明注释；`test-single-instance` 15/0、`test-main-modules` 4/0、`test-lib-globals` 3/0、`test-tray-actions` 11/0、`test-hotkey-wiring` 8/0，`npm run release:verify` 全通过。
 - 未完成（如实）：其余主进程/IPC 模块（`main/window-shell`、`main/ipc-register`、`ipc/*`、`lib/fs-tx`、`lib/path-guard` 等）、并发与事务故障注入、测试分层、覆盖率目标、UI 四态与无障碍回归、依赖升级、重新打包与最终验收仍未完成；本轮未重新打包、未 push。
+
+### R345 IPC 上下文、应用健康诊断与本应用文件域 TypeScript 化（2026-12-22）
+
+- 新增 `src-node/ipc/ctx.ts`、`src-node/ipc/app-health.ts`、`src-node/ipc/own-files.ts`，对应 `ipc/ctx.js`、`ipc/app-health.js`、`ipc/own-files.js` 由构建生成，累计 24 个 TS 模块。`ctx` 保留 `win/jobs/isWin/isMac` 实时 getter 与 `send`/`nextJobSeq` 语义；`app-health` 的 `APP.GET_INFO`、`APP.STARTUP_REPORT`、`APP.ENV_HEALTH` 只读诊断逻辑不变；`own-files` 的 `fs:own-delete`、`fs:own-rename` 参数校验、同目录改名、覆盖闸门、目录递归确认逻辑不变。
+- 验证：`tsc -p tsconfig.node.json` 0 错误；`test-ipc-ctx` 5/0、`test-env-health` 7/0、`test-own-files` 9/0、`test-file-safety` 12/0、`test-ipc-split` 10/0、`test-main-modules` 4/0；ESLint、`tsc -p jsconfig.json` 与 `npm run release:verify` 全通过。代码健康仍为 118 超标文件/236 高复杂度函数，无退步。
+- 未完成（如实）：其余 IPC/主进程与纯逻辑模块 TS 化、并发竞态与事务故障注入、测试分层与覆盖率目标、巨型文件拆分、UI 无障碍与缩放回归、依赖升级、重新打包与最终验收仍未完成；本轮未重新打包、未 push。
