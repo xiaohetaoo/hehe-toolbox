@@ -21,14 +21,14 @@ const ROOT = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const vp = srcText('js/tools/media/video-press.js');
 
-t('V1 lib/presets.js 已加载且 video-press 已登记懒加载', () => {
-  /* 锁的是：模块没引入 —— 工具页调 window.Presets 得到 undefined，
-   * 点「存为方案」只弹一句"方案模块未就绪"。 */
-  const iLib = html.indexOf('<script src="lib/presets.js">');
-  const iTool = html.indexOf('<script src="js/tool-loader.js">');
-  assert.ok(iLib > 0, 'index.html 没有加载 lib/presets.js');
+t('V1 lib/presets.js 已由 ToolLoader 按需加载且 video-press 已登记懒加载', () => {
+  /* 锁的是：模块没接进按需加载 —— 工具页调 window.Presets 得到 undefined，
+   * 点「存为方案」只弹一句"方案模块未就绪"。首屏核心包不再同步加载它。 */
+  assert.ok(!html.includes('<script src="lib/presets.js">'), 'presets.js 不应留在首屏同步脚本里');
+  const tl = require('./lib/tool-manifest-helper').loadToolLoader();
+  assert.ok(tl.depsFor('js/tools/media/video-press.js').includes('lib/presets.js'),
+    'ToolLoader 缺 video-press → lib/presets.js 依赖');
   assert.ok(require('./lib/tool-manifest-helper').hasFile('js/tools/media/video-press.js'), 'tool-manifest 需登记 video-press.js');
-  assert.ok(iLib < iTool, 'presets.js 必须早于按需加载器（' + iLib + ' vs ' + iTool + '）');
 });
 
 t('V2 工具页声明了字段白名单（防止把无关字段存进方案）', () => {

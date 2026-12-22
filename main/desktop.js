@@ -108,7 +108,7 @@ module.exports = function createDesktop({
   setInterval(() => {
     const win = getWin();
     // 窗口不可见（最小化到托盘/隐藏）时不必推送状态，避免无谓唤醒渲染进程
-    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return;
+    if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) { lastCpuSample = null; return; }
     const cur = readCpuTimes();
     let cpu = 0;
     if (lastCpuSample) {

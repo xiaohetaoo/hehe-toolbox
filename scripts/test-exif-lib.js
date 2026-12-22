@@ -190,15 +190,13 @@ t('UMD：node require 拿到的对象带全部导出', () => {
  * 页面里没有 window.ExifLib 时，调用点会拿到 undefined 并在
  * 使用时报 TypeError（而不是"解析失败"），排查起来很绕。
  * 用 readSrc 读（它会剥注释），避免被注释里的示例命中。 */
-t('index.html 引入了 lib/exif.js（渲染层才拿得到 window.ExifLib）', () => {
-  /* 【这里必须用 raw:true】
-   * readSrc 默认会剥注释，而 stripComments 对 HTML 的处理是把
-   * <!-- ... --> 整段删掉 —— 我们的 <script> 标签恰好紧跟在一段
-   * HTML 注释之后，剥完连标签一起没了，断言必然失败（假红）。
-   * 要验的是"标签存不存在"，本来就该看原文。 */
+t('index.html 不再同步加载 lib/exif.js，改为工具页按需依赖', () => {
+  /* 锁的是：渲染层使用 EXIF 解析的两个入口任缺依赖，window.ExifLib 为 undefined。 */
   const html = srcText('index.html', { raw: true });
-  // 锁的是：script 标签真实存在，否则 window.ExifLib 是 undefined。
-  assert.ok(/<script src="lib\/exif\.js"><\/script>/.test(html), 'index.html 必须引入 lib/exif.js');
+  assert.ok(!/<script src="lib\/exif\.js"><\/script>/.test(html), 'exif.js 不应留在首屏同步脚本里');
+  const tl = require('./lib/tool-manifest-helper').loadToolLoader();
+  assert.ok(tl.depsFor('js/tools/file-tools.js').includes('lib/exif.js'), 'file-tools 缺少 lib/exif.js 依赖');
+  assert.ok(tl.depsFor('js/tools/media/exif-view.js').includes('lib/exif.js'), 'exif-view 缺少 lib/exif.js 依赖');
 });
 
 done();

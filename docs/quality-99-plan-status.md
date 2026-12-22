@@ -132,3 +132,12 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 测试：变异测试 20 个变异体全部杀死（score=100%）；`test-fs-tx.js` 8/0；`test-ipc-arg-specs.js` 17/0；`test-keyboard-a11y.js` 24/0；全量 `node scripts/run-tests.js` **389 脚本 / 4619 PASS / 0 失败**（环境跳过 6 个，835.5s）；覆盖率门禁通过（24253/52430 = 46.3% ≥ 45.3%）；`release:verify`、`verify-reproducible`（渲染层 `ed9113deff6f` / SBOM `231fe0e7f3e9`）、`release:check` 11/11、`verify-fixes-in-package` 6/0、`verify:appx`、`check-dist-freshness`、`test-packaged-assets` 全部通过。
 - 0.14.6 本地四产物：Portable 101,329,941 B（`708C2AE6…74D9E`）、Setup 102,870,532 B（`47C6CCC8…C6A8`）、zip 147,183,442 B（`CA0DF471…DDBC`）、appx 156,699,739 B（`647663CF…FAC`）；旧 0.14.5 四产物归档到 `dist/archive/0.14.5-final/`。**未 push、未打 tag、未创建 Release、未上传商店。**
 - 仍未完成（如实）：代码健康 118 个超标文件 / 235 个高复杂度函数、源码断言 2852 条未降至行为化目标、覆盖率 46.3%（未到 85/90/80）、`css/app.css` 未拆分、PDF.js 未升版、8 小时真实浸泡/签名证书/升级回滚实机演练/独立外部审计/管理员与第二磁盘等真机项未做；冷启动与浸泡已在本机通过，但长时真机尚未复验。
+
+### R340 启动与响应性能专项（0.14.7，2026-12-22）
+
+- 启动链路：托盘/热键延后 300 ms、周期任务武装延后 600 ms；新增 `HEHE_BENCH=1` 轻量基准（1.5 s 自动退出、关闭后台节流）；`bench-startup.js` 增加 `--visible` 与阶段差值指标。
+- 首屏与预取：`index.html` 移出 11 个按需库（核心脚本 70→59，`core.min.js` 约 425→411 KB），`tool-loader` 依赖与 `lazy-libs` settings 组同步；空闲预取收藏/最近优先并补足 6 个、轻量模式与独立窗跳过、`pointerdown` 立即预热；`ui-table` 长表格首帧 60 行逐帧补齐并以 token 取消旧批次。
+- 数据：旧基线首页可交互约 592 ms；最终 `bench-startup --gate` 5 轮中位数 564 ms（P90 785 ms，`ready-to-show` 527 ms、`window-to-ready` 357 ms），9 项预算通过。原定 25%–35% 降幅未达成，如实记录瓶颈在 Chromium 建窗到首帧。
+- 门禁：新增 `test-r340-perf.js`（6/0）并登记 features；`perf-budget.json` 收紧；`test-source-assertions` 2854 条全部带“锁的是”、裸 readFileSync 0 新增；代码健康 118 个超标文件基线不新增；全量测试 390 脚本 / 4594 PASS / 0 失败（7 个环境项跳过，857.5 s）；覆盖率门禁通过（24280/52461 = 46.3%；`test-lib-globals` 延迟加载 deferred 库拉低 `lib/safe-name.js` 后，补一条超长名硬截断全空格回退边界测试恢复 91.5%）；`release:verify`、`verify-reproducible`、`release:check`、`verify:appx`、`check-dist-freshness`、`verify-fixes-in-package`（0.14.7 六项）、`test-packaged-assets`、`check:store` 通过。
+- 0.14.7 本地四产物：Portable 101,341,127 B（`790FDF2F…0BBD`）、Setup 102,900,303 B（`D7D41C4A…2F26`）、zip 147,122,105 B（`F415D057…F2D5`）、appx 156,692,811 B（`063D3682…11EF`）；旧 0.14.6 产物归档 `dist/archive/0.14.6-final/`。未 push/tag/上传。
+- 仍未完成（如实）：118 个超标文件 / 235 个高复杂度函数、2854 条源码断言行为化、覆盖率 85/90/80 目标、`css/app.css` 拆分、PDF.js 升版、8 小时真实浸泡/签名证书/升级回滚实机演练/独立外部审计与真机环境项。

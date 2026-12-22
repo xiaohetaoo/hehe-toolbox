@@ -49,10 +49,10 @@
        **必须在 js/api.js 之前** —— errText 可能在任何一次 IPC 失败时被调用。 -->
   <!-- lib/hotkey.js：快捷键的规范化/匹配/冲突校验（UMD，挂 window.Hotkey）。
        js/app.js 的全局快捷键从这里读配置并匹配，不再硬编码 Ctrl+K。 -->
+  <!-- .ts 内容嗅探（lib/ts-sniff.js）由 ToolLoader 在打开相关工具页前按需加载。 -->
   <!-- 页面内快捷键：工具页注册「本页生效」的键（依赖 lib/hotkey.js 的匹配/校验）。
        与全局快捷键（设置页那两个）共存，全局先判。 -->
-  <!-- lib/presets.js：参数方案的增删改与套用（UMD，挂 window.Presets）。
-       工具页的"存为方案/套用"都走它 —— 纯数据结构，可跨重启、可测试。 -->
+  <!-- lib/presets.js（参数方案）由 ToolLoader 在打开视频压缩页前按需加载。 -->
   <!-- lib/page-lifecycle.js：页面进/出的"作废 + 杀任务 + 条件执行 finally"。
        把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
        必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
@@ -62,27 +62,13 @@
   <!-- 一行接入辅助：registerPageLifecycle(name, {onLeave,onEnter})。
        返回的控制器**始终可用**（模块缺失时是空壳，且 onLeave/onEnter 仍会执行），
        调用点不必再写 if 分支。 -->
-  <!-- lib/fail-text.js 是主进程与渲染层共用的纯逻辑（UMD 写法：node 走
-       module.exports，浏览器挂 window.FailText）。渲染层在 contextIsolation
-       下无法 require lib/，所以用 <script> 直接引入同一份文件，
-       避免再写一份副本、也避免「测试测副本」造成的假绿。
-       必须排在引用它的 js/tools/file-tools.js 之前。 -->
-  <!-- lib/exif.js 同样是主进程/渲染层共用（UMD：node 走 module.exports，
-       浏览器挂 window.ExifLib）。EXIF 解析原本内联在 exif-view 工具里，
-       「按拍摄时间批量重命名」需要同一套解析，复制一份必然分叉，
-       所以抽成 lib 并在此引入。必须排在 js/tools/*.js 之前。 -->
-  <!-- lib/safe-name.js：从 URL/标题推导安全文件名（UMD，挂 window.SafeName）。
-       原实现内联在网络工具页里，测试只能从源码切函数体再求值，CI 上因换行
-       与剥注释差异失败过。抽成纯函数后渲染层与测试共用同一实现。
-       必须排在所有工具脚本之前（下面的 net-error / net-tools 序列不受影响）。 -->
+  <!-- lib/fail-text.js（失败明细文案）由 ToolLoader 在打开文件工具页前按需加载。 -->
+  <!-- lib/exif.js（EXIF 解析）由 ToolLoader 在打开文件工具/EXIF 查看页前按需加载。 -->
+  <!-- lib/safe-name.js（安全文件名）由 ToolLoader 在打开使用它的工具页前按需加载。 -->
   <!-- lib/path-text.js：渲染层没有 Node path，dirname/basename 统一收口。
        手写 `replace(/[\\/][^\\/]*$/, '')` 在 C:\foo 上会得到 C: 而不是 C:\，
        顶层文件/目录与盘符根全算错；必须早于所有工具脚本。 -->
-  <!-- lib/img-pick.js：「这张图该不该采用编码结果」的判据（UMD，挂 window.ImgPick）。
-       原来内联在图片压缩页里，且漏了「候选比原图大」这一条 —— 用户点压缩，
-       文件反而变大。抽成纯函数后渲染层与测试共用同一实现。
-       必须排在该工具脚本之前（不要在这里写出它的完整路径：test-media-split
-       用 indexOf 判脚本顺序，注释里提前出现会让它误判为"排在前面"）。 -->
+  <!-- lib/img-pick.js（图片编码取舍判据）由 ToolLoader 在打开图片压缩页前按需加载。 -->
   <!-- lib/run-token.js：「这份异步结果还算不算数」的判据（UMD，挂 window.RunToken）。
        保活复用后，工具页里跨页面生命周期的异步请求（内容搜索、下载、录屏、
        Ping 等）都用 per-run 序号判定；过期请求不得改界面、不得弹提示，
@@ -96,15 +82,11 @@
   <!-- 卡片布局模型：完整顺序包含隐藏项，渲染时再过滤；拖拽后只合并可见项，
        隐藏卡片恢复时不会被挤到末尾（lib/card-layout.js，纯函数可单测）。 -->
   <!-- 保活策略：上限夹取与 LRU 选择（lib/keepalive-policy.js，纯函数可单测）。 -->
-  <!-- 设置页的分区表 / 偏好分组（纯数据，零闭包依赖）。
-       从 js/app.js 抽出来的唯一可安全剥离部分 —— 绘制逻辑仍留在 app.js。 -->
+  <!-- 设置页的分区表 / 托盘快捷项 / 格式化（lib/settings-spec.js、lib/tray-actions.js、
+       lib/settings-format.js）由 LazyLib 的 settings 组在首次打开设置时按需加载。 -->
   <!-- 标签拖拽的落点计算（纯函数，可单测）。
        从 js/app.js 抽出的第二块：DOM 取值留在渲染层，计算搬到这里。 -->
-  <!-- lib/ocr-guard.js：OCR 的超时与失败归因（UMD 同上，挂到 window.OcrGuard）。
-       两个 OCR 工具共用 —— tesseract.js 的 recognize 在 wasm 被拦/语言包下载
-       卡住时**永不 settle**，界面会永久停在「初始化 OCR 引擎…」。
-       写两份必然分叉，所以收成一份；主进程测试也能 require 它验归因逻辑。
-       必须排在 js/tools/media/*.js 之前。 -->
+  <!-- lib/ocr-guard.js（OCR 超时与失败归因）由 ToolLoader 在打开两个 OCR 工具前按需加载。 -->
   <!-- lib/pdf-range.js：大 PDF 分片读取的区间归一与 RangeTransport（UMD，挂 window.PdfRange）。 -->
   <!-- lib/csv-table.js：CSV 表头 → 对象数组的组装（UMD 同上，挂 window.CsvTable）。
        抽出来是为了修一个静默丢列的缺陷：表头里有 `__proto__` 时，
@@ -138,6 +120,7 @@
        必须在 js/drop-open.js 与各工具页之前 —— 两边都要查它。 -->
   <!-- 超级拖拽的类型说明与推荐软件目录：必须在 js/super-drop.js 之前。
        两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
+  <!-- lib/dependency-catalog.js（依赖安装目录）由 LazyLib 的 settings 组按需加载。 -->
   <!-- 超级拖拽的「每种格式用哪个软件」偏好：设置页与拖拽卡片共用同一份
        清洗规则，避免手改 store 后把任意字符串当 appId 传下去。 -->
   <!-- 常见格式打开检查的纯逻辑 + 超级拖拽主按钮选择：必须在

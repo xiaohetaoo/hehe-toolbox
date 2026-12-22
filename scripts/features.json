@@ -725,7 +725,8 @@
       "test-sandbox-preload.js",
       "test-sbom-audit.js",
       "test-soak-harness.js",
-      "test-coverage-gate.js"
+      "test-coverage-gate.js",
+      "test-r340-perf.js"
     ]
   }
 }

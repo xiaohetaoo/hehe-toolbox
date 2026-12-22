@@ -4,11 +4,12 @@
  * 输出中位数与 P90，供启动优化前后对比与发版预算检查使用。
  *
  * 用法：
- *   node scripts/bench-startup.js [--runs=5] [--json] [--out=file.json]
+ *   node scripts/bench-startup.js [--runs=5] [--json] [--out=file.json] [--visible] [--gate]
  *
  * 每轮使用全新的 HEHE_TEST_DATA 临时目录（模拟首次冷启动的数据状态），
- * 以 HEHE_SMOKE=1 启动并在冒烟完成后自动退出；所有临时目录跑完即删。
- * 不修改真实用户数据，也不显示窗口（HEHE_TEST_HIDDEN=1）。
+ * 以 HEHE_BENCH=1 启动：不跑全量冒烟，首页可交互后自动退出；所有临时目录跑完即删。
+ * 默认隐藏窗口（避免打扰桌面）；加 --visible 测量真实可见窗口的启动耗时。
+ * 不修改真实用户数据，输出含各阶段中位数/P90 与细分阶段差值。
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,6 +25,7 @@ const getArg = (name, def) => {
 const RUNS = Math.max(1, Math.min(20, Number(getArg('runs', '5')) || 5));
 const AS_JSON = args.includes('--json');
 const GATE = args.includes('--gate');
+const VISIBLE = args.includes('--visible');
 const OUT = getArg('out', '');
 
 function loadBudget() {
@@ -66,6 +68,22 @@ const METRICS = [
   ['home-interactive', '首页异步收尾完成'],
 ];
 
+/* 由打点差值得到的细分阶段耗时，便于定位启动瓶颈；不写入原始打点文件。 */
+const DERIVED = [
+  ['window-to-ready', 'window-created', 'ready-to-show', '建窗到首帧就绪'],
+  ['ready-to-home', 'ready-to-show', 'home-rendered', '首帧到首页渲染'],
+  ['home-to-interactive', 'home-rendered', 'home-interactive', '渲染到可交互收尾'],
+  ['total-to-interactive', 'main-start', 'home-interactive', '主进程起到首页可交互'],
+];
+
+function deriveMarks(marks) {
+  const out = Object.assign({}, marks);
+  for (const [name, from, to] of DERIVED) {
+    if (typeof marks[from] === 'number' && typeof marks[to] === 'number') out[name] = Math.max(0, marks[to] - marks[from]);
+  }
+  return out;
+}
+
 function parseBootFile(file) {
   const marks = {};
   if (!fs.existsSync(file)) return marks;
@@ -93,15 +111,15 @@ function runOnce(i) {
     TMP: scratch,
     HEHE_TEST_DATA: ud,
     HEHE_BOOTTIME: bootFile,
-    HEHE_SMOKE: '1',
+    HEHE_BENCH: '1',
     HEHE_NOSPLASH: '1',
-    HEHE_TEST_HIDDEN: '1',
+    ...(VISIBLE ? {} : { HEHE_TEST_HIDDEN: '1' }),
   };
   try {
     const r = spawnSync(EXE, ['--no-sandbox', '--disable-gpu', ROOT], {
       env, encoding: 'utf8', timeout: 90000, windowsHide: true,
     });
-    const marks = parseBootFile(bootFile);
+    const marks = deriveMarks(parseBootFile(bootFile));
     if (r.status !== 0) {
       return { ok: false, status: r.status, error: String(r.stderr || r.stdout || '').slice(-400), marks };
     }
@@ -128,12 +146,13 @@ function main() {
   }
   const okRuns = runs.filter((r) => r.ok);
   const summary = {};
-  for (const [name] of METRICS) {
+  for (const [name] of METRICS.concat(DERIVED.map((d) => [d[0], d[3]]))) {
     const vals = okRuns.map((r) => r.marks[name]).filter((v) => typeof v === 'number').sort((a, b) => a - b);
     summary[name] = { median: nearestRank(vals, 0.5), p90: nearestRank(vals, 0.9), n: vals.length };
   }
   const result = {
     version: require(path.join(ROOT, 'package.json')).version,
+    mode: VISIBLE ? 'visible' : 'hidden',
     runs: RUNS,
     ok: okRuns.length,
     failed,
@@ -147,7 +166,7 @@ function main() {
     console.log(JSON.stringify(result, null, 2));
   } else {
     console.log('启动基准 v' + result.version + '：' + result.ok + '/' + result.runs + ' 轮成功');
-    for (const [name, desc] of METRICS) {
+    for (const [name, desc] of METRICS.concat(DERIVED.map((d) => [d[0], d[3]]))) {
       const s = summary[name];
       if (s.median == null) continue;
       console.log('  ' + String(s.median).padStart(5) + ' ms (P90 ' + String(s.p90).padStart(5) + ')  ' + name + '  ' + desc);
@@ -169,4 +188,5 @@ function main() {
   process.exit(failed ? 1 : 0);
 }
 
-main();
+if (require.main === module) main();
+module.exports = { METRICS, DERIVED, deriveMarks, parseBootFile, nearestRank, checkGate };

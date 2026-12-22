@@ -18,6 +18,10 @@
       'lib/config-bundle.js',
       'lib/env-health.js',
       'lib/startup-report.js',
+      'lib/dependency-catalog.js',
+      'lib/settings-spec.js',
+      'lib/tray-actions.js',
+      'lib/settings-format.js',
       'lib/onboarding-state.js',
       'lib/onboarding-entry.js',
       'lib/settings-extra.js',
@@ -68,21 +72,27 @@
     if (!el || !tool || !tool.lazy || !tool.file) return;
     if (!window.ToolLoader || typeof window.ToolLoader.preload !== 'function') return;
     let timer = 0;
+    let fired = false;
+    const fire = () => {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (fired) return;
+      fired = true;
+      try {
+        const p = window.ToolLoader.preload(tool.file);
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    };
     const go = () => {
-      if (timer) return;
-      timer = window.setTimeout(() => {
-        timer = 0;
-        try {
-          const p = window.ToolLoader.preload(tool.file);
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (e) {}
-      }, delay == null ? 140 : delay);
+      if (timer || fired) return;
+      timer = window.setTimeout(fire, delay == null ? 140 : delay);
     };
     const cancel = () => { if (timer) { clearTimeout(timer); timer = 0; } };
     el.addEventListener('pointerenter', go);
     el.addEventListener('pointerleave', cancel);
     el.addEventListener('focusin', go);
     el.addEventListener('focusout', cancel);
+    /* 按下就立刻预热（比悬停 140ms 更早；命中已 fired 时为幂等空操作）。 */
+    el.addEventListener('pointerdown', fire, { passive: true });
   }
 
   /* 空闲时段按顺序预取收藏/最近工具脚本：一次只加载一个，不跟用户刚点的工具抢资源。 */
@@ -109,17 +119,41 @@
   }
 
   /* 启动收尾用：把收藏/最近里可预加载的工具文件挑出来交给 scheduleIdlePreload。
+   * 新用户没有收藏/最近时，从各模块首个常用工具补足到 6 个；轻量模式完全跳过预取。
    * 独立工具窗口不预取；registry 由 app.js 传入（R.get）。 */
-  function scheduleIdleFor(standalone, favorites, recents, registry) {
-    if (standalone || !registry || !window.ToolLoader || typeof window.ToolLoader.preload !== 'function') return;
+  const MAX_IDLE_PREFETCH = 6;
+  function pickFallbackTool(registry, m, seen) {
+    for (const t of (registry.byModule(m.id) || [])) {
+      if (t && t.lazy && !seen.has(t.id)) return t;
+    }
+    return null;
+  }
+  function collectPrefetchFiles(favorites, recents, registry, max) {
     const files = [], seen = new Set();
+    const add = (t) => {
+      if (!t || !t.lazy || !t.file || seen.has(t.id) || files.length >= max) return;
+      seen.add(t.id);
+      files.push(t.file);
+    };
     for (const id of (favorites || []).concat(recents || [])) {
       if (!id || seen.has(id)) continue;
-      seen.add(id);
-      const t = registry.get(id);
-      if (t && t.lazy && t.file) files.push(t.file);
+      add(registry.get(id));
     }
-    scheduleIdlePreload(files);
+    if (files.length >= max || !Array.isArray(registry.MODULES) || typeof registry.byModule !== 'function') return files;
+    for (const m of registry.MODULES) {
+      add(pickFallbackTool(registry, m, seen));
+      if (files.length >= max) break;
+    }
+    return files;
+  }
+  function idlePrefetchDisabled() {
+    try { return !!(window.Prefs && typeof window.Prefs.get === 'function' && window.Prefs.get('liteMode') === true); }
+    catch (e) { return false; }
+  }
+  function scheduleIdleFor(standalone, favorites, recents, registry) {
+    if (standalone || !registry || !window.ToolLoader || typeof window.ToolLoader.preload !== 'function') return;
+    if (idlePrefetchDisabled()) return;
+    scheduleIdlePreload(collectPrefetchFiles(favorites, recents, registry, MAX_IDLE_PREFETCH));
   }
 
   /* 设置面板的延迟注册：buildCtx 在首次 ensure 时构造，加载成功后只注册一次；

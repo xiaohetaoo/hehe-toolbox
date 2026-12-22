@@ -122,6 +122,13 @@ t('L2 关键 UMD 模块确实挂到了 window 上', async () => {
   for (const rel of libScripts(await scriptsInIndexOrder())) {
     vm.runInContext(await read(rel), ctx, { filename: rel });
   }
+  /* R340：部分 lib 改为按需加载，仍要在同一全局环境里验证 UMD 全局与词法声明兼容。 */
+  const deferred = ['lib/safe-name.js', 'lib/img-pick.js', 'lib/ocr-guard.js',
+    'lib/presets.js', 'lib/exif.js', 'lib/ts-sniff.js', 'lib/fail-text.js',
+    'lib/settings-spec.js', 'lib/tray-actions.js', 'lib/settings-format.js', 'lib/dependency-catalog.js'];
+  for (const rel of deferred) {
+    vm.runInContext(await read(rel), ctx, { filename: rel });
+  }
   for (const name of ['SafeName', 'ImgPick', 'RunToken', 'OcrGuard']) {
     assert.strictEqual(typeof ctx[name], 'object', '锁的是：window.' + name + ' 必须存在（曾被同名 const 撞掉）');
   }

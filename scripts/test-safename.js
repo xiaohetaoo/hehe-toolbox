@@ -64,6 +64,10 @@ t('扩展名超长时仍不超长度上限（负 keep 边界）', () => {
 /* 【锁的是】超长无扩展名时原来是硬截断，可能正好停在空格上；
  * Windows 落盘会去掉结尾空格，于是「返回的名字」与磁盘上的名字不一致，
  * 后续按返回路径做覆盖/清理判断就对不上。截断后必须再剥一次尾。 */
+/* 【锁的是】超长无扩展名硬截断后不以点/空格结尾；若截断后全是空格/点，必须回退默认名而不是空名。 */
+t('超长名硬截断后变成空名时回退默认名', () => {
+  assert.strictEqual(safeNameFromUrl('https://x.com/' + ' '.repeat(181) + 'a'), 'download.bin');
+});
 t('超长无扩展名硬截断后不以点/空格结尾', () => {
   const got = safeNameFromUrl('https://x.com/' + 'a'.repeat(179) + ' ' + 'b'.repeat(20));
   assert.ok(got.length <= 180, '长度 ' + got.length);

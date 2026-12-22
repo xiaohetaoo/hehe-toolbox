@@ -37,7 +37,11 @@ t('TS4 三个视频入口在选到 .ts 时会先嗅探内容', () => {
     /* 锁的是：.ts 扩展名歧义必须按文件头消歧，不能只凭后缀就送进视频工具。 */
     assert.ok(/TsSniff\.sniffPath\(/.test(src), rel + ' 未接入 .ts 内容嗅探');
   }
-  /* 锁的是：入口页面必须在工具脚本之前加载消歧模块。 */
-  assert.ok(/<script src="lib\/ts-sniff\.js">/.test(srcText('index.html')), 'index.html 未引入 lib/ts-sniff.js');
+  /* 锁的是：入口页面必须按需加载消歧模块，不能又放回首屏。 */
+  assert.ok(!srcText('index.html').includes('<script src="lib/ts-sniff.js">'), 'ts-sniff.js 不应留在首屏同步脚本里');
+  const tl = require('./lib/tool-manifest-helper').loadToolLoader();
+  for (const rel of ['js/tools/target-size.js', 'js/tools/media/video-trim.js', 'js/tools/media/video-frames.js']) {
+    assert.ok(tl.depsFor(rel).includes('lib/ts-sniff.js'), rel + ' 缺少 lib/ts-sniff.js 依赖');
+  }
 });
 done();

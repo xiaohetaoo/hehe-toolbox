@@ -44,6 +44,30 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.7：启动错峰与轻量基准；首屏核心包瘦身并按需加载；工具页按下预热与空闲预取补足；
+   * 长表格 60 行分批渲染。 */
+  '0.14.7': [
+    ['main/lifecycle.js', 'R340 托盘/热键与周期任务延后首帧后，支持 HEHE_BENCH 自动退出',
+      (s2) => /createTray\(\); applyHotkey\(storeGet\('settings\.hotkey', 'Alt\+Shift\+H'\)\); \}, 300\);/.test(s2)
+        && /armStartupSchedules\(\); \} catch/.test(s2) && /600\);/.test(s2)
+        && /process\.env\.HEHE_BENCH/.test(s2)],
+    ['main/window-shell.js', 'R340 基准模式关闭后台节流',
+      (s2) => /HEHE_SMOKE \|\| process\.env\.HEHE_BENCH/.test(s2)],
+    ['index.html', 'R340 首屏不再同步加载 presets/exif/settings-spec',
+      (s2) => !s2.includes('<script src="lib/presets.js">')
+        && !s2.includes('<script src="lib/exif.js">')
+        && !s2.includes('<script src="lib/settings-spec.js">')],
+    ['js/tool-loader.js', 'R340 按需加载依赖覆盖 presets/exif/fail-text/ocr-guard',
+      (s2) => /'js\/tools\/media\/video-press\.js': \['lib\/presets\.js'\]/.test(s2)
+        && /'lib\/exif\.js', 'lib\/fail-text\.js'/.test(s2)
+        && /'js\/tools\/media\/batch-ocr\.js': \['lib\/ocr-guard\.js'\]/.test(s2)],
+    ['js/lazy-libs.js', 'R340 按下即预热与空闲预取补足（上限 6、轻量模式跳过）',
+      (s2) => /addEventListener\('pointerdown', fire/.test(s2)
+        && /MAX_IDLE_PREFETCH = 6/.test(s2) && /'liteMode'\) === true/.test(s2)],
+    ['lib/ui-table.js', 'R340 长表格 60 行首帧渲染、其余逐帧补齐',
+      (s2) => /TABLE_CHUNK/.test(s2) && /requestAnimationFrame/.test(s2)],
+  ],
+
   /* v0.14.6：批量重命名接入事务日志与崩溃恢复；隐藏窗口冒烟改用 MessageChannel；
    * 工具卡透明铺满按钮消除嵌套交互；灰标签对比度与像素基线日期固定。 */
   '0.14.6': [

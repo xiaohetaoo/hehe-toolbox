@@ -91,11 +91,20 @@ module.exports = function startLifecycle(ctx) {
       createWindow();
       splashSend('splash:step', { pct: 70, label: '加载界面…' });
       scheduleStartupSweeps();
-      /* 托盘与快捷键不参与首帧：等渲染层 load 完成后再做，避免和窗口加载抢主进程事件循环。 */
-      getWin().webContents.once('did-finish-load', () => setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 0));
-      armStartupSchedules();
+      /* 托盘/热键/周期任务都不参与首帧：页面 load 后再错峰执行，避免和首页渲染抢主进程事件循环。 */
+      const bootWin = getWin();
+      const afterPageLoad = (fn) => {
+        if (bootWin && !bootWin.isDestroyed() && bootWin.webContents.isLoading()) bootWin.webContents.once('did-finish-load', fn);
+        else fn();
+      };
+      afterPageLoad(() => {
+        setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
+        setTimeout(() => { try { armStartupSchedules(); } catch (e) {} }, 600);
+      });
       scheduleStartupUpdateCheck();
-      if (process.env.HEHE_SMOKE) {
+      if (process.env.HEHE_BENCH) {
+        afterPageLoad(() => setTimeout(() => { try { app.quit(); } catch (e) {} }, 1500));
+      } else if (process.env.HEHE_SMOKE) {
         runSmokeTest({ win: getWin(), app, BrowserWindow, hardenWindow });
       }
       if (process.env.HEHE_SHOT) require('../lib/dev-shot')({ win: getWin(), app, path, fs, __dirname: appDir });

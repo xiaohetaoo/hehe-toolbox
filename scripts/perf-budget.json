@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "description": "性能与首屏资产预算：tests 强制校验，bench-startup --gate 强制校验冷启动耗时。",
   "staticBytes": {
-    "css/app.css": 190000,
-    "dist-renderer/core.min.js": 470000,
-    "preload.bundle.js": 45000,
-    "index.bundled.html": 21000,
-    "js/tool-manifest.js": 50000
+    "css/app.css": 182000,
+    "dist-renderer/core.min.js": 440000,
+    "preload.bundle.js": 43000,
+    "index.bundled.html": 19000,
+    "js/tool-manifest.js": 47000
   },
   "runtimeMs": {
     "store-load-5000": 1200,
@@ -14,10 +14,14 @@
     "chunk-render-first-batch-5000": 250
   },
   "startupMs": {
-    "store-loaded": { "median": 1500, "p90": 2500 },
-    "ready-to-show": { "median": 4000, "p90": 6500 },
-    "home-rendered": { "median": 3000, "p90": 5000 },
-    "home-interactive": { "median": 6000, "p90": 9000 },
-    "renderer-loaded": { "median": 3000, "p90": 5000 }
+    "store-loaded": { "median": 1200, "p90": 1800 },
+    "ready-to-show": { "median": 1500, "p90": 2200 },
+    "renderer-loaded": { "median": 1400, "p90": 2000 },
+    "home-rendered": { "median": 1200, "p90": 1800 },
+    "home-interactive": { "median": 1600, "p90": 2400 },
+    "window-to-ready": { "median": 1000, "p90": 1500 },
+    "ready-to-home": { "median": 300, "p90": 600 },
+    "home-to-interactive": { "median": 400, "p90": 800 },
+    "total-to-interactive": { "median": 1800, "p90": 2600 }
   }
 }

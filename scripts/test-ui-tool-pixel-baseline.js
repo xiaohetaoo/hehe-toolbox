@@ -105,10 +105,12 @@ async function captureAll(w) {
         await new Promise((r) => setTimeout(r, 80));
       }
       await new Promise((r) => setTimeout(r, PAINT_WAIT));
+      /* 先移除提示条再等重绘，避免移除后立刻截图把旧帧里的 toast 带进基线。 */
+      await w.webContents.executeJavaScript("(function(){document.querySelectorAll('.toast,.toast-wrap').forEach(function(n){n.remove()});return true})()", true);
+      await new Promise((r) => setTimeout(r, 60));
       try { await w.webContents.executeJavaScript("new Promise(function(r){var done=false;function fin(){if(!done){done=true;r(true)}}requestAnimationFrame(function(){requestAnimationFrame(fin)});setTimeout(fin,500)})", true); } catch (e) {}
       try { w.webContents.invalidate(); } catch (e) {}
       await new Promise((r) => setTimeout(r, 200));
-      await w.webContents.executeJavaScript("(function(){document.querySelectorAll('.toast,.toast-wrap').forEach(function(n){n.remove()});return true})()", true);
       const img = await w.webContents.capturePage();
       const png = img.toPNG();
       const file = path.join(OUT_DIR, id + '.png');
