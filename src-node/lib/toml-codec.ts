@@ -22,122 +22,171 @@ function defineKey(obj: Record<string, unknown>, key: string, value: unknown): v
   Object.defineProperty(obj, key, { value, enumerable: true, configurable: true, writable: true });
 }
 
-function stripCommentsAndSplit(text: unknown): TomlStatement[] {
-  const src = String(text == null ? '' : text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const statements: TomlStatement[] = [];
-  let buf = '';
-  let quote = '';        // '"' | "'" | '"""' | "'''"
-  let bracket = 0, brace = 0;
-  let line = 1, stmtLine = 1;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    const next3 = src.slice(i, i + 3);
-    if (quote) {
-      if (quote === '"""' || quote === "'''") {
-        if (next3 === quote) {
-          buf += next3; i += 2; quote = ''; continue;
-        }
-        if (quote === '"""' && ch === '\\' && i + 1 < src.length) {
-          buf += ch + src[i + 1]; i++; continue;
-        }
-        buf += ch; if (ch === '\n') line++; continue;
-      }
-      if (quote === '"' && ch === '\\' && i + 1 < src.length) {
-        buf += ch + src[i + 1]; i++; continue;
-      }
-      if (ch === quote || ch === '\n') { if (ch === '\n') quote = ''; else quote = ''; }
-      buf += ch; if (ch === '\n') line++; continue;
-    }
-    if (ch === '#' && !quote) {
-      while (i < src.length && src[i] !== '\n') i++;
-      if (i < src.length && src[i] === '\n') {
-        if (bracket === 0 && brace === 0) {
-          if (buf.trim()) statements.push({ text: buf.trim(), line: stmtLine });
-          buf = ''; line++; stmtLine = line;
-        } else {
-          buf += '\n'; line++;
-        }
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      if (src.slice(i, i + 3) === ch.repeat(3)) { quote = ch.repeat(3); buf += quote; i += 2; continue; }
-      quote = ch; buf += ch; continue;
-    }
-    if (ch === '[') bracket++;
-    else if (ch === ']') bracket--;
-    else if (ch === '{') brace++;
-    else if (ch === '}') brace--;
-    if (bracket < 0 || brace < 0) throw new Error('TOML 括号不配对（第 ' + line + ' 行）');
-    if (ch === '\n') {
-      line++;
-      if (bracket === 0 && brace === 0) {
-        if (buf.trim()) statements.push({ text: buf.trim(), line: stmtLine });
-        buf = ''; stmtLine = line;
-      } else {
-        buf += '\n';
-      }
-      continue;
-    }
-    if (!buf && /\s/.test(ch)) continue;
-    buf += ch;
+interface SplitState {
+  src: string;
+  statements: TomlStatement[];
+  buf: string;
+  quote: string;
+  bracket: number;
+  brace: number;
+  line: number;
+  stmtLine: number;
+}
+
+function flushStatement(st: SplitState): void {
+  if (st.buf.trim()) st.statements.push({ text: st.buf.trim(), line: st.stmtLine });
+  st.buf = '';
+}
+
+function consumeNewline(st: SplitState): void {
+  st.line++;
+  if (st.bracket === 0 && st.brace === 0) {
+    flushStatement(st);
+    st.stmtLine = st.line;
+  } else {
+    st.buf += '\n';
   }
-  if (quote) throw new Error('TOML 字符串引号没有闭合');
-  if (bracket || brace) throw new Error('TOML 括号没有闭合');
-  if (buf.trim()) statements.push({ text: buf.trim(), line: stmtLine });
-  return statements;
+}
+
+function appendQuotedChar(st: SplitState, i: number, ch: string, next3: string): number {
+  const q = st.quote;
+  if (q.length === 3) {
+    if (next3 === q) { st.buf += next3; st.quote = ''; return i + 2; }
+    if (q === '"""' && ch === '\\' && i + 1 < st.src.length) { st.buf += ch + st.src[i + 1]; return i + 1; }
+    st.buf += ch; if (ch === '\n') st.line++; return i;
+  }
+  if (q === '"' && ch === '\\' && i + 1 < st.src.length) { st.buf += ch + st.src[i + 1]; return i + 1; }
+  if (ch === q || ch === '\n') st.quote = '';
+  st.buf += ch; if (ch === '\n') st.line++;
+  return i;
+}
+
+function consumeComment(st: SplitState, i: number): number {
+  let j = i;
+  while (j < st.src.length && st.src[j] !== '\n') j++;
+  if (j < st.src.length && st.src[j] === '\n') consumeNewline(st);
+  return j;
+}
+
+function openSplitQuote(st: SplitState, i: number, ch: string): number {
+  const triple = ch.repeat(3);
+  if (st.src.slice(i, i + 3) === triple) { st.quote = triple; st.buf += triple; return i + 2; }
+  st.quote = ch; st.buf += ch;
+  return i;
+}
+
+function updateBracketDepth(st: SplitState, ch: string): void {
+  if (ch === '[') st.bracket++;
+  else if (ch === ']') st.bracket--;
+  else if (ch === '{') st.brace++;
+  else if (ch === '}') st.brace--;
+  if (st.bracket < 0 || st.brace < 0) throw new Error('TOML 括号不配对（第 ' + st.line + ' 行）');
+}
+
+function stripCommentsAndSplit(text: unknown): TomlStatement[] {
+  const st: SplitState = {
+    src: String(text == null ? '' : text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'),
+    statements: [], buf: '', quote: '', bracket: 0, brace: 0, line: 1, stmtLine: 1,
+  };
+  for (let i = 0; i < st.src.length; i++) {
+    const ch = st.src[i];
+    if (st.quote) { i = appendQuotedChar(st, i, ch, st.src.slice(i, i + 3)); continue; }
+    if (ch === '#') { i = consumeComment(st, i); continue; }
+    if (ch === '"' || ch === "'") { i = openSplitQuote(st, i, ch); continue; }
+    updateBracketDepth(st, ch);
+    if (ch === '\n') { consumeNewline(st); continue; }
+    if (!st.buf && /\s/.test(ch)) continue;
+    st.buf += ch;
+  }
+  if (st.quote) throw new Error('TOML 字符串引号没有闭合');
+  if (st.bracket || st.brace) throw new Error('TOML 括号没有闭合');
+  flushStatement(st);
+  return st.statements;
+}
+
+interface QuoteScan { quote: string; }
+
+function skipQuotedChar(s: string, i: number, scan: QuoteScan): number {
+  const ch = s[i];
+  if (scan.quote.length === 3) {
+    if (s.slice(i, i + 3) === scan.quote) { scan.quote = ''; return i + 2; }
+    return i;
+  }
+  if (scan.quote === '"' && ch === '\\') return i + 1;
+  if (ch === scan.quote) scan.quote = '';
+  return i;
+}
+
+function openScanQuote(s: string, i: number, ch: string, scan: QuoteScan): number | null {
+  if (ch !== '"' && ch !== "'") return null;
+  const triple = ch.repeat(3);
+  if (s.slice(i, i + 3) === triple) { scan.quote = triple; return i + 2; }
+  scan.quote = ch;
+  return i;
 }
 
 function splitTop(s: string, sep: string): string[] {
   const parts: string[] = [];
-  let quote = '', depth = 0, start = 0;
+  const scan: QuoteScan = { quote: '' };
+  let depth = 0, start = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    const tri = s.slice(i, i + 3);
-    if (quote) {
-      if (quote.length === 3) {
-        if (tri === quote) { quote = ''; i += 2; continue; }
-      } else {
-        if (quote === '"' && ch === '\\') { i++; continue; }
-        if (ch === quote) quote = '';
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = tri === ch.repeat(3) ? ch.repeat(3) : ch;
-      if (quote.length === 3) i += 2;
-      continue;
-    }
+    if (scan.quote) { i = skipQuotedChar(s, i, scan); continue; }
+    const opened = openScanQuote(s, i, ch, scan);
+    if (opened !== null) { i = opened; continue; }
     if (ch === '[' || ch === '{') depth++;
     else if (ch === ']' || ch === '}') depth--;
     else if (ch === sep && depth === 0) { parts.push(s.slice(start, i)); start = i + 1; }
   }
-  if (quote || depth !== 0) throw new Error('TOML 值里的引号或括号没有闭合');
+  if (scan.quote || depth !== 0) throw new Error('TOML 值里的引号或括号没有闭合');
   parts.push(s.slice(start));
   return parts;
 }
 
 function findEquals(s: string): number {
-  let quote = '', depth = 0;
+  const scan: QuoteScan = { quote: '' };
+  let depth = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    const tri = s.slice(i, i + 3);
-    if (quote) {
-      if (quote.length === 3) { if (tri === quote) { quote = ''; i += 2; } continue; }
-      if (quote === '"' && ch === '\\') { i++; continue; }
-      if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = tri === ch.repeat(3) ? ch.repeat(3) : ch;
-      if (quote.length === 3) i += 2;
-      continue;
-    }
+    if (scan.quote) { i = skipQuotedChar(s, i, scan); continue; }
+    const opened = openScanQuote(s, i, ch, scan);
+    if (opened !== null) { i = opened; continue; }
     if (ch === '[' || ch === '{') depth++;
     else if (ch === ']' || ch === '}') depth--;
     else if (ch === '=' && depth === 0) return i;
   }
   return -1;
+}
+
+function skipKeySpaces(s: string, i: number): number {
+  let j = i;
+  while (j < s.length && /\s/.test(s[j])) j++;
+  return j;
+}
+
+function readQuotedKey(s: string, i: number, lineNo: number): { part: string; next: number } {
+  if (s[i] === "'") {
+    const close = s.indexOf("'", i + 1);
+    if (close < 0) throw new Error('TOML 键名引号没有闭合（第 ' + lineNo + ' 行）');
+    return { part: s.slice(i + 1, close), next: close + 1 };
+  }
+  const esc: Record<string, string> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', b: '\b', f: '\f' };
+  let j = i + 1, out = '';
+  while (j < s.length && s[j] !== '"') {
+    if (s[j] === '\\' && j + 1 < s.length) {
+      out += Object.prototype.hasOwnProperty.call(esc, s[j + 1]) ? esc[s[j + 1]] : s[j + 1];
+      j += 2;
+    } else { out += s[j++]; }
+  }
+  if (s[j] !== '"') throw new Error('TOML 键名引号没有闭合（第 ' + lineNo + ' 行）');
+  return { part: out, next: j + 1 };
+}
+
+function readKeySegment(s: string, i: number, lineNo: number): { part: string; next: number } {
+  if (s[i] === '"' || s[i] === "'") return readQuotedKey(s, i, lineNo);
+  let j = i;
+  while (j < s.length && !/[\s.]/.test(s[j])) j++;
+  return { part: s.slice(i, j), next: j };
 }
 
 function parseKeyPath(raw: unknown, lineNo: number): string[] {
@@ -146,34 +195,13 @@ function parseKeyPath(raw: unknown, lineNo: number): string[] {
   const parts: string[] = [];
   let i = 0;
   while (i < s.length) {
-    while (i < s.length && /\s/.test(s[i])) i++;
-    if (s[i] === '"') {
-      let j = i + 1, out = '';
-      while (j < s.length && s[j] !== '"') {
-        if (s[j] === '\\' && j + 1 < s.length) {
-          const esc: Record<string, string> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', b: '\b', f: '\f' };
-          out += Object.prototype.hasOwnProperty.call(esc, s[j + 1]) ? esc[s[j + 1]] : s[j + 1];
-          j += 2;
-        } else { out += s[j++]; }
-      }
-      if (s[j] !== '"') throw new Error('TOML 键名引号没有闭合（第 ' + lineNo + ' 行）');
-      parts.push(out); i = j + 1;
-    } else if (s[i] === "'") {
-      const j = s.indexOf("'", i + 1);
-      if (j < 0) throw new Error('TOML 键名引号没有闭合（第 ' + lineNo + ' 行）');
-      parts.push(s.slice(i + 1, j)); i = j + 1;
-    } else {
-      let j = i;
-      while (j < s.length && !/[\s.]/.test(s[j])) j++;
-      parts.push(s.slice(i, j)); i = j;
-    }
-    while (i < s.length && /\s/.test(s[i])) i++;
-    if (i < s.length) {
-      if (s[i] !== '.') throw new Error('TOML 键名里有多余字符（第 ' + lineNo + ' 行）');
-      i++;
-      while (i < s.length && /\s/.test(s[i])) i++;
-      if (i >= s.length) throw new Error('TOML 键名以点号结尾（第 ' + lineNo + ' 行）');
-    }
+    i = skipKeySpaces(s, i);
+    const seg = readKeySegment(s, i, lineNo);
+    parts.push(seg.part); i = skipKeySpaces(s, seg.next);
+    if (i >= s.length) break;
+    if (s[i] !== '.') throw new Error('TOML 键名里有多余字符（第 ' + lineNo + ' 行）');
+    i = skipKeySpaces(s, i + 1);
+    if (i >= s.length) throw new Error('TOML 键名以点号结尾（第 ' + lineNo + ' 行）');
   }
   return parts;
 }
@@ -200,72 +228,81 @@ function unescapeBasic(raw: string): string {
   return out;
 }
 
+function parseMultilineBasic(s: string): string {
+  if (!s.endsWith('"""') || s.length < 6) throw new Error('TOML 多行字符串没有闭合');
+  for (let i = 3; i + 3 <= s.length - 3; i++) {
+    if (s[i] === '\\') { i++; continue; }
+    if (s.slice(i, i + 3) === '"""') throw new Error('TOML 多行字符串后有多余内容');
+  }
+  let body = s.slice(3, -3);
+  if (body.startsWith('\n')) body = body.slice(1);
+  /* 多行基本字符串里，行尾反斜杠会吞掉换行与后续空白。 */
+  body = body.replace(/\\\r?\n[ \t]*/g, '');
+  return unescapeBasic(body);
+}
+
+function parseMultilineLiteral(s: string): string {
+  if (!s.endsWith("'''") || s.length < 6) throw new Error('TOML 多行字符串没有闭合');
+  if (s.slice(3, -3).includes("'''")) throw new Error('TOML 多行字符串后有多余内容');
+  let body = s.slice(3, -3);
+  if (body.startsWith('\n')) body = body.slice(1);
+  return body;
+}
+
+function parseBasicString(s: string): string {
+  if (s.length < 2 || !s.endsWith('"')) throw new Error('TOML 字符串没有闭合');
+  let close = -1;
+  for (let i = 1; i < s.length; i++) {
+    if (s[i] === '\\') { i++; continue; }
+    if (s[i] === '"') { close = i; break; }
+  }
+  if (close < 0) throw new Error('TOML 字符串没有闭合');
+  if (close !== s.length - 1) throw new Error('TOML 字符串后有多余内容');
+  return unescapeBasic(s.slice(1, -1));
+}
+
+function parseLiteralString(s: string): string {
+  if (s.length < 2 || !s.endsWith("'")) throw new Error('TOML 字符串没有闭合');
+  const close = s.indexOf("'", 1);
+  if (close < 0) throw new Error('TOML 字符串没有闭合');
+  if (close !== s.length - 1) throw new Error('TOML 字符串后有多余内容');
+  return s.slice(1, -1);
+}
+
 function parseString(s: string): string {
-  if (s.startsWith('"""')) {
-    if (!s.endsWith('"""') || s.length < 6) throw new Error('TOML 多行字符串没有闭合');
-    for (let i = 3; i + 3 <= s.length - 3; i++) {
-      if (s[i] === '\\') { i++; continue; }
-      if (s.slice(i, i + 3) === '"""') throw new Error('TOML 多行字符串后有多余内容');
-    }
-    let body = s.slice(3, -3);
-    if (body.startsWith('\n')) body = body.slice(1);
-    /* 多行基本字符串里，行尾反斜杠会吞掉换行与后续空白。 */
-    body = body.replace(/\\\r?\n[ \t]*/g, '');
-    return unescapeBasic(body);
-  }
-  if (s.startsWith("'''")) {
-    if (!s.endsWith("'''") || s.length < 6) throw new Error('TOML 多行字符串没有闭合');
-    if (s.slice(3, -3).includes("'''")) throw new Error('TOML 多行字符串后有多余内容');
-    let body = s.slice(3, -3);
-    if (body.startsWith('\n')) body = body.slice(1);
-    return body;
-  }
-  if (s.startsWith('"')) {
-    if (s.length < 2 || !s.endsWith('"')) throw new Error('TOML 字符串没有闭合');
-    let close = -1;
-    for (let i = 1; i < s.length; i++) {
-      if (s[i] === '\\') { i++; continue; }
-      if (s[i] === '"') { close = i; break; }
-    }
-    if (close < 0) throw new Error('TOML 字符串没有闭合');
-    if (close !== s.length - 1) throw new Error('TOML 字符串后有多余内容');
-    return unescapeBasic(s.slice(1, -1));
-  }
-  if (s.startsWith("'")) {
-    if (s.length < 2 || !s.endsWith("'")) throw new Error('TOML 字符串没有闭合');
-    const close = s.indexOf("'", 1);
-    if (close < 0) throw new Error('TOML 字符串没有闭合');
-    if (close !== s.length - 1) throw new Error('TOML 字符串后有多余内容');
-    return s.slice(1, -1);
-  }
+  if (s.startsWith('"""')) return parseMultilineBasic(s);
+  if (s.startsWith("'''")) return parseMultilineLiteral(s);
+  if (s.startsWith('"')) return parseBasicString(s);
+  if (s.startsWith("'")) return parseLiteralString(s);
   throw new Error('TOML 字符串格式错误');
 }
 
-function parseValue(raw: unknown, lineNo: number): unknown {
-  const s = String(raw || '').trim();
-  if (!s) throw new Error('TOML 值缺失（第 ' + lineNo + ' 行）');
-  if (s[0] === '"' || s[0] === "'") return parseString(s);
-  if (s.startsWith('[')) {
-    if (!s.endsWith(']')) throw new Error('TOML 数组没有闭合（第 ' + lineNo + ' 行）');
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return [];
-    return splitTop(inner, ',').map((p) => p.trim()).filter((p) => p !== '').map((p) => parseValue(p, lineNo));
-  }
-  if (s.startsWith('{')) {
-    if (!s.endsWith('}')) throw new Error('TOML 内联表没有闭合（第 ' + lineNo + ' 行）');
-    const inner = s.slice(1, -1).trim();
-    const obj: Record<string, unknown> = {};
-    if (!inner) return obj;
-    for (const part of splitTop(inner, ',')) {
-      const p = part.trim();
-      if (!p) continue;
-      const eq = findEquals(p);
-      if (eq < 0) throw new Error('TOML 内联表缺少等号（第 ' + lineNo + ' 行）');
-      const path = parseKeyPath(p.slice(0, eq), lineNo);
-      setPath(obj, path, parseValue(p.slice(eq + 1), lineNo), lineNo);
-    }
-    return obj;
-  }
+function parseArrayValue(s: string, lineNo: number): unknown[] {
+  if (!s.endsWith(']')) throw new Error('TOML 数组没有闭合（第 ' + lineNo + ' 行）');
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return [];
+  return splitTop(inner, ',').map((p) => p.trim()).filter((p) => p !== '').map((p) => parseValue(p, lineNo));
+}
+
+function parseInlineTablePart(obj: Record<string, unknown>, part: string, lineNo: number): void {
+  const p = part.trim();
+  if (!p) return;
+  const eq = findEquals(p);
+  if (eq < 0) throw new Error('TOML 内联表缺少等号（第 ' + lineNo + ' 行）');
+  const path = parseKeyPath(p.slice(0, eq), lineNo);
+  setPath(obj, path, parseValue(p.slice(eq + 1), lineNo), lineNo);
+}
+
+function parseInlineTable(s: string, lineNo: number): Record<string, unknown> {
+  if (!s.endsWith('}')) throw new Error('TOML 内联表没有闭合（第 ' + lineNo + ' 行）');
+  const inner = s.slice(1, -1).trim();
+  const obj: Record<string, unknown> = {};
+  if (!inner) return obj;
+  for (const part of splitTop(inner, ',')) parseInlineTablePart(obj, part, lineNo);
+  return obj;
+}
+
+function parseScalarValue(s: string, lineNo: number): unknown {
   if (s === 'true') return true;
   if (s === 'false') return false;
   if (/^[-+]?(inf|nan)$/i.test(s)) {
@@ -286,6 +323,15 @@ function parseValue(raw: unknown, lineNo: number): unknown {
   if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[-+]\d{2}:\d{2})?)?$/.test(s)
     || /^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)) return s;
   throw new Error('TOML 值无法识别（第 ' + lineNo + ' 行）：' + s);
+}
+
+function parseValue(raw: unknown, lineNo: number): unknown {
+  const s = String(raw || '').trim();
+  if (!s) throw new Error('TOML 值缺失（第 ' + lineNo + ' 行）');
+  if (s[0] === '"' || s[0] === "'") return parseString(s);
+  if (s.startsWith('[')) return parseArrayValue(s, lineNo);
+  if (s.startsWith('{')) return parseInlineTable(s, lineNo);
+  return parseScalarValue(s, lineNo);
 }
 
 function setPath(obj: Record<string, unknown>, path: string[], value: unknown, lineNo: number): void {

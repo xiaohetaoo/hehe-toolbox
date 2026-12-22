@@ -74,105 +74,105 @@ module.exports = function register(ctx) {
      * @param {{force?:boolean}} [opts]
      * @returns {Promise<object>} 与 IPC 返回的数据同形
      */
+    function forceCheckThrottle() {
+        const since = Date.now() - lastForceCheckAt;
+        if (since >= UPDATE_FORCE_MIN_GAP) {
+            lastForceCheckAt = Date.now();
+            return null;
+        }
+        const cached = updateCacheGet();
+        if (cached && cached.payload) {
+            return Object.assign({}, cached.payload, { cached: true, throttled: true, retryAfter: Math.ceil((UPDATE_FORCE_MIN_GAP - since) / 1000) });
+        }
+        throw new Error('检查更新太频繁，请稍后再试（' + Math.ceil((UPDATE_FORCE_MIN_GAP - since) / 1000) + ' 秒后可用）');
+    }
+    async function tryElectronUpdater(current) {
+        try {
+            /* 商店版最先排除；手动检查也不能碰 electron-updater。 */
+            if (process.windowsStore === true ||
+                process.env.HEHE_PORTABLE === '1' || !app.isPackaged ||
+                !fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml')))
+                return null;
+            const { autoUpdater } = require('electron-updater');
+            /* 必须显式关掉 electron-updater 默认的自动下载与退出时静默安装。 */
+            autoUpdater.autoDownload = false;
+            autoUpdater.autoInstallOnAppQuit = false;
+            const res = await autoUpdater.checkForUpdates();
+            const ver = res && res.updateInfo && res.updateInfo.version;
+            if (!ver || cmpVer(ver, current) <= 0)
+                return null;
+            return {
+                current, latest: ver, hasUpdate: true, engine: 'electron-updater',
+                notes: String((res && res.updateInfo && res.updateInfo.releaseNotes) || '').slice(0, 4000),
+                assetUrl: null, assetName: null, assetSize: null, assetSha256: null,
+                htmlUrl: RELEASES_URL,
+            };
+        }
+        catch (e) {
+            console.warn('[update] electron-updater 不可用，回退 GitHub API：', errMsgOf(e));
+            return null;
+        }
+    }
+    function releaseAssetDigest(asset) {
+        const m = /^sha256:([0-9a-f]{64})$/.exec((asset && asset.digest) || '');
+        return m ? m[1] : null;
+    }
+    function buildReleasePayload(j, current) {
+        const latest = (j.tag_name || '').replace(/^v/, '');
+        const asset = (j.assets || []).find(a => /^hehe-toolbox-Portable-.*\.exe$/.test(a.name));
+        return {
+            current, latest, hasUpdate: cmpVer(latest, current) > 0, engine: 'github',
+            notes: (j.body || '').slice(0, 4000), assetUrl: asset ? asset.browser_download_url : null, assetName: asset ? asset.name : null,
+            assetSize: asset ? asset.size : null, assetSha256: releaseAssetDigest(asset), htmlUrl: j.html_url || ''
+        };
+    }
+    async function fetchGitHubRelease(current, cached) {
+        const headers = { 'User-Agent': 'hehe-update', Accept: 'application/vnd.github+json' };
+        if (cached && cached.etag)
+            headers['If-None-Match'] = cached.etag;
+        const r = await fetch(UPDATE_API, { headers, signal: AbortSignal.timeout(15000) });
+        if (r.status === 304 && cached && cached.payload) {
+            updateCacheSet({ checkedAt: Date.now() });
+            return Object.assign({}, cached.payload, { cached: true, notModified: true, cacheAge: 0 });
+        }
+        if (!r.ok)
+            throw new Error('GitHub API HTTP ' + r.status);
+        const payload = buildReleasePayload(await r.json(), current);
+        updateCacheSet({ etag: r.headers.get('etag') || null, checkedAt: Date.now(), payload });
+        return payload;
+    }
+    function updateCheckFailure(err, cached) {
+        if (cached && cached.payload) {
+            const age = Math.round((Date.now() - (cached.checkedAt || 0)) / 3600000);
+            return new Error('检查更新失败（网络）：' + String(errMsgOf(err)) + '（已使用 ' + age + ' 小时前的缓存，当前已知最新 v' + cached.payload.latest + '）');
+        }
+        return new Error('检查更新失败（网络）：' + String(errMsgOf(err)));
+    }
+    /* 【检查更新抽成函数，供 IPC handler 与「启动时自动检查」共用】
+     * @param {{force?:boolean}} [opts]
+     * @returns {Promise<Record<string, unknown>>} 与 IPC 返回的数据同形 */
     async function updateCheckImpl(opts) {
         const o = opts || {};
         const current = app.getVersion();
         const force = !!o.force;
         if (force) {
-            const since = Date.now() - lastForceCheckAt;
-            if (since < UPDATE_FORCE_MIN_GAP) {
-                const cached = updateCacheGet();
-                if (cached && cached.payload) {
-                    return Object.assign({}, cached.payload, { cached: true, throttled: true, retryAfter: Math.ceil((UPDATE_FORCE_MIN_GAP - since) / 1000) });
-                }
-                throw new Error('检查更新太频繁，请稍后再试（' + Math.ceil((UPDATE_FORCE_MIN_GAP - since) / 1000) + ' 秒后可用）');
-            }
-            lastForceCheckAt = Date.now();
+            const throttled = forceCheckThrottle();
+            if (throttled)
+                return throttled;
         }
-        // 安装版：electron-updater（可用则直接通知升级）
-        try {
-            /* 【手动检查更新也不能碰商店版】
-             * 商店硬性规定应用内不许有任何自更新动作（见 shouldAutoUpdate 的第一条）。
-             * 自动更新那条路径已经挡了，但「手动点检查更新」这条原来只判了便携版和
-             * app-update.yml，商店打包一旦带上该文件就会走到 electron-updater。
-             * 判定顺序与 shouldAutoUpdate 保持一致：商店版最先排除。 */
-            if (process.windowsStore !== true &&
-                process.env.HEHE_PORTABLE !== '1' && app.isPackaged &&
-                fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml'))) {
-                const { autoUpdater } = require('electron-updater');
-                /* 【必须关掉 electron-updater 的两个默认值】
-                 * electron-updater 的 autoDownload 与 autoInstallOnAppQuit 默认都是 true：
-                 *   · autoDownload=true   → checkForUpdates() 发现新版就直接开始下载，
-                 *     用户只是点了一下「检查更新」，90MB 流量与磁盘写入却已经发生；
-                 *   · autoInstallOnAppQuit=true → 下次退出应用时**静默安装并替换程序**，
-                 *     等于绕开了 canInstall 那条「安装必须用户确认」的红线。
-                 * 自动下载路径（autoUpdateMaybeDownload）里已经显式置 false，
-                 * 但那条只在用户开了自动更新时才会跑；关掉开关的用户点手动检查，
-                 * 就会落进这里的默认值。两处都必须显式关掉。 */
-                autoUpdater.autoDownload = false;
-                autoUpdater.autoInstallOnAppQuit = false;
-                const res = await autoUpdater.checkForUpdates();
-                if (res && res.updateInfo && res.updateInfo.version && cmpVer(res.updateInfo.version, current) > 0) {
-                    /* 【返回形状必须与 GitHub 兜底分支一致】
-                     * 设置页统一按 r.assetUrl / r.htmlUrl 决定下一步。electron-updater
-                     * 这条路原来只回 current/latest/hasUpdate/engine/notes，于是安装版
-                     * 点「检查更新」后界面会显示「请到 GitHub Releases 下载：undefined」
-                     * —— 链接是 undefined，用户无法完成更新。安装版本来也没有可下载的
-                     * 便携 exe 资产，assetUrl 保持 null，但 htmlUrl 必须给 Release 页。 */
-                    return {
-                        current, latest: res.updateInfo.version, hasUpdate: true, engine: 'electron-updater',
-                        notes: String(res.updateInfo.releaseNotes || '').slice(0, 4000),
-                        assetUrl: null, assetName: null, assetSize: null, assetSha256: null,
-                        htmlUrl: RELEASES_URL,
-                    };
-                }
-            }
-        }
-        catch (e) {
-            console.warn('[update] electron-updater 不可用，回退 GitHub API：', errMsgOf(e));
-        }
+        const inst = await tryElectronUpdater(current);
+        if (inst)
+            return inst;
         // 缓存未过期且非强制刷新：直接返回，完全不发请求
         const cached = updateCacheGet();
         if (cached && cached.payload && !force && Date.now() - (cached.checkedAt || 0) < updateTtlMs()) {
             return Object.assign({}, cached.payload, { cached: true, cacheAge: Math.round((Date.now() - cached.checkedAt) / 60000) });
         }
-        // 便携版/兜底：查最新 Release（带 If-None-Match，304 时复用缓存）
         try {
-            const headers = { 'User-Agent': 'hehe-update', Accept: 'application/vnd.github+json' };
-            if (cached && cached.etag)
-                headers['If-None-Match'] = cached.etag;
-            const r = await fetch(UPDATE_API, { headers, signal: AbortSignal.timeout(15000) });
-            if (r.status === 304 && cached && cached.payload) {
-                updateCacheSet({ checkedAt: Date.now() });
-                return Object.assign({}, cached.payload, { cached: true, notModified: true, cacheAge: 0 });
-            }
-            if (!r.ok)
-                throw new Error('GitHub API HTTP ' + r.status);
-            const j = await r.json();
-            const latest = (j.tag_name || '').replace(/^v/, '');
-            const asset = (j.assets || []).find(a => /^hehe-toolbox-Portable-.*\.exe$/.test(a.name));
-            /* GitHub 现在会给每个 Release 资产带上 digest 字段（形如 "sha256:<hex>"）。
-             * 用做下载后完整性与发布信任锚点：体积相同但内容被替换（中间人、CDN
-             * 缓存污染、上传时截断）都能被发现。2026-12-18 安全加固起，缺失 digest
-             * 的资产仍可被浏览到，但 update:apply 会直接拒绝安装（见 lib/update-file.js），
-             * 不允许“只有体积 + PE 头”的弱校验放过更新包。 */
-            const rawDigest = (asset && asset.digest) || '';
-            const mDigest = /^sha256:([0-9a-f]{64})$/.exec(rawDigest);
-            const assetSha256 = mDigest ? mDigest[1] : null;
-            const payload = {
-                current, latest, hasUpdate: cmpVer(latest, current) > 0, engine: 'github',
-                notes: (j.body || '').slice(0, 4000), assetUrl: asset ? asset.browser_download_url : null, assetName: asset ? asset.name : null,
-                assetSize: asset ? asset.size : null, assetSha256, htmlUrl: j.html_url || ''
-            };
-            updateCacheSet({ etag: r.headers.get('etag') || null, checkedAt: Date.now(), payload });
-            return payload;
+            return await fetchGitHubRelease(current, cached);
         }
         catch (err) {
-            // 网络失败但手上有旧缓存：降级返回缓存并标注 stale，至少还能看到已知最新版
-            if (cached && cached.payload) {
-                throw new Error('检查更新失败（网络）：' + String(errMsgOf(err)) + '（已使用 ' + Math.round((Date.now() - (cached.checkedAt || 0)) / 3600000) + ' 小时前的缓存，当前已知最新 v' + cached.payload.latest + '）');
-            }
-            throw new Error('检查更新失败（网络）：' + String(errMsgOf(err)));
+            throw updateCheckFailure(err, cached);
         }
     }
     handle(CH.UPDATE.CHECK, async (e, opts = {}) => updateCheckImpl(opts));
@@ -379,28 +379,7 @@ module.exports = function register(ctx) {
         if (!newExe || !fs.existsSync(newExe))
             throw new Error('新版文件不存在，请先完成下载');
         const metadata = (updateCacheGet() || {}).payload;
-        const updateDir = path.join(app.getPath('userData'), 'update');
-        if (!metadata || path.basename(newExe) !== metadata.assetName ||
-            pathGuard.canonical(path.dirname(newExe)) !== pathGuard.canonical(updateDir)) {
-            throw new Error('更新包与检查结果不匹配，请重新检查并下载更新');
-        }
-        // Trust metadata held by the main process, not a digest supplied by a renderer.
-        const verified = await updateFile.verifyUpdateFile(newExe, metadata);
-        // 便携版启动时 electron-builder 注入 PORTABLE_EXECUTABLE_FILE 指向原始 exe
-        /* 【替换目标绝不能由渲染层指定】原写法是
-         *   PORTABLE_EXECUTABLE_FILE || (opts && opts.target) || app.getPath('exe')
-         * —— 前两条与第三条在绿色版（无 PORTABLE_EXECUTABLE_FILE 注入）时都落空，
-         * 于是渲染层只要 invoke('update:apply', { target: 'C:\\任意\\victim.exe' })
-         * 就能让主进程用一份合法的更新包覆盖任意 .exe（只校验 .exe 后缀）。
-         * newExe 那边审得很细（目录 + 资产名 + 体积 + SHA256 + PE 头），
-         * target 却完全来自不可信一侧 —— 这是第四轮审查发现的注入面。
-         * 现在只认两个可信来源：打包器注入的原始 exe，或 Electron 自己的
-         * 当前可执行文件。渲染层传什么都不看。 */
-        const target = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
-        if (!/\.exe$/i.test(target))
-            throw new Error('目标不是可执行文件，无法自动替换：' + target);
-        if (path.resolve(target).toLowerCase() === path.resolve(newExe).toLowerCase())
-            throw new Error('新旧文件相同，无需替换');
+        const { target, verified } = await verifyUpdateSource(newExe, metadata);
         const scriptDir = path.join(app.getPath('userData'), 'update');
         await fsp.mkdir(scriptDir, { recursive: true });
         const script = path.join(scriptDir, 'apply-update.ps1');
@@ -513,16 +492,7 @@ module.exports = function register(ctx) {
          *      ② 等 'spawn' 或 'error'（上限 400ms）确认真的起来了；
          *      ③ 没起来就把单飞标志放开并抛错，界面能显示原因，应用不退出。 */
         const psExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-        const psChild = fs.existsSync(psExe)
-            ? spawnDetached(psExe, spawnArgs, { detached: true, stdio: 'ignore' })
-            : null;
-        const psStarted = psChild
-            ? await new Promise((resolve) => {
-                const timer = setTimeout(() => resolve(true), 400);
-                psChild.once('spawn', () => { clearTimeout(timer); resolve(true); });
-                psChild.once('error', () => { clearTimeout(timer); resolve(false); });
-            })
-            : false;
+        const psStarted = await startUpdateScript(psExe, spawnArgs);
         if (!psStarted) {
             updateApplying = false;
             throw new Error('无法启动更新脚本（powershell.exe 不可用或被安全软件拦截）');
@@ -549,6 +519,31 @@ module.exports = function register(ctx) {
             app.quit();
         } }, 1000);
         return { ok: true, target, newExe, backup, rollbackScript, script };
+    }
+    async function verifyUpdateSource(newExe, metadata) {
+        const updateDir = path.join(app.getPath('userData'), 'update');
+        if (!metadata || path.basename(newExe) !== metadata.assetName ||
+            pathGuard.canonical(path.dirname(newExe)) !== pathGuard.canonical(updateDir)) {
+            throw new Error('更新包与检查结果不匹配，请重新检查并下载更新');
+        }
+        const verified = await updateFile.verifyUpdateFile(newExe, metadata);
+        /* 替换目标只认打包器注入的原始 exe 或 Electron 当前可执行文件，绝不接受渲染层参数。 */
+        const target = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe');
+        if (!/\.exe$/i.test(target))
+            throw new Error('目标不是可执行文件，无法自动替换：' + target);
+        if (path.resolve(target).toLowerCase() === path.resolve(newExe).toLowerCase())
+            throw new Error('新旧文件相同，无需替换');
+        return { target, verified };
+    }
+    async function startUpdateScript(psExe, spawnArgs) {
+        const psChild = fs.existsSync(psExe) ? spawnDetached(psExe, spawnArgs, { detached: true, stdio: 'ignore' }) : null;
+        if (!psChild)
+            return false;
+        return await new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(true), 400);
+            psChild.once('spawn', () => { clearTimeout(timer); resolve(true); });
+            psChild.once('error', () => { clearTimeout(timer); resolve(false); });
+        });
     }
     // 清理 update 下载目录里「已经应用过」的旧安装包。
     // 关键：刚下载、还没安装的新包绝不能删——它正是接下来 update:apply 要用的文件。

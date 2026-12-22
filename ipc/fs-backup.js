@@ -42,16 +42,35 @@ module.exports = function register(deps) {
   async function copyTree(srcDir, destDir, hooks) {
     const hk = hooks || {};
     const src = normalizeRootForScan(srcDir); const destRoot = normalizeRootForScan(destDir);
-    if (pathGuard.isProtectedForModify(destRoot).protected) throw new Error('目标位置受系统保护，不能作为备份位置');
-    /* 目标必须是真实目录或不存在；文件/链接会被“旧目录让位”替换掉。 */
-    const destLst = await fsp.lstat(destRoot).catch(() => null); if (destLst && (destLst.isSymbolicLink() || !destLst.isDirectory())) throw new Error('备份目标必须是目录（或尚不存在的新目录），当前路径不是目录：' + destRoot);
-    const rel = path.relative(src, destRoot); // 空串同一目录；`..backup` 仍在源内，父目录只有 `..`/`..\`。
-    if (!rel) throw new Error('源目录与目标目录不能是同一个');
-    if (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)) throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
-    if (src.startsWith(destRoot.replace(/[\\/]+$/, '') + path.sep)) throw new Error('源目录不能放在目标目录里面（会连带替换掉源目录）');
-    const relReal = path.relative(pathGuard.resolveReal(src), pathGuard.resolveReal(destRoot));
-    if (!relReal || (relReal !== '..' && !relReal.startsWith('..' + path.sep) && !path.isAbsolute(relReal))) throw new Error('目标目录不能放在源目录里面（或经链接指回源目录）');
-    if (pathGuard.resolveReal(src).startsWith(pathGuard.resolveReal(destRoot).replace(/[\\/]+$/, '') + path.sep)) throw new Error('源目录不能放在目标目录里面（或经链接指回源目录）');
+    function getLocks() { return typeof activeCopyTrees !== 'undefined' ? activeCopyTrees : new Set(); }
+    function isCanceled() { return typeof hk.cancel === 'function' && hk.cancel(); }
+    function errorText(err) { return (err && err.message) || String(err); }
+    async function detectDestExists(incrementalMode) {
+      if (!incrementalMode) return false;
+      try { const d = await fsp.lstat(destRoot); return d.isDirectory() && !d.isSymbolicLink(); }
+      catch (e) { return false; }
+    }
+    function relInsideParent(relPath) {
+      return relPath !== '..' && !relPath.startsWith('..' + path.sep) && !path.isAbsolute(relPath);
+    }
+    function sameOrInsideParent(base, candidate) {
+      return base.startsWith(candidate.replace(/[\\/]+$/, '') + path.sep);
+    }
+    async function validateDestRoot() {
+      if (pathGuard.isProtectedForModify(destRoot).protected) throw new Error('目标位置受系统保护，不能作为备份位置');
+      /* 目标必须是真实目录或不存在；文件/链接会被“旧目录让位”替换掉。 */
+      const lst = await fsp.lstat(destRoot).catch(() => null);
+      if (lst && (lst.isSymbolicLink() || !lst.isDirectory())) throw new Error('备份目标必须是目录（或尚不存在的新目录），当前路径不是目录：' + destRoot);
+      const rel = path.relative(src, destRoot);
+      if (!rel) throw new Error('源目录与目标目录不能是同一个');
+      if (relInsideParent(rel)) throw new Error('目标目录不能放在源目录里面（会导致无限递归）');
+      if (sameOrInsideParent(src, destRoot)) throw new Error('源目录不能放在目标目录里面（会连带替换掉源目录）');
+      const relReal = path.relative(pathGuard.resolveReal(src), pathGuard.resolveReal(destRoot));
+      if (!relReal || relInsideParent(relReal)) throw new Error('目标目录不能放在源目录里面（或经链接指回源目录）');
+      if (sameOrInsideParent(pathGuard.resolveReal(src), pathGuard.resolveReal(destRoot))) throw new Error('源目录不能放在目标目录里面（或经链接指回源目录）');
+      return lst;
+    }
+    const destLst = await validateDestRoot();
     /* ============ 增量模式 ============
      * 【为什么增量要单独一套目录语义】
      * 全量是「复制到 tmp，成功后整体改名为 destRoot」—— 干净、失败不留半套。
@@ -67,11 +86,7 @@ module.exports = function register(deps) {
      * 这个取舍写在函数注释里，避免以后有人误以为它和全量一样"失败无残留"。
      */
     const incremental = hk.incremental === true;
-    let destExists = false;
-    if (incremental) {
-      /* lstat 而不是 stat：目标若是指向用户目录的 junction，stat 会把它当普通目录，copyFile 直接写进链接目标，覆盖同名文件；链接按「不存在」处理，走 tmp + 整体替换。 */
-      try { const d = await fsp.lstat(destRoot); destExists = d.isDirectory() && !d.isSymbolicLink(); } catch (e) { destExists = false; }
-    }
+    const destExists = await detectDestExists(incremental);
 
     /* 【随机段必须补齐 5 位】Math.random().toString(36).slice(2, 7) 在极小概率下
      * 只有 1–4 位（如 0.5 → "i"），而 lib/temp-names.js 的白名单要求恰好 5 位，
@@ -80,18 +95,8 @@ module.exports = function register(deps) {
     const tmpDir = destRoot + '.hehe-bak-' + stamp;
     /* 增量的写入根就是 destRoot；全量先写 tmp */
     const writeRoot = (incremental && destExists) ? destRoot : tmpDir; if (writeRoot === tmpDir && await fsp.lstat(tmpDir).catch(() => null)) throw new Error('临时备份目录已存在，请稍后重试：' + tmpDir); /* 临时目录若是旧残留/链接，mkdir recursive 会直接复用或跟进链接，必须拒绝 */
-    /* 【同一目标必须互斥】增量直接往 destRoot 里写，且临时名固定为 `<文件>.hehe-part`：
-     * 两个任务同时跑（定时备份刚好触发 + 用户手动点了一次）会互相 `rm(part)` /
-     * `rename(part)`，结果是其中一个整轮报「复制失败」并留下半截 .hehe-part。
-     * 全量有 destRoot 的 dev/ino/mtime 校验会安全中止，增量没有 —— 所以按目标加锁。
-     * 锁放在上面那句 throw 之后：此后唯一的抛错出口是 failed（已释放）与 return。
-     * **新增出口时必须同样释放，否则该目标会被永久锁死。**
-     * 【为什么用 typeof 兜底】scripts/test-backup-*.js 会把 copyTree 的函数体单独抽出来
-     * new Function 执行（只注入 fsp/path/normalizeRootForScan/pathGuard），模块级的
-     * activeCopyTrees 不在那个作用域里 —— 直接引用会 ReferenceError，12 条用例全红。
-     * typeof 对未声明标识符不抛错，测试里退化成「每次调用一把新锁」（并发保护不生效，
-     * 但那两套测试本来就串行跑），主进程里用的仍是模块级那把共享锁。 */
-    const locks = typeof activeCopyTrees !== 'undefined' ? activeCopyTrees : new Set();
+    /* 同一目标必须互斥；锁放在临时目录检查之后，确保之后所有出口都释放。 */
+    const locks = getLocks();
     const destKey = destRoot.toLowerCase();
     if (locks.has(destKey)) throw new Error('该备份目标正在备份中，请等待完成或先停止当前任务：' + destRoot);
     locks.add(destKey);
@@ -102,15 +107,13 @@ module.exports = function register(deps) {
      * scripts/test-backup-*.js 的 new Function 抽取执行。 */
     function fsErrText(err) {
       const code = err && err.code;
-      if (code === 'EACCES' || code === 'EPERM') return '没有权限写入';
-      if (code === 'ENOSPC') return '磁盘空间不足';
-      if (code === 'ENOENT') return '路径不存在';
-      if (code === 'EBUSY') return '文件被占用';
-      if (code === 'EROFS') return '目标磁盘是只读的';
-      if (code === 'EISDIR') return '目标是一个目录';
-      if (code === 'ENOTDIR') return '路径中有一段不是目录';
-      if (code === 'EEXIST') return '同名文件已存在';
-      if (code === 'EMFILE' || code === 'ENFILE') return '文件句柄不足，请稍后重试';
+      const map = {
+        EACCES: '没有权限写入', EPERM: '没有权限写入', ENOSPC: '磁盘空间不足', ENOENT: '路径不存在',
+        EBUSY: '文件被占用', EROFS: '目标磁盘是只读的', EISDIR: '目标是一个目录',
+        ENOTDIR: '路径中有一段不是目录', EEXIST: '同名文件已存在',
+        EMFILE: '文件句柄不足，请稍后重试', ENFILE: '文件句柄不足，请稍后重试',
+      };
+      if (code && Object.prototype.hasOwnProperty.call(map, code)) return map[code];
       return code || (err && err.message) || String(err);
     }
     /* 【旧快照残留在下次备份开始时自愈】三步换位成功后删旧目录失败会被保留下来
@@ -177,143 +180,145 @@ module.exports = function register(deps) {
       } catch (e) { /* 不支持时间戳的文件系统：跳过，不影响复制本身 */ }
     }
 
-    async function walk(from, to) {
-      const toLst = await fsp.lstat(to).catch(() => null); if (toLst && (toLst.isSymbolicLink() || !toLst.isDirectory())) throw new Error('备份目标路径已被占用：' + to);
+    async function ensureBackupDir(to) {
+      const toLst = await fsp.lstat(to).catch(() => null);
+      if (toLst && (toLst.isSymbolicLink() || !toLst.isDirectory())) throw new Error('备份目标路径已被占用：' + to);
       try { await fsp.mkdir(to, { recursive: true }); }
       catch (err) { throw new Error('无法创建备份目录：' + to + '（' + fsErrText(err) + '）'); }
-      let entries;
-      try { entries = await fsp.readdir(from, { withFileTypes: true }); }
+    }
+
+    async function readDirEntries(from) {
+      try { return await fsp.readdir(from, { withFileTypes: true }); }
       catch (err) { throw new Error('无法读取目录：' + from + '（' + fsErrText(err) + '）'); }
+    }
+
+    async function readSourceFileStat(f) {
+      return fsp.lstat(f).catch((err) => {
+        if (err && err.code === 'ENOENT') return null;
+        throw new Error('无法读取文件：' + f + '（' + fsErrText(err) + '）');
+      });
+    }
+
+    async function copyIncrementalFile(f, t, srcStat) {
+      const part = t + '.hehe-part-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      try {
+        await fsp.copyFile(f, part, fs.constants.COPYFILE_EXCL);
+        await keepTimes(part, srcStat);
+        await fsp.rename(part, t);
+        updated++;
+      } catch (err) {
+        /* EEXIST 说明撞上的不是本次创建的文件，不能删；其它失败清理本轮临时件。 */
+        if (!err || err.code !== 'EEXIST') await fsp.rm(part, { force: true }).catch(() => {});
+        throw err;
+      }
+    }
+
+    async function copyRegularFile(f, t, srcStat, incrementalMode) {
+      try {
+        if (incrementalMode) await copyIncrementalFile(f, t, srcStat);
+        else { await fsp.copyFile(f, t); await keepTimes(t, srcStat); }
+        const st = await fsp.stat(t).catch(() => null);
+        if (st) { bytes += st.size; copied++; }
+      } catch (err) {
+        throw new Error('复制失败：' + f + '（' + fsErrText(err) + '）');
+      }
+    }
+
+    function emitBackupProgress() {
+      const now = Date.now();
+      if (now - lastEmit <= 300) return;
+      lastEmit = now;
+      if (typeof hk.onProgress !== 'function') return;
+      try { hk.onProgress({ copied, bytes, skippedUnchanged, updated }); } catch (err2) {}
+    }
+
+    async function walk(from, to) {
+      await ensureBackupDir(to);
+      const entries = await readDirEntries(from);
       for (const ent of entries) {
         if (typeof hk.cancel === 'function' && hk.cancel()) throw new Error('已取消');
         const f = path.join(from, ent.name);
         const t = path.join(to, ent.name);
-        /* 【符号链接一律跳过并计数】链接可能指向目录外，跟进去会备份到
-         * 不相干的东西；跳过并如实报告"有 N 个链接没备"，比静默跟随安全。 */
+        /* 符号链接一律跳过并计数；非普通文件单独计数。 */
         if (ent.isSymbolicLink()) { skippedLinks++; continue; }
         if (ent.isDirectory()) { await walk(f, t); continue; }
-        /* 【非普通文件单独计数】原来和符号链接共用 skippedLinks，结果界面写
-         * 「跳过 3 个链接」而实际是两个设备文件 + 一个链接，用户按文案去排查
-         * 会找错方向。 */
         if (!ent.isFile()) { skippedSpecial++; continue; }
-
-        const srcStat = await fsp.lstat(f).catch((err) => {
-          /* 源文件在 readdir 之后消失：按跳过处理（文件已经不在了）。
-           * 权限/占用/IO 错误不能跟着算「特殊文件」静默跳过 —— 那会产出一份
-           * 看起来成功、实际少了文件的备份。 */
-          if (err && err.code === 'ENOENT') return null;
-          throw new Error('无法读取文件：' + f + '（' + fsErrText(err) + '）');
-        });
+        const srcStat = await readSourceFileStat(f);
         if (!srcStat || !srcStat.isFile()) { skippedSpecial++; continue; }
-
-        /* 增量：没变就跳过 */
-        if (incremental && await isUnchanged(f, t, srcStat)) {
-          skippedUnchanged++;
-          copied++;
-          continue;
-        }
-
-        try {
-          if (incremental) {
-            /* 先写唯一临时名再改名：单个文件不会留半截。
-             * 不能固定叫 `<文件>.hehe-part`：目标目录里若恰好有用户自己
-             * 同名的 `.hehe-part` 文件，先 rm 再写会把它永久删掉。 */
-            const part = t + '.hehe-part-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-            try {
-              await fsp.copyFile(f, part, fs.constants.COPYFILE_EXCL);
-              await keepTimes(part, srcStat);
-              await fsp.rename(part, t);
-            } catch (err) {
-              /* EEXIST 说明撞上的不是本次创建的文件，不能删；其它失败清理本轮临时件。 */
-              if (!err || err.code !== 'EEXIST') await fsp.rm(part, { force: true }).catch(() => {});
-              throw err;
-            }
-            updated++;
-          } else {
-            await fsp.copyFile(f, t);
-            await keepTimes(t, srcStat);
-          }
-          const st = await fsp.stat(t).catch(() => null);
-          if (st) { bytes += st.size; copied++; }
-        } catch (err) {
-          /* 【单个文件失败就整体失败】备份的意义是"完整"，少一个文件就不该
-           * 报告成功。 */
-          throw new Error('复制失败：' + f + '（' + fsErrText(err) + '）');
-        }
-        const now = Date.now();
-        if (now - lastEmit > 300) {
-          lastEmit = now;
-          if (typeof hk.onProgress === 'function') {
-            try { hk.onProgress({ copied, bytes, skippedUnchanged, updated }); } catch (err2) {}
-          }
-        }
+        if (incremental && await isUnchanged(f, t, srcStat)) { skippedUnchanged++; copied++; continue; }
+        await copyRegularFile(f, t, srcStat, incremental);
+        emitBackupProgress();
       }
     }
-    try {
-      await walk(src, writeRoot); if (typeof hk.cancel === 'function' && hk.cancel()) throw new Error('已取消');
-      if (writeRoot === tmpDir) {
-        /* ============ 全量：三步换位，不能"先删后改名" ============
-         * 原实现是 `rm(destRoot) → rename(tmpDir, destRoot)`。看着干净，
-         * 实际有两个毁数据的窗口：① rm 失败被 `.catch(() => {})` 吞掉（目录里有被占用的文件时，
-         * Windows 会留下一半已删的目录），随后 rename 因为目标非空而失败；
-         *   ② 失败分支（下面 catch）会把**刚复制好的 tmpDir 删掉**。
-         * 合起来：用户的旧备份被删残、新备份也被删 —— 一次清理不掉的占用就能让"备份"变成"两份都没了"。
-         * 现在改成"旧目录改名让位 → 新目录上位 → 删旧目录"。 */
-        const oldDir = destRoot + '.hehe-old-' + stamp;
-        const hadDest = !!destLst; /* 用开始时的存在性：结束时再 stat 会把复制期间新出现的目录当旧备份删掉 */
-        if (!hadDest && await fsp.lstat(destRoot).catch(() => null)) throw new Error('备份期间目标位置出现了新文件/目录，已中止，未覆盖：' + destRoot);
-        if (hadDest) {
-          const nowDest = await fsp.lstat(destRoot).catch(() => null);
-          if (!nowDest || !nowDest.isDirectory() || nowDest.dev !== destLst.dev || nowDest.ino !== destLst.ino || nowDest.mtimeMs !== destLst.mtimeMs) throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot);
-          try {
-            await fsp.rename(destRoot, oldDir);
-          } catch (err) {
-            throw new Error('无法替换旧备份（目录可能正被占用）：'
-              + (err.code || err.message) + '。旧备份未被改动。');
-          }
-          const movedLst = await fsp.lstat(oldDir).catch(() => null); if (!movedLst || !movedLst.isDirectory() || movedLst.dev !== destLst.dev || movedLst.ino !== destLst.ino || movedLst.mtimeMs !== destLst.mtimeMs) { try { await fsp.rename(oldDir, destRoot); } catch (e3) { throw new Error('备份期间目标目录被替换且无法恢复，原目录已保全在：' + oldDir); } throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot); }
-        }
-        try {
-          await fsp.rename(tmpDir, destRoot);
-        } catch (err) {
-          /* 新目录没上位：把旧目录改回原名，保证"看到的还是原来那份"。
-           * 回滚也可能失败（旧目录被杀软/索引器占用），此时旧备份仍在
-           * .hehe-old-* 下，但按原路径看不到。不能只把 rename 的原始错误
-           * 抛给用户 —— 必须给出 oldDir，否则用户会以为旧备份已经没了。 */
-          if (hadDest) {
-            try {
-              await fsp.rename(oldDir, destRoot);
-            } catch (e3) {
-              const e = /** @type {Error & {code?:string}} */ (new Error(
-                '新备份未能就位，且旧备份无法改回原名。旧备份已保全在：'
-                + oldDir + '（请手动改回原名；原始错误：' + (err && err.message || err) + '）'));
-              e.code = 'BACKUP_ROLLBACK_FAILED';
-              throw e;
-            }
-          }
-          throw err;
-        }
-        if (hadDest) {
-          const oldLst = await fsp.lstat(oldDir).catch(() => null);
-          /* 【删不掉要留证据，不能静默吞掉】原来这里是 .catch(() => {})：
-           * 旧快照（用户的整份旧备份）删不掉时留下 <dest>.hehe-old-<ts>，
-           * 磁盘空间缓慢泄漏，用户完全不知道。现在记 oldDirLeft 随结果返回，
-           * 界面提示「旧备份未能删除」，下次备份开始时会重试（sweepOldSnapshots）。 */
-          try {
-            if (oldLst && oldLst.isSymbolicLink()) await fsp.unlink(oldDir); /* 旧目录是链接时只删链接，不递归目标 */
-            else await fsp.rm(oldDir, { recursive: true, force: true });
-          } catch (err) {
-            oldDirLeft = oldDir;
-            console.warn('[backup] 旧快照未能删除，已保留（下次备份开始时会重试）：'
-              + oldDir + '（' + fsErrText(err) + '）');
-          }
-        }
+    function destChanged(now, old) {
+      return !now || !now.isDirectory() || now.dev !== old.dev || now.ino !== old.ino || now.mtimeMs !== old.mtimeMs;
+    }
+
+    async function moveDestToOld(oldDir) {
+      try {
+        await fsp.rename(destRoot, oldDir);
+      } catch (err) {
+        throw new Error('无法替换旧备份（目录可能正被占用）：'
+          + (err.code || err.message) + '。旧备份未被改动。');
       }
+      const movedLst = await fsp.lstat(oldDir).catch(() => null);
+      if (!destChanged(movedLst, destLst)) return;
+      try { await fsp.rename(oldDir, destRoot); }
+      catch (e3) { throw new Error('备份期间目标目录被替换且无法恢复，原目录已保全在：' + oldDir); }
+      throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot);
+    }
+
+    async function rollbackOldAfterRenameFail(hadDest, oldDir, err) {
+      if (!hadDest) return;
+      try {
+        await fsp.rename(oldDir, destRoot);
+      } catch (e3) {
+        const e = /** @type {Error & {code?:string}} */ (new Error(
+          '新备份未能就位，且旧备份无法改回原名。旧备份已保全在：'
+          + oldDir + '（请手动改回原名；原始错误：' + (err && err.message || err) + '）'));
+        e.code = 'BACKUP_ROLLBACK_FAILED';
+        throw e;
+      }
+    }
+
+    async function cleanupOldSnapshot(oldDir) {
+      const oldLst = await fsp.lstat(oldDir).catch(() => null);
+      try {
+        if (oldLst && oldLst.isSymbolicLink()) await fsp.unlink(oldDir);
+        else await fsp.rm(oldDir, { recursive: true, force: true });
+      } catch (err) {
+        oldDirLeft = oldDir;
+        console.warn('[backup] 旧快照未能删除，已保留（下次备份开始时会重试）：'
+          + oldDir + '（' + fsErrText(err) + '）');
+      }
+    }
+
+    async function finalizeFullSwap() {
+      /* 全量：旧目录改名让位 → 新目录上位 → 删旧目录，避免先删后改名的毁数据窗口。 */
+      const oldDir = destRoot + '.hehe-old-' + stamp;
+      const hadDest = !!destLst;
+      if (!hadDest && await fsp.lstat(destRoot).catch(() => null)) throw new Error('备份期间目标位置出现了新文件/目录，已中止，未覆盖：' + destRoot);
+      if (hadDest) {
+        const nowDest = await fsp.lstat(destRoot).catch(() => null);
+        if (destChanged(nowDest, destLst)) throw new Error('备份期间目标目录被替换或修改，已中止，未覆盖：' + destRoot);
+        await moveDestToOld(oldDir);
+      }
+      try {
+        await fsp.rename(tmpDir, destRoot);
+      } catch (err) {
+        await rollbackOldAfterRenameFail(hadDest, oldDir, err);
+        throw err;
+      }
+      if (hadDest) await cleanupOldSnapshot(oldDir);
+    }
+    try {
+      await walk(src, writeRoot);
+      if (isCanceled()) throw new Error('已取消');
+      if (writeRoot === tmpDir) await finalizeFullSwap();
       /* 增量：writeRoot 就是 destRoot，文件已经就位，不需要改名 */
     } catch (err) {
-      failed = (err && err.message) || String(err);
-      /* 全量失败要删掉 tmp；增量失败**不能删 destRoot** ——
-       * 那里面是上一次的完整备份，加上这次已成功的部分文件。 */
+      failed = errorText(err);
+      /* 全量失败要删掉 tmp；增量失败不能删 destRoot（里面是上次完整备份与本次已成功文件）。 */
       if (writeRoot === tmpDir) {
         await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
       }

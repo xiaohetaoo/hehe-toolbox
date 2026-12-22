@@ -24,11 +24,6 @@
     "over": 2,
     "max": 39
   },
-  "ipc/fs-backup.js": {
-    "lines": 361,
-    "over": 3,
-    "max": 58
-  },
   "ipc/fs-ops.js": {
     "lines": 1613,
     "over": 5,
@@ -43,11 +38,6 @@
     "lines": 497,
     "over": 3,
     "max": 44
-  },
-  "ipc/office-convert.js": {
-    "lines": 217,
-    "over": 1,
-    "max": 50
   },
   "ipc/scheduler.js": {
     "lines": 519,
@@ -73,11 +63,6 @@
     "lines": 675,
     "over": 2,
     "max": 23
-  },
-  "ipc/update.js": {
-    "lines": 740,
-    "over": 2,
-    "max": 43
   },
   "js/app-views.js": {
     "lines": 289,
@@ -359,11 +344,6 @@
     "over": 1,
     "max": 25
   },
-  "lib/acl-repair.js": {
-    "lines": 640,
-    "over": 3,
-    "max": 46
-  },
   "lib/archive-process.js": {
     "lines": 87,
     "over": 1,
@@ -459,11 +439,6 @@
     "over": 1,
     "max": 17
   },
-  "lib/jsonpath.js": {
-    "lines": 520,
-    "over": 4,
-    "max": 35
-  },
   "lib/jwt-debug.js": {
     "lines": 300,
     "over": 2,
@@ -480,9 +455,9 @@
     "max": 20
   },
   "lib/power-gate.js": {
-    "lines": 1088,
-    "over": 5,
-    "max": 51
+    "lines": 981,
+    "over": 0,
+    "max": 15
   },
   "lib/regex-worker.js": {
     "lines": 559,
@@ -523,11 +498,6 @@
     "lines": 227,
     "over": 2,
     "max": 19
-  },
-  "lib/toml-codec.js": {
-    "lines": 590,
-    "over": 6,
-    "max": 46
   },
   "lib/unlock-safety.js": {
     "lines": 154,

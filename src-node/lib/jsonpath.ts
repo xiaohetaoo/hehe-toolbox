@@ -103,41 +103,47 @@ function splitUnion(inner: string): string[] {
   return parts;
 }
 
-function parseBracketToken(inner: string): JsonToken {
-  const s = inner.trim();
-  if (!s) throw new Error('JSONPath 的空方括号');
-  if (s === '*') return { type: 'wildcard' };
-  if (s.startsWith('?')) {
-    let expr = s.slice(1).trim();
-    if (expr.startsWith('(') && expr.endsWith(')')) expr = expr.slice(1, -1).trim();
-    if (!expr) throw new Error('JSONPath 过滤表达式为空');
-    return { type: 'filter', expr: parseFilter(expr) };
-  }
-  const parts = splitUnion(s);
-  if (parts.length > 1) {
-    return { type: 'union', selectors: parts.map((p) => parseBracketToken(p)) };
-  }
-  const part = parts[0].trim();
+function parseFilterBracket(s: string): JsonToken {
+  let expr = s.slice(1).trim();
+  if (expr.startsWith('(') && expr.endsWith(')')) expr = expr.slice(1, -1).trim();
+  if (!expr) throw new Error('JSONPath 过滤表达式为空');
+  return { type: 'filter', expr: parseFilter(expr) };
+}
+
+function parseSliceNumber(x: string): number | null {
+  const t = x.trim();
+  if (t === '') return null;
+  if (!/^-?\d+$/.test(t)) throw new Error('JSONPath 切片必须是整数：' + t);
+  return Number(t);
+}
+
+function parseSliceBracket(part: string): JsonToken {
+  const seg = part.split(':');
+  if (seg.length > 3) throw new Error('JSONPath 切片格式错误：' + part);
+  const sliceStep: number | null = seg.length === 3 ? parseSliceNumber(seg[2]) : 1;
+  if (sliceStep === 0) throw new Error('JSONPath 切片步长不能为 0');
+  return { type: 'slice', start: parseSliceNumber(seg[0]), end: parseSliceNumber(seg[1]), step: sliceStep };
+}
+
+function parseSingleBracketPart(part: string): JsonToken {
   if (part[0] === '"' || part[0] === "'") {
     const got = parseStringLiteral(part, 0);
     if (got[1] !== part.length) throw new Error('JSONPath 方括号里有多余字符');
     return { type: 'key', name: got[0] };
   }
-  if (part.includes(':')) {
-    const seg = part.split(':');
-    if (seg.length > 3) throw new Error('JSONPath 切片格式错误：' + part);
-    const num = (x: string): number | null => {
-      const t = x.trim();
-      if (t === '') return null;
-      if (!/^-?\d+$/.test(t)) throw new Error('JSONPath 切片必须是整数：' + t);
-      return Number(t);
-    };
-    const sliceStep: number | null = seg.length === 3 ? num(seg[2]) : 1;
-    if (sliceStep === 0) throw new Error('JSONPath 切片步长不能为 0');
-    return { type: 'slice', start: num(seg[0]), end: num(seg[1]), step: sliceStep };
-  }
+  if (part.includes(':')) return parseSliceBracket(part);
   if (/^-?\d+$/.test(part)) return { type: 'index', index: Number(part) };
   return { type: 'key', name: part };
+}
+
+function parseBracketToken(inner: string): JsonToken {
+  const s = inner.trim();
+  if (!s) throw new Error('JSONPath 的空方括号');
+  if (s === '*') return { type: 'wildcard' };
+  if (s.startsWith('?')) return parseFilterBracket(s);
+  const parts = splitUnion(s);
+  if (parts.length > 1) return { type: 'union', selectors: parts.map((p) => parseBracketToken(p)) };
+  return parseSingleBracketPart(parts[0].trim());
 }
 
 export function compile(path: unknown): JsonToken[] {
@@ -265,29 +271,38 @@ function parseFilter(text: string): JsonFilter {
   return { type: 'truthy', operand: parseOperand(s) };
 }
 
-function parseOperand(text: string): JsonOperand {
-  const s = text.trim();
-  if (s === '@' || s === '$' || s.startsWith('@.') || s.startsWith('@[') || s.startsWith('$.') || s.startsWith('$[')) {
-    const rootSig = s[0];
-    const rest = s.slice(1);
-    if (rest && rest[0] !== '.' && rest[0] !== '[') throw new Error('JSONPath 过滤路径格式错误：' + s);
-    const tokens = compile('$' + rest);
-    return { type: 'path', root: rootSig, tokens };
-  }
-  if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) {
-    return { type: 'literal', value: parseStringLiteral(s, 0)[0] };
-  }
+function isFilterPath(s: string): boolean {
+  return s === '@' || s === '$' || s.startsWith('@.') || s.startsWith('@[') || s.startsWith('$.') || s.startsWith('$[');
+}
+
+function parsePathOperand(s: string): JsonOperand {
+  const rootSig = s[0];
+  const rest = s.slice(1);
+  if (rest && rest[0] !== '.' && rest[0] !== '[') throw new Error('JSONPath 过滤路径格式错误：' + s);
+  return { type: 'path', root: rootSig, tokens: compile('$' + rest) };
+}
+
+function parseRegexOperand(s: string): JsonOperand {
+  const last = s.lastIndexOf('/');
+  if (last <= 0) throw new Error('JSONPath 正则缺少结束斜杠：' + s);
+  return { type: 'regex', value: new RegExp(s.slice(1, last), s.slice(last + 1)) };
+}
+
+function parseLiteralOperand(s: string): JsonOperand {
+  const quoted = (s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'");
+  if (quoted) return { type: 'literal', value: parseStringLiteral(s, 0)[0] };
   if (s === 'true') return { type: 'literal', value: true };
   if (s === 'false') return { type: 'literal', value: false };
   if (s === 'null') return { type: 'literal', value: null };
   if (/^-?\d+(?:\.\d+)?$/.test(s)) return { type: 'literal', value: Number(s) };
-  if (s.startsWith('/') && s.length >= 2) {
-    const last = s.lastIndexOf('/');
-    if (last <= 0) throw new Error('JSONPath 正则缺少结束斜杠：' + s);
-    const pat = s.slice(1, last), flags = s.slice(last + 1);
-    return { type: 'regex', value: new RegExp(pat, flags) };
-  }
   throw new Error('JSONPath 过滤里无法识别的值：' + s);
+}
+
+function parseOperand(text: string): JsonOperand {
+  const s = text.trim();
+  if (isFilterPath(s)) return parsePathOperand(s);
+  if (s.startsWith('/') && s.length >= 2) return parseRegexOperand(s);
+  return parseLiteralOperand(s);
 }
 
 function resolvePath(rootValue: unknown, curValue: unknown, tokens: JsonToken[]): unknown {
@@ -296,92 +311,104 @@ function resolvePath(rootValue: unknown, curValue: unknown, tokens: JsonToken[])
   return arr.length ? arr[0] : undefined;
 }
 
+function operandValue(op: JsonOperand, item: unknown, rootValue: unknown): unknown {
+  if (op.type !== 'path') return op.value;
+  return resolvePath(rootValue, op.root === '@' ? item : rootValue, op.tokens as JsonToken[]);
+}
+
+function compareRegex(op: string, left: unknown, right: JsonOperand): boolean {
+  if (right.type !== 'regex') return false;
+  const re = right.value as RegExp;
+  re.lastIndex = 0;
+  const hit = re.test(String(left == null ? '' : left));
+  return op === '!~' ? !hit : hit;
+}
+
+function compareFilterValues(op: string, a: unknown, b: unknown, right: JsonOperand): boolean {
+  if (op === '=~' || op === '!~') return compareRegex(op, a, right);
+  if (op === '==') return a === b;
+  if (op === '!=') return a !== b;
+  if (op === '<') return (a as number) < (b as number);
+  if (op === '<=') return (a as number) <= (b as number);
+  if (op === '>') return (a as number) > (b as number);
+  if (op === '>=') return (a as number) >= (b as number);
+  return false;
+}
+
 function evaluateFilter(filter: JsonFilter, item: unknown, rootValue: unknown): boolean {
   if (filter.type === 'or') return (filter.items as JsonFilter[]).some((x) => evaluateFilter(x, item, rootValue));
   if (filter.type === 'and') return (filter.items as JsonFilter[]).every((x) => evaluateFilter(x, item, rootValue));
   if (filter.type === 'not') return !evaluateFilter(filter.item as JsonFilter, item, rootValue);
-  const valueOf = (op: JsonOperand): unknown => op.type === 'path'
-    ? resolvePath(rootValue, op.root === '@' ? item : rootValue, op.tokens as JsonToken[])
-    : op.value;
   if (filter.type === 'truthy') {
-    const v = valueOf(filter.operand as JsonOperand);
+    const v = operandValue(filter.operand as JsonOperand, item, rootValue);
     return Array.isArray(v) ? v.length > 0 : Boolean(v);
   }
-  const a = valueOf(filter.left as JsonOperand);
-  const b = valueOf(filter.right as JsonOperand);
-  switch (filter.op) {
-    case '==': return a === b;
-    case '!=': return a !== b;
-    case '<': return (a as number) < (b as number);
-    case '<=': return (a as number) <= (b as number);
-    case '>': return (a as number) > (b as number);
-    case '>=': return (a as number) >= (b as number);
-    case '=~': if ((filter.right as JsonOperand).type === 'regex') {
-      const re = (filter.right as JsonOperand).value as RegExp;
-      re.lastIndex = 0;
-      return re.test(String(a == null ? '' : a));
-    } return false;
-    case '!~': if ((filter.right as JsonOperand).type === 'regex') {
-      const re = (filter.right as JsonOperand).value as RegExp;
-      re.lastIndex = 0;
-      return !re.test(String(a == null ? '' : a));
-    } return false;
-    default: return false;
+  const right = filter.right as JsonOperand;
+  const a = operandValue(filter.left as JsonOperand, item, rootValue);
+  const b = operandValue(right, item, rootValue);
+  return compareFilterValues(filter.op as string, a, b, right);
+}
+
+function applyWildcard(node: unknown): unknown[] {
+  if (Array.isArray(node)) return node.slice();
+  if (typeof node === 'object') return Object.keys(node as Record<string, unknown>).map((k) => (node as Record<string, unknown>)[k]);
+  return [];
+}
+
+function applyKey(node: unknown, key: string): unknown[] {
+  if (typeof node === 'object' && !Array.isArray(node) && Object.prototype.hasOwnProperty.call(node, key)) {
+    return [(node as Record<string, unknown>)[key]];
   }
+  if (Array.isArray(node) && key === 'length') return [node.length];
+  return [];
+}
+
+function applyIndex(node: unknown, raw: number): unknown[] {
+  if (!Array.isArray(node)) return [];
+  const idx = raw < 0 ? node.length + raw : raw;
+  return idx >= 0 && idx < node.length ? [node[idx]] : [];
+}
+
+function applySlice(node: unknown, sel: JsonToken): unknown[] {
+  if (!Array.isArray(node)) return [];
+  const len = node.length;
+  const stepSize = sel.step as number;
+  let start = sel.start === null ? (stepSize > 0 ? 0 : len - 1) : sel.start as number;
+  let end = sel.end === null ? (stepSize > 0 ? len : -len - 1) : sel.end as number;
+  if (start < 0) start += len;
+  if (end < 0 && sel.end !== null) end += len;
+  if (stepSize > 0) {
+    start = Math.max(0, start); end = Math.min(len, end);
+    const out: unknown[] = [];
+    for (let i = start; i < end; i += stepSize) out.push(node[i]);
+    return out;
+  }
+  start = Math.min(len - 1, start);
+  end = Math.max(-1, end);
+  const out: unknown[] = [];
+  for (let i = start; i > end; i += stepSize) out.push(node[i]);
+  return out;
+}
+
+function applyUnion(node: unknown, selectors: JsonToken[], rootValue: unknown): unknown[] {
+  const out: unknown[] = [];
+  for (const sub of selectors) out.push(...applySelector(node, sub, rootValue));
+  return out;
+}
+
+function applyFilter(node: unknown, expr: JsonFilter, rootValue: unknown): unknown[] {
+  const items = Array.isArray(node) ? node : (node && typeof node === 'object' ? Object.values(node as Record<string, unknown>) : []);
+  return items.filter((item) => evaluateFilter(expr, item, rootValue));
 }
 
 function applySelector(node: unknown, sel: JsonToken, rootValue: unknown): unknown[] {
   if (node === null || node === undefined) return [];
-  if (sel.type === 'wildcard') {
-    if (Array.isArray(node)) return node.slice();
-    if (typeof node === 'object') return Object.keys(node).map((k) => (node as Record<string, unknown>)[k]);
-    return [];
-  }
-  if (sel.type === 'key') {
-    const key = sel.name as string;
-    if (typeof node === 'object' && !Array.isArray(node) && Object.prototype.hasOwnProperty.call(node, key)) {
-      return [(node as Record<string, unknown>)[key]];
-    }
-    if (Array.isArray(node) && key === 'length') return [node.length];
-    return [];
-  }
-  if (sel.type === 'index') {
-    if (Array.isArray(node)) {
-      const raw = sel.index as number;
-      const idx = raw < 0 ? node.length + raw : raw;
-      return idx >= 0 && idx < node.length ? [node[idx]] : [];
-    }
-    return [];
-  }
-  if (sel.type === 'slice') {
-    if (!Array.isArray(node)) return [];
-    const len = node.length;
-    const stepSize = sel.step as number;
-    let start = sel.start === null ? (stepSize > 0 ? 0 : len - 1) : sel.start as number;
-    let end = sel.end === null ? (stepSize > 0 ? len : -len - 1) : sel.end as number;
-    if (start < 0) start += len;
-    if (end < 0 && sel.end !== null) end += len;
-    if (stepSize > 0) {
-      start = Math.max(0, start); end = Math.min(len, end);
-      const out: unknown[] = [];
-      for (let i = start; i < end; i += stepSize) out.push(node[i]);
-      return out;
-    }
-    start = Math.min(len - 1, start);
-    end = Math.max(-1, end);
-    const out: unknown[] = [];
-    for (let i = start; i > end; i += stepSize) out.push(node[i]);
-    return out;
-  }
-  if (sel.type === 'union') {
-    const out: unknown[] = [];
-    for (const sub of sel.selectors as JsonToken[]) out.push(...applySelector(node, sub, rootValue));
-    return out;
-  }
-  if (sel.type === 'filter') {
-    const items = Array.isArray(node) ? node : (node && typeof node === 'object' ? Object.values(node as Record<string, unknown>) : []);
-    return items.filter((item) => evaluateFilter(sel.expr as JsonFilter, item, rootValue));
-  }
+  if (sel.type === 'wildcard') return applyWildcard(node);
+  if (sel.type === 'key') return applyKey(node, sel.name as string);
+  if (sel.type === 'index') return applyIndex(node, sel.index as number);
+  if (sel.type === 'slice') return applySlice(node, sel);
+  if (sel.type === 'union') return applyUnion(node, sel.selectors as JsonToken[], rootValue);
+  if (sel.type === 'filter') return applyFilter(node, sel.expr as JsonFilter, rootValue);
   return [];
 }
 
