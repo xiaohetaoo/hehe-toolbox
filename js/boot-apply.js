@@ -57,15 +57,19 @@
    * 串行回退。后者尤其危险：界面会把需要高危能力的工具显示成可用，
    * 而写盘状态又没读出来。快照是**可选加速**，形状不对就应完整回退。
    */
-  function snapshot(snap, hooks) {
-    if (!snap || snap.ok !== true) return false;
+  function validSnapshot(snap) {
+    if (!snap || snap.ok !== true) return null;
     const settings = objectOr(snap.settings, null);
-    if (!settings || !objectOr(settings.prefs, null) || !objectOr(settings.hotkeys, null)) return false;
-    if (!Array.isArray(snap.favorites) || !Array.isArray(snap.recents)) return false;
-    if (!Array.isArray(snap.hiddenTools)) return false;
-    if (!objectOr(snap.toolOrder, null)) return false;
+    if (!settings || !objectOr(settings.prefs, null) || !objectOr(settings.hotkeys, null)) return null;
+    if (!Array.isArray(snap.favorites) || !Array.isArray(snap.recents)) return null;
+    if (!Array.isArray(snap.hiddenTools)) return null;
+    if (!objectOr(snap.toolOrder, null)) return null;
     if (!objectOr(snap.danger, null) || !Array.isArray(snap.danger.caps)
-      || !Array.isArray(snap.danger.enabled) || !objectOr(snap.danger.toolCaps, null)) return false;
+      || !Array.isArray(snap.danger.enabled) || !objectOr(snap.danger.toolCaps, null)) return null;
+    return settings;
+  }
+
+  function applySnapshotHooks(snap, settings, hooks) {
     const h = hooks || {};
     if (typeof h.keepAlive === 'function') h.keepAlive(snap.keepAlive);
     if (window.Prefs && typeof window.Prefs.applyFromStore === 'function') {
@@ -78,6 +82,12 @@
     if (window.CardMenu && typeof window.CardMenu.setHiddenList === 'function') {
       window.CardMenu.setHiddenList(snap.hiddenTools);
     }
+  }
+
+  function snapshot(snap, hooks) {
+    const settings = validSnapshot(snap);
+    if (!settings) return false;
+    applySnapshotHooks(snap, settings, hooks);
     return true;
   }
 

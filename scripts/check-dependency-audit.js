@@ -54,6 +54,13 @@ function validateWaivers(doc, today) {
     }
     if (!validDate(w.expires)) errors.push(tag + '：expires 必须是 YYYY-MM-DD 日期');
     else if (w.expires < today) errors.push(tag + '：豁免已于 ' + w.expires + ' 过期');
+    if (!validDate(w.reviewed)) errors.push(tag + '：reviewed 必须是 YYYY-MM-DD 复查日期');
+    else if (w.reviewed > today) errors.push(tag + '：reviewed 不能晚于今天');
+    if (!validDate(w.reviewBy)) errors.push(tag + '：reviewBy 必须是 YYYY-MM-DD 下次复查日期');
+    else {
+      if (w.reviewBy < today) errors.push(tag + '：已超过下次复查日期 ' + w.reviewBy + '，请重新复核并更新豁免');
+      if (validDate(w.expires) && w.reviewBy > w.expires) errors.push(tag + '：reviewBy 不能晚于 expires');
+    }
     if (typeof w.reason !== 'string' || w.reason.trim().length < 10) errors.push(tag + '：reason 过短，需写明为何暂不修复');
     if (typeof w.mitigation !== 'string' || w.mitigation.trim().length < 5) errors.push(tag + '：mitigation 过短，需写明缓解措施');
     waivers.push(w);

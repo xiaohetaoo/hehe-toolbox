@@ -1,63 +1,91 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-23",
   "note": "只豁免已核验影响范围的告警；过期、格式错误或与锁文件版本不匹配都会让审计门禁失败。新增高危/严重告警默认失败。",
   "waivers": [
     {
       "package": "pdfjs-dist",
-      "versions": ["3.11.174"],
+      "versions": [
+        "3.11.174"
+      ],
       "maxSeverity": "high",
       "reason": "主版本升级到 6.x 需要重写渲染层与离线 worker 加载链路，需单独做 PDF 全链路回归；当前所有 getDocument 入口已强制 isEvalSupported:false。",
       "mitigation": "所有 getDocument 调用关闭 eval；CSP 无 unsafe-eval；PDF 仅在本地渲染。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "canvas",
-      "versions": ["2.11.2"],
+      "versions": [
+        "2.11.2"
+      ],
       "maxSeverity": "high",
       "reason": "pdfjs-dist 3.11.174 的可选依赖元数据；本机未安装，打包配置明确排除 node_modules/canvas/**。",
       "mitigation": "打包排除 canvas，运行时不加载该可选分支。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "@mapbox/node-pre-gyp",
-      "versions": ["1.0.11"],
+      "versions": [
+        "1.0.11"
+      ],
       "maxSeverity": "high",
       "reason": "仅作为 pdfjs-dist -> canvas 的可选传递依赖出现在锁文件元数据中；本机未安装，不进安装包。",
       "mitigation": "打包排除 canvas 后该分支不随应用分发。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "tar",
-      "versions": ["6.2.1"],
+      "versions": [
+        "6.2.1"
+      ],
       "maxSeverity": "critical",
       "reason": "仅作为 pdfjs-dist -> canvas 的可选传递依赖出现在锁文件元数据中；本机未安装，运行时不使用。",
       "mitigation": "canvas 分支未安装且被排除出安装包；应用自身解压走 lib/archive-guard.js 与 7zip-bin。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "rimraf",
-      "versions": ["3.0.2"],
+      "versions": [
+        "3.0.2"
+      ],
       "maxSeverity": "moderate",
       "reason": "canvas 可选分支的传递依赖元数据；本机未安装生产副本。",
       "mitigation": "canvas 分支未安装且被排除出安装包。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "glob",
-      "versions": ["7.2.3"],
+      "versions": [
+        "7.2.3"
+      ],
       "maxSeverity": "moderate",
       "reason": "rimraf 的传递依赖元数据；仅用于构建期工具的可选分支，不在运行时调用。",
       "mitigation": "不随产品功能加载；升级 pdfjs-dist 时一并移除该可选分支。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     },
     {
       "package": "semver",
-      "versions": ["6.3.1"],
+      "versions": [
+        "6.3.1"
+      ],
       "maxSeverity": "moderate",
       "reason": "审计报告按可选分支元数据标记；实际运行时 electron-updater 的 semver 已通过 overrides 固定为 7.8.6。",
       "mitigation": "electron-updater 使用 overrides 固定的 7.8.6；其余告警来自未安装的可选分支。",
-      "expires": "2027-03-31"
+      "expires": "2027-03-31",
+      "reviewed": "2026-12-23",
+      "reviewBy": "2027-03-31"
     }
   ]
 }

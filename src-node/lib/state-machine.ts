@@ -36,10 +36,11 @@ export interface StateMachine<S extends string, E extends string> {
 }
 
 export function createStateMachine<S extends string, E extends string>(spec: StateMachineSpec<S, E>): StateMachine<S, E> {
-  if (!spec || !Array.isArray(spec.states) || !spec.states.length) throw new Error('状态机缺少状态集合');
-  const known = new Set<S>(spec.states);
+  if (!spec || !spec.states || !spec.states.length) throw new Error('状态机缺少状态集合');
+  const states: readonly S[] = spec.states;
+  const known = new Set<S>(states);
   if (!known.has(spec.initial)) throw new Error('状态机初始状态未登记：' + String(spec.initial));
-  for (const from of spec.states) {
+  for (const from of states) {
     const row = spec.transitions[from];
     if (!row) continue;
     for (const event of Object.keys(row) as E[]) {

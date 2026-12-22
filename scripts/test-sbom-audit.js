@@ -10,7 +10,7 @@ const waivers = require('../docs/security/dependency-audit-waivers.json');
 const lock = require('../package-lock.json');
 const pkg = require('../package.json');
 
-const TODAY = '2026-12-21';
+const TODAY = '2026-12-23';
 
 function reportWith(vulns) {
   return { auditReportVersion: 2, vulnerabilities: vulns };
@@ -126,6 +126,24 @@ t('AU5 豁免文件结构校验会拦住缺少原因、错误日期与非法级�
   const bad = { waivers: [{ package: 'x', versions: [], maxSeverity: 'severe', expires: '2026/12/31', reason: '短', mitigation: '' }] };
   const v = validateWaivers(bad, TODAY);
   assert.ok(v.errors.length >= 5, '应报告多个结构问题：' + JSON.stringify(v.errors));
+});
+
+t('AU6 豁免必须记录复核日期，超过下次复查日期或日期倒置会失败', () => {
+  const base = {
+    package: 'tar', versions: ['6.2.1'], maxSeverity: 'critical',
+    reviewed: '2026-12-23', reviewBy: '2027-03-31', expires: '2027-03-31',
+    reason: '仅作为未安装的可选传递依赖出现在锁文件元数据中，运行时不使用。',
+    mitigation: '打包排除该分支。',
+  };
+  assert.deepStrictEqual(validateWaivers({ waivers: [base] }, '2026-12-23').errors, []);
+  const overdue = validateWaivers({ waivers: [base] }, '2027-04-01');
+  assert.ok(overdue.errors.some((e) => e.includes('下次复查')), '超过复查日期应报错');
+  const future = validateWaivers({ waivers: [Object.assign({}, base, { reviewed: '2027-01-01' })] }, '2026-12-23');
+  assert.ok(future.errors.some((e) => e.includes('不能晚于今天')));
+  const noReview = validateWaivers({ waivers: [Object.assign({}, base, { reviewed: '', reviewBy: '' })] }, '2026-12-23');
+  assert.ok(noReview.errors.filter((e) => e.includes('review')).length >= 2);
+  const afterExpiry = validateWaivers({ waivers: [Object.assign({}, base, { reviewBy: '2027-04-01' })] }, '2026-12-23');
+  assert.ok(afterExpiry.errors.some((e) => e.includes('不能晚于 expires')));
 });
 
 done();

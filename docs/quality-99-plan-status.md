@@ -246,3 +246,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - `task-center.ts` 新增 `TASK_TRANSITIONS` 与 `isAllowedTaskTransition`，`settle` 在写状态前复核转移合法性，非法转移打印拒绝日志且不落状态；终态仍然不可迁移。
 - 新增 `scripts/test-state-machine.js` 3/0（合法/自转移、非法拒绝记录、reset、构造校验、回调异常）；`test-startup-taskcenter` 7/0；状态机加入快速集核心冒烟列表。
 - 说明：本轮只落地通用状态机与任务中心转移表，卡片拖拽/标签排序/虚拟列表/媒体处理/目录搬家/归档解压/自动更新/批量面板的具体转移表接入与真实指针事件回归仍未全部完成；未重新打包、未 push、未上传。
+### R353 小型高复杂度文件收敛与依赖审计复查日期门禁（2026-12-23）
+
+- 复杂度收敛：`lib/tray-menu-items.js` 把 snip/pin/OCR/tool 点击处理拆为独立函数（复杂度 16→12，超标函数 1→0）；`js/boot-apply.js` 拆出 `validSnapshot` 与 `applySnapshotHooks`（复杂度 22→14，超标函数 1→0）；同步收紧 `scripts/code-health-baseline.json`，代码健康从 118 个超标文件 / 236 个高复杂度函数降到 116 / 234（扫描 356 文件 / 89,848 行）。
+- 依赖审计豁免复核：`docs/security/dependency-audit-waivers.json` 更新复核日期为 2026-12-23，并为 7 条豁免补充 `reviewed` 与 `reviewBy`（2027-03-31，不晚于 `expires`）；`check-dependency-audit.js` 校验复核日期格式、未来日期、超过下次复查日期与复查日期晚于到期日。
+- 测试：`test-sbom-audit` 9/0（新增 AU6 复查日期倒置/超期/缺失校验）；`test-state-machine` 3/0、`test-startup-taskcenter` 7/0、`test-tray-actions` 11/0、`test-startup-boot` 6/0；修复 `state-machine.ts` 在 `Array.isArray` 后类型窄化导致的 `TS7053`，`typecheck:ts` 通过；`npm run test:quick` 4 项全通过 / 20.5 s。
+- 未完成：代码健康距 ≤30 超标文件 / 单函数 ≤25 仍差很远，`css/app.css` 未拆，PDF.js 未升级，四产物未重打，8 小时浸泡与外部签名/商店/真实回滚演练仍未完成；未 push、未上传。
