@@ -293,3 +293,8 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 复杂度收敛：`lib/clip-analyze.js` 拆出图片魔数嗅探、前置内容判定与尾部类型判定，`detectBase64Image` 20→9、`analyze` 19→12。
 - 代码健康：`scripts/code-health-baseline.json` 收紧到 **65 个超标文件 / 148 个高复杂度函数**（357 文件 / 89,990 行），基线差异 5 行删除、0 行新增。
 - 验证：`npm run typecheck`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）与 `test-clip-analyze` 8/0、`test-r341-perf` 8/0 通过；仍距最终 ≤30 文件 / 单函数 ≤25 差 35 个文件，其余未完成项同上；未重新打包、未 push、未打 tag、未上传。
+
+### R360 更新模块全局进程类型与旧源码断言修复（2026-12-23）
+
+- `src-node/ipc/update.ts` 补充 `Process.windowsStore` / `Process.resourcesPath` 的全局类型声明，并把手动更新守卫改为语义等价的 `canUseUpdater` 复合条件，去掉两处类型断言；`ipc/update.js` 由 `node scripts/build-ts.js` 重建。
+- 验证：`test-round35-fixes` 214/0（此前 R114-01 失败项恢复）、`test-update-cleanup` 14/0、`typecheck:ts`、`release:verify` 全通过；代码健康保持 65 个超标文件 / 148 个高复杂度函数（89,991 行），无新增超标。

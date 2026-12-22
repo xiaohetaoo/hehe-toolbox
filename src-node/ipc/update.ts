@@ -13,6 +13,15 @@
  * · 被其他域共用的实现由本模块反向导出：updateCheckImpl / autoUpdateMaybeDownload
  */
 
+declare global {
+  namespace NodeJS {
+    interface Process {
+      windowsStore?: boolean;
+      resourcesPath?: string;
+    }
+  }
+}
+
 interface SendFn { (channel: string, data?: unknown): void }
 interface FsLike { existsSync(p: string): boolean }
 interface PathLike {
@@ -215,9 +224,10 @@ export = function register(ctx: UpdateDeps) {
   async function tryElectronUpdater(current: string): Promise<Record<string, unknown> | null> {
     try {
       /* 商店版最先排除；手动检查也不能碰 electron-updater。 */
-      if ((process as unknown as { windowsStore?: boolean }).windowsStore === true ||
-          process.env.HEHE_PORTABLE === '1' || !app.isPackaged ||
-          !fs.existsSync(path.join((process as unknown as { resourcesPath?: string }).resourcesPath || '', 'app-update.yml'))) return null;
+      const canUseUpdater = process.windowsStore !== true &&
+        process.env.HEHE_PORTABLE !== '1' && app.isPackaged &&
+        fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml'));
+      if (!canUseUpdater) return null;
       const { autoUpdater } = require('electron-updater') as { autoUpdater: AutoUpdaterLike };
       /* 必须显式关掉 electron-updater 默认的自动下载与退出时静默安装。 */
       autoUpdater.autoDownload = false;

@@ -89,9 +89,10 @@ module.exports = function register(ctx) {
     async function tryElectronUpdater(current) {
         try {
             /* 商店版最先排除；手动检查也不能碰 electron-updater。 */
-            if (process.windowsStore === true ||
-                process.env.HEHE_PORTABLE === '1' || !app.isPackaged ||
-                !fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml')))
+            const canUseUpdater = process.windowsStore !== true &&
+                process.env.HEHE_PORTABLE !== '1' && app.isPackaged &&
+                fs.existsSync(path.join(process.resourcesPath || '', 'app-update.yml'));
+            if (!canUseUpdater)
                 return null;
             const { autoUpdater } = require('electron-updater');
             /* 必须显式关掉 electron-updater 默认的自动下载与退出时静默安装。 */
