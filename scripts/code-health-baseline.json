@@ -14,11 +14,6 @@
     "over": 3,
     "max": 27
   },
-  "ipc/file-actions.js": {
-    "lines": 718,
-    "over": 2,
-    "max": 39
-  },
   "ipc/fs-ops.js": {
     "lines": 1613,
     "over": 5,
@@ -88,11 +83,6 @@
     "lines": 180,
     "over": 2,
     "max": 25
-  },
-  "js/paste-drop.js": {
-    "lines": 206,
-    "over": 2,
-    "max": 30
   },
   "js/registry.js": {
     "lines": 378,
@@ -209,11 +199,6 @@
     "over": 1,
     "max": 24
   },
-  "js/tools/media/img-stitch.js": {
-    "lines": 236,
-    "over": 1,
-    "max": 22
-  },
   "js/tools/media/img-watermark.js": {
     "lines": 252,
     "over": 1,
@@ -253,11 +238,6 @@
     "lines": 859,
     "over": 5,
     "max": 31
-  },
-  "js/tools/open-check.js": {
-    "lines": 281,
-    "over": 1,
-    "max": 17
   },
   "js/tools/pdf-plus.js": {
     "lines": 709,

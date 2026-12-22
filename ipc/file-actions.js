@@ -354,6 +354,66 @@ module.exports = function register(deps) {
         });
         return out.filter(Boolean);
     }
+    async function resolvePrimaryChoice(p, kind, detected, preferred) {
+        const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
+        const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
+        let primary = choice.primaryId ? appInfo(choice.primaryId) : null;
+        let installed = choice.installed;
+        let customMissing = false;
+        if (choice.system) {
+            primary = systemAppInfo();
+            installed = true;
+        }
+        else if (choice.custom) {
+            let customExists = false;
+            try {
+                customExists = (await fsp.stat(choice.custom.path)).isFile();
+            }
+            catch (err) {
+                customExists = false;
+            }
+            primary = customAppInfo(choice.custom, customExists);
+            installed = customExists;
+            customMissing = !customExists;
+        }
+        return { choice, recommended, primary, installed, customMissing };
+    }
+    function previewUrlFor(p, isDir, kind) {
+        if (isDir || (kind.preview !== 'image' && kind.preview !== 'video' && kind.preview !== 'audio'))
+            return null;
+        try {
+            return (0, url_1.pathToFileURL)(p).href;
+        }
+        catch (err) {
+            return null;
+        }
+    }
+    async function describeSuperEntry(p, detected, preferred) {
+        if (typeof p !== 'string' || !path.isAbsolute(p))
+            return { path: p, error: '需要绝对路径' };
+        let st = null;
+        try {
+            st = await fsp.stat(p);
+        }
+        catch (err) {
+            st = null;
+        }
+        if (!st)
+            return { path: p, error: '文件不存在或无法访问' };
+        const isDir = st.isDirectory();
+        const kind = FileKind.kindOf(p, { isDir });
+        const resolved = await resolvePrimaryChoice(p, kind, detected, preferred);
+        const { choice, recommended, primary, installed, customMissing } = resolved;
+        const exePath = installed
+            ? (choice.custom ? choice.custom.path : (choice.system ? null : (primary ? (detected[primary.id] || null) : null)))
+            : null;
+        return {
+            path: p, name: path.basename(p), ext: kind.ext, size: st.size, mtime: st.mtimeMs, isDir, kind,
+            recommended, primary, installed, system: !!choice.system, customMissing, exePath,
+            alternatives: withAlternatives(kind, detected),
+            previewUrl: previewUrlFor(p, isDir, kind),
+        };
+    }
     /* 批量取文件说明。上限 500：多文件总览够用，也防止一次拖整个盘进来
      * 把主进程的 stat 队列占满。 */
     handle(CH.SUPER.INFO, async (e, paths, preferred) => {
@@ -368,83 +428,7 @@ module.exports = function register(deps) {
                 const i = idx++;
                 if (i >= list.length)
                     return;
-                const p = list[i];
-                if (typeof p !== 'string' || !path.isAbsolute(p)) {
-                    out[i] = { path: p, error: '需要绝对路径' };
-                    continue;
-                }
-                let st = null;
-                try {
-                    st = await fsp.stat(p);
-                }
-                catch (err) {
-                    st = null;
-                }
-                /* 拖入后、IPC 处理前文件被移走/删除，或路径不可访问：不能继续
-                 * 按扩展名画一张“已找到软件、可直接打开”的卡。按文件不存在报错，
-                 * 让单文件卡和多文件列表都显示真实状态，而不是点开才失败。 */
-                if (!st) {
-                    out[i] = { path: p, error: '文件不存在或无法访问' };
-                    continue;
-                }
-                const isDir = st.isDirectory();
-                const kind = FileKind.kindOf(p, { isDir });
-                /* 主按钮的选择规则放在 lib/open-check.js：检查页要显示「超级拖拽
-                 * 会怎么处理」，必须和这里用同一份判断，否则检查页说能打开、
-                 * 真拖进来却提示安装。 */
-                const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
-                const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
-                let primary = choice.primaryId ? appInfo(choice.primaryId) : null;
-                let installed = choice.installed;
-                let customMissing = false;
-                if (choice.system) {
-                    primary = systemAppInfo();
-                    installed = true;
-                }
-                else if (choice.custom) {
-                    let customExists = false;
-                    try {
-                        const customStat = await fsp.stat(choice.custom.path);
-                        customExists = customStat.isFile();
-                    }
-                    catch (err) {
-                        customExists = false;
-                    }
-                    primary = customAppInfo(choice.custom, customExists);
-                    installed = customExists;
-                    customMissing = !customExists;
-                }
-                const alternatives = withAlternatives(kind, detected);
-                let previewUrl = null;
-                if (!isDir && (kind.preview === 'image' || kind.preview === 'video' || kind.preview === 'audio')) {
-                    try {
-                        previewUrl = (0, url_1.pathToFileURL)(p).href;
-                    }
-                    catch (err) {
-                        previewUrl = null;
-                    }
-                }
-                out[i] = {
-                    path: p,
-                    name: path.basename(p),
-                    ext: kind.ext,
-                    size: st ? st.size : 0,
-                    mtime: st ? st.mtimeMs : 0,
-                    isDir,
-                    kind,
-                    recommended,
-                    primary,
-                    installed,
-                    system: !!choice.system,
-                    customMissing,
-                    exePath: installed
-                        ? (choice.custom
-                            ? choice.custom.path
-                            : (choice.system ? null : (primary ? (detected[primary.id] || null) : null)))
-                        : null,
-                    alternatives,
-                    previewUrl,
-                };
+                out[i] = await describeSuperEntry(list[i], detected, preferred);
             }
         }
         const workers = Array.from({ length: Math.min(8, list.length) }, () => worker());
@@ -464,106 +448,97 @@ module.exports = function register(deps) {
         }
         return { detected };
     });
+    async function openCustomTarget(p, isDir, customExe) {
+        if (typeof customExe !== 'string' || !path.isAbsolute(customExe) || !/\.(?:exe|com)$/i.test(customExe)) {
+            throw new Error('自定义打开方式必须是绝对路径的 exe 程序');
+        }
+        const savedForKind = savedCustomPathForFile(p, isDir);
+        if (!isSavedCustomPath(customExe) || !savedForKind
+            || savedForKind !== path.resolve(customExe).toLowerCase()) {
+            throw new Error('这个程序还没有保存为打开方式，请先在设置里重新选择');
+        }
+        let exeStat = null;
+        try {
+            exeStat = await fsp.stat(customExe);
+        }
+        catch (err) {
+            exeStat = null;
+        }
+        if (!exeStat || !exeStat.isFile())
+            throw new Error('自定义打开方式不存在：' + customExe);
+        const child = await spawnChecked(customExe, [p], { detached: true, stdio: 'ignore' });
+        return { ok: true, custom: true, exe: customExe, pid: child && child.pid ? child.pid : null };
+    }
+    function assertAppAllowedForFile(p, st, appId) {
+        const kindForApp = FileKind.kindOf(p, { isDir: st.isDirectory() });
+        const allowedAppIds = [kindForApp.appId].concat(kindForApp.altApps || []).filter(Boolean);
+        if (appId !== 'explorer' && appId !== 'notepad' && allowedAppIds.indexOf(appId) === -1) {
+            throw new Error('这个应用不是该文件类型的推荐或备选打开方式：' + appId);
+        }
+    }
+    async function openExplorerTarget(p, st, appId) {
+        const kind = FileKind.kindOf(p, { isDir: st.isDirectory() });
+        if (!st.isDirectory() && kind.id !== 'disk')
+            throw new Error('资源管理器只能打开文件夹或磁盘镜像');
+        const err = await shell.openPath(p);
+        if (err)
+            throw new Error(err);
+        return { ok: true, appId, default: true };
+    }
+    async function openMissingCatalogExe(p, app, appId) {
+        if (appId === 'notepad') {
+            const child = await spawnChecked('notepad.exe', [p], { detached: true, stdio: 'ignore' });
+            return { ok: true, appId, exe: 'notepad.exe', pid: child && child.pid ? child.pid : null };
+        }
+        if (app.builtin) {
+            assertShellBuiltinSafe(p);
+            const err = await shell.openPath(p);
+            if (err)
+                throw new Error(err);
+            return { ok: true, appId, default: true };
+        }
+        throw new Error('没有找到 ' + (app.nameZh || appId) + '，请先安装');
+    }
+    async function openCatalogTarget(p, st, appId) {
+        const app = AppCatalog.get(appId);
+        if (!app)
+            throw new Error('不在推荐软件目录里的应用：' + appId);
+        assertAppAllowedForFile(p, st, appId);
+        if (appId === 'explorer')
+            return openExplorerTarget(p, st, appId);
+        const detected = detectAll(false);
+        const exe = detected[appId];
+        if (!exe)
+            return openMissingCatalogExe(p, app, appId);
+        const child = await spawnChecked(exe, [p], { detached: true, stdio: 'ignore' });
+        return { ok: true, appId, exe, pid: child && child.pid ? child.pid : null };
+    }
+    async function openDefaultTarget(p, st) {
+        /* 没有指定软件时，最后会走 shell.openPath 的系统关联。.js/.py 这类
+         * 代码的默认关联在 Windows 上可能是 WSH/Python，点「打开」就会执行；
+         * 必须阻止这条路径，让用户改用编辑器（notepad/VSCode）或显式选择其他应用。 */
+        if (FileKind.isUnsafeDefault(p, { isDir: st.isDirectory() })) {
+            throw new Error('这类代码文件不能用系统默认程序打开，请选择编辑器打开');
+        }
+        assertShellBuiltinSafe(p);
+        const err = await shell.openPath(p);
+        if (err)
+            throw new Error(err);
+        return { ok: true, default: true };
+    }
     handle(CH.SUPER.OPEN, async (e, p, appIdRaw, customExe) => {
         if (typeof p !== 'string' || !path.isAbsolute(p))
             throw new Error('需要绝对路径');
         const st = await fsp.stat(p);
         assertNotIntroOnly(p, st.isDirectory());
-        /* 用户选的是「系统默认」：appId 是哨兵值，不是推荐目录里的软件。 */
         let appId = appIdRaw;
         if (appId === super_drop_prefs_1.SYSTEM)
             appId = null;
-        if (customExe) {
-            if (typeof customExe !== 'string' || !path.isAbsolute(customExe) || !/\.(?:exe|com)$/i.test(customExe)) {
-                throw new Error('自定义打开方式必须是绝对路径的 exe 程序');
-            }
-            const savedForKind = savedCustomPathForFile(p, st.isDirectory());
-            if (!isSavedCustomPath(customExe) || !savedForKind
-                || savedForKind !== path.resolve(customExe).toLowerCase()) {
-                throw new Error('这个程序还没有保存为打开方式，请先在设置里重新选择');
-            }
-            let exeStat = null;
-            try {
-                exeStat = await fsp.stat(customExe);
-            }
-            catch (err) {
-                exeStat = null;
-            }
-            if (!exeStat || !exeStat.isFile())
-                throw new Error('自定义打开方式不存在：' + customExe);
-            const child = await spawnChecked(customExe, [p], { detached: true, stdio: 'ignore' });
-            return { ok: true, custom: true, exe: customExe, pid: child && child.pid ? child.pid : null };
-        }
-        /* 没有指定软件时，最后会走 shell.openPath 的系统关联。.js/.py 这类
-         * 代码的默认关联在 Windows 上可能是 WSH/Python，点「打开」就会执行；
-         * 必须阻止这条路径，让用户改用编辑器（notepad/VSCode）或显式选择其他应用。 */
-        if (!appId && FileKind.isUnsafeDefault(p, { isDir: st.isDirectory() })) {
-            throw new Error('这类代码文件不能用系统默认程序打开，请选择编辑器打开');
-        }
-        /* 没有指定软件时走的是 shell.openPath；.bat/.cmd/.ps1 等脚本的
-         * 系统默认动作是执行，不是打开文本。渲染层正常情况下不会给脚本
-         * 发无 appId 的 OPEN，但 IPC 是另一条通路，这里必须和 builtin
-         * 分支使用同一道 shell 安全闸。 */
+        if (customExe)
+            return openCustomTarget(p, st.isDirectory(), customExe);
         if (!appId)
-            assertShellBuiltinSafe(p);
-        if (appId) {
-            const app = AppCatalog.get(appId);
-            if (!app)
-                throw new Error('不在推荐软件目录里的应用：' + appId);
-            /* appId 必须属于这个文件类型，或者是有明确语义的文件夹入口。
-             * 渲染层正常只会给当前类型下拉框里的 id；但 IPC 是另一条通路，
-             * 不能让调用方拿“照片”去打开一个 .docm、或拿播放器去打开脚本。 */
-            const kindForApp = FileKind.kindOf(p, { isDir: st.isDirectory() });
-            const allowedAppIds = [kindForApp.appId].concat(kindForApp.altApps || []).filter(Boolean);
-            if (appId !== 'explorer' && appId !== 'notepad'
-                && allowedAppIds.indexOf(appId) === -1) {
-                throw new Error('这个应用不是该文件类型的推荐或备选打开方式：' + appId);
-            }
-            /* 资源管理器用它打开文件夹最自然；explorer.exe 收到参数时行为
-             * 依赖系统版本（可能忽略路径），必须走 shell.openPath，且要排在
-             * 检测分支之前 —— 否则检测到 %WINDIR%\explorer.exe 后就会走 spawn，
-             * 下面这条分支永远执行不到。 */
-            if (appId === 'explorer') {
-                /* 资源管理器只用于文件夹/磁盘镜像。对普通文件调用 shell.openPath
-                 * 会按文件关联执行（.bat 甚至会直接跑），必须在这里挡住。 */
-                const kind = FileKind.kindOf(p, { isDir: st.isDirectory() });
-                if (!st.isDirectory() && kind.id !== 'disk') {
-                    throw new Error('资源管理器只能打开文件夹或磁盘镜像');
-                }
-                const err = await shell.openPath(p);
-                if (err)
-                    throw new Error(err);
-                return { ok: true, appId, default: true };
-            }
-            const detected = detectAll(false);
-            const exe = detected[appId];
-            if (!exe) {
-                /* 记事本可能被商店版重定向，固定路径检测不到；此时绝不能走
-                 * shell.openPath —— 对 .py/.bat 会变成“用关联程序执行”，而不是
-                 * 在记事本里打开。spawn notepad.exe 让 PATH/系统别名决定，既
-                 * 能打开文本，也不会执行脚本。 */
-                if (appId === 'notepad') {
-                    const child = await spawnChecked('notepad.exe', [p], { detached: true, stdio: 'ignore' });
-                    return { ok: true, appId, exe: 'notepad.exe', pid: child && child.pid ? child.pid : null };
-                }
-                /* 系统自带但没有固定路径的应用（照片 / 3D 查看器 / 资源管理器）
-                 * 交给 shell.openPath 走默认关联；失败会返回错误字符串。 */
-                if (app.builtin) {
-                    assertShellBuiltinSafe(p);
-                    const err = await shell.openPath(p);
-                    if (err)
-                        throw new Error(err);
-                    return { ok: true, appId, default: true };
-                }
-                throw new Error('没有找到 ' + (app.nameZh || appId) + '，请先安装');
-            }
-            const child = await spawnChecked(exe, [p], { detached: true, stdio: 'ignore' });
-            return { ok: true, appId, exe, pid: child && child.pid ? child.pid : null };
-        }
-        const err = await shell.openPath(p);
-        if (err)
-            throw new Error(err);
-        return { ok: true, default: true };
+            return openDefaultTarget(p, st);
+        return openCatalogTarget(p, st, appId);
     });
     handle(CH.SUPER.OPEN_WITH_DIALOG, async (e, p) => {
         if (typeof p !== 'string' || !path.isAbsolute(p))

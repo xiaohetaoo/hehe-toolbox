@@ -113,6 +113,32 @@
       page.appendChild(summaryBox);
       page.appendChild(groupsBox);
 
+      async function readPreferredApps() {
+        try {
+          const raw = await invoke(Channels.CHANNELS.STORE.GET,
+            (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps', {});
+          if (window.SuperDropPrefs) return window.SuperDropPrefs.normalize(raw);
+          return raw && typeof raw === 'object' ? raw : {};
+        } catch (e) { return {}; }
+      }
+
+      async function findMissingCustom(preferred) {
+        const customEntries = Object.keys(preferred).filter((k) => {
+          const v = preferred[k];
+          return v && typeof v === 'object' && v.type === 'custom' && v.path;
+        });
+        const missingCustom = {};
+        await Promise.all(customEntries.map(async (k) => {
+          let exists = false;
+          try {
+            const st = await invoke(Channels.CHANNELS.FS.STAT, preferred[k].path);
+            exists = !!(st && !st.isDir);
+          } catch (e) { exists = false; }
+          if (!exists) missingCustom[k] = true;
+        }));
+        return missingCustom;
+      }
+
       async function refresh() {
         if (state.checking) return;
         state.checking = true;
@@ -123,38 +149,8 @@
         try {
           const r = await invoke(Channels.CHANNELS.SUPER.DETECT);
           if (my !== state.seq || !page.isConnected) return;
-          /* 用户可能在设置页把某个格式改成了别的软件；检查页要按同一份
-           * 偏好解释「超级拖拽会怎么处理」，否则两页会互相打脸。 */
-          let preferred = /** @type {Record<string, any>} */ ({});
-          try {
-            const raw = await invoke(Channels.CHANNELS.STORE.GET,
-              (window.SuperDropPrefs && window.SuperDropPrefs.KEY) || 'settings.superDropApps', {});
-            preferred = window.SuperDropPrefs
-              ? window.SuperDropPrefs.normalize(raw)
-              : (raw && typeof raw === 'object' ? raw : {});
-          } catch (e) { preferred = {}; }
-          /* 自定义程序可能已经被卸载/删掉，但 store 里的路径还在。
-           * OpenCheck 是纯函数、不读 fs，不能自己发现这一点；这里逐个
-           * 问主进程，把「已丢失」作为报告中的显式状态传回去。
-           * 【不能从 preferred 里删掉】删掉会让检查页回退到推荐软件、
-           * 显示「已就绪」，而真正拖入时 SUPER.INFO 仍会读到旧 store 并
-           * 提示「程序已经不在了」—— 两个页面互相打脸。 */
-          const customEntries = Object.keys(preferred).filter((k) => {
-            const v = preferred[k];
-            return v && typeof v === 'object' && v.type === 'custom' && v.path;
-          });
-          const missingCustom = {};
-          await Promise.all(customEntries.map(async (k) => {
-            let exists = false;
-            try {
-              /* 不用 FS.EXISTS：它只做 access，目录也会返回 true。自定义的
-               * 是一个 exe，目录同名时 SUPER.INFO 会按“不是文件”报丢失，
-               * 检查页不能报“已就绪”。 */
-              const st = await invoke(Channels.CHANNELS.FS.STAT, preferred[k].path);
-              exists = !!(st && !st.isDir);
-            } catch (e) { exists = false; }
-            if (!exists) missingCustom[k] = true;
-          }));
+          const preferred = await readPreferredApps();
+          const missingCustom = await findMissingCustom(preferred);
           if (my !== state.seq || !page.isConnected) return;
           const report = window.OpenCheck.report(r && r.detected, {
             kindOf: window.FileKind.kindOf,

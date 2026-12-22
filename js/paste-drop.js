@@ -76,41 +76,68 @@
       throw new Error(tr('pasteDrop.pathFail', null, '无法读取拖入的文件路径'));
     }
 
-    async function acceptPaths(paths, fileObjs) {
-      if (busy) { toast(tr('pasteDrop.busy', null, '正在读取上一批文件，请稍候再拖入'), 'warn', 2200); return; }
+    function buildRawItems(paths, fileObjs) {
       const objs = fileObjs || [];
       const raw = (paths || []).map((p, i) => ({ path: p, file: objs[i] || null, name: baseName(p) }));
       if (!raw.length && objs.length) {
         for (const f of objs) raw.push({ path: '', file: f, name: f.name || tr('pasteDrop.fileName', null, '拖入文件') });
       }
-      if (!raw.length) return;
-      const ok = raw.filter((x) => acc.test(x.name));
-      const badNames = raw.filter((x) => !acc.test(x.name)).map((x) => x.name);
-      if (!ok.length) { showUnsupported(badNames); return; }
-      if (badNames.length) showUnsupported(badNames);
+      return raw;
+    }
+
+    function partitionAccepted(raw) {
+      const ok = [];
+      const badNames = [];
+      for (const item of raw) {
+        if (acc.test(item.name)) ok.push(item);
+        else badNames.push(item.name);
+      }
+      return { ok, badNames };
+    }
+
+    async function readChosenEntries(chosen) {
+      const entries = [];
+      for (const item of chosen) {
+        try {
+          const entry = await readEntry(item.file, item.path);
+          if (acc.test(entry.name)) entries.push(entry);
+        } catch (e) {
+          const nm = item.name || tr('pasteDrop.fileWord', null, '文件');
+          const em = root.api && root.api.errText ? root.api.errText(e) : String(e);
+          toast(tr('pasteDrop.readFail', { name: nm, e: em }, '读取失败（' + nm + '）：' + em), 'error', 4200);
+        }
+      }
+      return entries;
+    }
+
+    function chooseAccepted(ok) {
       const chosen = multiple ? ok : ok.slice(0, 1);
       if (!multiple && ok.length > 1) toast(tr('pasteDrop.single', { name: chosen[0].name }, '一次只读取一个文件，已使用第一个：' + chosen[0].name), 'info', 2600);
+      return chosen;
+    }
+
+    async function deliverEntries(entries) {
+      if (!entries.length || page.isConnected === false) return;
+      const ret = await opts.onFiles(entries);
+      if (ret === false) return;
+      if (page.isConnected !== false && !opts.silent && entries.length) {
+        const names = entries.map((x) => x.name).join(sep());
+        toast(opts.loadedText || tr('pasteDrop.loaded', { names }, '已载入：' + names), 'success', 1800);
+      }
+    }
+
+    async function acceptPaths(paths, fileObjs) {
+      if (busy) { toast(tr('pasteDrop.busy', null, '正在读取上一批文件，请稍候再拖入'), 'warn', 2200); return; }
+      const raw = buildRawItems(paths, fileObjs);
+      if (!raw.length) return;
+      const { ok, badNames } = partitionAccepted(raw);
+      if (!ok.length) { showUnsupported(badNames); return; }
+      if (badNames.length) showUnsupported(badNames);
+      const chosen = chooseAccepted(ok);
       busy = true;
       try {
-        const entries = [];
-        for (const item of chosen) {
-          try {
-            const entry = await readEntry(item.file, item.path);
-            if (acc.test(entry.name)) entries.push(entry);
-          } catch (e) {
-            const nm = item.name || tr('pasteDrop.fileWord', null, '文件');
-            const em = root.api && root.api.errText ? root.api.errText(e) : String(e);
-            toast(tr('pasteDrop.readFail', { name: nm, e: em }, '读取失败（' + nm + '）：' + em), 'error', 4200);
-          }
-        }
-        if (!entries.length) return;
-        if (page.isConnected === false) return;
-        const ret = await opts.onFiles(entries);
-        if (ret === false) return;
-        if (page.isConnected !== false && !opts.silent && entries.length) {
-          const names = entries.map((x) => x.name).join(sep());
-          toast(opts.loadedText || tr('pasteDrop.loaded', { names }, '已载入：' + names), 'success', 1800);
-        }
+        const entries = await readChosenEntries(chosen);
+        await deliverEntries(entries);
       } catch (e) {
         const em = root.api && root.api.errText ? root.api.errText(e) : String(e);
         toast(tr('pasteDrop.handleFail', { e: em }, '处理拖入文件失败：' + em), 'error', 4200);
@@ -141,29 +168,7 @@
         page.classList.remove('paste-drop-over');
       }
     });
-    page.addEventListener('drop', async (e) => {
-      if (!isFilesDrag(e)) return;
-      e.preventDefault(); e.stopPropagation();
-      dragDepth = 0;
-      page.classList.remove('paste-drop-over');
-      if (opts.directory) {
-        /* 目录型工具（例如相似图片查找）：直接把路径交给回调，由业务判断目录还是文件。 */
-        const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
-        const okPairs = [];
-        for (const f of files) {
-          let p = '';
-          try { p = root.api.getPathForFile(f); } catch (err) { p = ''; }
-          if (p) okPairs.push({ path: p, file: f });
-        }
-        if (!okPairs.length) { toast(tr('pasteDrop.noPath', null, '无法获取拖入项目的路径'), 'error'); return; }
-        try {
-          await opts.onFiles(okPairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
-        } catch (err) {
-          const em = root.api && root.api.errText ? root.api.errText(err) : String(err);
-          toast(tr('pasteDrop.handleFail', { e: em }, '处理拖入文件失败：' + em), 'error', 4200);
-        }
-        return;
-      }
+    function extractDropPairs(e) {
       const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
       const pairs = [];
       for (const f of files) {
@@ -171,7 +176,34 @@
         try { p = root.api.getPathForFile(f); } catch (err) { p = ''; }
         if (p) pairs.push({ path: p, file: f });
       }
+      return pairs;
+    }
+
+    async function handleDirectoryDrop(pairs) {
+      if (!pairs.length) { toast(tr('pasteDrop.noPath', null, '无法获取拖入项目的路径'), 'error'); return; }
+      try {
+        await opts.onFiles(pairs.map((x) => ({ path: x.path, name: baseName(x.path) })));
+      } catch (err) {
+        const em = root.api && root.api.errText ? root.api.errText(err) : String(err);
+        toast(tr('pasteDrop.handleFail', { e: em }, '处理拖入文件失败：' + em), 'error', 4200);
+      }
+    }
+
+    async function handleFileDrop(pairs) {
       await acceptPaths(pairs.map((x) => x.path), pairs.map((x) => x.file));
+    }
+
+    page.addEventListener('drop', async (e) => {
+      if (!isFilesDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      dragDepth = 0;
+      page.classList.remove('paste-drop-over');
+      const pairs = extractDropPairs(e);
+      if (opts.directory) {
+        await handleDirectoryDrop(pairs);
+        return;
+      }
+      await handleFileDrop(pairs);
     });
 
     /* 消费全局拖入队列（drop-open.js 把路径写进 __pendingDrop）。 */

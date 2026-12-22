@@ -94,87 +94,61 @@ register({
         try { picker.setLocked(false); } catch (e) {}
         canvasBox.innerHTML = '';
       });
-      async function stitch() {
-        if (stitching) { toast(T('正在拼接，请稍候'), 'warn', 1200); return; }
-        if (picker.count < 2) return toast(T('至少需要两张图片'), 'warn');
-        const runToken = ++stitchSeq;
-        stitching = true;
-        if (vBtn) vBtn.disabled = true;
-        if (hBtn) hBtn.disabled = true;
-        try { picker.setLocked(true); } catch (e) {}
-        canvasBox.innerHTML = T('<div class="field-hint">正在解码图片…</div>');
-        try {
-        const isV = direction === 'v';
-
-        /* 【画布上限】Chrome 的单边上限约 32767px，总面积上限约 2.68 亿像素
-         * （16384×16384 这个量级）。超限时 drawImage/toDataURL **不会报错**，
-         * 而是静默产出空白图 —— 用户以为拼接成功，打开一看是白板。
-         * 所以这里先算总量，超限就明确拒绝并给出该怎么做（而不是静默失败）。 */
-        const MAX_SIDE = 32767;
-        const MAX_AREA = 268435456;
-
+      function canvasSizeFor(loaded, isV) {
         let cw, ch;
-        /* 顺序即拼接顺序，且顺序可以被用户改 —— 每次拼接都现取列表里的顺序，
-         * 不能沿用「加进来时按文件名排好」的旧快照。 */
-        const srcPaths = picker.paths.slice();
-        /* 【进度文案要走 T】原来这里是纯中文模板串：同一段代码上面那句
-         * 「正在解码图片…」走了 T，下面这两条带数字的却没走 —— 英文界面下
-         * 进度从「Decoding images…」跳到「正在解码图片 1/3…」，中英混排。
-         * 带变量的句子无法整句做 key，按本文件既有写法拆成
-         * T('前缀') + 变量 + 字面量（数字与斜杠跨语言通用）。 */
-        const total = srcPaths.length;
-        canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}0/${total}…</div>`;
-        let loaded;
-        let decodeFailed = false;
-        try {
-          let decoded = 0;
-          loaded = await Promise.all(srcPaths.map(async (p) => {
-            const img = await loadImg(p);
-            decoded++;
-            if (runToken === stitchSeq && !decodeFailed) {
-              canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}${decoded}/${total}…</div>`;
-            }
-            return { path: p, img };
-          }));
-        } catch (e) {
-          /* 旧轮解码失败不能在新页面弹错。 */
-          if (runToken !== stitchSeq) return;
-          decodeFailed = true;
-          canvasBox.innerHTML = '';
-          return toast(T('有图片无法解码：') + window.api.errText(e), 'error');
-        }
-        /* 解码期间切页：不再计算/绘制，省得把旧结果塞回复用页面。 */
-        if (runToken !== stitchSeq) return;
         if (isV) {
-          /* 不用 Math.max(...arr)：图片数量可以很大（批量转 PDF 能选几百张），
-           * 而「展开传参」有栈上限（实测约 12-13 万个参数会 RangeError）。
-           * 这里改用 reduce，语义相同且没有上限。 */
           cw = loaded.reduce((m, i) => Math.max(m, i.img.naturalWidth), 0);
           ch = loaded.reduce((s, i) => s + i.img.naturalHeight, 0);
         } else {
           cw = loaded.reduce((s, i) => s + i.img.naturalWidth, 0);
           ch = loaded.reduce((m, i) => Math.max(m, i.img.naturalHeight), 0);
         }
+        return { cw, ch };
+      }
 
-        if (cw > MAX_SIDE || ch > MAX_SIDE || cw * ch > MAX_AREA) {
+      const MAX_SIDE = 32767;
+      const MAX_AREA = 268435456;
+
+      function alertCanvasTooLarge(cw, ch) {
+        canvasBox.innerHTML = '';
+        const areaMB = ((cw * ch) / 1e6).toFixed(1);
+        window.ui.alertBox(
+          `拼接后的画布 ${cw}×${ch}（${areaMB} 百万像素）超出浏览器上限。\n\n` +
+          `上限：单边 ${MAX_SIDE}px，总面积约 ${(MAX_AREA / 1e6).toFixed(0)} 百万像素。\n\n` +
+          T('可以这样做：\n') +
+          T('• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n') +
+          T('• 或者先用「图片批量处理」把每张缩小一半再拼\n') +
+          T('• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）'),
+          T('无法拼接：画布超出上限')
+        );
+      }
+
+      async function decodeSources(srcPaths, runToken, total) {
+        let decoded = 0;
+        let failed = false;
+        try {
+          const loaded = await Promise.all(srcPaths.map(async (p) => {
+            const img = await loadImg(p);
+            decoded++;
+            if (runToken === stitchSeq && !failed) {
+              canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}${decoded}/${total}…</div>`;
+            }
+            return { path: p, img };
+          }));
+          return loaded;
+        } catch (e) {
+          failed = true;
+          if (runToken !== stitchSeq) return;
           canvasBox.innerHTML = '';
-          const areaMB = ((cw * ch) / 1e6).toFixed(1);
-          window.ui.alertBox(
-            `拼接后的画布 ${cw}×${ch}（${areaMB} 百万像素）超出浏览器上限。\n\n` +
-            `上限：单边 ${MAX_SIDE}px，总面积约 ${(MAX_AREA / 1e6).toFixed(0)} 百万像素。\n\n` +
-            T('可以这样做：\n') +
-            T('• 先分批拼接：每 5~10 张拼成一张，再把结果继续拼\n') +
-            T('• 或者先用「图片批量处理」把每张缩小一半再拼\n') +
-            T('• 竖向拼接时，检查是否有某张图特别高（它决定整体高度）'),
-            T('无法拼接：画布超出上限')
-          );
+          toast(T('有图片无法解码：') + window.api.errText(e), 'error');
           return;
         }
+      }
 
+      function drawResultCanvas(loaded, isV, cw, ch) {
         const canvas = document.createElement('canvas');
         canvas.width = cw;
         canvas.height = ch;
-        canvasBox.innerHTML = `<div class="field-hint">${T('正在绘制 ')}${cw}×${ch}…</div>`;
         const ctx = window.Canvas2d.get(canvas);
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         let x = 0, y = 0;
@@ -182,15 +156,16 @@ register({
           ctx.drawImage(it.img, x, y);
           if (isV) y += it.img.naturalHeight; else x += it.img.naturalWidth;
         }
-        canvasBox.innerHTML = '';
         canvas.style.maxWidth = '100%';
         canvas.style.border = '1px solid var(--border)';
         canvas.style.borderRadius = '8px';
-        canvasBox.appendChild(canvas);
+        return canvas;
+      }
+
+      function addSaveButton(canvas, loaded, isV, runToken, alive) {
         const b64 = canvas.toDataURL('image/png').split(',')[1];
         const outDefault = (window.PathText.dirname(loaded[0].path)) + (isV ? '/stitch-v.png' : '/stitch-h.png');
         const saveBtn = btn(T('保存 PNG'), 'btn-primary btn-sm', async () => {
-          const alive = () => runToken === stitchSeq && canvasBox.isConnected;
           try {
             const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
             if (!p || !alive()) return;
@@ -199,6 +174,55 @@ register({
           } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
+      }
+
+      function beginStitch() {
+        stitching = true;
+        if (vBtn) vBtn.disabled = true;
+        if (hBtn) hBtn.disabled = true;
+        try { picker.setLocked(true); } catch (e) {}
+        canvasBox.innerHTML = T('<div class="field-hint">正在解码图片…</div>');
+      }
+
+      function endStitch(runToken) {
+        /* 旧轮 finally 不能解开复用页面里新一轮的 stitching，也不能解锁新轮的按钮。 */
+        if (runToken === stitchSeq) {
+          stitching = false;
+          if (vBtn) vBtn.disabled = false;
+          if (hBtn) hBtn.disabled = false;
+          try { picker.setLocked(false); } catch (e) {}
+        }
+      }
+
+      async function stitch() {
+        if (stitching) { toast(T('正在拼接，请稍候'), 'warn', 1200); return; }
+        if (picker.count < 2) return toast(T('至少需要两张图片'), 'warn');
+        const runToken = ++stitchSeq;
+        beginStitch();
+        try {
+        const isV = direction === 'v';
+
+        const srcPaths = picker.paths.slice();
+        /* 顺序即拼接顺序，且顺序可以被用户改 —— 每次拼接都现取列表里的顺序，
+         * 不能沿用「加进来时按文件名排好」的旧快照。 */
+        const total = srcPaths.length;
+        canvasBox.innerHTML = `<div class="field-hint">${T('正在解码图片 ')}0/${total}…</div>`;
+        const loaded = await decodeSources(srcPaths, runToken, total);
+        if (!loaded) return;
+        /* 解码期间切页：不再计算/绘制，省得把旧结果塞回复用页面。 */
+        if (runToken !== stitchSeq) return;
+        const { cw, ch } = canvasSizeFor(loaded, isV);
+        if (cw > MAX_SIDE || ch > MAX_SIDE || cw * ch > MAX_AREA) {
+          alertCanvasTooLarge(cw, ch);
+          return;
+        }
+
+        canvasBox.innerHTML = `<div class="field-hint">${T('正在绘制 ')}${cw}×${ch}…</div>`;
+        const canvas = drawResultCanvas(loaded, isV, cw, ch);
+        canvasBox.innerHTML = '';
+        canvasBox.appendChild(canvas);
+        const alive = () => runToken === stitchSeq && canvasBox.isConnected;
+        addSaveButton(canvas, loaded, isV, runToken, alive);
         } catch (e) {
           /* 画布分配成功但 toDataURL 仍可能因内存不足抛错；按钮事件没人接
            * Promise，必须在这里给用户一句明确的失败，而不是静默复位。 */
@@ -207,13 +231,7 @@ register({
             toast(T('拼接失败：') + window.api.errText(e), 'error');
           }
         } finally {
-          /* 旧轮 finally 不能解开复用页面里新一轮的 stitching，也不能解锁新轮的按钮。 */
-          if (runToken === stitchSeq) {
-            stitching = false;
-            if (vBtn) vBtn.disabled = false;
-            if (hBtn) hBtn.disabled = false;
-            try { picker.setLocked(false); } catch (e) {}
-          }
+          endStitch(runToken);
         }
       }
       /* 方向按钮的高亮必须跟着 direction 走：原来两个按钮的类在 render 时

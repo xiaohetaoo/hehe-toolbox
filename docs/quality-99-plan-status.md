@@ -280,3 +280,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 80 个超标文件 / 172 个高复杂度函数收紧到 **70 个超标文件 / 156 个高复杂度函数**（357 文件 / 89,967 行），基线差异 50 行删除、0 行新增。
 - 验证：`npm run typecheck`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；定向测试 `test-subnet-cron` 8/0、`test-diff3-align` 7/0、`test-mojibake` 39/0、`test-jwt-debug` 8/0、`test-win-layout` 13/0、`test-drop-keepalive` 11/0、`test-tool-i18n` 11/0、`test-acl-repair` 51/0、`test-reentry-guard` 15/0、`test-all-tools-render` 240/240、`test-i18n-coverage` 17/0 均通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 40 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R358 高复杂度模块收敛第五批：66 超标文件 / 150 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：4 个模块清零超标函数——`src-node/ipc/file-actions.ts`（SUPER.INFO 条目描述、主选择解析、预览 URL、SUPER.OPEN 自定义/目录软件/默认打开分支拆为独立函数，匿名 handler 39→低复杂度、worker 24→低复杂度）、`js/tools/open-check.js`（偏好读取与缺失自定义程序检查拆分，refresh 17→低复杂度）、`js/paste-drop.js`（原始条目构造、接受过滤、读取与投递拆分，acceptPaths 30→10，匿名 drop 17→低复杂度）、`js/tools/media/img-stitch.js`（画布尺寸、超限提示、解码、绘制、保存按钮与开始/结束编排拆分，stitch 22→10）。
+- 代码健康：`scripts/code-health-baseline.json` 从 70 个超标文件 / 156 个高复杂度函数收紧到 **66 个超标文件 / 150 个高复杂度函数**（357 文件 / 89,988 行），基线差异 20 行删除、0 行新增。
+- 验证：`npm run typecheck:ts`、`npm run typecheck`、`npm run release:verify`、`npm run test:quick` 4/4（20.4 s）通过；定向测试 `test-spawn-detached` 10/0、`test-super-ipc` 17/0、`test-super-drop` 17/0、`test-open-check` 15/0、`test-paste-drop` 6/0、`test-round30-fixes` 26/0、`test-tool-i18n` 11/0、`test-all-tools-render` 240/240 均通过；`test-round35-fixes` 中 R114-01 的旧源码断言（更新守卫写法）仍不匹配，非本批引入。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 36 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
