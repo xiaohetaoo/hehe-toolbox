@@ -231,7 +231,9 @@ t('R349-6 进度合并器按 100ms 合并最新进度，终态可 flush/drop，�
   gate.push({ id: 'p1', done: 11, total: 10 });
   gate.drop('p1');
   await fake.advance(200);
-  assert.strictEqual(out.length, 3, 'drop 后不应再发旧任务进度');
+  assert.strictEqual(out.length, 3, 'drop 后不应再发旧任务已排队的进度');
+  gate.push({ id: 'p1', done: 99, total: 10 });
+  assert.strictEqual(out.length, 3, '终态后迟到的旧任务进度必须被丢弃，不能污染新任务');
   gate.push({ done: 1, total: 2 });
   assert.strictEqual(out.length, 4, '无 id 的进度直接发送');
   assert.strictEqual(gate.stats().pending, 0);

@@ -441,6 +441,7 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
   const clearTimer = typeof opts.clearTimer === 'function' ? opts.clearTimer : defaultClearTimer;
   const emit = opts.emit;
   const entries = new Map<string, { lastSentAt: number; pending: unknown; hasPending: boolean; timer: unknown }>();
+  const dropped = new Set<string>();
   let sent = 0;
   let merged = 0;
 
@@ -458,6 +459,7 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
     const id = data && typeof data === 'object' && typeof (data as { id?: unknown }).id === 'string'
       ? String((data as { id?: unknown }).id) : '';
     if (!id) { sent += 1; emit(data); return; }
+    if (dropped.has(id)) return;
     let entry = entries.get(id);
     if (!entry) {
       entry = { lastSentAt: now(), pending: undefined, hasPending: false, timer: null };
@@ -492,9 +494,13 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
   function drop(id: string): void {
     const key = String(id);
     const entry = entries.get(key);
-    if (!entry) return;
-    if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+    if (entry && entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
     entries.delete(key);
+    if (dropped.size >= 1000) {
+      const first = dropped.values().next().value;
+      if (first !== undefined) dropped.delete(first);
+    }
+    dropped.add(key);
   }
 
   function dispose(): void {
@@ -502,6 +508,7 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
       if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
     }
     entries.clear();
+    dropped.clear();
   }
 
   return {
