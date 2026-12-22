@@ -333,6 +333,48 @@ module.exports = function register(ctx, deps) {
     };
   }
 
+  function backupVarsForApply(backupRoot, list, cur) {
+    let vars = {};
+    if (backupRoot && typeof backupRoot === 'object') {
+      if (backupRoot.vars && typeof backupRoot.vars === 'object') vars = Object.assign({}, backupRoot.vars);
+      else {
+        for (const [k, v] of Object.entries(backupRoot)) {
+          if (k === 'at') continue;
+          vars[k] = normalizeBackupEntry(v);
+        }
+      }
+    }
+    let changed = !(backupRoot && typeof backupRoot === 'object');
+    for (const id of list) {
+      for (const k of Object.keys(entriesFor(id).vars)) {
+        if (k in vars) continue;
+        vars[k] = { value: (cur.vars || {})[k] || '', kind: (cur.varKinds || {})[k] || 'String' };
+        changed = true;
+      }
+    }
+    return { vars, changed };
+  }
+
+  function varsForApply(list, cur) {
+    const vars = [];
+    for (const id of list) {
+      for (const [k, v] of Object.entries(entriesFor(id).vars)) {
+        vars.push({ name: k, value: v, kind: (cur.varKinds || {})[k] || 'String' });
+      }
+    }
+    return vars;
+  }
+
+  function appliedStateFor(prev, list, prep, vars) {
+    return {
+      ids: [...new Set([...(prev.ids || []), ...list])],
+      entries: [...new Set([...(prev.entries || []), ...prep.added])],
+      vars: Object.fromEntries(vars.map((v) => [v.name, v.value])),
+      pathLength: prep.value.length,
+      at: Date.now(),
+    };
+  }
+
   /** 把若干运行时加入当前用户环境（幂等） */
   async function applyIdsRaw(ids) {
     const warnings = [];
@@ -342,44 +384,15 @@ module.exports = function register(ctx, deps) {
     /* 备份原始值（含类型）：**每个变量在第一次被我们覆盖前**记下来。
      * 注意不能只在第一次 apply 建一次空表就完事 —— 先加 node（无变量）再加
      * jdk 时，JAVA_HOME 会没有原始值，撤销就还原不回去（第五轮测试抓到）。 */
-    const backupRoot = storeGet(BACKUP_KEY, null);
-    let backupVars = {};
-    if (backupRoot && typeof backupRoot === 'object') {
-      if (backupRoot.vars && typeof backupRoot.vars === 'object') backupVars = Object.assign({}, backupRoot.vars);
-      else {
-        for (const [k, v] of Object.entries(backupRoot)) {
-          if (k === 'at') continue;
-          backupVars[k] = normalizeBackupEntry(v);
-        }
-      }
-    }
-    let backupChanged = !(backupRoot && typeof backupRoot === 'object');
-    for (const id of list) {
-      for (const k of Object.keys(entriesFor(id).vars)) {
-        if (k in backupVars) continue;
-        backupVars[k] = { value: (cur.vars || {})[k] || '', kind: (cur.varKinds || {})[k] || 'String' };
-        backupChanged = true;
-      }
-    }
-    if (backupChanged) storeSet(BACKUP_KEY, { vars: backupVars, at: Date.now() });
+    const recorded = backupVarsForApply(storeGet(BACKUP_KEY, null), list, cur);
+    if (recorded.changed) storeSet(BACKUP_KEY, { vars: recorded.vars, at: Date.now() });
     const all = list.flatMap((id) => entriesFor(id).dirs);
     const prep = envPath.prependEntries(cur.path, all);
     if (envPath.pathTooLong(prep.value)) warnings.push('用户 PATH 已超过 2000 字符，部分程序可能截断');
-    const vars = [];
-    for (const id of list) {
-      for (const [k, v] of Object.entries(entriesFor(id).vars)) {
-        vars.push({ name: k, value: v, kind: (cur.varKinds || {})[k] || 'String' });
-      }
-    }
+    const vars = varsForApply(list, cur);
     await writeUserEnv({ pathValue: prep.value, pathKind: cur.pathKind || 'String', vars });
     const prev = appliedGet() || { ids: [] };
-    appliedSet({
-      ids: [...new Set([...(prev.ids || []), ...list])],
-      entries: [...new Set([...(prev.entries || []), ...prep.added])],
-      vars: Object.fromEntries(vars.map((v) => [v.name, v.value])),
-      pathLength: prep.value.length,
-      at: Date.now(),
-    });
+    appliedSet(appliedStateFor(prev, list, prep, vars));
     return { appliedIds: list, pathLength: prep.value.length, warnings };
   }
 
@@ -499,6 +512,67 @@ module.exports = function register(ctx, deps) {
     return { detected };
   }
 
+  async function installCachedRuntime(cur, rt, id, opts) {
+    if (!(cur && cur.version === rt.version && fs.existsSync(cur.dir))) return null;
+    const a = opts.applyPath !== false ? await applyIds([id]) : { appliedIds: [], warnings: [] };
+    return { id, version: rt.version, dir: cur.dir, already: true, applied: a.appliedIds.includes(id), warnings: a.warnings || [] };
+  }
+
+  async function ensureVerifiedEnvArchive(rt, jobId, ctrl, archive) {
+    /* 【登记为「使用中」】从此处到安装结束，CLEAN 不许删这个包，
+     * 也不许删它正在写的分片（<archive>.part-*）。见 isActiveEnvFile。 */
+    activeEnvFiles.add(path.basename(archive));
+    /* 【缓存不能"非空即信"】先校验缓存；哈希不符就删掉重下（镜像/中断都可能
+     * 留下完整但内容错误的包）。重下后仍不符则明确报错，不做无限重试。 */
+    let useCache = (await exists(archive)) && (await fsp.stat(archive)).size > 0;
+    if (useCache && (await sha256File(archive)) !== rt.sha256) {
+      await fsp.rm(archive, { force: true }).catch(() => {});
+      useCache = false;
+    }
+    if (!useCache) await downloadToFile(rt.url, archive, jobId, ctrl, rt.name + ' ' + rt.version);
+    if (ctrl.signal.aborted) throw new Error('已取消');
+    const digest = await sha256File(archive);
+    if (digest !== rt.sha256) {
+      await fsp.rm(archive, { force: true }).catch(() => {});
+      throw new Error('下载包校验失败（SHA-256 不符：期望 ' + rt.sha256.slice(0, 8) + '…，实际 ' + digest.slice(0, 8) + '…）。'
+        + '可能是镜像文件被替换，请稍后重试或反馈。');
+    }
+  }
+
+  async function installEnvPayload(archive, layout, rt, jobId, ctrl) {
+    const staging = path.join(ENV_ROOT(), '.staging-' + jobId);
+    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+    await fsp.mkdir(staging, { recursive: true });
+    try {
+      await extractArchive(archive, staging, rt);
+      if (ctrl.signal.aborted) throw new Error('已取消');
+      const root = await payloadRoot(staging, rt.stripTop);
+      await fsp.mkdir(path.dirname(layout.dir), { recursive: true });
+      const trash = layout.dir + '.old-' + Date.now();
+      if (fs.existsSync(layout.dir)) await moveFile(layout.dir, trash);
+      try {
+        await moveFile(root, layout.dir);
+      } catch (err) {
+        if (fs.existsSync(trash)) await moveFile(trash, layout.dir).catch(() => {});
+        throw err;
+      }
+      if (fs.existsSync(trash)) await fsp.rm(trash, { recursive: true, force: true }).catch(() => {});
+    } finally {
+      await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async function statCleanCandidate(full, name, errors) {
+    try {
+      return await fsp.stat(full);
+    } catch (err) {
+      if (!(err && err.code === 'ENOENT')) {
+        errors.push(name + '：读取失败（' + String((err && err.code) || err && err.message || err) + '）');
+      }
+      return null;
+    }
+  }
+
   /* ---------- 通道 ---------- */
   handle(CH.ENV.CATALOG, () => {
     const m = manifestGet();
@@ -527,81 +601,43 @@ module.exports = function register(ctx, deps) {
     if (!rt) throw new Error('未知的运行时：' + id);
     if (installing.has(id)) throw new Error('该环境正在安装，请稍候');
     installing.add(id);
-    const layout = envCatalog.installLayout(userDataDir(), rt);
-    const cur = manifestGet()[id];
-    const jobId = 'env' + nextJobSeq();
-    const ctrl = new AbortController();
-    jobs.set(jobId, { cancel: () => ctrl.abort() });
-    setLatestCancelable(() => ctrl.abort());
-    /* 句柄一登记就广播 id：下载前的校验/创建目录期间用户点「停止」也能真正中止。 */
-    if (typeof send === 'function') send('job:stream', { id: jobId, data: JSON.stringify({ stage: 'accepted' }) });
-    /* 提到 try 外面：finally 里要按它注销「使用中」。
-     * 提前 return 的路径（already 分支）不会走到登记，delete 一个不存在的
-     * 键是安全的幂等操作。 */
     let archiveRef = '';
     try {
-      if (cur && cur.version === rt.version && fs.existsSync(cur.dir)) {
-        const a = opts.applyPath !== false ? await applyIds([id]) : { appliedIds: [], warnings: [] };
-        return { id, version: rt.version, dir: cur.dir, already: true, applied: a.appliedIds.includes(id), warnings: a.warnings || [] };
-      }
-      const downloads = path.join(ENV_ROOT(), 'downloads');
-      await fsp.mkdir(downloads, { recursive: true });
-      const archive = path.join(downloads, rt.id + '-' + envCatalog.safeVersion(rt.version) + extOf(rt));
-      archiveRef = archive;
-      /* 【登记为「使用中」】从此处到安装结束，CLEAN 不许删这个包，
-       * 也不许删它正在写的分片（<archive>.part-*）。见 isActiveEnvFile。 */
-      activeEnvFiles.add(path.basename(archive));
-      /* 【缓存不能"非空即信"】先校验缓存；哈希不符就删掉重下（镜像/中断都可能
-       * 留下完整但内容错误的包）。重下后仍不符则明确报错，不做无限重试。 */
-      let useCache = (await exists(archive)) && (await fsp.stat(archive)).size > 0;
-      if (useCache && (await sha256File(archive)) !== rt.sha256) {
-        await fsp.rm(archive, { force: true }).catch(() => {});
-        useCache = false;
-      }
-      if (!useCache) await downloadToFile(rt.url, archive, jobId, ctrl, rt.name + ' ' + rt.version);
-      if (ctrl.signal.aborted) throw new Error('已取消');
-      const digest = await sha256File(archive);
-      if (digest !== rt.sha256) {
-        await fsp.rm(archive, { force: true }).catch(() => {});
-        throw new Error('下载包校验失败（SHA-256 不符：期望 ' + rt.sha256.slice(0, 8) + '…，实际 ' + digest.slice(0, 8) + '…）。'
-          + '可能是镜像文件被替换，请稍后重试或反馈。');
-      }
-      const staging = path.join(ENV_ROOT(), '.staging-' + jobId);
-      await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
-      await fsp.mkdir(staging, { recursive: true });
+      const cur = manifestGet()[id];
+      const cached = await installCachedRuntime(cur, rt, id, opts);
+      if (cached) return cached;
+      const layout = envCatalog.installLayout(userDataDir(), rt);
+      const jobId = 'env' + nextJobSeq();
+      const ctrl = new AbortController();
+      jobs.set(jobId, { cancel: () => ctrl.abort() });
+      setLatestCancelable(() => ctrl.abort());
       try {
-        await extractArchive(archive, staging, rt);
-        if (ctrl.signal.aborted) throw new Error('已取消');
-        const root = await payloadRoot(staging, rt.stripTop);
-        await fsp.mkdir(path.dirname(layout.dir), { recursive: true });
-        const trash = layout.dir + '.old-' + Date.now();
-        if (fs.existsSync(layout.dir)) await moveFile(layout.dir, trash);
-        try {
-          await moveFile(root, layout.dir);
-        } catch (err) {
-          if (fs.existsSync(trash)) await moveFile(trash, layout.dir).catch(() => {});
-          throw err;
-        }
-        if (fs.existsSync(trash)) await fsp.rm(trash, { recursive: true, force: true }).catch(() => {});
+        /* 句柄一登记就广播 id：下载前的校验/创建目录期间用户点「停止」也能真正中止。 */
+        if (typeof send === 'function') send('job:stream', { id: jobId, data: JSON.stringify({ stage: 'accepted' }) });
+        const downloads = path.join(ENV_ROOT(), 'downloads');
+        await fsp.mkdir(downloads, { recursive: true });
+        const archive = path.join(downloads, rt.id + '-' + envCatalog.safeVersion(rt.version) + extOf(rt));
+        archiveRef = archive;
+        await ensureVerifiedEnvArchive(rt, jobId, ctrl, archive);
+        await installEnvPayload(archive, layout, rt, jobId, ctrl);
+        /* manifest 与「加入环境」放在同一把锁里，避免与撤销/删除交错 */
+        const a = await withEnvLock(async () => {
+          const m = manifestGet();
+          m[id] = { version: rt.version, dir: layout.dir, sha256: rt.sha256, at: Date.now() };
+          manifestSet(m);
+          if (opts.applyPath === false) return { appliedIds: [], warnings: [] };
+          return applyIdsRaw([id]);
+        });
+        return { id, version: rt.version, dir: layout.dir, already: false, applied: a.appliedIds.includes(id), warnings: a.warnings || [] };
       } finally {
-        await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+        /* 注销「使用中」：安装成功/失败/取消都要走到，否则这个包
+         * 永远不许被清理（缓存会越积越多）。在 try 外层的 finally 里
+         * 统一清，比在每个出口各写一遍更可靠。 */
+        activeEnvFiles.delete(path.basename(archiveRef));
+        jobs.delete(jobId);
       }
-      /* manifest 与「加入环境」放在同一把锁里，避免与撤销/删除交错 */
-      const a = await withEnvLock(async () => {
-        const m = manifestGet();
-        m[id] = { version: rt.version, dir: layout.dir, sha256: rt.sha256, at: Date.now() };
-        manifestSet(m);
-        if (opts.applyPath === false) return { appliedIds: [], warnings: [] };
-        return applyIdsRaw([id]);
-      });
-      return { id, version: rt.version, dir: layout.dir, already: false, applied: a.appliedIds.includes(id), warnings: a.warnings || [] };
     } finally {
       installing.delete(id);
-      /* 注销「使用中」：安装成功/失败/取消都要走到，否则这个包
-       * 永远不许被清理（缓存会越积越多）。在 try 外层的 finally 里
-       * 统一清，比在每个出口各写一遍更可靠。 */
-      activeEnvFiles.delete(path.basename(archiveRef));
-      jobs.delete(jobId);
     }
   });
 
@@ -661,14 +697,13 @@ module.exports = function register(ctx, deps) {
        *   · 其余（EPERM/EACCES/EIO…）：真的读不到，必须进 errors，
        *     否则会被当成"没有这个文件"而静默漏掉。 */
       let st = null;
-      try {
-        st = await fsp.stat(full);
-      } catch (err) {
-        if (!(err && err.code === 'ENOENT')) {
-          errors.push(ent.name + '：读取失败（' + String((err && err.code) || err && err.message || err) + '）');
-        }
-        continue;
-      }
+      /* 【stat 失败要区分两种原因】
+       *   · ENOENT：文件在这两条语句之间被别的进程删了 → 不算错误，
+       *     跳过即可（已经不存在，本来也不需要清理）；
+       *   · 其余（EPERM/EACCES/EIO…）：真的读不到，必须进 errors，
+       *     否则会被当成"没有这个文件"而静默漏掉。 */
+      st = await statCleanCandidate(full, ent.name, errors);
+      if (!st) continue;
       /* 【只有真删掉才算 removed/freed】
        * 原来 `fsp.rm(...).catch(() => {})` 后无条件 removed++/freed += size：
        * 文件被占用（EPERM）或权限不足时，界面会报告「已清理 N 个、释放 X」，

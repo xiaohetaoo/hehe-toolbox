@@ -278,6 +278,171 @@ register({ i18n: true,
         // 实在压不下去：给一个明显降尺寸的结果，界面会显示实际体积
         return drawTo(img, mime, 1, 0.05, maxW);
       }
+      function markCompressRowRunning(row) {
+        if (!row) return;
+        const t0 = row.querySelector('.tag');
+        if (t0) { S.set(t0, 'running', T('压缩中')); t0.className = 'tag tag-orange'; }
+      }
+      async function encodeImageCandidate(img, copts, orig) {
+        let mime;
+        if (copts.fmt === 'smart') mime = hasAlpha(img) ? 'image/webp' : 'image/jpeg';
+        else mime = copts.fmt;
+        let du;
+        if (copts.mode === 'target') {
+          du = await encodeTarget(img, mime, copts.targetKB, copts.maxW);
+        } else if (copts.mode === 'smart') {
+          const du80 = await drawTo(img, mime, 0.8, 1, copts.maxW);
+          if (dataUrlBytes(du80) < orig * 0.92) du = du80;
+          else {
+            const du60 = await drawTo(img, mime, 0.6, 1, copts.maxW);
+            du = dataUrlBytes(du60) < dataUrlBytes(du80) ? du60 : du80;
+          }
+        } else {
+          du = await drawTo(img, mime, copts.quality, 1, copts.maxW);
+        }
+        return { mime, du };
+      }
+      async function prepareOutputBits(p, name, mime, copts, du, orig) {
+        const candBytes = dataUrlBytes(du);
+        const targetBytesAbs = copts.mode === 'target' ? copts.targetKB * 1024 : undefined;
+        const decision = (window.ImgPick || {}).decideOutcome
+          ? window.ImgPick.decideOutcome({
+            origBytes: orig,
+            mode: copts.mode,
+            targetBytes: targetBytesAbs,
+            candidate: { bytes: candBytes },
+          })
+          : { useOriginal: candBytes >= orig, alreadyFits: false, reason: '' };
+        let outB64, outExt, alreadyFits = decision.alreadyFits;
+        const dot = name.lastIndexOf('.');
+        const origExt = dot > 0 ? '.' + name.slice(dot + 1).toLowerCase() : '';
+        const wantExt = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';
+        const fmtExpl = copts.fmt !== 'smart';
+        const fmtDiff = wantExt !== origExt && !(origExt === '.jpeg' && wantExt === '.jpg');
+        const mustConvert = fmtExpl && fmtDiff;
+        const useOrig = decision.useOriginal && !mustConvert;
+        if (useOrig) {
+          const raw = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
+          outB64 = raw.b64;
+          outExt = origExt;
+        } else {
+          outB64 = du.split(',')[1];
+          outExt = wantExt;
+          if (mustConvert) alreadyFits = false;
+        }
+        return { orig, mime, du, decision, mustConvert, useOrig, alreadyFits, outB64, outExt };
+      }
+      async function writeCompressed(outPath, outB64, orig, mustConvert, copts) {
+        await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, outB64);
+        const newSize = (await invoke(Channels.CHANNELS.FS.STAT, outPath)).size;
+        if (newSize > orig && !mustConvert) {
+          try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, outPath); } catch (e) {}
+          throw new Error(T('压缩结果（{v0}）比原图（{v1}）更大，已放弃', { v0: fmtBytes(newSize), v1: fmtBytes(orig) }));
+        }
+        const targetBytesAbs = copts.mode === 'target' ? copts.targetKB * 1024 : undefined;
+        const targetMissed = copts.mode === 'target' && targetBytesAbs > 0 && newSize > targetBytesAbs;
+        return { newSize, targetMissed, targetBytesAbs };
+      }
+      function resultTagKind(prep, written) {
+        if (written.targetMissed) return 'missed';
+        if (prep.alreadyFits) return 'fits';
+        if (prep.mustConvert && written.newSize > prep.orig) return 'grew';
+        if (prep.useOrig && !prep.alreadyFits && !written.targetMissed && !prep.mustConvert) return 'kept';
+        return 'normal';
+      }
+      function paintCompressSuccess(row, prep, written) {
+        if (!row) return;
+        const pct = Math.round((1 - written.newSize / prep.orig) * 100);
+        const sizeEl = row.querySelector('.comp-size'), tagEl = row.querySelector('.tag');
+        if (sizeEl) sizeEl.textContent = `${fmtBytes(prep.orig)} → ${fmtBytes(written.newSize)}`;
+        if (!tagEl) return;
+        const kind = resultTagKind(prep, written);
+        if (kind === 'missed') {
+          tagEl.textContent = T('未达目标 ') + fmtBytes(written.newSize);
+          tagEl.className = 'tag tag-orange';
+          const errEl = row.querySelector('.comp-err');
+          if (errEl) errEl.textContent = T('目标 {v0}，实际 {v1}（已降到最小可行质量仍超标）', { v0: fmtBytes(written.targetBytesAbs), v1: fmtBytes(written.newSize) });
+        } else if (kind === 'fits') {
+          tagEl.textContent = T('已达标'); tagEl.className = 'tag tag-blue';
+        } else if (kind === 'grew') {
+          tagEl.textContent = T('转换后变大 +') + (-pct) + '%';
+          tagEl.className = 'tag tag-orange';
+        } else if (kind === 'normal') {
+          tagEl.textContent = pct >= 0 ? `-${pct}%` : `+${-pct}%`;
+          tagEl.className = 'tag ' + (pct >= 0 ? 'tag-green' : 'tag-orange');
+        } else {
+          tagEl.textContent = T('已保留原图');
+          tagEl.className = 'tag tag-gray';
+          const errEl = row.querySelector('.comp-err');
+          if (errEl) errEl.textContent = (prep.decision.reason || T('编码结果不比原图小')) + T('，已输出原文件');
+        }
+        S.set(tagEl, 'done');
+      }
+      function paintCompressError(row, e) {
+        if (!row) return;
+        const tagEl2 = row.querySelector('.tag');
+        if (tagEl2) { tagEl2.textContent = '✗'; tagEl2.className = 'tag tag-red'; S.set(tagEl2, 'error'); }
+        const errEl = row.querySelector('.comp-err');
+        if (errEl) errEl.textContent = window.api.errText(e);
+      }
+      function handleCompressDirError(runToken, e) {
+        if (runToken !== imgRunSeq) return;
+        S.set(status, 'error', T('✗ 输出目录不可写：') + window.api.errText(e));
+        toast(T('输出目录不可写：') + window.api.errText(e), 'error');
+        prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
+        stopBtn.disabled = true;
+        if (pageProg === prog) pageProg = null;
+      }
+      function resetStoppedCompressRows(list) {
+        for (let i = 0; i < list.length; i++) {
+          const row = picker.list.rowAt(i);
+          const tagEl = row && row.querySelector('.tag');
+          if (tagEl && S.get(tagEl) === 'running') { S.set(tagEl, 'idle', T('未处理')); tagEl.className = 'tag tag-gray'; }
+        }
+      }
+      function snapshotCompressRun(paths) {
+        const outDir = outDirIn.value.trim() || (window.PathText.dirname(paths[0]) + '/hehe-compressed');
+        const mwRaw = parseInt(maxWIn.value, 10);
+        const maxWOpt = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : 0;
+        const copts = {
+          mode: modeSel.value,
+          fmt: fmtSel.value,
+          quality: Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100,
+          targetKB: parseInt(targetIn.value) || 200,
+          maxW: maxWOpt,
+        };
+        return { outDir, copts };
+      }
+      function completeCompressRun(runToken, outDir, stats) {
+        if (runToken !== imgRunSeq) {
+          if (pageProg === prog) pageProg = null;
+          return;
+        }
+        finishCompressRun(outDir, stats);
+      }
+      function finishCompressRun(outDir, stats) {
+        const { ok, fail, missCount, totalBefore, totalAfter } = stats;
+        const stopped = cancelFlag;
+        cancelFlag = false;
+        if (stopped) resetStoppedCompressRows(picker.paths);
+        prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
+        stopBtn.disabled = true;
+        if (pageProg === prog) pageProg = null;
+        const paths = picker.paths;
+        if (stopped) {
+          const leftN = paths.length - ok - fail;
+          S.set(status, 'cancelled', T('已停止：已压缩 {v0} 个，失败 {v1} 个，剩余 {v2} 个未处理；已输出的文件保留在 {v3}', { v0: ok, v1: fail, v2: Math.max(0, leftN), v3: outDir }));
+          toast(T('已停止（已压缩 {v0} 个，剩余 {v1} 个未处理）', { v0: ok, v1: Math.max(0, leftN) }), 'warn');
+          return;
+        }
+        const missedNote = missCount ? T('，其中 {v0} 个未达目标', { v0: missCount }) : '';
+        if (totalBefore) {
+          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}{v2}，合计 {v3} → {v4}（节省 {v5}），输出目录 {v6}', { v0: ok, v1: fail, v2: missedNote, v3: fmtBytes(totalBefore), v4: fmtBytes(totalAfter), v5: fmtBytes(Math.max(0, totalBefore - totalAfter)), v6: outDir }));
+        } else {
+          S.clear(status);
+        }
+        toast(T('压缩完成（{v0} 成功 / {v1} 失败{v2}）', { v0: ok, v1: fail, v2: missedNote }), fail || missCount ? 'warn' : 'success');
+      }
       async function run() {
         if (!picker.count) return toast(T('请先选择图片'), 'warn');
         if (running) return;
@@ -293,31 +458,10 @@ register({ i18n: true,
         pageProg = prog;
         prog.show(); S.clear(status);
         const paths = picker.paths.slice();
-        const outDir = outDirIn.value.trim() || (window.PathText.dirname(paths[0]) + '/hehe-compressed');
-        /* 【最大宽必须是正数】输入框没有 min；用户手打 -100 时旧写法
-         * `parseInt(...) || 0` 会把 -100 当有效宽度，w/h2 被算成负数后再夹到
-         * 1px，整批图静默输出成 1×1。0 仍然表示「不限」。 */
-        const mwRaw = parseInt(maxWIn.value, 10);
-        const maxWOpt = Number.isFinite(mwRaw) && mwRaw > 0 ? mwRaw : 0;
-        /* 所有参数在开跑时快照：处理期间改模式/格式/质量/目标/最大宽，
-         * 只影响下一轮，不会让同一批里前后文件用不同口径（同一个 target
-         * 二分编码中途改最大宽还会让几轮试探的尺寸基准不一致）。 */
-        const copts = {
-          mode: modeSel.value,
-          fmt: fmtSel.value,
-          quality: Math.min(100, Math.max(10, parseInt(qualityIn.value) || defQuality)) / 100,
-          targetKB: parseInt(targetIn.value) || 200,
-          maxW: maxWOpt,
-        };
+        const { outDir, copts } = snapshotCompressRun(paths);
         try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
           /* 建目录失败是整批的根因，不能吞掉后让每张图各自报错（R24-32）。 */
-          if (runToken === imgRunSeq) {
-            S.set(status, 'error', T('✗ 输出目录不可写：') + window.api.errText(e));
-            toast(T('输出目录不可写：') + window.api.errText(e), 'error');
-            prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
-            stopBtn.disabled = true;
-            if (pageProg === prog) pageProg = null;
-          }
+          handleCompressDirError(runToken, e);
           return;
         }
         let totalBefore = 0, totalAfter = 0, ok = 0, fail = 0, missCount = 0;
@@ -331,77 +475,12 @@ register({ i18n: true,
           const p = paths[i];
           const name = p.split(/[\\/]/).pop();
           const row = picker.list.rowAt(i);
-          if (row) {
-            const t0 = row.querySelector('.tag');
-            if (t0) { S.set(t0, 'running', T('压缩中')); t0.className = 'tag tag-orange'; }
-          }
+          markCompressRowRunning(row);
           try {
             const img = await loadImg(p);
             const orig = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
-            let mime;
-            if (copts.fmt === 'smart') mime = hasAlpha(img) ? 'image/webp' : 'image/jpeg';
-            else mime = copts.fmt;
-            let du;
-            if (copts.mode === 'target') {
-              du = await encodeTarget(img, mime, copts.targetKB, copts.maxW);
-            } else if (copts.mode === 'smart') {
-              const du80 = await drawTo(img, mime, 0.8, 1, copts.maxW);
-              if (dataUrlBytes(du80) < orig * 0.92) du = du80;
-              else {
-                const du60 = await drawTo(img, mime, 0.6, 1, copts.maxW);
-                du = dataUrlBytes(du60) < dataUrlBytes(du80) ? du60 : du80;
-              }
-            } else {
-              du = await drawTo(img, mime, copts.quality, 1, copts.maxW);
-            }
-            /* 【绝不能输出比原图更大的文件】
-             * target 模式：源图本来就 ≤ 目标时，encodeTarget 会去找
-             * 「≤目标的最大质量」—— 那可能比原图**大**（100KB 源 + 200KB 目标
-             * 能得到 150~190KB）。smart 模式：q60 仍大于原图时也照样写盘。
-             * 判据统一在 lib/img-pick.js（纯函数，可单测）。
-             * 保留原图时直接读原文件字节 —— 不重新编码，做到逐字节等同。 */
-            const candBytes = dataUrlBytes(du);
-            const targetBytesAbs = copts.mode === 'target' ? copts.targetKB * 1024 : undefined;
-            const decision = (window.ImgPick || {}).decideOutcome
-              ? window.ImgPick.decideOutcome({
-                origBytes: orig,
-                mode: copts.mode,
-                targetBytes: targetBytesAbs,
-                candidate: { bytes: candBytes },
-              })
-              : { useOriginal: candBytes >= orig, alreadyFits: false, reason: '' };
-            let outB64, outExt, alreadyFits = decision.alreadyFits;
-            /* 【用户明确选了输出格式时，不能静默复制原格式】
-             * 场景：target 模式 + 原图已达标（假设是个 80KB 的 PNG），
-             * 而用户把「输出格式」选成了 WebP。原来直接复制 PNG 原文件，
-             * 输出目录里躺着一个 .png —— 用户会以为自己选错了。
-             * 规则：
-             *   · 格式选「智能」 → 允许保留原格式（智能本来就是"看情况"）；
-             *   · 格式显式指定（JPG/WebP/PNG）且与原图不同 → 必须转码，
-             *     即便结果比原图大（用户要的是那个格式）；此时不再套用
-             *     "绝不输出更大文件"的判据，但界面要如实标出体积变化。
-             *   · 同格式或智能 → 保留原图的判据照旧生效。 */
-            const dot = name.lastIndexOf('.');
-            /* 没有扩展名的源（截图另存、程序导出临时文件）不能让
-             * `p.split('.').pop()` 把整个路径当成扩展名；否则保留原图时
-             * 会拼出 `photo.C:\dir\photo` 这种非法输出名。 */
-            const origExt = dot > 0 ? '.' + name.slice(dot + 1).toLowerCase() : '';
-            const wantExt = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : '.png';
-            const fmtExpl = copts.fmt !== 'smart';
-            const fmtDiff = wantExt !== origExt && !(origExt === '.jpeg' && wantExt === '.jpg');
-            const mustConvert = fmtExpl && fmtDiff;
-            const useOrig = decision.useOriginal && !mustConvert;
-            if (useOrig) {
-              const raw = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, p);
-              outB64 = raw.b64;
-              outExt = origExt;
-            } else {
-              outB64 = du.split(',')[1];
-              outExt = wantExt;
-              /* 强制转格式时不再是「已达标（保留原格式）」 */
-              if (mustConvert) alreadyFits = false;
-            }
-            // 同名不同扩展（a.png + a.jpg → 都是 a.jpg）时自动加序号，避免互相覆盖
+            const pick = await encodeImageCandidate(img, copts, orig);
+            const prep = await prepareOutputBits(p, name, pick.mime, copts, pick.du, orig);
             /* 【离开/停止发生在编码期间：这一张不再落盘】循环开头只挡住"下一张"，
              * 编码本身可能耗时数秒；cleanup 的承诺是"离开后不写新文件"，
              * 所以写盘前再判一次。用户点「停止」时同样不再多写一张。 */
@@ -409,115 +488,21 @@ register({ i18n: true,
             /* 没有扩展名/隐藏文件（.png）时 `replace` 可能得到空串，
              * 兜底保留原文件名的主体，别让输出变成 .jpg 或丢失名字。 */
             const outStem = name.replace(/\.[^.]+$/, '') || name.replace(/^\./, '');
-            let outPath = outDir.replace(/[\\/]$/, '') + '/' + outStem + outExt;
+            let outPath = outDir.replace(/[\\/]$/, '') + '/' + outStem + prep.outExt;
             outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
-            /* UNIQUE_PATH 也是异步：期间切页/停止就不能再写这一张。 */
             if (cancelFlag || runToken !== imgRunSeq) break;
-            await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, outB64);
-            const newSize = (await invoke(Channels.CHANNELS.FS.STAT, outPath)).size;
-            /* 【兜底再验一次】上面判的是 dataUrl 的字节数，而写盘的是 base64 解码后的
-             * 结果；两者理论上一致，但让写盘后实测的 newSize 再兜一次底更稳
-             * （文件系统层面的大小才是最终事实）。万一仍然变大，删掉候选、如实报错。
-             * 【强制转格式时例外】用户明确要 JPG/WebP，转出来变大也是他的选择 ——
-             * 此时不删文件，但在界面上标出"体积变大"（橙色），不能报绿色成功。 */
-            if (newSize > orig && !mustConvert) {
-              /* 这个输出是本工具自己刚写的，走 OWN_DELETE（不进门禁）。
-               * 原来走 FS.DELETE：默认配置（高危开关关闭）下删除必然失败，
-               * 用户目录里就留下一个比原图还大的"压缩结果"，而界面报的是失败。 */
-              try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, outPath); } catch (e) {}
-              throw new Error(T('压缩结果（{v0}）比原图（{v1}）更大，已放弃', { v0: fmtBytes(newSize), v1: fmtBytes(orig) }));
-            }
-            /* 【target 模式未达目标：不能显示绿色成功】
-             * encodeTarget 从 q95 往下找不到 ≤ 目标的档位时会返回"能压到的最小结果"，
-             * 那个结果仍可能高于目标。界面原来只看有没有变小（pct >= 0 就绿），
-             * 用户以为达标了，实际拿去上传仍然超限。 */
-            const targetMissed = copts.mode === 'target'
-              && targetBytesAbs > 0 && newSize > targetBytesAbs;
-            if (targetMissed) missCount++;
-            ok++; totalBefore += orig; totalAfter += newSize;
-            const pct = Math.round((1 - newSize / orig) * 100);
-            const sizeEl = row && row.querySelector('.comp-size'), tagEl = row && row.querySelector('.tag');
-            if (sizeEl) sizeEl.textContent = `${fmtBytes(orig)} → ${fmtBytes(newSize)}`;
-            if (tagEl) {
-              /* 【标签必须与真实结果一致】按优先级：
-               *   1. 未达目标 → 橙色 + 实际体积（用户要知道没达成）
-               *   2. 原图本来就达标 → 「已达标」（蓝色）
-               *   3. 用户指定的格式导致变大 → 橙色 + 增幅
-               *   4. **保留原图但并非"已达标"** → 「已保留原图」（灰/蓝）
-               *   5. 正常压缩 → 绿色 -N%
-               * 【第 4 条是本轮补的】smart/target 模式下候选不比原图小时会保留
-               * 原图（decision.useOriginal），此时 newSize === orig，pct = 0。
-               * 原来落到最后的 else 分支显示绿色 `-0%` —— 用户看到绿色以为
-               * 压成功了一点点，实际是"原样输出、没有任何压缩"。 */
-              const keptOriginalNotFits = useOrig && !alreadyFits && !targetMissed && !mustConvert;
-              if (targetMissed) {
-                /* 橙色 + 实际体积：用户必须知道没达成，以及实际是多少 */
-                tagEl.textContent = T('未达目标 ') + fmtBytes(newSize);
-                tagEl.className = 'tag tag-orange';
-                const errEl = row && row.querySelector('.comp-err');
-                if (errEl) errEl.textContent = T('目标 {v0}，实际 {v1}（已降到最小可行质量仍超标）', { v0: fmtBytes(targetBytesAbs), v1: fmtBytes(newSize) });
-              } else if (alreadyFits) { tagEl.textContent = T('已达标'); tagEl.className = 'tag tag-blue'; }
-              else if (mustConvert && newSize > orig) {
-                /* 用户要的格式导致变大：如实标橙色，不能说成功 */
-                tagEl.textContent = T('转换后变大 +') + (-pct) + '%';
-                tagEl.className = 'tag tag-orange';
-              } else if (keptOriginalNotFits) {
-                /* 候选压不更小 → 保留原图。用灰色"已保留原图"而不是绿色 -0%：
-                 * 这不是"压缩成功"，而是"压不动所以没动"。 */
-                tagEl.textContent = T('已保留原图');
-                tagEl.className = 'tag tag-gray';
-                const errEl = row && row.querySelector('.comp-err');
-                if (errEl) errEl.textContent = (decision.reason || T('编码结果不比原图小')) + T('，已输出原文件');
-              } else { tagEl.textContent = pct >= 0 ? `-${pct}%` : `+${-pct}%`; tagEl.className = 'tag ' + (pct >= 0 ? 'tag-green' : 'tag-orange'); }
-              /* 【终态必须写回状态机】进入这一行时标签是 running（L335）。
-               * 原实现只改 textContent/className，状态仍停在 running ——
-               * 用户中途点「停止」时，上面"停止后把 running 标签复位成未处理"
-               * 会把已经压完的每一行也一并改成「未处理」。 */
-              S.set(tagEl, 'done');
-            }
+            const written = await writeCompressed(outPath, prep.outB64, orig, prep.mustConvert, copts);
+            ok++; totalBefore += orig; totalAfter += written.newSize;
+            if (written.targetMissed) missCount++;
+            paintCompressSuccess(row, prep, written);
           } catch (e) {
             fail++;
-            if (row) {
-              const tagEl2 = row.querySelector('.tag');
-              if (tagEl2) { tagEl2.textContent = '✗'; tagEl2.className = 'tag tag-red'; S.set(tagEl2, 'error'); }
-              const errEl = row.querySelector('.comp-err');
-              if (errEl) errEl.textContent = window.api.errText(e);
-            }
+            paintCompressError(row, e);
           }
         }
         /* 【只有当前这趟才改界面】过期（用户离开/重开）时界面属于别人，
          * 这里保持原样；pageProg 也要清掉，避免 cleanup 操作已过期的元素。 */
-        if (runToken !== imgRunSeq) { if (pageProg === prog) pageProg = null; return; }
-        /* 【用户点了停止就不能说"完成"】原来停止后循环 break，落到这里照样写
-         * 「完成：成功 N…」并弹「压缩完成」—— 用户明明按了停止，却被告知完成，
-         * 还会以为剩下那些是被跳过成功的。停了就说停了，并点名还剩几个没处理。 */
-        const stopped = cancelFlag;
-        cancelFlag = false;
-        if (stopped) {
-          for (let i = 0; i < paths.length; i++) {
-            const row = picker.list.rowAt(i);
-            const tagEl = row && row.querySelector('.tag');
-            if (tagEl && S.get(tagEl) === 'running') { S.set(tagEl, 'idle', T('未处理')); tagEl.className = 'tag tag-gray'; }
-          }
-        }
-        prog.hide(); running = false; startBtn.disabled = false; picker.setLocked(false);
-        stopBtn.disabled = true;
-        if (pageProg === prog) pageProg = null;
-        if (stopped) {
-          const leftN = paths.length - ok - fail;
-          S.set(status, 'cancelled', T('已停止：已压缩 {v0} 个，失败 {v1} 个，剩余 {v2} 个未处理；已输出的文件保留在 {v3}', { v0: ok, v1: fail, v2: Math.max(0, leftN), v3: outDir }));
-          toast(T('已停止（已压缩 {v0} 个，剩余 {v1} 个未处理）', { v0: ok, v1: Math.max(0, leftN) }), 'warn');
-          return;
-        }
-        /* 【汇总行不能笼统说"完成"】若有文件未达目标，用户只看到绿色总数
-         * 会以为全部达标。这里把未达标数单独列出来。 */
-        const missedNote = missCount ? T('，其中 {v0} 个未达目标', { v0: missCount }) : '';
-        if (totalBefore) {
-          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}{v2}，合计 {v3} → {v4}（节省 {v5}），输出目录 {v6}', { v0: ok, v1: fail, v2: missedNote, v3: fmtBytes(totalBefore), v4: fmtBytes(totalAfter), v5: fmtBytes(Math.max(0, totalBefore - totalAfter)), v6: outDir }));
-        } else {
-          S.clear(status);
-        }
-        toast(T('压缩完成（{v0} 成功 / {v1} 失败{v2}）', { v0: ok, v1: fail, v2: missedNote }), fail || missCount ? 'warn' : 'success');
+        completeCompressRun(runToken, outDir, { ok, fail, missCount, totalBefore, totalAfter });
       }
       page.appendChild(div('card', div('card-title', T('选择图片')), picker.el));
       page.appendChild(div('card', div('card-title', T('压缩参数')),

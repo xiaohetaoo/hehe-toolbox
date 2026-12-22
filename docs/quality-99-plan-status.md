@@ -355,3 +355,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 41 个超标文件 / 108 个高复杂度函数收紧到 **31 个超标文件 / 84 个高复杂度函数**（357 文件 / 90,384 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run lint`、`npm run test:quick` 4/4（21.1 s）、`test-all-tools-render` 240/240、`test-round18-fixes` 18/0、`test-round20-fixes` 14/0、`test-round25-fixes` 26/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-archive-resources` 8/0、`test-file-safety` 12/0、`test-dir-move` 44/0、`test-media-reentry-guard` 5/0、`test-reentry-guard` 15/0 通过。
 - 未完成（如实）：距最终 ≤30 超标文件仍差 1 个文件，单函数 ≤25 未达成；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R369 高复杂度模块收敛第十五批：28 超标文件 / 77 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`ipc/env-manager.js`（最高 27→15，抽出备份变量合并/环境变量收集/备份状态、缓存复用、下载校验、解压安装、CLEAN stat 助手）、`ipc/net-lan.js`（最高 44→14，抽出本机地址选择、并发探测、ARP 排序与反查、下行测速读取、ipconfig 字段解析）、`js/tools/media/img-compress.js`（最高 81→14，抽出参数快照、候选编码、输出格式判定、写盘后校验、结果标签绘制、目录错误处理与收尾汇总）。
+- 代码健康：`scripts/code-health-baseline.json` 收紧到 **28 个超标文件 / 77 个高复杂度函数**（357 文件 / 90,420 行），无放宽条目。
+- 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4、`test-env-manager-impl` 16/0、`test-env-manager-state` 11/0、`test-lan-scan` 24/0、`test-lan-scan-progress` 4/0、`test-batch-cancel` 5/0、`test-round14/18/24/30/32/35-fixes`、`test-prefs` 通过。
+- 未完成（如实）：单函数 ≤25 仍有 35 个函数待收敛；`css/app.css` 因并行 WIP 未拆分；启动、并发、状态机与事务故障注入、测试体系、UI 显示环境回归、发布闭环及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

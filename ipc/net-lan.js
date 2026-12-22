@@ -51,6 +51,29 @@ handle(CH.NET.INTERFACES, async () => {
   const info = parseIpconfig(ipall);
   return { addrs: out, adapters: info, hostname: os.hostname() };
 });
+function isAdapterHeaderLine(line) {
+  return /^[^\s].*:/.test(line) && !/^\s{2,}/.test(line)
+    && /网卡|适配器|adapter/i.test(line) && line.includes(':');
+}
+function makeAdapterFromHeader(line) {
+  const cur = { name: line.replace(/[:：].*$/, '').replace(/^\d+\.?/, '').trim(), status: '', ipv4: [], gateway: [], dns: [], dhcp: '', dhcpEnabled: '', mac: '', desc: '' };
+  const m = line.match(/[:：]\s*(.*)$/);
+  if (m && /已启用|已连接|connected/i.test(m[1])) cur.status = m[1].trim();
+  return cur;
+}
+function applyAdapterField(cur, line) {
+  const kv = line.match(/^\s*(.+?)\s*[.·]*\s*[:：]\s*(.*)$/);
+  if (!kv) return;
+  const k = kv[1], v = kv[2].trim();
+  if (/描述|Description/i.test(k)) cur.desc = v;
+  else if (/物理地址|Physical Address/i.test(k)) cur.mac = v;
+  else if (/DHCP 已启用/.test(k)) cur.dhcpEnabled = v;
+  else if (/DHCP 服务器/.test(k)) cur.dhcp = v;
+  else if (/IPv4/.test(k)) cur.ipv4.push(v.replace(/\(首选\)/, '').trim());
+  else if (/默认网关|Default Gateway/i.test(k)) { if (v) cur.gateway.push(v); }
+  else if (/DNS 服务器|DNS Servers/i.test(k)) { if (v) cur.dns.push(v); }
+  else if (/媒体状态|Media State/i.test(k)) cur.status = v;
+}
 function parseIpconfig(text) {
   // very tolerant parse of Chinese ipconfig /all
   const adapters = [];
@@ -58,27 +81,13 @@ function parseIpconfig(text) {
   for (let line of text.split(/\r?\n/)) {
     line = line.replace(/\s+$/, '');
     if (!line.trim()) continue;
-    if (/^[^\s].*:/.test(line) && !/^\s{2,}/.test(line)) {
-      // adapter header contains 网卡/适配器 (zh) or adapter (en)
-      if (/网卡|适配器|adapter/i.test(line) && line.includes(':')) {
-        if (cur) adapters.push(cur);
-        cur = { name: line.replace(/[:：].*$/, '').replace(/^\d+\.?/, '').trim(), status: '', ipv4: [], gateway: [], dns: [], dhcp: '', dhcpEnabled: '', mac: '', desc: '' };
-        const m = line.match(/[:：]\s*(.*)$/); if (m && /已启用|已连接|connected/i.test(m[1])) cur.status = m[1].trim();
-        continue;
-      }
+    if (isAdapterHeaderLine(line)) {
+      if (cur) adapters.push(cur);
+      cur = makeAdapterFromHeader(line);
+      continue;
     }
     if (!cur) continue;
-    const kv = line.match(/^\s*(.+?)\s*[.·]*\s*[:：]\s*(.*)$/);
-    if (!kv) continue;
-    const k = kv[1], v = kv[2].trim();
-    if (/描述|Description/i.test(k)) cur.desc = v;
-    else if (/物理地址|Physical Address/i.test(k)) cur.mac = v;
-    else if (/DHCP 已启用/.test(k)) cur.dhcpEnabled = v;
-    else if (/DHCP 服务器/.test(k)) cur.dhcp = v;
-    else if (/IPv4/.test(k)) cur.ipv4.push(v.replace(/\(首选\)/, '').trim());
-    else if (/默认网关|Default Gateway/i.test(k)) { if (v) cur.gateway.push(v); }
-    else if (/DNS 服务器|DNS Servers/i.test(k)) { if (v) cur.dns.push(v); }
-    else if (/媒体状态|Media State/i.test(k)) cur.status = v;
+    applyAdapterField(cur, line);
   }
   if (cur) adapters.push(cur);
   return adapters.filter(a => a.ipv4.length || a.mac);
@@ -126,32 +135,20 @@ handle(CH.NET.TCP_TEST, (e, host, port, timeoutMs = 4000) => {
  * 【并发】复用 net:scan 的分批并发模型：254 个地址一次全发会打满句柄，
  * 按 20 个一批、每批等完成再下一批。
  */
-handle(CH.LAN.SCAN, async (e, opts = {}) => {
-  const net = require('net');
-  const o = opts || {};
-  /* 渲染层每次扫描带一个 token，进度事件原样带回。
-   * 离开页面**不会**自动取消主进程扫描（下面注册了 job id，但只有显式
-   * job:kill 才会置 canceled），旧扫描会继续发 job:progress；渲染层靠 token
-   * 丢弃不属于本轮的事件，否则回到页面再扫时，进度条会被上一轮的数字来回覆盖。 */
-  const token = String(o.token || '');
-
-  /* 取本机 IPv4 与默认网关：用 ipconfig 而不是 WMI，因为 ipconfig 更稳且已在本项目里用了 */
-  let selfIp = '';
-  let adapterName = '';
+async function resolveLanSelf(o) {
   let ifaces = [];
   try {
     const r = await runCmd('ipconfig', ['/all'], { timeout: 15000, encoding: 'gbk' });
-    const txt = String(r.stdout || '');
     /* 交给 lib 解析出**全部** IPv4 与网卡名，不再取第一个（见下方注释） */
-    ifaces = lanScanLib.parseIpconfig(txt);
+    ifaces = lanScanLib.parseIpconfig(String(r.stdout || ''));
   } catch (err) { ifaces = []; }
-
+  let selfIp = '';
+  let adapterName = '';
   /* 【必须收集全部 IPv4 再挑，不能取第一个】
    * 装了 VMware / Hyper-V / VirtualBox / WSL 的机器上，虚拟网卡常排在前面，
    * 直接取第一个会去扫虚拟网段（结果「一台设备都没有」，用户以为工具坏了），
    * 本机在公网地址上还会去打别人的 /24。
-   * 所以：解析全部候选 → 默认选第一个私有网段 → 没有私有网段就明确报错。
-   * 渲染层也可以用 opts.ip 指定网卡（多网卡机器上要让用户能切换）。 */
+   * 所以：解析全部候选 → 默认选第一个私有网段 → 没有私有网段就明确报错。 */
   const wanted = String(o.ip || o.iface || '').trim();
   if (wanted) {
     const hit = ifaces.find((x) => x.ip === wanted || (x.adapter && x.adapter.indexOf(wanted) !== -1));
@@ -162,100 +159,64 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
     if (pick) { selfIp = pick.ip; adapterName = pick.adapter || ''; }
   }
   if (!selfIp) {
-    /* 没有私有网段：明确报错，不要退回去照扫一个公网 /24。
-     * 把找到了哪些地址一并说明，用户才知道为什么被拒。 */
+    /* 没有私有网段：明确报错，不要退回去照扫一个公网 /24。 */
     const found = ifaces.map((x) => x.ip).filter(Boolean);
     throw new Error('本机没有可扫描的私有网段（10/8、172.16/12、192.168/16）。' +
       (found.length
         ? '当前检测到的 IPv4：' + found.join('、') + '。请连回内网后重试。'
         : '未能从 ipconfig 读到任何 IPv4 地址，请检查网络连接。'));
   }
-
   const sub = lanScanLib.subnetOf(selfIp);
   if (!sub) throw new Error('本机 IP 不属于常规 IPv4 地址：' + selfIp);
+  return { selfIp, adapterName, ifaces, sub };
+}
 
-  const hosts = lanScanLib.hostsToScan(selfIp);
-  const id = 'lanscan' + (nextJobSeq());
-  const cancelRef = { canceled: false };
-  jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
-  /* 与端口扫描同一处理：先发一条 0 进度，让渲染层立刻拿到 job id。
-   * 原来第一条进度要等第一批 20 个 ping 完成（网络差时 >1 秒），这期间
-   * 「停止」只能回「还没拿到任务号」；而 lanscan 是 kill 档，停不了就是
-   * 多跑 10–30 秒。 */
-  try {
-    send('job:progress', { id, kind: 'lan', token, phase: 'scan', done: 0, total: hosts.length, found: 0 });
-  } catch (err) {}
+function pingOneHost(ip, net, timeout) {
+  return new Promise((resolve) => {
+    const s = new net.Socket();
+    let finished = false;
+    const fin = (ok) => {
+      if (finished) return;
+      finished = true;
+      try { s.destroy(); } catch (err) {}
+      resolve(ok);
+    };
+    s.setTimeout(timeout);
+    s.once('connect', () => fin(true));
+    s.once('timeout', () => fin(false));
+    s.once('error', () => fin(false));
+    try { s.connect(80, ip); } catch (err) { fin(false); }
+    /* 用 TCP 80 而不是 ICMP ping：Node 没有原生 ICMP，
+     * 且很多设备不响应 ICMP 但开了 80/443。
+     * 端口不通不代表设备不在线 —— 那一部分靠 ARP 兜底，
+     * 而「催 ARP 缓存」这个目的也达到了（连过就会进 ARP 表）。 */
+  });
+}
 
-  /* ---- 1) 并发 ping ---- */
+async function pingLanHosts(hosts, cancelRef, net, id, token) {
   const pinged = [];
   const BATCH = 20;
   const TIMEOUT = 1200;
   let done = 0;
-
-  async function pingOne(ip) {
-    return new Promise((resolve) => {
-      const s = new net.Socket();
-      let finished = false;
-      const fin = (ok) => {
-        if (finished) return;
-        finished = true;
-        try { s.destroy(); } catch (err) {}
-        resolve(ok);
-      };
-      s.setTimeout(TIMEOUT);
-      s.once('connect', () => fin(true));
-      s.once('timeout', () => fin(false));
-      s.once('error', () => fin(false));
-      try { s.connect(80, ip); } catch (err) { fin(false); }
-      /* 用 TCP 80 而不是 ICMP ping：Node 没有原生 ICMP，
-       * 且很多设备不响应 ICMP 但开了 80/443。
-       * 端口不通不代表设备不在线 —— 那一部分靠 ARP 兜底，
-       * 而「催 ARP 缓存」这个目的也达到了（连过就会进 ARP 表）。 */
-    });
+  for (let i = 0; i < hosts.length; i += BATCH) {
+    if (cancelRef.canceled) break;
+    const slice = hosts.slice(i, i + BATCH);
+    const res = await Promise.all(slice.map((ip) => pingOneHost(ip, net, TIMEOUT)));
+    for (let k = 0; k < res.length; k++) if (res[k]) pinged.push(slice[k]);
+    done += slice.length;
+    send('job:progress', { id, kind: 'lan', token, phase: 'scan', done, total: hosts.length, found: pinged.length });
   }
+  return pinged;
+}
 
-  try {
-    for (let i = 0; i < hosts.length; i += BATCH) {
-      if (cancelRef.canceled) break;
-      const slice = hosts.slice(i, i + BATCH);
-      const res = await Promise.all(slice.map(pingOne));
-      for (let k = 0; k < res.length; k++) if (res[k]) pinged.push(slice[k]);
-      done += slice.length;
-      send('job:progress', { id, kind: 'lan', token, phase: 'scan', done, total: hosts.length, found: pinged.length });
-    }
-  } catch (err) {
-    /* ping 阶段意外失败时立刻回收 job；正常路径要把 job 留到反查结束，
-     * 否则用户看到「反查主机名」还在跑，点取消却没有任何反应。 */
-    jobs.delete(id);
-    throw err;
-  }
-  try {
-  if (cancelRef.canceled) throw new Error('已取消');
-
-  /* ---- 2) 读 ARP 表 ---- */
-  let arpRows = [];
+async function readLanArpRows() {
   try {
     const r = await runCmd('arp', ['-a'], { timeout: 15000, encoding: 'gbk' });
-    arpRows = lanScanLib.parseArp(String(r.stdout || ''));
-  } catch (err) { arpRows = []; }
+    return lanScanLib.parseArp(String(r.stdout || ''));
+  } catch (err) { return []; }
+}
 
-  /* ---- 3) 反查主机名（只查前若干个，避免拖太久） ----
-   * 【这个阶段必须也推进度，否则界面会「卡住」5~10 秒】
-   * 实测：ping 阶段约 10 秒（254 个地址分 13 批，有进度条在动）；
-   * 之后这段反查最多 30 个 IP × 每个最长 6 秒 —— 而它**一个进度事件都不发**。
-   * 于是界面上进度条停在 100%、状态文字停在「扫描中 254/254」，
-   * 点完到出结果之间有一段完全没有反馈的空档，用户会以为卡死并反复点。
-   *
-   * phase 字段是这次新加的：渲染层据此把「反查主机名」与「扫描网段」分开描述。
-   * 老渲染层只读 done/total/found，多一个字段不影响它（向前兼容）。 */
-  /** @type {Record<string,string>} 反查到的设备名，按 IP 索引 */
-  const names = {};
-  /* 【反查要优先挑「本轮真的扫到的那一段」】
-   * 原来直接取 arp -a 的前 30 行。ARP 表是**全机**的：接过投影、连过手机热点、
-   * 虚拟机桥接……都会留下条目，而且是最近使用的排在前面。于是 30 个名额
-   * 经常全花在别的网段上，本网段刚扫出来的设备一个都查不到主机名 ——
-   * 用户看到的是「列表里有设备，但名字全是 IP」，像是反查没生效。
-   * 顺序：本轮 ping 通的（确定在线）→ 本网段其余 → 其它网段兜底。 */
+function orderArpForResolve(arpRows, pinged, selfIp) {
   const prefix = String(selfIp).split('.').slice(0, 3).join('.') + '.';
   const localArp = arpRows.filter((r) => String(r.ip || '').startsWith(prefix));
   const pool = localArp.length ? localArp : arpRows;
@@ -270,13 +231,18 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
     const ip = String(row.ip || '');
     if (!orderedSeen.has(ip)) { ordered.push(row); orderedSeen.add(ip); }
   }
-  const toResolve = ordered.slice(0, 30);
+  return ordered.slice(0, 30);
+}
+
+async function resolveLanNames(toResolve, pinged, cancelRef, net, id, token) {
+  /** @type {Record<string,string>} 反查到的设备名，按 IP 索引 */
+  const names = {};
   for (let k = 0; k < toResolve.length; k++) {
     if (cancelRef.canceled) break;
     const row = toResolve[k];
     /* row.ip 会拼进 PowerShell 单引号命令串；ARP 表理论上只含 IPv4，
      * 但解析层/异常输出不该成为命令注入的入口。非 IPv4 直接跳过反查。 */
-    if (!net.isIP(String(row.ip || '')) || net.isIP(String(row.ip || '')) !== 4) continue;
+    if (net.isIP(String(row.ip || '')) !== 4) continue;
     try {
       const r = await ps(`(Resolve-DnsName -Name '${row.ip}' -NameType A -ErrorAction SilentlyContinue).NameHost`, 6000);
       const n = String(r.stdout || '').trim().split(/\r?\n/)[0];
@@ -284,6 +250,47 @@ handle(CH.LAN.SCAN, async (e, opts = {}) => {
     } catch (err) { /* 反查失败很常见，忽略即可 */ }
     send('job:progress', { id, kind: 'lan', token, phase: 'resolve', done: k + 1, total: toResolve.length, found: pinged.length });
   }
+  return names;
+}
+
+handle(CH.LAN.SCAN, async (e, opts = {}) => {
+  const net = require('net');
+  const o = opts || {};
+  /* 渲染层每次扫描带一个 token，进度事件原样带回。 */
+  const token = String(o.token || '');
+  const target = await resolveLanSelf(o);
+  const { selfIp, adapterName, ifaces, sub } = target;
+  const hosts = lanScanLib.hostsToScan(selfIp);
+  const id = 'lanscan' + (nextJobSeq());
+  const cancelRef = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
+  /* 与端口扫描同一处理：先发一条 0 进度，让渲染层立刻拿到 job id。
+   * 原来第一条进度要等第一批 20 个 ping 完成（网络差时 >1 秒），这期间
+   * 「停止」只能回「还没拿到任务号」；而 lanscan 是 kill 档，停不了就是
+   * 多跑 10–30 秒。 */
+  try {
+    send('job:progress', { id, kind: 'lan', token, phase: 'scan', done: 0, total: hosts.length, found: 0 });
+  } catch (err) {}
+
+  /* ---- 1) 并发 ping ---- */
+  let pinged;
+  try {
+    pinged = await pingLanHosts(hosts, cancelRef, net, id, token);
+  } catch (err) {
+    /* ping 阶段意外失败时立刻回收 job；正常路径要把 job 留到反查结束，
+     * 否则用户看到「反查主机名」还在跑，点取消却没有任何反应。 */
+    jobs.delete(id);
+    throw err;
+  }
+  try {
+  if (cancelRef.canceled) throw new Error('已取消');
+
+  /* ---- 2) 读 ARP 表 ---- */
+  const arpRows = await readLanArpRows();
+
+  /* ---- 3) 反查主机名（只查前若干个，避免拖太久）---- */
+  const toResolve = orderArpForResolve(arpRows, pinged, selfIp);
+  const names = await resolveLanNames(toResolve, pinged, cancelRef, net, id, token);
 
   /* ---- 4) 合并 ---- */
   const devices = lanScanLib.mergeDevices({ arp: arpRows, pinged, selfIp, names });
@@ -421,12 +428,41 @@ handle(CH.NET.HTTP, async (e, opts) => {
       headers: (function () { const h = {}; r.headers.forEach((val, key) => { h[key] = val; }); return h; })(), body: text, bytes: buf.length, ms: Date.now() - start };
   } finally { clearTimeout(timer); }
 });
+async function measureSpeedDown(r, id, started, sec) {
+  const reader = r.body.getReader();
+  let bytes = 0, samples = [];
+  let lastT = Date.now(), lastB = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    const now = Date.now();
+    if (now - lastT > 300) {
+      const inst = (bytes - lastB) / ((now - lastT) / 1000) * 8 / 1e6;
+      samples.push({ t: now - started, mbps: inst });
+      send('job:stream', { id, data: JSON.stringify({ bytes, elapsed: now - started, samples: samples.slice(-40) }) });
+      lastT = now; lastB = bytes;
+      if ((now - started) / 1000 > sec + 5) break;
+    }
+  }
+  /* 采满时间窗后主动断开：只 break 不 cancel 会让测速服务器的
+   * 响应流继续在后台下载，job 已结束但网卡还在跑。 */
+  await reader.cancel().catch(() => {});
+  const elapsed = (Date.now() - started) / 1000;
+  return { mbps: bytes * 8 / 1e6 / elapsed, bytes, elapsed, samples };
+}
+
+function normalizeSpeedUrl(url) {
+  if (url && !isHttpUrl(url)) throw new Error('测速地址只支持 http/https');
+  return url;
+}
+
 /* speedtest job */
 handle(CH.NET.SPEEDTEST, async (e, opts = {}) => {
   /** @type {{direction?:string, url?:string, seconds?:number}} */
   const o = opts || {};
   const { direction, url, seconds = 10 } = o;
-  if (url && !isHttpUrl(url)) throw new Error('测速地址只支持 http/https');
+  normalizeSpeedUrl(url);
   const id = 'speed' + (nextJobSeq());
   const ctrl = new AbortController();
   jobs.set(id, { cancel: () => ctrl.abort() });
@@ -454,27 +490,7 @@ handle(CH.NET.SPEEDTEST, async (e, opts = {}) => {
       if (!r.body || typeof r.body.getReader !== 'function') {
         throw new Error('测速地址没有返回数据流（HTTP ' + r.status + '），请换一个下载地址');
       }
-      const reader = r.body.getReader();
-      let bytes = 0, samples = [];
-      let lastT = Date.now(), lastB = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.length;
-        const now = Date.now();
-        if (now - lastT > 300) {
-          const inst = (bytes - lastB) / ((now - lastT) / 1000) * 8 / 1e6;
-          samples.push({ t: now - started, mbps: inst });
-          send('job:stream', { id, data: JSON.stringify({ bytes, elapsed: now - started, samples: samples.slice(-40) }) });
-          lastT = now; lastB = bytes;
-          if ((now - started) / 1000 > sec + 5) break;
-        }
-      }
-      /* 采满时间窗后主动断开：只 break 不 cancel 会让测速服务器的
-       * 响应流继续在后台下载，job 已结束但网卡还在跑。 */
-      await reader.cancel().catch(() => {});
-      const elapsed = (Date.now() - started) / 1000;
-      return { mbps: bytes * 8 / 1e6 / elapsed, bytes, elapsed, samples };
+      return await measureSpeedDown(r, id, started, sec);
     } else {
       const size = 10 * 1024 * 1024;
       const payload = Buffer.alloc(size, 1);
