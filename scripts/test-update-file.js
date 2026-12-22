@@ -243,6 +243,27 @@ t('多块哈希与 PE 校验：超过 1MB 的文件逐块计算，短文件/坏 
   const badSig = Buffer.from(bytes); badSig.write('XX\0\0', 0x40); fs.writeFileSync(file, badSig);
   await assert.rejects(() => verifyUpdateFile(file, { assetSize: badSig.length, assetSha256: crypto.createHash('sha256').update(badSig).digest('hex') }), /PE 签名/);
 }));
+t('更新脚本生成纯函数：路径转义、摘要兜底与回滚校验顺序稳定', () => {
+  const { buildApplyScript, buildRollbackScript } = require('../lib/update-scripts');
+  const quote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const info = {
+    pid: 4321, newExe: "C:\\Users\\O'Brien\\new.exe", target: 'C:\\Apps\\current.exe',
+    backup: 'C:\\Apps\\current.exe.bak', sha256: 'a'.repeat(64), size: 128,
+  };
+  const applyText = buildApplyScript(info, quote);
+  assert.ok(applyText.includes("O''Brien"), '单引号必须按 PowerShell 规则转义');
+  assert.ok(applyText.includes('$targetPid = 4321'));
+  assert.ok(applyText.includes('$expectedSize = 128'));
+  assert.ok(applyText.includes('Get-FileHash') && applyText.includes('ComputeHash'), '摘要助手应包含 cmdlet 与 .NET 回退');
+  assert.ok(applyText.indexOf('Get-FileHash') < applyText.indexOf('Copy-Item'), '摘要预检必须在复制替换之前');
+  assert.ok(applyText.includes('restored-from-backup') && applyText.includes('manual-restore-required'));
+  assert.ok(applyText.includes('Start-Process -FilePath $target'));
+  const rbText = buildRollbackScript(info.target, info.backup, quote);
+  assert.ok(rbText.includes("'" + info.backup + "'"));
+  assert.ok(rbText.includes('rollback-failed') && rbText.includes('exit 1'));
+  assert.ok(rbText.indexOf('rolled-back') < rbText.indexOf('Start-Process'), '回滚成功日志必须先于启动尝试');
+  assert.strictEqual(buildApplyScript(info, quote), applyText, '纯函数输出必须确定一致');
+});
 t('isOwnUpdateArtifact 边界：空路径/空目录/别处同名包/非便携命名', () => {
   const { isOwnUpdateArtifact } = require('../lib/update-file');
   const base = path.join(os.tmpdir(), 'hehe-update-guard');

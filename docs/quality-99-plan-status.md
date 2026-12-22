@@ -480,3 +480,11 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 测试：`scripts/test-update-file.js` 在真实 Windows PowerShell 5.1 下覆盖成功替换、注入替换后失败触发还原、手动回滚脚本还原、缺备份时回滚失败且不破坏目标；测试副本只替换 `$targetPid` 与 `Start-Process` 以避免挂起/弹窗，启动语句本身由包含断言锁定。新增断言使用 `.includes` 与异步读文件，不增加源码匹配断言且不触碰源码读取基线。
 - 验证：`node scripts/build-ts.js`、`test-update-file` 7/0、`test-update-cleanup` 14/0、`test-source-assertions` 7/0、`npm run release:verify` 全部通过；全量非 Electron 单元集 354 脚本 / 3812 条全部通过（307.5s，环境跳过 3 个脚本）；真实 Electron 回归 `test-axe-a11y` critical/serious/moderate/minor 均为 0、`test-ui-a11y-visual` 8/0、`test-ui-pixel-baseline` 3/0（13 视图）、`test-ui-tool-pixel-baseline` 3/0（120 工具页）；`bench-startup.js --runs=3 --gate` 3/3 轮成功、9 项预算全过，总到可交互中位 566ms / P90 569ms。代码健康 359 文件 / 91,185 行 / 10 个高复杂度函数 / 21 个超标文件。
 - 未完成（如实）：核心包禁区仍有 10 个高复杂度函数；`css/app.css` 未拆分；媒体转码/归档解压/OCR/大文本解析的 worker 迁移、其余流程状态机、覆盖率/变异、UI 显示环境回归、PDF.js 升级、真实签名证书与完整更新安装失败回滚演练、8 小时浸泡、四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R387 更新脚本纯规则拆分与 path-guard 覆盖率补测（2026-12-23）
+
+- 拆分：新增 `src-node/lib/update-scripts.ts`（编译 `lib/update-scripts.js`），把替换/回滚 PowerShell 脚本生成收为纯规则函数 `buildApplyScript`/`buildRollbackScript`，不依赖 Electron、文件系统或全局状态；`src-node/ipc/update.ts` 只负责流程与写盘，仍通过注入的 `psSingleQuote` 转义路径并保留 `withBom(ps)`/`withBom(rb)`。生成文本与 R386 保持一致。
+- 测试：`scripts/test-update-file.js` 新增纯函数测试（引号转义、摘要助手含 Get-FileHash 与 .NET 回退、摘要预检先于 Copy-Item、回滚日志先于启动、输出确定性）。`scripts/test-path-guard.js` 新增 `ensureDirectoryInside` 多级创建/EEXIST 复用/文件占位/联接目录拒绝、`ensureDirectoryInsideTracked` 新建根记录、`resolveInside` 空路径、`isSafeOutputName` 与盘符相对路径边界测试。
+- 覆盖率：覆盖口径（`--unit` + V8）整体 47.8%（325 文件）；`lib/path-guard.js` 从 80.9% 提升到 86.7%，覆盖率门禁通过（基线 45.3%）；此前 80.9% 是环境跳过 dir-move 相关测试后暴露的受保护模块缺口，未下调基线。全量 unit 早先一轮 354 脚本 / 3812 条全通过（307.5s）。
+- 验证：`node scripts/build-ts.js`、`test-update-file` 8/0、`test-update-cleanup` 14/0、`test-path-guard` 44/0、`test-source-assertions`、`test-test-map` 及 `npm run release:verify` 通过。
+- 未完成（如实）：同 R386 所列未完成项与外部条件阻塞保持不变；未重新打包、未 push、未打 tag、未上传。

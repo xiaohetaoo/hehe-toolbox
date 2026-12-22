@@ -115,6 +115,11 @@ interface UpdateJobsLike {
   set(id: string, v: { cancel(): void }): void;
   delete(id: string): void;
 }
+interface UpdateScriptInfo { pid: number; newExe: string; target: string; backup: string; sha256: string; size: number }
+interface UpdateScriptsLike {
+  buildApplyScript(info: UpdateScriptInfo, quote: (value: unknown) => string): string;
+  buildRollbackScript(target: string, backup: string, quote: (value: unknown) => string): string;
+}
 type Group = Record<string, string>;
 interface ChannelsLike { APP: Group; UPDATE: Group; NET: Group }
 interface UpdateDeps {
@@ -158,6 +163,7 @@ const psScript = require('../lib/ps-script') as { withBom(s: string): string }; 
 const crashLog = require('../lib/crash-log') as { clearMarker(dir: string): void };
 const releaseNotes = require('../lib/release-notes') as ReleaseNotesLike;
 const downloadLib = require('../lib/download') as DownloadLibLike;
+const updateScripts = require('../lib/update-scripts') as UpdateScriptsLike;
 
 function errMsgOf(e: unknown): unknown {
   return e ? (e as { message?: unknown }).message : e;
@@ -514,106 +520,11 @@ export = function register(ctx: UpdateDeps) {
     const rollbackScript = path.join(scriptDir, 'rollback.ps1');
     const myPid = process.pid;
     // 注意：$PID 是 PowerShell 自动变量（只读），这里必须换个名字
-    const ps = [
-      '$ErrorActionPreference = "Stop"',
-      /* 不能假定 Get-FileHash 一定可用：从 PowerShell 7 终端启动时继承的 PSModulePath 会让 5.1 找不到 Utility 模块。 */
-      'function Get-Sha([string]$p) {',
-      '  $cmd = Get-Command Get-FileHash -ErrorAction SilentlyContinue',
-      '  if ($cmd) { return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }',
-      '  $sha = [System.Security.Cryptography.SHA256]::Create()',
-      '  $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)',
-      '  try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace "-", "") } finally { $fs.Dispose(); $sha.Dispose() }',
-      '}',
-      '$targetPid = ' + myPid,
-      '$newExe = ' + psSingleQuote(newExe),
-      '$target = ' + psSingleQuote(target),
-      '$backup = ' + psSingleQuote(backup),
-      '$expectedSha256 = ' + psSingleQuote(verified.sha256),
-      '$expectedSize = ' + verified.size,
-      '$replacing = $false',
-      '$log = Join-Path $env:TEMP ("hehe-update-" + [DateTime]::Now.ToString("yyyyMMdd-HHmmss") + ".log")',
-      'try {',
-      '  $deadline = [DateTime]::Now.AddSeconds(90)',
-      '  while ((Get-Process -Id $targetPid -ErrorAction SilentlyContinue) -and ([DateTime]::Now -lt $deadline)) { Start-Sleep -Milliseconds 300 }',
-      '  Start-Sleep -Milliseconds 600',
-      '  if ((Get-Item -LiteralPath $newExe).Length -ne $expectedSize -or (Get-Sha $newExe) -ne $expectedSha256) { throw "更新包在校验后发生变化，已拒绝替换" }',
-      // 1) 备份旧版，但**不要覆盖上一份备份**：
-      //    原实现是 Copy-Item -Force 直接盖掉 .bak，用户连续升级两次后，
-      //    更早的那个版本就永久丢了（回滚只能回到上一个版本）。
-      //    改成带时间戳的多份备份：target.bak（最近一次）+ target.bak.<时间戳>（历史）
-      '  if (Test-Path -LiteralPath $target) {',
-      '    $stamp = [DateTime]::Now.ToString("yyyyMMdd-HHmmss")',
-      '    Copy-Item -LiteralPath $target -Destination ($backup + "." + $stamp) -Force',
-      '    Copy-Item -LiteralPath $target -Destination $backup -Force',
-      '  }',
-      // 2) 记录源文件大小，替换后校验：Copy-Item 中途失败会留下半个 exe，
-      //    而 target.exe 正是用户唯一的启动入口
-      '  $srcLen = (Get-Item -LiteralPath $newExe).Length',
-      '  $replacing = $true',
-      '  Copy-Item -LiteralPath $newExe -Destination $target -Force',
-      '  $dstLen = (Get-Item -LiteralPath $target).Length',
-      '  if ($dstLen -ne $srcLen) { throw ("替换后大小不符：" + $dstLen + " != " + $srcLen) }',
-      '  if ((Get-Sha $target) -ne $expectedSha256) { throw "替换后摘要不符" }',
-      '  Add-Content -LiteralPath $log -Value ("replaced: " + $target)',
-      '} catch {',
-      '  Add-Content -LiteralPath $log -Value ("failed: " + $_.Exception.Message)',
-      // 替换失败则把备份还原回去；还原后复核摘要，避免把半截文件当成已恢复。
-      '  $restoreOk = $false',
-      '  try {',
-      '    if ($replacing -and (Test-Path -LiteralPath $backup)) {',
-      '      Copy-Item -LiteralPath $backup -Destination $target -Force',
-      '      $bh = Get-Sha $backup',
-      '      $th = Get-Sha $target',
-      '      if ($bh -eq $th) { $restoreOk = $true; Add-Content -LiteralPath $log -Value "restored-from-backup" }',
-      '      else { Add-Content -LiteralPath $log -Value "restore-hash-mismatch" }',
-      '    }',
-      '  } catch { Add-Content -LiteralPath $log -Value ("restore-failed: " + $_.Exception.Message) }',
-      '  if ($replacing -and -not $restoreOk) { Add-Content -LiteralPath $log -Value ("manual-restore-required: " + $backup) }',
-      '  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
-      '  exit 1',
-      '}',
-      // 3) 启动新版。启动失败时**保留下载包**：用户手里还得有新版可以手动重试，
-      //    原实现是无条件删除 newExe，等于把用户唯一的「新版文件」也弄没了。
-      '$launched = $false',
-      'try { Start-Process -FilePath $target; $launched = $true }',
-      'catch { Add-Content -LiteralPath $log -Value ("launch-failed: " + $_.Exception.Message) }',
-      'if (-not $launched) {',
-      '  Add-Content -LiteralPath $log -Value "kept-new-exe-for-retry"',
-      '} else {',
-      // 新版成功拉起后删除下载包（避免每次升级都留一份 90MB+）
-      '  try { if ($newExe -ne $target) { Remove-Item -LiteralPath $newExe -Force -ErrorAction SilentlyContinue } } catch {}',
-      '}',
-      'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
-    ].join('\r\n');
+    const ps = updateScripts.buildApplyScript({
+      pid: myPid, newExe, target, backup, sha256: verified.sha256, size: verified.size,
+    }, psSingleQuote);
     // 回滚脚本：任何时候双击即可退回升级前的版本
-    const rb = [
-      '$ErrorActionPreference = "Stop"',
-      'function Get-Sha([string]$p) {',
-      '  $cmd = Get-Command Get-FileHash -ErrorAction SilentlyContinue',
-      '  if ($cmd) { return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }',
-      '  $sha = [System.Security.Cryptography.SHA256]::Create()',
-      '  $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)',
-      '  try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace "-", "") } finally { $fs.Dispose(); $sha.Dispose() }',
-      '}',
-      '$target = ' + psSingleQuote(target),
-      '$backup = ' + psSingleQuote(backup),
-      '$log = Join-Path $env:TEMP ("hehe-rollback-" + [DateTime]::Now.ToString("yyyyMMdd-HHmmss") + ".log")',
-      'try {',
-      '  if (-not (Test-Path -LiteralPath $backup)) { throw "备份文件不存在：$backup" }',
-      // 停进程必须按 exe 的完整路径匹配：便携版进程名是 hehe-toolbox-Portable-x.y.z
-      // （即 exe 文件名），写死 "核核工具箱" 永远匹配不上 → 旧 exe 被占用 → Copy-Item 失败
-      // → 回滚中止。便携版恰是主要分发形态，等于回滚脚本对绝大多数用户都不可用。
-      '  Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target } | Stop-Process -Force -ErrorAction SilentlyContinue',
-      '  Start-Sleep -Milliseconds 800',
-      '  Copy-Item -LiteralPath $backup -Destination $target -Force',
-      '  $bh = Get-Sha $backup',
-      '  $th = Get-Sha $target',
-      '  if ($bh -ne $th) { throw "回滚后摘要不符：$target" }',
-      '  Add-Content -LiteralPath $log -Value ("rolled-back: " + $target)',
-      '} catch { Add-Content -LiteralPath $log -Value ("rollback-failed: " + $_.Exception.Message); exit 1 }',
-      // 回滚本身成功后再尝试启动；启动失败只记 launch-failed，不能把已经还原成功的回滚标成失败。
-      'try { Start-Process -FilePath $target } catch { Add-Content -LiteralPath $log -Value ("launch-failed: " + $_.Exception.Message) }'
-    ].join('\r\n');
+    const rb = updateScripts.buildRollbackScript(target, backup, psSingleQuote);
     /* 【必须带 BOM 写盘，否则升级永远不生效】
      * Windows PowerShell 5.1 对无 BOM 的 .ps1 按系统 ANSI 代码页解码，
      * 而脚本里嵌的 `$newExe` 恒含中文（userData = %APPDATA%\核核工具箱）：

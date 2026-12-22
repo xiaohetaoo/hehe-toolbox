@@ -387,4 +387,57 @@ t('25e 另一个用户的家目录深层：删除与覆盖都要拦住', () => {
   assert.strictEqual(PGx.checkOverwritable(mine), null, '自己的文档目录必须继续可写');
 });
 
+t('25f ensureDirectoryInside：多级创建、EEXIST 复用、拒绝文件与链接目录', async () => {
+  const fsx = require('fs');
+  const fsp = fsx.promises;
+  const root = path.join(os.tmpdir(), 'pg-ensure-' + process.pid + '-' + Date.now());
+  const outside = path.join(os.tmpdir(), 'pg-outside-' + process.pid + '-' + Date.now());
+  try {
+    await fsp.mkdir(outside, { recursive: true });
+    const made = await guard.ensureDirectoryInside(root, path.join('a', 'b'));
+    assert.ok(fsx.existsSync(made), '应创建多级目录');
+    const again = await guard.ensureDirectoryInside(root, path.join('a', 'b'));
+    assert.strictEqual(again, made, '已存在目录应复用');
+    fsx.writeFileSync(path.join(root, 'plain'), 'x');
+    await assert.rejects(() => guard.ensureDirectoryInside(root, path.join('plain', 'sub')),
+      (e) => e && e.code === 'UNSAFE_DIRECTORY', '文件占位目录名必须拒绝');
+    const link = path.join(root, 'linked');
+    fsx.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(() => guard.ensureDirectoryInside(root, path.join('linked', 'sub')),
+      (e) => e && (e.code === 'UNSAFE_DIRECTORY' || e.code === 'ESCAPE'), '链接子目录必须拒绝');
+    assert.deepStrictEqual(fsx.readdirSync(outside), [], '外部目录不能被写入');
+  } finally {
+    fsx.rmSync(root, { recursive: true, force: true });
+    fsx.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+t('25g ensureDirectoryInsideTracked：不存在的根也记入新建清单，拒绝非目录', async () => {
+  const fsx = require('fs');
+  const root = path.join(os.tmpdir(), 'pg-track-new-' + process.pid + '-' + Date.now());
+  try {
+    const created = [];
+    const deep = await guard.ensureDirectoryInsideTracked(root, path.join('x', 'y'), created);
+    assert.ok(fsx.existsSync(deep));
+    assert.strictEqual(created.length, 3, '根 + x + x/y 都应记录新建');
+    fsx.writeFileSync(path.join(root, 'file'), 'x');
+    await assert.rejects(() => guard.ensureDirectoryInsideTracked(root, path.join('file', 'z'), created),
+      (e) => e && e.code === 'UNSAFE_DIRECTORY');
+  } finally {
+    fsx.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+t('25h resolveInside/isSafeOutputName/盘符相对路径边界', () => {
+  assert.throws(() => guard.resolveInside(ROOT, ''), (e) => e && e.code === 'EMPTY_PATH');
+  assert.strictEqual(guard.isSafeOutputName('ok.txt'), true);
+  assert.strictEqual(guard.isSafeOutputName('bad?.txt'), false);
+  const drv = guard.isProtectedForModify('D:foo');
+  assert.strictEqual(drv.protected, true);
+  assert.strictEqual(drv.kind, 'DRIVE_RELATIVE');
+  const rootDir = path.parse(path.resolve(ROOT)).root;
+  const ow = guard.checkOverwritable(rootDir);
+  assert.strictEqual(ow && ow.code, 'ROOT');
+});
+
 done();
