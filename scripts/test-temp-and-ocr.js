@@ -158,11 +158,16 @@ t('OCR4 createPending 异常/竞态：打开失败归因并清理、离页与失
     },
     onError: (e) => events.push(['err', e.message]),
   });
+  const settle = async (cond) => {
+    const end = Date.now() + 2000;
+    while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 0));
+  };
   ctl.consume(0);
   assert.deepStrictEqual(events, [], '无待处理路径时不应触发任何动作');
   g.__ocrPendingPath = 'fail'; mode = 'failOpen';
   ctl.consume(0);
-  await new Promise((r) => setTimeout(r, 15));
+  await settle(() => events.some((x) => x[0] === 'err') && events.some((x) => x[0] === 'del'));
   assert.ok(events.some((x) => x[0] === 'err' && x[1] === 'open-fail'), '打开失败应回调 onError');
   assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'fail'), '打开失败应归还/清理临时图');
   events.length = 0; mode = '';
@@ -177,17 +182,17 @@ t('OCR4 createPending 异常/竞态：打开失败归因并清理、离页与失
   events.length = 0;
   g.__ocrPendingPath = 'disc'; mode = 'disconnectInOpen'; connected = true; gone = false;
   ctl.consume(0);
-  await new Promise((r) => setTimeout(r, 15));
+  await settle(() => g.__ocrPendingPath === 'disc');
   assert.strictEqual(g.__ocrPendingPath, 'disc', '打开过程中失联应把图放回槽位');
   assert.ok(!events.some((x) => x[0] === 'del'), '失联归还时不应删除');
   events.length = 0; mode = ''; connected = true;
   g.__ocrPendingPath = 'moved'; mode = 'mutateOwner';
   ctl.consume(0);
-  await new Promise((r) => setTimeout(r, 15));
+  await settle(() => events.some((x) => x[0] === 'del' && x[1] === 'moved'));
   assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'moved'), '归属 token 改变后必须清理旧图');
   events.length = 0; mode = 'stale';
   g.__ocrPendingPath = 'stale'; ctl.consume(0);
-  await new Promise((r) => setTimeout(r, 15));
+  await settle(() => events.some((x) => x[0] === 'del' && x[1] === 'stale'));
   assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'stale'), '序号过期后必须清理旧图');
   assert.ok(!events.some((x) => x[0] === 'open' && x[1] === 'stale'));
   mode = 'throwInvoke'; ctl.release('boom');

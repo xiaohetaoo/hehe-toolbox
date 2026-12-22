@@ -440,4 +440,51 @@ t('25h resolveInside/isSafeOutputName/盘符相对路径边界', () => {
   assert.strictEqual(ow && ow.code, 'ROOT');
 });
 
+t('25i CRITICAL_DIRS 代理陷阱、空/异常输入与用户目录边界', () => {
+  const dirs = guard.criticalDirs();
+  assert.ok(Array.isArray(guard.CRITICAL_DIRS));
+  assert.strictEqual(guard.CRITICAL_DIRS.length, dirs.length);
+  assert.strictEqual(guard.CRITICAL_DIRS[0], dirs[0]);
+  assert.strictEqual(guard.CRITICAL_DIRS.__missing__, undefined);
+  assert.strictEqual(0 in guard.CRITICAL_DIRS, true);
+  assert.strictEqual('__missing__' in guard.CRITICAL_DIRS, false);
+  const keys = Object.keys(guard.CRITICAL_DIRS);
+  assert.strictEqual(keys.length, dirs.length);
+  const lenDesc = Object.getOwnPropertyDescriptor(guard.CRITICAL_DIRS, 'length');
+  assert.strictEqual(lenDesc.value, dirs.length);
+  assert.strictEqual(lenDesc.enumerable, false);
+  const firstDesc = Object.getOwnPropertyDescriptor(guard.CRITICAL_DIRS, '0');
+  assert.strictEqual(firstDesc.value, dirs[0]);
+  assert.strictEqual(Object.getOwnPropertyDescriptor(guard.CRITICAL_DIRS, '__missing__'), undefined);
+  assert.strictEqual(guard.checkFileName(null).code, 'EMPTY_NAME');
+  assert.strictEqual(guard.checkFileName(undefined).code, 'EMPTY_NAME');
+  assert.throws(() => guard.resolveInside(ROOT, null), (e) => e && e.code === 'EMPTY_PATH');
+  assert.throws(() => guard.resolveInside(ROOT, undefined), (e) => e && e.code === 'EMPTY_PATH');
+  const circular = {};
+  circular.self = circular;
+  const badArg = guard.checkDeletable(circular);
+  assert.strictEqual(badArg.code, 'BAD_ARG');
+  assert.ok(badArg.reason.includes('object'));
+  assert.strictEqual(guard.checkOverwritable(circular).code, 'BAD_ARG');
+  assert.strictEqual(guard.inOtherUserHome('c:\\x', null), false);
+  assert.strictEqual(guard.inOtherUserHome('c:\\x', { usersRoot: '', myHome: '' }), false);
+  assert.strictEqual(guard.inOtherUserHome('c:\\users\\bob\\docs', { usersRoot: 'c:\\users', myHome: 'c:\\users\\me' }), true);
+  assert.strictEqual(guard.inOtherUserHome('c:\\users\\me\\docs', { usersRoot: 'c:\\users', myHome: 'c:\\users\\me' }), false);
+  const realHome = os.homedir;
+  try {
+    os.homedir = () => '';
+    assert.deepStrictEqual(guard.usersBoundary(), { usersRoot: '', myHome: '' });
+    os.homedir = () => 'relative-path';
+    assert.deepStrictEqual(guard.usersBoundary(), { usersRoot: '', myHome: '' });
+    os.homedir = () => { throw new Error('no home'); };
+    assert.deepStrictEqual(guard.usersBoundary(), { usersRoot: '', myHome: '' });
+    os.homedir = () => (process.platform === 'win32' ? 'C:\\Users\\tester' : '/home/tester');
+    const ub = guard.usersBoundary();
+    assert.strictEqual(ub.myHome, process.platform === 'win32' ? 'c:\\users\\tester' : '/home/tester');
+    assert.strictEqual(ub.usersRoot, process.platform === 'win32' ? 'c:\\users' : '/home');
+  } finally {
+    os.homedir = realHome;
+  }
+});
+
 done();

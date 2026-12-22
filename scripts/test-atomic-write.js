@@ -132,4 +132,64 @@ t('AW4 初始 lstat 被 EPERM 拒绝：同样中止，不能当成不存在', as
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+t('AW5 校验闸门、写临时文件失败清理、拒绝目录替换与非字符串 code 的异常透传', async () => {
+  const dest = path.join(os.tmpdir(), 'aw5-fake', 'dest.txt');
+  const tmp = dest + '.tmp';
+  const bak = dest + '.bak';
+  const mkGuard = (over, name) => ({
+    checkOverwritable: () => over || null,
+    checkFileName: () => name || null,
+    err: (code, message) => Object.assign(new Error(message), { code }),
+  });
+  const noopFsp = { mkdir: async () => {}, lstat: async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }, writeFile: async () => {}, rename: async () => {}, rm: async () => {} };
+  const base = {
+    path, crypto: { randomBytes: () => Buffer.from([1, 2, 3]) },
+    tempNames: { writeTmp: () => tmp, writeBak: () => bak },
+  };
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: noopFsp, pathGuard: mkGuard({ code: 'CRITICAL', reason: '系统目录' }) }))(dest, 'x'),
+    (e) => e && e.code === 'CRITICAL');
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: noopFsp, pathGuard: mkGuard(null, { code: 'BAD_NAME', reason: '名字非法' }) }))(dest, 'x'),
+    (e) => e && e.code === 'BAD_NAME');
+
+  const writeFailFsp = Object.assign({}, noopFsp, {
+    writeFile: async () => { throw Object.assign(new Error('write tmp failed'), { code: 'EIO' }); },
+    rm: () => Promise.reject(new Error('rm failed')),
+  });
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: writeFailFsp, pathGuard: mkGuard() }))(dest, 'x'), /write tmp failed/);
+
+  const fileStat = { isDirectory: () => false, dev: 1, ino: 1, size: 3, mtimeMs: 100 };
+  const dirStat = { isDirectory: () => true, dev: 1, ino: 2, size: 0, mtimeMs: 100 };
+  let lstatN = 0;
+  const replacedFsp = Object.assign({}, noopFsp, {
+    lstat: async (p) => {
+      if (p === dest) { lstatN++; return lstatN === 1 ? fileStat : dirStat; }
+      const e = new Error('missing'); e.code = 'ENOENT'; throw e;
+    },
+  });
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: replacedFsp, pathGuard: mkGuard() }))(dest, 'x'), /写入期间目标(?:位置出现了新文件\/目录或被替换|文件被替换或修改)/);
+
+  const rollbackFailFsp = Object.assign({}, noopFsp, {
+    lstat: async (p) => { if (p === dest || p === bak) return fileStat; const e = new Error('missing'); e.code = 'ENOENT'; throw e; },
+    rename: async (a, b) => {
+      if (a === tmp && b === dest) throw Object.assign(new Error('commit rename failed'), { code: 'EIO' });
+      if (a === bak && b === dest) throw Object.assign(new Error('restore failed'), { code: 'EIO' });
+    },
+  });
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: rollbackFailFsp, pathGuard: mkGuard() }))(dest, 'x'), (e) => e && e.code === 'ROLLBACK_FAILED');
+
+  const numCodeFsp = Object.assign({}, noopFsp, { lstat: async () => { throw { code: 123 }; } });
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: numCodeFsp, pathGuard: mkGuard() }))(dest, 'x'), (e) => e && e.code === 123);
+  const plainThrowFsp = Object.assign({}, noopFsp, { lstat: async () => { throw 'plain-fail'; } });
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: plainThrowFsp, pathGuard: mkGuard() }))(dest, 'x'), (e) => e === 'plain-fail');
+  let cleaned = 0;
+  const noDestFsp = Object.assign({}, noopFsp, {
+    lstat: async () => { const e = new Error('missing'); e.code = 'ENOENT'; throw e; },
+    rm: async (p) => { if (p === tmp) cleaned++; },
+  });
+  let secondLstat = 0;
+  noDestFsp.lstat = async () => { secondLstat++; if (secondLstat === 1) { const e = new Error('missing'); e.code = 'ENOENT'; throw e; } return dirStat; };
+  await assert.rejects(() => createAtomicWrite(Object.assign({}, base, { fsp: noDestFsp, pathGuard: mkGuard() }))(dest, 'x'), /出现了新文件\/目录/);
+  assert.ok(cleaned >= 1, '目标中途出现时必须清理临时文件');
+});
+
 done();

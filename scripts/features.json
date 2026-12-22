@@ -309,7 +309,8 @@
       "test-stat-batch.js",
       "test-fs-exists.js",
       "test-atomic-write.js",
-      "test-fs-tx.js"
+      "test-fs-tx.js",
+      "test-fs-tx-branches.js"
     ]
   },
   "acl": {

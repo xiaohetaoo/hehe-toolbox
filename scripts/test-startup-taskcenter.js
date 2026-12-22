@@ -341,4 +341,89 @@ t('R349-9 job:progress 折算进任务中心：缺字段不打回 0、旧任务�
   center.dispose();
 });
 
+t('R349-10 任务中心分支：监听器异常、同步抛错、排队取消、adopt 超时、默认计时器与非法输入', async () => {
+  assert.strictEqual(TC.isAllowedTaskTransition('queued', 'running'), true);
+  assert.strictEqual(TC.isAllowedTaskTransition('succeeded', 'failed'), false);
+  assert.strictEqual(TC.reportJobProgress(null, () => 1, { id: 'x' }), false);
+  assert.strictEqual(TC.reportJobProgress({ reportProgress: () => true }, () => NaN, { id: 'x' }), false);
+  assert.strictEqual(TC.reportJobProgress({ reportProgress: () => { throw new Error('report boom'); } }, () => 5, { id: 'x' }), false);
+
+  const fake = fakeClock();
+  const ev = [];
+  const center = TC.createTaskCenter({
+    maxConcurrent: 1, progressIntervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+    onEvent: (e) => { ev.push(e); throw new Error('listener boom'); },
+  });
+  const hSync = center.start({ id: 'sync', ownerId: 'w1', label: 'L', run: () => { throw new Error('sync boom'); } });
+  await assert.rejects(() => hSync.promise, /sync boom/);
+  assert.strictEqual(center.get('sync').state, 'failed');
+  assert.strictEqual(center.get('sync').errorCode, 'TASK_FAILED');
+  assert.strictEqual(center.complete('sync'), false);
+  assert.strictEqual(center.complete('missing'), false);
+  assert.strictEqual(center.cancel('missing'), false);
+
+  const h1 = center.start({ id: 'q1', ownerId: 'w1', run: () => new Promise(() => {}) });
+  let ran2 = false;
+  const h2 = center.start({ id: 'q2', ownerId: 'w1', run: () => { ran2 = true; return Promise.resolve('x'); } });
+  const h3 = center.start({ id: 'q3', ownerId: 'w2', run: () => Promise.resolve('y') });
+  assert.strictEqual(center.stats().queued, 2);
+  assert.strictEqual(center.list('w1').length, 3);
+  assert.strictEqual(center.list().length, 4);
+  assert.strictEqual(center.cancelByOwner('w2'), 1);
+  await assert.rejects(() => h3.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  assert.strictEqual(center.get('q3').state, 'cancelled');
+  h2.cancel();
+  await assert.rejects(() => h2.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  assert.strictEqual(ran2, false);
+  assert.strictEqual(center.cancel('q2'), false);
+  h1.cancel();
+  await assert.rejects(() => h1.promise, (e) => e && e.code === 'TASK_CANCELLED');
+
+  assert.throws(() => center.adopt({}), (e) => e && e.code === 'BAD_ARGS');
+  const ad1 = center.adopt({ id: 'ad1', timeoutMs: 500 });
+  assert.strictEqual(ad1.ownerId, 'global');
+  assert.strictEqual(ad1.state, 'running');
+  assert.throws(() => center.adopt({ id: 'ad1' }), (e) => e && e.code === 'TASK_DUPLICATE');
+  assert.strictEqual(center.complete('ad1'), true);
+  assert.strictEqual(center.complete('ad1'), false);
+  center.adopt({ id: 'ad3', timeoutMs: 30, cancel: () => { throw new Error('cancel callback boom'); } });
+  await fake.advance(30);
+  assert.strictEqual(center.get('ad3').state, 'timed_out');
+  const ad4 = center.adopt({ id: 'ad4', ownerId: 'w9' });
+  assert.strictEqual(ad4.ownerId, 'w9');
+  assert.strictEqual(center.cancelByOwner('w9'), 1);
+  await fake.advance(1000);
+  center.dispose();
+
+  let pOld = null;
+  const c2 = TC.createTaskCenter({
+    maxConcurrent: 2, progressIntervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+  });
+  const hp = c2.start({ id: 'old', ownerId: 'o', run: (_s, p) => { pOld = p; return new Promise(() => {}); } });
+  c2.reportProgress('old', 10);
+  hp.cancel();
+  await assert.rejects(() => hp.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  pOld(80);
+  assert.strictEqual(c2.reportProgress('old', 50), false);
+  let resolveClamp = null;
+  const hc = c2.start({ id: 'clamp', ownerId: 'o', run: (_s, p) => { p(150, 'd'); return new Promise((resolve) => { resolveClamp = resolve; }); } });
+  await fake.advance(100);
+  assert.strictEqual(c2.get('clamp').progress, 100);
+  resolveClamp('done');
+  assert.strictEqual(await hc.promise, 'done');
+  c2.dispose();
+
+  let tSignal = null;
+  const real = TC.createTaskCenter({ maxConcurrent: 2 });
+  const ht = real.start({ id: 'rt', ownerId: 'r', timeoutMs: 10, run: (sig) => { tSignal = sig; return new Promise(() => {}); } });
+  await assert.rejects(() => ht.promise, (e) => e && e.code === 'TASK_TIMEOUT');
+  assert.strictEqual(tSignal.aborted, true);
+  const hr = real.start({
+    id: 'rp', ownerId: 'r',
+    run: (_sig, p) => new Promise((resolve) => { p(50, 'x'); setTimeout(() => resolve('ok'), 30); }),
+  });
+  assert.strictEqual(await hr.promise, 'ok');
+  real.dispose();
+});
+
 done();
