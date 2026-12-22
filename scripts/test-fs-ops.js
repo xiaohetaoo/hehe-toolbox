@@ -432,6 +432,41 @@ await t('11a fs:dir-children：按体积降序列出直接子项，且不跟随�
   } finally { rmDir(dir); }
 });
 
+await t('fs-ops 边界：uniquePath 满号回退时间戳，placeUnique 的 EEXIST 换名、非 EEXIST 打开失败与改名失败清理占位', async () => {
+  const p = path.join(os.tmpdir(), 'unique-full.txt');
+  const fallback = fsOps.uniquePath(p, () => true);
+  assert.ok(path.basename(fallback).startsWith('unique-full-'), fallback);
+  assert.ok(fallback.endsWith('.txt'));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-fsops-'));
+  const origOpen = fs.promises.open;
+  const origRename = fs.promises.rename;
+  try {
+    await fs.promises.writeFile(path.join(dir, 'a.txt'), 'KEEP');
+    const src = path.join(dir, 'staging.txt');
+    await fs.promises.writeFile(src, 'NEW');
+    const placed = await fsOps.placeUnique(src, dir, 'a.txt');
+    assert.strictEqual(placed, path.join(dir, 'a(1).txt'));
+    assert.strictEqual(await fs.promises.readFile(placed, 'utf8'), 'NEW');
+    assert.strictEqual(await fs.promises.readFile(path.join(dir, 'a.txt'), 'utf8'), 'KEEP');
+
+    const src2 = path.join(dir, 'staging2.txt');
+    await fs.promises.writeFile(src2, 'X');
+    const cand = path.join(dir, 'b.txt');
+    fs.promises.rename = async () => { throw Object.assign(new Error('rename boom'), { code: 'EIO' }); };
+    await assert.rejects(() => fsOps.placeUnique(src2, dir, 'b.txt'), (e) => e && e.code === 'EIO');
+    assert.strictEqual(fs.existsSync(cand), false, '改名失败必须清理刚创建的占位文件');
+    fs.promises.rename = origRename;
+
+    fs.promises.open = async () => { throw Object.assign(new Error('open denied'), { code: 'EACCES' }); };
+    await assert.rejects(() => fsOps.placeUnique(src2, dir, 'c.txt'), (e) => e && e.code === 'EACCES');
+  } finally {
+    fs.promises.open = origOpen;
+    fs.promises.rename = origRename;
+    rmDir(dir);
+  }
+});
+
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail === 0 ? 0 : 1);
 })();

@@ -5,7 +5,8 @@
  */
 const path = require('path');
 const assert = require('assert');
-const { t, done, srcText } = require('./lib/harness');
+const { createSuite, srcText } = require('./lib/harness');
+const { t, done } = createSuite({ order: 'sequential' });
 
 const TN = require(path.join(__dirname, '..', 'lib', 'temp-names'));
 

@@ -165,4 +165,77 @@ t('ZIP 声明零大小但包含大量压缩数据时拒绝，真实空文件仍�
   empty.writeZip(archive); await zipExtractor()({}, archive, out);
   assert.strictEqual((await fs.promises.stat(path.join(out, 'empty.txt'))).size, 0);
 }));
+t('AP-B1 extractLimited 伪子进程：synch spawn 失败、stderr 累积、error 事件与轮询失败后重复 stop', async () => {
+  const mk = () => {
+    const c = new EventEmitter();
+    c.stdout = new EventEmitter();
+    c.stderr = new EventEmitter();
+    c.kill = () => {};
+    return c;
+  };
+  await assert.rejects(
+    () => archiveProcess.extractLimited('bin', [], { root: 'unused', spawnImpl: () => { throw new Error('spawn boom'); } }),
+    /spawn boom/
+  );
+  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'hehe-ap-'));
+  try {
+    const child = mk();
+    const p = archiveProcess.extractLimited('bin', [], {
+      root, pollMs: 5, timeout: 1000,
+      spawnImpl: () => {
+        setTimeout(() => {
+          child.stdout.emit('data', Buffer.from('OUT'));
+          child.stderr.emit('data', Buffer.from('ERR'));
+          child.emit('close', 0);
+        }, 10);
+        return child;
+      },
+    });
+    const res = await p;
+    assert.strictEqual(res.code, 0);
+    assert.ok(res.stdout.includes('OUT'));
+    assert.ok(res.stderr.includes('ERR'));
+
+    const child2 = mk();
+    child2.kill = () => { throw new Error('kill fail'); };
+    await assert.rejects(
+      () => archiveProcess.extractLimited('bin', [], {
+        root, pollMs: 5, timeout: 1000,
+        spawnImpl: () => { setTimeout(() => child2.emit('error', new Error('spawn ENOENT')), 5); return child2; },
+      }),
+      /spawn ENOENT/
+    );
+
+    await fs.promises.writeFile(path.join(root, 'a.txt'), 'x');
+    await fs.promises.writeFile(path.join(root, 'b.txt'), 'y');
+    const child3 = mk();
+    child3.kill = () => { throw new Error('kill fail'); };
+    const p3 = archiveProcess.extractLimited('bin', [], {
+      root, limits: { maxEntries: 1 }, pollMs: 5, timeout: 1000,
+      spawnImpl: () => { setTimeout(() => child3.emit('close', 0), 40); return child3; },
+    });
+    await assert.rejects(() => p3, (e) => e && e.code === 'TOO_MANY_ENTRIES');
+
+    const root2 = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'hehe-ap2-'));
+    try {
+      await fs.promises.writeFile(path.join(root2, 'f.txt'), 'content');
+      const origLstat = fs.promises.lstat;
+      try {
+        fs.promises.lstat = async () => { const e = new Error('gone'); e.code = 'ENOENT'; throw e; };
+        const r1 = await archiveProcess.checkOutput(root2, {});
+        assert.strictEqual(r1.entries, 1);
+        assert.strictEqual(r1.bytes, 0);
+        fs.promises.lstat = async () => { const e = new Error('denied'); e.code = 'EACCES'; throw e; };
+        await assert.rejects(() => archiveProcess.checkOutput(root2, {}), (e) => e && e.code === 'EACCES');
+      } finally {
+        fs.promises.lstat = origLstat;
+      }
+    } finally {
+      rmDir(root2);
+    }
+  } finally {
+    rmDir(root);
+  }
+});
+
 done();
