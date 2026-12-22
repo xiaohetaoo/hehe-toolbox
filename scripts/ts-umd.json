@@ -5,5 +5,7 @@
   "lib/color-utils.ts": "ColorUtils",
   "lib/jwt-debug.ts": "JwtDebug",
   "lib/csv-table.ts": "CsvTable",
-  "lib/hotkey.ts": "Hotkey"
+  "lib/hotkey.ts": "Hotkey",
+  "lib/super-drop-prefs.ts": "SuperDropPrefs",
+  "lib/tray-actions.ts": "TrayActions"
 }

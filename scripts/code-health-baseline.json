@@ -370,7 +370,7 @@
     "max": 46
   },
   "lib/archive-guard.js": {
-    "lines": 298,
+    "lines": 200,
     "over": 2,
     "max": 37
   },
@@ -380,9 +380,9 @@
     "max": 18
   },
   "lib/atomic-write.js": {
-    "lines": 130,
+    "lines": 124,
     "over": 1,
-    "max": 41
+    "max": 39
   },
   "lib/auto-update.js": {
     "lines": 97,
@@ -560,9 +560,9 @@
     "max": 19
   },
   "lib/store-shape.js": {
-    "lines": 93,
+    "lines": 71,
     "over": 1,
-    "max": 36
+    "max": 31
   },
   "lib/subnet-calc.js": {
     "lines": 227,
