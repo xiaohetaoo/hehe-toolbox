@@ -488,3 +488,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 覆盖率：覆盖口径（`--unit` + V8）整体 47.8%（325 文件）；`lib/path-guard.js` 从 80.9% 提升到 86.7%，覆盖率门禁通过（基线 45.3%）；此前 80.9% 是环境跳过 dir-move 相关测试后暴露的受保护模块缺口，未下调基线。全量 unit 早先一轮 354 脚本 / 3812 条全通过（307.5s）。
 - 验证：`node scripts/build-ts.js`、`test-update-file` 8/0、`test-update-cleanup` 14/0、`test-path-guard` 44/0、`test-source-assertions`、`test-test-map` 及 `npm run release:verify` 通过。
 - 未完成（如实）：同 R386 所列未完成项与外部条件阻塞保持不变；未重新打包、未 push、未打 tag、未上传。
+
+### R388 UI 缩放回归、变异测试与测试证据补充（2026-12-23）
+
+- UI 回归：`scripts/test-ui-a11y-visual.js` 新增 V9，用真实 Electron `setZoomFactor` 覆盖 125%/150%/200% 缩放下首页、设置页与首个模块页的横向溢出、可访问名称与内容非空检查（9 组全通过）；100% 缩放与 4 个视口由 V1–V8 的 52 组覆盖。未改 CSS，不触碰并行 WIP。
+- 验证：全量非 Electron 单元集 354 脚本 / 3812 条全部通过（307.5s，环境跳过 3 个脚本）；`test-mutation-harness` 4/0；`mutation-test.js` 23 个变异体全部 KILLED（killed=23 survived=0 score=100.0%）；`npm run test:quick` 4 项 4 通过（20.5s）；真实 Electron `test-axe-a11y` 四级问题均为 0、`test-ui-a11y-visual` 9/0、`test-ui-pixel-baseline` 3/0（13 视图）、`test-ui-tool-pixel-baseline` 3/0（120 工具页）。
+- 未完成（如实）：8 小时连续浸泡未执行（当前时段不足 8 小时）、高 DPI/多显示器切换/减少动画模式尚无真实硬件回归；R386/R387 所列其余未完成项与外部条件阻塞保持不变；未重新打包、未 push、未打 tag、未上传。

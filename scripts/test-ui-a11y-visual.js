@@ -316,6 +316,16 @@ app.whenReady().then(async () => {
       result.widths[W + 'x' + H] = rows;
     }
     result.contrast = await w.webContents.executeJavaScript('window.__contrastAudit()', true);
+    result.zoom = {};
+    const firstModule = keys.find((k) => k.startsWith('module:')) || 'home';
+    for (const z of [1.25, 1.5, 2]) {
+      w.webContents.setZoomFactor(z);
+      await new Promise((r) => setTimeout(r, 280));
+      const zKeys = ['home', 'settings', firstModule];
+      const zRows = await w.webContents.executeJavaScript('window.__auditViews(' + JSON.stringify(zKeys) + ')', true);
+      result.zoom[String(z)] = { factor: w.webContents.getZoomFactor(), rows: zRows };
+    }
+    w.webContents.setZoomFactor(1);
     fs.writeFileSync(OUT, JSON.stringify(result), 'utf8');
     console.log('UIA_RESULT_WRITTEN');
   } catch (e) {
@@ -430,6 +440,16 @@ chk('V8 首页分类网格窄屏降列（800=2、640≤2、1024/1280=3）且不�
 const dirtyRows = allRows.filter((r) => r.dirty.length > 0 || r.textLen === 0);
 chk('V7 所有视图有内容且无 undefined/NaN/[object Object]/调用失败 脏文本', dirtyRows.length === 0,
   dirtyRows.slice(0, 5).map((r) => r.view + '(' + (r.textLen ? r.dirty.join(',') : '空白') + ')').join('；'));
+
+/* V9 缩放 125%/150%/200%（100% 已由 V1-V8 覆盖） */
+const zoomRows = [];
+for (const z of Object.keys(result.zoom || {})) {
+  for (const row of (result.zoom[z].rows || [])) zoomRows.push(Object.assign({ zoom: z }, row));
+}
+const badZoom = zoomRows.filter((r) => r.overflowX > 2 || r.missingNamesTotal > 0 || r.textLen === 0);
+chk('V9 125%/150%/200% 缩放：首页/设置/首个模块页无横向溢出且控件名称完整（' + zoomRows.length + ' 组）',
+  zoomRows.length === 9 && badZoom.length === 0,
+  badZoom.slice(0, 6).map((r) => r.view + '@' + r.zoom + 'x over=' + r.overflowX + ' names=' + r.missingNamesTotal).join('；'));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail === 0 ? 0 : 1);
