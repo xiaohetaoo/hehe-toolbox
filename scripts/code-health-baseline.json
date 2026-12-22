@@ -364,20 +364,10 @@
     "over": 3,
     "max": 46
   },
-  "lib/archive-guard.js": {
-    "lines": 200,
-    "over": 2,
-    "max": 37
-  },
   "lib/archive-process.js": {
     "lines": 87,
     "over": 1,
     "max": 18
-  },
-  "lib/atomic-write.js": {
-    "lines": 124,
-    "over": 1,
-    "max": 39
   },
   "lib/auto-update.js": {
     "lines": 97,
@@ -419,20 +409,10 @@
     "over": 2,
     "max": 19
   },
-  "lib/dir-move.js": {
-    "lines": 376,
-    "over": 1,
-    "max": 37
-  },
   "lib/disk-health.js": {
     "lines": 227,
     "over": 1,
     "max": 28
-  },
-  "lib/download.js": {
-    "lines": 287,
-    "over": 1,
-    "max": 107
   },
   "lib/drop-route.js": {
     "lines": 223,
@@ -494,25 +474,10 @@
     "over": 1,
     "max": 20
   },
-  "lib/links.js": {
-    "lines": 381,
-    "over": 1,
-    "max": 35
-  },
   "lib/mojibake.js": {
     "lines": 840,
     "over": 3,
     "max": 20
-  },
-  "lib/open-check.js": {
-    "lines": 255,
-    "over": 2,
-    "max": 46
-  },
-  "lib/path-guard.js": {
-    "lines": 765,
-    "over": 2,
-    "max": 34
   },
   "lib/power-gate.js": {
     "lines": 1088,
@@ -553,11 +518,6 @@
     "lines": 156,
     "over": 1,
     "max": 19
-  },
-  "lib/store-shape.js": {
-    "lines": 71,
-    "over": 1,
-    "max": 31
   },
   "lib/subnet-calc.js": {
     "lines": 227,

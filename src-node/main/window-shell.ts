@@ -82,12 +82,13 @@ interface WindowShellDeps {
   getQuitting: () => boolean;
   getUiLang: () => string;
   warmUpNow: () => void;
+  onHomeInteractive?: () => void;
 }
 
 export = function buildWindowShell({
   app, BrowserWindow, Menu, nativeTheme, screen, path, appDir,
   windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr, recordCrash,
-  storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow,
+  storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow, onHomeInteractive,
 }: WindowShellDeps) {
   let win: WinLike | null = null;
   let mainPageReady = false;
@@ -300,6 +301,7 @@ export = function buildWindowShell({
       else if (message === '[boot] home-interactive') {
         bootMark('home-interactive');
         try { startupProfiler.monitorAfterInteractive(); } catch (e) { /* 监测失败不影响界面 */ }
+        try { if (typeof onHomeInteractive === 'function') onHomeInteractive(); } catch (e) { /* 回调失败不影响界面 */ }
       }
     });
     self.webContents.on('did-start-loading', () => { mainPageReady = false; });

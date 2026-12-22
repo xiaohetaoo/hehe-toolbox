@@ -162,6 +162,22 @@ const {
   TOOL_DANGEROUS_CAPS, GATE_TEXT, dangerousEnabled, dangerousDenied, capText,
 } = dangerGates;
 
+let homeInteractiveSeen = false;
+const homeInteractiveWaiters = [];
+const notifyHomeInteractive = () => {
+  if (homeInteractiveSeen) return;
+  homeInteractiveSeen = true;
+  for (const fn of homeInteractiveWaiters.splice(0)) {
+    try { fn(); } catch (e) { /* 单个延后任务失败不能影响首屏 */ }
+  }
+};
+const onHomeInteractiveReady = (fn) => {
+  if (homeInteractiveSeen) { try { fn(); } catch (e) {} return; }
+  homeInteractiveWaiters.push(fn);
+};
+const homeInteractiveFallback = setTimeout(notifyHomeInteractive, 3000);
+if (homeInteractiveFallback && typeof homeInteractiveFallback.unref === 'function') homeInteractiveFallback.unref();
+
 windowShell = createWindowShell({
   app, BrowserWindow, Menu, nativeTheme, screen, path, appDir,
   windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr: ipcRuntime.fmtErr, recordCrash,
@@ -170,6 +186,7 @@ windowShell = createWindowShell({
   getQuitting: () => (desktop ? desktop.getQuitting() : false),
   getUiLang: () => (desktop ? desktop.getUiLang() : 'zh'),
   warmUpNow: () => warmUpRun(),
+  onHomeInteractive: notifyHomeInteractive,
 });
 const { createSplash, destroySplash, splashSend, hardenWindow, createWindow, showMainWindow, getWin } = windowShell;
 
@@ -232,4 +249,5 @@ startLifecycle({
   jobs, showMainWindow, send, getWin,
   setLastSessionCrashed: (v) => { lastSessionCrashed = v; },
   setQuitting: desktop.setQuitting, fmtErr,
+  onHomeInteractiveReady,
 });

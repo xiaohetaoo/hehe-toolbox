@@ -65,10 +65,7 @@ export const DEVICE_NAMES: Set<string> = new Set([
  * Windows 装在 D:\ 时，整张安全网对系统目录**完全失效**。
  * 改为从环境变量动态取（SystemRoot / ProgramFiles / ProgramW6432 / ProgramData
  * 都是系统给的权威值，装哪个盘就是哪个盘），再按「系统卷根」拼出固定项。 */
-function computeCriticalDirs(): string[] {
-  const dirs = new Set<string>();
-
-  /* 1) 环境变量里的权威系统目录 */
+function collectEnvSystemDirs(dirs: Set<string>): void {
   const envDirs: Array<string | undefined> = [
     process.env.SystemRoot,
     process.env.windir,
@@ -81,28 +78,33 @@ function computeCriticalDirs(): string[] {
   for (const d of envDirs) {
     if (d && typeof d === 'string' && path.isAbsolute(d)) dirs.add(path.resolve(d));
   }
+}
 
-  /* 2) 用户目录（随账号走） */
+function collectUserDirs(dirs: Set<string>): void {
   try {
     const home = os && os.homedir ? os.homedir() : '';
-    if (home && path.isAbsolute(home)) {
-      const h = path.resolve(home);
-      dirs.add(h);
-      const up = path.dirname(h); // C:\Users
-      if (up && path.dirname(up) === path.parse(up).root) dirs.add(up);
-    }
+    if (!home || !path.isAbsolute(home)) return;
+    const h = path.resolve(home);
+    dirs.add(h);
+    const up = path.dirname(h);
+    if (up && path.dirname(up) === path.parse(up).root) dirs.add(up);
   } catch (e) { /* 取不到家目录时忽略 */ }
+}
 
-  /* 3) 系统卷根下的固定高危项（按实际卷根拼，不写死 C:\） */
+function collectVolumeFixedDirs(dirs: Set<string>): void {
   const sysRoot = path.resolve(process.env.SystemRoot || process.env.windir || 'C:\\Windows');
-  const volRoot = path.parse(sysRoot).root; // C:\ 或 D:\
+  const volRoot = path.parse(sysRoot).root;
   for (const n of ['Boot', 'Recovery', 'System Volume Information', '$Recycle.Bin']) {
     dirs.add(path.join(volRoot, n));
   }
+}
 
-  /* 4) 极端兜底：环境变量全空时至少保住默认位置 */
+function computeCriticalDirs(): string[] {
+  const dirs = new Set<string>();
+  collectEnvSystemDirs(dirs);
+  collectUserDirs(dirs);
+  collectVolumeFixedDirs(dirs);
   if (dirs.size === 0) { dirs.add('C:\\Windows'); dirs.add('C:\\Program Files'); }
-
   return [...dirs];
 }
 
@@ -389,9 +391,65 @@ export function isCriticalPath(p: unknown): boolean {
  * 拦：C:\Windows、C:\Program Files、C:\Program Files (x86)、C:\ProgramData；
  *     盘符根（C:\ 这类）；其他用户的家目录；C:\Users 本身；自己家目录本身。
  * 不拦：自己家目录下的 Documents / Desktop / Downloads / 任意子目录。 */
+function volumeRootProtected(p: unknown): ProtectedResult | null {
+  try {
+    const raw = resolveReal(p);
+    const root = path.parse(raw).root;
+    if (root && normalizeForCompare(raw) === normalizeForCompare(root)) {
+      return { protected: true, kind: 'VOLUME_ROOT', reason: '这是盘符根目录（' + root + '），不能整盘操作' };
+    }
+  } catch (e) { /* 解析失败交给后面的规则 */ }
+  return null;
+}
+
+function modifySystemDirs(): string[] {
+  const sysDirs: string[] = [];
+  const sysRoot = process.env.SystemRoot || process.env.windir;
+  if (sysRoot) sysDirs.push(path.resolve(sysRoot));
+  for (const envKey of ['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'ALLUSERSPROFILE']) {
+    const v = process.env[envKey];
+    if (v && path.isAbsolute(v)) sysDirs.push(path.resolve(v));
+  }
+  if (!sysDirs.length) sysDirs.push('C:\\Windows', 'C:\\Program Files', 'C:\\ProgramData');
+  for (const vol of existingVolumes()) {
+    for (const n of ['Windows', 'Program Files', 'Program Files (x86)', 'ProgramData']) {
+      sysDirs.push(path.resolve(vol + n));
+    }
+  }
+  return sysDirs;
+}
+
+function systemModifyProtected(abs: string): ProtectedResult | null {
+  for (const d of modifySystemDirs()) {
+    const dl = normalizeForCompare(d);
+    if (!dl) continue;
+    if (abs === dl || abs.indexOf(dl + '\\') === 0) {
+      return { protected: true, kind: 'SYSTEM', reason: '这里属于系统目录（' + d + '），权限修复与目录搬家都不该指向它' };
+    }
+  }
+  return null;
+}
+
+function userModifyProtected(abs: string): ProtectedResult | null {
+  let usersRoot = '';
+  let myHome = '';
+  try {
+    const home = os && os.homedir ? os.homedir() : '';
+    if (home && path.isAbsolute(home)) {
+      myHome = normalizeForCompare(path.resolve(home));
+      const up = path.dirname(path.resolve(home));
+      if (up && path.dirname(up) === path.parse(up).root) usersRoot = normalizeForCompare(up);
+    }
+  } catch (e) { /* 取不到家目录时忽略 */ }
+  if (!usersRoot || (abs !== usersRoot && abs.indexOf(usersRoot + '\\') !== 0)) return null;
+  if (myHome && abs === myHome) {
+    return { protected: true, kind: 'OWN_HOME', reason: '这是你自己的用户目录本身，修改它的权限会波及下面所有文件；请选中具体的文件或子文件夹' };
+  }
+  if (myHome && abs.indexOf(myHome + '\\') === 0) return { protected: false };
+  return { protected: true, kind: 'OTHER_HOME', reason: '这属于另一个用户的目录，不应该修改它的权限' };
+}
+
 export function isProtectedForModify(p: unknown): ProtectedResult {
-  /* `D:` / `D:foo` 的 resolve 结果是 cwd 下的路径（见 checkDeletable 的说明）。
-   * 改权限/搬家都没有「盘符相对」的正当需求，按「受保护」处理，文案说明歧义。 */
   const rawModify = String(p == null ? '' : p).trim();
   if (isDriveRelativePath(rawModify)) {
     return {
@@ -403,74 +461,11 @@ export function isProtectedForModify(p: unknown): ProtectedResult {
   let abs: string;
   try { abs = canonical(p); } catch (e) { return { protected: false }; }
   if (!abs) return { protected: false };
-
-  /* 1) 盘符根：不能对整盘改权限或搬家 */
-  try {
-    const raw = resolveReal(p);
-    const root = path.parse(raw).root;
-    if (root && normalizeForCompare(raw) === normalizeForCompare(root)) {
-      return { protected: true, kind: 'VOLUME_ROOT', reason: '这是盘符根目录（' + root + '），不能整盘操作' };
-    }
-  } catch (e) { /* 解析失败交给后面的规则 */ }
-
-  /* 2) 系统目录：以环境变量为准（装哪个盘就是哪个盘） */
-  const sysDirs: string[] = [];
-  const sysRoot = process.env.SystemRoot || process.env.windir;
-  if (sysRoot) sysDirs.push(path.resolve(sysRoot));
-  for (const envKey of ['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'ALLUSERSPROFILE']) {
-    const v = process.env[envKey];
-    if (v && path.isAbsolute(v)) sysDirs.push(path.resolve(v));
-  }
-  /* 环境变量缺失时的兜底（跟 criticalDirs 一致） */
-  if (!sysDirs.length) {
-    sysDirs.push('C:\\Windows', 'C:\\Program Files', 'C:\\ProgramData');
-  }
-  /* 【其它盘上的同名系统目录也要挡】
-   * 环境变量只描述**当前**这套 Windows 装在哪。一台机器装了第二套
-   * Windows（D:\Windows）时，那同样是系统目录，却不在环境变量里。
-   * 这里对**存在的**盘符按固定名补一遍：先确认盘符在（一次 existsSync），
-   * 再拼四个固定名，所以不存在的盘不会产生任何条目。 */
-  for (const vol of existingVolumes()) {
-    for (const n of ['Windows', 'Program Files', 'Program Files (x86)', 'ProgramData']) {
-      sysDirs.push(path.resolve(vol + n));
-    }
-  }
-  for (const d of sysDirs) {
-    const dl = normalizeForCompare(d);
-    if (!dl) continue;
-    /* 命中目录本身或其下任意层级 —— 系统目录里不该有任何「修权限/搬家」的正当需求 */
-    if (abs === dl || abs.indexOf(dl + '\\') === 0) {
-      return { protected: true, kind: 'SYSTEM', reason: '这里属于系统目录（' + d + '），权限修复与目录搬家都不该指向它' };
-    }
-  }
-
-  /* 3) 用户目录：只拦「别人的家目录」和「C:\Users 本身」，自己家目录下的子目录放行 */
-  let usersRoot = '';
-  let myHome = '';
-  try {
-    const home = os && os.homedir ? os.homedir() : '';
-    if (home && path.isAbsolute(home)) {
-      myHome = normalizeForCompare(path.resolve(home));
-      const up = path.dirname(path.resolve(home));
-      if (up && path.dirname(up) === path.parse(up).root) usersRoot = normalizeForCompare(up);
-    }
-  } catch (e) { /* 取不到家目录时忽略 */ }
-
-  if (usersRoot && (abs === usersRoot || abs.indexOf(usersRoot + '\\') === 0)) {
-    /* 自己家目录本身：拦（改它等于改所有子项） */
-    if (myHome && abs === myHome) {
-      return { protected: true, kind: 'OWN_HOME', reason: '这是你自己的用户目录本身，修改它的权限会波及下面所有文件；请选中具体的文件或子文件夹' };
-    }
-    /* 自己的家目录下、但不在自己家目录里？正常情况下不会发生（usersRoot 下面
-     * 只有各家目录）。这里剩下的是「别人的家目录」或家目录外的 Users 子项。 */
-    if (myHome && abs.indexOf(myHome + '\\') === 0) {
-      /* 自己家目录的子目录：Documents / Desktop / Downloads 等，放行 */
-      return { protected: false };
-    }
-    return { protected: true, kind: 'OTHER_HOME', reason: '这属于另一个用户的目录，不应该修改它的权限' };
-  }
-
-  return { protected: false };
+  const rootHit = volumeRootProtected(p);
+  if (rootHit) return rootHit;
+  const sysHit = systemModifyProtected(abs);
+  if (sysHit) return sysHit;
+  return userModifyProtected(abs) || { protected: false };
 }
 
 /* 覆盖场景比删除更严：往系统目录里写一个坏文件可能让系统起不来

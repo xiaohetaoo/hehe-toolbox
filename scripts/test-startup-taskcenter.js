@@ -271,4 +271,38 @@ t('R349-7 OwnerJobMap 镜像到任务中心：登记/完成/按窗口取消与�
   center.dispose();
 });
 
+t('R349-8 首屏可交互后空闲切片调度：单任务执行、异常隔离、取消与销毁', () => {
+  const clock = fakeClock();
+  const seen = [];
+  const stats = [];
+  const sched = SP.createIdleScheduler({
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    now: clock.now,
+    sliceMs: 8,
+    onTask: (id, ms, err) => stats.push({ id, ms, err }),
+  });
+  assert.strictEqual(sched.schedule('a', () => seen.push('a')), true);
+  assert.strictEqual(sched.schedule('b', () => { throw new Error('boom'); }), true);
+  assert.strictEqual(sched.schedule('c', () => seen.push('c')), true);
+  assert.strictEqual(sched.schedule('a', () => seen.push('dup')), false, '重复 id 必须拒绝');
+  assert.strictEqual(sched.pending(), 3);
+  clock.advance(8);
+  assert.deepEqual(seen, ['a'], '每个切片只执行一个任务');
+  clock.advance(8);
+  assert.deepEqual(seen, ['a'], '任务抛错不应阻断后续任务');
+  assert.strictEqual(stats[1].id, 'b');
+  assert.strictEqual(stats[1].err, 'boom');
+  clock.advance(8);
+  assert.deepEqual(seen, ['a', 'c']);
+  assert.strictEqual(sched.pending(), 0);
+  sched.schedule('d', () => seen.push('d'));
+  assert.strictEqual(sched.cancel('d'), true);
+  assert.strictEqual(sched.pending(), 0, '取消后不应再执行');
+  sched.schedule('e', () => {});
+  sched.dispose();
+  assert.strictEqual(sched.pending(), 0);
+  assert.strictEqual(sched.schedule('f', () => {}), false, '销毁后必须拒绝新任务');
+});
+
 done();

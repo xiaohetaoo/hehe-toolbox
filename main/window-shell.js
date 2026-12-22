@@ -1,7 +1,7 @@
 "use strict";
 /* 主进程窗口壳：启动进度窗、主窗口创建/加固、崩溃自愈与显示时序。 */
 const startupProfiler = require("../lib/startup-profiler");
-module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeTheme, screen, path, appDir, windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr, recordCrash, storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow, }) {
+module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeTheme, screen, path, appDir, windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr, recordCrash, storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow, onHomeInteractive, }) {
     let win = null;
     let mainPageReady = false;
     /* ---------------- 启动进度窗 ---------------- */
@@ -247,6 +247,11 @@ module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeThe
                     startupProfiler.monitorAfterInteractive();
                 }
                 catch (e) { /* 监测失败不影响界面 */ }
+                try {
+                    if (typeof onHomeInteractive === 'function')
+                        onHomeInteractive();
+                }
+                catch (e) { /* 回调失败不影响界面 */ }
             }
         });
         self.webContents.on('did-start-loading', () => { mainPageReady = false; });

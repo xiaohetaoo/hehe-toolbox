@@ -217,15 +217,16 @@ t('R340-5 启动基准：细分阶段差值、预算门禁与可见模式接线'
   assert.ok(src.includes('--visible'), '基准应支持可见窗口模式');
 });
 
-t('R340-6 主进程启动错峰：托盘/热键与周期任务延后到首帧之后', () => {
+t('R340-6 主进程启动错峰：托盘/热键与周期任务延后到首屏可交互后的空闲切片', () => {
   const src = readRaw('main/lifecycle.js');
   /* 锁的是：托盘/热键又回到建窗后同步创建，与首页渲染抢主进程事件循环。 */
-  assert.ok(/setTimeout\(\(\) => \{ createTray\(\); applyHotkey/.test(src), '托盘/热键应延迟执行');
-  /* 锁的是：周期任务武装又回到首帧前同步执行，拖慢首屏。 */
-  assert.ok(/setTimeout\(\(\) => \{ try \{\s*armStartupSchedules\(\);/.test(src), '周期任务武装应延迟执行');
+  assert.ok(/createIdleScheduler/.test(src), '应使用首屏可交互后的空闲切片调度');
+  assert.ok(/scheduleIdle\('tray-hotkey'[^]*?createTray\(\); applyHotkey/.test(src), '托盘/热键应延后到空闲切片执行');
+  assert.ok(/scheduleIdle\('startup-schedules'[^]*?armStartupSchedules\(\)/.test(src), '周期任务武装应延后到空闲切片执行');
   /* 锁的是：主进程缺少基准自动退出，只能用全量冒烟模式测启动。 */
   assert.ok(src.includes('HEHE_BENCH'), '主进程应支持基准模式自动退出');
   const shell = readRaw('main/window-shell.js');
+  assert.ok(/onHomeInteractive/.test(shell), '首屏可交互消息应通知生命周期调度器');
   /* 锁的是：基准模式恢复后台节流，隐藏窗口读数失真。 */
   assert.ok(shell.includes('HEHE_SMOKE || process.env.HEHE_BENCH'), '基准模式应关闭后台节流');
 });

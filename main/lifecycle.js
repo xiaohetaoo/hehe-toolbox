@@ -1,5 +1,6 @@
 "use strict";
 /* 主进程生命周期：测试数据隔离、单实例锁、启动编排、退出清理与崩溃记录入口。 */
+const startup_profiler_1 = require("../lib/startup-profiler");
 function isPromiseLike(v) {
     return !!v && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
 }
@@ -114,22 +115,44 @@ module.exports = function startLifecycle(ctx) {
                 else
                     fn();
             };
+            const idleScheduler = (0, startup_profiler_1.createIdleScheduler)({
+                sliceMs: 8,
+                onTask: (id, ms) => { if (ms > 50)
+                    console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms'); },
+            });
+            const scheduleIdle = (id, fn, fallbackDelay) => {
+                if (typeof ctx.onHomeInteractiveReady === 'function') {
+                    let fired = false;
+                    const enqueue = () => {
+                        if (fired)
+                            return;
+                        fired = true;
+                        idleScheduler.schedule(id, fn);
+                    };
+                    const fallback = setTimeout(enqueue, fallbackDelay);
+                    if (fallback && typeof fallback.unref === 'function')
+                        fallback.unref();
+                    ctx.onHomeInteractiveReady(() => { clearTimeout(fallback); enqueue(); });
+                    return;
+                }
+                setTimeout(() => idleScheduler.schedule(id, fn), fallbackDelay);
+            };
             afterPageLoad(() => {
-                setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
-                setTimeout(() => { try {
+                scheduleIdle('tray-hotkey', () => { /* createTray(); applyHotkey 在首个空闲切片执行 */ createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
+                scheduleIdle('startup-schedules', () => { try {
                     armStartupSchedules();
                 }
                 catch (e) { } }, 600);
-                /* 文件事务日志恢复放到首屏之后异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
-                setTimeout(() => {
-                    if (typeof recoverPendingTx !== 'function')
-                        return;
-                    Promise.resolve().then(() => recoverPendingTx()).then((r) => {
-                        if (r && (r.restored > 0 || !r.ok)) {
-                            console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
-                        }
-                    }).catch((e) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
-                }, 1200);
+                /* 文件事务日志恢复放到首屏之后的空闲切片异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
+                if (typeof recoverPendingTx === 'function') {
+                    scheduleIdle('tx-recovery', () => {
+                        Promise.resolve().then(() => recoverPendingTx()).then((r) => {
+                            if (r && (r.restored > 0 || !r.ok)) {
+                                console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
+                            }
+                        }).catch((e) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
+                    }, 1200);
+                }
             });
             scheduleStartupUpdateCheck();
             if (process.env.HEHE_BENCH) {

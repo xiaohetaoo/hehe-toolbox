@@ -68,6 +68,88 @@ export interface PostInteractiveMonitor {
   isRunning(): boolean;
 }
 
+export interface IdleSchedulerOptions {
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  now?: () => number;
+  sliceMs?: number;
+  onTask?: (id: string, ms: number, error?: string) => void;
+}
+export interface IdleScheduler {
+  schedule(id: string, fn: () => void): boolean;
+  cancel(id: string): boolean;
+  runNext(): boolean;
+  pending(): number;
+  dispose(): void;
+}
+
+/** 首屏可交互后的空闲切片调度：每次定时器只执行一个任务，异常隔离，支持取消与销毁。 */
+export function createIdleScheduler(opts: IdleSchedulerOptions = {}): IdleScheduler {
+  const setTimer = typeof opts.setTimer === 'function'
+    ? opts.setTimer
+    : (fn: () => void, ms: number): unknown => setTimeout(fn, ms);
+  const clearTimer = typeof opts.clearTimer === 'function'
+    ? opts.clearTimer
+    : (h: unknown): void => { clearTimeout(h as ReturnType<typeof setTimeout>); };
+  const now = typeof opts.now === 'function' ? opts.now : defaultNow;
+  const sliceMs = Math.max(0, Number.isFinite(opts.sliceMs) ? Number(opts.sliceMs) : 0);
+  const queue: Array<{ id: string; fn: () => void }> = [];
+  let timer: unknown = null;
+  let disposed = false;
+
+  function arm(): void {
+    if (timer !== null || disposed || !queue.length) return;
+    timer = setTimer(() => {
+      timer = null;
+      runNext();
+      arm();
+    }, sliceMs);
+  }
+
+  function runNext(): boolean {
+    if (disposed || !queue.length) return false;
+    const item = queue.shift() as { id: string; fn: () => void };
+    const t0 = now();
+    let errText: string | undefined;
+    try {
+      item.fn();
+    } catch (e) {
+      errText = e instanceof Error ? e.message : String(e);
+    }
+    if (typeof opts.onTask === 'function') {
+      try { opts.onTask(item.id, Math.max(0, now() - t0), errText); } catch (e) { /* 观测回调不影响调度 */ }
+    }
+    return true;
+  }
+
+  function schedule(id: string, fn: () => void): boolean {
+    if (disposed) return false;
+    const key = String(id);
+    if (!key || typeof fn !== 'function') return false;
+    if (queue.some((x) => x.id === key)) return false;
+    queue.push({ id: key, fn });
+    arm();
+    return true;
+  }
+
+  function cancel(id: string): boolean {
+    const key = String(id);
+    const i = queue.findIndex((x) => x.id === key);
+    if (i < 0) return false;
+    queue.splice(i, 1);
+    if (!queue.length && timer !== null) { clearTimer(timer); timer = null; }
+    return true;
+  }
+
+  function dispose(): void {
+    disposed = true;
+    queue.length = 0;
+    if (timer !== null) { clearTimer(timer); timer = null; }
+  }
+
+  return { schedule, cancel, runNext, pending: () => queue.length, dispose };
+}
+
 function round2(n: number): number { return Math.round(n * 100) / 100; }
 function defaultNow(): number { return Date.now(); }
 

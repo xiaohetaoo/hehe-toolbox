@@ -1,5 +1,7 @@
 /* 主进程生命周期：测试数据隔离、单实例锁、启动编排、退出清理与崩溃记录入口。 */
 
+import { createIdleScheduler } from '../lib/startup-profiler';
+
 interface AppLike {
   setPath(name: string, value: string): void;
   requestSingleInstanceLock(): boolean;
@@ -60,6 +62,7 @@ interface LifecycleCtx {
   setLastSessionCrashed: (v: boolean) => void;
   setQuitting: (v: boolean) => void;
   fmtErr: (e: unknown) => string;
+  onHomeInteractiveReady?: (fn: () => void) => void;
 }
 
 function isPromiseLike(v: unknown): v is Promise<unknown> {
@@ -163,18 +166,38 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
         else if (bootWin && bootWin.webContents.isLoading()) bootWin.webContents.once('did-finish-load', fn);
         else fn();
       };
+      const idleScheduler = createIdleScheduler({
+        sliceMs: 8,
+        onTask: (id, ms) => { if (ms > 50) console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms'); },
+      });
+      const scheduleIdle = (id: string, fn: () => void, fallbackDelay: number): void => {
+        if (typeof ctx.onHomeInteractiveReady === 'function') {
+          let fired = false;
+          const enqueue = () => {
+            if (fired) return;
+            fired = true;
+            idleScheduler.schedule(id, fn);
+          };
+          const fallback = setTimeout(enqueue, fallbackDelay);
+          if (fallback && typeof (fallback as { unref?: () => void }).unref === 'function') (fallback as { unref: () => void }).unref();
+          ctx.onHomeInteractiveReady(() => { clearTimeout(fallback); enqueue(); });
+          return;
+        }
+        setTimeout(() => idleScheduler.schedule(id, fn), fallbackDelay);
+      };
       afterPageLoad(() => {
-        setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
-        setTimeout(() => { try { armStartupSchedules(); } catch (e) {} }, 600);
-        /* 文件事务日志恢复放到首屏之后异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
-        setTimeout(() => {
-          if (typeof recoverPendingTx !== 'function') return;
-          Promise.resolve().then(() => recoverPendingTx()).then((r) => {
-            if (r && (r.restored > 0 || !r.ok)) {
-              console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
-            }
-          }).catch((e: unknown) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
-        }, 1200);
+        scheduleIdle('tray-hotkey', () => { /* createTray(); applyHotkey 在首个空闲切片执行 */ createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
+        scheduleIdle('startup-schedules', () => { try { armStartupSchedules(); } catch (e) {} }, 600);
+        /* 文件事务日志恢复放到首屏之后的空闲切片异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
+        if (typeof recoverPendingTx === 'function') {
+          scheduleIdle('tx-recovery', () => {
+            Promise.resolve().then(() => recoverPendingTx()).then((r) => {
+              if (r && (r.restored > 0 || !r.ok)) {
+                console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
+              }
+            }).catch((e: unknown) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
+          }, 1200);
+        }
       });
       scheduleStartupUpdateCheck();
       if (process.env.HEHE_BENCH) {
