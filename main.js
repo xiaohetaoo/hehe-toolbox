@@ -44,6 +44,7 @@ const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源
 const { makeCached, warmUp } = require('./lib/query-cache');
 const { runSmokeTest } = require('./lib/smoke-test');
 const { OwnerJobMap } = require('./lib/job-owner');   // 任务归属（谁发起的、关窗时清账）
+const { createTaskCenter, createProgressCoalescer } = require('./lib/task-center'); // 统一任务中心与进度合并
 const { pickSendTarget } = require('./lib/ipc-route'); // 推送发给谁（三档判据，纯函数）
 const toolNames = require('./lib/tool-names');      // 工具 id → 中英文名（独立窗口标题用）
 const RegexWorker = require('./lib/regex-worker');  // 正则放进 worker_threads 跑（可超时 terminate）
@@ -70,6 +71,20 @@ const jobs = new OwnerJobMap(() => {
   const s = currentSenderFn();
   return (s && typeof s.id === 'number') ? s.id : null;
 });
+const progressCoalescer = createProgressCoalescer({
+  intervalMs: 100,
+  emit: (data) => { if (ipcRuntime) ipcRuntime.send('job:progress', data); },
+});
+const taskCenter = createTaskCenter({
+  maxConcurrent: 8,
+  progressIntervalMs: 100,
+  onEvent: (ev) => {
+    if (ev.type === 'task:state' && ev.task.state !== 'queued' && ev.task.state !== 'running') {
+      progressCoalescer.drop(ev.task.id);
+    }
+  },
+});
+if (typeof jobs.attachCenter === 'function') jobs.attachCenter(taskCenter);
 
 /* ---------------- 运行时装配 ---------------- */
 let ipcRuntime = null;
@@ -78,7 +93,17 @@ let windowShell = null;
 let desktop = null;
 let ipcReg = null;
 let warmUpRun = () => {};
-const send = (ev, data) => ipcRuntime.send(ev, data);
+const send = (ev, data) => {
+  if (ev === 'job:progress') {
+    progressCoalescer.push(data);
+    return;
+  }
+  if ((ev === 'job:exit' || ev === 'job:stream') && data && typeof data === 'object'
+    && typeof data.id === 'string') {
+    progressCoalescer.flush(data.id);
+  }
+  ipcRuntime.send(ev, data);
+};
 const storeRuntime = createStoreRuntime({
   app, path, send,
   fmtErr: (e) => (e && e.message) || String(e),
@@ -202,6 +227,7 @@ startLifecycle({
   scheduleStartupSweeps: sweeps.scheduleStartupSweeps,
   createTray: desktop.createTray, applyHotkey: desktop.applyHotkey,
   armAllSchedules: ipcReg.armAllSchedules, armOnceAll: ipcReg.armOnceAll,
+  recoverPendingTx: ipcReg.recoverPendingTx,
   updateCheckImpl: ipcReg.updateCheckImpl, autoUpdateMaybeDownload: ipcReg.autoUpdateMaybeDownload,
   jobs, showMainWindow, send, getWin,
   setLastSessionCrashed: (v) => { lastSessionCrashed = v; },

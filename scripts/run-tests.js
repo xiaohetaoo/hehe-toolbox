@@ -247,13 +247,42 @@ function main() {
       console.log('没有源码改动 → 不跑测试（加 --all 可强制全量）');
       return 0;
     }
-    const plan = FEATURES.testsForChanged(changed);
+    let plan = FEATURES.testsForChanged(changed);
+    if (plan.full && args.includes('--quick-core')) {
+      const curated = [
+        'test-ipc-contract.js', 'test-startup-taskcenter.js', 'test-tx-recovery-startup.js',
+        'test-suite-runner.js', 'test-job-ownership.js', 'test-window-job-owner.js',
+        'test-ipc-send-wiring.js', 'test-fs-tx.js', 'test-errors.js', 'test-window-security.js',
+        'test-ipc-ctx.js', 'test-ipc-split.js', 'test-channels-sync.js', 'test-main-modules.js',
+        'test-single-instance.js', 'test-ipc-channels.js', 'test-ipc-arg-specs.js',
+        'test-perf-budget.js', 'test-r341-perf.js', 'test-lib-globals.js',
+      ];
+      const changedTestFiles = changed
+        .map((f) => String(f).replace(/\\/g, '/'))
+        .filter((f) => /^scripts\/test-[^/]+\.js$/.test(f))
+        .map((f) => f.replace(/^scripts\//, ''));
+      plan = Object.assign({}, plan, {
+        tests: Array.from(new Set(curated.concat(changedTestFiles))),
+        full: false,
+        reason: plan.reason + ' → --quick-core 改用核心冒烟子集',
+      });
+    }
     console.log('改动 ' + changed.length + ' 个文件 → ' + plan.reason);
     console.log('涉及功能域：' + (plan.features.length ? plan.features.join(', ') : '(无)'));
     const known = new Set(groups.unit.concat(groups.ui));
-    const list = dropLocalOnly(plan.tests.filter((f) => known.has(f)));
-    console.log('要跑 ' + list.length + ' 个测试' + (plan.full ? '（全量）' : ''));
-    if (!list.length) { console.log('没有匹配的测试'); return 1; }
+    const scope = args.includes('--fast')
+      ? new Set(pickFast(groups.unit))
+      : (args.includes('--unit') ? new Set(groups.unit) : null);
+    const pool = scope ? plan.tests.filter((f) => scope.has(f)) : plan.tests;
+    const list = dropLocalOnly(pool.filter((f) => known.has(f)));
+    const scopeNote = scope
+      ? '（' + (args.includes('--fast') ? 'fast unit' : 'unit') + ' 范围，跳过 UI/慢测试 ' + (plan.tests.length - list.length) + ' 个）'
+      : '';
+    console.log('要跑 ' + list.length + ' 个测试' + (plan.full ? '（全量）' : '') + scopeNote);
+    if (!list.length) {
+      console.log(scope ? '改动未命中当前范围的单元测试' : '没有匹配的测试');
+      return scope ? 0 : 1;
+    }
     return runList(list, groups);
   }
 

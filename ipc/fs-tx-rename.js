@@ -105,24 +105,31 @@ function register(deps) {
         nonce: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
         journal: (records) => journal.write(records),
     });
-    handle(channels_1.CHANNELS.FS.TX_RENAME, async (e, raw) => {
-        if (raw == null) {
-            let pending;
-            try {
-                pending = await journal.read();
-            }
-            catch (err) {
-                return { ok: false, restored: 0, failed: [{ from: '', to: '', path: journalPath, err: errText(err) }], remaining: [] };
-            }
-            if (!pending.length)
-                return { ok: true, restored: 0, failed: [], remaining: [] };
-            const res = await makeTx().recover(pending);
-            /* 只有确认全部还原（没有失败、也没有因歧义被留下的记录）才清空日志。 */
-            const remaining = Array.isArray(res.remaining) ? res.remaining : [];
-            if (!res.failed.length && !remaining.length)
-                await journal.clear();
-            return { ok: res.failed.length === 0 && remaining.length === 0, restored: res.restored, failed: res.failed, remaining };
+    /* 启动恢复扫描与 IPC 手动恢复共用同一入口：日志为空是干净状态，幂等返回成功；
+     * 只有全部还原（没有失败、也没有歧义留下的记录）才清空日志，否则保留现场供重试或人工处理。 */
+    async function recoverPending() {
+        let pending;
+        try {
+            pending = await journal.read();
         }
+        catch (err) {
+            return {
+                ok: false, restored: 0,
+                failed: [{ from: '', to: '', path: journalPath, err: errText(err), code: errCode(err, 'FS_TX_JOURNAL_CORRUPT') }],
+                remaining: [],
+            };
+        }
+        if (!pending.length)
+            return { ok: true, restored: 0, failed: [], remaining: [] };
+        const res = await makeTx().recover(pending);
+        const remaining = Array.isArray(res.remaining) ? res.remaining : [];
+        if (!res.failed.length && !remaining.length)
+            await journal.clear();
+        return { ok: res.failed.length === 0 && remaining.length === 0, restored: res.restored, failed: res.failed, remaining };
+    }
+    handle(channels_1.CHANNELS.FS.TX_RENAME, async (e, raw) => {
+        if (raw == null)
+            return recoverPending();
         const plan = normalizePlan(raw, deps);
         const tx = makeTx();
         const result = await tx.run(plan);
@@ -137,4 +144,9 @@ function register(deps) {
         /* 回滚成功时 fs-tx 已经把日志清空；有未解决项则保留日志，界面可再次调用恢复。 */
         return result;
     });
+    return { recoverPending, journalPath };
+}
+function errCode(err, fallback) {
+    const c = err && typeof err === 'object' ? err.code : undefined;
+    return typeof c === 'string' && c ? c : fallback;
 }

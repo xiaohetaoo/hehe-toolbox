@@ -4,7 +4,7 @@ function isPromiseLike(v) {
     return !!v && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
 }
 module.exports = function startLifecycle(ctx) {
-    const { app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut, crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark, loadStore, storeGet, storeSet, flushStore, prefsGet, createSplash, splashSend, createWindow, destroySplash, hardenWindow, scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin, setLastSessionCrashed, setQuitting, fmtErr, } = ctx;
+    const { app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut, crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark, loadStore, storeGet, storeSet, flushStore, prefsGet, createSplash, splashSend, createWindow, destroySplash, hardenWindow, scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, recoverPendingTx, updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin, setLastSessionCrashed, setQuitting, fmtErr, } = ctx;
     if (process.env.HEHE_TEST_DATA)
         app.setPath('userData', process.env.HEHE_TEST_DATA);
     const gotLock = app.requestSingleInstanceLock();
@@ -120,6 +120,16 @@ module.exports = function startLifecycle(ctx) {
                     armStartupSchedules();
                 }
                 catch (e) { } }, 600);
+                /* 文件事务日志恢复放到首屏之后异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
+                setTimeout(() => {
+                    if (typeof recoverPendingTx !== 'function')
+                        return;
+                    Promise.resolve().then(() => recoverPendingTx()).then((r) => {
+                        if (r && (r.restored > 0 || !r.ok)) {
+                            console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
+                        }
+                    }).catch((e) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
+                }, 1200);
             });
             scheduleStartupUpdateCheck();
             if (process.env.HEHE_BENCH) {

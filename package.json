@@ -36,6 +36,8 @@
     "test:cli": "node scripts/test-cli.js",
     "test:ci-env": "node scripts/test-ci-env.js",
     "test:fast": "node scripts/run-tests.js --fast",
+    "test:quick": "node scripts/run-test-suite.js quick",
+    "test:full": "node scripts/run-test-suite.js full",
     "release:check": "node scripts/check-release-ready.js",
     "release:preflight": "node scripts/release-preflight.js",
     "build:appx": "npm run build:renderer && node scripts/build-appx.js",

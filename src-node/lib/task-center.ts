@@ -58,6 +58,7 @@ interface InternalTask {
   progressTimer: unknown;
   timeoutTimer: unknown;
   lastProgressAt: number;
+  externalCancel: (() => void) | null;
   resolve?: (value: unknown) => void;
   reject?: (err: unknown) => void;
 }
@@ -68,14 +69,40 @@ interface QueuedTask {
   timeoutMs: number;
 }
 
+export interface AdoptTaskOptions {
+  id: string;
+  ownerId: string | number;
+  label?: string;
+  cancel?: () => void;
+  timeoutMs?: number;
+}
+
 export interface TaskCenter {
   start<T>(opts: StartTaskOptions<T>): TaskHandle<T>;
+  adopt(opts: AdoptTaskOptions): TaskSnapshot;
+  complete(id: string): boolean;
   cancel(id: string): boolean;
   cancelByOwner(ownerId: string | number): number;
   reportProgress(id: string, percent: number, data?: unknown): boolean;
   get(id: string): TaskSnapshot | null;
   list(ownerId?: string | number): TaskSnapshot[];
   stats(): { total: number; active: number; queued: number; running: number };
+  dispose(): void;
+}
+
+export interface ProgressCoalescerOptions {
+  intervalMs?: number;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  emit: (data: unknown) => void;
+}
+
+export interface ProgressCoalescer {
+  push(data: unknown): void;
+  flush(id?: string): void;
+  drop(id: string): void;
+  stats(): { sent: number; merged: number; pending: number };
   dispose(): void;
 }
 
@@ -185,6 +212,14 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
     settle(rec, 'succeeded', true, value, null);
   }
 
+  function invokeExternalCancel(rec: InternalTask): void {
+    const externalFn = rec.externalCancel;
+    rec.externalCancel = null;
+    if (typeof externalFn === 'function') {
+      try { externalFn(); } catch (e) { /* 旧任务取消回调异常不能阻断状态收敛 */ }
+    }
+  }
+
   function finishFailure(rec: InternalTask, err: unknown): void {
     const code = err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
       ? String((err as { code?: unknown }).code) : 'TASK_FAILED';
@@ -192,6 +227,7 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
       if (code === 'TASK_TIMEOUT' || code === 'TASK_CANCELLED') rec.controller.abort();
     }
     settle(rec, code === 'TASK_TIMEOUT' ? 'timed_out' : code === 'TASK_CANCELLED' ? 'cancelled' : 'failed', false, err, code);
+    if (code === 'TASK_TIMEOUT') invokeExternalCancel(rec);
   }
 
   function startQueued(slot: QueuedTask): void {
@@ -242,6 +278,7 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
     const err = taskError('TASK_CANCELLED', '任务已取消');
     rec.controller.abort();
     settle(rec, 'cancelled', false, err, 'TASK_CANCELLED');
+    invokeExternalCancel(rec);
     return true;
   }
 
@@ -267,6 +304,7 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
       progressTimer: null,
       timeoutTimer: null,
       lastProgressAt: now(),
+      externalCancel: null,
     };
     records.set(id, rec);
     const promise = new Promise<T>((resolve, reject) => {
@@ -287,6 +325,49 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
       cancel: () => { removeFromQueue(rec.id); cancelRecord(rec); },
       snapshot: () => snapshotOf(rec),
     };
+  }
+
+  function adopt(optsIn: AdoptTaskOptions): TaskSnapshot {
+    const id = String(optsIn.id || '');
+    if (!id) throw taskError('BAD_ARGS', '缺少任务 ID');
+    const existing = records.get(id);
+    if (existing && !isTerminal(existing.state)) throw taskError('TASK_DUPLICATE', '任务 ID 已在使用：' + id);
+    const startAt = now();
+    const rec: InternalTask = {
+      id,
+      ownerId: String(optsIn.ownerId == null ? 'global' : optsIn.ownerId),
+      label: String(optsIn.label || ''),
+      state: 'running',
+      createdAt: startAt,
+      startedAt: startAt,
+      endedAt: null,
+      progress: null,
+      errorCode: null,
+      controller: new AbortController(),
+      slotUsed: false,
+      latestProgress: null,
+      progressTimer: null,
+      timeoutTimer: null,
+      lastProgressAt: startAt,
+      externalCancel: typeof optsIn.cancel === 'function' ? optsIn.cancel : null,
+    };
+    records.set(id, rec);
+    emit({ type: 'task:state', task: snapshotOf(rec) });
+    const timeoutMs = Number(optsIn.timeoutMs) || 0;
+    if (timeoutMs > 0) {
+      rec.timeoutTimer = setTimer(() => {
+        rec.timeoutTimer = null;
+        if (!isTerminal(rec.state)) finishFailure(rec, taskError('TASK_TIMEOUT', '任务执行超时'));
+      }, timeoutMs);
+    }
+    return snapshotOf(rec);
+  }
+
+  function complete(id: string): boolean {
+    const rec = records.get(String(id));
+    if (!rec || isTerminal(rec.state)) return false;
+    settle(rec, 'succeeded', true, undefined, null);
+    return true;
   }
 
   function cancel(id: string): boolean {
@@ -334,6 +415,8 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
 
   return {
     start,
+    adopt,
+    complete,
     cancel,
     cancelByOwner,
     reportProgress,
@@ -346,6 +429,89 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
       let active = 0;
       for (const rec of records.values()) if (!isTerminal(rec.state)) active += 1;
       return { total: records.size, active, queued: queue.length, running };
+    },
+    dispose,
+  };
+}
+
+export function createProgressCoalescer(opts: ProgressCoalescerOptions): ProgressCoalescer {
+  const intervalMs = Math.max(0, Number(opts.intervalMs) || 100);
+  const now = typeof opts.now === 'function' ? opts.now : Date.now;
+  const setTimer = typeof opts.setTimer === 'function' ? opts.setTimer : defaultTimer;
+  const clearTimer = typeof opts.clearTimer === 'function' ? opts.clearTimer : defaultClearTimer;
+  const emit = opts.emit;
+  const entries = new Map<string, { lastSentAt: number; pending: unknown; hasPending: boolean; timer: unknown }>();
+  let sent = 0;
+  let merged = 0;
+
+  function sendNow(id: string, entry: { lastSentAt: number; pending: unknown; hasPending: boolean; timer: unknown }): void {
+    if (!entry.hasPending) return;
+    const data = entry.pending;
+    entry.pending = undefined;
+    entry.hasPending = false;
+    entry.lastSentAt = now();
+    sent += 1;
+    emit(data);
+  }
+
+  function push(data: unknown): void {
+    const id = data && typeof data === 'object' && typeof (data as { id?: unknown }).id === 'string'
+      ? String((data as { id?: unknown }).id) : '';
+    if (!id) { sent += 1; emit(data); return; }
+    let entry = entries.get(id);
+    if (!entry) {
+      entry = { lastSentAt: now(), pending: undefined, hasPending: false, timer: null };
+      entries.set(id, entry);
+      sent += 1;
+      emit(data);
+      return;
+    }
+    entry.pending = data;
+    entry.hasPending = true;
+    merged += 1;
+    if (entry.timer !== null) return;
+    const delay = Math.max(0, intervalMs - (now() - entry.lastSentAt));
+    entry.timer = setTimer(() => {
+      entry.timer = null;
+      if (!entry.hasPending) return;
+      sendNow(id, entry);
+    }, delay);
+  }
+
+  function flush(id?: string): void {
+    if (id !== undefined) {
+      const entry = entries.get(String(id));
+      if (!entry) return;
+      if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+      sendNow(String(id), entry);
+      return;
+    }
+    for (const key of Array.from(entries.keys())) flush(key);
+  }
+
+  function drop(id: string): void {
+    const key = String(id);
+    const entry = entries.get(key);
+    if (!entry) return;
+    if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+    entries.delete(key);
+  }
+
+  function dispose(): void {
+    for (const entry of entries.values()) {
+      if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+    }
+    entries.clear();
+  }
+
+  return {
+    push,
+    flush,
+    drop,
+    stats(): { sent: number; merged: number; pending: number } {
+      let pending = 0;
+      for (const entry of entries.values()) if (entry.hasPending) pending += 1;
+      return { sent, merged, pending };
     },
     dispose,
   };

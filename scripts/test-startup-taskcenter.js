@@ -206,4 +206,67 @@ t('R349-5 任务中心取消令牌、窗口销毁清理、超时与进度节流/
   center.dispose();
 });
 
+t('R349-6 进度合并器按 100ms 合并最新进度，终态可 flush/drop，缺 id 立即放行', async () => {
+  const fake = fakeClock();
+  const out = [];
+  const gate = TC.createProgressCoalescer({
+    intervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+    emit: (d) => out.push(d),
+  });
+  gate.push({ id: 'p1', done: 1, total: 10 });
+  assert.strictEqual(out.length, 1, '首条进度应立即放行');
+  gate.push({ id: 'p1', done: 2, total: 10 });
+  gate.push({ id: 'p1', done: 5, total: 10 });
+  gate.push({ id: 'p1', done: 9, total: 10 });
+  assert.strictEqual(out.length, 1, '窗口内后续进度应合并');
+  await fake.advance(99);
+  assert.strictEqual(out.length, 1);
+  await fake.advance(1);
+  assert.strictEqual(out.length, 2);
+  assert.strictEqual(out[1].done, 9, '合并后应发送最新一条');
+  assert.strictEqual(gate.stats().merged, 3);
+  gate.push({ id: 'p1', done: 10, total: 10 });
+  gate.flush('p1');
+  assert.strictEqual(out.length, 3, 'flush 应补齐未发的尾部进度');
+  gate.push({ id: 'p1', done: 11, total: 10 });
+  gate.drop('p1');
+  await fake.advance(200);
+  assert.strictEqual(out.length, 3, 'drop 后不应再发旧任务进度');
+  gate.push({ done: 1, total: 2 });
+  assert.strictEqual(out.length, 4, '无 id 的进度直接发送');
+  assert.strictEqual(gate.stats().pending, 0);
+  gate.dispose();
+});
+
+t('R349-7 OwnerJobMap 镜像到任务中心：登记/完成/按窗口取消与重复取消只触发一次', async () => {
+  const { OwnerJobMap } = require('../lib/job-owner');
+  let owner = 21;
+  const jobs = new OwnerJobMap(() => owner);
+  const center = TC.createTaskCenter({ maxConcurrent: 2 });
+  jobs.attachCenter(center);
+  let cancelled = 0;
+  jobs.set('jobW1', { label: '搬家', cancel: () => { cancelled += 1; } });
+  assert.strictEqual(center.get('jobW1').state, 'running');
+  assert.strictEqual(center.get('jobW1').ownerId, '21');
+  const killed = jobs.cancelOwnedBy(21);
+  assert.strictEqual(killed, 1);
+  assert.strictEqual(cancelled, 1, '取消只应回调一次');
+  assert.strictEqual(center.get('jobW1').state, 'cancelled');
+  jobs.set('jobW2', { label: '扫描', cancel: () => { cancelled += 10; } });
+  const res = jobs.cancelIfOwnedBy('jobW2', 99);
+  assert.strictEqual(res.ok, false, '非归属窗口不能取消');
+  assert.strictEqual(center.get('jobW2').state, 'running');
+  const res2 = jobs.cancelIfOwnedBy('jobW2', 21);
+  assert.strictEqual(res2.cancelled, true);
+  assert.strictEqual(cancelled, 11);
+  jobs.set('jobDone', { cancel: () => {} });
+  jobs.delete('jobDone');
+  assert.strictEqual(center.get('jobDone').state, 'succeeded');
+  jobs.set('jobOld', { cancel: () => {} });
+  center.cancel('jobOld');
+  jobs.set('jobOld', { cancel: () => {} });
+  assert.strictEqual(center.get('jobOld').state, 'running', '同 ID 新任务应可重新登记');
+  center.dispose();
+});
+
 done();

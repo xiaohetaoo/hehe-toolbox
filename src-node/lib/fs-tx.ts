@@ -29,6 +29,7 @@ export interface TxRunFailure {
   to: string;
   phase: string;
   err: string;
+  code?: string;
 }
 
 export interface TxRestoreFailure {
@@ -36,6 +37,7 @@ export interface TxRestoreFailure {
   to: string;
   path: string;
   err: string;
+  code?: string;
 }
 
 export interface TxRunResult {
@@ -110,6 +112,11 @@ function errText(e: unknown): string {
   return (m ? String(m) : '') || String(e);
 }
 
+function errCode(e: unknown, fallback: string): string {
+  const c = e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined;
+  return typeof c === 'string' && c ? c : fallback;
+}
+
 export function makeFsTx(deps: FsTxDeps) {
   const d = deps || ({} as FsTxDeps);
   const fsp = d.fsp;
@@ -170,7 +177,7 @@ export function makeFsTx(deps: FsTxDeps) {
         try { occupied = await pathExists(rec.from); } catch (e) { occupied = true; }
         if (occupied) continue;
         try { await fsp.rename(rec.to, rec.from); rec.state = 'restored'; }
-        catch (e) { blocked.add(rec); restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: errText(e) }); }
+        catch (e) { blocked.add(rec); restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') }); }
         progressed = true;
       }
       if (progressed) continue;
@@ -180,7 +187,7 @@ export function makeFsTx(deps: FsTxDeps) {
       if (!parkOk) {
         for (const rec of pending) {
           blocked.add(rec);
-          restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: '没有可用的暂存名，无法自动还原' });
+          restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: '没有可用的暂存名，无法自动还原', code: 'FS_TX_NO_TMP' });
         }
         return;
       }
@@ -196,7 +203,7 @@ export function makeFsTx(deps: FsTxDeps) {
       try { await fsp.rename(rec.to, rec.tmp); rec.state = 'staged'; }
       catch (e) {
         blocked.add(rec);
-        restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: '无法暂存待还原文件：' + errText(e) });
+        restoreFailures.push({ from: rec.from, to: rec.to, path: rec.to, err: '无法暂存待还原文件：' + errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') });
         return true;
       }
       return true;
@@ -223,7 +230,7 @@ export function makeFsTx(deps: FsTxDeps) {
           progressed = true;
         } catch (e) {
           rec.state = 'blocked';
-          restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: errText(e) });
+          restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: errText(e), code: errCode(e, 'FS_TX_RESTORE_FAILED') });
           progressed = true;
         }
       }
@@ -231,7 +238,7 @@ export function makeFsTx(deps: FsTxDeps) {
       for (const rec of pending) {
         if (rec.state !== 'staged') continue;
         rec.state = 'blocked';
-        restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: '原路径被其它文件占用，无法自动还原' });
+        restoreFailures.push({ from: rec.from, to: rec.to, path: rec.tmp, err: '原路径被其它文件占用，无法自动还原', code: 'FS_TX_CONFLICT' });
       }
       return;
     }
@@ -255,7 +262,7 @@ export function makeFsTx(deps: FsTxDeps) {
     try { await journal(snapshot(unresolved)); } catch (e) { /* ignore */ }
     return {
       ok: false, renamed: 0,
-      failures: [{ from: failedRec ? failedRec.from : '', to: failedRec ? failedRec.to : '', phase, err: errText(err) }],
+      failures: [{ from: failedRec ? failedRec.from : '', to: failedRec ? failedRec.to : '', phase, err: errText(err), code: errCode(err, phase === 'stage' ? 'FS_TX_STAGE_FAILED' : 'FS_TX_COMMIT_FAILED') }],
       rollbackFailures: restoreFailures, unresolved: snapshot(unresolved),
     };
   }
@@ -269,7 +276,7 @@ export function makeFsTx(deps: FsTxDeps) {
     }));
     try { await journal(snapshot(records)); }
     catch (e) {
-      return { ok: false, renamed: 0, failures: [{ from: '', to: '', phase: 'stage', err: '无法写入事务日志，未执行任何重命名：' + errText(e) }], rollbackFailures: [], unresolved: [] };
+      return { ok: false, renamed: 0, failures: [{ from: '', to: '', phase: 'stage', err: '无法写入事务日志，未执行任何重命名：' + errText(e), code: errCode(e, 'FS_TX_JOURNAL_WRITE') }], rollbackFailures: [], unresolved: [] };
     }
     for (const rec of records) {
       try {
@@ -294,7 +301,7 @@ export function makeFsTx(deps: FsTxDeps) {
   }
 
   function conflict(rec: TxSnapshot, ctx: RecoverCtx, err: string, filePath?: string): void {
-    ctx.failed.push({ from: rec.from, to: rec.to, path: filePath || rec.tmp || rec.to, err });
+    ctx.failed.push({ from: rec.from, to: rec.to, path: filePath || rec.tmp || rec.to, err, code: 'FS_TX_CONFLICT' });
     ctx.leftover.push(rec);
   }
 
@@ -348,7 +355,7 @@ export function makeFsTx(deps: FsTxDeps) {
 
   function recordClassifyFailure(raw: unknown, e: unknown, ctx: RecoverCtx): void {
     const r = (raw && typeof raw === 'object' ? raw : null) as RawRecord | null;
-    ctx.failed.push({ from: (r && r.from) as string, to: (r && r.to) as string, path: (r && r.tmp) as string, err: errText(e) });
+    ctx.failed.push({ from: (r && r.from) as string, to: (r && r.to) as string, path: (r && r.tmp) as string, err: errText(e), code: errCode(e, 'FS_TX_RECOVER_FAILED') });
     ctx.leftover.push({ from: (r && r.from) as string, to: (r && r.to) as string, tmp: (r && r.tmp) as string, state: (r && r.state) as TxState });
   }
 

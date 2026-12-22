@@ -50,6 +50,7 @@ interface LifecycleCtx {
   applyHotkey: (acc: unknown) => unknown;
   armAllSchedules: () => void;
   armOnceAll: () => void;
+  recoverPendingTx?: () => Promise<{ ok: boolean; restored: number; failed: unknown[]; remaining: unknown[] }>;
   updateCheckImpl: (opts: { force: boolean }) => Promise<{ hasUpdate?: boolean }>;
   autoUpdateMaybeDownload: (r: unknown) => void;
   jobs: Map<string, { cancel?: () => void }>;
@@ -71,7 +72,7 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
     crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark,
     loadStore, storeGet, storeSet, flushStore, prefsGet,
     createSplash, splashSend, createWindow, destroySplash, hardenWindow,
-    scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll,
+    scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, recoverPendingTx,
     updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin,
     setLastSessionCrashed, setQuitting, fmtErr,
   } = ctx;
@@ -165,6 +166,15 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
       afterPageLoad(() => {
         setTimeout(() => { createTray(); applyHotkey(storeGet('settings.hotkey', 'Alt+Shift+H')); }, 300);
         setTimeout(() => { try { armStartupSchedules(); } catch (e) {} }, 600);
+        /* 文件事务日志恢复放到首屏之后异步执行，不阻塞建窗和首帧；失败只记日志并保留现场。 */
+        setTimeout(() => {
+          if (typeof recoverPendingTx !== 'function') return;
+          Promise.resolve().then(() => recoverPendingTx()).then((r) => {
+            if (r && (r.restored > 0 || !r.ok)) {
+              console.warn('[fs-tx] 启动恢复扫描：', r && r.ok ? '已还原 ' + r.restored + ' 项' : '仍有未解决事务，日志已保留');
+            }
+          }).catch((e: unknown) => { console.warn('[fs-tx] 启动恢复扫描失败：', fmtErr(e)); });
+        }, 1200);
       });
       scheduleStartupUpdateCheck();
       if (process.env.HEHE_BENCH) {
