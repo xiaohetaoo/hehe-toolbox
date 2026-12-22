@@ -425,3 +425,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 收紧到 **21 个超标文件 / 33 个高复杂度函数**（357 文件 / 90,829 行），无放宽条目。
 - 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4、`test-all-tools-render` 240/240、`test-super-drop` 17/0、`test-super-drop-e2e` 70/0、`test-round24-fixes` 49/0、`test-round35-fixes` 214/0、`test-r341-perf` 8/0 通过（`test-security-hardening` S1 为既有失败，与本次改动无关）。
 - 未完成（如实）：仍有 33 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R379 高复杂度模块收敛第二十五批：21 超标文件 / 28 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`ipc/fs-ops.js` 5 个超标函数全部清零（最高 44→15，行数维持 1613，未突破巨型文件棘轮）：`SCAN_JUNK` 在处理器内拆出本应用临时项、深目录文件匹配、模式目录聚合与整目录统计 helper，保留白名单与 `ownOnly` 形态；`CLEAN_JUNK` 拆出目标校验与单项清理 helper，保留 `lstat` 先于 `readdir(abs)`、符号链接判定与过期/24 小时保护；`cryptStream` 保留顶部闸门原文，拆出加密初始化、解密头读取与执行/错误映射 helper；`mergePartsImpl` 拆出清单路径解析、清单读取与校验（保留精确 `try/man = JSON.parse(...)` 形态）、分片扫描、输出路径决策（保留 `checkOverwritable` 与 `existsSync` 形态）及写入合并 helper（保留 `mergedBytes !== declSize`）；`DEDUPE` 拆出头尾快筛、完整哈希与分组 helper，保留 `walkDir(scanRoot, { _cancelRef` 与取消/进度节流语义。改动均落在 `src-node/ipc/fs-ops.ts` 并经 `node scripts/build-ts.js` 生成运行文件。
+- 代码健康：`scripts/code-health-baseline.json` 从 21 个超标文件 / 33 个高复杂度函数收紧到 **21 个超标文件 / 28 个高复杂度函数**（357 文件 / 90,829 行），无放宽条目。
+- 验证：`npm run typecheck:ts`、`npm run release:verify`、`npm run test:quick` 4/4（20.7 s）、`test-all-tools-render` 240/240、`test-crypto-file` 3/0、`test-crypt-guard` 6/0、`test-fs-ops` 16/0、`test-file-safety` 12/0、`test-scan-tree` 5/0、`test-round25-fixes` 26/0、`test-round35-fixes` 214/0 通过；`test-destructive` 55/1（既有 `writeFileAtomic` 备份搬回失败）、`test-round19-fixes` 11/2 与 `test-flow-cleanup` 7/2 的失败均为其它模块既有失败，与本次改动无关。
+- 未完成（如实）：仍有 28 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js` 10 个、`ipc/dir-acl-links.js` 8 个）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

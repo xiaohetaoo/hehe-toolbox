@@ -518,6 +518,46 @@ function normForJunk(p: unknown): string {
   catch (e) { return String(p == null ? '' : p).toLowerCase(); }
 }
 handle(CH.FS.SCAN_JUNK, async () => {
+  async function scanOwnTemp(c: JunkCand): Promise<Rec | null> {
+    let size = 0, files = 0, truncated = false; const targets: string[] = []; const entries = await fsp.readdir(c.path).catch(() => []);
+    for (const n of entries) {
+      if (!isOwnTempName(n)) continue;   // 白名单：绝不动别人的东西
+      const full = path.join(c.path, n); const lst = await fsp.lstat(full).catch(() => null);
+      const r = !lst ? { size: 0, files: 0, truncated: false } : lst.isSymbolicLink() ? { size: 0, files: 1, truncated: false } : await dirSizeFast(full);
+      size += r.size; files += r.files; truncated = !!r.truncated || truncated; targets.push(full);
+    }
+    return files > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated } : null;
+  }
+  async function scanDeepTargets(c: JunkCand, filePattern: RegExp): Promise<Rec | null> {
+    let size = 0, files = 0; const targets: string[] = []; const maxDepth = Math.min(3, Math.max(1, Number(c.depth) || 2)); const stack: Array<{ p: string; d: number }> = [{ p: c.path, d: 0 }];
+    while (stack.length) {
+      const { p, d } = stack.pop()!; const entries: import('fs').Dirent[] = await fsp.readdir(p, { withFileTypes: true }).catch(() => []);
+      for (const ent of entries) {
+        const full = path.join(p, ent.name); if (ent.isSymbolicLink()) continue;
+        if (ent.isDirectory()) { if (d + 1 <= maxDepth) stack.push({ p: full, d: d + 1 }); } else if (ent.isFile() && filePattern.test(ent.name)) targets.push(full);
+      }
+    }
+    for (const t of targets) { const st = await fsp.stat(t).catch(() => null); if (st) { size += st.size; files++; } }
+    return files > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: false } : null;
+  }
+  async function scanPatternJunk(c: JunkCand, pattern: RegExp): Promise<Rec | null> {
+    // aggregate matching subdirs
+    let size = 0, files = 0, truncated = false; const stack: string[] = [c.path]; const targets: string[] = [];
+    while (stack.length) {
+      const cur = stack.pop()!; const entries: import('fs').Dirent[] = await fsp.readdir(cur, { withFileTypes: true }).catch(() => []);
+      for (const d of entries) {
+        const full = path.join(cur, d.name); if (d.isSymbolicLink()) continue;
+        if (d.isDirectory()) { if (pattern.test(d.name)) targets.push(full); else stack.push(full); } else if (pattern.test(d.name)) targets.push(full);
+      }
+    }
+    for (const t of targets) { const r = await dirSizeFast(t); size += r.size; files += r.files; truncated = !!r.truncated || truncated; }
+    return files > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated } : null;
+  }
+  async function scanWholeDir(c: JunkCand): Promise<Rec | null> {
+    const r = await dirSizeFast(c.path);
+    return r.files > 0 ? { id: c.id, label: c.label, path: c.path, size: r.size, files: r.files, targets: [c.path], sizeTruncated: !!r.truncated } : null;
+  }
+
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const sysRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
   const cands: JunkCand[] = [
@@ -544,63 +584,15 @@ handle(CH.FS.SCAN_JUNK, async () => {
   for (const c of cands) {
     const extra = { defaultOff: !!c.defaultOff, needsAdmin: !!c.needsAdmin, hint: c.hint || '' };
     if (c.ownOnly) {
-      // 只列本应用自己的临时产物
-      let size = 0, files = 0, truncated = false;
-      const targets: string[] = [];
-      const entries = await fsp.readdir(c.path).catch(() => []);
-      for (const n of entries) {
-        if (!isOwnTempName(n)) continue;   // 白名单：绝不动别人的东西
-        const full = path.join(c.path, n);
-        const lst = await fsp.lstat(full).catch(() => null); const r = !lst ? { size: 0, files: 0, truncated: false } : lst.isSymbolicLink() ? { size: 0, files: 1, truncated: false } : await dirSizeFast(full);
-        size += r.size; files += r.files; if (r.truncated) truncated = true;
-        targets.push(full);
-      }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated }, extra));
+      const found = await scanOwnTemp(c);
+      if (found) out.push(Object.assign(found, extra));
       continue;
     }
-    if (c.filePattern) {
-      let size = 0, files = 0;
-      const targets: string[] = [];
-      const maxDepth = Math.min(3, Math.max(1, Number(c.depth) || 2));
-      const stack: Array<{ p: string; d: number }> = [{ p: c.path, d: 0 }];
-      while (stack.length) {
-        const { p, d } = stack.pop()!;
-        let entries: import('fs').Dirent[];
-        try { entries = await fsp.readdir(p, { withFileTypes: true }); } catch (err) { continue; }
-        for (const ent of entries) {
-          const full = path.join(p, ent.name);
-          if (ent.isSymbolicLink()) continue;
-          if (ent.isDirectory()) { if (d + 1 <= maxDepth) stack.push({ p: full, d: d + 1 }); }
-          else if (ent.isFile() && c.filePattern.test(ent.name)) targets.push(full);
-        }
-      }
-      for (const t of targets) {
-        try { const st = await fsp.stat(t); size += st.size; files++; } catch (err) {}
-      }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: false }, extra));
-      continue;
-    }
-    if (c.pattern) {
-      // aggregate matching subdirs
-      let size = 0, files = 0, truncated = false;
-      const stack: string[] = [c.path];
-      const targets: string[] = [];
-      while (stack.length) {
-        const cur = stack.pop()!;
-        let entries: import('fs').Dirent[]; try { entries = await fsp.readdir(cur, { withFileTypes: true }); } catch (err) { continue; }
-        for (const d of entries) {
-          const full = path.join(cur, d.name);
-          if (d.isSymbolicLink()) continue;
-          if (d.isDirectory()) { if (c.pattern.test(d.name)) targets.push(full); else stack.push(full); }
-          else if (c.pattern.test(d.name)) targets.push(full);
-        }
-      }
-      for (const t of targets) { const r = await dirSizeFast(t); size += r.size; files += r.files; if (r.truncated) truncated = true; }
-      if (files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated }, extra));
-    } else {
-      const r = await dirSizeFast(c.path);
-      if (r.files > 0) out.push(Object.assign({ id: c.id, label: c.label, path: c.path, size: r.size, files: r.files, targets: [c.path], sizeTruncated: !!r.truncated }, extra));
-    }
+    let found: Rec | null = null;
+    if (c.filePattern) found = await scanDeepTargets(c, c.filePattern);
+    else if (c.pattern) found = await scanPatternJunk(c, c.pattern);
+    else found = await scanWholeDir(c);
+    if (found) out.push(Object.assign(found, extra));
   }
   const cachePaths = new Set<string>();
   for (const g of out) for (const t of (g.targets || []) as string[]) cachePaths.add(normForJunk(t));
@@ -608,68 +600,46 @@ handle(CH.FS.SCAN_JUNK, async () => {
   return out;
 });
 handle(CH.FS.CLEAN_JUNK, async (e: unknown, targets: unknown, keepRoot: unknown) => {
-  let cleaned = 0, bytes = 0, sizeTruncated = false; const errors: string[] = [];
+  const errors: string[] = [];
   const tmpRoot = path.resolve(os.tmpdir());
   if (!Array.isArray(targets)) return { cleaned: 0, bytes: 0, errors: ['参数必须是路径数组'], sizeTruncated: false };
-  for (const t of targets as unknown[]) {
+  const stats = { cleaned: 0, bytes: 0, sizeTruncated: false };
+
+  async function validateJunkTarget(t: unknown): Promise<{ abs: string; absKey: string; tmpKey: string; lst: import('fs').Stats } | { error: string }> {
+    if (typeof t !== 'string' || !t.trim()) return { error: `非法参数：${String(t)}（路径必须是字符串）` };
+    const abs = path.resolve(t);
+    if (!junkScanCache.paths.size) return { error: `${t}: 没有扫描结果作为依据，请先执行扫描` };
+    if (!junkScanCache.at || Date.now() - junkScanCache.at > 30 * 60 * 1000) return { error: `${t}: 扫描结果已过期，请重新扫描` };
+    if (!junkScanCache.paths.has(normForJunk(abs))) return { error: `${t}: 不在本次扫描结果内，拒绝清理（该功能只能清扫描出来的垃圾）` };
+    /* %TEMP% 是全机器共享的：只允许清本应用自己的产物，否则拒绝。 */
+    const absKey = normForJunk(abs), tmpKey = normForJunk(tmpRoot); const inTmp = absKey === tmpKey || absKey.startsWith(tmpKey + path.sep.toLowerCase());
+    if (inTmp && !isOwnTempName(path.basename(abs))) return { error: `${t}: 拒绝清理非本应用产物（%TEMP% 是全机器共享的）` };
+    const crit = pathGuard.checkDeletable(abs, true); if (crit) return { error: `${t}: ${crit.reason}` };
+    /* 链接必须先 lstat 看穿；24 小时内使用过的本应用临时文件可能正在写入，不能清理。 */
+    const lst = await fsp.lstat(abs).catch(() => null);
+    if (!lst) return { error: `${t}: 路径不存在` };
+    if (inTmp && isOwnTempName(path.basename(abs)) && Date.now() - lst.mtimeMs <= 86400000) return { error: `${t}: 24 小时内使用过，暂不清理` };
+    return { abs, absKey, tmpKey, lst };
+  }
+  async function cleanOneJunk(t: unknown): Promise<void> {
     try {
-      if (typeof t !== 'string' || !t.trim()) { errors.push(`非法参数：${String(t)}（路径必须是字符串）`); continue; }
-      const abs = path.resolve(t);
-      if (!junkScanCache.paths.size) {
-        errors.push(`${t}: 没有扫描结果作为依据，请先执行扫描`);
-        continue;
-      }
-      if (!junkScanCache.at || Date.now() - junkScanCache.at > 30 * 60 * 1000) { errors.push(`${t}: 扫描结果已过期，请重新扫描`); continue; }
-      if (!junkScanCache.paths.has(normForJunk(abs))) {
-        errors.push(`${t}: 不在本次扫描结果内，拒绝清理（该功能只能清扫描出来的垃圾）`);
-        continue;
-      }
-      // 最后一道防线：绝不允许把 %TEMP% 整体（或其子目录）当作清理目标。
-      // %TEMP% 是全机器共享的，里面有别的程序正在用的文件。
-      // 允许的只有「本应用自己的产物」这一项。
-      const absKey = normForJunk(abs), tmpKey = normForJunk(tmpRoot);
-      if (absKey === tmpKey || absKey.startsWith(tmpKey + path.sep.toLowerCase())) {
-        const base = path.basename(abs);
-        if (!isOwnTempName(base)) {
-          errors.push(`${t}: 拒绝清理非本应用产物（%TEMP% 是全机器共享的）`);
-          continue;
-        }
-      }
-      // 系统关键目录也不许动
-      const crit = pathGuard.checkDeletable(abs, true);
-      if (crit) { errors.push(`${t}: ${crit.reason}`); continue; }
-      /* 链接必须先 lstat 看穿：stat 会跟随 junction，keepRoot 分支会把链接目标里的内容递归删掉。 */
-      const lst = await fsp.lstat(abs).catch(() => null);
-      if (!lst) { errors.push(`${t}: 路径不存在`); continue; }
-      /* 24 小时内使用过的本应用临时文件可能正在写入，手动清理也不能动。 */
-      if ((absKey === tmpKey || absKey.startsWith(tmpKey + path.sep.toLowerCase())) && isOwnTempName(path.basename(abs)) && Date.now() - lst.mtimeMs <= 86400000) { errors.push(`${t}: 24 小时内使用过，暂不清理`); continue; }
-      if (lst.isSymbolicLink()) {
-        await fsp.unlink(abs);
-        cleaned++;
-        continue;
-      }
-      const beforeR = await dirSizeFast(abs);
-      const before = beforeR.size;
-      if (beforeR.truncated) sizeTruncated = true;
-      const st = lst;
-      if (st.isFile()) {
-        await fsp.rm(abs, { force: true }); // 文件目标（缩略图缓存）直接删除
-      } else if (keepRoot) {
+      const v = await validateJunkTarget(t);
+      if ('error' in v) { errors.push(v.error); return; }
+      const { abs, lst } = v;
+      if (lst.isSymbolicLink()) { await fsp.unlink(abs); stats.cleaned++; return; }
+      const beforeR = await dirSizeFast(abs); const before = beforeR.size; stats.sizeTruncated = !!beforeR.truncated || stats.sizeTruncated;
+      if (lst.isFile()) { await fsp.rm(abs, { force: true }); }
+      else if (!keepRoot) { errors.push(`${t}: 不支持删除根目录本身（只清理其中的内容）`); return; }
+      else {
         const entries = await fsp.readdir(abs);
-        for (const n of entries) {
-          const child = path.join(abs, n);
-          try { await fsp.rm(child, { recursive: true, force: true }); }
-          catch (e2) { errors.push(`${child}: ${fmtErr(e2)}`); }
-        }
-      } else {
-        errors.push(`${t}: 不支持删除根目录本身（只清理其中的内容）`);
-        continue;
+        for (const n of entries) { const child = path.join(abs, n); await fsp.rm(child, { recursive: true, force: true }).catch((e2) => errors.push(`${child}: ${fmtErr(e2)}`)); }
       }
-      cleaned++; bytes += before;
+      stats.cleaned++; stats.bytes += before;
     } catch (err) { errors.push(`${t}: ${fmtErr(err)}`); }
   }
+  for (const t of targets as unknown[]) await cleanOneJunk(t);
   /* sizeTruncated：清前的体积统计撞到 dirSizeFast 的 5 万文件上限，bytes 是下限值 */
-  return { cleaned, bytes, errors, sizeTruncated };
+  return { cleaned: stats.cleaned, bytes: stats.bytes, errors, sizeTruncated: stats.sizeTruncated };
 });
 
 /* hash / encrypt / split / dedupe */
@@ -701,60 +671,38 @@ async function cryptStream(p: string, outPath: string, password: string, decrypt
     sameFile = pathGuard.canonical(p) === pathGuard.canonical(outPath);
   } catch (e) { /* 输出目录尚不存在等情况按字符串比较兜底 */ }
   if (sameFile) throw new Error('输出路径不能与源文件相同');
-  let srcStart = 0, srcEnd = st.size - 1;
-  let cipher: import('crypto').Cipheriv | import('crypto').Decipheriv;
-  let header: Buffer | null = null;
-  let authenticated = true;
-  if (!decrypt) {
-    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(16);
-    header = Buffer.concat([ENC_MAGIC_V2, salt, iv]);
-    cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(password, salt), iv);
-    (cipher as unknown as { setAAD(b: Buffer): void }).setAAD(header);
-  } else {
+  function createEncryptState(): { cipher: import('crypto').Cipheriv; header: Buffer } {
+    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(16), header = Buffer.concat([ENC_MAGIC_V2, salt, iv]);
+    const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(password, salt), iv); (cipher as unknown as { setAAD(b: Buffer): void }).setAAD(header); return { cipher, header };
+  }
+  async function readDecryptState(): Promise<{ cipher: import('crypto').Decipheriv; srcStart: number; srcEnd: number; authenticated: boolean }> {
     // 先读取 40 字节文件头，再从第 40 字节起进入解密管道
-    const MIN_ENC_SIZE = 40 + 16;
-    if (st.size < MIN_ENC_SIZE) throw new Error('文件不完整：加密文件至少应有 ' + MIN_ENC_SIZE + ' 字节（当前 ' + st.size + ' 字节），可能下载或复制时被截断');
-    const fh = await fsp.open(p, 'r');
-    const head = Buffer.alloc(40);
+    const MIN_ENC_SIZE = 40 + 16; if (st.size < MIN_ENC_SIZE) throw new Error('文件不完整：加密文件至少应有 ' + MIN_ENC_SIZE + ' 字节（当前 ' + st.size + ' 字节），可能下载或复制时被截断');
+    const fh = await fsp.open(p, 'r'); const head = Buffer.alloc(40); let authenticated = false, cipher: import('crypto').Decipheriv, srcEnd = st.size - 1;
     try {
-      const { bytesRead } = await fh.read(head, 0, 40, 0);
-      if (bytesRead < 40) throw new Error('文件不完整：无法读取完整的加密文件头（只读到 ' + bytesRead + ' 字节）');
+      const { bytesRead } = await fh.read(head, 0, 40, 0); if (bytesRead < 40) throw new Error('文件不完整：无法读取完整的加密文件头（只读到 ' + bytesRead + ' 字节）');
       authenticated = head.subarray(0, 8).equals(ENC_MAGIC_V2);
       if (authenticated) {
-        const tag = Buffer.alloc(16);
-        const tail = await fh.read(tag, 0, 16, st.size - 16);
-        if (tail.bytesRead !== 16) throw new Error('文件不完整：缺少认证标签');
-        cipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(password, head.subarray(8, 24)), head.subarray(24, 40));
-        (cipher as unknown as { setAAD(b: Buffer): void }).setAAD(head);
-        (cipher as unknown as { setAuthTag(b: Buffer): void }).setAuthTag(tag);
-        srcEnd = st.size - 17;
+        const tag = Buffer.alloc(16); const tail = await fh.read(tag, 0, 16, st.size - 16); if (tail.bytesRead !== 16) throw new Error('文件不完整：缺少认证标签');
+        cipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(password, head.subarray(8, 24)), head.subarray(24, 40)); (cipher as unknown as { setAAD(b: Buffer): void }).setAAD(head); (cipher as unknown as { setAuthTag(b: Buffer): void }).setAuthTag(tag); srcEnd = st.size - 17;
       } else {
         if (!head.subarray(0, 8).equals(ENC_MAGIC)) throw new Error('不是有效的核核加密文件（缺少文件头）');
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('[security] 正在解密已弃用的旧版 AES-CBC 文件（无完整性认证），请重新加密升级');
-        }
+        if (typeof console !== 'undefined' && console.warn) console.warn('[security] 正在解密已弃用的旧版 AES-CBC 文件（无完整性认证），请重新加密升级');
         cipher = crypto.createDecipheriv('aes-256-cbc', deriveKey(password, head.subarray(8, 24)), head.subarray(24, 40));
       }
     } finally { await fh.close().catch(() => {}); }
-    srcStart = 40;
+    return { cipher, srcStart: 40, srcEnd, authenticated };
   }
-  const id = 'crypt' + ctx.nextJobSeq();
-  const cancelRef: Cancellable = { canceled: false };
-  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: (decrypt ? '解密文件：' : '加密文件：') + path.basename(p) });
-  setLatestCancelable(() => { cancelRef.canceled = true; });
-  const rs = srcEnd < srcStart ? require('stream').Readable.from([])
-    : fs.createReadStream(p, { highWaterMark: 1 << 20, start: srcStart, end: srcEnd });
-  // 先写同目录临时文件，成功后才改名到 outPath。
-  // 原来直接写 outPath：失败时 catch 里 rmSync(outPath) 会把**用户原本就存在**的
-  // 同名文件一起删掉（探测脚本 t7 复现过：解密失败后用户的重要文件消失）。
-  const cryptTmp = tempNames.cryptTmp(outPath);
-  const ws = fs.createWriteStream(cryptTmp, { flags: 'wx' });
-  let cryptOwned = false;
-  ws.once('open', () => { cryptOwned = true; });
-  if (header) ws.write(header);
-  let done = 0;
-  let lastCryptEmit = 0;
-  const total = Math.max(1, srcEnd - srcStart + 1);
+  let srcStart = 0, srcEnd = st.size - 1; let cipher: import('crypto').Cipheriv | import('crypto').Decipheriv, header: Buffer | null = null, authenticated = true;
+  if (!decrypt) { const s = createEncryptState(); cipher = s.cipher; header = s.header; }
+  else { const s = await readDecryptState(); cipher = s.cipher; srcStart = s.srcStart; srcEnd = s.srcEnd; authenticated = s.authenticated; }
+  const id = 'crypt' + ctx.nextJobSeq(); const cancelRef: Cancellable = { canceled: false };
+  jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: (decrypt ? '解密文件：' : '加密文件：') + path.basename(p) }); setLatestCancelable(() => { cancelRef.canceled = true; });
+  const rs = srcEnd < srcStart ? require('stream').Readable.from([]) : fs.createReadStream(p, { highWaterMark: 1 << 20, start: srcStart, end: srcEnd });
+  /* 先写同目录临时文件，成功后才改名到 outPath；失败时只清自己的临时文件，不碰目标原文件。 */
+  const cryptTmp = tempNames.cryptTmp(outPath); const ws = fs.createWriteStream(cryptTmp, { flags: 'wx' }); let cryptOwned = false;
+  ws.once('open', () => { cryptOwned = true; }); if (header) ws.write(header);
+  let done = 0, lastCryptEmit = 0; const total = Math.max(1, srcEnd - srcStart + 1);
   rs.on('data', (chunk: string | Buffer) => {
     if (cancelRef.canceled) { try { rs.destroy(new Error('已取消')); } catch (e) {} return; }
     done += chunk.length;
@@ -765,19 +713,22 @@ async function cryptStream(p: string, outPath: string, password: string, decrypt
       send('job:progress', { id, kind: 'crypt', file: p, done, total });
     }
   });
-  try {
-    await new Promise<void>((resolve, reject) => {
-      require('stream').pipeline(rs, cipher, ws, (err: Error | null) => (err ? reject(err) : resolve()));
-    });
-    if (!decrypt) await fsp.appendFile(cryptTmp, (cipher as unknown as { getAuthTag(): Buffer }).getAuthTag());
-    await fsp.rename(cryptTmp, outPath);
-  } catch (err) {
-    // 只清理我们自己的临时文件；目标位置的原有文件保持不动
-    try { if (cryptOwned) fs.rmSync(cryptTmp, { force: true }); } catch (e) {}
-    if (cancelRef.canceled) throw new Error('已取消');
-    if (decrypt && /bad decrypt|BAD_DECRYPT|wrong final block|authenticate/i.test(String((err as { message?: string }).message))) throw new Error('解密失败：密码错误或文件已损坏');
-    throw err;
-  } finally { jobs.delete(id); }
+  async function executeCrypt(): Promise<void> {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        require('stream').pipeline(rs, cipher, ws, (err: Error | null) => (err ? reject(err) : resolve()));
+      });
+      if (!decrypt) await fsp.appendFile(cryptTmp, (cipher as unknown as { getAuthTag(): Buffer }).getAuthTag());
+      await fsp.rename(cryptTmp, outPath);
+    } catch (err) {
+      // 只清理我们自己的临时文件；目标位置的原有文件保持不动
+      try { if (cryptOwned) fs.rmSync(cryptTmp, { force: true }); } catch (e) {}
+      if (cancelRef.canceled) throw new Error('已取消');
+      if (decrypt && /bad decrypt|BAD_DECRYPT|wrong final block|authenticate/i.test(String((err as { message?: string }).message))) throw new Error('解密失败：密码错误或文件已损坏');
+      throw err;
+    } finally { jobs.delete(id); }
+  }
+  await executeCrypt();
   return { outPath, size: (await fsp.stat(outPath)).size, authenticated, legacy: decrypt && !authenticated };
 }
 handle(CH.FS.ENCRYPT_FILE, async (e: unknown, p: string, outPath: string, password: unknown) => {
@@ -906,82 +857,154 @@ handle(CH.FS.MERGE_PARTS, async (e: unknown, pickedPath: unknown, outPath?: stri
 });
 
 async function mergePartsImpl(pickedPath: unknown, outPath: string | undefined, id: string, cancelRef: Cancellable): Promise<{ outPath: string; size: number; parts: number }> {
-  let manifestPath: string;
-  if (typeof pickedPath !== 'string' || !pickedPath.trim()) throw new Error('请选择分片文件或清单文件');
-  if (pickedPath.endsWith('.manifest.hehe.json')) manifestPath = pickedPath;
-  else {
-    const m = pickedPath.match(/^(.*)\.part\d+$/);
+  function resolveMergeManifestPath(picked: unknown): string {
+    if (typeof picked !== 'string' || !picked.trim()) throw new Error('请选择分片文件或清单文件');
+    if (picked.endsWith('.manifest.hehe.json')) return picked;
+    const m = picked.match(/^(.*)\.part\d+$/);
     if (!m) throw new Error('请选择分片文件（.partNNN）或清单文件');
-    manifestPath = m[1] + '.manifest.hehe.json';
+    return m[1] + '.manifest.hehe.json';
   }
-  let man: Rec;
-  try {
-    man = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
-  } catch (e) {
-    if (e && (e as { code?: string }).code === 'ENOENT') throw new Error('找不到清单文件：' + manifestPath);
-    throw new Error('清单文件损坏（不是合法 JSON）：' + (e && (e as { message?: unknown }).message ? String((e as { message?: unknown }).message) : '解析失败'));
-  }
-  if (!man || typeof man !== 'object' || Array.isArray(man)) throw new Error('清单文件无效（内容不是对象）');
-  if (man.tool !== 'hehe-split') throw new Error('清单文件无效');
-  const dir = path.dirname(manifestPath);
-  // man.name 来自清单文件（内容可被构造），必须限制在清单所在目录内，
-  // 否则 .. 分片名能把读取路径指向目录外。
-  const safeName = pathGuard.resolveInside(dir, String(man.name || '').replace(/[\\/]/g, path.sep));
-  const parts = Number(man.parts);
-  if (!Number.isInteger(parts) || parts < 1 || parts > 100000) {
-    throw new Error('清单文件损坏：分片数量非法（' + String(man.parts) + '）');
-  }
-  const declSize = Number(man.size);
-  if (!Number.isFinite(declSize) || declSize < 0) {
-    throw new Error('清单文件损坏：原始大小非法（' + String(man.size) + '）');
-  }
-  // 磁盘上实际有几个分片？少于清单声明说明中间丢片，必须明确拒绝而不是少合几片。
-  const partBase = path.basename(safeName);
-  const partIndex = new Map<number, string>();   // 序号 → 真实文件名
-  const existingNames = new Set<string>();
-  let onDisk = 0;
-  try {
-    const names = await fsp.readdir(dir);
-    const re = new RegExp('^' + partBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.part(\\d+)$');
-    for (const n of names) {
-      existingNames.add(n);
-      const m = re.exec(n);
-      if (!m) continue;
-      onDisk++;
-      const num = Number(m[1]);
-      if (Number.isInteger(num) && !partIndex.has(num)) partIndex.set(num, n);
+
+  async function readMergeManifest(manifestPath: string): Promise<Rec> {
+    let man: Rec;
+    try {
+      man = JSON.parse(await fsp.readFile(manifestPath, 'utf8'));
+    } catch (e) {
+      if (e && (e as { code?: string }).code === 'ENOENT') throw new Error('找不到清单文件：' + manifestPath);
+      throw new Error('清单文件损坏（不是合法 JSON）：' + (e && (e as { message?: unknown }).message ? String((e as { message?: unknown }).message) : '解析失败'));
     }
-  } catch (e) {}
+    if (!man || typeof man !== 'object' || Array.isArray(man)) throw new Error('清单文件无效（内容不是对象）');
+    if (man.tool !== 'hehe-split') throw new Error('清单文件无效');
+    return man;
+  }
+
+  function validateMergeManifest(man: Rec, dir: string): { safeName: string; parts: number; declSize: number } {
+    // man.name 来自清单文件（内容可被构造），必须限制在清单所在目录内，
+    // 否则 .. 分片名能把读取路径指向目录外。
+    const safeName = pathGuard.resolveInside(dir, String(man.name || '').replace(/[\\/]/g, path.sep));
+    const parts = Number(man.parts);
+    if (!Number.isInteger(parts) || parts < 1 || parts > 100000) {
+      throw new Error('清单文件损坏：分片数量非法（' + String(man.parts) + '）');
+    }
+    const declSize = Number(man.size);
+    if (!Number.isFinite(declSize) || declSize < 0) {
+      throw new Error('清单文件损坏：原始大小非法（' + String(man.size) + '）');
+    }
+    return { safeName, parts, declSize };
+  }
+
+  async function scanMergeParts(dir: string, partBase: string): Promise<{ onDisk: number; partIndex: Map<number, string>; existingNames: Set<string> }> {
+    // 磁盘上实际有几个分片？少于清单声明说明中间丢片，必须明确拒绝而不是少合几片。
+    const partIndex = new Map<number, string>();   // 序号 → 真实文件名
+    const existingNames = new Set<string>();
+    let onDisk = 0;
+    try {
+      const names = await fsp.readdir(dir);
+      const re = new RegExp('^' + partBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.part(\\d+)$');
+      for (const n of names) {
+        existingNames.add(n);
+        const m = re.exec(n);
+        if (!m) continue;
+        onDisk++;
+        const num = Number(m[1]);
+        if (Number.isInteger(num) && !partIndex.has(num)) partIndex.set(num, n);
+      }
+    } catch (e) {}
+    return { onDisk, partIndex, existingNames };
+  }
+
+  function resolveMergeOutputPath(selected: string | undefined, dir: string, safeName: string): string {
+    let finalOut = selected;
+    if (!finalOut) {
+      // 默认输出「原名.merged.扩展名」，且被占用时自动加序号，避免覆盖原始文件
+      const ext = path.extname(safeName);
+      const stem = path.basename(safeName, ext);
+      finalOut = path.join(dir, `${stem}.merged${ext}`);
+      let found = !fs.existsSync(finalOut);
+      for (let i = 1; i < 1000 && !found; i++) {
+        const cand = path.join(dir, `${stem}.merged(${i})${ext}`);
+        if (!fs.existsSync(cand)) { finalOut = cand; found = true; }
+      }
+      if (!found) throw new Error('无法为合并结果找到不重名的输出文件名（已尝试 1000 个）');
+    } else {
+      // 用户显式指定了输出路径：仍要挡住系统关键目录
+      const bad = pathGuard.checkOverwritable(finalOut);
+      if (bad) throw pathGuard.err(bad.code, bad.reason);
+      // 已存在的文件不静默覆盖，改名加序号（与默认路径的行为一致）
+      if (fs.existsSync(finalOut)) {
+        const ext = path.extname(finalOut), stem = path.basename(finalOut, ext);
+        let found = false;
+        for (let i = 1; i < 1000; i++) {
+          const cand = path.join(path.dirname(finalOut), `${stem}.merged(${i})${ext}`);
+          if (!fs.existsSync(cand)) { finalOut = cand; found = true; break; }
+        }
+        if (!found) throw new Error('输出文件名冲突过多（已尝试 1000 个），请换一个目录或文件名');
+      }
+    }
+    return finalOut;
+  }
+
+  async function writeMergedParts(partTmp: string, finalOut: string, parts: number, safeName: string, dir: string,
+    existingNames: Set<string>, partIndex: Map<number, string>, declSize: number): Promise<void> {
+    try {
+      let mergedBytes = 0;
+      await new Promise<void>((resolve, reject) => {
+        const ws = fs.createWriteStream(partTmp, { flags: 'wx' });
+        ws.on('error', reject);
+        let i = 1, done = 0, failed = false, lastMergeEmit = 0, curRs: import('fs').ReadStream | null = null;
+        /* curRs：取消/失败时当前这一片的读流也要销毁，否则 fd 一直挂到进程退出 */
+        const fail = (e: unknown): void => {
+          if (failed) return;
+          failed = true;
+          try { if (curRs) curRs.destroy(); } catch (err) {}
+          try { ws.destroy(); } catch (err) {}
+          reject(e);
+        };
+        const next = (): void => {
+          if (failed) return;
+          if (i > parts) { ws.end(); ws.on('finish', () => { try { send('job:progress', { id, kind: 'merge', file: finalOut, done: declSize, total: declSize }); } catch (e) {} resolve(); }); return; }
+          const computedName = `${path.basename(safeName)}.part${String(i).padStart(String(parts).length, '0')}`;
+          const realName = existingNames.has(computedName) ? computedName : (partIndex.get(i) || computedName);
+          const part = path.join(dir, realName);
+          const rs = fs.createReadStream(part);
+          curRs = rs;
+          rs.on('data', (c: string | Buffer) => {
+            /* 【取消要能打断单个大分片】原来只能等这一片读完 */
+            if (cancelRef.canceled) return fail(new Error('已取消'));
+            done += c.length; mergedBytes += c.length;
+            const nowMerge = Date.now();
+            if (nowMerge - lastMergeEmit > 200) { lastMergeEmit = nowMerge; send('job:progress', { id, kind: 'merge', file: finalOut, done, total: declSize }); }
+          });
+          rs.on('end', () => { i++; next(); });
+          rs.on('error', (e) => fail(new Error(`分片缺失或无法读取：${path.basename(part)}`)));
+          rs.pipe(ws, { end: false });
+        };
+        next();
+      });
+      // 合并后的字节数必须与清单声明一致：不一致说明分片被改过或清单过期，
+      // 宁可报错也不要交出一个"看起来正常"的残缺文件。
+      // 空文件（declSize=0）同样必须严格为 0：原写法 `declSize > 0 && ...`
+      // 会让「清单说 0 字节、分片里却有内容」的损坏组合直接通过。
+      if (mergedBytes !== declSize) {
+        throw new Error(`合并结果大小不符：实际 ${mergedBytes} 字节，清单声明 ${declSize} 字节（分片可能已被修改）`);
+      }
+      await fsp.rename(partTmp, finalOut);
+    } catch (err) {
+      if (!err || (err as { code?: string }).code !== 'EEXIST') await fsp.rm(partTmp, { force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
+  const manifestPath = resolveMergeManifestPath(pickedPath);
+  const man = await readMergeManifest(manifestPath);
+  const dir = path.dirname(manifestPath);
+  const { safeName, parts, declSize } = validateMergeManifest(man, dir);
+  const partBase = path.basename(safeName);
+  const { onDisk, partIndex, existingNames } = await scanMergeParts(dir, partBase);
   if (onDisk !== 0 && onDisk < parts) {
     throw new Error(`分片不完整：清单声明 ${parts} 片，目录里只有 ${onDisk} 片`);
   }
-  // 默认输出「原名.merged.扩展名」，且被占用时自动加序号，避免覆盖原始文件
-  let finalOut = outPath;
-  if (!finalOut) {
-    const ext = path.extname(safeName);
-    const stem = path.basename(safeName, ext);
-    finalOut = path.join(dir, `${stem}.merged${ext}`);
-    let found = !fs.existsSync(finalOut);
-    for (let i = 1; i < 1000 && !found; i++) {
-      const cand = path.join(dir, `${stem}.merged(${i})${ext}`);
-      if (!fs.existsSync(cand)) { finalOut = cand; found = true; }
-    }
-    if (!found) throw new Error('无法为合并结果找到不重名的输出文件名（已尝试 1000 个）');
-  } else {
-    // 用户显式指定了输出路径：仍要挡住系统关键目录
-    const bad = pathGuard.checkOverwritable(finalOut);
-    if (bad) throw pathGuard.err(bad.code, bad.reason);
-    // 已存在的文件不静默覆盖，改名加序号（与默认路径的行为一致）
-    if (fs.existsSync(finalOut)) {
-      const ext = path.extname(finalOut), stem = path.basename(finalOut, ext);
-      let found = false;
-      for (let i = 1; i < 1000; i++) {
-        const cand = path.join(path.dirname(finalOut), `${stem}.merged(${i})${ext}`);
-        if (!fs.existsSync(cand)) { finalOut = cand; found = true; break; }
-      }
-      if (!found) throw new Error('输出文件名冲突过多（已尝试 1000 个），请换一个目录或文件名');
-    }
-  }
+  const finalOut = resolveMergeOutputPath(outPath, dir, safeName);
   const outBad = pathGuard.checkOverwritable(finalOut);
   if (outBad) throw pathGuard.err(outBad.code, outBad.reason);
   const outNameBad = pathGuard.checkFileName(path.basename(finalOut));
@@ -991,53 +1014,7 @@ async function mergePartsImpl(pickedPath: unknown, outPath: string | undefined, 
   // 否则中途遇到缺失/损坏的分片，最终文件名下会留下一个「看起来正常」的半截文件，
   // 用户拿去用才发现内容不全（探测脚本 t8 复现过：4000 字节的残留文件）。
   const partTmp = fsOps.tempPathFor(finalOut, 'merging');
-  try {
-    let mergedBytes = 0;
-    await new Promise<void>((resolve, reject) => {
-      const ws = fs.createWriteStream(partTmp, { flags: 'wx' });
-      ws.on('error', reject);
-      let i = 1, done = 0, failed = false, lastMergeEmit = 0, curRs: import('fs').ReadStream | null = null;
-      /* curRs：取消/失败时当前这一片的读流也要销毁，否则 fd 一直挂到进程退出 */
-      const fail = (e: unknown): void => {
-        if (failed) return;
-        failed = true;
-        try { if (curRs) curRs.destroy(); } catch (err) {}
-        try { ws.destroy(); } catch (err) {}
-        reject(e);
-      };
-      const next = (): void => {
-        if (failed) return;
-        if (i > parts) { ws.end(); ws.on('finish', () => { try { send('job:progress', { id, kind: 'merge', file: finalOut, done: declSize, total: declSize }); } catch (e) {} resolve(); }); return; }
-        const computedName = `${path.basename(safeName)}.part${String(i).padStart(String(parts).length, '0')}`;
-        const realName = existingNames.has(computedName) ? computedName : (partIndex.get(i) || computedName);
-        const part = path.join(dir, realName);
-        const rs = fs.createReadStream(part);
-        curRs = rs;
-        rs.on('data', (c: string | Buffer) => {
-          /* 【取消要能打断单个大分片】原来只能等这一片读完 */
-          if (cancelRef.canceled) return fail(new Error('已取消'));
-          done += c.length; mergedBytes += c.length;
-          const nowMerge = Date.now();
-          if (nowMerge - lastMergeEmit > 200) { lastMergeEmit = nowMerge; send('job:progress', { id, kind: 'merge', file: finalOut, done, total: declSize }); }
-        });
-        rs.on('end', () => { i++; next(); });
-        rs.on('error', (e) => fail(new Error(`分片缺失或无法读取：${path.basename(part)}`)));
-        rs.pipe(ws, { end: false });
-      };
-      next();
-    });
-    // 合并后的字节数必须与清单声明一致：不一致说明分片被改过或清单过期，
-    // 宁可报错也不要交出一个"看起来正常"的残缺文件。
-    // 空文件（declSize=0）同样必须严格为 0：原写法 `declSize > 0 && ...`
-    // 会让「清单说 0 字节、分片里却有内容」的损坏组合直接通过。
-    if (mergedBytes !== declSize) {
-      throw new Error(`合并结果大小不符：实际 ${mergedBytes} 字节，清单声明 ${declSize} 字节（分片可能已被修改）`);
-    }
-    await fsp.rename(partTmp, finalOut);
-  } catch (err) {
-    if (!err || (err as { code?: string }).code !== 'EEXIST') await fsp.rm(partTmp, { force: true }).catch(() => {});
-    throw err;
-  }
+  await writeMergedParts(partTmp, finalOut, parts, safeName, dir, existingNames, partIndex, declSize);
   // 返回真实体积，而不是清单里的声明值
   let realSize = 0;
   try { realSize = (await fsp.stat(finalOut)).size; } catch (e) {}
@@ -1053,18 +1030,68 @@ handle(CH.FS.DEDUPE, async (e: unknown, root: unknown, opts: Rec = {}) => {
   const id = 'dedupe' + ctx.nextJobSeq();
   jobs.set(id, { cancel: () => { cancelRef.canceled = true; } });
   setLatestCancelable(() => { cancelRef.canceled = true; });
+
+  async function quickHashFile(f: string): Promise<string> {
+    // 用异步文件句柄读头尾 8KB，避免大目录查重时阻塞主进程
+    const fh = await fsp.open(f, 'r');
+    try {
+      const sz = (await fh.stat()).size; const len = Math.min(8192, sz); const buf = Buffer.alloc(len * 2);
+      await fh.read(buf, 0, len, 0); await fh.read(buf, len, len, Math.max(0, sz - len));
+      return crypto.createHash('md5').update(buf).digest('hex');
+    } finally { await fh.close(); }
+  }
+  async function quickDedupe(candidatesIn: string[][], onHashed: () => void): Promise<string[][]> {
+    const quick = new Map<string, string[]>();
+    for (const group of candidatesIn) {
+      for (const f of group) {
+        if (cancelRef.canceled) throw new Error('已取消');
+        let k = 'err' + f; try { k = await quickHashFile(f); } catch (err) { /* 文件被删/锁定：跳过快筛 */ }
+        if (!quick.has(k)) quick.set(k, []);
+        quick.get(k)!.push(f); onHashed();
+      }
+    }
+    return [...quick.values()].filter(a => a.length > 1);
+  }
+  async function fullHashFile(f: string): Promise<string | null> {
+    if (cancelRef.canceled) throw new Error('已取消');
+    const h = crypto.createHash('md5');
+    try {
+      await new Promise<void>((res, rej) => {
+        const rs = fs.createReadStream(f); let settled = false;
+        const finish = (err?: unknown): void => {
+          if (settled) return; settled = true; try { rs.destroy(); } catch (e) {}
+          if (err) rej(err); else res();
+        };
+        rs.on('data', (c: string | Buffer) => { if (cancelRef.canceled) return finish(new Error('已取消')); h.update(c); });
+        rs.on('end', () => finish()); rs.on('error', (err) => finish(err));
+      });
+    } catch (err) {
+      if (cancelRef.canceled) throw new Error('已取消');
+      return null;
+    }
+    return h.digest('hex');
+  }
+  async function fullDedupe(candidatesIn: string[][], onHashed: () => void): Promise<string[][]> {
+    const full = new Map<string, string[]>();
+    for (const group of candidatesIn) {
+      for (const f of group) {
+        if (cancelRef.canceled) throw new Error('已取消');
+        const k = await fullHashFile(f); if (k === null) continue;
+        if (!full.has(k)) full.set(k, []);
+        full.get(k)!.push(f); onHashed();
+      }
+    }
+    return [...full.values()].filter(a => a.length > 1);
+  }
+
   try {
     const byKey = new Map<string, string[]>();
     let scanned = 0, lastEmit = Date.now();
     await walkDir(scanRoot, { _cancelRef: cancelRef }, async (item) => {
       if (item.type !== 'file') return;
-      scanned++;
-      const now = Date.now();
+      scanned++; const now = Date.now();
       if (now - lastEmit > 300) { lastEmit = now; send('job:progress', { id, kind: 'dedupe', files: scanned }); }
-      let key: string;
-      if (mode === 'name') key = path.basename(item.path).toLowerCase();
-      else if (mode === 'size') key = 's' + item.size;
-      else key = 's' + item.size;
+      const key = mode === 'name' ? path.basename(item.path).toLowerCase() : 's' + item.size;
       if (mode !== 'name' && item.size === 0 && mode === 'content') return;
       if (!byKey.has(key)) byKey.set(key, []);
       byKey.get(key)!.push(item.path);
@@ -1076,85 +1103,17 @@ handle(CH.FS.DEDUPE, async (e: unknown, root: unknown, opts: Rec = {}) => {
       const emitHash = (): void => {
         const now = Date.now();
         if (now - lastHashEmit < 300) return;
-        lastHashEmit = now;
-        try { send('job:progress', { id, kind: 'dedupe', files: scanned, phase: 'hash', hashed }); } catch (err) {}
+        lastHashEmit = now; try { send('job:progress', { id, kind: 'dedupe', files: scanned, phase: 'hash', hashed }); } catch (err) {}
       };
-      // quick filter: head+tail hash
-      const quick = new Map<string, string[]>();
-      for (const group of candidates) {
-        for (const f of group) {
-          if (cancelRef.canceled) throw new Error('已取消');
-          let k = 'err' + f;
-          try {
-            // 用异步文件句柄读头尾 8KB，避免大目录查重时阻塞主进程
-            const fh = await fsp.open(f, 'r');
-            try {
-              const sz = (await fh.stat()).size;
-              const len = Math.min(8192, sz);
-              const buf = Buffer.alloc(len * 2);
-              await fh.read(buf, 0, len, 0);
-              await fh.read(buf, len, len, Math.max(0, sz - len));
-              k = crypto.createHash('md5').update(buf).digest('hex');
-            } finally { await fh.close(); }
-          } catch (err) { /* 文件被删/锁定：跳过快筛 */ }
-          if (!quick.has(k)) quick.set(k, []);
-          quick.get(k)!.push(f);
-          hashed++;
-          emitHash();
-        }
-      }
-      candidates = [...quick.values()].filter(a => a.length > 1);
-      hashed = 0;
-      // full hash
-      const full = new Map<string, string[]>();
-      for (const group of candidates) {
-        for (const f of group) {
-          if (cancelRef.canceled) throw new Error('已取消');
-          const h = crypto.createHash('md5');
-          try {
-            await new Promise<void>((res, rej) => {
-              const rs = fs.createReadStream(f);
-              let settled = false;
-              const finish = (err?: unknown): void => {
-                if (settled) return;
-                settled = true;
-                try { rs.destroy(); } catch (e) {}
-                if (err) rej(err); else res();
-              };
-              rs.on('data', (c: string | Buffer) => {
-                if (cancelRef.canceled) return finish(new Error('已取消'));
-                h.update(c);
-              });
-              rs.on('end', () => finish());
-              rs.on('error', (err) => finish(err));
-            });
-          } catch (err) {
-            if (cancelRef.canceled) throw new Error('已取消');
-            continue;
-          }
-          const k = h.digest('hex');
-          if (!full.has(k)) full.set(k, []);
-          full.get(k)!.push(f);
-          hashed++;
-          emitHash();
-        }
-      }
-      candidates = [...full.values()].filter(a => a.length > 1);
+      candidates = await quickDedupe(candidates, () => { hashed++; emitHash(); }); hashed = 0;
+      candidates = await fullDedupe(candidates, () => { hashed++; emitHash(); });
     }
     const groups: Array<{ size: number; totalSize: number; waste: number; hash: string; files: string[]; sizes: number[] }> = [];
     for (const files of candidates) {
-      // 按名称分组时组内各文件大小可以不同，必须逐个统计，否则「可省空间」会失真。
-      // 保守估计：删掉除「最大一份」外的其余文件，因此可省 = 组内总和 - 最大文件大小。
-      // 【批量 stat】名称模式下候选可能有几千个文件，串行 stat 是纯等待；statSizes
-      // 16 路并发、失败按 0 计，与原来的 catch→0 语义一致。
-      const sizeMap = await statSizes(fsp, files);
-      const sizes = files.map((f) => sizeMap.get(f) || 0);
-      const groupSize = sizes.reduce((a, b) => a + b, 0);
-      const maxSize = sizes.reduce((a, b) => (a > b ? a : b), 0);
-      groups.push({
-        size: maxSize, totalSize: groupSize, waste: Math.max(0, groupSize - maxSize),
-        hash: mode === 'content' ? 'md5' : mode, files, sizes
-      });
+      // 按名称分组时组内各文件大小可以不同，须逐个统计；可省空间按组内总和减最大一份保守估计。
+      const sizeMap = await statSizes(fsp, files); const sizes = files.map((f) => sizeMap.get(f) || 0);
+      const groupSize = sizes.reduce((a, b) => a + b, 0); const maxSize = sizes.reduce((a, b) => (a > b ? a : b), 0);
+      groups.push({ size: maxSize, totalSize: groupSize, waste: Math.max(0, groupSize - maxSize), hash: mode === 'content' ? 'md5' : mode, files, sizes });
     }
     groups.sort((a, b) => b.waste - a.waste);
     return { groups, mode, totalWasted: groups.reduce((s, g) => s + g.waste, 0) };
