@@ -185,91 +185,93 @@ function subtleCrypto(): SubtleCrypto {
 
 type KeyInput = BufferSource | JsonWebKey;
 
-async function importVerifyKey(meta: JwtAlgMeta, keyInput: unknown): Promise<CryptoKey> {
+function parseJwk(text: string): JsonWebKey {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); }
+  catch (e) { throw new Error('JWK 不是合法 JSON：' + errMsg(e)); }
+  if (!parsed || typeof parsed !== 'object') throw new Error('JWK 必须是 JSON 对象');
+  const jwk = parsed as Record<string, unknown>;
+  if (jwk.kty !== 'RSA' && jwk.kty !== 'EC') throw new Error('JWK 的 kty 必须是 RSA 或 EC');
+  if (jwk.d) throw new Error('JWK 里包含私钥参数 d，请改用公钥 JWK');
+  return parsed as JsonWebKey;
+}
+
+async function importAsymmetricKey(meta: JwtAlgMeta, keyData: KeyInput, isJwk: boolean): Promise<CryptoKey> {
   const subtle = subtleCrypto();
+  const keyAs = keyData as unknown as BufferSource;
+  const alg = meta.kind === 'rsa' ? { name: 'RSASSA-PKCS1-v1_5', hash: meta.hash }
+    : meta.kind === 'pss' ? { name: 'RSA-PSS', hash: meta.hash }
+      : { name: 'ECDSA', namedCurve: meta.curve! };
+  return isJwk ? subtle.importKey('jwk', keyData as JsonWebKey, alg, false, ['verify'])
+    : subtle.importKey('spki', keyAs, alg, false, ['verify']);
+}
+
+async function importVerifyKey(meta: JwtAlgMeta, keyInput: unknown): Promise<CryptoKey> {
   const text = String(keyInput == null ? '' : keyInput).trim();
   if (!text) throw new Error('请输入验签密钥（公钥或 HMAC 密钥）');
   if (meta.kind === 'hmac') {
     const raw = utf8Bytes(text);
-    return subtle.importKey('raw', raw as unknown as BufferSource, { name: 'HMAC', hash: meta.hash }, false, ['verify']);
+    return subtleCrypto().importKey('raw', raw as unknown as BufferSource, { name: 'HMAC', hash: meta.hash }, false, ['verify']);
   }
-  let keyData: KeyInput;
-  if (text.startsWith('{')) {
-    let parsed: unknown;
-    try { parsed = JSON.parse(text); }
-    catch (e) { throw new Error('JWK 不是合法 JSON：' + errMsg(e)); }
-    if (!parsed || typeof parsed !== 'object') throw new Error('JWK 必须是 JSON 对象');
-    const jwk = parsed as Record<string, unknown>;
-    if (jwk.kty !== 'RSA' && jwk.kty !== 'EC') throw new Error('JWK 的 kty 必须是 RSA 或 EC');
-    if (jwk.d) throw new Error('JWK 里包含私钥参数 d，请改用公钥 JWK');
-    keyData = parsed as JsonWebKey;
-  } else {
-    keyData = pemToDer(text) as unknown as BufferSource;
+  if (text.startsWith('{')) return importAsymmetricKey(meta, parseJwk(text), true);
+  return importAsymmetricKey(meta, pemToDer(text) as unknown as BufferSource, false);
+}
+
+function errorMessage(e: unknown): string {
+  return e && typeof e === 'object' && 'message' in e ? String((e as { message?: unknown }).message) : String(e);
+}
+
+function badTokenResult(e: unknown): VerifyResult {
+  return { ok: false, alg: '', header: null, payload: null, reason: 'bad-token', message: '令牌无法解析：' + errorMessage(e) };
+}
+
+function algorithmFailure(alg: unknown, meta: JwtAlgMeta | undefined, parsed: ParsedJwt): VerifyResult | null {
+  if (typeof alg !== 'string' || !meta) {
+    return { ok: false, alg: String(alg || ''), header: parsed.header, payload: parsed.payload, reason: 'unsupported-alg',
+      message: alg === 'none' ? '不接受 alg=none 的未签名令牌' : '不支持的签名算法：' + String(alg || '(缺失)') };
   }
-  const isJwk = text.startsWith('{');
-  const keyAs = keyData as unknown as BufferSource;
-  if (meta.kind === 'rsa') {
-    const alg = { name: 'RSASSA-PKCS1-v1_5', hash: meta.hash };
-    return isJwk ? subtle.importKey('jwk', keyData as JsonWebKey, alg, false, ['verify'])
-      : subtle.importKey('spki', keyAs, alg, false, ['verify']);
-  }
-  if (meta.kind === 'pss') {
-    const alg = { name: 'RSA-PSS', hash: meta.hash };
-    return isJwk ? subtle.importKey('jwk', keyData as JsonWebKey, alg, false, ['verify'])
-      : subtle.importKey('spki', keyAs, alg, false, ['verify']);
-  }
-  const alg = { name: 'ECDSA', namedCurve: meta.curve! };
-  return isJwk ? subtle.importKey('jwk', keyData as JsonWebKey, alg, false, ['verify'])
-    : subtle.importKey('spki', keyAs, alg, false, ['verify']);
+  return null;
+}
+
+function verifyParams(meta: JwtAlgMeta): AlgorithmIdentifier | RsaPssParams | EcdsaParams {
+  if (meta.kind === 'hmac') return { name: 'HMAC', hash: meta.hash };
+  if (meta.kind === 'rsa') return { name: 'RSASSA-PKCS1-v1_5' };
+  if (meta.kind === 'pss') return { name: 'RSA-PSS', saltLength: meta.salt! };
+  return { name: 'ECDSA', hash: meta.hash };
+}
+
+async function verifySignature(meta: JwtAlgMeta, parsed: ParsedJwt, keyInput: unknown): Promise<boolean> {
+  const key = await importVerifyKey(meta, keyInput);
+  const subtle = subtleCrypto();
+  const data = utf8Bytes(parsed.signingInput) as unknown as BufferSource;
+  const sigBytes = parsed.signature as unknown as BufferSource;
+  return Boolean(await subtle.verify(verifyParams(meta), key, sigBytes, data));
 }
 
 export async function verify(token: unknown, keyInput: unknown, opts?: VerifyOptions): Promise<VerifyResult> {
   const options = opts || {};
   let parsed: ParsedJwt;
   try { parsed = parse(token); }
-  catch (e) {
-    return { ok: false, alg: '', header: null, payload: null, reason: 'bad-token',
-      message: '令牌无法解析：' + (e && typeof e === 'object' && 'message' in e ? String((e as { message?: unknown }).message) : String(e)) };
-  }
+  catch (e) { return badTokenResult(e); }
   const alg = parsed.header.alg;
   const meta = typeof alg === 'string' ? ALGS[alg] : undefined;
-  if (typeof alg !== 'string' || !meta) {
-    return { ok: false, alg: String(alg || ''), header: parsed.header, payload: parsed.payload, reason: 'unsupported-alg',
-      message: alg === 'none' ? '不接受 alg=none 的未签名令牌' : '不支持的签名算法：' + String(alg || '(缺失)') };
-  }
+  const algError = algorithmFailure(alg, meta, parsed);
+  if (algError) return algError;
   if (options.expectedAlg && options.expectedAlg !== alg) {
-    return { ok: false, alg, header: parsed.header, payload: parsed.payload, reason: 'alg-mismatch',
-      message: '令牌声明算法 ' + alg + ' 与预期 ' + options.expectedAlg + ' 不一致' };
+    return { ok: false, alg: alg as string, header: parsed.header, payload: parsed.payload, reason: 'alg-mismatch',
+      message: '令牌声明算法 ' + String(alg) + ' 与预期 ' + options.expectedAlg + ' 不一致' };
   }
   if (!parsed.signature.length) {
-    return { ok: false, alg, header: parsed.header, payload: parsed.payload, reason: 'no-signature', message: '令牌没有签名段' };
+    return { ok: false, alg: alg as string, header: parsed.header, payload: parsed.payload, reason: 'no-signature', message: '令牌没有签名段' };
   }
   try {
-    const key = await importVerifyKey(meta, keyInput);
-    const subtle = subtleCrypto();
-    const data = utf8Bytes(parsed.signingInput) as unknown as BufferSource;
-    const sigBytes = parsed.signature as unknown as BufferSource;
-    let params: AlgorithmIdentifier | RsaPssParams | EcdsaParams;
-    let ok: boolean;
-    if (meta.kind === 'hmac') {
-      params = { name: 'HMAC', hash: meta.hash };
-      ok = await subtle.verify(params, key, sigBytes, data);
-    } else if (meta.kind === 'rsa') {
-      params = { name: 'RSASSA-PKCS1-v1_5' };
-      ok = await subtle.verify(params, key, sigBytes, data);
-    } else if (meta.kind === 'pss') {
-      params = { name: 'RSA-PSS', saltLength: meta.salt! };
-      ok = await subtle.verify(params, key, sigBytes, data);
-    } else {
-      params = { name: 'ECDSA', hash: meta.hash };
-      ok = await subtle.verify(params, key, sigBytes, data);
-    }
-    return { ok: Boolean(ok), alg, header: parsed.header, payload: parsed.payload,
+    const ok = await verifySignature(meta!, parsed, keyInput);
+    return { ok, alg: alg as string, header: parsed.header, payload: parsed.payload,
       reason: ok ? '' : 'bad-signature',
       message: ok ? '签名验证通过' : '签名不匹配：密钥不对，或令牌被篡改' };
   } catch (e) {
-    return { ok: false, alg, header: parsed.header, payload: parsed.payload,
-      reason: 'key-error', message: '验签失败：' + (e && typeof e === 'object' && 'message' in e ? String((e as { message?: unknown }).message) : String(e)) };
+    return { ok: false, alg: alg as string, header: parsed.header, payload: parsed.payload,
+      reason: 'key-error', message: '验签失败：' + errorMessage(e) };
   }
 }
 

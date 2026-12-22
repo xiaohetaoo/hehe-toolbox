@@ -50,6 +50,29 @@ function parseNumber(token: string, min: number, max: number, names: string[] | 
   throw new Error(label + '无法识别：' + token);
 }
 
+function splitStep(item: string, label: string): { range: string; step: number } {
+  const slash = item.indexOf('/');
+  if (slash < 0) return { range: item, step: 1 };
+  const range = item.slice(0, slash).trim();
+  const stepText = item.slice(slash + 1).trim();
+  if (!/^\d+$/.test(stepText) || Number(stepText) <= 0) throw new Error(label + '的步长必须是正整数：' + stepText);
+  return { range, step: Number(stepText) };
+}
+
+function parseFieldRange(range: string, hasStep: boolean, min: number, max: number, names: string[] | null, label: string): [number, number] {
+  if (range === '*') return [min, max];
+  if (!range.includes('-')) {
+    const start = parseNumber(range, min, max, names, label);
+    return [start, hasStep ? max : start];
+  }
+  const seg = range.split('-');
+  if (seg.length !== 2) throw new Error(label + '的区间格式错误：' + range);
+  const start = parseNumber(seg[0]!.trim(), min, max, names, label);
+  const end = parseNumber(seg[1]!.trim(), min, max, names, label);
+  if (start > end) throw new Error(label + '的区间起点大于终点：' + range);
+  return [start, end];
+}
+
 function parseField(raw: unknown, min: number, max: number, names: string[] | null, label: string): number[] {
   const text = String(raw ?? '').trim();
   if (!text) throw new Error(label + '不能为空');
@@ -57,27 +80,8 @@ function parseField(raw: unknown, min: number, max: number, names: string[] | nu
   for (const part of text.split(',')) {
     const item = part.trim();
     if (!item) throw new Error(label + '有空的列表项');
-    let range = item, step = 1;
-    const slash = item.indexOf('/');
-    if (slash >= 0) {
-      range = item.slice(0, slash).trim();
-      const stepText = item.slice(slash + 1).trim();
-      if (!/^\d+$/.test(stepText) || Number(stepText) <= 0) throw new Error(label + '的步长必须是正整数：' + stepText);
-      step = Number(stepText);
-    }
-    let start: number, end: number;
-    if (range === '*') {
-      start = min; end = max;
-    } else if (range.includes('-')) {
-      const seg = range.split('-');
-      if (seg.length !== 2) throw new Error(label + '的区间格式错误：' + range);
-      start = parseNumber(seg[0]!.trim(), min, max, names, label);
-      end = parseNumber(seg[1]!.trim(), min, max, names, label);
-      if (start > end) throw new Error(label + '的区间起点大于终点：' + range);
-    } else {
-      start = parseNumber(range, min, max, names, label);
-      end = slash >= 0 ? max : start;
-    }
+    const { range, step } = splitStep(item, label);
+    const [start, end] = parseFieldRange(range, item.includes('/'), min, max, names, label);
     for (let v = start; v <= end; v += step) values.add(v);
   }
   if (label === '周' && values.has(7)) {
@@ -121,12 +125,30 @@ function dayMatches(parsed: ParsedCron, date: Date): boolean {
   return true;
 }
 
+function validDateParts(date: Date, y: number, m: number, d: number): boolean {
+  return date.getFullYear() === y && date.getMonth() === m && date.getDate() === d;
+}
+
+function collectDayRuns(parsed: ParsedCron, day: Date, offset: number, start: Date, out: Date[], want: number): void {
+  const hours = parsed.fields.hour;
+  const minutes = parsed.fields.minute;
+  const y = day.getFullYear(), m = day.getMonth(), d = day.getDate();
+  for (const hh of hours) {
+    for (const mm of minutes) {
+      if (out.length >= want) return;
+      if (offset === 0 && (hh < start.getHours() || (hh === start.getHours() && mm < start.getMinutes()))) continue;
+      const cand = new Date(y, m, d, hh, mm, 0, 0);
+      if (!validDateParts(cand, y, m, d) || cand.getHours() !== hh || cand.getMinutes() !== mm) continue;
+      if (cand.getTime() < start.getTime()) continue;
+      out.push(cand);
+    }
+  }
+}
+
 export function nextRuns(expr: string | ParsedCron, count?: number, fromDate?: Date): Date[] {
   const parsed = typeof expr === 'string' ? parse(expr) : expr;
   const want = count != null && Number.isInteger(count) && count > 0 ? count : 5;
   const from = fromDate instanceof Date && !isNaN(fromDate.getTime()) ? fromDate : new Date();
-  const hours = parsed.fields.hour;
-  const minutes = parsed.fields.minute;
   const out: Date[] = [];
   const start = new Date(from.getTime());
   start.setSeconds(0, 0);
@@ -137,20 +159,7 @@ export function nextRuns(expr: string | ParsedCron, count?: number, fromDate?: D
     const day = new Date(baseY, baseM, baseD + offset);
     if (!parsed.fields.month.includes(day.getMonth() + 1)) continue;
     if (!dayMatches(parsed, day)) continue;
-    const y = day.getFullYear(), m = day.getMonth(), d = day.getDate();
-    for (const hh of hours) {
-      if (offset === 0 && (hh < start.getHours())) continue;
-      for (const mm of minutes) {
-        if (offset === 0 && hh === start.getHours() && mm < start.getMinutes()) continue;
-        const cand = new Date(y, m, d, hh, mm, 0, 0);
-        if (cand.getFullYear() !== y || cand.getMonth() !== m || cand.getDate() !== d
-          || cand.getHours() !== hh || cand.getMinutes() !== mm) continue;
-        if (cand.getTime() < start.getTime()) continue;
-        out.push(cand);
-        if (out.length >= want) break;
-      }
-      if (out.length >= want) break;
-    }
+    collectDayRuns(parsed, day, offset, start, out, want);
   }
   return out;
 }

@@ -47,50 +47,54 @@ export function formatIPv4(value: bigint | number): string {
   return parts.join('.');
 }
 
-export function parseIPv6(text: unknown): bigint {
-  let s = String(text || '').trim().toLowerCase();
-  if (!s || !/^[0-9a-f:.]+$/.test(s)) throw new Error('IPv6 地址包含非法字符');
-  if (s.includes(':::')) throw new Error('IPv6 不允许连续三个冒号');
-  let tailV4: [bigint, bigint] | null = null;
-  if (s.includes('.')) {
-    const idx = s.lastIndexOf(':');
-    if (idx < 0) throw new Error('IPv6 里的 IPv4 尾部格式错误');
-    const v4 = parseIPv4(s.slice(idx + 1));
-    tailV4 = [(v4 >> 16n) & 0xffffn, v4 & 0xffffn];
-    s = s.slice(0, idx + 1) + 'v4';
+function extractV4Tail(s: string): { text: string; tailV4: [bigint, bigint] | null } {
+  if (!s.includes('.')) return { text: s, tailV4: null };
+  const idx = s.lastIndexOf(':');
+  if (idx < 0) throw new Error('IPv6 里的 IPv4 尾部格式错误');
+  const v4 = parseIPv4(s.slice(idx + 1));
+  return { text: s.slice(0, idx + 1) + 'v4', tailV4: [(v4 >> 16n) & 0xffffn, v4 & 0xffffn] };
+}
+
+function expandV6Groups(part: string, tailV4: [bigint, bigint] | null): string[] {
+  const arr = part === '' ? [] : part.split(':');
+  const out: string[] = [];
+  for (const g of arr) {
+    if (g === 'v4') {
+      if (!tailV4) throw new Error('IPv6 里出现未知占位');
+      out.push(tailV4[0].toString(16), tailV4[1].toString(16));
+    } else out.push(g);
   }
+  return out;
+}
+
+function assembleV6Groups(lg: string[], rg: string[], hasDoubleColon: boolean): string[] {
+  if (!hasDoubleColon) {
+    if (lg.length !== 8) throw new Error('IPv6 缺少 :: 时必须有 8 组');
+    return lg;
+  }
+  if (lg.length + rg.length > 7) throw new Error('IPv6 的 :: 展开后超过 8 组');
+  return [...lg, ...Array<string>(8 - lg.length - rg.length).fill('0'), ...rg];
+}
+
+function validateV6Group(g: string): void {
+  if (!/^[0-9a-f]{1,4}$/.test(g)) throw new Error('IPv6 组不是 1–4 位十六进制：' + g);
+}
+
+export function parseIPv6(text: unknown): bigint {
+  const raw = String(text || '').trim().toLowerCase();
+  if (!raw || !/^[0-9a-f:.]+$/.test(raw)) throw new Error('IPv6 地址包含非法字符');
+  if (raw.includes(':::')) throw new Error('IPv6 不允许连续三个冒号');
+  const { text: s, tailV4 } = extractV4Tail(raw);
   const dbl = s.indexOf('::');
   if (dbl !== -1 && s.indexOf('::', dbl + 1) !== -1) throw new Error('IPv6 只能有一个 ::');
   const left = dbl === -1 ? s : s.slice(0, dbl);
   const right = dbl === -1 ? '' : s.slice(dbl + 2);
-  const splitGroups = (part: string): string[] => (part === '' ? [] : part.split(':'));
-  let lg = splitGroups(left.replace(/:$/, ''));
-  let rg = splitGroups(right.replace(/^:/, ''));
   if (dbl === -1 && s.endsWith(':')) throw new Error('IPv6 不能以单个冒号结尾');
   if (dbl === -1 && s.startsWith(':')) throw new Error('IPv6 不能以单个冒号开头');
-  const expandV4 = (arr: string[]): string[] => {
-    const out: string[] = [];
-    for (const g of arr) {
-      if (g === 'v4') {
-        if (!tailV4) throw new Error('IPv6 里出现未知占位');
-        out.push(tailV4[0].toString(16), tailV4[1].toString(16));
-      } else out.push(g);
-    }
-    return out;
-  };
-  lg = expandV4(lg); rg = expandV4(rg);
-  const validate = (g: string): void => {
-    if (!/^[0-9a-f]{1,4}$/.test(g)) throw new Error('IPv6 组不是 1–4 位十六进制：' + g);
-  };
-  lg.forEach(validate); rg.forEach(validate);
-  let groups: string[];
-  if (dbl === -1) {
-    if (lg.length !== 8) throw new Error('IPv6 缺少 :: 时必须有 8 组');
-    groups = lg;
-  } else {
-    if (lg.length + rg.length > 7) throw new Error('IPv6 的 :: 展开后超过 8 组');
-    groups = [...lg, ...Array<string>(8 - lg.length - rg.length).fill('0'), ...rg];
-  }
+  const lg = expandV6Groups(left.replace(/:$/, ''), tailV4);
+  const rg = expandV6Groups(right.replace(/^:/, ''), tailV4);
+  lg.forEach(validateV6Group); rg.forEach(validateV6Group);
+  const groups = assembleV6Groups(lg, rg, dbl !== -1);
   let value = 0n;
   for (const g of groups) value = (value << 16n) | BigInt(parseInt(g, 16));
   return value;
@@ -125,16 +129,7 @@ function v4MaskToPrefix(mask: number | bigint): number {
   return prefix;
 }
 
-export function parseCidr(input: unknown): ParsedCidr {
-  const s = String(input || '').trim();
-  if (!s) throw new Error('请输入 IP 或 CIDR，例如 192.168.1.10/24');
-  const slash = s.indexOf('/');
-  const addrText = slash >= 0 ? s.slice(0, slash).trim() : s;
-  const prefixText = slash >= 0 ? s.slice(slash + 1).trim() : '';
-  const isV4 = addrText.includes('.') && !addrText.includes(':');
-  const family: 4 | 6 = isV4 ? 4 : 6;
-  const bits: 32 | 128 = isV4 ? 32 : 128;
-  const address = isV4 ? parseIPv4(addrText) : parseIPv6(addrText);
+function parsePrefixPart(prefixText: string, isV4: boolean, family: 4 | 6, bits: 32 | 128): number {
   let prefix: number;
   if (!prefixText) prefix = bits;
   else if (isV4 && prefixText.includes('.')) prefix = v4MaskToPrefix(parseIPv4(prefixText));
@@ -145,6 +140,20 @@ export function parseCidr(input: unknown): ParsedCidr {
   if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits) {
     throw new Error('前缀长度超出范围：IPv' + family + ' 必须在 0–' + bits + ' 之间');
   }
+  return prefix;
+}
+
+export function parseCidr(input: unknown): ParsedCidr {
+  const s = String(input || '').trim();
+  if (!s) throw new Error('请输入 IP 或 CIDR，例如 192.168.1.10/24');
+  const slash = s.indexOf('/');
+  const addrText = slash >= 0 ? s.slice(0, slash).trim() : s;
+  const prefixText = slash >= 0 ? s.slice(slash + 1).trim() : '';
+  const isV4 = addrText.includes('.') && !addrText.includes(':');
+  const family: 4 | 6 = isV4 ? 4 : 6;
+  const bits: 32 | 128 = isV4 ? 32 : 128;
+  const address = isV4 ? parseIPv4(addrText) : parseIPv6(addrText);
+  const prefix = parsePrefixPart(prefixText, isV4, family, bits);
   return { family, bits, address, prefix, addrText };
 }
 

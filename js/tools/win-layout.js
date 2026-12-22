@@ -44,66 +44,59 @@ const LAYOUTS = {
  * @param {number} [gap]  窗口之间的间距
  * @returns {Array<{x:number,y:number,width:number,height:number}>}
  */
-function computeLayout(kind, area, count, gap) {
-  const g = Math.max(0, gap == null ? 8 : gap);
-  const ax = Math.round(area.x), ay = Math.round(area.y);
-  const aw = Math.round(area.width), ah = Math.round(area.height);
-  const n = Math.max(1, Math.min(8, count | 0));
+function stackLayout(n, ax, ay, aw, ah) {
   const out = [];
+  const w = Math.round(aw * 0.7), h = Math.round(ah * 0.7);
+  const step = Math.min(32, Math.floor(Math.min(aw, ah) * 0.05));
+  for (let i = 0; i < n; i++) out.push({ x: ax + step * i, y: ay + step * i, width: w, height: h });
+  return out;
+}
 
-  /* 层叠：不铺满，用固定 70% 尺寸 + 每层偏移，让所有标题栏都露出来 */
-  if (kind === 'stack') {
-    const w = Math.round(aw * 0.7), h = Math.round(ah * 0.7);
-    const step = Math.min(32, Math.floor(Math.min(aw, ah) * 0.05));
-    for (let i = 0; i < n; i++) {
-      out.push({
-        x: ax + step * i, y: ay + step * i,
-        width: w, height: h,
-      });
-    }
-    return out;
+function mainLeftLayout(n, ax, ay, aw, ah, g) {
+  if (n === 1) return [{ x: ax, y: ay, width: aw, height: ah }];
+  const out = [];
+  const leftW = Math.round((aw - g) / 2);
+  const rightW = aw - g - leftW;
+  out.push({ x: ax, y: ay, width: leftW, height: ah });
+  const rest = n - 1;
+  const cellH = Math.floor((ah - g * (rest - 1)) / rest);
+  for (let i = 0; i < rest; i++) {
+    const y = ay + i * (cellH + g);
+    out.push({ x: ax + leftW + g, y, width: rightW, height: i === rest - 1 ? (ay + ah - y) : cellH });
   }
+  return out;
+}
 
-  /* 主窗左、其余右列：窗口数 > 1 时才有意义 */
-  if (kind === 'main-left') {
-    if (n === 1) return [{ x: ax, y: ay, width: aw, height: ah }];
-    const leftW = Math.round((aw - g) / 2);
-    const rightW = aw - g - leftW;
-    out.push({ x: ax, y: ay, width: leftW, height: ah });
-    const rest = n - 1;
-    const cellH = Math.floor((ah - g * (rest - 1)) / rest);
-    for (let i = 0; i < rest; i++) {
-      /* 最后一个吃掉余数，避免底部留 1-2px 缝隙 */
-      const isLast = i === rest - 1;
-      const y = ay + i * (cellH + g);
-      out.push({
-        x: ax + leftW + g, y,
-        width: rightW, height: isLast ? (ay + ah - y) : cellH,
-      });
-    }
-    return out;
-  }
-
+function slotLayout(kind, n, ax, ay, aw, ah, g) {
+  const out = [];
   const def = LAYOUTS[kind] || LAYOUTS['v-split'];
   const slots = def.slots || LAYOUTS['v-split'].slots;
-  /* 槽位不够时循环复用（4 窗口用分屏布局 = 两两重叠，比不动好） */
   for (let i = 0; i < n; i++) {
     const s = slots[i % slots.length];
     const x = Math.round(ax + s[0] * aw);
     const y = Math.round(ay + s[1] * ah);
     const w = Math.round(s[2] * aw);
     const h = Math.round(s[3] * ah);
-    /* 间距只在内侧收：左右各半的格子，右格左边缘内缩 gap，
-     * 左格右边缘也内缩 —— 这样两格之间才有缝，且不会超出屏幕。 */
     const isRightCol = s[0] > 0;
     const isBottomRow = s[1] > 0;
-    const dx = isRightCol ? Math.round(g / 2) : 0;
-    const dy = isBottomRow ? Math.round(g / 2) : 0;
-    const dw = (isRightCol ? -Math.round(g / 2) : (s[0] === 0 && s[2] < 1 ? -Math.round(g / 2) : 0));
-    const dh = (isBottomRow ? -Math.round(g / 2) : (s[1] === 0 && s[3] < 1 ? -Math.round(g / 2) : 0));
+    const halfGap = Math.round(g / 2);
+    const dx = isRightCol ? halfGap : 0;
+    const dy = isBottomRow ? halfGap : 0;
+    const dw = isRightCol || (s[0] === 0 && s[2] < 1) ? -halfGap : 0;
+    const dh = isBottomRow || (s[1] === 0 && s[3] < 1) ? -halfGap : 0;
     out.push({ x: x + dx, y: y + dy, width: w + dw, height: h + dh });
   }
   return out;
+}
+
+function computeLayout(kind, area, count, gap) {
+  const g = Math.max(0, gap == null ? 8 : gap);
+  const ax = Math.round(area.x), ay = Math.round(area.y);
+  const aw = Math.round(area.width), ah = Math.round(area.height);
+  const n = Math.max(1, Math.min(8, count | 0));
+  if (kind === 'stack') return stackLayout(n, ax, ay, aw, ah);
+  if (kind === 'main-left') return mainLeftLayout(n, ax, ay, aw, ah, g);
+  return slotLayout(kind, n, ax, ay, aw, ah, g);
 }
 
 /* ---------- 2. Win32 调用（沿用 winmgr 的 Add-Type 模式） ---------- */

@@ -60,112 +60,117 @@
         }
       }
 
+      function appendLimitations(r) {
+        if (!r.limitations || !r.limitations.length) return;
+        const limCard = div('card');
+        limCard.appendChild(div('card-title', h('span', { class: 'tag tag-orange', style: { marginRight: '8px' } }, T('数据可用性'))));
+        for (const l of r.limitations) {
+          limCard.appendChild(div('field-hint', { style: { marginTop: '4px' } }, l));
+        }
+        if (!r.isAdmin) {
+          limCard.appendChild(div('form-row', { style: { marginTop: '8px' } },
+            h('span', { class: 'field-hint' }, T('想再试一次？用「以管理员身份运行」重启本程序后重新读取。'))));
+        }
+        resultBox.appendChild(limCard);
+      }
+
+      function levelMeta(lv) {
+        return {
+          ok: { cls: 'tag-green', txt: T('读数正常') },
+          warn: { cls: 'tag-orange', txt: T('值得注意') },
+          bad: { cls: 'tag-red', txt: T('可能有问题') },
+          unknown: { cls: 'tag', txt: T('无法评估') },
+        }[lv] || { cls: 'tag', txt: lv };
+      }
+
+      function diskRows(d) {
+        return [
+          { k: T('型号'), v: d.model || NA() },
+          { k: T('介质类型'), v: d.mediaType || NA() },
+          { k: T('接口'), v: d.busType || NA() },
+          { k: T('容量'), v: d.size != null ? fmtBytes(d.size) : NA() },
+          { k: T('系统健康状态'), v: d.healthStatus || NA() },
+          { k: T('运行状态'), v: d.operationalStatus || NA() },
+          { k: T('温度'), v: val(d.temperature, '°C') },
+          { k: T('通电时长'), v: d.powerOnHours != null ? T('{h} 小时（约 {d} 天）', { h: d.powerOnHours, d: Math.round(d.powerOnHours / 24) }) : NA() },
+          { k: T('已用寿命'), v: d.wear != null ? d.wear + '%' : NA() },
+          { k: T('累计读错误'), v: val(d.readErrors) },
+          { k: T('累计写错误'), v: val(d.writeErrors) },
+          { k: T('启停次数'), v: val(d.startStop) },
+        ];
+      }
+
+      function appendVerdict(card, d, lv) {
+        if (!d.verdict) return;
+        const vBox = div('', {
+          style: {
+            marginTop: '8px', padding: '8px 10px', borderRadius: '6px',
+            /* 【用 --bg-2 而不是那个不存在的 --fill 系列变量】
+             * 整条 background 在计算期失效，结论框背景透明，
+             * 与周边卡片视觉不一致（而且控制台零报错）。详见 test-css-vars。 */
+            background: 'var(--bg-2)',
+            borderLeft: '3px solid ' + ({
+              ok: 'var(--success)', warn: 'var(--warning)', bad: 'var(--danger)',
+              unknown: 'var(--text-3)',
+            }[lv] || 'var(--text-3)'),
+          },
+        });
+        vBox.appendChild(div('', { style: { fontWeight: 600, fontSize: '13px' } }, T('结论')));
+        vBox.appendChild(div('field-hint', { style: { marginTop: '3px' } }, d.verdict.text));
+        card.appendChild(vBox);
+      }
+
+      function appendEstimate(card, d) {
+        if (d.estimate) {
+          const eBox = div('', { style: { marginTop: '8px' } });
+          eBox.appendChild(div('', { style: { fontSize: '13px', fontWeight: 600 } }, T('寿命估算')));
+          eBox.appendChild(div('field-hint', { style: { marginTop: '2px' } }, d.estimate.text));
+          if (d.estimate.caveat) {
+            eBox.appendChild(div('field-hint', { style: { marginTop: '2px', color: 'var(--text-2)' } }, d.estimate.caveat));
+          }
+          card.appendChild(eBox);
+        } else if (!d.hasSmart) {
+          card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-2)' } },
+            T('没有寿命估算：本机读不到厂商上报的磨损百分比。任何在此情况下给出的「剩余 X%」都是猜的。')));
+        }
+        if (d.missingFields && d.missingFields.length) {
+          card.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
+            T('本机取不到：{list}', { list: d.missingFields.join(T('、')) })));
+        }
+      }
+
+      function appendDiskCard(d) {
+        const card = div('card');
+        const lv = d.verdict ? d.verdict.level : 'unknown';
+        const meta = levelMeta(lv);
+        const title = div('card-title');
+        title.appendChild(h('span', null, d.model || T('（未知型号）')));
+        title.appendChild(h('span', { class: 'tag ' + meta.cls, style: { marginLeft: '8px' } }, meta.txt));
+        card.appendChild(title);
+        card.appendChild(renderTable({
+          columns: [
+            { key: 'k', title: T('项目'), width: '120px' },
+            { key: 'v', title: T('值'), render: (row) => h('span', { style: { fontSize: '12px', userSelect: 'text' } }, row.v) },
+          ],
+          rows: diskRows(d),
+          rowKey: (row) => row.k,
+          empty: T('无'),
+        }));
+        appendVerdict(card, d, lv);
+        appendEstimate(card, d);
+        resultBox.appendChild(card);
+      }
+
       function render(r) {
         resultBox.innerHTML = '';
         if (!r) return;
-
-        /* ---- 限制说明放最上面：先说清楚「为什么很多项是空的」 ---- */
-        if (r.limitations && r.limitations.length) {
-          const limCard = div('card');
-          limCard.appendChild(div('card-title', h('span', { class: 'tag tag-orange', style: { marginRight: '8px' } }, T('数据可用性'))));
-          for (const l of r.limitations) {
-            limCard.appendChild(div('field-hint', { style: { marginTop: '4px' } }, l));
-          }
-          if (!r.isAdmin) {
-            limCard.appendChild(div('form-row', { style: { marginTop: '8px' } },
-              h('span', { class: 'field-hint' }, T('想再试一次？用「以管理员身份运行」重启本程序后重新读取。'))));
-          }
-          resultBox.appendChild(limCard);
-        }
-
+        appendLimitations(r);
         if (!r.disks || !r.disks.length) {
           resultBox.appendChild(div('card', div('card-title', T('没有枚举到物理磁盘')),
             div('field-hint', T('若你能在「磁盘管理」里看到磁盘，可能是存储驱动异常。'))));
           return;
         }
-
-        /* ---- 每块盘一张卡 ---- */
-        for (const d of r.disks) {
-          const card = div('card');
-          const title = div('card-title');
-          title.appendChild(h('span', null, d.model || T('（未知型号）')));
-          const lv = d.verdict ? d.verdict.level : 'unknown';
-          const lvMeta = {
-            ok: { cls: 'tag-green', txt: T('读数正常') },
-            warn: { cls: 'tag-orange', txt: T('值得注意') },
-            bad: { cls: 'tag-red', txt: T('可能有问题') },
-            unknown: { cls: 'tag', txt: T('无法评估') },
-          }[lv] || { cls: 'tag', txt: lv };
-          title.appendChild(h('span', { class: 'tag ' + lvMeta.cls, style: { marginLeft: '8px' } }, lvMeta.txt));
-          card.appendChild(title);
-
-          card.appendChild(renderTable({
-            columns: [
-              { key: 'k', title: T('项目'), width: '120px' },
-              { key: 'v', title: T('值'), render: (row) => h('span', { style: { fontSize: '12px', userSelect: 'text' } }, row.v) },
-            ],
-            rows: [
-              { k: T('型号'), v: d.model || NA() },
-              { k: T('介质类型'), v: d.mediaType || NA() },
-              { k: T('接口'), v: d.busType || NA() },
-              { k: T('容量'), v: d.size != null ? fmtBytes(d.size) : NA() },
-              { k: T('系统健康状态'), v: d.healthStatus || NA() },
-              { k: T('运行状态'), v: d.operationalStatus || NA() },
-              { k: T('温度'), v: val(d.temperature, '°C') },
-              { k: T('通电时长'), v: d.powerOnHours != null ? T('{h} 小时（约 {d} 天）', { h: d.powerOnHours, d: Math.round(d.powerOnHours / 24) }) : NA() },
-              { k: T('已用寿命'), v: d.wear != null ? d.wear + '%' : NA() },
-              { k: T('累计读错误'), v: val(d.readErrors) },
-              { k: T('累计写错误'), v: val(d.writeErrors) },
-              { k: T('启停次数'), v: val(d.startStop) },
-            ],
-            rowKey: (row) => row.k,
-            empty: T('无'),
-          }));
-
-          /* -------- 结论：只在有依据时才给判断 ------------- */
-          if (d.verdict) {
-            const vBox = div('', {
-              style: {
-                marginTop: '8px', padding: '8px 10px', borderRadius: '6px',
-                /* 【用 --bg-2 而不是那个不存在的 --fill 系列变量】
-                 * 原写 fill-1，全项目没有这个定义，且无回退 ——
-                 * 整条 background 在计算期失效，结论框背景透明，
-                 * 与周边卡片视觉不一致（而且控制台零报错）。详见 test-css-vars。 */
-                background: 'var(--bg-2)',
-                borderLeft: '3px solid ' + ({
-                  ok: 'var(--success)', warn: 'var(--warning)', bad: 'var(--danger)',
-                  unknown: 'var(--text-3)',
-                }[lv] || 'var(--text-3)'),
-              },
-            });
-            vBox.appendChild(div('', { style: { fontWeight: 600, fontSize: '13px' } }, T('结论')));
-            vBox.appendChild(div('field-hint', { style: { marginTop: '3px' } }, d.verdict.text));
-            card.appendChild(vBox);
-          }
-
-          /* ------------- 剩余寿命：只有拿到 wear 才给 ------------- */
-          if (d.estimate) {
-            const eBox = div('', { style: { marginTop: '8px' } });
-            eBox.appendChild(div('', { style: { fontSize: '13px', fontWeight: 600 } }, T('寿命估算')));
-            eBox.appendChild(div('field-hint', { style: { marginTop: '2px' } }, d.estimate.text));
-            if (d.estimate.caveat) {
-              eBox.appendChild(div('field-hint', { style: { marginTop: '2px', color: 'var(--text-2)' } }, d.estimate.caveat));
-            }
-            card.appendChild(eBox);
-          } else if (!d.hasSmart) {
-            /* 明确说「不给估算」以及原因，而不是留白让用户以为漏了 */
-            card.appendChild(div('field-hint', { style: { marginTop: '8px', color: 'var(--text-2)' } },
-              T('没有寿命估算：本机读不到厂商上报的磨损百分比。任何在此情况下给出的「剩余 X%」都是猜的。')));
-          }
-
-          /* 缺哪些字段，列清楚 */
-          if (d.missingFields && d.missingFields.length) {
-            card.appendChild(div('field-hint', { style: { marginTop: '6px', color: 'var(--text-2)' } },
-              T('本机取不到：{list}', { list: d.missingFields.join(T('、')) })));
-          }
-
-          resultBox.appendChild(card);
-        }
+        for (const d of r.disks) appendDiskCard(d);
       }
 
       page.appendChild(div('card', div('card-title', T('读取')), div('form-row', scanBtn)));

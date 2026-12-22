@@ -119,11 +119,14 @@
             div('field-err', '✗ ' + window.api.errText(e))));
         }
       }
-      function render() {
-        resultBox.innerHTML = '';
-        const d = state.diag;
-        if (!d) return;
-        /* ---- 概览：所有者 / 我是不是管理员 / 有没有完全控制 ---- */
+      function codeLabel(c) {
+        return {
+          OWNER: T('所有者不是你'), DENY: T('存在拒绝权限'), NO_WRITE: T('缺少写入权限'),
+          LOCKED: T('被进程占用'), UNKNOWN: T('原因未定'), NOT_EXIST: T('路径不存在'),
+        }[c] || c;
+      }
+
+      function buildSummaryCard(d) {
         const card = div('card');
         card.appendChild(div('card-title', T('当前状况')));
         card.appendChild(renderTable({
@@ -142,38 +145,104 @@
           rowKey: (row) => row.k,
           empty: T('无'),
         }));
-
-        /* ---- 诊断结论 ---- */
         if (d.codes && d.codes.length) {
           const codes = div('form-row', { style: { marginTop: '8px' } });
           for (const c of d.codes) {
-            const label = {
-              OWNER: T('所有者不是你'), DENY: T('存在拒绝权限'), NO_WRITE: T('缺少写入权限'),
-              LOCKED: T('被进程占用'), UNKNOWN: T('原因未定'), NOT_EXIST: T('路径不存在'),
-            }[c] || c;
-            const cls = c === 'LOCKED' ? 'tag-orange' : 'tag-red';
-            codes.appendChild(h('span', { class: 'tag ' + cls }, label));
+            codes.appendChild(h('span', { class: 'tag ' + (c === 'LOCKED' ? 'tag-orange' : 'tag-red') }, codeLabel(c)));
           }
           card.appendChild(codes);
         }
         for (const m of (d.messages || [])) {
           card.appendChild(div('field-hint', { style: { marginTop: '4px' } }, m));
         }
-
-        /* ---- 占用问题的转诊：这是并列原因，别让用户在这里白费劲 ---- */
         if (d.codes && d.codes.indexOf('LOCKED') !== -1) {
           card.appendChild(div('form-row', { style: { marginTop: '8px' } },
             btn(T('去查是谁占用着 →'), 'btn-sm btn-secondary', () => window.App.openTool('file-unlock'))));
         }
-        resultBox.appendChild(card);
+        return card;
+      }
 
-        if (d.codes && d.codes.indexOf('NOT_EXIST') !== -1) return;
+      function renderRepairResult(box, r) {
+        box.innerHTML = '';
+        if (!r) return;
+        const done = div('', { style: { marginTop: '10px' } });
+        done.appendChild(div('', {
+          style: { fontWeight: 600, fontSize: '13px', color: r.ok ? 'var(--success-text, #046B2A)' : 'var(--danger-text, #C62828)' },
+        }, r.ok ? (r.gained ? T('✓ 修复成功，已取得完全控制') : T('命令已执行，但复核未通过')) : T('✗ 修复中止')));
+        done.appendChild(div('field-hint', { style: { marginTop: '4px' } }, r.advice || ''));
+        if (r.steps && r.steps.length) {
+          done.appendChild(renderTable({
+            columns: [
+              { key: 'tool', title: T('命令'), width: '90px' },
+              { key: 'ok', title: T('结果'), width: '70px', render: (row) => h('span', { class: 'tag ' + (row.ok ? 'tag-green' : 'tag-red') }, row.ok ? T('成功') : T('失败')) },
+              { key: 'text', title: T('输出'), render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all' } }, (row.text || '').slice(0, 200)) },
+            ],
+            rows: r.steps,
+            rowKey: (row) => row.tool,
+            empty: T('无'),
+          }));
+        }
+        box.appendChild(done);
+      }
 
-        /* ---- 修复区 ---- */
+      async function confirmRepair(d, isRec) {
+        return confirmBox({
+          title: T('确认修复权限'),
+          message:
+            T('目标：') + d.path + '\n\n' +
+            (isRec ? T('⚠ 已勾选递归：会改动该目录下每一个条目。\n\n') : T('只作用于这一个路径。\n\n')) +
+            T('将执行两步：\n') +
+            T('  1. takeown —— 把所有者改成你\n') +
+            T('  2. icacls —— 给你授予完全控制（含继承标记）\n\n') +
+            T('这会让该路径对当前用户完全开放。确认继续？'),
+          danger: true, okText: T('确认修复'),
+        });
+      }
+
+      async function runRepair(d, fixCard, runBtn, isRec) {
+        if (!await confirmRepair(d, isRec)) return;
+        const target = d.path;
+        const my = ++opSeq;
+        repairing = true;
+        runBtn.disabled = true;
+        diagBtn.disabled = true;
+        usePathBtn.disabled = true;
+        try { picker.setLocked(true); } catch (e) {}
+        try {
+          const r = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_REPAIR, { target, recursive: isRec });
+          if (my !== opSeq || state.target !== target || !pageAlive) return;
+          state.repair = r;
+          render();
+          diagBtn.click();
+        } catch (e) {
+          if (my !== opSeq || state.target !== target || !pageAlive) return;
+          toast(window.api.errText(e), 'error');
+          fixCard.appendChild(div('field-err', { style: { marginTop: '6px' } }, '✗ ' + window.api.errText(e)));
+        } finally {
+          repairing = false;
+          usePathBtn.disabled = false;
+          diagBtn.disabled = false;
+          runBtn.disabled = false;
+          try { picker.setLocked(false); } catch (e) {}
+        }
+      }
+
+      function buildRecursiveRow(d) {
+        const recRow = div('form-row');
+        if (!/目录/.test(d.risk || '')) return recRow;
+        const chk = h('input', { type: 'checkbox', id: 'acl-rec' });
+        chk.checked = !!state.recursive;
+        chk.addEventListener('change', () => { state.recursive = chk.checked; });
+        const lab = h('label', { for: 'acl-rec', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' } });
+        lab.appendChild(chk);
+        lab.appendChild(h('span', null, T('递归到该目录下的所有子项（危险，仅在确实需要整棵树时勾选）')));
+        recRow.appendChild(lab);
+        return recRow;
+      }
+
+      function buildFixCard(d) {
         const fixCard = div('card');
         fixCard.appendChild(div('card-title', T('修复')));
-
-        /* 风险提示必须显眼：目录会波及子项 */
         const riskRow = div('', {
           style: {
             padding: '8px 10px', borderRadius: '6px', marginBottom: '10px',
@@ -184,130 +253,49 @@
         riskRow.appendChild(div('', { style: { fontWeight: 600, fontSize: '13px' } }, T('⚠ 影响范围')));
         riskRow.appendChild(div('field-hint', { style: { marginTop: '2px' } }, d.risk || ''));
         fixCard.appendChild(riskRow);
-
-        /* 递归开关：只对目录显示，且默认关 */
         if (d.isAdmin === false) {
           fixCard.appendChild(div('field-err',
             T('当前不是管理员运行 —— 改所有者（takeown）这一步普通权限做不了。') +
             T('请关闭本程序，右键「以管理员身份运行」后重试。')));
         }
-
-        const recRow = div('form-row');
-        if (/目录/.test(d.risk || '')) {
-          const chk = h('input', { type: 'checkbox', id: 'acl-rec' });
-          /* 【必须读回 state.recursive，不能硬设 false】
-           * 修复完成后会自动重查，render() 重建修复卡时会新建这个 checkbox。
-           * 早期这里硬设 chk.checked = false，于是界面显示未勾选，
-           * 而 state.recursive 仍是 true —— 下次点修复按钮时 isRec 读到残留的
-           * true，确认框弹出「已勾选递归」的大段警告，但界面上那个框看起来是空的，
-           * 用户根本不知道自己什么时候勾上的。
-           * 复位只发生在「换了目标路径」时（见 onChange / 用这个路径），
-           * 「重新诊断」同一路径不该清掉勾选。 */
-          chk.checked = !!state.recursive;
-          chk.addEventListener('change', () => { state.recursive = chk.checked; });
-          const lab = h('label', { for: 'acl-rec', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' } });
-          lab.appendChild(chk);
-          lab.appendChild(h('span', null, T('递归到该目录下的所有子项（危险，仅在确实需要整棵树时勾选）')));
-          recRow.appendChild(lab);
-        }
-        fixCard.appendChild(recRow);
-
-        const runBtn = btn(T('取得所有权并授予完全控制'), 'btn-danger', async () => {
+        fixCard.appendChild(buildRecursiveRow(d));
+        const repairBox = div('');
+        const runBtn = btn(T('取得所有权并授予完全控制'), 'btn-danger', () => {
           const isRec = state.recursive && /目录/.test(d.risk || '');
-          const ok = await confirmBox({
-            title: T('确认修复权限'),
-            message:
-              T('目标：') + d.path + '\n\n' +
-              (isRec
-                ? T('⚠ 已勾选递归：会改动该目录下每一个条目。\n\n')
-                : T('只作用于这一个路径。\n\n')) +
-              T('将执行两步：\n') +
-              T('  1. takeown —— 把所有者改成你\n') +
-              T('  2. icacls —— 给你授予完全控制（含继承标记）\n\n') +
-              T('这会让该路径对当前用户完全开放。确认继续？'),
-            danger: true, okText: T('确认修复'),
-          });
-          if (!ok) return;
-
-          /* 修复期间锁住目标选择与重新诊断：避免修到一半换了目标、
-           * 或两轮诊断结果互相覆盖。 */
-          const target = d.path;
-          const my = ++opSeq;
-          repairing = true;
-          runBtn.disabled = true;
-          diagBtn.disabled = true;
-          usePathBtn.disabled = true;
-          try { picker.setLocked(true); } catch (e) {}
-          try {
-            const r = await invoke(Channels.CHANNELS.ACL_LINKS.ACL_REPAIR, { target, recursive: isRec });
-            if (my !== opSeq || state.target !== target || !pageAlive) return;
-            /* 先存结果，再重查 —— 顺序反了结果就会被抹掉（见 state.repair 的注释） */
-            state.repair = r;
-            renderRepairResult(r);
-            diagBtn.click();   // 自动重查，看是否真的修好了（render() 会带上 repair 结果）
-          } catch (e) {
-            if (my !== opSeq || state.target !== target || !pageAlive) return;
-            toast(window.api.errText(e), 'error');
-            fixCard.appendChild(div('field-err', { style: { marginTop: '6px' } }, '✗ ' + window.api.errText(e)));
-          } finally {
-            repairing = false;
-            usePathBtn.disabled = false;
-            diagBtn.disabled = false;
-            runBtn.disabled = false;
-            try { picker.setLocked(false); } catch (e) {}
-          }
+          runRepair(d, fixCard, runBtn, isRec);
         });
         fixCard.appendChild(div('form-row', { style: { marginTop: '8px' } }, runBtn));
-
-        const repairBox = div('');
         fixCard.appendChild(repairBox);
+        if (state.repair) renderRepairResult(repairBox, state.repair);
+        return fixCard;
+      }
 
-        function renderRepairResult(r) {
-          repairBox.innerHTML = '';
-          if (!r) return;
-          const done = div('', { style: { marginTop: '10px' } });
-          done.appendChild(div('', {
-            style: { fontWeight: 600, fontSize: '13px', color: r.ok ? 'var(--success-text, #046B2A)' : 'var(--danger-text, #C62828)' },
-          }, r.ok ? (r.gained ? T('✓ 修复成功，已取得完全控制') : T('命令已执行，但复核未通过')) : T('✗ 修复中止')));
-          done.appendChild(div('field-hint', { style: { marginTop: '4px' } }, r.advice || ''));
-          if (r.steps && r.steps.length) {
-            done.appendChild(renderTable({
-              columns: [
-                { key: 'tool', title: T('命令'), width: '90px' },
-                { key: 'ok', title: T('结果'), width: '70px', render: (row) => h('span', { class: 'tag ' + (row.ok ? 'tag-green' : 'tag-red') }, row.ok ? T('成功') : T('失败')) },
-                { key: 'text', title: T('输出'), render: (row) => h('span', { style: { fontSize: '11px', wordBreak: 'break-all' } }, (row.text || '').slice(0, 200)) },
-              ],
-              rows: r.steps,
-              rowKey: (row) => row.tool,
-              empty: T('无'),
-            }));
-          }
-          repairBox.appendChild(done);
-        }
+      function buildAclCard(d) {
+        if (!d.aclEntries || !d.aclEntries.length) return null;
+        const aclCard = div('card');
+        aclCard.appendChild(div('card-title', T('权限条目（最多显示 20 条）')));
+        aclCard.appendChild(renderTable({
+          columns: [
+            { key: 'principal', title: T('账号'), render: (row) => h('span', { style: { fontSize: '12px', wordBreak: 'break-all' } }, row.principal) },
+            { key: 'perms', title: T('权限'), width: '90px' },
+            { key: 'deny', title: T('类型'), width: '70px', render: (row) => h('span', { class: 'tag ' + (row.deny ? 'tag-red' : 'tag-green') }, row.deny ? T('拒绝') : T('允许')) },
+          ],
+          rows: d.aclEntries,
+          rowKey: (row) => row.principal + row.perms,
+          empty: T('无'),
+        }));
+        return aclCard;
+      }
 
-        resultBox.appendChild(fixCard);
-        /* 【把上次的修复结果画回来】
-         * 修复后自动重查会重建整个页面，修复卡是新建的、repairBox 是空的。
-         * 这里按 state.repair 复现一次，让用户同时看到「刷新后的诊断结论」
-         * 和「命令到底执行了什么、复核有没有通过」。 */
-        if (state.repair) renderRepairResult(state.repair);
-
-        /* ---- ACL 明细：给想看细节的人 ---- */
-        if (d.aclEntries && d.aclEntries.length) {
-          const aclCard = div('card');
-          aclCard.appendChild(div('card-title', T('权限条目（最多显示 20 条）')));
-          aclCard.appendChild(renderTable({
-            columns: [
-              { key: 'principal', title: T('账号'), render: (row) => h('span', { style: { fontSize: '12px', wordBreak: 'break-all' } }, row.principal) },
-              { key: 'perms', title: T('权限'), width: '90px' },
-              { key: 'deny', title: T('类型'), width: '70px', render: (row) => h('span', { class: 'tag ' + (row.deny ? 'tag-red' : 'tag-green') }, row.deny ? T('拒绝') : T('允许')) },
-            ],
-            rows: d.aclEntries,
-            rowKey: (row) => row.principal + row.perms,
-            empty: T('无'),
-          }));
-          resultBox.appendChild(aclCard);
-        }
+      function render() {
+        resultBox.innerHTML = '';
+        const d = state.diag;
+        if (!d) return;
+        resultBox.appendChild(buildSummaryCard(d));
+        if (d.codes && d.codes.indexOf('NOT_EXIST') !== -1) return;
+        resultBox.appendChild(buildFixCard(d));
+        const aclCard = buildAclCard(d);
+        if (aclCard) resultBox.appendChild(aclCard);
       }
 
       page.appendChild(div('card',

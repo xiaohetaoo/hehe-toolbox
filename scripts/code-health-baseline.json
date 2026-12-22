@@ -74,11 +74,6 @@
     "over": 2,
     "max": 39
   },
-  "js/drop-open.js": {
-    "lines": 451,
-    "over": 1,
-    "max": 16
-  },
   "js/i18n-dict.js": {
     "lines": 1754,
     "over": 0,
@@ -114,16 +109,6 @@
     "over": 1,
     "max": 20
   },
-  "js/tools/acl-repair.js": {
-    "lines": 328,
-    "over": 1,
-    "max": 26
-  },
-  "js/tools/app-library.js": {
-    "lines": 232,
-    "over": 1,
-    "max": 17
-  },
   "js/tools/chain.js": {
     "lines": 654,
     "over": 1,
@@ -148,11 +133,6 @@
     "lines": 474,
     "over": 3,
     "max": 30
-  },
-  "js/tools/disk-health.js": {
-    "lines": 176,
-    "over": 1,
-    "max": 27
   },
   "js/tools/env-manager.js": {
     "lines": 487,
@@ -314,11 +294,6 @@
     "over": 2,
     "max": 28
   },
-  "js/tools/win-layout.js": {
-    "lines": 360,
-    "over": 1,
-    "max": 19
-  },
   "js/ui.js": {
     "lines": 1418,
     "over": 1,
@@ -334,16 +309,6 @@
     "over": 2,
     "max": 20
   },
-  "lib/cron-expr.js": {
-    "lines": 173,
-    "over": 2,
-    "max": 26
-  },
-  "lib/diff3-align.js": {
-    "lines": 120,
-    "over": 2,
-    "max": 19
-  },
   "lib/expr-eval.js": {
     "lines": 322,
     "over": 3,
@@ -353,16 +318,6 @@
     "lines": 161,
     "over": 1,
     "max": 18
-  },
-  "lib/jwt-debug.js": {
-    "lines": 300,
-    "over": 2,
-    "max": 24
-  },
-  "lib/mojibake.js": {
-    "lines": 840,
-    "over": 3,
-    "max": 20
   },
   "lib/power-gate.js": {
     "lines": 981,
@@ -393,10 +348,5 @@
     "lines": 185,
     "over": 2,
     "max": 28
-  },
-  "lib/subnet-calc.js": {
-    "lines": 227,
-    "over": 2,
-    "max": 19
   }
 }

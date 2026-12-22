@@ -390,19 +390,18 @@
     const ui = window.ui;
     const R = window.Registry;
     const t = R.get(toolId);
+    const name = (R.toolName ? R.toolName(t) : (t && t.name)) || toolId;
+    const handled = r.exts.filter((e) => (r.byExt[e] || []).indexOf(toolId) >= 0);
+    const handledText = handled.length
+      ? tr('dropOpen.handles', { exts: handled.map((e) => '.' + e).join(sep()) }, '可处理 ' + handled.map((e) => '.' + e).join(sep()) + '　')
+      : '';
     const row = ui.div('drop-pick-row');
     row.dataset.toolId = toolId;
     row.appendChild(ui.div('drop-pick-row-icon', ui.icon(t && t.icon || 'file')));
-    const info = ui.div('drop-pick-row-info');
-    info.appendChild(ui.div('drop-pick-row-name', (R.toolName ? R.toolName(t) : (t && t.name)) || toolId));
-    /* 说明这个工具能处理这批文件里的哪几种扩展名 —— 混合拖拽时这是
-     * 用户判断"该选哪个"的主要依据。 */
-    const handled = r.exts.filter((e) => (r.byExt[e] || []).indexOf(toolId) >= 0);
-    info.appendChild(ui.div('drop-pick-row-desc',
-      (handled.length ? tr('dropOpen.handles', { exts: handled.map((e) => '.' + e).join(sep()) }, '可处理 ' + handled.map((e) => '.' + e).join(sep()) + '　') : '')
-      + ((t && (R.toolDesc ? R.toolDesc(t) : t.desc)) || '')));
-    row.appendChild(info);
-    if (ui.makeButtonLike) ui.makeButtonLike(row, tr('dropOpen.openWith', { name: (R.toolName ? R.toolName(t) : (t && t.name)) || toolId }, '用「' + ((t && t.name) || toolId) + '」打开'));
+    row.appendChild(ui.div('drop-pick-row-info',
+      ui.div('drop-pick-row-name', name),
+      ui.div('drop-pick-row-desc', handledText + ((t && (R.toolDesc ? R.toolDesc(t) : t.desc)) || ''))));
+    if (ui.makeButtonLike) ui.makeButtonLike(row, tr('dropOpen.openWith', { name }, '用「' + ((t && t.name) || toolId) + '」打开'));
     return row;
   }
 

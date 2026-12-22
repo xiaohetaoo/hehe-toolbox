@@ -89,20 +89,58 @@
 
       function readyOf(id) { return !!(detected && detected[id]); }
 
+      function appTag(ready) {
+        if (loading) return { text: T('检测中'), cls: 'tag-gray' };
+        if (failed) return { text: T('检测失败'), cls: 'tag-gray' };
+        return { text: ready ? T('已就绪') : T('未安装'), cls: ready ? 'tag-green' : 'tag-gray' };
+      }
+
+      async function resolveSettingsPanel() {
+        let SP = window.AppSettings || null;
+        if (!SP || typeof SP.installCatalogApp !== 'function') {
+          try {
+            SP = (window.App && typeof window.App.ensureSettings === 'function')
+              ? await window.App.ensureSettings()
+              : window.SettingsPanel;
+          } catch (e) { SP = null; }
+        }
+        return SP;
+      }
+
+      function installAction(appId, stateEl, getBtn) {
+        return async () => {
+          const SP = await resolveSettingsPanel();
+          if (!SP || typeof SP.installCatalogApp !== 'function') {
+            toast(T('安装通道没有就绪，请到设置 → 依赖安装里操作。'), 'warn');
+            return;
+          }
+          await SP.installCatalogApp(appId, stateEl, getBtn(), () => {
+            /* 装完不一定能在固定路径找到（装到了别的盘），所以不信 onInstalled，
+             * 重新检测一次为准；检测期间的「检测中」也不会把卡片错误标成绿色。 */
+            runDetect();
+          });
+        };
+      }
+
+      function officialAction(url) {
+        return async () => {
+          try { await invoke(Channels.CHANNELS.SHELL.OPEN_URL, url); } catch (e) { toast(window.api.errText(e), 'error'); }
+        };
+      }
+
       /** 卡片按 dep-card 的骨架画：与设置→依赖安装一致，用户不用学两套版式。 */
       function makeCard(appId, groupIcon) {
         const app = Catalog.get(appId);
         if (!app) return null;
         const ready = readyOf(appId);
         const card = div('dep-card lib-card');
-        const tagText = loading ? T('检测中') : (failed ? T('检测失败') : (ready ? T('已就绪') : T('未安装')));
-        const tagCls = loading || failed ? 'tag-gray' : (ready ? 'tag-green' : 'tag-gray');
+        const tag = appTag(ready);
         card.appendChild(div('dep-head',
           div('dep-icon', icon(groupIcon || 'box')),
           div('dep-title',
             div('dep-name', appName(app)),
             div('dep-meta', [appSize(app), app.discontinued ? T('官方已停止更新') : ''].filter(Boolean).join(' · '))),
-          h('span', { class: 'tag ' + tagCls }, tagText)));
+          h('span', { class: 'tag ' + tag.cls }, tag.text)));
         const note = appNote(app);
         if (note) card.appendChild(div('dep-note', note));
 
@@ -110,31 +148,12 @@
         const stateEl = div('dep-status', '');
         actions.appendChild(stateEl);
         if (app.wingetId && !ready && !loading && !failed) {
-          const installBtn = btn(T('一键安装'), 'btn-sm btn-text', async () => {
-            let SP = window.AppSettings || null;
-            if (!SP || typeof SP.installCatalogApp !== 'function') {
-              try {
-                SP = (window.App && typeof window.App.ensureSettings === 'function')
-                  ? await window.App.ensureSettings()
-                  : window.SettingsPanel;
-              } catch (e) { SP = null; }
-            }
-            if (!SP || typeof SP.installCatalogApp !== 'function') {
-              toast(T('安装通道没有就绪，请到设置 → 依赖安装里操作。'), 'warn');
-              return;
-            }
-            await SP.installCatalogApp(appId, stateEl, installBtn, () => {
-              /* 装完不一定能在固定路径找到（装到了别的盘），所以不信 onInstalled，
-               * 重新检测一次为准；检测期间的「检测中」也不会把卡片错误标成绿色。 */
-              runDetect();
-            });
-          });
+          let installBtn = null;
+          installBtn = btn(T('一键安装'), 'btn-sm btn-text', installAction(appId, stateEl, () => installBtn));
           actions.appendChild(installBtn);
         }
         if (app.officialUrl) {
-          actions.appendChild(btn(app.wingetId ? T('官网') : T('去官网下载'), 'btn-sm btn-text', async () => {
-            try { await invoke(Channels.CHANNELS.SHELL.OPEN_URL, app.officialUrl); } catch (e) { toast(window.api.errText(e), 'error'); }
-          }));
+          actions.appendChild(btn(app.wingetId ? T('官网') : T('去官网下载'), 'btn-sm btn-text', officialAction(app.officialUrl)));
         }
         card.appendChild(actions);
         return card;

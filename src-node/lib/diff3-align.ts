@@ -60,22 +60,41 @@ export function matchLines(base: string[], other: string[]): LineMatch {
   return { map, inserts, approx: false };
 }
 
-/** 判断一个槽位的状态。对齐之后不再产生 miss，保留该名字兼容旧样式兜底。 */
-export function kindOf(b: string | null, a: string | null, c: string | null): AlignKind {
-  const hasB = b != null, hasA = a != null, hasC = c != null;
-  if (!hasB) {
-    if (hasA && hasC) return a === c ? 'both-same' : 'both';
-    if (hasA) return 'a';
-    return 'b';
-  }
-  if (!hasA && !hasC) return 'base-only';
-  if (!hasA) return c === b ? 'a' : 'both';
-  if (!hasC) return a === b ? 'b' : 'both';
+function kindWithoutBase(a: string | null, c: string | null): AlignKind {
+  if (a != null && c != null) return a === c ? 'both-same' : 'both';
+  if (a != null) return 'a';
+  return 'b';
+}
+
+function kindWithBase(b: string, a: string | null, c: string | null): AlignKind {
+  if (a == null && c == null) return 'base-only';
+  if (a == null) return c === b ? 'a' : 'both';
+  if (c == null) return a === b ? 'b' : 'both';
   if (a === b && c === b) return 'same';
   if (a === c) return a === b ? 'same' : 'both-same';
   if (a === b) return 'b';
   if (c === b) return 'a';
   return 'both';
+}
+
+/** 判断一个槽位的状态。对齐之后不再产生 miss，保留该名字兼容旧样式兜底。 */
+export function kindOf(b: string | null, a: string | null, c: string | null): AlignKind {
+  if (b == null) return kindWithoutBase(a, c);
+  return kindWithBase(b, a, c);
+}
+
+function slotValue(rows: string[], map: number[], k: number): string | null {
+  const idx = map[k]!;
+  return idx >= 0 ? rows[idx] ?? null : null;
+}
+
+function pushInsertSlots(slots: AlignSlot[], ia: number[], ic: number[], A: string[], C: string[]): void {
+  const len = Math.max(ia.length, ic.length);
+  for (let t = 0; t < len; t++) {
+    const a = t < ia.length ? A[ia[t]!] ?? null : null;
+    const c = t < ic.length ? C[ic[t]!] ?? null : null;
+    slots.push({ baseNo: null, base: null, a, b: c, kind: kindOf(null, a, c) });
+  }
 }
 
 /** 三方对齐。 */
@@ -87,20 +106,12 @@ export function align3(base: string[], aLines: string[], bLines: string[]): Alig
   const mc = matchLines(B, C);
   const slots: AlignSlot[] = [];
   for (let k = 0; k <= B.length; k++) {
-    const ia = ma.inserts[k] || [];
-    const ic = mc.inserts[k] || [];
-    const len = Math.max(ia.length, ic.length);
-    for (let t = 0; t < len; t++) {
-      const a = t < ia.length ? A[ia[t]!] ?? null : null;
-      const c = t < ic.length ? C[ic[t]!] ?? null : null;
-      slots.push({ baseNo: null, base: null, a, b: c, kind: kindOf(null, a, c) });
-    }
-    if (k < B.length) {
-      const a = ma.map[k]! >= 0 ? A[ma.map[k]!] ?? null : null;
-      const c = mc.map[k]! >= 0 ? C[mc.map[k]!] ?? null : null;
-      const b = B[k] ?? null;
-      slots.push({ baseNo: k + 1, base: b, a, b: c, kind: kindOf(b, a, c) });
-    }
+    pushInsertSlots(slots, ma.inserts[k] || [], mc.inserts[k] || [], A, C);
+    if (k >= B.length) continue;
+    const a = slotValue(A, ma.map, k);
+    const c = slotValue(C, mc.map, k);
+    const b = B[k] ?? null;
+    slots.push({ baseNo: k + 1, base: b, a, b: c, kind: kindOf(b, a, c) });
   }
   return { slots, approx: ma.approx || mc.approx };
 }
