@@ -114,11 +114,6 @@
     "over": 0,
     "max": 15
   },
-  "lib/settings-deps.js": {
-    "lines": 637,
-    "over": 4,
-    "max": 76
-  },
   "lib/settings-panel.js": {
     "lines": 1227,
     "over": 0,

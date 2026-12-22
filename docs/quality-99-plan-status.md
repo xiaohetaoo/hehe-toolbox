@@ -376,3 +376,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 26 个超标文件 / 71 个高复杂度函数收紧到 **25 个超标文件 / 67 个高复杂度函数**（357 文件 / 90,481 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.6 s）、`test-all-tools-render` 240/240、`test-settings-panel` 23/0、`test-r247-fixes` 9/0、`test-r254-fixes` 6/0、`test-i18n-coverage` 17/0、`test-dir-move` 44/0、`test-dir-move-impl` 35/0、`test-target-size` 26/0、`test-targetsize-cancel` 5/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 26 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R372 高复杂度模块收敛第十八批：24 超标文件 / 63 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`lib/settings-deps.js` 4 个超标函数全部清零（最高 76→15），把超级拖拽的检测与偏好读取、文件类型归组、软件行/选择器/下载按钮/自定义程序选择/切换回写、目录头尾与重置、依赖项探测与环境体检、安装卡片与 FFmpeg 进度/结果收尾拆为低复杂度 helper；保留 SP16/SP21/R254-04 需要的源码形态与 `alive()` 三处守卫。
+- 代码健康：`scripts/code-health-baseline.json` 从 25 个超标文件 / 67 个高复杂度函数收紧到 **24 个超标文件 / 63 个高复杂度函数**（357 文件 / 90,582 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.3 s）、`test-all-tools-render` 240/240、`test-settings-panel` 23/0、`test-super-drop` 17/0、`test-r254-fixes` 6/0 通过。
+- 未完成（如实）：单函数 ≤25 仍有约 24 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
