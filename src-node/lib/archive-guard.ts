@@ -16,6 +16,9 @@ export interface ArchiveLimits {
   maxEntryBytes: number;
 }
 
+export const MAX_ENTRY_PATH_LEN = 4096;
+export const MAX_ENTRY_SEGMENT_LEN = 255;
+
 export const DEFAULT_LIMITS: ArchiveLimits = {
   maxEntries: 100000,
   maxDepth: 64,
@@ -50,9 +53,29 @@ export function normalizeName(name: unknown): string {
   return s;
 }
 
+function checkEntrySegment(seg: string, name: string): EntryProblem | null {
+  if (seg.length > MAX_ENTRY_SEGMENT_LEN) {
+    return { code: 'NAME_TOO_LONG', reason: `条目名分段过长（${seg.length} 字符，上限 ${MAX_ENTRY_SEGMENT_LEN}）：` + name };
+  }
+  if (/[. ]$/.test(seg)) {
+    return { code: 'TRAILING_DOT', reason: '条目名以点或空格结尾（Windows 会截断）：' + name };
+  }
+  const base = seg.split('.')[0]!.trim().toLowerCase();
+  if (DEVICE_NAMES.has(base)) {
+    return { code: 'DEVICE_NAME', reason: '条目名是 Windows 保留设备名：' + name };
+  }
+  if (/[<>"|?*\x00-\x1f]/.test(seg)) {
+    return { code: 'ILLEGAL_CHAR', reason: '条目名含 Windows 非法字符（含控制字符）：' + name };
+  }
+  return null;
+}
+
 export function checkEntryName(rawName: unknown): EntryProblem | null {
   const name = normalizeName(rawName);
   if (!name || name === '.' || name === './') return null;
+  if (name.length > MAX_ENTRY_PATH_LEN) {
+    return { code: 'NAME_TOO_LONG', reason: `条目路径过长（${name.length} 字符，上限 ${MAX_ENTRY_PATH_LEN}）` };
+  }
 
   if (name.startsWith('//')) {
     return { code: 'UNC_PATH', reason: '压缩包含 UNC 网络路径条目：' + name };
@@ -69,16 +92,8 @@ export function checkEntryName(rawName: unknown): EntryProblem | null {
   }
   for (const seg of segs) {
     if (!seg) continue;
-    if (/[. ]$/.test(seg)) {
-      return { code: 'TRAILING_DOT', reason: '条目名以点或空格结尾（Windows 会截断）：' + name };
-    }
-    const base = seg.split('.')[0]!.trim().toLowerCase();
-    if (DEVICE_NAMES.has(base)) {
-      return { code: 'DEVICE_NAME', reason: '条目名是 Windows 保留设备名：' + name };
-    }
-    if (/[<>"|?*\x00-\x1f]/.test(seg)) {
-      return { code: 'ILLEGAL_CHAR', reason: '条目名含 Windows 非法字符（含控制字符）：' + name };
-    }
+    const bad = checkEntrySegment(seg, name);
+    if (bad) return bad;
   }
   return null;
 }
@@ -171,7 +186,10 @@ function assertEntrySizeLimits(raw: EntryInput, name: string, size: number, L: A
   }
 }
 
-function inspectOneEntry(raw: EntryInput, L: ArchiveLimits, ctx: InspectContext): void {
+function inspectOneEntry(raw: EntryInput | null | undefined, L: ArchiveLimits, ctx: InspectContext): void {
+  if (!raw || typeof raw !== 'object') {
+    throw err('BAD_ENTRY', '压缩包条目结构无效（不是对象）');
+  }
   const rawName = normalizeName(raw.name);
   assertEntryKindAndName(raw, rawName);
   const segs = rawName.split('/').filter((s) => s !== '' && s !== '.');

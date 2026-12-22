@@ -15,6 +15,9 @@ const pathGuard = require('../lib/path-guard');
 const safeName = require('../lib/safe-name');
 const csv = require('../lib/csv-table');
 const netParse = require('../lib/net-parse');
+const ipcArgGuard = require('../lib/ipc-arg-guard');
+const channels = require('../lib/channels');
+const exprEval = require('../lib/expr-eval');
 
 const ITERATIONS = 800;
 const TEXT_CHARS = [
@@ -256,6 +259,90 @@ t('PF8 net-parse：随机畸形文本不抛错，解析结果字段始终完整'
     const filtered = netParse.connectionsOf(conns, 0);
     assert.ok(Array.isArray(filtered.listening) && Array.isArray(filtered.outgoing));
     assert.strictEqual(filtered.total, filtered.listening.length + filtered.outgoing.length);
+  }
+});
+
+t('PF9 archive-guard：畸形大小/异常压缩比/超长名称/无效条目要么带码拒绝，要么结果有界', () => {
+  const rng = makeRng(0x2468);
+  const badCodes = new Set(['BAD_ENTRY', 'BAD_SIZE', 'NEGATIVE_SIZE', 'TOO_LARGE', 'BOMB_RATIO',
+    'NAME_TOO_LONG', 'TOO_DEEP', 'SYMLINK', 'HARDLINK', 'SPECIAL_ENTRY']);
+  const sizePool = [NaN, Infinity, -Infinity, -1, 0, 1, 1024, 3 * 1024 * 1024 * 1024,
+    '1', '0', '12', '', ' ', 'abc', '1e309'];
+  for (let i = 0; i < 500; i++) {
+    const size = pick(rng, sizePool);
+    const entry = {
+      name: randomSafeSegment(rng) + pick(rng, ['.txt', '/sub.bin', '.zip']),
+      size,
+      compressedSize: pick(rng, [0, 1, '1', 'abc', undefined, 10, -1]),
+    };
+    let result = null, error = null;
+    try { result = guard.inspectEntries([entry]); }
+    catch (e) { error = e; }
+    if (error) {
+      assert.ok(error.code && badCodes.has(error.code), '拒绝必须使用明确错误码：' + JSON.stringify(entry) + ' -> ' + (error && error.code));
+    } else {
+      assert.strictEqual(result.ok, true);
+      assert.ok(Number.isFinite(result.totalBytes), '接受后累计大小必须有限');
+      assert.ok(result.totalBytes <= guard.DEFAULT_LIMITS.maxTotalBytes, '接受后累计大小超限');
+      for (const e of result.entries) assert.ok(Number.isFinite(e.size) && e.size >= 0, '接受后条目大小异常');
+    }
+  }
+  assert.strictEqual(guard.checkEntryName('a'.repeat(255)), null, '255 字符的单段文件名不应被误伤');
+  assert.strictEqual(guard.checkEntryName('a'.repeat(256)).code, 'NAME_TOO_LONG', '超长分段未拒绝');
+  assert.strictEqual(guard.checkEntryName('a'.repeat(5000)).code, 'NAME_TOO_LONG', '超长路径未拒绝');
+  let badEntryCode = null;
+  try { guard.inspectEntries([null]); } catch (e) { badEntryCode = e.code; }
+  assert.strictEqual(badEntryCode, 'BAD_ENTRY', '非对象条目未带码拒绝');
+  const overflow = Array.from({ length: 5 }, (_, i) => ({ name: 'f' + i + '.bin', size: 2 * 1024 * 1024 * 1024, compressedSize: 1024 * 1024 * 1024 }));
+  let overflowCode = null;
+  try { guard.inspectEntries(overflow); } catch (e) { overflowCode = e.code; }
+  assert.strictEqual(overflowCode, 'TOO_LARGE', '累计解压大小超过 8GB 未拒绝');
+});
+
+t('PF10 ipc-arg-guard：超长/超深/循环/异常数值经结构检查不崩溃并返回明确错误', () => {
+  const ch = channels.CHANNELS.FS.WRITE_TEXT;
+  assert.strictEqual(ipcArgGuard.validateArgSpec(ch, ['a', 'b']), null, '合法参数被误拒');
+  assert.ok(/缺少/.test(ipcArgGuard.validateArgSpec(ch, ['a'])), '缺参未报错');
+  assert.ok(/个数过多/.test(ipcArgGuard.validateArgSpec(ch, ['a', 'b', 'c'])), '多参数未报错');
+  assert.ok(/类型不符/.test(ipcArgGuard.validateArgSpec(ch, ['a', 1])), '类型错误未报错');
+  const cyclic = {}; cyclic.self = cyclic;
+  assert.ok(/类型不符/.test(ipcArgGuard.validateArgSpec(ch, ['a', cyclic])), '循环对象作为字符串参数未被拒绝');
+  assert.doesNotThrow(() => ipcArgGuard.validateArgSpec('__unknown_channel__', [cyclic]), '循环对象导致结构检查崩溃');
+  for (const n of [NaN, Infinity, -Infinity]) {
+    assert.ok(/有限数字/.test(ipcArgGuard.validateArgSpec('__unknown_channel__', [n])), '非有限数字未拒绝：' + n);
+  }
+  let deep = 1;
+  for (let i = 0; i < 20; i++) deep = [deep];
+  assert.ok(/嵌套过深/.test(ipcArgGuard.validateArgSpec('__unknown_channel__', [deep])), '深层嵌套未拒绝');
+  const polluted = JSON.parse('{"__proto__":{"x":1}}');
+  assert.ok(/非法键/.test(ipcArgGuard.validateArgSpec('__unknown_channel__', [polluted])), '原型污染键未拒绝');
+  const many = new Array(200001);
+  assert.ok(/项数过多/.test(ipcArgGuard.validateArgSpec('__unknown_channel__', [many])), '超长数组未拒绝');
+  assert.ok(/字符串过长/.test(ipcArgGuard.validateArgSpec('__unknown_channel__', ['x'.repeat(32 * 1024 * 1024 + 1)])), '超长字符串未拒绝');
+});
+
+t('PF11 expr-eval：随机畸形/超长表达式不崩溃，结果有限或抛出可读 Error', () => {
+  const rng = makeRng(0x5151);
+  const pieces = ['0', '1', '9', '.', '+', '-', '*', '/', '%', '^', '(', ')', ',', 'pi', 'e',
+    'sqrt', 'abs', 'sin', 'max', 'min', '1e999', 'Infinity', 'NaN', '__proto__', 'constructor', 'x', ' '];
+  for (let i = 0; i < 500; i++) {
+    let s = '';
+    const n = Math.floor(rng() * 18);
+    for (let k = 0; k < n; k++) s += pick(rng, pieces);
+    let value = null, error = null;
+    try { value = exprEval.evaluate(s); }
+    catch (e) { error = e; }
+    if (error) {
+      assert.ok(error instanceof Error && typeof error.message === 'string' && error.message.length > 0,
+        '异常类型/消息异常：' + JSON.stringify(s));
+    } else {
+      assert.ok(typeof value === 'number' && Number.isFinite(value), '返回了非有限结果：' + JSON.stringify(s) + ' -> ' + value);
+    }
+  }
+  for (const overlong of ['1'.repeat(100000), '('.repeat(6000) + '1' + ')'.repeat(6000), '9e999999']) {
+    let error = null;
+    try { exprEval.evaluate(overlong); } catch (e) { error = e; }
+    assert.ok(error instanceof Error && error.message, '超长/溢出表达式必须抛出可读错误');
   }
 });
 
