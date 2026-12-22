@@ -84,95 +84,69 @@ const dirMoveCh = require('../lib/channels').CHANNELS as ChannelsLike;
 export = function register(ctx: DirAclCtx, deps: DirAclDeps) {
   const { handle, ps, runCmd, pathExists, shortErr, PS_PATH_BATCH, send, killProc } = deps;
   const unlockSafety = require('../lib/unlock-safety') as UnlockSafetyLike;
-  /* 任务 id 与 main.js 共用同一份计数（ctx.nextJobSeq 委托回 ++jobSeq）。 */
   function nextJobId(prefix: string): string { return prefix + ctx.nextJobSeq(); }
 
 let dirMoveBusy = false;
 
 let _isAdminCache: boolean | null = null;
+function lockerQ(s: unknown): string { return "'" + String(s).replace(/'/g, "''") + "'"; }
+function parseLockerOut(out: string): { rows: Locker[]; err: string | null } {
+  if (/^ERR\t/m.test(out)) { const parts = out.trim().split('\t'); return { rows: [], err: '错误码 ' + parts[2] }; }
+  const rows: Locker[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const p = line.split('\t'); const pid = parseInt(p[0], 10);
+    if (!Number.isFinite(pid) || pid <= 0) continue;
+    rows.push({ pid, name: p[1] || '', type: p[2] || 'app' });
+  }
+  return { rows, err: null };
+}
+async function queryLockerRows(list: string[], addType: string): Promise<{ rows: Locker[]; errors: string[] }> {
+  const rows: Locker[] = []; const blockErrors: string[] = [];
+  for (let i = 0; i < list.length; i += PS_PATH_BATCH) {
+    const chunk = list.slice(i, i + PS_PATH_BATCH); const arr = chunk.map(lockerQ).join(','); let r: { stdout?: string };
+    try { r = await ps(`${addType}[HeheFiles.Util]::Lockers(@(${arr}))`, 45000); } catch (err) { blockErrors.push(shortErr(err)); continue; }
+    const parsed = parseLockerOut(String(r.stdout || ''));
+    if (parsed.err) { blockErrors.push(parsed.err); continue; }
+    for (const row of parsed.rows) rows.push(row);
+  }
+  return { rows, errors: blockErrors };
+}
+function applyLockerProcessInfo(stdout: string, rows: Locker[]): void {
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const seg = line.split('\t'); const pid = parseInt(seg[0], 10);
+    if (!Number.isFinite(pid)) continue;
+    const row = rows.find((r) => r.pid === pid);
+    if (!row) continue;
+    if (seg[1]) row.procName = seg[1];
+    if (seg[2]) row.path = seg[2];
+    if (seg[3]) row.mem = parseInt(seg[3], 10) || 0;
+  }
+}
 async function rmQueryLockers(paths: string[] | string): Promise<LockerQueryResult> {
   const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p.trim());
   if (!list.length) throw new Error('没有要查询的路径');
-
   const missing: string[] = [];
-  for (const p of list) {
-    if (!(await pathExists(p))) missing.push(p);
-  }
+  for (const p of list) { if (!(await pathExists(p))) missing.push(p); }
   if (missing.length === list.length) throw new Error('路径不存在：' + missing.join('、'));
-
-  // 单引号转义（PowerShell 里 '' 表示一个字面单引号）
-  const q = (s: unknown): string => "'" + String(s).replace(/'/g, "''") + "'";
-  /* 无条件带上 Add-Type：每次 ps() 都是新进程，类型不会跨进程留存 */
   const addType = `Add-Type -TypeDefinition @'\n${rmLockers.FILES_CS}\n'@\n`;
-
-  /** 占用条目。前三个字段来自 Restart Manager；后三个是「补进程信息」那一段
-   *  按需填的可选字段 —— 取不到（进程已退出 / 无权限）就不填，读的地方
-   *  一律用 `x.name || x.procName` 兜底，所以它们是**可选**的，不是漏写。 */
-  /** @type {Array<{pid:number,name?:string,type?:string,procName?:string,path?:string,mem?:number}>} */
-  const rows: Locker[] = [];
-  const blockErrors: string[] = [];
-  for (let i = 0; i < list.length; i += PS_PATH_BATCH) {
-    const chunk = list.slice(i, i + PS_PATH_BATCH);
-    const arr = chunk.map(q).join(',');
-    let r: { stdout?: string };
-    try {
-      r = await ps(`${addType}[HeheFiles.Util]::Lockers(@(${arr}))`, 45000);
-    } catch (err) {
-      blockErrors.push(shortErr(err));
-      continue;
-    }
-    const out = String(r.stdout || '');
-    if (/^ERR\t/m.test(out)) {
-      const parts = out.trim().split('\t');
-      const code = parts[2];
-      blockErrors.push('错误码 ' + code);
-      continue;
-    }
-    for (const line of out.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const p = line.split('\t');
-      const pid = parseInt(p[0], 10);
-      if (!Number.isFinite(pid) || pid <= 0) continue;
-      rows.push({ pid, name: p[1] || '', type: p[2] || 'app' });
-    }
-  }
+  const queried = await queryLockerRows(list, addType);
+  const rows = queried.rows; const blockErrors = queried.errors;
   if (blockErrors.length && blockErrors.length === Math.ceil(list.length / PS_PATH_BATCH) && !rows.length) {
     throw new Error('Restart Manager 查询失败（' + blockErrors.slice(0, 2).join('；') + '）');
   }
-
   const needPath = rows.filter((r) => r.type !== 'service');
   if (needPath.length) {
     const ids = needPath.map((r) => r.pid).join(',');
     try {
-      const r2 = await ps(
-        `foreach($id in @(${ids})){` +
-        `$p=Get-Process -Id $id -ErrorAction SilentlyContinue;` +
-        `if($p){ $path=''; try{$path=$p.Path}catch{}; ` +
-        `@($p.Id, $p.ProcessName, $path, [int]$p.WorkingSet64) -join "\`t" } }`,
-        Math.max(8000, needPath.length * 400));
-      for (const line of String(r2.stdout || '').split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        const seg = line.split('\t');
-        const pid = parseInt(seg[0], 10);
-        if (!Number.isFinite(pid)) continue;
-        const row = rows.find((r) => r.pid === pid);
-        if (!row) continue;
-        if (seg[1]) row.procName = seg[1];
-        if (seg[2]) row.path = seg[2];
-        if (seg[3]) row.mem = parseInt(seg[3], 10) || 0;
-      }
+      const r2 = await ps(`foreach($id in @(${ids})){` + `$p=Get-Process -Id $id -ErrorAction SilentlyContinue;` +
+        `if($p){ $path=''; try{$path=$p.Path}catch{}; ` + `@($p.Id, $p.ProcessName, $path, [int]$p.WorkingSet64) -join "\`t" } }`, Math.max(8000, needPath.length * 400));
+      applyLockerProcessInfo(String(r2.stdout || ''), rows);
     } catch (err) { /* 整批取不到不影响主结果：pid 与名字已经有 */ }
   }
-
-  // 按 pid 去重（同一进程可能被 RM 列多次）
-  const seen = new Set<string>();
-  const uniq: Locker[] = [];
-  for (const row of rows) {
-    const k = row.pid + '|' + row.type;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    uniq.push(row);
-  }
+  const seen = new Set<string>(); const uniq: Locker[] = [];
+  for (const item of rows) { const k = item.pid + '|' + item.type; if (seen.has(k)) continue; seen.add(k); uniq.push(item); }
   return { paths: list, missing, lockers: uniq };
 }
 
@@ -192,12 +166,7 @@ function buildLinkKeySet(root: string, linkList: string[]): Set<string> {
 
 async function copyTreeExcludingLinks(srcAbs: string, dstAbs: string, linkList: string[]): Promise<CopyStats> {
   const skip = buildLinkKeySet(srcAbs, linkList);
-  const stats: CopyStats = {
-    files: 0, dirs: 0,
-    skippedFiles: 0, skippedDirs: 0,
-    disappeared: [],
-    links: [],
-  };
+  const stats: CopyStats = { files: 0, dirs: 0, skippedFiles: 0, skippedDirs: 0, disappeared: [], links: [] };
   const noteGone = (rel: string, kind: string): void => {
     if (kind === 'dir') stats.skippedDirs++;
     else stats.skippedFiles++;
@@ -206,57 +175,44 @@ async function copyTreeExcludingLinks(srcAbs: string, dstAbs: string, linkList: 
   /** 兼容汇总：两个计数之和（调用方与界面按这个判断「要不要提示」）。 */
   const totalGone = () => stats.skippedFiles + stats.skippedDirs;
 
+  async function cleanGoneDir(dstDir: string, entName: string): Promise<void> {
+    const dstDirGone = path.join(dstDir, entName);
+    try { const left = await fsp.readdir(dstDirGone); if (left.length === 0) await fsp.rm(dstDirGone, { force: true }); } catch (e2) { /* 已经不在/没权限：不影响搬运，忽略即可 */ }
+  }
+  async function copyOneFile(srcChild: string, dstChild: string, childRel: string): Promise<void> {
+    try { await fsp.copyFile(srcChild, dstChild); stats.files++; } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (err && code === 'ENOENT') {
+        noteGone(childRel, 'file');
+        /* 目标侧可能有这次 copy 留下的半成品，清掉以免校验阶段对不上 */
+        try { await fsp.unlink(dstChild); } catch (e) {}
+      } else if (err && (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES')) {
+        const why = code === 'EBUSY' ? '文件正被其它程序占用' : (code === 'EACCES' ? '没有读取权限' : '没有权限或被安全软件拦截');
+        const e2 = new Error('复制失败（' + childRel + '）：' + why + '。请关闭占用它的程序（或检查权限）后重试；本次搬家已回滚，源目录未受影响。');
+        (e2 as unknown as { cause?: unknown }).cause = err; throw e2;
+      } else throw err;
+    }
+  }
+  async function copyOneDir(dstDir: string, ent: DirentLike, childRel: string): Promise<void> {
+    try { await walk(childRel); stats.dirs++; } catch (err) {
+      const msg = String((err && (err as { message?: string }).message) || '');
+      if (err && ((err as { code?: string }).code === 'ENOENT' || /ENOENT/.test(msg))) { noteGone(childRel, 'dir'); await cleanGoneDir(dstDir, ent.name); }
+      else throw err;
+    }
+  }
   async function walk(relPosix: string): Promise<void> {
     const srcDir = relPosix ? path.join(srcAbs, ...relPosix.split('/')) : srcAbs;
     const dstDir = relPosix ? path.join(dstAbs, ...relPosix.split('/')) : dstAbs;
     await fsp.mkdir(dstDir, { recursive: true });
-
     let ents: DirentLike[];
-    try { ents = await fsp.readdir(srcDir, { withFileTypes: true }); }
-    catch (err) { throw new Error('读取目录失败（' + srcDir + '）：' + (err as { message?: string }).message); }
-
+    try { ents = await fsp.readdir(srcDir, { withFileTypes: true }); } catch (err) { throw new Error('读取目录失败（' + srcDir + '）：' + (err as { message?: string }).message); }
     for (const ent of ents) {
       const childRel = relPosix ? relPosix + '/' + ent.name : ent.name;
-      const srcChild = path.join(srcDir, ent.name);
-      const dstChild = path.join(dstDir, ent.name);
-
+      const srcChild = path.join(srcDir, ent.name); const dstChild = path.join(dstDir, ent.name);
       if (skip.has(childRel.toLowerCase())) continue;  // 链接：跳过，稍后重建
       if (ent.isSymbolicLink()) { stats.links.push(srcChild); continue; }  // 兜底：任何漏网的链接
-
-      if (ent.isDirectory()) {
-        try {
-          await walk(childRel);
-          stats.dirs++;
-        } catch (err) {
-          const msg = String((err && (err as { message?: string }).message) || '');
-          if (err && ((err as { code?: string }).code === 'ENOENT' || /ENOENT/.test(msg))) {
-            noteGone(childRel, 'dir');
-            const dstDirGone = path.join(dstDir, ent.name);
-            try {
-              const left = await fsp.readdir(dstDirGone);
-              if (left.length === 0) await fsp.rm(dstDirGone, { force: true });
-            } catch (e2) { /* 已经不在/没权限：不影响搬运，忽略即可 */ }
-          } else throw err;
-        }
-      } else if (ent.isFile()) {
-        try {
-          await fsp.copyFile(srcChild, dstChild);
-          stats.files++;
-        } catch (err) {
-          if (err && (err as { code?: string }).code === 'ENOENT') {
-            noteGone(childRel, 'file');
-            /* 目标侧可能有这次 copy 留下的半成品，清掉以免校验阶段对不上 */
-            try { await fsp.unlink(dstChild); } catch (e) {}
-          } else if (err && ((err as { code?: string }).code === 'EBUSY' || (err as { code?: string }).code === 'EPERM' || (err as { code?: string }).code === 'EACCES')) {
-            const why = (err as { code?: string }).code === 'EBUSY' ? '文件正被其它程序占用'
-              : ((err as { code?: string }).code === 'EACCES' ? '没有读取权限' : '没有权限或被安全软件拦截');
-            const e2 = new Error('复制失败（' + childRel + '）：' + why +
-              '。请关闭占用它的程序（或检查权限）后重试；本次搬家已回滚，源目录未受影响。');
-            (e2 as unknown as { cause?: unknown }).cause = err;
-            throw e2;
-          } else throw err;
-        }
-      }
+      if (ent.isDirectory()) await copyOneDir(dstDir, ent, childRel);
+      else if (ent.isFile()) await copyOneFile(srcChild, dstChild, childRel);
       /* 其它类型（设备/管道等）在普通目录里不常见，跳过即可 */
     }
   }
@@ -401,13 +357,6 @@ async function linkNatures(list: string[]): Promise<{ natures: Map<string, strin
   };
 }
 
-/** 目录搬家的路径入口闸门（预检与执行必须用同一套）。
- *  - 空串/非字符串不能落到 path.resolve('')（那会变成应用 cwd，被当成可搬目录）；
- *  - `D:` / `D:foo` 是盘符相对写法，resolve 后与用户意图不符，必须在解析前拒绝。
- * @param {any} src
- * @param {any} dst
- * @returns {{srcRaw:string, dstRaw:string}}
- */
 function requireMovePaths(src: unknown, dst: unknown): { srcRaw: string; dstRaw: string } {
   if (typeof src !== 'string' || typeof dst !== 'string' || !src.trim() || !dst.trim()) {
     throw new Error('源目录和目标目录都必须是非空路径');
@@ -418,57 +367,61 @@ function requireMovePaths(src: unknown, dst: unknown): { srcRaw: string; dstRaw:
   return { srcRaw: src.trim(), dstRaw: dst.trim() };
 }
 
+function getFreeBytes(dstAbs: string): number | null {
+  let freeBytes: number | null = null;
+  try {
+    if (typeof fs.statfsSync === 'function') { const sf = fs.statfsSync(path.parse(dstAbs).root || dstAbs); freeBytes = sf.bavail * sf.bsize; }
+  } catch (err) {}
+  return freeBytes;
+}
+async function probeLockedPaths(root: string, given?: { files: string[]; error: string | null }): Promise<{ lockedPaths: string[]; lockCheckError: string | null; probeError: string | null }> {
+  const probe = given || await collectLockProbe(root);
+  if (probe.error) return { lockedPaths: [], lockCheckError: null, probeError: probe.error };
+  if (!probe.files.length) return { lockedPaths: [], lockCheckError: null, probeError: null };
+  try {
+    const lr = await rmQueryLockers(probe.files); const lockedPaths: string[] = [];
+    if (lr && lr.lockers && lr.lockers.length) { for (const x of lr.lockers) lockedPaths.push((x.pid || 0) + ':' + (x.name || x.procName || '')); }
+    return { lockedPaths, lockCheckError: null, probeError: null };
+  } catch (err) { return { lockedPaths: [], lockCheckError: (err as { message?: string }).message as string, probeError: null }; }
+}
+
 async function dirMoveRun(opts: Rec | null | undefined): Promise<Rec> {
   const { src, dst, jobId: clientJob } = opts || {};
   const { srcRaw, dstRaw } = requireMovePaths(src, dst);
   const id = (clientJob as string) || nextJobId('dirmv');
   const srcAbs = path.resolve(srcRaw);
   const dstAbs = path.resolve(dstRaw);
-
   const emit = (stage: string, extra?: Rec) => {
     try { send('job:stream', { id, data: JSON.stringify(Object.assign({ stage }, extra || {})) }); } catch (err) {}
   };
-
   let innerLinkCheckList: string[] = [];
-
   let dstOwned = false;
   const rollbackDst = async () => {
     if (!dstOwned) return;      // 不是我们建的，绝不删
     dstOwned = false;
     try { await fsp.rm(dstAbs, { recursive: true, force: true }); } catch (e2) {}
   };
+  const bakPath = tempNames.dirmoveBak(srcAbs);
 
-  // 前置校验必须在主进程重做一遍：渲染层的历史结论不能当授权依据。
-  // 直接复用 dirMove.validateMove（不通过 IPC 回调另一个 handler，
-  // 那样会依赖 ipcMain 的内部结构，也没必要）。
-  {
+  async function measurePrecheckBytes(srcDirReal: boolean, hasStat: boolean): Promise<number | null> {
+    let needBytes: number | null = null;
+    if (srcDirReal) {
+      try { const ds = await links.dirSize(srcAbs); needBytes = ds.truncated ? null : ds.bytes; } catch (err) {}
+    } else if (hasStat) needBytes = 0;
+    return needBytes;
+  }
+  async function runPrecheck(): Promise<void> {
     const sst = await fsp.stat(srcAbs).catch(() => null);
     const lst = links.linkStat(srcAbs);
     const dstExists = await pathExists(dstAbs);
-    let freeBytes: number | null = null;
-    try {
-      if (typeof fs.statfsSync === 'function') {
-        const sf = fs.statfsSync(path.parse(dstAbs).root || dstAbs);
-        freeBytes = sf.bavail * sf.bsize;
-      }
-    } catch (err) {}
-    let needBytes: number | null = null;   // dirSize 抛错或截断时保持未知；压成 0 会放行空间不足的搬家
-    if (sst && sst.isDirectory() && !lst.isLink) {
-      try { const ds = await links.dirSize(srcAbs); needBytes = ds.truncated ? null : ds.bytes; } catch (err) {}
-    } else if (sst) needBytes = 0;
+    const freeBytes = getFreeBytes(dstAbs);
+    const srcDirReal = !!(sst && sst.isDirectory() && !lst.isLink);
+    const needBytes = await measurePrecheckBytes(srcDirReal, !!sst);
     let lockedPaths: string[] = [];
-    if (sst && sst.isDirectory() && !lst.isLink) {
-      const probe = await collectLockProbe(srcAbs);
-      if (!probe.error && probe.files.length) {
-        try {
-          const lr = await rmQueryLockers(probe.files);
-          if (lr && lr.lockers && lr.lockers.length) {
-            lockedPaths = lr.lockers.map((x) => (x.pid || 0) + ':' + (x.name || x.procName || ''));
-          }
-        } catch (err) {
-          emit('check', { ok: true, lockCheckError: (err as { message?: string }).message });
-        }
-      }
+    if (srcDirReal) {
+      const lp = await probeLockedPaths(srcAbs);
+      lockedPaths = lp.lockedPaths;
+      if (lp.lockCheckError) emit('check', { ok: true, lockCheckError: lp.lockCheckError });
     }
     const v = dirMove.validateMove({
       src: srcAbs, dst: dstAbs,
@@ -479,9 +432,8 @@ async function dirMoveRun(opts: Rec | null | undefined): Promise<Rec> {
       srcProtectedKind: pathGuard.isProtectedForModify(srcAbs).kind || '',
       dstExists, needBytes, freeBytes, lockedPaths,
       allowSameVolume: false,
-      bakExists: await pathExists(tempNames.dirmoveBak(srcAbs)),
-      bakPath: tempNames.dirmoveBak(srcAbs),
-      /* 目标闸门在执行阶段**必须重算**：渲染层的历史结论不能当授权依据 */
+      bakExists: await pathExists(bakPath),
+      bakPath,
       dstProtected: pathGuard.isProtectedForModify(dstAbs).protected,
       dstProtectedReason: pathGuard.isProtectedForModify(dstAbs).reason || '',
     });
@@ -491,130 +443,131 @@ async function dirMoveRun(opts: Rec | null | undefined): Promise<Rec> {
     }
   }
 
-  const bakPath = tempNames.dirmoveBak(srcAbs);
-  /* moveCtx 是「先声明、按条件赋值」的写法：它在某些分支里被赋值，静态分析看不到所有分支的读取路径。直接删声明会让赋值变成隐式全局变量（严格模式下报错）。 */
+  async function copyToTarget(): Promise<CopyStats> {
+    emit('copy', { ok: null, started: true });
+    try {
+      if (await pathExists(dstAbs)) throw new Error('目标位置已存在，为避免覆盖已拒绝：' + dstAbs);
+      try {
+        await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
+        await fsp.mkdir(dstAbs);
+        dstOwned = true;
+      } catch (e) {
+        if (e && (e as { code?: string }).code === 'EEXIST') throw new Error('目标位置已存在，为避免覆盖已拒绝：' + dstAbs);
+        throw new Error('创建目标目录失败：' + (e && (e as { message?: unknown }).message ? (e as { message: unknown }).message : e));
+      }
+      const treeLinks = await collectLinks(srcAbs);
+      const cpStats = await copyTreeExcludingLinks(srcAbs, dstAbs, treeLinks.links);
+      const mergedLinks: string[] = [];
+      const seenLinkKey = new Set<string>();
+      for (const l of treeLinks.links.concat(cpStats.links || [])) {
+        const k = String(l).toLowerCase();
+        if (seenLinkKey.has(k)) continue;
+        seenLinkKey.add(k);
+        mergedLinks.push(l);
+      }
+      const ln = await linkNatures(mergedLinks);
+      if (ln.error) emit('check', { ok: true, linkNaturesError: ln.error });
+      const linkRestore = await restoreLinksIntoTarget(srcAbs, dstAbs, mergedLinks, ln.natures);
+      innerLinkCheckList = linkRestore.srcReadableLinks || [];
+      if (linkRestore.failed && linkRestore.failed.length) {
+        const first = linkRestore.failed[0];
+        throw new Error('目标侧重建链接失败（' + linkRestore.failed.length + ' 个）：' +
+          path.basename(first.link) + ' —— ' + first.error);
+      }
+      emit('copy', { ok: true, links: mergedLinks.length, fileLinks: linkRestore.fileLinks,
+        innerRewritten: linkRestore.innerRewritten,
+        files: cpStats.files, dirs: cpStats.dirs,
+        skippedDisappeared: cpStats.skippedDisappeared,
+        skippedFiles: cpStats.skippedFiles, skippedDirs: cpStats.skippedDirs,
+        skippedExamples: cpStats.disappeared });
+      return cpStats;
+    } catch (err) {
+      await rollbackDst();
+      emit('copy', { ok: false, error: (err as { message?: string }).message });
+      throw new Error('复制失败（源目录未受影响）：' + (err as { message?: string }).message);
+    }
+  }
+
+  async function verifyCopied(cpStats: CopyStats): Promise<void> {
+    emit('verify', { ok: null, started: true });
+    try {
+      const vr = await verifyCopy(srcAbs, dstAbs);
+      if (!vr.ok) throw new Error(vr.reason);
+      const goneFiles = ((cpStats && cpStats.skippedFiles) || 0) + (vr.skippedFiles || 0);
+      const goneDirs = ((cpStats && cpStats.skippedDirs) || 0) + (vr.skippedDirs || 0);
+      emit('verify', {
+        ok: true, files: vr.files, hashed: vr.hashed, bytes: vr.bytes,
+        skippedFiles: goneFiles, skippedDirs: goneDirs,
+        skippedDisappeared: goneFiles + goneDirs,
+        skippedExamples: ((cpStats && cpStats.disappeared) || []).concat(vr.skippedList || []).slice(0, 20),
+      });
+    } catch (err) {
+      await rollbackDst();
+      emit('verify', { ok: false, error: (err as { message?: string }).message });
+      throw new Error('校验失败（已删除目标副本，源目录未受影响）：' + (err as { message?: string }).message);
+    }
+  }
+
+  async function renameSourceToBak(): Promise<void> {
+    try {
+      emit('rename', { ok: null, started: true });
+      await fsp.rename(srcAbs, bakPath);
+      emit('rename', { ok: true });
+    } catch (err) {
+      await rollbackDst();
+      emit('rename', { ok: false, error: (err as { message?: string }).message });
+      throw new Error('源目录改名失败（已删除目标副本，源目录未变）：' + (err as { message?: string }).message);
+    }
+  }
+
+  async function createJunction(): Promise<void> {
+    try {
+      emit('link', { ok: null, started: true });
+      await fsp.symlink(dstAbs, srcAbs, 'junction');
+      if (!(await pathExists(srcAbs))) throw new Error('创建目录联接后路径仍不存在：' + srcAbs);
+      emit('link', { ok: true });
+    } catch (err) {
+      const back = await restoreBak(bakPath, srcAbs);
+      emit('link', { ok: false, error: (err as { message?: string }).message, restored: back.ok });
+      throw new Error(
+        '建链接失败' + (back.ok
+          ? '（已把源目录改回原名，原路径可正常打开，数据未丢）'
+          : '（且回退失败：原始数据完整保存在 ' + bakPath + '，请手动把它改名为 ' + srcAbs + '）') +
+        '：' + (err as { message?: string }).message);
+    }
+  }
+
+  async function checkMoveLinks(): Promise<void> {
+    try {
+      emit('linkcheck', { ok: null, started: true });
+      const r = await verifyLinkReadable(srcAbs, dstAbs);
+      if (!r.ok) throw new Error(r.reason);
+      const inner = await verifyInnerLinksReadable(dstAbs, srcAbs, innerLinkCheckList);
+      if (!inner.ok) throw new Error(inner.reason);
+      emit('linkcheck', { ok: true, sampled: r.sampled, innerSampled: inner.sampled });
+    } catch (err) {
+      let linkRemoved = false;
+      try { await links.removeLinkOnly(srcAbs); linkRemoved = true; } catch (e2) {}
+      const back = await restoreBak(bakPath, srcAbs);
+      emit('linkcheck', { ok: false, error: (err as { message?: string }).message, linkRemoved, restored: back.ok });
+      throw new Error(
+        '链接验证未通过' + (back.ok
+          ? '（已拆除链接并把源目录改回原名，原路径可正常打开）'
+          : '（且回退失败：数据完整保存在 ' + bakPath + '，请手动改名为 ' + srcAbs + '）') +
+        '：' + (err as { message?: string }).message);
+    }
+  }
+
+  await runPrecheck();
   const moveCtx = { srcPath: srcAbs, dstPath: dstAbs, bakPath, linkPath: srcAbs };
   void moveCtx;
   emit('check', { ok: true });
-
-  let cpStats: CopyStats | null = null;
-
-  /* ---------- 1) 复制到目标 ---------- */
-  try {
-    emit('copy', { ok: null, started: true });
-    if (await pathExists(dstAbs)) {
-      throw new Error('目标位置已存在，为避免覆盖已拒绝：' + dstAbs);
-    }
-    try {
-      await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
-      await fsp.mkdir(dstAbs);
-      dstOwned = true;
-    } catch (e) {
-      if (e && (e as { code?: string }).code === 'EEXIST') throw new Error('目标位置已存在，为避免覆盖已拒绝：' + dstAbs);
-      throw new Error('创建目标目录失败：' + (e && (e as { message?: unknown }).message ? (e as { message: unknown }).message : e));
-    }
-
-    const treeLinks = await collectLinks(srcAbs);
-    cpStats = await copyTreeExcludingLinks(srcAbs, dstAbs, treeLinks.links);
-    const mergedLinks: string[] = [];
-    const seenLinkKey = new Set<string>();
-    for (const l of treeLinks.links.concat(cpStats.links || [])) {
-      const k = String(l).toLowerCase();
-      if (seenLinkKey.has(k)) continue;
-      seenLinkKey.add(k);
-      mergedLinks.push(l);
-    }
-    const ln = await linkNatures(mergedLinks);
-    if (ln.error) emit('check', { ok: true, linkNaturesError: ln.error });
-    const linkRestore = await restoreLinksIntoTarget(srcAbs, dstAbs, mergedLinks, ln.natures);
-    /* 留给第 5 步：源改名之后要按这份清单抽查目标侧的链接 */
-    innerLinkCheckList = linkRestore.srcReadableLinks || [];
-    if (linkRestore.failed && linkRestore.failed.length) {
-      const first = linkRestore.failed[0];
-      throw new Error('目标侧重建链接失败（' + linkRestore.failed.length + ' 个）：' +
-        path.basename(first.link) + ' —— ' + first.error);
-    }
-    emit('copy', { ok: true, links: mergedLinks.length, fileLinks: linkRestore.fileLinks,
-      innerRewritten: linkRestore.innerRewritten,
-      files: cpStats.files, dirs: cpStats.dirs,
-      skippedDisappeared: cpStats.skippedDisappeared,
-      skippedFiles: cpStats.skippedFiles, skippedDirs: cpStats.skippedDirs,
-      skippedExamples: cpStats.disappeared });
-  } catch (err) {
-    // 源完好，只需要删掉拷了一半的目标（且只在目标确实是本进程创建时才删）
-    await rollbackDst();
-    emit('copy', { ok: false, error: (err as { message?: string }).message });
-    throw new Error('复制失败（源目录未受影响）：' + (err as { message?: string }).message);
-  }
-
-  try {
-    emit('verify', { ok: null, started: true });
-    const vr = await verifyCopy(srcAbs, dstAbs);
-    if (!vr.ok) throw new Error(vr.reason);
-    const goneFiles = ((cpStats && cpStats.skippedFiles) || 0) + (vr.skippedFiles || 0);
-    const goneDirs = ((cpStats && cpStats.skippedDirs) || 0) + (vr.skippedDirs || 0);
-    emit('verify', {
-      ok: true, files: vr.files, hashed: vr.hashed, bytes: vr.bytes,
-      skippedFiles: goneFiles, skippedDirs: goneDirs,
-      skippedDisappeared: goneFiles + goneDirs,
-      skippedExamples: ((cpStats && cpStats.disappeared) || []).concat(vr.skippedList || []).slice(0, 20),
-    });
-  } catch (err) {
-    await rollbackDst();
-    emit('verify', { ok: false, error: (err as { message?: string }).message });
-    throw new Error('校验失败（已删除目标副本，源目录未受影响）：' + (err as { message?: string }).message);
-  }
-
-  /* ---------- 3) 源改名为 .bak ---------- */
-  try {
-    emit('rename', { ok: null, started: true });
-    await fsp.rename(srcAbs, bakPath);
-    emit('rename', { ok: true });
-  } catch (err) {
-    await rollbackDst();
-    emit('rename', { ok: false, error: (err as { message?: string }).message });
-    throw new Error('源目录改名失败（已删除目标副本，源目录未变）：' + (err as { message?: string }).message);
-  }
-
-  try {
-    emit('link', { ok: null, started: true });
-    await fsp.symlink(dstAbs, srcAbs, 'junction');
-    // 建完再确认一次：API 返回成功但链接没出现的情况也要当失败处理
-    if (!(await pathExists(srcAbs))) throw new Error('创建目录联接后路径仍不存在：' + srcAbs);
-    emit('link', { ok: true });
-  } catch (err) {
-    // 关键回退：先保证原路径能打开东西
-    const back = await restoreBak(bakPath, srcAbs);
-    emit('link', { ok: false, error: (err as { message?: string }).message, restored: back.ok });
-    throw new Error(
-      '建链接失败' + (back.ok
-        ? '（已把源目录改回原名，原路径可正常打开，数据未丢）'
-        : '（且回退失败：原始数据完整保存在 ' + bakPath + '，请手动把它改名为 ' + srcAbs + '）') +
-      '：' + (err as { message?: string }).message);
-  }
-
-  try {
-    emit('linkcheck', { ok: null, started: true });
-    const r = await verifyLinkReadable(srcAbs, dstAbs);
-    if (!r.ok) throw new Error(r.reason);
-    const inner = await verifyInnerLinksReadable(dstAbs, srcAbs, innerLinkCheckList);
-    if (!inner.ok) throw new Error(inner.reason);
-    emit('linkcheck', { ok: true, sampled: r.sampled, innerSampled: inner.sampled });
-  } catch (err) {
-    /* 回退：先拆链接（必须用「只删链接」的安全入口），再把 .bak 改回原名 */
-    let linkRemoved = false;
-    try { await links.removeLinkOnly(srcAbs); linkRemoved = true; } catch (e2) {}
-    const back = await restoreBak(bakPath, srcAbs);
-    emit('linkcheck', { ok: false, error: (err as { message?: string }).message, linkRemoved, restored: back.ok });
-    throw new Error(
-      '链接验证未通过' + (back.ok
-        ? '（已拆除链接并把源目录改回原名，原路径可正常打开）'
-        : '（且回退失败：数据完整保存在 ' + bakPath + '，请手动改名为 ' + srcAbs + '）') +
-      '：' + (err as { message?: string }).message);
-  }
-
+  const cpStats = await copyToTarget();
+  await verifyCopied(cpStats);
+  await renameSourceToBak();
+  await createJunction();
+  await checkMoveLinks();
   emit('dropbak', { ok: true, retained: true, bakPath });
-
   emit('done', { ok: true });
   return {
     ok: true, src: srcAbs, dst: dstAbs, bakRemoved: false, bakRetained: true, bakPath,
@@ -788,7 +741,6 @@ async function verifyLinkReadable(linkPath: string, expectTarget: string): Promi
   if (canon(real) !== canon(expectTarget)) {
     return { ok: false, reason: '链接指向了非预期位置：' + real };
   }
-  // 真的读几个文件
   let sampled = 0;
   try {
     const ents = await fsp.readdir(linkPath, { withFileTypes: true });
@@ -819,7 +771,6 @@ async function readHeadBytes(file: string, n: number): Promise<number> {
 
 handle(dirMoveCh.ACL_LINKS.WHO_LOCKS, async (e: unknown, paths: string[]) => {
   const r = await rmQueryLockers(paths);
-  // 有占用进程时给一条可操作的建议，而不是只回一堆 pid
   if (!r.lockers.length) {
     return Object.assign(r, { advice: '没有进程占用这些文件。若仍然删不掉，可能是权限不足或路径被其它程序（如杀软）临时拦截。' });
   }
@@ -874,12 +825,54 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e: unknown, payload: unknown) => {
   if (!paths.length) throw new Error("没有要解锁的路径");
   if (!wantPids.length) throw new Error("没有指定要结束的进程");
   if (typeof killProc !== "function") throw new Error("结束进程的能力未注入（内部错误）");
-
+  async function collectParentChain(): Promise<number[]> {
+    const parentChain: number[] = [];
+    let pp = process.ppid;
+    for (let i = 0; i < 8 && pp && pp > 0; i++) {
+      parentChain.push(pp);
+      try {
+        const r = await ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pp}").ParentProcessId`, 5000);
+        const nxt = parseInt(String(r.stdout || "").trim(), 10);
+        if (!Number.isFinite(nxt) || nxt === pp || parentChain.includes(nxt)) break;
+        pp = nxt;
+      } catch (err) { break; }
+    }
+    return parentChain;
+  }
+  async function killTargets(killable: Locker[]): Promise<{ killed: Array<{ pid: number; name: string }>; failed: Array<{ pid: number; name: string; error: string }> }> {
+    const killed: Array<{ pid: number; name: string }> = [];
+    const failed: Array<{ pid: number; name: string; error: string }> = [];
+    for (const it of killable) {
+      try {
+        await (killProc as (pid: number) => Promise<boolean>)(it.pid);
+        killed.push({ pid: it.pid, name: it.procName || it.name || ("PID " + it.pid) });
+      } catch (err) {
+        failed.push({ pid: it.pid, name: it.procName || it.name || ("PID " + it.pid), error: shortErr(err) });
+      }
+    }
+    return { killed, failed };
+  }
+  async function recheckAfterKill(targetPaths: string[]): Promise<{ remaining: Locker[]; stillLocked: boolean; recheckFailed: boolean }> {
+    let remaining: Locker[] = []; let stillLocked = false; let recheckFailed = false;
+    await new Promise((r) => setTimeout(r, 350));   // 给系统一点回收句柄的时间
+    try {
+      const after = await rmQueryLockers(targetPaths);
+      remaining = after.lockers || [];
+      stillLocked = remaining.length > 0;
+    } catch (err) {
+      try {
+        await new Promise((r) => setTimeout(r, 500));
+        const after2 = await rmQueryLockers(targetPaths);
+        remaining = after2.lockers || [];
+        stillLocked = remaining.length > 0;
+      } catch (err2) { recheckFailed = true; }
+    }
+    return { remaining, stillLocked, recheckFailed };
+  }
   /* 重新查一遍占用：不接受渲染层"我查过了"的结论 */
   const cur = await rmQueryLockers(paths);
   const present = new Map<number, Locker>();
   for (const l of (cur.lockers || [])) present.set(Number(l.pid), l);
-
   const missing = wantPids.filter((pid) => !present.has(pid));
   const targets = wantPids.filter((pid) => present.has(pid));
   if (!targets.length) {
@@ -892,55 +885,21 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e: unknown, payload: unknown) => {
         : "没有可结束的进程",
     };
   }
-
-  const parentChain: number[] = [];
-  let pp = process.ppid;
-  for (let i = 0; i < 8 && pp && pp > 0; i++) {
-    parentChain.push(pp);
-    try {
-      const r = await ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pp}").ParentProcessId`, 5000);
-      const nxt = parseInt(String(r.stdout || "").trim(), 10);
-      if (!Number.isFinite(nxt) || nxt === pp || parentChain.includes(nxt)) break;
-      pp = nxt;
-    } catch (err) { break; }
-  }
+  const parentChain = await collectParentChain();
   const { killable, blocked } = unlockSafety.partitionLockers(
     targets.map((pid) => present.get(pid)),
     { selfPid: process.pid, parentChain }
   );
-
-  const killed: Array<{ pid: number; name: string }> = [];
-  const failed: Array<{ pid: number; name: string; error: string }> = [];
-  for (const it of killable) {
-    try {
-      await killProc(it.pid);
-      killed.push({ pid: it.pid, name: it.procName || it.name || ("PID " + it.pid) });
-    } catch (err) {
-      failed.push({ pid: it.pid, name: it.procName || it.name || ("PID " + it.pid), error: shortErr(err) });
-    }
-  }
-
+  const { killed, failed } = await killTargets(killable);
   let stillLocked = false;
   let remaining: Locker[] = [];
   let recheckFailed = false;
   if (killed.length) {
-    await new Promise((r) => setTimeout(r, 350));   // 给系统一点回收句柄的时间
-    try {
-      const after = await rmQueryLockers(paths);
-      remaining = after.lockers || [];
-      stillLocked = remaining.length > 0;
-    } catch (err) {
-      try {
-        await new Promise((r) => setTimeout(r, 500));
-        const after2 = await rmQueryLockers(paths);
-        remaining = after2.lockers || [];
-        stillLocked = remaining.length > 0;
-      } catch (err2) {
-        recheckFailed = true;
-      }
-    }
+    const rc = await recheckAfterKill(paths);
+    remaining = rc.remaining;
+    stillLocked = rc.stillLocked;
+    recheckFailed = rc.recheckFailed;
   }
-
   return {
     ok: killed.length > 0 && !stillLocked && !recheckFailed,
     killed, failed, blocked, missing,
@@ -950,90 +909,60 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e: unknown, payload: unknown) => {
     summary: unlockSafety.unlockSummary({ killed, failed, blocked, stillLocked, recheckFailed }),
   };
 })
-handle(dirMoveCh.ACL_LINKS.LINK_SCAN, async (e: unknown, root: string, opts: Rec = {}) => {
-  if (!(await pathExists(root))) throw new Error('目录不存在：' + root);
-  const r0 = await fsp.stat(root).catch(() => null);
-  if (!r0 || !r0.isDirectory()) throw new Error('不是目录：' + root);
-
-  const { links: found, scanned, truncated } = await collectLinks(root, opts);
-
+function readLinkTargets(found: string[]): Map<string, string | null> {
   const targetByName = new Map<string, string | null>();   // 小写路径 → 目标
-  const typeByName = new Map<string, string>();
-
   for (const p of found) {
-    try {
-      /* readlinkSync 返回的是目标路径；读不到（权限/损坏）就留 null */
-      targetByName.set(p.toLowerCase(), fs.readlinkSync(p));
-    } catch (err) {
-      targetByName.set(p.toLowerCase(), null);
-    }
+    try { targetByName.set(p.toLowerCase(), fs.readlinkSync(p)); } catch (err) { targetByName.set(p.toLowerCase(), null); }
   }
-
-  let typeQueryError: string | null = null;
+  return targetByName;
+}
+async function queryLinkTypes(found: string[], targetByName: Map<string, string | null>): Promise<{ typeByName: Map<string, string>; typeQueryError: string | null }> {
+  const typeByName = new Map<string, string>(); let typeQueryError: string | null = null;
   try {
-    const q = (x: unknown): string => "'" + String(x).replace(/'/g, "''") + "'";
+    const q = lockerQ;
     for (let i = 0; i < found.length; i += PS_PATH_BATCH) {
       const chunk = found.slice(i, i + PS_PATH_BATCH);
       try {
         const arr = chunk.map(q).join(',');
-        const r = await ps(
-          `Get-Item -LiteralPath @(${arr}) -Force -ErrorAction SilentlyContinue | ` +
-          `ForEach-Object { @($_.FullName, [string]$_.LinkType, [string]$_.Target) -join [char]9 }; exit 0`,
-          Math.max(15000, chunk.length * 300));
+        const r = await ps(`Get-Item -LiteralPath @(${arr}) -Force -ErrorAction SilentlyContinue | ` +
+          `ForEach-Object { @($_.FullName, [string]$_.LinkType, [string]$_.Target) -join [char]9 }; exit 0`, Math.max(15000, chunk.length * 300));
         for (const line of String(r.stdout || '').split(/\r?\n/)) {
           if (!line.trim()) continue;
-          const seg = line.split('\t');
-          if (seg.length < 2) continue;
-          const key = seg[0].toLowerCase();
-          typeByName.set(key, seg[1] || '');
-          /* PowerShell 的 Target 只在 readlink 失败时作为兜底 */
+          const seg = line.split('\t'); if (seg.length < 2) continue;
+          const key = seg[0].toLowerCase(); typeByName.set(key, seg[1] || '');
           if (!targetByName.get(key) && seg[2]) targetByName.set(key, seg.slice(2).join('\t'));
         }
-      } catch (err) {
-        typeQueryError = (typeQueryError ? typeQueryError + '；' : '') + shortErr(err);
-      }
+      } catch (err) { typeQueryError = (typeQueryError ? typeQueryError + '；' : '') + shortErr(err); }
     }
   } catch (err) { typeQueryError = (err as { message?: string }).message as string; }
-
+  return { typeByName, typeQueryError };
+}
+function buildLinkGroups(items: LinkItem[]): Record<string, LinkItem[]> {
+  const groups: Record<string, LinkItem[]> = { ok: [], dead: [], loop: [], system: [], crossvol: [], opaque: [] };
+  for (const it of items) { const k = groups[it.kind] ? it.kind : 'ok'; groups[k].push(it); }
+  return groups;
+}
+handle(dirMoveCh.ACL_LINKS.LINK_SCAN, async (e: unknown, root: string, opts: Rec = {}) => {
+  if (!(await pathExists(root))) throw new Error('目录不存在：' + root);
+  const r0 = await fsp.stat(root).catch(() => null);
+  if (!r0 || !r0.isDirectory()) throw new Error('不是目录：' + root);
+  const { links: found, scanned, truncated } = await collectLinks(root, opts);
+  const targetByName = readLinkTargets(found);
+  const typed = await queryLinkTypes(found, targetByName);
+  const typeByName = typed.typeByName;
+  const typeQueryError = typed.typeQueryError;
   const items: LinkItem[] = [];
   for (const p of found) {
     const key = p.toLowerCase();
-    const info = {
-      type: typeByName.get(key) || '',
-      target: targetByName.get(key) || '',
-    };
+    const info = { type: typeByName.get(key) || '', target: targetByName.get(key) || '' };
     const cls = links.classifyLink(p, info);
-    items.push({
-      path: p,
-      kind: cls.kind,
-      reason: cls.reason,
-      target: cls.target || info.target || null,
-      linkType: info.type || null,
-      notLink: !!cls.notLink,
-      crossVolume: !!cls.crossVolume,
-    });
+    items.push({ path: p, kind: cls.kind, reason: cls.reason, target: cls.target || info.target || null, linkType: info.type || null, notLink: !!cls.notLink, crossVolume: !!cls.crossVolume });
   }
-
-  const groups: Record<string, LinkItem[]> = { ok: [], dead: [], loop: [], system: [], crossvol: [], opaque: [] };
-  for (const it of items) {
-    const k = groups[it.kind] ? it.kind : 'ok';
-    groups[k].push(it);
-  }
+  const groups = buildLinkGroups(items);
   const counts: Record<string, number> = {};
   for (const k of Object.keys(groups)) counts[k] = groups[k].length;
-
-  return {
-    root, scanned, truncated,
-    total: items.length,
-    counts,
-    groups,
-    kinds: links.LINK_KINDS,
-    typeQueryError,
-    advice: items.length
-      ? '共 ' + items.length + ' 个链接：' +
-        Object.entries(counts).filter(([, n]) => n).map(([k, n]) => links.LINK_KINDS[k].label + ' ' + n).join('、')
-      : '这个目录里没有找到任何链接（目录联接或符号链接）。',
-  };
+  return { root, scanned, truncated, total: items.length, counts, groups, kinds: links.LINK_KINDS, typeQueryError,
+    advice: items.length ? '共 ' + items.length + ' 个链接：' + Object.entries(counts).filter(([, n]) => n).map(([k, n]) => links.LINK_KINDS[k].label + ' ' + n).join('、') : '这个目录里没有找到任何链接（目录联接或符号链接）。' };
 })
 
 handle(dirMoveCh.ACL_LINKS.LINK_REMOVE, async (e: unknown, paths: unknown, opts: Rec = {}) => {
@@ -1077,13 +1006,43 @@ handle(dirMoveCh.ACL_LINKS.LINK_REMOVE, async (e: unknown, paths: unknown, opts:
 })
 
 handle(dirMoveCh.DIR_MOVE.PRECHECK, async (e: unknown, opts: unknown) => {
-  /* 同上：不用解构默认值，避免参数类型退化成空对象 */
+  async function collectPrecheckTree(srcAbs: string, srcExists: boolean, srcIsDir: boolean, isLink: boolean): Promise<{ needBytes: number | null; treeLinks: string[] }> {
+    let needBytes: number | null = null;
+    let treeLinks: string[] = [];
+    if (srcExists && srcIsDir && !isLink) {
+      try {
+        const walk = await collectLinks(srcAbs, { wantSize: true });
+        needBytes = walk.truncated ? null : walk.bytes;
+        treeLinks = walk.links;
+      } catch (err) { needBytes = null; }
+    }
+    return { needBytes, treeLinks };
+  }
+  async function summarizePrecheckLinks(treeLinks: string[], srcAbs: string): Promise<{ fileLinkCount: number; linkNaturesError: string | null; innerLinkCount: number }> {
+    let fileLinkCount = 0;
+    let linkNaturesError: string | null = null;
+    try {
+      const ln = await linkNatures(treeLinks);
+      linkNaturesError = ln.error;
+      for (const [, n] of ln.natures) if (n === 'file') fileLinkCount++;
+    } catch (err) { linkNaturesError = (err as { message?: string }).message as string; }
+    let innerLinkCount = 0;
+    for (const l of treeLinks) {
+      try { if (isInsideTree(linkTargetAbs(l), srcAbs)) innerLinkCount++; } catch (err) { /* 读不到的链接不计数 */ }
+    }
+    return { fileLinkCount, linkNaturesError, innerLinkCount };
+  }
+  async function lockStateForPrecheck(srcAbs: string, srcExists: boolean, srcIsDir: boolean, isLink: boolean): Promise<{ lockedPaths: string[]; lockCheckError: string | null }> {
+    if (!(srcExists && srcIsDir && !isLink)) return { lockedPaths: [], lockCheckError: null };
+    const p = await probeLockedPaths(srcAbs, await collectLockProbe(srcAbs));
+    if (p.probeError) return { lockedPaths: [], lockCheckError: p.probeError };
+    return { lockedPaths: p.lockedPaths, lockCheckError: p.lockCheckError };
+  }
   const { src, dst } = (opts || {}) as { src?: unknown; dst?: unknown };
   if (!dirMove) throw new Error('内部错误：搬家模块未加载');
   const { srcRaw, dstRaw } = requireMovePaths(src, dst);
   const srcAbs = path.resolve(srcRaw);
   const dstAbs = path.resolve(dstRaw);
-
   const sst = await fsp.stat(srcAbs).catch(() => null);
   const lst = links.linkStat(srcAbs);
   const srcExists = !!sst;
@@ -1093,60 +1052,17 @@ handle(dirMoveCh.DIR_MOVE.PRECHECK, async (e: unknown, opts: unknown) => {
   const srcIsCritical = protectedMod.protected;
   const dstProtectedMod = pathGuard.isProtectedForModify(dstAbs);
   const dstExists = await pathExists(dstAbs);
-
-  /* 目标盘的剩余空间（同卷时没有意义，但校验里同卷会先被拒） */
-  let freeBytes: number | null = null;
-  try {
-    if (typeof fs.statfsSync === 'function') {
-      const sf = fs.statfsSync(path.parse(dstAbs).root || dstAbs);
-      freeBytes = sf.bavail * sf.bsize;
-    }
-  } catch (err) { freeBytes = null; }
-
-  let needBytes: number | null = null;
-  let treeLinks: string[] = [];
-  if (srcExists && srcIsDir && !lst.isLink) {
-    try {
-      const walk = await collectLinks(srcAbs, { wantSize: true });
-      needBytes = walk.truncated ? null : walk.bytes;   // 截断只是下界，体积算未知
-      treeLinks = walk.links;
-    } catch (err) { needBytes = null; }
-  }
-  let fileLinkCount = 0;
-  let linkNaturesError: string | null = null;
-  try {
-    const ln = await linkNatures(treeLinks);
-    linkNaturesError = ln.error;
-    for (const [, n] of ln.natures) if (n === 'file') fileLinkCount++;
-  } catch (err) { linkNaturesError = (err as { message?: string }).message as string; }
-
-  let innerLinkCount = 0;
-  for (const l of treeLinks) {
-    try { if (isInsideTree(linkTargetAbs(l), srcAbs)) innerLinkCount++; } catch (err) { /* 读不到的链接不计数 */ }
-  }
-
-  let lockedPaths: string[] = [];
-  let lockCheckError: string | null = null;
-  if (srcExists && srcIsDir && !lst.isLink) {
-    const probe = await collectLockProbe(srcAbs);
-    if (probe.error) {
-      lockCheckError = probe.error;
-    } else if (probe.files.length) {
-      try {
-        const lr = await rmQueryLockers(probe.files);
-        if (lr && lr.lockers && lr.lockers.length) {
-          lockedPaths = lr.lockers.map((x) => (x.pid || 0) + ':' + (x.name || x.procName || ''));
-        }
-      } catch (err) {
-        lockCheckError = (err as { message?: string }).message as string;
-      }
-    }
-  }
-
+  const freeBytes = getFreeBytes(dstAbs);
+  const treeSummary = await collectPrecheckTree(srcAbs, srcExists, srcIsDir, lst.isLink);
+  const needBytes = treeSummary.needBytes;
+  const treeLinks = treeSummary.treeLinks;
+  const linkSummary = await summarizePrecheckLinks(treeLinks, srcAbs);
+  const lockState = await lockStateForPrecheck(srcAbs, srcExists, srcIsDir, lst.isLink);
+  const lockedPaths = lockState.lockedPaths;
+  const lockCheckError = lockState.lockCheckError;
   const verdict = dirMove.validateMove({
     src: srcAbs, dst: dstAbs,
     srcExists, srcIsDir, srcIsLink: lst.isLink, srcIsRoot, srcIsCritical,
-    /* 把「为什么受保护」的原因交给 validateMove 拼进 reason（与目标侧对齐） */
     srcProtectedReason: protectedMod.protected ? protectedMod.reason : '',
     srcProtectedKind: protectedMod.protected ? protectedMod.kind : '',
     dstExists, needBytes, freeBytes, lockedPaths,
@@ -1156,30 +1072,16 @@ handle(dirMoveCh.DIR_MOVE.PRECHECK, async (e: unknown, opts: unknown) => {
     dstProtected: dstProtectedMod.protected,
     dstProtectedReason: dstProtectedMod.protected ? dstProtectedMod.reason : '',
   });
-
   return Object.assign(verdict, {
-    src: srcAbs, dst: dstAbs,
-    srcExists, srcIsDir, srcIsLink: lst.isLink, srcIsRoot, srcIsCritical,
-    /* 保护原因带上，界面能说清「为什么这块不能搬」（区分系统目录/家目录） */
-    srcProtectedKind: protectedMod.protected ? protectedMod.kind : null,
-    srcProtectedReason: protectedMod.protected ? protectedMod.reason : null,
-    /* 目标侧的保护原因同理 */
-    dstProtected: dstProtectedMod.protected,
-    dstProtectedKind: dstProtectedMod.protected ? dstProtectedMod.kind : null,
-    dstProtectedReason: dstProtectedMod.protected ? dstProtectedMod.reason : null,
-    /* 占用查询本身失败时要让界面能看到（不能与「没有占用」混同） */
-    lockCheckError,
-    linkCount: treeLinks.length,
-    fileLinkCount,
-    innerLinkCount,
-    linkNaturesError,
-    dstExists, needBytes, freeBytes, lockedPaths,
-    plan: dirMove.movePlan(srcAbs, dstAbs),
+    src: srcAbs, dst: dstAbs, srcExists, srcIsDir, srcIsLink: lst.isLink, srcIsRoot, srcIsCritical,
+    srcProtectedKind: protectedMod.protected ? protectedMod.kind : null, srcProtectedReason: protectedMod.protected ? protectedMod.reason : null,
+    dstProtected: dstProtectedMod.protected, dstProtectedKind: dstProtectedMod.protected ? dstProtectedMod.kind : null, dstProtectedReason: dstProtectedMod.protected ? dstProtectedMod.reason : null,
+    lockCheckError, linkCount: treeLinks.length, fileLinkCount: linkSummary.fileLinkCount, innerLinkCount: linkSummary.innerLinkCount,
+    linkNaturesError: linkSummary.linkNaturesError, dstExists, needBytes, freeBytes, lockedPaths, plan: dirMove.movePlan(srcAbs, dstAbs),
   });
 })
 
 handle(dirMoveCh.DIR_MOVE.MOVE, async (e: unknown, opts: unknown) => {
-  /* 同上 */
   const { src, dst, jobId: clientJob } = (opts || {}) as { src?: unknown; dst?: unknown; jobId?: unknown };
   if (dirMoveBusy) throw new Error('已有搬家任务在进行，请等待它完成后再试（或重启应用）。');
   dirMoveBusy = true;
@@ -1191,50 +1093,66 @@ handle(dirMoveCh.DIR_MOVE.MOVE, async (e: unknown, opts: unknown) => {
   }
 })
 
+function protectedRepairMessage(mod: { protected: boolean; reason?: string; kind?: string }): string | null {
+  if (!mod.protected) return null;
+  const prefix = '拒绝：' + mod.reason + '。';
+  if (mod.kind === 'SYSTEM') return prefix + '即便有管理员权限也不该让工具去改系统目录的 ACL —— 改错会导致系统更新失败或被安全软件拦截，而且没有恢复路径。';
+  if (mod.kind === 'OWN_HOME') return prefix + '如果你想修某个删不掉的文件，请直接选中那个文件或它所在的子文件夹。';
+  if (mod.kind === 'OTHER_HOME') return prefix + '需要访问别的用户的数据时，请用那个账号登录后操作。';
+  return prefix;
+}
+function repairGained(after: AclFacts | null): boolean { return !!after && !!after.ownerIsMe && !!(after.acl && after.acl.hasFull); }
+function buildRepairResult(after: AclFacts | null, me: string, recursive: boolean, log: Rec[]): Rec {
+  const gained = repairGained(after);
+  return { ok: true, steps: log, user: me, recursive, gained,
+    owner: after ? after.owner : null, ownerIsMe: after ? after.ownerIsMe : null,
+    advice: gained ? '已取得所有权并授予完全控制。现在可以重新尝试删除或修改这个路径。' : '命令已执行完毕，但复核时没有读到完全控制权限 —— 可能被组策略或安全软件拦截了。' + '请用当前权限再试操作，或查看下方命令输出。' };
+}
+async function runRepairPlan(steps: Array<{ tool: string; args: string[] }>, me: string): Promise<{ log: Rec[]; failure: Rec | null }> {
+  const log: Rec[] = [];
+  for (const step of steps) {
+    try {
+      const r = await runCmd(step.tool, step.args, { timeout: 60000, allowNonZero: true });
+      const text = (String(r.stdout || '') + String(r.stderr || '')).trim();
+      if (r.code !== 0) { log.push({ tool: step.tool, ok: false, text: text.slice(-500) }); throw new Error(step.tool + ' 执行失败：' + (text.split(/\r?\n/).filter(Boolean).slice(-1)[0] || ('退出码 ' + r.code))); }
+      log.push({ tool: step.tool, ok: true, text: text.slice(-300) });
+    } catch (err) {
+      return { log, failure: { ok: false, steps: log, user: me, advice: '修复中止。' + ((err as { code?: string }).code === 'ENOENT' ? '系统里找不到 ' + step.tool + ' 命令。' : (err as { message?: string }).message) } };
+    }
+  }
+  return { log, failure: null };
+}
+
 handle(dirMoveCh.ACL_LINKS.ACL_DIAGNOSE, async (e: unknown, target: unknown) => {
+  async function inspectDiagTarget(p: string): Promise<{ exists: boolean; isDir: boolean; childCount: number }> {
+    const exists = await pathExists(p); let isDir = false, childCount = -1;
+    if (exists) {
+      const st = await fsp.stat(p).catch(() => null); isDir = !!st && st.isDirectory();
+      if (isDir) { try { childCount = (await fsp.readdir(p)).length; } catch (err) { childCount = -1; } }
+    }
+    return { exists, isDir, childCount };
+  }
+  async function queryDiagLocks(p: string, exists: boolean, isDir: boolean): Promise<{ lockedPaths: string[]; lockCheckError: string | null }> {
+    let lockedPaths: string[] = []; let lockCheckError: string | null = null;
+    if (exists && !isDir) {
+      try {
+        const lr = await rmQueryLockers([p]);
+        if (lr && lr.lockers && lr.lockers.length) lockedPaths = lr.lockers.map((x) => x.pid + ':' + (x.name || ''));
+      } catch (err) { lockCheckError = (err as { message?: string }).message as string; }
+    }
+    return { lockedPaths, lockCheckError };
+  }
   const p = String(target || '');
   if (!p) throw new Error('没有指定路径');
-  const exists = await pathExists(p);
-  let isDir = false, childCount = -1;
-  if (exists) {
-    const st = await fsp.stat(p).catch(() => null);
-    isDir = !!st && st.isDirectory();
-    if (isDir) {
-      try { childCount = (await fsp.readdir(p)).length; } catch (err) { childCount = -1; }
-    }
-  }
-
+  const { exists, isDir, childCount } = await inspectDiagTarget(p);
   const facts = exists ? await readAclFacts(p) : ({ owner: null, ownerIsMe: null, acl: null } as AclFacts);
   const isAdmin = await isRunningAsAdmin();
-
-  let lockedPaths: string[] = [];
-  let lockCheckError: string | null = null;
-  if (exists && !isDir) {
-    try {
-      const lr = await rmQueryLockers([p]);
-      if (lr && lr.lockers && lr.lockers.length) {
-        lockedPaths = lr.lockers.map((x) => x.pid + ':' + (x.name || ''));
-      }
-    } catch (err) {
-      lockCheckError = (err as { message?: string }).message as string;
-    }
-  }
-
-  const diag = aclRepair.diagnose({
-    exists, isDir, childCount,
-    ownerIsMe: facts.ownerIsMe, ownerName: facts.owner,
-    acl: facts.acl, isAdmin, lockedPaths,
-    accessError: '',
-  });
-
-  return Object.assign({
-    path: p, isAdmin,
-    /* 占用查询失败要能被界面看到（不能与「没有占用」混同） */
-    lockCheckError,
+  const lockInfo = await queryDiagLocks(p, exists, isDir);
+  const lockedPaths = lockInfo.lockedPaths; const lockCheckError = lockInfo.lockCheckError;
+  const diag = aclRepair.diagnose({ exists, isDir, childCount, ownerIsMe: facts.ownerIsMe, ownerName: facts.owner, acl: facts.acl, isAdmin, lockedPaths, accessError: '' });
+  return Object.assign({ path: p, isAdmin, lockCheckError,
     owner: facts.owner, me: facts.me || null, ownerIsMe: facts.ownerIsMe,
-    aclEntries: (facts.acl && facts.acl.entries || []).slice(0, 20),
-    hasFull: !!(facts.acl && facts.acl.hasFull),
-    hasDeny: !!(facts.acl && facts.acl.hasDeny),
+    aclEntries: (facts.acl && facts.acl.entries || []).slice(0, 20), hasFull: !!(facts.acl && facts.acl.hasFull), hasDeny: !!(facts.acl && facts.acl.hasDeny),
   }, diag);
 })
 
@@ -1242,75 +1160,27 @@ handle(dirMoveCh.ACL_LINKS.ACL_REPAIR, async (e: unknown, opts: Rec = {}) => {
   const target = String(opts.target || '');
   if (!target) throw new Error('没有指定路径');
   if (!(await pathExists(target))) throw new Error('路径不存在：' + target);
-
-  const protectedMod = pathGuard.isProtectedForModify(target);
-  if (protectedMod.protected) {
-    let msg: string;
-    if (protectedMod.kind === 'SYSTEM') {
-      msg = '拒绝：' + protectedMod.reason + '。' +
-        '即便有管理员权限也不该让工具去改系统目录的 ACL —— ' +
-        '改错会导致系统更新失败或被安全软件拦截，而且没有恢复路径。';
-    } else if (protectedMod.kind === 'OWN_HOME') {
-      msg = '拒绝：' + protectedMod.reason + '。' +
-        '如果你想修某个删不掉的文件，请直接选中那个文件或它所在的子文件夹。';
-    } else if (protectedMod.kind === 'OTHER_HOME') {
-      msg = '拒绝：' + protectedMod.reason + '。' +
-        '需要访问别的用户的数据时，请用那个账号登录后操作。';
-    } else {
-      msg = '拒绝：' + protectedMod.reason + '。';
-    }
-    throw new Error(msg);
-  }
-
-  /* 第二道闸：递归必须由调用方**显式**要求，且是目录 */
+  const blockedMsg = protectedRepairMessage(pathGuard.isProtectedForModify(target));
+  if (blockedMsg) throw new Error(blockedMsg);
   const st = await fsp.stat(target).catch(() => null);
   const isDir = !!st && st.isDirectory();
   const recursive = !!opts.recursive && isDir;
-
   const admin = await isRunningAsAdmin();
   if (admin === false) {
-    throw new Error('修复权限需要管理员权限。请右键「以管理员身份运行」核核工具箱后重试。' +
-      '（改所有者 takeown 这一步普通权限做不了）');
+    throw new Error('修复权限需要管理员权限。请右键「以管理员身份运行」核核工具箱后重试。' + '（改所有者 takeown 这一步普通权限做不了）');
   }
   if (admin === null) {
-    throw new Error('无法确认当前是否以管理员身份运行（权限查询失败），已拒绝执行以免白跑一趟。' +
-      '请确认核核工具箱是「以管理员身份运行」后重试；若反复失败，可能是 PowerShell 被安全策略限制。');
+    throw new Error('无法确认当前是否以管理员身份运行（权限查询失败），已拒绝执行以免白跑一趟。' + '请确认核核工具箱是「以管理员身份运行」后重试；若反复失败，可能是 PowerShell 被安全策略限制。');
   }
-
-  const me = (await ps(`[Security.Principal.WindowsIdentity]::GetCurrent().Name`, 10000)
-    .then((r) => String(r.stdout || '').trim())
-    .catch(() => '')) || '';
+  const me = (await ps(`[Security.Principal.WindowsIdentity]::GetCurrent().Name`, 10000).then((r) => String(r.stdout || '').trim()).catch(() => '')) || '';
   if (!me) throw new Error('无法取得当前用户名，已放弃修复');
-
   const plan = aclRepair.buildRepairCommands({ path: target, isDir, recursive, user: me });
-  const log: Rec[] = [];
-  for (const step of plan.steps) {
-    try {
-      const r = await runCmd(step.tool, step.args, { timeout: 60000, allowNonZero: true });
-      const text = (String(r.stdout || '') + String(r.stderr || '')).trim();
-      if (r.code !== 0) {
-        log.push({ tool: step.tool, ok: false, text: text.slice(-500) });
-        throw new Error(step.tool + ' 执行失败：' + (text.split(/\r?\n/).filter(Boolean).slice(-1)[0] || ('退出码 ' + r.code)));
-      }
-      log.push({ tool: step.tool, ok: true, text: text.slice(-300) });
-    } catch (err) {
-      return { ok: false, steps: log, user: me,
-        advice: '修复中止。' + ((err as { code?: string }).code === 'ENOENT' ? '系统里找不到 ' + step.tool + ' 命令。' : (err as { message?: string }).message) };
-    }
-  }
-
+  const run = await runRepairPlan(plan.steps, me);
+  if (run.failure) return run.failure;
+  const log = run.log;
   /* 复核：修完再读一遍 ACL，确认真的拿到了完全控制 */
   const after = await readAclFacts(target).catch(() => null);
-  const gained = !!after && !!after.ownerIsMe && !!(after.acl && after.acl.hasFull);
-  return {
-    ok: true, steps: log, user: me, recursive,
-    gained,
-    owner: after && after.owner, ownerIsMe: after && after.ownerIsMe,
-    advice: gained
-      ? '已取得所有权并授予完全控制。现在可以重新尝试删除或修改这个路径。'
-      : '命令已执行完毕，但复核时没有读到完全控制权限 —— 可能被组策略或安全软件拦截了。' +
-        '请用当前权限再试操作，或查看下方命令输出。',
-  };
+  return buildRepairResult(after, me, recursive, log);
 })
 
   return { isRunningAsAdmin };
