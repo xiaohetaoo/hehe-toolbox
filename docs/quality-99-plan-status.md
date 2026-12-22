@@ -397,3 +397,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 23 个超标文件 / 60 个高复杂度函数收紧到 **22 个超标文件 / 57 个高复杂度函数**（357 文件 / 90,588 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（21.3 s）、`test-all-tools-render` 240/240、`test-clip-history` 3/0、`test-regressions` 21/0、`test-prefs` 9/0、`test-keepalive` 16/0、`test-round20-fixes` 14/0、`test-round35-fixes` 214/0、`test-password-gen` 全部通过、`test-pwd-bias` 5/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 22 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R375 高复杂度模块收敛第二十一批：21 超标文件 / 54 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/tools/pdf-plus.js` 3 个超标函数全部清零（最高 45→15），抽出页码集合解析与文本页目标解析、水印/页码绘制与位置计算、base64 解码、单页文字拼接、目标页提取与状态文案、无文字层弹窗与提取结果呈现、加密 PDF 错误提示、瘦身结果渲染、参数校验与统一水印流程 helper；保留 R36-12/R85-01/R86-01/R256-04/R264-03/R28-06/R30-23 和 PP7/PP8/PP9 所需的精确源码形态、字符窗口与三处默认文件名。
+- 代码健康：`scripts/code-health-baseline.json` 从 22 个超标文件 / 57 个高复杂度函数收紧到 **21 个超标文件 / 54 个高复杂度函数**（357 文件 / 90,624 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）、`test-all-tools-render` 240/240、`test-pdf-plus` 9/0、`test-round28-fixes` 10/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-r256-fixes` 4/0、`test-r264-fixes` 4/0 通过。
+- 未完成（如实）：单函数 ≤25 仍有约 21 个函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`js/tools/net-tools.js`、`ipc/fs-ops.js`、`js/tools/office.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

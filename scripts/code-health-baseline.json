@@ -69,11 +69,6 @@
     "over": 5,
     "max": 31
   },
-  "js/tools/pdf-plus.js": {
-    "lines": 709,
-    "over": 3,
-    "max": 45
-  },
   "js/tools/sys-tools.js": {
     "lines": 1470,
     "over": 0,

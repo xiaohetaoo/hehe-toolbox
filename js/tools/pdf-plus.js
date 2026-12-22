@@ -174,11 +174,11 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         if (!srcPath) return toast(T('请先选择 PDF'), 'warn');
         const wantWm = !!wmText.value.trim();
         const wantNum = numOn.checked;
-        if (!wantWm && !wantNum) return toast(T('水印和页码都没启用，没事可做'), 'warn');
+        const wmTextVal = wmText.value;
+        if (!validateWmRun(wantWm, wantNum, wmTextVal)) return;
 
         /* 参数在开跑时快照：PDF 解析/嵌入字体/保存都有 await，期间改任何控件
          * 都不能让同一份 PDF 的前后页用不同水印/页码参数。 */
-        const wmTextVal = wmText.value;
         const wmPagesVal = wmPages.value;
         const wmOpacityVal = Math.max(0.02, Math.min(1, Number(wmOpacity.value) || 0.15));
         const wmColorVal = wmColor.value;
@@ -191,19 +191,11 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         const numSizeVal = Math.max(6, Math.min(24, Number(numSize.value) || 10));
         const numPosVal = numPos.value;
 
-        /* 【中文水印必须提前拒绝，不能等 pdf-lib 抛错】
-         * pdf-lib 的报错是 "WinAnsi cannot encode"，用户看不懂那是什么。 */
-        if (wantWm && !isLatin1(wmTextVal)) {
-          return toast(T('水印文字含中文或其它非西文字符：PDF 标准字体不支持。请改用英文/数字，或先用「图片水印」工具处理'), 'error', 6000);
-        }
-
         S.set(status, 'running', T('处理中…'));
         runBtn.disabled = true;
         const runToken = ++wmRunSeq;
         try {
-          await ensurePdfLib();
-          const PDFLib = window.PDFLib;
-          if (!PDFLib) throw new Error(T('pdf-lib 未加载'));
+          const PDFLib = await getPdfLibChecked();
           const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
 
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, srcPath);
@@ -214,107 +206,17 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
 
           /* 页码范围解析：与 pdf-tools 的 parseRanges 同语义但独立实现
            * （那个在另一个工具的作用域里取不到）。空 = 全部。 */
-          let targetIdx = null;
-          if (wmPagesVal.trim()) {
-            const set = new Set();
-            for (const part of wmPagesVal.split(/[,，]/)) {
-              const t = part.trim();
-              if (!t) continue;
-              /* 【区间要容错反向与波浪号】用户把 `5-3` 或 `5~3` 写出来是常事；
-               * `PDF 页面管理` 的 parseRange 会交换两端并认 `~`，这里是另写的一份，
-               * 原来只认 `-` 且不交换 —— 同一串写在两个页面上「一个生效一个静默无效」。 */
-              const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
-              if (m) {
-                let a = +m[1], b = +m[2];
-                if (a > b) [a, b] = [b, a];
-                a = Math.max(1, a); b = Math.min(total, b);
-                for (let i = a; i <= b; i++) set.add(i - 1);
-              } else if (/^\d+$/.test(t)) {
-                const n = +t;
-                if (n >= 1 && n <= total) set.add(n - 1);
-              }
-            }
-            if (!set.size) { S.clear(status); runBtn.disabled = false; return toast(T('页码范围无效（文档共 ') + total + T(' 页）'), 'warn'); }
-            targetIdx = set;
-          }
+          const wmRange = parseWmPageSet(wmPagesVal, total);
+          if (!wmRange.ok) { S.clear(status); runBtn.disabled = false; return toast(T('页码范围无效（文档共 ') + total + T(' 页）'), 'warn'); }
+          const targetIdx = wmRange.set;
 
-          /* 【字体必须无条件 embed】页码分支 :216 也要用它算文本宽度。
-           * 第四轮审查抓到的真实崩溃：只勾「页码」、把水印文字清空
-           * （wantWm=false）时 font 一直是 null → 生成时在
-           * font.widthOfTextAtSize 处抛 TypeError，界面报「生成失败：…null」。
-           * 「只要页码」正是这个工具最自然的用法之一，等于主功能不可用。
-           * 标准字体 embed 一次的成本可以忽略（PDF 里复用同一个字体对象）。 */
-          const font = await doc.embedFont(StandardFonts.HelveticaBold);
-          if (runToken !== wmRunSeq) return;   // 页面已离开，不再处理/弹框
-
-          const op = wmOpacityVal;
-          const col = hexToRgb(wmColorVal);
-
-          for (let i = 0; i < total; i++) {
-            const pdfPage = pages[i];
-            const { width, height } = pdfPage.getSize();
-
-            /* ---- 水印 ---- */
-            if (wantWm && (!targetIdx || targetIdx.has(i))) {
-              const size = wmSizeVal;
-              const angle = wmAngleVal;
-              const text = wmTextVal;
-              const textW = font.widthOfTextAtSize(text, size);
-              const textH = font.heightAtSize(size, { descender: false });
-              const color = rgb(col.r, col.g, col.b);
-
-              if (wmModeVal === 'tile') {
-                /* 平铺：按"旋转后仍能覆盖整页"的步长铺。
-                 * 步长取文本宽高的 1.6 倍 —— 太密会糊成一片，太疏则像漏了。 */
-                const stepX = textW * 1.6 + size;
-                const stepY = textH * 3 + size * 2;
-                for (let y = -height; y < height * 2; y += stepY) {
-                  for (let x = -width; x < width * 2; x += stepX) {
-                    pdfPage.drawText(text, {
-                      x, y, size, font, color, opacity: op,
-                      rotate: degrees(angle),
-                    });
-                  }
-                }
-              } else {
-                pdfPage.drawText(text, {
-                  x: (width - textW * Math.cos(angle * Math.PI / 180)) / 2,
-                  y: (height - textH) / 2,
-                  size, font, color, opacity: op,
-                  rotate: degrees(angle),
-                });
-              }
-            }
-
-            /* ---- 页码 ---- */
-            if (wantNum) {
-              const skip = numSkipOn ? numSkipVal : 0;
-              if (i >= skip) {
-                /* 【跳过页不计数】"跳过前几页"的语义是排版惯例：封面/目录
-                 * 不计入页码，正文第 1 页显示的是「1」—— 而不是"前 2 页
-                 * 不画、第 3 页仍显示 3"。原实现是后者，与界面提示
-                 * 「封面/目录通常不计页码」直接矛盾（本轮自审抓到）。
-                 * 'n-of-total' 的分母同样用正文页数（total - skip），
-                 * 否则「1 / 300」会出现在只有 298 页正文的书里。 */
-                const n = i + 1 - skip;
-                const totalBody = Math.max(1, total - skip);
-                let label;
-                if (numFmtVal === 'n-of-total') label = n + ' / ' + totalBody;
-                else if (numFmtVal === 'page-n') label = 'Page ' + n;   // 中文页码受同一字体限制，用英文
-                else label = String(n);
-                const ns = numSizeVal;
-                const nw = font.widthOfTextAtSize(label, ns);
-                const margin = 24;
-                let x = (width - nw) / 2, y = margin;
-                const pos = numPosVal;
-                if (pos === 'bottom-right') x = width - nw - margin;
-                else if (pos === 'bottom-left') x = margin;
-                else if (pos === 'top-right') { x = width - nw - margin; y = height - margin - ns; }
-                else if (pos === 'top-center') { y = height - margin - ns; }
-                pdfPage.drawText(label, { x, y, size: ns, font, color: rgb(0.35, 0.35, 0.35) });
-              }
-            }
-          }
+          /* 【字体必须无条件 embed】页码分支也要用它算文本宽度。 */
+          const applied = await stampAllPages(doc, pages, {
+            StandardFonts, rgb, degrees, wantWm, targetIdx,
+            wmModeVal, wmSizeVal, wmAngleVal, wmTextVal, wmOpacityVal, wmColorVal,
+            wantNum, numSkipOn, numSkipVal, numFmtVal, numSizeVal, numPosVal,
+          }, runToken, wmRunSeq);
+          if (!applied) return;
 
           const bytes = await doc.save();
           const outPath = await invoke(Channels.CHANNELS.DIALOG.SAVE, {
@@ -330,9 +232,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           S.set(status, 'done', T('完成：') + outPath);
           toast(T('已生成（') + fmtDelta(before, after) + '）：' + outPath, 'success', 4000);
         } catch (e) {
-          if (runToken !== wmRunSeq) return;   // 过期的失败不弹错
-          S.clear(status);
-          toast(T('生成失败：') + window.api.errText(e), 'error', 6000);
+          handleWmError(e, runToken, wmRunSeq, status);
         } finally {
           if (runToken === wmRunSeq) runBtn.disabled = false;
         }
@@ -381,6 +281,235 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
     const pct = ((after - before) / before) * 100;
     const sign = pct >= 0 ? '+' : '';
     return ui.fmtBytes(after) + '（' + sign + pct.toFixed(1) + '%）';
+  }
+
+  function parseWmPageSet(value, total) {
+    if (!value.trim()) return { ok: true, set: null };
+    const set = new Set();
+    for (const part of value.split(/[,，]/)) {
+      const t = part.trim();
+      if (!t) continue;
+      const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
+      if (m) {
+        let a = +m[1], b = +m[2];
+        if (a > b) [a, b] = [b, a];
+        a = Math.max(1, a); b = Math.min(total, b);
+        for (let i = a; i <= b; i++) set.add(i - 1);
+      } else if (/^\d+$/.test(t)) {
+        const n = +t;
+        if (n >= 1 && n <= total) set.add(n - 1);
+      }
+    }
+    return set.size ? { ok: true, set } : { ok: false, set: null };
+  }
+
+  async function getPdfLibChecked() {
+    await ensurePdfLib();
+    const PDFLib = window.PDFLib;
+    if (!PDFLib) throw new Error(T('pdf-lib 未加载'));
+    return PDFLib;
+  }
+
+  function handleWmError(e, runToken, wmRunSeq, status) {
+    if (runToken !== wmRunSeq) return;
+    S.clear(status);
+    toast(T('生成失败：') + window.api.errText(e), 'error', 6000);
+  }
+
+  function validateWmRun(wantWm, wantNum, wmTextVal) {
+    if (!wantWm && !wantNum) { toast(T('水印和页码都没启用，没事可做'), 'warn'); return false; }
+    if (wantWm && !isLatin1(wmTextVal)) {
+      toast(T('水印文字含中文或其它非西文字符：PDF 标准字体不支持。请改用英文/数字，或先用「图片水印」工具处理'), 'error', 6000);
+      return false;
+    }
+    return true;
+  }
+
+  async function stampAllPages(doc, pages, wm, runToken, wmRunSeq) {
+    const { StandardFonts, rgb, degrees, wantWm, targetIdx, wmModeVal, wmSizeVal, wmAngleVal, wmTextVal, wmOpacityVal, wmColorVal } = wm;
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    if (runToken !== wmRunSeq) return false;
+    const op = wmOpacityVal;
+    const col = hexToRgb(wmColorVal);
+    for (let i = 0; i < pages.length; i++) {
+      const pdfPage = pages[i];
+      const { width, height } = pdfPage.getSize();
+      if (wantWm && (!targetIdx || targetIdx.has(i))) {
+        stampWatermarkOnPage(pdfPage, { wmModeVal, wmSizeVal, wmAngleVal, wmTextVal, op, col, font, rgb, degrees, width, height });
+      }
+      stampPageNumberOnPage(pdfPage, wm, i, pages.length);
+    }
+    return true;
+  }
+
+  function stampWatermarkOnPage(pdfPage, wm) {
+    const { wmModeVal, wmSizeVal, wmAngleVal, wmTextVal, op, col, font, rgb, degrees, width, height } = wm;
+    const size = wmSizeVal;
+    const angle = wmAngleVal;
+    const text = wmTextVal;
+    const textW = font.widthOfTextAtSize(text, size);
+    const textH = font.heightAtSize(size, { descender: false });
+    const color = rgb(col.r, col.g, col.b);
+    if (wmModeVal === 'tile') {
+      const stepX = textW * 1.6 + size;
+      const stepY = textH * 3 + size * 2;
+      for (let y = -height; y < height * 2; y += stepY) {
+        for (let x = -width; x < width * 2; x += stepX) {
+          pdfPage.drawText(text, {
+            x, y, size, font, color, opacity: op,
+            rotate: degrees(angle),
+          });
+        }
+      }
+    } else {
+      pdfPage.drawText(text, {
+        x: (width - textW * Math.cos(angle * Math.PI / 180)) / 2,
+        y: (height - textH) / 2,
+        size, font, color, opacity: op,
+        rotate: degrees(angle),
+      });
+    }
+  }
+
+  function numberPosition(pos, width, height, nw, ns) {
+    const margin = 24;
+    let x = (width - nw) / 2, y = margin;
+    if (pos === 'bottom-right') x = width - nw - margin;
+    else if (pos === 'bottom-left') x = margin;
+    else if (pos === 'top-right') { x = width - nw - margin; y = height - margin - ns; }
+    else if (pos === 'top-center') { y = height - margin - ns; }
+    return { x, y };
+  }
+
+  function stampPageNumberOnPage(pdfPage, opts, i, total) {
+    const { wantNum, numSkipOn, numSkipVal, numFmtVal, numSizeVal, numPosVal, font, rgb, width, height } = opts;
+    if (wantNum) {
+      const skip = numSkipOn ? numSkipVal : 0;
+      if (i >= skip) {
+        const n = i + 1 - skip;
+        const totalBody = Math.max(1, total - skip);
+        let label;
+        if (numFmtVal === 'n-of-total') label = n + ' / ' + totalBody;
+        else if (numFmtVal === 'page-n') label = 'Page ' + n;
+        else label = String(n);
+        const ns = numSizeVal;
+        const nw = font.widthOfTextAtSize(label, ns);
+        const p = numberPosition(numPosVal, width, height, nw, ns);
+        pdfPage.drawText(label, { x: p.x, y: p.y, size: ns, font, color: rgb(0.35, 0.35, 0.35) });
+      }
+    }
+  }
+
+  function parseTextTargets(rangeVal, total) {
+    if (!rangeVal.trim()) {
+      const all = [];
+      for (let i = 1; i <= total; i++) all.push(i);
+      return all;
+    }
+    const set = new Set();
+    for (const part of rangeVal.split(/[,，]/)) {
+      const t = part.trim();
+      if (!t) continue;
+      const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
+      if (m) {
+        let a = +m[1], b = +m[2];
+        if (a > b) [a, b] = [b, a];
+        a = Math.max(1, a); b = Math.min(total, b);
+        for (let i = a; i <= b; i++) set.add(i);
+      } else if (/^\d+$/.test(t)) {
+        const n = +t;
+        if (n >= 1 && n <= total) set.add(n);
+      }
+    }
+    return [...set].sort((x, y) => x - y);
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  function pageTextOf(tc, markPages, pn) {
+    let line = '';
+    const lines = [];
+    for (const it of tc.items) {
+      if (typeof it.str === 'string') line += it.str;
+      if (it.hasEOL) { lines.push(line); line = ''; }
+    }
+    if (line) lines.push(line);
+    const body = lines.join('\n').trim();
+    const chunk = markPages ? T('===== 第 ') + pn + T(' 页 =====\n') + body : body;
+    return { body, chunk };
+  }
+
+  async function extractPdfTargets(pdf, targets, markPages, runToken, txtRunSeq, status) {
+    const chunks = [];
+    let emptyPages = 0;
+    for (const pn of targets) {
+      if (runToken !== txtRunSeq) return null;
+      const pg = await pdf.getPage(pn);
+      const tc = await pg.getTextContent();
+      if (runToken !== txtRunSeq) return null;
+      const { body, chunk } = pageTextOf(tc, markPages, pn);
+      if (!body) emptyPages++;
+      chunks.push(chunk);
+      S.set(status, 'running', T('已处理 ') + (chunks.length) + ' / ' + targets.length + T(' 页…'));
+    }
+    return { chunks, emptyPages };
+  }
+
+  function extractStatusMessage(allEmpty, targetCount, textLen, emptyPages) {
+    if (allEmpty) return T('这 ') + targetCount + T(' 页全部没有文字层');
+    const tail = emptyPages ? ('，' + emptyPages + T(' 页无文字')) : '';
+    return T('共 ') + targetCount + T(' 页，提取 ') + textLen + T(' 字符') + tail;
+  }
+
+  function showPdfNoTextModal() {
+    const body = div('');
+    body.appendChild(div('field-hint', T('这个 PDF 很可能是扫描件（页面里只有图片、没有文字层）。')));
+    body.appendChild(div('field-hint', T('要提取这类文件的文字，需要用 OCR：先用「PDF 转图片」导出页面，再用「截图 OCR」或「批量图片 OCR」识别。')));
+    const m = ui.modal({
+      title: T('这个 PDF 没有文字层'),
+      width: 520, body,
+      foot: [
+        ui.btn(T('取消'), 'btn-secondary', () => m.close()),
+        ui.btn(T('去用批量图片 OCR'), 'btn-primary', () => { m.close(); window.App.openTool('batch-ocr'); }, 'type'),
+      ],
+    });
+  }
+
+  function presentExtractResult(out, status, targets, extracted) {
+    const text = extracted.chunks.join('\n\n');
+    out.value = text;
+    const allEmpty = extracted.emptyPages === targets.length;
+    S.set(status, allEmpty ? 'cancelled' : 'done',
+      extractStatusMessage(allEmpty, targets.length, text.length, extracted.emptyPages));
+    if (allEmpty) showPdfNoTextModal();
+    else if (extracted.emptyPages) toast(extracted.emptyPages + T(' 页没有文字层（可能是图片页）'), 'warn', 4000);
+  }
+
+  function showPdfExtractError(e) {
+    const isPwd = !!(e && (e.name === 'PasswordException' || /password/i.test(e.message || '')));
+    toast(T('提取失败：') + (isPwd
+      ? T('该 PDF 已加密，请先用原软件取消密码保护后再提取')
+      : window.api.errText(e)), 'error', 6000);
+  }
+
+  function renderSlimResult(result, beforeBytes, afterBytes, saved, pct, outPath) {
+    result.appendChild(ui.kvGrid([
+      [T('原始大小'), ui.fmtBytes(beforeBytes)],
+      [T('处理后'), ui.fmtBytes(afterBytes)],
+      [T('节省'), saved > 0 ? (ui.fmtBytes(saved) + '（' + pct.toFixed(1) + '%）')
+        : (saved < 0 ? (T('反而增大 ') + ui.fmtBytes(-saved) + '（' + Math.abs(pct).toFixed(1) + '%）') : T('无变化'))],
+      [T('输出'), outPath],
+    ]));
+    if (pct < 3) {
+      result.appendChild(div('field-hint',
+        T('这次节省很少。瘦身只能删元数据与冗余对象——如果 PDF 的主体是扫描图片（每页一张大图），体积由图片本身决定，需要用图片压缩类工具处理。')));
+    }
+    toast(saved > 0 ? (T('已瘦身 ') + ui.fmtBytes(saved)) : T('体积未减少'), saved > 0 ? 'success' : 'info', 4000);
   }
 
   /* ==================== ② 提取文字 ==================== */
@@ -456,97 +585,19 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
         try {
           window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
           const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, srcPath);
-          const bin = atob(r.b64);
-          const arr = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          const arr = b64ToBytes(r.b64);
           pdf = await window.pdfjsLib.getDocument({ data: arr, isEvalSupported: false }).promise;
           if (runToken !== txtRunSeq) return;   // 页面已离开
           const total = pdf.numPages;
-
-          /* 页码范围 */
-          let targets = [];
-          if (rangeVal.trim()) {
-            const set = new Set();
-            for (const part of rangeVal.split(/[,，]/)) {
-              const t = part.trim();
-              if (!t) continue;
-              /* 同「生成 PDF」那处：反向区间与 `~` 必须一致容错，
-               * 否则 `5~3` 在这里被判成无效区间，整串就被当成"页码范围无效"。 */
-              const m = /^(\d+)\s*[-~]\s*(\d+)$/.exec(t);
-              if (m) {
-                let a = +m[1], b = +m[2];
-                if (a > b) [a, b] = [b, a];
-                a = Math.max(1, a); b = Math.min(total, b);
-                for (let i = a; i <= b; i++) set.add(i);
-              } else if (/^\d+$/.test(t)) {
-                const n = +t;
-                if (n >= 1 && n <= total) set.add(n);
-              }
-            }
-            targets = [...set].sort((x, y) => x - y);
-            if (!targets.length) { runBtn.disabled = false; S.clear(status); return toast(T('页码范围无效（共 ') + total + T(' 页）'), 'warn'); }
-          } else {
-            for (let i = 1; i <= total; i++) targets.push(i);
-          }
-
-          const chunks = [];
-          let emptyPages = 0;
-          for (const pn of targets) {
-            if (runToken !== txtRunSeq) return;   // 页面已离开：不写半截结果
-            const pg = await pdf.getPage(pn);
-            const tc = await pg.getTextContent();
-            if (runToken !== txtRunSeq) return;
-            /* items 里每项有 str 与 hasEOL；按出现顺序拼接，
-             * 遇到 hasEOL 补换行。直接 join('') 会把整页挤成一行。 */
-            let line = '';
-            const lines = [];
-            for (const it of tc.items) {
-              if (typeof it.str === 'string') line += it.str;
-              if (it.hasEOL) { lines.push(line); line = ''; }
-            }
-            if (line) lines.push(line);
-            const body = lines.join('\n').trim();
-            if (!body) emptyPages++;
-            if (markPages) chunks.push(T('===== 第 ') + pn + T(' 页 =====\n') + body);
-            else chunks.push(body);
-            S.set(status, 'running', T('已处理 ') + (chunks.length) + ' / ' + targets.length + T(' 页…'));
-          }
-
-          const text = chunks.join('\n\n');
-          out.value = text;
-          const allEmpty = emptyPages === targets.length;
-          /* 两种收尾都是终态：全空页 = 做完了但没有文字层，其余是正常完成。 */
-          S.set(status, allEmpty ? 'cancelled' : 'done', allEmpty
-            ? T('这 ') + targets.length + T(' 页全部没有文字层')
-            : (T('共 ') + targets.length + T(' 页，提取 ') + text.length + T(' 字符') + (emptyPages ? ('，' + emptyPages + T(' 页无文字')) : '')));
-
-          /* 【扫描件必须明确提示】否则用户拿到空结果会以为文件坏了，
-           * 而真正该做的是去用 OCR。这条提示是整个功能的关键一环。 */
-          if (allEmpty) {
-            const body = div('');
-            body.appendChild(div('field-hint', T('这个 PDF 很可能是扫描件（页面里只有图片、没有文字层）。')));
-            body.appendChild(div('field-hint', T('要提取这类文件的文字，需要用 OCR：先用「PDF 转图片」导出页面，再用「截图 OCR」或「批量图片 OCR」识别。')));
-            const m = ui.modal({
-              title: T('这个 PDF 没有文字层'),
-              width: 520, body,
-              foot: [
-                ui.btn(T('取消'), 'btn-secondary', () => m.close()),
-                ui.btn(T('去用批量图片 OCR'), 'btn-primary', () => { m.close(); window.App.openTool('batch-ocr'); }, 'type'),
-              ],
-            });
-          } else if (emptyPages) {
-            toast(emptyPages + T(' 页没有文字层（可能是图片页）'), 'warn', 4000);
-          }
+          const targets = parseTextTargets(rangeVal, total);
+          if (!targets.length) { runBtn.disabled = false; S.clear(status); return toast(T('页码范围无效（共 ') + total + T(' 页）'), 'warn'); }
+          const extracted = await extractPdfTargets(pdf, targets, markPages, runToken, txtRunSeq, status);
+          if (!extracted) return;
+          presentExtractResult(out, status, targets, extracted);
         } catch (e) {
           if (runToken !== txtRunSeq) return;   // 过期的失败不弹错
           S.clear(status);
-          /* 【加密 PDF 要给中文提示】pdf.js 对带密码的文档抛 PasswordException，
-           * 原始 message 是 "No password given" —— 用户看不懂，也不知道该做的是
-           * 先去取消密码保护（本工具没有密码输入框，也不打算做）。 */
-          const isPwd = !!(e && (e.name === 'PasswordException' || /password/i.test(e.message || '')));
-          toast(T('提取失败：') + (isPwd
-            ? T('该 PDF 已加密，请先用原软件取消密码保护后再提取')
-            : window.api.errText(e)), 'error', 6000);
+          showPdfExtractError(e);
         } finally {
           if (runToken === txtRunSeq) runBtn.disabled = false;
           if (pdf) { try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 异常退出 */ } }
@@ -671,22 +722,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           if (runToken !== slimRunSeq) return;   // 写盘期间离开了页面：不再写旧界面/弹提示
 
           S.set(status, 'done', T('完成：') + outPath);
-          result.appendChild(ui.kvGrid([
-            [T('原始大小'), ui.fmtBytes(beforeBytes)],
-            [T('处理后'), ui.fmtBytes(afterBytes)],
-            /* 【变大也要说「变大了」】原来只写「无变化（-2.3%）」：负数百分比
-             * 说明文件反而更大，读者却看到"无变化"，两句话打架。 */
-            [T('节省'), saved > 0 ? (ui.fmtBytes(saved) + '（' + pct.toFixed(1) + '%）')
-              : (saved < 0 ? (T('反而增大 ') + ui.fmtBytes(-saved) + '（' + Math.abs(pct).toFixed(1) + '%）') : T('无变化'))],
-            [T('输出'), outPath],
-          ]));
-          /* 【如实说明收益来源】用户拿扫描件来试，看到只省 3% 会觉得
-           * 工具没用。必须说清"能省的部分在哪"，而不是让用户自己猜。 */
-          if (pct < 3) {
-            result.appendChild(div('field-hint',
-              T('这次节省很少。瘦身只能删元数据与冗余对象——如果 PDF 的主体是扫描图片（每页一张大图），体积由图片本身决定，需要用图片压缩类工具处理。')));
-          }
-          toast(saved > 0 ? (T('已瘦身 ') + ui.fmtBytes(saved)) : T('体积未减少'), saved > 0 ? 'success' : 'info', 4000);
+          renderSlimResult(result, beforeBytes, afterBytes, saved, pct, outPath);
         } catch (e) {
           if (runToken !== slimRunSeq) return;   // 过期的失败不弹错
           S.clear(status);
