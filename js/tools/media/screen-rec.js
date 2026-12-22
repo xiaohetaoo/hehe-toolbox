@@ -241,18 +241,49 @@ register({ i18n: true,
       const onPrefUserChange = () => { prefsTouched = true; saveRecPrefs(); };
       [fpsSel, audioSel, camPosSel, camSizeSel].forEach(el => el.addEventListener('change', onPrefUserChange));
       gifChk.addEventListener('change', onPrefUserChange);
+      function waitSnipRegion() {
+        let cancel = null;
+        const promise = new Promise((resolve) => {
+          let settled = false;
+          const finish = (v) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(t);
+            try { unsub(); } catch (e2) {}
+            cancel = null;
+            resolve(v);
+          };
+          const t = setTimeout(() => finish(null), 120000);
+          const unsub = window.api.on('snip:region', (rr) => finish(rr));
+          cancel = () => finish(null);
+        });
+        return { promise, cancel: () => { if (cancel) cancel(); } };
+      }
+      function applyPickedRegion(rect) {
+        if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; S.set(status, 'done', T('已选择录制区域')); }
+        else if (rect) toast(T('区域太小，请重新选择'), 'warn');
+        else S.set(status, 'done', T('未选择区域（保持全屏）'));
+      }
+      function setSnipStartError(started) {
+        S.set(status, 'error', started && started.busy
+          ? T('已有截图正在进行，请先完成或取消后再试')
+          : T('截图未能启动'));
+      }
+      async function cancelStartedSnip(started) {
+        if (started && started.ok) { try { await invoke(Channels.CHANNELS.SNIP.FINISH, { action: 'cancel' }); } catch (e2) {} }
+      }
       async function pickRegion() {
         /* 【登记必须在第一个 await 之前】onCleanup 挂的是"当前页面"的队列；
          * 放在 await SNIP.START 之后，用户若恰在此刻切页，这次登记会落到
          * **下一个页面**的队列里 —— 订阅与 120 秒定时器要多等一次切页才被回收。
          * 点击回调在第一个 await 之前是同步执行的，此时本页一定是当前页。 */
-        let _cleanup = null;
-        const cleanup = () => { if (_cleanup) { try { _cleanup(); } catch (e2) {} _cleanup = null; } };
+        let waiter = null;
+        const cleanup = () => { if (waiter) { try { waiter.cancel(); } catch (e2) {} waiter = null; } };
         if (window.App && App.onCleanup) App.onCleanup(cleanup);
         try {
           const started = await invoke(Channels.CHANNELS.SNIP.START, 'region');
           if (disposed) {
-            if (started && started.ok) { try { await invoke(Channels.CHANNELS.SNIP.FINISH, { action: 'cancel' }); } catch (e2) {} }
+            await cancelStartedSnip(started);
             cleanup();
             return;
           }
@@ -261,38 +292,16 @@ register({ i18n: true,
            * 会一直等到 120 秒超时，状态行停在「请在屏幕上框选录制区域…」。
            * 用户只是连点了两次，看起来就像界面卡死了。 */
           if (!started || !started.ok) {
-            S.set(status, 'error', started && started.busy
-              ? T('已有截图正在进行，请先完成或取消后再试')
-              : T('截图未能启动'));
+            setSnipStartError(started);
             cleanup();
             return;
           }
           S.set(status, 'running', T('请在屏幕上框选录制区域…'));
-          /* 【定时器与订阅都要能提前回收】
-           * 主进程的 cancel 分支现在会立刻回一条 snip:region(null)（见 main.js），
-           * 所以正常情况下不会等满 120 秒。但两道保险都要有：
-           *   · 超时/收到事件时都 clearTimeout + unsub（否则重复框选会叠订阅）；
-           *   · 登记到 App.onCleanup —— 用户在这 120 秒里切走页面时，
-           *     刚才是既不退订也不清定时器的，订阅和挂着的 Promise 一起泄漏。
-           * 重复框选前也要先清掉上一轮（下面先调一次 cleanup）。 */
-          const rect = await new Promise((resolve) => {
-            let settled = false;
-            const t = setTimeout(() => finish(null), 120000);
-            const unsub = window.api.on('snip:region', (rr) => finish(rr));
-            function finish(v) {
-              if (settled) return;
-              settled = true;
-              clearTimeout(t);
-              try { unsub(); } catch (e2) {}
-              _cleanup = null;
-              resolve(v);
-            }
-            _cleanup = () => { if (!settled) { settled = true; clearTimeout(t); try { unsub(); } catch (e2) {} resolve(null); } };
-          });
+          waiter = waitSnipRegion();
+          const rect = await waiter.promise;
+          waiter = null;
           if (disposed) return;
-          if (rect && rect.w >= 64 && rect.h >= 64) { region = rect; regionLabel.textContent = `${rect.w}×${rect.h}`; S.set(status, 'done', T('已选择录制区域')); }
-          else if (rect) toast(T('区域太小，请重新选择'), 'warn');
-          else S.set(status, 'done', T('未选择区域（保持全屏）'));
+          applyPickedRegion(rect);
         } catch (e) { if (!disposed) toast(window.api.errText(e), 'error'); }
       }
       /* 【开始录制必须防重入】start 要跨 FFMPEG.STATUS / DIALOG.SAVE / stopPreview /
@@ -315,17 +324,8 @@ register({ i18n: true,
           if (!recording) startBtn.disabled = false;
         }
       }
-      async function startOnce() {
-        /* 【领序号：这一趟录制请求的有效凭证】 */
-        const runToken = ++recordingRunToken;
-        const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
-        /* 每个 await 之后都要复查：过期就直接退出，不弹框、不改界面 */
-        if (runToken !== recordingRunToken) return;
-        if (!st.ffmpeg) { toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+      async function launchRecording(p, runToken) {
         try {
-          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: T('录屏-') + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
-          if (!p) return;
-          if (runToken !== recordingRunToken) return;
           // 摄像头是独占设备：录制前必须先释放预览流，否则 ffmpeg 打不开设备
           await stopPreview();
           if (runToken !== recordingRunToken) return;
@@ -352,6 +352,27 @@ register({ i18n: true,
           if (runToken !== recordingRunToken) return;
           toast(window.api.errText(e), 'error'); if (camSel.value) startPreview(camSel.value);
         }
+      }
+      async function startRecordingWithDialog(runToken) {
+        try {
+          const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: T('录屏-') + window.TimeStamp.localStampDash() + '.mp4', filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+          if (!p) return;
+          if (runToken !== recordingRunToken) return;
+          await launchRecording(p, runToken);
+        } catch (e) {
+          /* 过期的请求不弹错（用户已经不在这一页了） */
+          if (runToken !== recordingRunToken) return;
+          toast(window.api.errText(e), 'error'); if (camSel.value) startPreview(camSel.value);
+        }
+      }
+      async function startOnce() {
+        /* 【领序号：这一趟录制请求的有效凭证】 */
+        const runToken = ++recordingRunToken;
+        const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
+        /* 每个 await 之后都要复查：过期就直接退出，不弹框、不改界面 */
+        if (runToken !== recordingRunToken) return;
+        if (!st.ffmpeg) { toast(T('未安装 FFmpeg，请先前往「FFmpeg 环境」安装'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        await startRecordingWithDialog(runToken);
       }
       /* 参数是布尔而不是通道名：原来把两个通道名当普通字符串传进来、
        * 函数里再比一次，等于让通道名以「数据」的形式在渲染层多存在一份，

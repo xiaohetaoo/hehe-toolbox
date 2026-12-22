@@ -193,47 +193,38 @@ module.exports = function register(ctx) {
     } catch (e) {}
     armSchedule(s, true);
   }
+  function safeIntervalMs(s) {
+    const mins = Number(s.everyMin);
+    // 兜底：历史数据可能带着 NaN/0（旧版本、手改 hehe-data.json），
+    // NaN 会让 setInterval 退化成 ~1ms 一次
+    return Number.isFinite(mins) && mins >= SCHED_MIN_EVERY_MIN
+      ? Math.min(mins, SCHED_MAX_EVERY_MIN) * 60000
+      : 30 * 60000;
+  }
+
+  function parseScheduleHhmm(s) {
+    const hm = String(s.hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+    return { hh: hm ? Math.min(23, Number(hm[1])) : 9, mm: hm ? Math.min(59, Number(hm[2])) : 0 };
+  }
+
+  function nextDailyDelay(s, isRefire) {
+    const { hh, mm } = parseScheduleHhmm(s);
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+    if (next <= now || (isRefire && next.getTime() - now.getTime() < 2000)) next.setDate(next.getDate() + 1);
+    const delay = next.getTime() - now.getTime();
+    return Number.isFinite(delay) && delay > 0 ? delay : 3600000;
+  }
+
   function armSchedule(s, isRefire) {
     const t = schedTimers.get(s.id);
     if (t) { clearTimeout(t.timeout); if (t.interval) clearInterval(t.interval); }
     if (s.type === 'loop') {
-      const mins = Number(s.everyMin);
-      // 兜底：历史数据可能带着 NaN/0（旧版本、手改 hehe-data.json），
-      // NaN 会让 setInterval 退化成 ~1ms 一次
-      const ms = Number.isFinite(mins) && mins >= SCHED_MIN_EVERY_MIN
-        ? Math.min(mins, SCHED_MAX_EVERY_MIN) * 60000
-        : 30 * 60000;
-      schedTimers.set(s.id, { interval: setInterval(() => schedFire(s), ms) });
+      schedTimers.set(s.id, { interval: setInterval(() => schedFire(s), safeIntervalMs(s)) });
       if (!isRefire) schedFire(s); // 立即触发一次作为确认提示
     } else if (s.type === 'daily' || s.type === 'clean' || s.type === 'backup') {
-      // 非 loop 的三类都按 hh:mm 计算下一次
-      /* 【hhmm 坏了不能变成 1ms 死循环】这里原来是
-       *   const [hh, mm] = String(s.hhmm || '09:00').split(':').map(Number);
-       * 手改过的 hehe-data.json（或旧版本写下的别的格式）给出 'abc' 时，
-       * hh/mm 是 NaN → new Date(…, NaN, NaN) 是 Invalid Date →
-       * next.getTime() - now.getTime() 也是 NaN → setTimeout(fn, NaN) 被 Node
-       * 当成 1ms，而 schedFire 结尾又会 armSchedule(s, true) 再挂一次 ——
-       * 主进程直接进入「每秒上千次」的提醒风暴，CPU 打满、store 被反复写。
-       * loop 那条早就防了 NaN（见上面 everyMin），daily 这条漏了。
-       * 现在：格式不对就退回 09:00；算出来的延时再兜一层，非有限/非正一律 1 小时。 */
-      const hm = String(s.hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-      const hh = hm ? Math.min(23, Number(hm[1])) : 9;
-      const mm = hm ? Math.min(59, Number(hm[2])) : 0;
-      const now = new Date();
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
-      /* 定时器可能比预定时间早 1~2ms 触发：此时刚执行过 schedFire，
-       * 若直接按 next - now 重挂会得到 1ms 后再触发一次，形成同一天两次提醒。
-       * 已在重挂路径（isRefire）且下一次时间近在咫尺时，认为本次已消费，顺延到明天。 */
-      if (next <= now || (isRefire && next.getTime() - now.getTime() < 2000)) next.setDate(next.getDate() + 1);
-      /* 【必须 getTime()】Date 相减在 JS 里靠 valueOf 隐式转数字，
-       * 但 tsc 的 checkJs 不认为 Date 可参与算术（TS2362/2363）。
-       * 显式 getTime() 既让类型检查通过，也把意图写清楚了。 */
-      const delay = next.getTime() - now.getTime();
-      schedTimers.set(s.id, { timeout: setTimeout(() => schedFire(s), Number.isFinite(delay) && delay > 0 ? delay : 3600000) });
+      schedTimers.set(s.id, { timeout: setTimeout(() => schedFire(s), nextDailyDelay(s, isRefire)) });
     } else {
-      /* 【未知类型不挂、也不假装成提醒】store 被手改或旧版本写入时 type 可能是
-       * "foo"，落到这里会按 daily 09:00 每天弹一条提醒，用户完全看不懂。
-       * 直接判无效并写回原因，界面按「配置无效」显示。 */
       markScheduleError(s.id, '任务类型无效：' + s.type);
     }
   }
@@ -332,37 +323,36 @@ module.exports = function register(ctx) {
     }
     return { srcDir, destDir };
   }
+  function fillBackupDirs(s, out) {
+    if (s.type !== 'backup') return;
+    Object.assign(out, backupDirsOf(s));
+  }
+
+  function fillLoopInterval(s, out) {
+    if (s.type !== 'loop') return;
+    const n = Number(s.everyMin);
+    if (!Number.isFinite(n)) throw new Error('循环间隔必须是数字（分钟）');
+    const mins = Math.floor(n);
+    if (mins < SCHED_MIN_EVERY_MIN) throw new Error(`循环间隔不能小于 ${SCHED_MIN_EVERY_MIN} 分钟`);
+    out.everyMin = Math.min(mins, SCHED_MAX_EVERY_MIN);
+  }
+
+  function fillDailyTime(s, out) {
+    if (s.type !== 'daily' && s.type !== 'clean' && s.type !== 'backup') return;
+    const m = String(s.hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) throw new Error('时间格式应为 HH:MM');
+    const hh = +m[1], mm = +m[2];
+    if (hh > 23 || mm > 59) throw new Error('时间超出范围：' + s.hhmm);
+    out.hhmm = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  }
+
   function normSchedule(s) {
     if (!s || typeof s !== 'object') throw new Error('任务参数无效');
     if (!SCHED_TYPES.includes(s.type)) throw new Error('任务类型无效：' + s.type);
     const out = { type: s.type, message: String(s.message || '').slice(0, 500) };
-    if (s.type === 'backup') {
-      /* 【备份任务必须校验两条路径】
-       * 定时在**后台**执行，出错时用户不在旁边看；路径配错了（源不存在、
-       * 目标是源自己、目标在源里面）会在凌晨三点静默失败，第二天才发现
-       * 没备份。所以宁可在**添加时**就拒绝，也不要让它挂上去。 */
-      Object.assign(out, backupDirsOf(s));
-    }
-    if (s.type === 'loop') {
-      const n = Number(s.everyMin);
-      if (!Number.isFinite(n)) throw new Error('循环间隔必须是数字（分钟）');
-      const mins = Math.floor(n);
-      if (mins < SCHED_MIN_EVERY_MIN) throw new Error(`循环间隔不能小于 ${SCHED_MIN_EVERY_MIN} 分钟`);
-      out.everyMin = Math.min(mins, SCHED_MAX_EVERY_MIN);
-    } else if (s.type === 'daily' || s.type === 'clean' || s.type === 'backup') {
-      /* 【clean 也必须保留 hhmm】armSchedule 对非 loop 类型一律按 `s.hhmm` 算
-       * 「下一次几点」，缺了就退回默认 '09:00'。早期这里只给 daily 走时间分支，
-       * clean 的 hhmm 被直接丢掉，后果有两个且都不会报错：
-       *   ① 用户在「每天自动清理」里选的 03:00 静默变成 09:00（凌晨清理 ← 上班时间清理）；
-       *   ② 周期任务列表的文案是 `每天 ${s.hhmm} 自动清理…`，于是显示成
-       *      「每天 undefined 自动清理本应用临时文件」。
-       * 两者都是「看起来设置成功了，实际没生效」。 */
-      const m = String(s.hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
-      if (!m) throw new Error('时间格式应为 HH:MM');
-      const hh = +m[1], mm = +m[2];
-      if (hh > 23 || mm > 59) throw new Error('时间超出范围：' + s.hhmm);
-      out.hhmm = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
-    }
+    fillBackupDirs(s, out);
+    fillLoopInterval(s, out);
+    fillDailyTime(s, out);
     return out;
   }
   /* 生成不重复的本地 id。

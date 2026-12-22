@@ -201,6 +201,61 @@ function normalizeDateFields(osObj) {
   }
   return out;
 }
+function toHwList(x) {
+  return x == null || x === '' ? [] : (Array.isArray(x) ? x : [x]);
+}
+
+function maybeParseJson(v) {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch (e) { return v; }
+}
+
+function parseHwJson(stdout) {
+  if (!stdout.trim()) throw new Error('硬件信息查询失败：' + (stdout || 'PowerShell 无输出'));
+  let j;
+  try { j = JSON.parse(stdout); } catch (err) { throw new Error('解析硬件信息失败'); }
+  for (const k of Object.keys(j)) j[k] = maybeParseJson(j[k]);
+  return j;
+}
+
+async function queryLogicalDisks() {
+  const parts = [];
+  try {
+    const ld = await ps(`@(Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,VolumeName,DriveType,Size,FreeSpace) | ConvertTo-Json -Compress`, 15000);
+    let ldArr = [];
+    try { ldArr = JSON.parse(ld.stdout || '[]'); if (!Array.isArray(ldArr)) ldArr = [ldArr]; } catch (err) {}
+    for (const d of ldArr) parts.push({ drive: d.DeviceID, label: d.VolumeName || '', type: d.DriveType, size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
+  } catch (err) {}
+  return parts;
+}
+
+function mergeCpuList(cpuList) {
+  if (cpuList.length > 1) {
+    return Object.assign({}, cpuList[0], {
+      Name: cpuList.map(c => c && c.Name).filter(Boolean).join(' / '),
+      NumberOfCores: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfCores) || 0), 0),
+      NumberOfLogicalProcessors: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfLogicalProcessors) || 0), 0),
+    });
+  }
+  return cpuList[0] || {};
+}
+
+function buildHwInfo(j, parts) {
+  return {
+    cpu: mergeCpuList(toHwList(j.cpu)),
+    board: j.board || {}, bios: j.bios || {},
+    gpu: toHwList(j.gpu), disks: toHwList(j.disks),
+    os: normalizeDateFields(j.os || {}),
+    nic: toHwList(j.nic).filter(n => n.Name),
+    battery: j.battery || null,
+    temps: toHwList(j.temps).filter(t => t.CurrentTemperature).map(t => ({ name: t.InstanceName, celsius: Math.round((t.CurrentTemperature / 10 - 273.15) * 10) / 10 })),
+    partitions: parts,
+    memTotal: os.totalmem(), memFree: os.freemem(),
+    host: os.hostname(), user: os.userInfo().username,
+    arch: os.arch(), uptimeS: Math.floor(os.uptime())
+  };
+}
+
 handle(CH.SYS.HW_INFO, async (e, force) => {
   if (!force && hwCache && Date.now() - hwCacheAt < 60000) return hwCache;
   const script = `
@@ -217,51 +272,9 @@ $tmp = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperat
 [pscustomobject]@{cpu=$cpu;board=$board;bios=$bios;gpu=$gpu;disks=$dd;os=$oss;nic=$nic;battery=$battery;temps=$tmp} | ConvertTo-Json -Depth 3 -Compress
 `;
   const r = await ps(script, 30000);
-  if (!r.stdout.trim()) throw new Error('硬件信息查询失败：' + (r.stderr || 'PowerShell 无输出'));
-  let j;
-  try { j = JSON.parse(r.stdout); } catch (err) { throw new Error('解析硬件信息失败'); }
-  // PS 5.1 的 ConvertTo-Json 会把内层 JSON 作为字符串嵌入，这里二次解析
-  const maybeParse = (v) => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return v; } } return v; };
-  for (const k of Object.keys(j)) j[k] = maybeParse(j[k]);
-  const norm = (x) => x == null || x === '' ? [] : (Array.isArray(x) ? x : [x]);
-  // partitions
-  const parts = [];
-  try {
-    const ld = await ps(`@(Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,VolumeName,DriveType,Size,FreeSpace) | ConvertTo-Json -Compress`, 15000);
-    let ldArr = [];
-    try { ldArr = JSON.parse(ld.stdout || '[]'); if (!Array.isArray(ldArr)) ldArr = [ldArr]; } catch (err) {}
-    for (const d of ldArr) parts.push({ drive: d.DeviceID, label: d.VolumeName || '', type: d.DriveType, size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
-  } catch (err) {}
-  const cpuList = norm(j.cpu);
-  /* 【多路 CPU 时 Win32_Processor 返回数组】
-   * 原实现直接把 `j.cpu` 当对象交给界面，双路工作站上 `info.cpu.Name`
-   * 全是 undefined，CPU 卡片显示空型号/空核心数（看起来像采集失败）。
-   * 单路保持原对象；多路合并型号并把核心数求和。 */
-  const cpu = cpuList.length > 1
-    ? Object.assign({}, cpuList[0], {
-      Name: cpuList.map(c => c && c.Name).filter(Boolean).join(' / '),
-      NumberOfCores: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfCores) || 0), 0),
-      NumberOfLogicalProcessors: cpuList.reduce((s, c) => s + (Number(c && c.NumberOfLogicalProcessors) || 0), 0),
-    })
-    : (cpuList[0] || {});
-  const info = {
-    cpu: cpu || {},
-    board: j.board || {}, bios: j.bios || {},
-    gpu: norm(j.gpu), disks: norm(j.disks),
-    /* 【PS 5.1 的 ConvertTo-Json 会把 DateTime 序列化成 "\/Date(1793413286500)\/"】
-     * 这个字符串交给 new Date() 得到的是 Invalid Date，getTime() 是 NaN，
-     * 界面那一格就恒显示 "NaN-NaN-NaN NaN:NaN:NaN"。
-     * 修在**数据出口**：把这种形式解析成毫秒数字（再补一个 ISO 形态的字段，
-     * 渲染层两种都能用）。只在界面层兜的话，任何新调用方都会再踩一遍。 */
-    os: normalizeDateFields(j.os || {}),
-    nic: norm(j.nic).filter(n => n.Name),
-    battery: j.battery || null,
-    temps: norm(j.temps).filter(t => t.CurrentTemperature).map(t => ({ name: t.InstanceName, celsius: Math.round((t.CurrentTemperature / 10 - 273.15) * 10) / 10 })),
-    partitions: parts,
-    memTotal: os.totalmem(), memFree: os.freemem(),
-    host: os.hostname(), user: os.userInfo().username,
-    arch: os.arch(), uptimeS: Math.floor(os.uptime())
-  };
+  const j = parseHwJson(r.stdout.trim() ? r.stdout : r.stderr);
+  const parts = await queryLogicalDisks();
+  const info = buildHwInfo(j, parts);
   hwCache = info; hwCacheAt = Date.now();
   return info;
 });
@@ -593,17 +606,12 @@ handle(CH.HOSTS.BACKUPS, async () => {
   const dir = path.join(app.getPath('userData'), 'hosts-backup');
   try { return (await fsp.readdir(dir)).map(n => path.join(dir, n)).reverse(); } catch (err) { return []; }
 });
-handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
-  // 只允许还原本机制作、且位于 hosts-backup 目录内的备份，
-  // 避免误传/构造任意路径把无关文件写进系统 hosts。
-  const dir = path.resolve(path.join(app.getPath('userData'), 'hosts-backup'));
+async function validateHostsBackupPath(backupPath, dir) {
   const abs = path.resolve(String(backupPath || ''));
   if (!abs.startsWith(dir + path.sep) || !/\.bak$/i.test(abs)) {
     throw new Error('备份文件无效：只能还原本机生成的 hosts 备份');
   }
   if (!(await pathExists(abs))) throw new Error('备份文件不存在：' + path.basename(abs));
-  /* 备份目录里若被植入指向外部的符号链接，startsWith 字符串检查会放行，
-   * copyFile 跟随链接把外部内容写进系统 hosts。realpath 后再比一次（R24-18）。 */
   let realDir = dir, realAbs = abs;
   try { realDir = fs.realpathSync.native(dir); } catch (err) {}
   try { realAbs = fs.realpathSync.native(abs); } catch (err) {}
@@ -612,29 +620,25 @@ handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
   }
   const lst = await fsp.lstat(realAbs).catch(() => null);
   if (!lst || !lst.isFile() || lst.isSymbolicLink()) throw new Error('备份文件无效：不是普通文件');
+  return realAbs;
+}
 
-  /* 还原前必须把**当前** hosts 也备份一份。
-     原来直接 copyFile(备份 -> hosts)：用户选错备份时，当前的 hosts 当场被冲掉，
-     而且没有任何副本可以退回 —— 等于「还原」变成了不可逆操作。
-     另外用临时文件 + rename 原子替换，避免写到一半留下半截 hosts。 */
+async function savePreRestoreHosts(dir) {
   const stamp = timeStamp.localStampDashMs(new Date()) + '-' + crypto.randomBytes(2).toString('hex');
   try {
     await fsp.copyFile(HOSTS_PATH, path.join(dir, `hosts-prerestore-${stamp}.bak`));
   } catch (err) {
     throw new Error('备份当前 hosts 失败，已中止还原（避免无法退回）：' + fmtErr(err));
   }
-  const tmp = HOSTS_PATH + '.hehe.restore.tmp';
+}
+
+async function replaceHostsAtomically(abs, tmp) {
   let tmpReady = false;
   try {
     await fsp.copyFile(abs, tmp);
     tmpReady = true;
     await fsp.rename(tmp, HOSTS_PATH);
   } catch (err) {
-    /* 复制阶段失败：hosts 还没动，清掉半截 tmp 即可中止。
-     * 只有 tmp 已完整写好时才可以进入「删旧 + 改名」的退化路径；
-     * 原来不分阶段直接 rm(tmp) 再 copyFile(abs, HOSTS_PATH)，
-     * 等于用一次非原子的覆盖写替换系统 hosts —— 写到一半断电/被杀
-     * 就留下半截 hosts。这里保留 tmp，失败时用它把 hosts 补回来。 */
     if (!tmpReady) {
       await fsp.rm(tmp, { force: true }).catch(() => {});
       throw new Error('还原 hosts 失败，原 hosts 未被改动：' + fmtErr(err));
@@ -643,7 +647,6 @@ handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
       await fsp.rm(HOSTS_PATH, { force: true });
       await fsp.rename(tmp, HOSTS_PATH);
     } catch (err2) {
-      /* hosts 可能已被删、tmp 还在：先用 tmp 补回，再决定是否清 tmp。 */
       try {
         await fsp.copyFile(tmp, HOSTS_PATH);
         await fsp.rm(tmp, { force: true }).catch(() => {});
@@ -654,6 +657,14 @@ handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
       throw new Error('还原 hosts 失败：' + fmtErr(err2) + '（原 hosts 已从临时文件恢复，已保留备份）');
     }
   }
+}
+
+handle(CH.HOSTS.RESTORE, async (e, backupPath) => withHostsLock(async () => {
+  const dir = path.resolve(path.join(app.getPath('userData'), 'hosts-backup'));
+  const abs = await validateHostsBackupPath(backupPath, dir);
+  await savePreRestoreHosts(dir);
+  const tmp = HOSTS_PATH + '.hehe.restore.tmp';
+  await replaceHostsAtomically(abs, tmp);
   try { await runCmd('ipconfig', ['/flushdns'], { timeout: 10000 }); } catch (err) {}
   return true;
 }));

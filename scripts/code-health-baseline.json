@@ -29,20 +29,10 @@
     "over": 3,
     "max": 44
   },
-  "ipc/scheduler.js": {
-    "lines": 519,
-    "over": 2,
-    "max": 18
-  },
   "ipc/seven-zip.js": {
     "lines": 322,
     "over": 3,
     "max": 31
-  },
-  "ipc/sys-info.js": {
-    "lines": 675,
-    "over": 2,
-    "max": 23
   },
   "js/app-views.js": {
     "lines": 289,
@@ -163,11 +153,6 @@
     "lines": 252,
     "over": 1,
     "max": 38
-  },
-  "js/tools/media/screen-rec.js": {
-    "lines": 507,
-    "over": 2,
-    "max": 18
   },
   "js/tools/media/screenshot-ocr.js": {
     "lines": 275,

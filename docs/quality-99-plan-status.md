@@ -320,3 +320,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 57 个超标文件 / 136 个高复杂度函数收紧到 **54 个超标文件 / 132 个高复杂度函数**（357 文件 / 89,943 行），无新增超标条目或放宽。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.1 s）通过；`test-tab-drag-cleanup` 6/0、`test-tab-drag-reorder` 26/0、`test-snip-toolbar-ui` 15/0、`test-snip-temp` 2/0、`test-snip-dpi-map` 11/0、`test-all-tools-render` 240/240 通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 24 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R364 高复杂度模块收敛第十批：51 超标文件 / 126 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`ipc/scheduler.js` 抽出间隔钳制、HH:MM 解析、下次触发延时与 schedule 各字段归一化 helper（`armSchedule` 18、`normSchedule` 16 均降为低复杂度）；`ipc/sys-info.js` 抽出硬件 JSON 解析/二次解析/多路 CPU 合并/逻辑磁盘查询与 hosts 备份路径校验、预备份、原子替换 helper（匿名 HW_INFO 23、RESTORE 18 均降为低复杂度）；`js/tools/media/screen-rec.js` 抽出区域等待器、框选结果应用、启动错误处理与录制启动分层 helper（`pickRegion` 18、`startOnce` 16 均降为低复杂度）。
+- 代码健康：`scripts/code-health-baseline.json` 从 54 个超标文件 / 132 个高复杂度函数收紧到 **51 个超标文件 / 126 个高复杂度函数**（357 文件 / 89,965 行），基线差异仅 15 行删除、0 行新增。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-schedule` 10/0、`test-once-schedule` 7/0、`test-hosts-restore` 4/0、`test-hosts-fallback` 6/0、`test-all-tools-render` 240/240 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 21 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
