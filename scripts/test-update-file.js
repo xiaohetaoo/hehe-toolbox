@@ -116,6 +116,89 @@ t('真实更新预检绑定主进程元数据；校验失败不生成脚本',()=
   assert.ok(script.indexOf('Get-FileHash')<script.indexOf('Copy-Item'));
   // 锁的是预检失败时误恢复旧备份；真实更新不在本机执行，因此检查生成脚本的回滚条件。
   assert.ok(script.includes('$replacing -and'));
+  /* 真实 PowerShell 行为回归（仅 Windows）：成功替换、注入替换后失败回滚、手动回滚脚本、缺备份失败。
+   * 必须留在同一个用例里：__electronMock 是进程级共享状态，拆成并行异步用例会互相覆盖。 */
+  if (process.platform === 'win32') {
+    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+    const psExe = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const whereExe = path.join(systemRoot, 'System32', 'where.exe');
+    const whoamiExe = path.join(systemRoot, 'System32', 'whoami.exe');
+    if (fs.existsSync(psExe) && fs.existsSync(whereExe) && fs.existsSync(whoamiExe)) {
+      const { spawnSync } = require('child_process');
+      const target = __electronMock.exe;
+      const backup = target + '.bak';
+      fs.copyFileSync(whoamiExe, target);
+      const realNew = path.join(update, 'hehe-toolbox-Portable-9.9.9.exe');
+      fs.copyFileSync(whereExe, realNew);
+      const realBytes = await fs.promises.readFile(realNew);
+      metadata = {
+        assetName: path.basename(realNew),
+        assetSize: realBytes.length,
+        assetSha256: crypto.createHash('sha256').update(realBytes).digest('hex'),
+      };
+      const realResult = await fn({ newExe: realNew, dryRun: true });
+      const runPs = (scriptPath, tempDir) => spawnSync(psExe, [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath,
+      ], { encoding: 'utf8', timeout: 30000, env: { ...process.env, TEMP: tempDir, TMP: tempDir } });
+      const readLogs = async (dir) => {
+        const names = await fs.promises.readdir(dir);
+        const parts = await Promise.all(names.map((f) => fs.promises.readFile(path.join(dir, f), 'utf8')));
+        return parts.join('\n');
+      };
+      const patchPid = (text) => text.replace(/\$targetPid = \d+/, '$targetPid = 2147483646');
+      /* 测试不真正拉起外部 exe（避免 Start-Process 在受限/无桌面环境挂起），只把启动语句替换成占位输出；
+       * 启动语句本身用下面的源码包含断言锁住。 */
+      const safeLaunch = (text) => text.replace(/Start-Process -FilePath \$target/g, 'Write-Output "launch-skipped"');
+      const rawApply = await fs.promises.readFile(realResult.script, 'utf8');
+      const rawRollback = await fs.promises.readFile(realResult.rollbackScript, 'utf8');
+      assert.ok(rawApply.includes('Start-Process -FilePath $target'), '替换脚本应包含启动新版语句');
+      assert.ok(rawRollback.includes('Start-Process -FilePath $target'), '回滚脚本应包含启动恢复版本语句');
+
+      const okScript = path.join(root, 'apply-ok.ps1');
+      fs.writeFileSync(okScript, safeLaunch(patchPid(rawApply)));
+      const okTmp = path.join(root, 'tmp-ok'); fs.mkdirSync(okTmp);
+      const okRun = runPs(okScript, okTmp);
+      assert.strictEqual(okRun.status, 0, '成功替换脚本应退出 0：' + (okRun.stderr || okRun.stdout) + '\n' + await readLogs(okTmp));
+      assert.deepStrictEqual(await fs.promises.readFile(target), realBytes, '目标 exe 应替换为新版');
+      assert.deepStrictEqual(await fs.promises.readFile(backup), await fs.promises.readFile(whoamiExe), '应生成旧版备份');
+      assert.strictEqual(fs.existsSync(realNew), false, '成功拉起新版后应清理下载包');
+      assert.ok((await readLogs(okTmp)).includes('replaced:'), '应写入 replaced 日志');
+
+      const jump = path.join(root, 'apply-fail.ps1');
+      const badScript = safeLaunch(patchPid(rawApply)).replace(
+        '$dstLen = (Get-Item -LiteralPath $target).Length',
+        'throw "simulated post-replace failure"\r\n  $dstLen = (Get-Item -LiteralPath $target).Length');
+      assert.notStrictEqual(badScript, safeLaunch(patchPid(rawApply)), '故障注入锚点必须存在');
+      fs.writeFileSync(jump, badScript);
+      fs.copyFileSync(whoamiExe, target);
+      fs.writeFileSync(realNew, realBytes);
+      const failTmp = path.join(root, 'tmp-fail'); fs.mkdirSync(failTmp);
+      const failRun = runPs(jump, failTmp);
+      assert.strictEqual(failRun.status, 1, '注入替换后失败应以 1 退出');
+      assert.deepStrictEqual(await fs.promises.readFile(target), await fs.promises.readFile(backup), '替换失败后目标必须还原为旧版');
+      assert.strictEqual(fs.existsSync(realNew), true, '失败后保留下载包供重试');
+      const failLog = await readLogs(failTmp);
+      assert.ok(failLog.includes('restored-from-backup'), '失败日志应记录 restored-from-backup：' + failLog);
+      assert.ok(failLog.includes('simulated post-replace failure'), '失败日志应保留原始原因：' + failLog);
+
+      fs.writeFileSync(target, 'broken-half-file');
+      const rbScript = path.join(root, 'rollback-test.ps1');
+      fs.writeFileSync(rbScript, safeLaunch(rawRollback));
+      const rbTmp = path.join(root, 'tmp-rb'); fs.mkdirSync(rbTmp);
+      const rbRun = runPs(rbScript, rbTmp);
+      assert.strictEqual(rbRun.status, 0, '回滚脚本应退出 0：' + (rbRun.stderr || rbRun.stdout) + '\n' + await readLogs(rbTmp));
+      assert.deepStrictEqual(await fs.promises.readFile(target), await fs.promises.readFile(backup), '回滚脚本应把备份还原到目标');
+      assert.ok((await readLogs(rbTmp)).includes('rolled-back:'), '回滚日志应记录 rolled-back');
+
+      fs.unlinkSync(backup);
+      fs.writeFileSync(target, 'keep-this');
+      const missTmp = path.join(root, 'tmp-miss'); fs.mkdirSync(missTmp);
+      const missRun = runPs(rbScript, missTmp);
+      assert.strictEqual(missRun.status, 1, '缺备份时回滚脚本必须失败退出');
+      assert.strictEqual(await fs.promises.readFile(target, 'utf8'), 'keep-this', '缺备份时不能破坏现存目标');
+      assert.ok((await readLogs(missTmp)).includes('rollback-failed:'), '缺备份日志应记录 rollback-failed');
+    }
+  }
 }));
 
 /* R338：为 lib/update-file.js 的各个拒绝分支与多块哈希路径补行为覆盖（覆盖率门禁受保护模块）。 */

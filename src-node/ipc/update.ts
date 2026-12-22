@@ -516,6 +516,14 @@ export = function register(ctx: UpdateDeps) {
     // 注意：$PID 是 PowerShell 自动变量（只读），这里必须换个名字
     const ps = [
       '$ErrorActionPreference = "Stop"',
+      /* 不能假定 Get-FileHash 一定可用：从 PowerShell 7 终端启动时继承的 PSModulePath 会让 5.1 找不到 Utility 模块。 */
+      'function Get-Sha([string]$p) {',
+      '  $cmd = Get-Command Get-FileHash -ErrorAction SilentlyContinue',
+      '  if ($cmd) { return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }',
+      '  $sha = [System.Security.Cryptography.SHA256]::Create()',
+      '  $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)',
+      '  try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace "-", "") } finally { $fs.Dispose(); $sha.Dispose() }',
+      '}',
       '$targetPid = ' + myPid,
       '$newExe = ' + psSingleQuote(newExe),
       '$target = ' + psSingleQuote(target),
@@ -528,7 +536,7 @@ export = function register(ctx: UpdateDeps) {
       '  $deadline = [DateTime]::Now.AddSeconds(90)',
       '  while ((Get-Process -Id $targetPid -ErrorAction SilentlyContinue) -and ([DateTime]::Now -lt $deadline)) { Start-Sleep -Milliseconds 300 }',
       '  Start-Sleep -Milliseconds 600',
-      '  if ((Get-Item -LiteralPath $newExe).Length -ne $expectedSize -or (Get-FileHash -LiteralPath $newExe -Algorithm SHA256).Hash -ne $expectedSha256) { throw "更新包在校验后发生变化，已拒绝替换" }',
+      '  if ((Get-Item -LiteralPath $newExe).Length -ne $expectedSize -or (Get-Sha $newExe) -ne $expectedSha256) { throw "更新包在校验后发生变化，已拒绝替换" }',
       // 1) 备份旧版，但**不要覆盖上一份备份**：
       //    原实现是 Copy-Item -Force 直接盖掉 .bak，用户连续升级两次后，
       //    更早的那个版本就永久丢了（回滚只能回到上一个版本）。
@@ -545,12 +553,22 @@ export = function register(ctx: UpdateDeps) {
       '  Copy-Item -LiteralPath $newExe -Destination $target -Force',
       '  $dstLen = (Get-Item -LiteralPath $target).Length',
       '  if ($dstLen -ne $srcLen) { throw ("替换后大小不符：" + $dstLen + " != " + $srcLen) }',
-      '  if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $expectedSha256) { throw "替换后摘要不符" }',
+      '  if ((Get-Sha $target) -ne $expectedSha256) { throw "替换后摘要不符" }',
       '  Add-Content -LiteralPath $log -Value ("replaced: " + $target)',
       '} catch {',
       '  Add-Content -LiteralPath $log -Value ("failed: " + $_.Exception.Message)',
-      // 替换失败则把备份还原回去
-      '  try { if ($replacing -and (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $backup -Destination $target -Force; Add-Content -LiteralPath $log -Value "restored-from-backup" } } catch {}',
+      // 替换失败则把备份还原回去；还原后复核摘要，避免把半截文件当成已恢复。
+      '  $restoreOk = $false',
+      '  try {',
+      '    if ($replacing -and (Test-Path -LiteralPath $backup)) {',
+      '      Copy-Item -LiteralPath $backup -Destination $target -Force',
+      '      $bh = Get-Sha $backup',
+      '      $th = Get-Sha $target',
+      '      if ($bh -eq $th) { $restoreOk = $true; Add-Content -LiteralPath $log -Value "restored-from-backup" }',
+      '      else { Add-Content -LiteralPath $log -Value "restore-hash-mismatch" }',
+      '    }',
+      '  } catch { Add-Content -LiteralPath $log -Value ("restore-failed: " + $_.Exception.Message) }',
+      '  if ($replacing -and -not $restoreOk) { Add-Content -LiteralPath $log -Value ("manual-restore-required: " + $backup) }',
       '  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
       '  exit 1',
       '}',
@@ -570,6 +588,13 @@ export = function register(ctx: UpdateDeps) {
     // 回滚脚本：任何时候双击即可退回升级前的版本
     const rb = [
       '$ErrorActionPreference = "Stop"',
+      'function Get-Sha([string]$p) {',
+      '  $cmd = Get-Command Get-FileHash -ErrorAction SilentlyContinue',
+      '  if ($cmd) { return (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash }',
+      '  $sha = [System.Security.Cryptography.SHA256]::Create()',
+      '  $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)',
+      '  try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace "-", "") } finally { $fs.Dispose(); $sha.Dispose() }',
+      '}',
       '$target = ' + psSingleQuote(target),
       '$backup = ' + psSingleQuote(backup),
       '$log = Join-Path $env:TEMP ("hehe-rollback-" + [DateTime]::Now.ToString("yyyyMMdd-HHmmss") + ".log")',
@@ -581,9 +606,13 @@ export = function register(ctx: UpdateDeps) {
       '  Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target } | Stop-Process -Force -ErrorAction SilentlyContinue',
       '  Start-Sleep -Milliseconds 800',
       '  Copy-Item -LiteralPath $backup -Destination $target -Force',
+      '  $bh = Get-Sha $backup',
+      '  $th = Get-Sha $target',
+      '  if ($bh -ne $th) { throw "回滚后摘要不符：$target" }',
       '  Add-Content -LiteralPath $log -Value ("rolled-back: " + $target)',
-      '  Start-Process -FilePath $target',
-      '} catch { Add-Content -LiteralPath $log -Value ("rollback-failed: " + $_.Exception.Message) }'
+      '} catch { Add-Content -LiteralPath $log -Value ("rollback-failed: " + $_.Exception.Message); exit 1 }',
+      // 回滚本身成功后再尝试启动；启动失败只记 launch-failed，不能把已经还原成功的回滚标成失败。
+      'try { Start-Process -FilePath $target } catch { Add-Content -LiteralPath $log -Value ("launch-failed: " + $_.Exception.Message) }'
     ].join('\r\n');
     /* 【必须带 BOM 写盘，否则升级永远不生效】
      * Windows PowerShell 5.1 对无 BOM 的 .ps1 按系统 ANSI 代码页解码，
