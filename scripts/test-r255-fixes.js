@@ -108,4 +108,134 @@ t('R255-05 目标体积图片压缩各 await 阶段取消都会清理已写文�
     '目标体积压缩写盘/改名后的取消收尾不足');
 });
 
+t('R255-06 file-tools-util 页面守卫、快照匹配与事务失败文案', () => {
+  const FU = require('../lib/file-tools-util');
+  assert.strictEqual(FU.canWriteOnPage({ isConnected: true }, 1), true);
+  assert.strictEqual(FU.canWriteOnPage({ isConnected: true }, 0), 0);
+  assert.strictEqual(FU.canWriteOnPage({ isConnected: false }, 1), false);
+  assert.strictEqual(FU.canWriteOnPage({}, 'x'), true);
+  assert.strictEqual(FU.snapMatches(null, 'd', 'a', 'b', false), false);
+  assert.strictEqual(FU.snapMatches({ dir: 'd', from: 'a', to: 'b', rec: true }, 'd', 'a', 'b', true), true);
+  assert.strictEqual(FU.snapMatches({ dir: 'x', from: 'a', to: 'b', rec: false }, 'd', 'a', 'b', false), false);
+  const T = (s) => '[' + s + ']';
+  assert.deepStrictEqual(FU.txFailures({}, T), []);
+  assert.deepStrictEqual(FU.txFailures({
+    failures: [
+      { from: 'a', to: 'b', err: 'E1', phase: 'stage' },
+      { from: 'c', to: 'd', err: 'E2', phase: 'commit' },
+    ],
+    rollbackFailures: [1, 2],
+  }, T, 'first'), [
+    { from: 'a', to: 'b', err: 'E1[（暂存阶段）]' },
+    { from: 'c', to: 'd', err: 'E2[（提交阶段）]' },
+    { from: 'first', to: '', err: '[回滚时有 ]2[ 个文件未能还原，请重新打开本工具尝试自动恢复]' },
+  ]);
+});
+
+t('R255-07 collectFiles 有限并发、递归、跳过链接与取消', async () => {
+  const FU = require('../lib/file-tools-util');
+  const tree = {
+    root: [{ name: 'a.txt', path: 'root/a.txt', size: 1 }],
+    d1: [{ name: 'f1.txt', path: 'root/d1/f1.txt', size: 2 }],
+    d2: [{ name: 'f2.txt', path: 'root/d2/f2.txt', size: 2 }],
+    d3: [{ name: 'f3.txt', path: 'root/d3/f3.txt', size: 2 }],
+    d4: [{ name: 'f4.txt', path: 'root/d4/f4.txt', size: 2 }],
+  };
+  for (const d of ['d1', 'd2', 'd3', 'd4']) {
+    tree.root.push({ name: d, path: 'root/' + d, isDir: true });
+  }
+  tree.root.push({ name: 'link', path: 'root/link', isLink: true });
+  let active = 0, peak = 0, calls = 0;
+  const invoke = async (ch, dir) => {
+    assert.strictEqual(ch, 'FS:LIST');
+    assert.ok(tree[dir === 'root' ? 'root' : dir.slice(5)], 'unexpected dir ' + dir);
+    calls++;
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 5));
+    active--;
+    return tree[dir === 'root' ? 'root' : dir.slice(5)];
+  };
+  const all = await FU.collectFiles(invoke, 'FS:LIST', 'root', true, () => true);
+  assert.deepStrictEqual(all.map((x) => x.name), ['a.txt', 'f1.txt', 'f2.txt', 'f3.txt', 'f4.txt']);
+  assert.strictEqual(calls, 5);
+  assert.strictEqual(peak, 4);
+  const flat = await FU.collectFiles(invoke, 'FS:LIST', 'root', false, () => true);
+  assert.deepStrictEqual(flat.map((x) => x.name), ['a.txt']);
+  const none = await FU.collectFiles(async () => { throw new Error('不应发出请求'); }, 'FS:LIST', 'root', true, () => false);
+  assert.deepStrictEqual(none, []);
+  const stopped = await FU.collectFiles(async (ch, dir) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return tree[dir === 'root' ? 'root' : dir.slice(5)];
+  }, 'FS:LIST', 'root', true, (() => { let n = 0; return () => ++n <= 1; })());
+  assert.deepStrictEqual(stopped.map((x) => x.name), []);
+  await assert.rejects(() => FU.collectFiles(async () => { throw new Error('LIST_FAIL'); }, 'FS:LIST', 'root', true, () => true),
+    /LIST_FAIL/);
+});
+
+t('R255-08 runLimited 并发上限、停止条件与空列表', async () => {
+  const FU = require('../lib/file-tools-util');
+  const seen = [];
+  let active = 0, peak = 0;
+  await FU.runLimited([1, 2, 3, 4, 5], 2, async (x) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 4));
+    active--;
+    seen.push(x);
+  });
+  assert.strictEqual(seen.length, 5);
+  assert.strictEqual(peak, 2);
+  const seen2 = [];
+  await FU.runLimited([1, 2, 3], 1, async (x) => { seen2.push(x); }, () => seen2.length >= 1);
+  assert.deepStrictEqual(seen2, [1]);
+  let called = 0;
+  await FU.runLimited([], 0, async () => { called++; });
+  assert.strictEqual(called, 0);
+  const seen3 = [];
+  await FU.runLimited([1, 2], 0, async (x) => { seen3.push(x); });
+  assert.deepStrictEqual(seen3, [1, 2]);
+});
+
+t('R255-09 buildRenamePlan 后缀过滤、无后缀与离页取消', () => {
+  const FU = require('../lib/file-tools-util');
+  const list = [
+    { name: 'A.TXT', path: '/x/A.TXT', size: 10 },
+    { name: 'noext', path: '/x/noext', size: 20 },
+    { name: 'b.jpg', path: '/x/b.jpg', size: 30 },
+    { name: 'dot.', path: '/x/dot.', size: 1 },
+  ];
+  assert.deepStrictEqual(FU.buildRenamePlan(list, 'txt', 'md', () => true), [
+    { path: '/x/A.TXT', newPath: '/x/A.md', size: 10, noExt: false },
+  ]);
+  assert.deepStrictEqual(FU.buildRenamePlan(list, '', 'bin', () => true), [
+    { path: '/x/A.TXT', newPath: '/x/A.bin', size: 10, noExt: false },
+    { path: '/x/noext', newPath: '/x/noext.bin', size: 20, noExt: true },
+    { path: '/x/b.jpg', newPath: '/x/b.bin', size: 30, noExt: false },
+    { path: '/x/dot.', newPath: '/x/dot.bin', size: 1, noExt: false },
+  ]);
+  let n = 0;
+  assert.strictEqual(FU.buildRenamePlan(list, '', 'bin', () => ++n <= 1), null);
+});
+
+t('R255-10 finishBatchOnPage 失败上报与成功提示', async () => {
+  const FU = require('../lib/file-tools-util');
+  const pg = { isConnected: true };
+  let reported = 0;
+  const r1 = await FU.finishBatchOnPage(pg, 2, ['bad'], async () => { reported++; },
+    () => { throw new Error('不应 toast'); }, () => { throw new Error('不应翻译'); });
+  assert.strictEqual(r1, true);
+  assert.strictEqual(reported, 1);
+  const toasts = [];
+  const T = (s, vars) => s.replace('{v0}', String(vars.v0));
+  const r2 = await FU.finishBatchOnPage(pg, 3, [], async () => { throw new Error('不应 report'); },
+    (msg, kind) => toasts.push([msg, kind]), T);
+  assert.strictEqual(r2, true);
+  assert.deepStrictEqual(toasts, [['完成：成功 3 个', 'success']]);
+  const r3 = await FU.finishBatchOnPage({ isConnected: false }, 3, [], async () => {
+    throw new Error('离页不应 report');
+  }, () => { throw new Error('离页不应 toast'); }, T);
+  assert.strictEqual(r3, false);
+});
+
 done();

@@ -314,4 +314,36 @@ t('YAML 序列化字符串引用与顶层标量', () => {
   assert.strictEqual(YAML.stringify([]), '[]\n');
   assert.strictEqual(YAML.stringify({}), '{}\n');
 });
+t('JSONPath 预编译、无引号键与嵌套联合解析', () => {
+  const toks = JP.compile('$.a');
+  assert.deepStrictEqual(JP.query({ a: 1 }, toks), [1]);
+  assert.deepStrictEqual(JP.query({ foo: 1 }, '$[foo]'), [1]);
+  assert.deepStrictEqual(JP.query({ '[1]': 'x' }, '$[0,[1]]'), ['x']);
+  assert.throws(() => JP.compile(null), /不能为空/);
+  assert.deepStrictEqual(JP.query({ a: 1 }, [{ type: 'bogus' }]), []);
+  assert.deepStrictEqual(JP.query([{ v: 1 }, { v: 2 }], [{
+    type: 'filter',
+    expr: {
+      type: 'cmp', op: '>=',
+      left: { type: 'path', root: '@', tokens: [{ type: 'key', name: 'v' }] },
+      right: { type: 'literal', value: 2 },
+    },
+  }]), [{ v: 2 }]);
+});
+
+t('JSONPath 过滤引号转义、单引号、非正则匹配与括号扫描', () => {
+  const data = [
+    { name: 'a1', v: 1, s: 'a\\b', ok: true },
+    { name: 'b', v: 2, s: '', ok: false },
+    { name: 'c3', v: 3 },
+  ];
+  assert.deepStrictEqual(JP.query(data, "$[?(@['name'] == 'a1')].v"), [1]);
+  assert.deepStrictEqual(JP.query(data, "$[?(@['na\\'me'] == 'x')]"), []);
+  assert.deepStrictEqual(JP.query(data, '$[?(@.s == "a\\\\b" || @.v == 3)].name'), ['a1', 'c3']);
+  assert.deepStrictEqual(JP.query(data, '$[?((@.s == "a\\\\b" && @.ok))].name'), ['a1']);
+  assert.deepStrictEqual(JP.query(data, '$[?((@.v == 1) && (@.ok))].name'), ['a1']);
+  assert.deepStrictEqual(JP.query(data, '$[?(@.s =~ /^$/)].name'), ['b', 'c3']);
+  assert.deepStrictEqual(JP.query(data, '$[?(@.s =~ "a1")].name'), []);
+  assert.throws(() => JP.compile('$[?(foo(@.v) == 1)]'), /无法识别的值/);
+});
 done();
