@@ -50,6 +50,13 @@ function reqObj(v: unknown, label: string): Record<string, unknown> {
   return v;
 }
 
+function rejectUnknownKeys(o: Record<string, unknown>, allowed: string[], label: string): void {
+  const allow = new Set(allowed);
+  for (const k of Object.keys(o)) {
+    if (!allow.has(k)) fail(label + ' 包含未知字段：' + k);
+  }
+}
+
 function optObj(v: unknown, label: string): Record<string, unknown> | undefined {
   if (v === undefined) return undefined;
   return reqObj(v, label);
@@ -92,6 +99,7 @@ function autostartItem(v: unknown, label: string): void {
 
 function unlockPayload(v: unknown): void {
   const o = reqObj(v, '参数');
+  rejectUnknownKeys(o, ['paths', 'path', 'pids'], '参数');
   if (o.paths !== undefined) reqList(o.paths, 'paths');
   if (o.path !== undefined) reqStr(o.path, 'path');
   if (o.pids === undefined) fail('pids 必须是数组');
@@ -159,10 +167,14 @@ export const SCHEMAS: Record<string, Schema> = {
   'link:remove': (a) => {
     scalarOrList(a[0], '链接路径列表');
     const o = optObj(a[1], '选项');
-    if (o) optBool(o.dryRun, 'dryRun');
+    if (o) {
+      rejectUnknownKeys(o, ['dryRun'], '选项');
+      optBool(o.dryRun, 'dryRun');
+    }
   },
   'dir:move': (a) => {
     const o = reqObj(a[0], '搬家参数');
+    rejectUnknownKeys(o, ['src', 'dst', 'jobId'], '搬家参数');
     reqStr(o.src, 'src');
     reqStr(o.dst, 'dst');
     if (o.jobId !== undefined && typeof o.jobId !== 'string' && typeof o.jobId !== 'number') {
@@ -171,6 +183,7 @@ export const SCHEMAS: Record<string, Schema> = {
   },
   'acl:repair': (a) => {
     const o = reqObj(a[0], '修复参数');
+    rejectUnknownKeys(o, ['target', 'recursive'], '修复参数');
     reqStr(o.target, 'target');
     optBool(o.recursive, 'recursive');
   },

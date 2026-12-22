@@ -193,3 +193,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 基线与健康：`maintainability-baseline.json` 巨型文件行数同步本次生成物（`dir-acl-links` 1391、`media-ffmpeg` 1568、`fs-ops` 1613）；`code-health-baseline.json` 仅同步已迁移生成物行数（`dir-acl-links` 1391、`file-actions` 718、`fs-ops` 1613、`media-ffmpeg` 1568、`update` 740、`jsonpath` 520、`path-guard` 765、`toml-codec` 590、`yaml-codec` 524），`over`/`max` 未放宽，代码健康仍为 118 个超标文件 / 236 个高复杂度函数。
 - 未完成（如实）：第 2–9 项（统一 IPC 契约、巨型/高复杂度模块拆分与 `css/app.css` 拆分、启动速度治理、响应并发治理、状态机/异步竞态/文件事务闭环、测试体系重构、UI 无障碍与显示环境回归、发布与运维闭环）尚未开始；未重新打包、未 push、未打 tag、未上传网络。
 
+
+### R348 IPC 端到端契约统一（错误码、返回结构、事件载荷与 preload 校验）
+
+- 新增单一契约源：`src-node/lib/ipc-errors.ts`（91 个可枚举错误码，中文/英文提示与建议，统一脱敏内部路径、命令行与堆栈）、`src-node/lib/ipc-contract.ts`（汇总 channels、argSpecs、RESULT_SPECS、EVENT_PAYLOAD_SPECS、错误码）与 `types/ipc-contract.d.ts`（关键通道参数/返回类型与 IpcBridge 类型）。
+- 主进程 `main/ipc-runtime.js`：参数、门禁、未受信页面与处理器异常统一走错误目录；登记返回结构的通道在返回前做形状校验，不符时返回 `IPC_INTERNAL`；推送事件在 send 前做载荷校验，非法载荷丢弃并告警。`lib/ipc-schemas.ts` 为 `dir:move`、`acl:repair`、`file:unlock`、`link:remove` 补未知字段拒绝。
+- preload：`invoke` 调用前做参数运行时校验，失败直接返回 `BAD_ARGS` 且不转发主进程；`on` 对事件载荷校验后才交付页面回调；拒绝通道使用统一 `CHANNEL_DENIED` 提示与错误码。同步重建 `preload.bundle.js`，仍低于 64 KiB 预算。
+- 测试：新增 `scripts/test-ipc-contract.js`（6 项：契约完整、错误翻译与脱敏、参数缺参/类型/未知键/超限/原型键、返回结构、主进程 handle 全路径、preload 校验），适配 `test-window-security.js` 注入新契约依赖；`npm run release:verify` 通过；代码健康仍为 118 个超标文件 / 236 个高复杂度函数。

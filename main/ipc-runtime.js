@@ -2,9 +2,11 @@
 /* 主进程 IPC 运行时：AsyncLocalStorage 上下文、send 路由、偏好广播与 handle 统一包装。 */
 const { AsyncLocalStorage } = require('async_hooks');
 const { validateArgs } = require('../lib/ipc-schemas');
+const IpcErrors = require('../lib/ipc-errors');
+const IpcContract = require('../lib/ipc-contract');
 
 module.exports = function createIpcRuntime({
-  ipcMain, windowSecurity, errorInfo, pickSendTarget, CH, appDir,
+  ipcMain, windowSecurity, pickSendTarget, CH, appDir,
   getWin, getJobs, nextJobSeq, getIsWin, getIsMac,
   getUiLang, getAccent, getStorePrefs, getToolWindows, getAuxWindows, getNativeTheme,
   dangerousEnabled, dangerousDenied, dangerousDeniedAdvice, getCapGatedChannels,
@@ -23,6 +25,11 @@ module.exports = function createIpcRuntime({
     getIsMac,
   });
   function send(ev, data) {
+    const payloadCheck = IpcContract.validateEventPayload(ev, data);
+    if (!payloadCheck.ok) {
+      console.warn('[ipc] 推送载荷不符合契约，已丢弃 ' + String(ev));
+      return;
+    }
     const target = currentSender();
     switch (pickSendTarget(target)) {
       case 'sender':
@@ -57,35 +64,43 @@ module.exports = function createIpcRuntime({
   /* dangerGates 在 ipcRuntime 之后创建；用 Proxy 延迟到每次查表时取值，既保留测试可替换的字面查表，又不产生初始化顺序耦合。 */
   const CAP_GATED_CHANNELS = new Proxy({}, { get(_, ch) { return getCapGatedChannels()[ch]; } });
   const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...args) => {
+    const lang = getUiLang() === 'en' ? 'en' : 'zh';
     if (!windowSecurity.isTrustedSender(e, appDir)) {
-      return { ok: false, code: 'UNTRUSTED_SENDER', error: '拒绝非应用页面调用桌面功能', advice: '请从应用窗口使用该功能' };
+      return IpcErrors.makeFailure('UNTRUSTED_SENDER', lang);
     }
     // 高危能力门禁：未在设置里开启的能力，其 IPC 一律拒绝。
     // 放在统一包装里而不是逐个 handler 里，避免以后新增 handler 时忘了加。
     // sys:power / svc:action 由各自 handler 按 action 精细判定（锁屏、启动服务无害）。
     const cap = CAP_GATED_CHANNELS[ch];
     if (cap && !dangerousEnabled(cap)) {
+      const capPayload = IpcErrors.makeFailure('CAP_DENIED', lang, {
+        message: dangerousDenied(cap),
+        advice: dangerousDeniedAdvice(cap)
+      });
       return {
         ok: false,
-        error: dangerousDenied(cap),
         code: 'CAP_DENIED',
-        advice: dangerousDeniedAdvice(cap)
+        error: capPayload.error,
+        advice: dangerousDeniedAdvice(cap),
+        messageKey: capPayload.messageKey
       };
     }
     const argCheck = validateArgs(ch, args);
     if (!argCheck.ok) {
-      return {
-        ok: false,
-        code: argCheck.code,
-        error: argCheck.error,
-        advice: '参数类型或格式不正确，请刷新页面后重试；若仍失败，请从应用窗口正常操作该功能'
-      };
+      return IpcErrors.makeFailure(argCheck.code || 'BAD_ARGS', lang, { message: argCheck.error });
     }
     return als.run({ sender: e && e.sender }, async () => {
-      try { return { ok: true, data: await fn(e, ...args) }; }
+      try {
+        const data = await fn(e, ...args);
+        const resultCheck = IpcContract.validateResult(ch, data);
+        if (!resultCheck.ok) {
+          console.warn('[ipc] 返回结构不符合契约：' + String(ch));
+          return IpcErrors.makeFailure('IPC_INTERNAL', lang);
+        }
+        return { ok: true, data };
+      }
       catch (err) {
-        const payload = errorInfo.toPayload(err);
-        return { ok: false, error: payload.message, code: payload.code, advice: payload.advice };
+        return IpcErrors.toFailure(err, lang);
       }
     });
   });

@@ -34,8 +34,8 @@ t('真实 IPC 包装拒绝外部页面，关闭进程开关时两个结束进程
   const block = source.slice(handleStart, source.indexOf('return { als, currentSender', handleStart));
   const handlers = {}, calls = [];
   let enabled = false;
-  const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied', 'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', 'appDir', 'validateArgs', block + ';return handle;')(
-    {handle:(ch,fn)=>{handlers[ch]=fn;}}, caps, ()=>enabled, ()=> 'disabled', ()=> 'enable', new AsyncLocalStorage(), require('../lib/errors'), security, root, require('../lib/ipc-schemas').validateArgs);
+  const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied', 'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', 'appDir', 'validateArgs', 'getUiLang', 'IpcErrors', 'IpcContract', block + ';return handle;')(
+    {handle:(ch,fn)=>{handlers[ch]=fn;}}, caps, ()=>enabled, ()=> 'disabled', ()=> 'enable', new AsyncLocalStorage(), require('../lib/errors'), security, root, require('../lib/ipc-schemas').validateArgs, ()=> 'zh', require('../lib/ipc-errors'), require('../lib/ipc-contract'));
   for (const ch of ['proc:kill', 'file:unlock', 'fs:read-text']) handle(ch, () => { calls.push(ch); return true; });
   const frame = {url:page('index.html')}, event = {sender:{mainFrame:frame},senderFrame:frame};
   for (const ch of ['proc:kill', 'file:unlock']) assert.strictEqual((await handlers[ch](event)).code, 'CAP_DENIED');

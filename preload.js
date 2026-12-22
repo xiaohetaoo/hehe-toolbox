@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const { CHANNELS, EVENTS } = require('./lib/channels');
+const { validateArgs } = require('./lib/ipc-schemas');
+const IpcErrors = require('./lib/ipc-errors');
+const IpcContract = require('./lib/ipc-contract');
 
 /* ================= IPC 通道 / 事件白名单 =================
  * 原来的 bridge 直接把 channel / event 字符串透传给 ipcRenderer，任何受信任
@@ -83,7 +86,12 @@ function resolvePageRule() {
   return { invoke: new Set(), events: new Set() };
 }
 function channelDenied(channel) {
-  return Object.assign(new Error('未授权的 IPC 通道：' + String(channel)), { code: 'CHANNEL_DENIED' });
+  const failure = IpcErrors.makeFailure('CHANNEL_DENIED', 'zh');
+  return Object.assign(new Error(failure.error + '：' + String(channel)), {
+    code: failure.code,
+    advice: failure.advice,
+    messageKey: failure.messageKey
+  });
 }
 
 /* 是否为开发态（未打包）。渲染层用它决定要不要挂测试钩子。
@@ -139,11 +147,22 @@ contextBridge.exposeInMainWorld('hehe', {
     if (typeof channel !== 'string' || !resolvePageRule().invoke.has(channel)) {
       return Promise.reject(channelDenied(channel));
     }
+    const argCheck = validateArgs(channel, args);
+    if (!argCheck.ok) {
+      return Promise.resolve(IpcErrors.makeFailure('BAD_ARGS', 'zh', { message: argCheck.error }));
+    }
     return ipcRenderer.invoke(channel, ...args);
   },
   on: (event, cb) => {
     if (typeof event !== 'string' || !resolvePageRule().events.has(event)) throw channelDenied(event);
-    const handler = (_e, data) => cb(data);
+    const handler = (_e, data) => {
+      const payloadCheck = IpcContract.validateEventPayload(event, data);
+      if (!payloadCheck.ok) {
+        try { console.warn('[ipc] 推送载荷不符合契约，已忽略 ' + String(event)); } catch (e) {}
+        return;
+      }
+      cb(data);
+    };
     ipcRenderer.on(event, handler);
     return () => ipcRenderer.removeListener(event, handler);
   },
