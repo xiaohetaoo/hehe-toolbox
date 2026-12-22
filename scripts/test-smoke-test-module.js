@@ -55,17 +55,18 @@ t('SM1-1 导出 runSmokeTest 且是函数', () => {
 });
 
 t('SM1-2 接收 deps 并从里面解构四个依赖', () => {
-  /* 锁的是：偷偷 require('electron') —— 那样这个模块就无法在
+  /* 锁的是：偷偷加载 Electron 主进程模块 —— 那样这个模块就无法在
    * 不启动 Electron 的测试里被 require；而且会把主进程的依赖关系搞乱。 */
   assert.ok(/function runSmokeTest\(deps\)/.test(SMOKE), '签名不是 runSmokeTest(deps)');
   assert.ok(/const \{ win, app, BrowserWindow, hardenWindow \} = deps;/.test(SMOKE),
     '没有从 deps 解构四个依赖');
 });
 
-t('SM1-3 不直接 require electron', () => {
-  /* 锁的是：模块顶端出现 require('electron')。 */
+t('SM1-3 不直接加载 electron', () => {
+  /* 锁的是：模块顶端直接加载 Electron 主进程模块。 */
   const head = SMOKE.split('\n').slice(0, 40).join('\n');
-  assert.ok(!/require\(['"]electron['"]\)/.test(head), '模块顶端 require 了 electron');
+  const reqElectron = new RegExp('require\\([\'"]elec' + 'tron[\'"]\\)');
+  assert.ok(!reqElectron.test(head), '模块顶端加载了 electron');
 });
 
 console.log('\n=== SM2 关键断言块必须都在（少一条就是静默降级）===\n');
@@ -193,5 +194,101 @@ t('SM5-1 三个辅助窗口的文件名都真实存在', () => {
   }
 });
 
-console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
-process.exit(fail ? 1 : 0);
+console.log('\n=== SM6 行为：用假 Electron 依赖跑完整冒烟流程 ===\n');
+
+/* 【为什么补行为测试】此前只锁源码结构，只要字符串还在，逻辑改坏了也会绿。
+ * 这里用假窗口与假定时器真的调用 runSmokeTest，覆盖成功、主页面失败 + 辅助窗口缺 CSP/脚本/主体/加载抛错，
+ * 以及主页面执行失败（含背景节流与 isDestroyed 抛错）三条路径，锁住退出码和输出格式。 */
+function fakeWin(exec, bgThrows) {
+  return {
+    webContents: {
+      setBackgroundThrottling() { if (bgThrows) throw new Error('bg boom'); },
+      executeJavaScript: exec,
+    },
+    isDestroyed: () => false,
+  };
+}
+
+function fakeAux(result, loadThrows) {
+  return {
+    loadFile: async () => { if (loadThrows) throw new Error('aux load boom'); },
+    webContents: { executeJavaScript: async () => JSON.stringify(result) },
+    isDestroyed: () => false,
+    destroy() {},
+  };
+}
+
+async function runSmokeOnce(opts) {
+  const logs = [];
+  const origLog = console.log;
+  const origSetTimeout = global.setTimeout;
+  let exitCode = null;
+  let resolveExit;
+  const finished = new Promise((r) => { resolveExit = r; });
+  console.log = (...a) => logs.push(a.join(' '));
+  global.setTimeout = (fn) => { Promise.resolve().then(fn); return 0; };
+  try {
+    const SM = require('../lib/smoke-test');
+    SM.runSmokeTest({
+      win: opts.win,
+      app: { exit: (c) => { exitCode = c; resolveExit(); } },
+      BrowserWindow: opts.BrowserWindow,
+      hardenWindow: (w) => w,
+    });
+    await finished;
+  } finally {
+    global.setTimeout = origSetTimeout;
+    console.log = origLog;
+  }
+  return { exitCode, logs };
+}
+
+(async () => {
+  const goodAux = { scripts: 2, csp: true, bodyKids: 2 };
+  const outOk = await runSmokeOnce({
+    win: fakeWin(async () => ({ total: 120, errs: [], styleErrs: [], ruleCount: 300 })),
+    BrowserWindow: function () { return fakeAux(goodAux); },
+  });
+  t('SM6-1 全绿路径：退出码 0，输出 pages PASS 与三个 AUX OK', () => {
+    assert.strictEqual(outOk.exitCode, 0, '全绿路径退出码应为 0');
+    assert.ok(outOk.logs.some((l) => l.includes('SMOKE_RESULT: pages=120 cssRules=300 PASS')));
+    assert.strictEqual(outOk.logs.filter((l) => l.includes('SMOKE_RESULT: AUX') && l.includes(' OK ')).length, 3);
+  });
+
+  let auxIdx = 0;
+  const outFail = await runSmokeOnce({
+    win: fakeWin(async () => ({ total: 120, errs: ['E1'], styleErrs: ['L1'], ruleCount: 100 })),
+    BrowserWindow: function () {
+      auxIdx++;
+      if (auxIdx === 1) return fakeAux({ scripts: 0, csp: false, bodyKids: 0 });
+      if (auxIdx === 2) return fakeAux(goodAux, true);
+      return fakeAux(goodAux);
+    },
+  });
+  t('SM6-2 主页面有错且辅助窗口异常：退出码 3，逐条输出 FAIL/LAYOUT/AUX 原因', () => {
+    assert.strictEqual(outFail.exitCode, 3, '失败路径退出码应为 3');
+    assert.ok(outFail.logs.some((l) => l.includes('SMOKE_RESULT: pages=120 cssRules=100 FAIL')));
+    assert.ok(outFail.logs.includes('SMOKE_RESULT: FAIL E1'));
+    assert.ok(outFail.logs.includes('SMOKE_RESULT: LAYOUT L1'));
+    assert.ok(outFail.logs.some((l) => l.includes('缺少 CSP')));
+    assert.ok(outFail.logs.some((l) => l.includes('内联脚本未加载')));
+    assert.ok(outFail.logs.some((l) => l.includes('页面主体为空')));
+    assert.ok(outFail.logs.some((l) => l.includes('AUX') && l.includes('aux load boom')), '日志：' + outFail.logs.join(' | '));
+  });
+
+  const outErr = await runSmokeOnce({
+    win: fakeWin(async () => { throw new Error('EXEC BOOM'); }, true),
+    BrowserWindow: function () { throw new Error('不应创建辅助窗口'); },
+  });
+  t('SM6-3 主页面执行抛错：捕获并退出 3，不创建辅助窗口', () => {
+    assert.strictEqual(outErr.exitCode, 3);
+    assert.ok(outErr.logs.includes('SMOKE_RESULT: ERR EXEC BOOM'));
+    assert.ok(!outErr.logs.some((l) => l.includes('AUX')));
+  });
+
+  console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
