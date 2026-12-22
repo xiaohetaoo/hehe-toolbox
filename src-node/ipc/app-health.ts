@@ -3,6 +3,7 @@
 import path = require('path');
 import fs = require('fs');
 import { CHANNELS } from '../lib/channels';
+import startupProfiler = require('../lib/startup-profiler');
 
 interface ScreenLike { getPrimaryDisplay(): { workArea: unknown } }
 interface AppHealthDeps {
@@ -28,11 +29,16 @@ export = function register(deps: AppHealthDeps): void {
     username: os.userInfo().username,
   }));
 
-  handle(CHANNELS.APP.STARTUP_REPORT, () => ({
-    version: app.getVersion(),
-    uptimeMs: Math.round(process.uptime() * 1000),
-    marks: (typeof bootMarks === 'function' ? bootMarks() : []).map((m) => ({ name: m.name, ms: m.ms })),
-  }));
+  handle(CHANNELS.APP.STARTUP_REPORT, () => {
+    const diag = startupProfiler.getStartupDiagnostics();
+    return {
+      version: app.getVersion(),
+      uptimeMs: Math.round(process.uptime() * 1000),
+      marks: (typeof bootMarks === 'function' ? bootMarks() : []).map((m) => ({ name: m.name, ms: m.ms })),
+      moduleLoads: diag.moduleLoads,
+      postInteractive: diag.postInteractive,
+    };
+  });
 
   handle(CHANNELS.APP.ENV_HEALTH, () => {
     const raw = process.env.PATH || '';

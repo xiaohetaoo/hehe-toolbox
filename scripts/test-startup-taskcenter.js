@@ -1,0 +1,209 @@
+'use strict';
+/* R349 启动可观测性与统一任务中心行为测试：
+ * 模块加载耗时、探测缓存版本/TTL、可交互后事件循环延迟、任务并发/取消/超时/进度节流。 */
+const { t, done, assert } = require('./lib/harness');
+const SP = require('../lib/startup-profiler');
+const TC = require('../lib/task-center');
+const appHealth = require('../ipc/app-health');
+
+function fakeClock() {
+  let now = 0;
+  const timers = [];
+  const setTimer = (fn, ms) => {
+    const timer = { fn, at: now + Math.max(0, Number(ms) || 0), cancelled: false };
+    timers.push(timer);
+    return timer;
+  };
+  const clearTimer = (timer) => { if (timer && typeof timer === 'object') timer.cancelled = true; };
+  const advance = async (ms) => {
+    const target = now + ms;
+    for (;;) {
+      const due = timers
+        .filter((x) => !x.cancelled && x.at <= target)
+        .sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      due.cancelled = true;
+      now = due.at;
+      due.fn();
+      await Promise.resolve();
+    }
+    now = target;
+  };
+  return { now: () => now, setTimer, clearTimer, advance, timers };
+}
+
+t('R349-1 主进程模块加载耗时追踪：统计数量、总耗时与慢模块，并可恢复', () => {
+  SP.resetStartupProfilerState();
+  let clock = 0;
+  const costs = { './slow.js': 62, './mid.js': 5, './fast.js': 1 };
+  const origLoad = function (req) { clock += costs[req] || 0; return req; };
+  const fakeModule = { _load: origLoad };
+  const profiler = SP.installLoadProfiler({ now: () => clock, moduleApi: fakeModule });
+  assert.strictEqual(fakeModule._load('./slow.js', { filename: '/app/main.js' }), './slow.js');
+  fakeModule._load('./mid.js', { filename: '/app/main.js' });
+  fakeModule._load('./fast.js', { filename: '/app/main.js' });
+  fakeModule._load('electron', { filename: '/app/main.js' });
+  const snap = profiler.snapshot(2);
+  assert.strictEqual(snap.installed, true);
+  assert.strictEqual(snap.count, 3);
+  assert.strictEqual(snap.totalMs, 68);
+  assert.strictEqual(snap.slowOver50ms, 1);
+  assert.strictEqual(snap.slowest.length, 2);
+  assert.strictEqual(snap.slowest[0].ms, 62);
+  assert.ok(/slow\.js/.test(snap.slowest[0].id));
+  assert.strictEqual(SP.installLoadProfiler({ moduleApi: fakeModule }), profiler, '重复安装应复用同一句柄');
+  profiler.restore();
+  assert.strictEqual(fakeModule._load, origLoad, '恢复后应还原原 _load');
+  assert.strictEqual(fakeModule._load('./slow.js', {}), './slow.js');
+  SP.resetStartupProfilerState();
+});
+
+t('R349-2 探测缓存同时校验版本号与时间戳，并限制容量', () => {
+  let version = 'v1';
+  let clock = 1000;
+  const cache = SP.createProbeCache({ version: () => version, ttlMs: 1000, maxEntries: 2, now: () => clock });
+  cache.set('ffmpeg', { path: 'ffmpeg.exe', ver: '7.0' });
+  const rec = cache.getRecord('ffmpeg');
+  assert.ok(rec);
+  assert.strictEqual(rec.version, 'v1');
+  assert.strictEqual(rec.checkedAt, 1000);
+  clock = 1999;
+  assert.deepStrictEqual(cache.getValue('ffmpeg'), { path: 'ffmpeg.exe', ver: '7.0' });
+  clock = 2001;
+  assert.strictEqual(cache.getValue('ffmpeg'), undefined, '超过 TTL 应失效');
+  assert.strictEqual(cache.stats().expired, 1);
+  cache.set('a', 1);
+  cache.set('b', 2);
+  cache.set('c', 3);
+  assert.strictEqual(cache.stats().size, 2, '超过 maxEntries 应淘汰最旧项');
+  assert.strictEqual(cache.getValue('a'), undefined);
+  version = 'v2';
+  assert.strictEqual(cache.getValue('c'), undefined, '版本号变化应视为缓存失效');
+  assert.strictEqual(cache.stats().versionMiss, 1);
+});
+
+t('R349-3 首屏可交互后监测事件循环延迟并写入启动报告', async () => {
+  let clock = 0;
+  const intervals = [];
+  const setTimer = (fn, ms) => { const h = { fn, ms, cleared: false }; intervals.push(h); return h; };
+  const clearTimer = (h) => { h.cleared = true; };
+  let result = null;
+  const mon = SP.createPostInteractiveMonitor({
+    durationMs: 1000, intervalMs: 500, now: () => clock, setTimer, clearTimer, onDone: (s) => { result = s; },
+  });
+  assert.strictEqual(mon.isRunning(), true);
+  const fn = intervals[0].fn;
+  clock = 620; fn();
+  clock = 1050; fn();
+  assert.ok(result, '达到时长后应回调汇总');
+  assert.strictEqual(result.ticks, 2);
+  assert.strictEqual(result.maxDelayMs, 120);
+  assert.ok(result.avgLagMs > 0);
+  assert.strictEqual(intervals[0].cleared, true);
+  assert.strictEqual(mon.isRunning(), false);
+
+  const handlers = {};
+  appHealth({
+    handle: (ch, f) => { handlers[ch] = f; },
+    app: { getVersion: () => '0.0.0', getPath: () => '' },
+    bootMarks: () => [{ name: 'main-start', ms: 0 }],
+    os: { hostname: () => 'h', userInfo: () => ({ username: 'u' }) },
+    screen: { getPrimaryDisplay: () => ({ workArea: {} }) },
+  });
+  const report = handlers['app:startup-report']();
+  assert.ok(report.moduleLoads && typeof report.moduleLoads.count === 'number', '启动报告缺少模块加载追踪');
+  assert.ok(Object.prototype.hasOwnProperty.call(report, 'postInteractive'), '启动报告缺少事件循环延迟');
+});
+
+t('R349-4 任务中心并发上限、取消令牌与取消立即生效', async () => {
+  const fake = fakeClock();
+  const events = [];
+  const center = TC.createTaskCenter({ maxConcurrent: 2, progressIntervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer, onEvent: (e) => events.push(e) });
+  const started = [];
+  const resolvers = {};
+  const mk = (id, owner = 'w1') => center.start({
+    id, ownerId: owner, label: id,
+    run: (signal) => new Promise((resolve) => { started.push(id); resolvers[id] = resolve; void signal; }),
+  });
+  const h1 = mk('a'); const h2 = mk('b'); const h3 = mk('c'); const h4 = mk('d'); const h5 = mk('e');
+  assert.deepStrictEqual(started, ['a', 'b'], '并发上限为 2 时只能启动前两个');
+  assert.strictEqual(center.get('c').state, 'queued');
+  assert.strictEqual(center.stats().running, 2);
+  resolvers.a('ok-a');
+  await Promise.resolve(); await Promise.resolve();
+  assert.strictEqual(await h1.promise, 'ok-a');
+  assert.strictEqual(center.get('a').state, 'succeeded');
+  assert.deepStrictEqual(started, ['a', 'b', 'c']);
+  assert.strictEqual(h3.cancel(), undefined);
+  await assert.rejects(() => h3.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  assert.strictEqual(center.get('c').state, 'cancelled');
+  assert.deepStrictEqual(started, ['a', 'b', 'c', 'd']);
+  h4.cancel();
+  await assert.rejects(() => h4.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  resolvers.b('ok-b'); resolvers.e('ok-e');
+  assert.strictEqual(await h2.promise, 'ok-b');
+  assert.strictEqual(await h5.promise, 'ok-e');
+  assert.strictEqual(center.stats().active, 0);
+  assert.ok(events.some((e) => e.type === 'task:state' && e.task.id === 'c' && e.task.state === 'cancelled'));
+});
+
+t('R349-5 任务中心取消令牌、窗口销毁清理、超时与进度节流/防旧进度覆盖', async () => {
+  const fake = fakeClock();
+  const progressEvents = [];
+  const center = TC.createTaskCenter({
+    maxConcurrent: 1, progressIntervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+    onEvent: (e) => { if (e.type === 'task:progress') progressEvents.push(e); },
+  });
+  let signalA = null;
+  let progA = null;
+  const hA = center.start({
+    id: 'j1', ownerId: 7,
+    run: (signal, progress) => new Promise(() => { signalA = signal; progA = progress; }),
+  });
+  const hB = center.start({ id: 'j2', ownerId: 8, run: () => new Promise((r) => setTimeout(r, 5000)) });
+  assert.strictEqual(center.get('j2').state, 'queued');
+  progA(10, 'x');
+  progA(20, 'y');
+  progA(30, 'z');
+  assert.strictEqual(progressEvents.length, 0, '节流窗口内不应立刻发多条');
+  await fake.advance(100);
+  assert.strictEqual(progressEvents.length, 1, '100ms 内最多合并成一次进度');
+  assert.strictEqual(progressEvents[0].percent, 30);
+  assert.strictEqual(progressEvents[0].data, 'z');
+  assert.strictEqual(center.cancelByOwner(8), 1, '按窗口取消只取消该窗口任务');
+  await assert.rejects(() => hB.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  hA.cancel();
+  await assert.rejects(() => hA.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  assert.strictEqual(signalA.aborted, true, '取消应立即中止 AbortSignal');
+  assert.strictEqual(center.get('j1').state, 'cancelled');
+  await fake.advance(200);
+  assert.strictEqual(progressEvents.length, 1, '取消后旧任务进度不得再发出');
+
+  let timeoutSignal = null;
+  const hT = center.start({
+    id: 'slow', ownerId: 9, timeoutMs: 200,
+    run: (signal) => new Promise(() => { timeoutSignal = signal; }),
+  });
+  await fake.advance(200);
+  await assert.rejects(() => hT.promise, (e) => e && e.code === 'TASK_TIMEOUT');
+  assert.strictEqual(center.get('slow').state, 'timed_out');
+  assert.strictEqual(timeoutSignal.aborted, true);
+
+  let newProg = null;
+  const hNew = center.start({ id: 'j1', ownerId: 10, run: (_s, p) => new Promise(() => { newProg = p; }) });
+  assert.throws(() => center.start({ id: 'j1', ownerId: 10, run: () => Promise.resolve(1) }), (e) => e && e.code === 'TASK_DUPLICATE');
+  progA(99, 'old');
+  center.reportProgress('j1', 40, 'new');
+  await fake.advance(100);
+  assert.strictEqual(progressEvents[progressEvents.length - 1].data, 'new', '旧任务进度不能覆盖新任务');
+  const snapNew = center.get('j1');
+  assert.strictEqual(snapNew.state, 'running');
+  assert.strictEqual(snapNew.progress, 40);
+  assert.strictEqual(center.reportProgress('slow', 50), false, '已结束任务不能再上报进度');
+  hNew.cancel();
+  await assert.rejects(() => hNew.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  void newProg;
+  center.dispose();
+});
+
+done();

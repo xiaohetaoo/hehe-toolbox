@@ -1,5 +1,7 @@
 /* 主进程窗口壳：启动进度窗、主窗口创建/加固、崩溃自愈与显示时序。 */
 
+import startupProfiler = require('../lib/startup-profiler');
+
 interface PreventableEvent { preventDefault(): void }
 interface GoneDetails { reason?: string; exitCode?: number }
 interface SessionLike { __hehePermBound?: boolean }
@@ -295,7 +297,10 @@ export = function buildWindowShell({
       }
       console.log(`[renderer:${String(level)}]`, message, `(${String(source)}:${String(line)})`);
       if (message === '[boot] home-rendered') bootMark('home-rendered');
-      else if (message === '[boot] home-interactive') bootMark('home-interactive');
+      else if (message === '[boot] home-interactive') {
+        bootMark('home-interactive');
+        try { startupProfiler.monitorAfterInteractive(); } catch (e) { /* 监测失败不影响界面 */ }
+      }
     });
     self.webContents.on('did-start-loading', () => { mainPageReady = false; });
     self.webContents.on('render-process-gone', (e: unknown, details?: GoneDetails) => {

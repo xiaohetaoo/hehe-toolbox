@@ -3,6 +3,7 @@
 const path = require("path");
 const fs = require("fs");
 const channels_1 = require("../lib/channels");
+const startupProfiler = require("../lib/startup-profiler");
 module.exports = function register(deps) {
     const { handle, app, bootMarks, os, screen } = deps;
     handle(channels_1.CHANNELS.APP.GET_INFO, () => ({
@@ -16,11 +17,16 @@ module.exports = function register(deps) {
         hostname: os.hostname(),
         username: os.userInfo().username,
     }));
-    handle(channels_1.CHANNELS.APP.STARTUP_REPORT, () => ({
-        version: app.getVersion(),
-        uptimeMs: Math.round(process.uptime() * 1000),
-        marks: (typeof bootMarks === 'function' ? bootMarks() : []).map((m) => ({ name: m.name, ms: m.ms })),
-    }));
+    handle(channels_1.CHANNELS.APP.STARTUP_REPORT, () => {
+        const diag = startupProfiler.getStartupDiagnostics();
+        return {
+            version: app.getVersion(),
+            uptimeMs: Math.round(process.uptime() * 1000),
+            marks: (typeof bootMarks === 'function' ? bootMarks() : []).map((m) => ({ name: m.name, ms: m.ms })),
+            moduleLoads: diag.moduleLoads,
+            postInteractive: diag.postInteractive,
+        };
+    });
     handle(channels_1.CHANNELS.APP.ENV_HEALTH, () => {
         const raw = process.env.PATH || '';
         const parts = raw.split(path.delimiter).filter((p) => p && p.trim());

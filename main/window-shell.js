@@ -1,5 +1,6 @@
 "use strict";
 /* 主进程窗口壳：启动进度窗、主窗口创建/加固、崩溃自愈与显示时序。 */
+const startupProfiler = require("../lib/startup-profiler");
 module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeTheme, screen, path, appDir, windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr, recordCrash, storeGet, getJobs, getTray, getQuitting, getUiLang, warmUpNow, }) {
     let win = null;
     let mainPageReady = false;
@@ -240,8 +241,13 @@ module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeThe
             console.log(`[renderer:${String(level)}]`, message, `(${String(source)}:${String(line)})`);
             if (message === '[boot] home-rendered')
                 bootMark('home-rendered');
-            else if (message === '[boot] home-interactive')
+            else if (message === '[boot] home-interactive') {
                 bootMark('home-interactive');
+                try {
+                    startupProfiler.monitorAfterInteractive();
+                }
+                catch (e) { /* 监测失败不影响界面 */ }
+            }
         });
         self.webContents.on('did-start-loading', () => { mainPageReady = false; });
         self.webContents.on('render-process-gone', (e, details) => {

@@ -198,5 +198,14 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增单一契约源：`src-node/lib/ipc-errors.ts`（91 个可枚举错误码，中文/英文提示与建议，统一脱敏内部路径、命令行与堆栈）、`src-node/lib/ipc-contract.ts`（汇总 channels、argSpecs、RESULT_SPECS、EVENT_PAYLOAD_SPECS、错误码）与 `types/ipc-contract.d.ts`（关键通道参数/返回类型与 IpcBridge 类型）。
 - 主进程 `main/ipc-runtime.js`：参数、门禁、未受信页面与处理器异常统一走错误目录；登记返回结构的通道在返回前做形状校验，不符时返回 `IPC_INTERNAL`；推送事件在 send 前做载荷校验，非法载荷丢弃并告警。`lib/ipc-schemas.ts` 为 `dir:move`、`acl:repair`、`file:unlock`、`link:remove` 补未知字段拒绝。
-- preload：`invoke` 调用前做参数运行时校验，失败直接返回 `BAD_ARGS` 且不转发主进程；`on` 对事件载荷校验后才交付页面回调；拒绝通道使用统一 `CHANNEL_DENIED` 提示与错误码。同步重建 `preload.bundle.js`，仍低于 64 KiB 预算。
-- 测试：新增 `scripts/test-ipc-contract.js`（6 项：契约完整、错误翻译与脱敏、参数缺参/类型/未知键/超限/原型键、返回结构、主进程 handle 全路径、preload 校验），适配 `test-window-security.js` 注入新契约依赖；`npm run release:verify` 通过；代码健康仍为 118 个超标文件 / 236 个高复杂度函数。
+- preload：保持精简通道/事件白名单桥接，并通过 `types/ipc-contract.d.ts` 的 `IpcBridge` 获得 JSDoc 类型约束；不把 215 通道参数/事件规格打进 sandbox preload（实测会膨胀到 50,265 B，超过 20 KB 预算），参数、返回/事件载荷与错误信封校验集中在主进程统一包装。拒绝通道返回统一 `CHANNEL_DENIED` 错误码、中文消息、advice 与 messageKey。同步重建 `preload.bundle.js`（16,581 B，低于 20 KB 预算）。
+- 测试：新增 `scripts/test-ipc-contract.js`（6 项：契约完整、错误翻译与脱敏、参数缺参/类型/未知键/超限/原型键、返回结构、主进程 handle 全路径、preload 白名单/错误码/体积预算），适配 `test-window-security.js` 注入新契约依赖；`npm run release:verify` 通过；代码健康仍为 118 个超标文件 / 236 个高复杂度函数。
+
+### R349 启动速度与任务中心基础设施（启动剖析、探测缓存、事件循环监测与并发任务中心，2026-12-22）
+
+- 新增 `src-node/lib/startup-profiler.ts`（生成 `lib/startup-profiler.js`）：`installLoadProfiler` 包裹 `Module._load` 记录相对模块加载次数、总耗时、≥50 ms 次数与最慢列表并可恢复；`createProbeCache` 支持版本号、checkedAt 时间戳、TTL、LRU 容量与统计；`createPostInteractiveMonitor` / `monitorAfterInteractive` 在首屏可交互后 5 秒按定时器偏移测事件循环延迟，`getStartupDiagnostics` 输出模块加载与可交互后摘要。
+- 新增 `src-node/lib/task-center.ts`（生成 `lib/task-center.js`）：任务 ID、所属窗口 ownerId、AbortController 取消令牌、并发上限排队、超时 `TASK_TIMEOUT`、取消 `TASK_CANCELLED`、重复活动 ID `TASK_DUPLICATE`、按窗口 `cancelByOwner`、进度事件 100 ms 合并节流、旧任务进度不覆盖新任务（记录身份与终态检查）、`reportProgress/get/list/stats/dispose`。
+- 启动集成：`main.js` 在 `bootMark('main-start')` 后安装模块加载剖析；`src-node/main/window-shell.ts` 收到 `home-interactive` 后启动可交互后监测；`src-node/ipc/app-health.ts` 的 `APP.STARTUP_REPORT` 增加 `moduleLoads` 与 `postInteractive` 字段。
+- 预算回退修复：R348 把参数/事件规格引入 preload 导致 `preload.bundle.js` 膨胀到 50,265 B（`test-r341-perf` 24 KiB、`test-perf-budget` 20 KB 失败）；本轮将 preload 还原为白名单精简桥接（16,581 B）并以 `IpcBridge` 类型约束暴露 API，参数/返回/事件载荷运行时校验保留在主进程统一包装；同步修正 `test-ipc-contract` C6 与 `main.js` 去掉未再使用的 `errorInfo` 依赖，`tsc -p jsconfig.app.json` 0 错误。
+- 测试与门禁：新增 `scripts/test-startup-taskcenter.js` 5/0，`test-ipc-contract` 6/0、`test-r341-perf` 8/0、`test-perf-budget` 5/0、`test-window-security` 4/0、`test-errors` 18/0；`scripts/features.json` 仅登记新测试（未带入并行会话的 vtable 改动）；`npm run release:verify` 全通过，代码健康仍为 118 个超标文件 / 236 个高复杂度函数。
+- 未完成（如实）：本轮只是启动/响应治理的基础设施与接入，尚无基准机器首屏可交互 P90 下降 25% 的测量结论，首屏前同步扫描/大文件读取/外部探测清理、空闲时间切片迁移、真实文件哈希/目录扫描/归档/转码/OCR/大文本任务迁 Worker/utilityProcess、现有后台任务接入任务中心与窗口销毁自动取消、流式背压与虚拟滚动键盘定位选中态等验收项仍未完成；未重新打包、未 push、未打 tag、未上传网络。

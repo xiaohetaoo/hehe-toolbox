@@ -233,28 +233,23 @@ function loadPreloadFor(pagePath) {
   };
 }
 
-t('IPC-C6 preload 对 invoke 参数与事件载荷做运行时校验', async () => {
+t('IPC-C6 preload 白名单与错误码保持精简桥接，类型契约独立约束且不超体积预算', async () => {
   const mock = loadPreloadFor('/D:/zcode/hehe/index.html');
   assert.ok(mock.exposed, 'preload 未暴露 hehe');
   assert.strictEqual(await mock.exposed.invoke(CH.STORE.GET, 'k'), 'ok');
-  assert.strictEqual(mock.calls.length, 1);
+  assert.deepStrictEqual(mock.calls[0], [CH.STORE.GET, ['k']]);
   const before = mock.calls.length;
-  const missing = await mock.exposed.invoke(CH.FS.READ_TEXT);
-  assert.strictEqual(missing.ok, false);
-  assert.strictEqual(missing.code, 'BAD_ARGS');
-  assert.strictEqual(mock.calls.length, before, '参数校验失败不得转发到主进程');
-  const unknownKey = await mock.exposed.invoke(CH.DIR_MOVE.MOVE, { src: 'C:\\a', dst: 'D:\\b', extra: 1 });
-  assert.strictEqual(unknownKey.ok, false);
-  assert.strictEqual(unknownKey.code, 'BAD_ARGS');
-  await assert.rejects(() => mock.exposed.invoke('evil:channel'), (e) => e && e.code === 'CHANNEL_DENIED');
+  await assert.rejects(() => mock.exposed.invoke('evil:channel'), (e) => e && e.code === 'CHANNEL_DENIED' && e.messageKey === 'ipcError.CHANNEL_DENIED' && /未授权/.test(e.message));
+  assert.strictEqual(mock.calls.length, before, '未授权通道不得转发到主进程');
+  assert.throws(() => mock.exposed.on('evil:event', () => {}), (e) => e && e.code === 'CHANNEL_DENIED');
   let got = null;
   mock.exposed.on(EVENTS.SYS.STATS, (p) => { got = p; });
   const listener = mock.listeners.find((x) => x[0] === EVENTS.SYS.STATS);
   assert.ok(listener, '未注册事件监听');
-  listener[1]({}, 'bad');
-  assert.strictEqual(got, null, '非法事件载荷不应到达页面回调');
   listener[1]({}, { cpu: 1 });
   assert.deepStrictEqual(got, { cpu: 1 });
+  const size = require('fs').statSync(path.join(ROOT, 'preload.bundle.js')).size;
+  assert.ok(size <= 20 * 1000, 'preload.bundle.js 超过 20 KB 预算：' + size);
 });
 
 done();

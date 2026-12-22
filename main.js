@@ -6,6 +6,8 @@ const bootMarks = require('./lib/boot-marks').create({
 });
 const bootMark = bootMarks.mark;
 bootMark('main-start');
+const startupProfiler = require('./lib/startup-profiler');
+startupProfiler.installLoadProfiler({ root: __dirname });
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer, session } = require('electron');
 bootMark('electron-loaded');
 /* 冒烟/隐藏窗口模式禁用 Chromium 后台节流，避免逐工具页的 setTimeout(0) 被拉到 1s 级导致冒烟超时。 */
@@ -24,7 +26,6 @@ const downloadLib = require('./lib/download');
 const archiveGuard = require('./lib/archive-guard');
 const ClipThumbs = require('./lib/clip-thumbs'); // 剪贴板历史缩略图路径/清扫
 const targetSize = require('./lib/target-size');     // 目标体积压缩的多轮逼近算法
-const errorInfo = require('./lib/errors');           // 结构化错误（稳定错误码 + 建议操作）
 const pathGuard = require('./lib/path-guard');       // 破坏性操作的路径安全网（删/写/覆盖）
 const windowSecurity = require('./lib/window-security');
 const SuperDropPrefs = require('./lib/super-drop-prefs');
@@ -107,7 +108,7 @@ function recordCrash(kind, payload) {
 }
 
 ipcRuntime = createIpcRuntime({
-  ipcMain, windowSecurity, errorInfo, pickSendTarget, CH, appDir,
+  ipcMain, windowSecurity, pickSendTarget, CH, appDir,
   getWin: () => (windowShell ? windowShell.getWin() : null),
   getJobs: () => jobs,
   nextJobSeq: () => ++jobSeq,

@@ -1,0 +1,272 @@
+/* 启动阶段可观测性与探测缓存：主进程模块加载耗时、首屏可交互后 5 秒事件循环延迟、
+ * 带版本号与时间戳的探测缓存。只做轻量计时，不改变业务行为。 */
+
+import Module = require('module');
+
+export interface LoadRecord { id: string; ms: number; at: number }
+export interface ModuleLoadSummary {
+  installed: boolean;
+  count: number;
+  totalMs: number;
+  slowOver50ms: number;
+  slowest: LoadRecord[];
+}
+export interface LoaderModuleLike {
+  _load(request: string, parent: unknown, isMain?: boolean): unknown;
+}
+export interface LoadProfilerOptions {
+  now?: () => number;
+  moduleApi?: unknown;
+  limit?: number;
+}
+export interface LoadProfilerHandle {
+  snapshot(limit?: number): ModuleLoadSummary;
+  restore(): void;
+}
+
+export interface ProbeCacheOptions {
+  version: string | (() => string);
+  ttlMs?: number;
+  maxEntries?: number;
+  now?: () => number;
+}
+export interface ProbeRecord<T> { value: T; version: string; checkedAt: number }
+export interface ProbeCacheStats {
+  version: string;
+  size: number;
+  hits: number;
+  misses: number;
+  expired: number;
+  versionMiss: number;
+  ttlMs: number;
+}
+export interface ProbeCache<T> {
+  getRecord(key: string): ProbeRecord<T> | null;
+  getValue(key: string): T | undefined;
+  set(key: string, value: T): void;
+  clear(): void;
+  stats(): ProbeCacheStats;
+}
+
+export interface PostInteractiveSummary {
+  durationMs: number;
+  intervalMs: number;
+  ticks: number;
+  maxDelayMs: number;
+  avgLagMs: number;
+}
+export interface PostInteractiveOptions {
+  durationMs?: number;
+  intervalMs?: number;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  onDone?: (summary: PostInteractiveSummary) => void;
+}
+export interface PostInteractiveMonitor {
+  stop(): PostInteractiveSummary | null;
+  isRunning(): boolean;
+}
+
+function round2(n: number): number { return Math.round(n * 100) / 100; }
+function defaultNow(): number { return Date.now(); }
+
+function emptySummary(): ModuleLoadSummary {
+  return { installed: false, count: 0, totalMs: 0, slowOver50ms: 0, slowest: [] };
+}
+
+function moduleRequestId(request: unknown, parent: unknown): string {
+  const req = String(request);
+  const p = parent as { filename?: unknown } | null | undefined;
+  const base = p && typeof p.filename === 'string' ? p.filename.replace(/^.*[\\/]/, '') : '';
+  return base ? base + ' -> ' + req : req;
+}
+
+function isRelativeRequest(request: unknown): boolean {
+  const req = String(request || '');
+  return req.startsWith('.') || req.startsWith('/') || req.includes('\\');
+}
+
+function summarizeRecords(records: LoadRecord[], count: number, totalMs: number, over50: number, limit: number): ModuleLoadSummary {
+  const max = limit > 0 ? limit : 10;
+  const slowest = records.slice().sort((a, b) => b.ms - a.ms).slice(0, max);
+  return { installed: true, count, totalMs: round2(totalMs), slowOver50ms: over50, slowest };
+}
+
+let activeProfiler: LoadProfilerHandle | null = null;
+let lastLoadSummary: ModuleLoadSummary = emptySummary();
+
+/** 在主进程最早阶段包一层 Module._load，记录首次加载的相对模块耗时；
+ * 只累计不阻断，任何异常都不影响模块加载。 */
+export function installLoadProfiler(opts: LoadProfilerOptions = {}): LoadProfilerHandle {
+  if (activeProfiler) return activeProfiler;
+  const now = typeof opts.now === 'function' ? opts.now : defaultNow;
+  const mod = (opts.moduleApi || Module) as unknown as LoaderModuleLike;
+  const original = mod._load;
+  const records: LoadRecord[] = [];
+  let totalMs = 0;
+  let count = 0;
+  let over50 = 0;
+  const maxRecords = 600;
+
+  const wrapped = function (this: LoaderModuleLike, request: string, parent: unknown, isMain?: boolean): unknown {
+    const t0 = now();
+    try {
+      return original.call(this, request, parent, isMain);
+    } finally {
+      if (isRelativeRequest(request)) {
+        const ms = Math.max(0, now() - t0);
+        count += 1;
+        totalMs += ms;
+        if (ms >= 50) over50 += 1;
+        if (records.length < maxRecords || ms >= 1) {
+          records.push({ id: moduleRequestId(request, parent), ms: round2(ms), at: Date.now() });
+          if (records.length > maxRecords) records.shift();
+        }
+      }
+    }
+  };
+  mod._load = wrapped;
+
+  const handle: LoadProfilerHandle = {
+    snapshot(limit = 10): ModuleLoadSummary {
+      lastLoadSummary = summarizeRecords(records, count, totalMs, over50, limit);
+      return lastLoadSummary;
+    },
+    restore(): void {
+      mod._load = original;
+      if (activeProfiler === handle) activeProfiler = null;
+      lastLoadSummary = summarizeRecords(records, count, totalMs, over50, opts.limit || 10);
+    },
+  };
+  activeProfiler = handle;
+  return handle;
+}
+
+/** 带版本号与时间戳的探测缓存：版本变化或超过 TTL 都视为失效。 */
+export function createProbeCache<T>(opts: ProbeCacheOptions): ProbeCache<T> {
+  const versionOf = (): string => String((typeof opts.version === 'function' ? opts.version() : opts.version) || '0');
+  const ttlMs = Number.isFinite(opts.ttlMs) ? Number(opts.ttlMs) : 60000;
+  const maxEntries = Math.max(1, Math.min(500, Number(opts.maxEntries) || 64));
+  const now = typeof opts.now === 'function' ? opts.now : defaultNow;
+  const entries = new Map<string, ProbeRecord<T>>();
+  let hits = 0, misses = 0, expired = 0, versionMiss = 0;
+
+  function getRecord(key: string): ProbeRecord<T> | null {
+    const k = String(key);
+    const rec = entries.get(k);
+    if (!rec) { misses += 1; return null; }
+    if (rec.version !== versionOf()) { versionMiss += 1; misses += 1; entries.delete(k); return null; }
+    if (now() - rec.checkedAt > ttlMs) { expired += 1; misses += 1; entries.delete(k); return null; }
+    hits += 1;
+    return rec;
+  }
+
+  function set(key: string, value: T): void {
+    const k = String(key);
+    entries.delete(k);
+    entries.set(k, { value, version: versionOf(), checkedAt: now() });
+    while (entries.size > maxEntries) {
+      const first = entries.keys().next();
+      if (first.done) break;
+      entries.delete(first.value);
+    }
+  }
+
+  return {
+    getRecord,
+    getValue(key: string): T | undefined {
+      const rec = getRecord(key);
+      return rec ? rec.value : undefined;
+    },
+    set,
+    clear(): void { entries.clear(); },
+    stats(): ProbeCacheStats {
+      return { version: versionOf(), size: entries.size, hits, misses, expired, versionMiss, ttlMs };
+    },
+  };
+}
+
+/** 监测首屏可交互后事件循环延迟：固定间隔定时器与实际触发时间的偏移即卡顿时间。 */
+export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}): PostInteractiveMonitor {
+  const durationMs = Math.max(1, Number(opts.durationMs) || 5000);
+  const intervalMs = Math.max(1, Number(opts.intervalMs) || 500);
+  const now = typeof opts.now === 'function' ? opts.now : defaultNow;
+  const setTimer = typeof opts.setTimer === 'function' ? opts.setTimer : (fn: () => void, ms: number) => setInterval(fn, ms);
+  const clearTimer = typeof opts.clearTimer === 'function' ? opts.clearTimer : (h: unknown) => clearInterval(h as NodeJS.Timeout);
+  const startedAt = now();
+  let expected = 0;
+  let ticks = 0;
+  let maxDelayMs = 0;
+  let totalLagMs = 0;
+  let done = false;
+  let handle: unknown = null;
+
+  function buildSummary(): PostInteractiveSummary {
+    return {
+      durationMs: round2(Math.max(0, now() - startedAt)),
+      intervalMs,
+      ticks,
+      maxDelayMs: round2(maxDelayMs),
+      avgLagMs: ticks > 0 ? round2(totalLagMs / ticks) : 0,
+    };
+  }
+
+  function finish(): void {
+    if (done) return;
+    done = true;
+    if (handle !== null) clearTimer(handle);
+    if (typeof opts.onDone === 'function') opts.onDone(buildSummary());
+  }
+
+  handle = setTimer(() => {
+    expected += intervalMs;
+    const elapsed = now() - startedAt;
+    const lag = Math.max(0, elapsed - expected);
+    ticks += 1;
+    if (lag > maxDelayMs) maxDelayMs = lag;
+    totalLagMs += lag;
+    if (elapsed >= durationMs) finish();
+  }, intervalMs);
+  const h = handle as { unref?: () => void } | null;
+  if (h && typeof h.unref === 'function') h.unref();
+
+  return {
+    stop(): PostInteractiveSummary | null {
+      if (done) return null;
+      done = true;
+      if (handle !== null) clearTimer(handle);
+      return buildSummary();
+    },
+    isRunning(): boolean { return !done; },
+  };
+}
+
+let postInteractiveSummary: PostInteractiveSummary | null = null;
+let activePostMonitor: PostInteractiveMonitor | null = null;
+
+export function monitorAfterInteractive(durationMs = 5000): PostInteractiveMonitor {
+  if (activePostMonitor && activePostMonitor.isRunning()) return activePostMonitor;
+  activePostMonitor = createPostInteractiveMonitor({
+    durationMs,
+    onDone: (summary) => {
+      postInteractiveSummary = summary;
+      activePostMonitor = null;
+    },
+  });
+  return activePostMonitor;
+}
+
+export function getStartupDiagnostics(): { moduleLoads: ModuleLoadSummary; postInteractive: PostInteractiveSummary | null } {
+  const moduleLoads = activeProfiler ? activeProfiler.snapshot(10) : lastLoadSummary;
+  return { moduleLoads, postInteractive: postInteractiveSummary };
+}
+
+export function resetStartupProfilerState(): void {
+  if (activeProfiler) activeProfiler.restore();
+  activeProfiler = null;
+  lastLoadSummary = emptySummary();
+  if (activePostMonitor) activePostMonitor.stop();
+  activePostMonitor = null;
+  postInteractiveSummary = null;
+}

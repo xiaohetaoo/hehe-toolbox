@@ -727,7 +727,8 @@
       "test-soak-harness.js",
       "test-coverage-gate.js",
       "test-r340-perf.js",
-      "test-r341-perf.js"
+      "test-r341-perf.js",
+      "test-startup-taskcenter.js"
     ]
   }
 }
