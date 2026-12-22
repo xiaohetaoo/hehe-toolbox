@@ -104,18 +104,18 @@
       const level = h('div', { style: { fontWeight: 600, fontSize: '18px' } }, '');
       const suggestions = div('');
       const commonList = ['123456', 'password', '12345678', 'qwerty', '111111', '123123', 'abc123', '123456789', '1234567890', 'password1', 'admin', 'iloveyou', '000000', '666666', '888888', 'qwertyuiop', '1qaz2wsx', 'aa123456'];
-      function analyze() {
-        const p = pwdIn.value;
-        suggestions.innerHTML = '';
-        if (!p) { bar.firstChild.style.width = '0'; level.textContent = ''; return; }
+      function passwordPool(p) {
         let pool = 0;
         if (/[a-z]/.test(p)) pool += 26;
         if (/[A-Z]/.test(p)) pool += 26;
         if (/\d/.test(p)) pool += 10;
         if (/[^a-zA-Z0-9]/.test(p)) pool += 33;
-        let entropy = p.length * Math.log2(Math.max(pool, 2));
+        return pool;
+      }
+      function passwordRules(p, baseEntropy, commonWords) {
+        let entropy = baseEntropy;
         const tips = [];
-        if (commonList.includes(p.toLowerCase())) { entropy = Math.min(entropy, 10); tips.push(T('⚠ 这是常见弱密码，极易被字典破解')); }
+        if (commonWords.includes(p.toLowerCase())) { entropy = Math.min(entropy, 10); tips.push(T('⚠ 这是常见弱密码，极易被字典破解')); }
         if (/^(.)\1+$/.test(p)) { entropy = Math.min(entropy, 8); tips.push(T('⚠ 全部字符相同')); }
         if (/^(012|123|234|345|456|567|678|789|abc|bcd|qwe|asd|zxc)/i.test(p)) { entropy *= 0.7; tips.push(T('⚠ 包含连续键盘/顺序序列')); }
         if (p.length < 8) tips.push(T('长度不足 8 位，建议至少 12 位'));
@@ -123,6 +123,15 @@
         if (!/\d/.test(p)) tips.push(T('建议添加数字'));
         if (!/[^a-zA-Z0-9]/.test(p)) tips.push(T('建议添加特殊符号'));
         if (/^\d+$/.test(p)) tips.push(T('纯数字密码建议改用混合字符'));
+        return { entropy, tips };
+      }
+      function analyze() {
+        const p = pwdIn.value;
+        suggestions.innerHTML = '';
+        if (!p) { bar.firstChild.style.width = '0'; level.textContent = ''; return; }
+        const ruled = passwordRules(p, p.length * Math.log2(Math.max(passwordPool(p), 2)), commonList);
+        const entropy = ruled.entropy;
+        const tips = ruled.tips;
         const pct = Math.min(100, entropy / 100 * 100);
         bar.firstChild.style.width = pct + '%';
         let lv, color;
@@ -434,14 +443,7 @@
         }
         return null;
       }
-      async function poll(my) {
-        if (!watching || my !== watchGen) return;
-        /* 【本轮的「历史代」快照】clearAll 会 historyVersion++ 并把 history
-         * 换成新数组。poll 在 trimHistory / SAVE_IMAGE 这些 await 期间完全没有
-         * 防护：清空完成后，旧 poll 拿着清空前捕获的数组继续 trimHistory，
-         * 回来把 history 赋成旧数组并 STORE.SET 写回磁盘 —— 用户刚清空的历史
-         * 会整批复活（图片还已被 clearAll 删掉，条目全变成打不开的坏图）。 */
-        const pollVersion = historyVersion;
+      async function maybeSweepSensitive(my) {
         /* 每 60 秒扫一次过期敏感条目。放在 poll 里而不是另起 interval：
          * 同一页面只需要一个轮询；多一个定时器就多一处切页清理。 */
         if (sensitiveTtl > 0 && Date.now() - lastSweepAt > 60000) {
@@ -452,6 +454,76 @@
             }
           } catch (e) {}
         }
+      }
+      async function finishPollEntry(nextHistory, my, pollVersion) {
+        if (!watching || my !== watchGen) return;
+        /* 期间用户点了「清空历史」：本轮结果作废，绝不能再写回旧数组。 */
+        if (pollVersion === historyVersion) {
+          history = nextHistory;
+          await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
+          if (!watching || my !== watchGen) return;
+          render();
+        }
+      }
+      async function recordPollText(text, my, pollVersion) {
+        lastClip = text;
+        const okText = admitText(text);
+        /* 超长文本不入库，但仍要继续轮询；这里也不能在停止后重排 */
+        if (okText === null) return;
+        history.unshift({ type: 'text', content: okText, time: Date.now() });
+        /* 必须走 trimHistory：它会回收被挤出上限的图片文件。
+         * 直接 slice(0, 200) 会让图片条目"消失但文件还在"。 */
+        const nextHistory = await trimHistory(history);
+        await finishPollEntry(nextHistory, my, pollVersion);
+      }
+      function warnImageSaveFail() {
+        if (imgSaveWarned) return;
+        imgSaveWarned = true;
+        try { if (alive()) toast(T('剪贴板图片保存失败，本条未记录'), 'warn', 4000); } catch (e2) {}
+      }
+      async function recordPollImage(img, my, pollVersion) {
+        lastClip = img;
+        /* 图片落盘为文件，避免 dataURL 撑爆 store JSON。
+         * 落盘失败时不退回 dataURL，只说明一次原因（与超长文本同一口径）。 */
+        let entry = null;
+        try {
+          const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img);
+          if (!watching || my !== watchGen || pollVersion !== historyVersion) {
+            /* 落盘期间用户关掉了记录、离开页面或清空历史：把刚写的孤儿图删掉。 */
+            try { await invoke(Channels.CHANNELS.CLIP.REMOVE_IMAGES, [r.path]); } catch (e3) {}
+            if (!watching || my !== watchGen) return;
+          } else {
+            entry = { type: 'image', file: r.path, time: Date.now() };
+          }
+        } catch (e) { warnImageSaveFail(); }
+        if (entry) {
+          history.unshift(entry);
+          const nextHistory = await trimHistory(history);
+          await finishPollEntry(nextHistory, my, pollVersion);
+        }
+      }
+      async function pollTickBody(my, pollVersion) {
+        try {
+          const text = await invoke(Channels.CHANNELS.CLIP.READ_TEXT);
+          if (!watching || my !== watchGen) return;
+          if (text && text !== lastClip) {
+            await recordPollText(text, my, pollVersion);
+          } else if (!text) {
+            const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
+            if (!watching || my !== watchGen) return;
+            if (img && img !== lastClip) await recordPollImage(img, my, pollVersion);
+            else if (!img) lastClip = '';
+          }
+        } catch (e) { /* browser */ }
+      }
+      async function poll(my) {
+        if (!watching || my !== watchGen) return;
+        /* 【本轮的「历史代」快照】clearAll 会 historyVersion++ 并把 history
+         * 换成新数组。poll 在 trimHistory / SAVE_IMAGE 这些 await 期间完全没有
+         * 防护：清空完成后，旧 poll 拿着清空前捕获的数组继续 trimHistory，
+         * 回来把 history 赋成旧数组并 STORE.SET 写回磁盘。 */
+        const pollVersion = historyVersion;
+        await maybeSweepSensitive(my);
         /* 设置里暂停后不再读取剪贴板；定时器继续跑，用户取消暂停后
          * 下一拍就能恢复，不需要重新进页面。 */
         if (window.__clipPaused) {
@@ -459,107 +531,18 @@
           timer = setTimeout(() => poll(my), 1200);
           return;
         }
-        try {
-          const text = await invoke(Channels.CHANNELS.CLIP.READ_TEXT);
-          if (!watching || my !== watchGen) return;
-          if (text && text !== lastClip) {
-            lastClip = text;
-            const okText = admitText(text);
-            /* 超长文本不入库，但仍要继续轮询；这里也不能在停止后重排 */
-            if (okText === null) { if (watching && my === watchGen) timer = setTimeout(() => poll(my), 1200); return; }
-            history.unshift({ type: 'text', content: okText, time: Date.now() });
-            /* 必须走 trimHistory：它会回收被挤出上限的图片文件。
-             * 直接 slice(0, 200) 会让图片条目"消失但文件还在"。 */
-            const nextHistory = await trimHistory(history);
-            if (!watching || my !== watchGen) return;
-            /* 期间用户点了「清空历史」：本轮结果作废，绝不能再写回旧数组。 */
-            if (pollVersion === historyVersion) {
-              history = nextHistory;
-              await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-              if (!watching || my !== watchGen) return;
-              render();
-            }
-          } else if (!text) {
-            const img = await invoke(Channels.CHANNELS.CLIP.READ_IMAGE);
-            if (!watching || my !== watchGen) return;
-            if (img && img !== lastClip) {
-              lastClip = img;
-              /* 图片落盘为文件，避免 dataURL 撑爆 store JSON。
-               * 【落盘失败时绝不能退回 dataURL】原实现对失败直接忽略：
-               * entry 里留着 content=<dataURL>（一张 1080p 截图 1~3MB），
-               * 先是 unshift 进历史、再整份 JSON.stringify 写进 hehe-data.json ——
-               * 而这条上限存在的全部意义就是"别让 store 的整文件写盘卡住"。
-               * 更糟的是 load() 的清洗只接受带 file 的图片条目，
-               * 下次启动这条会被丢掉：用户以为记下来了，实际白占一次写盘。
-               * 正确做法：不记，并说明一次原因（与超长文本同一口径）。 */
-              let entry = null;
-              try {
-                const r = await invoke(Channels.CHANNELS.CLIP.SAVE_IMAGE, img);
-                if (!watching || my !== watchGen || pollVersion !== historyVersion) {
-                  /* 落盘期间用户关掉了记录或离开页面：把刚写的孤儿图删掉。 */
-                  try { await invoke(Channels.CHANNELS.CLIP.REMOVE_IMAGES, [r.path]); } catch (e3) {}
-                  if (!watching || my !== watchGen) return;
-                  /* 历史刚被清空：这张图不补录，回到收尾统一重排定时器。 */
-                } else {
-                  entry = { type: 'image', file: r.path, time: Date.now() };
-                }
-              } catch (e) {
-                if (!imgSaveWarned) {
-                  imgSaveWarned = true;
-                  try { if (alive()) toast(T('剪贴板图片保存失败，本条未记录'), 'warn', 4000); } catch (e2) {}
-                }
-              }
-              if (entry) {
-                history.unshift(entry);
-                const nextHistory = await trimHistory(history);
-                /* 【trimHistory 里 await 了删图 IPC】期间用户可能点了「清空历史」：
-                 * 旧数组写回磁盘会把刚清空的历史整批复活（与文本分支同一处竞态）。 */
-                if (pollVersion === historyVersion) {
-                  history = nextHistory;
-                  await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history);
-                  if (!watching || my !== watchGen) return;
-                  render();
-                }
-              }
-            } else if (!img) {
-              /* 剪贴板被清空后重新复制同一内容也应被记录 */
-              lastClip = '';
-            }
-          }
-        } catch (e) { /* browser */ }
+        await pollTickBody(my, pollVersion);
         /* 【关闭开关的瞬间可能正卡在上面的 await 里】
-         * 原来这里无条件再排一次，于是"关掉开关"只在下一拍之前有效：
-         * 正在进行的那一轮 poll 返回后又把定时器装回去，界面显示关闭、
-         * 实际一直在采，离开页面后也继续（cleanup 只清一次定时器）。
-         * 现在用代数判断：旧轮直接退出，且不碰新一轮的 timer。 */
+         * 用代数判断：旧轮直接退出，且不碰新一轮的 timer。 */
         if (my !== watchGen) return;
         if (!watching) { timer = null; return; }
         timer = setTimeout(() => poll(my), 1200);
       }
       let histRenderSeq = 0;
-      function buildCard(item) {
-        const card = div('card clip-hist-card');
-        card.style.padding = '12px';
-        card.style.border = '1px solid var(--border-light)';
-        const head = div('form-row');
-        head.appendChild(h('span', { class: 'tag ' + (item.type === 'text' ? 'tag-blue' : 'tag-green') }, item.type === 'text' ? T('文本') : T('图片')));
-        if (item.pinned) head.appendChild(h('span', { class: 'tag tag-orange' }, T('置顶')));
-        /* 敏感标记只给文本：图片无法在不解码的情况下判断内容，
-         * 而把"所有截图都标敏感"会让标记失去意义。 */
-        if (item.type === 'text') {
-          try {
-            if (window.Sensitive && window.Sensitive.isSensitive(item.content)) {
-              head.appendChild(h('span', { class: 'tag tag-red', title: window.Sensitive.inspect(item.content).why || '' }, T('敏感')));
-            }
-          } catch (e) { /* 判据失败不影响列表渲染 */ }
-        }
-        head.appendChild(h('span', { class: 'field-hint' }, fmtDate(item.time)));
-        const btns = h('span', { style: { marginLeft: 'auto' } });
-        btns.appendChild(btn(item.pinned ? T('取消置顶') : T('置顶'), 'btn-sm btn-text', async () => {
+      function makePinBtn(item) {
+        return btn(item.pinned ? T('取消置顶') : T('置顶'), 'btn-sm btn-text', async () => {
           item.pinned = !item.pinned;
-          /* 【写盘失败必须回滚】原来不接 catch：磁盘满/文件被占用时界面已经
-           * 显示"已置顶"，而 hehe-data.json 没变，下次进页面又变回去。
-           * 置顶是纯偏好、删掉一条历史却是"用户以为删干净了" —— 两种都要
+          /* 【写盘失败必须回滚】置顶是纯偏好、删掉一条历史却是"用户以为删干净了" —— 两种都要
            * 让界面与文件保持一致。 */
           try { await invoke(Channels.CHANNELS.STORE.SET, 'clipHistory', history); }
           catch (e) {
@@ -570,25 +553,25 @@
             return;
           }
           if (alive()) render();
-        }));
-        const contentRef = item.content || null; // 图片：优先已有 dataURL，否则异步读文件
-        btns.appendChild(btn(item.type === 'text' ? T('复制') : T('复制图片'), 'btn-sm btn-text', async () => {
+        });
+      }
+      function makeCopyBtn(item, contentRef) {
+        return btn(item.type === 'text' ? T('复制') : T('复制图片'), 'btn-sm btn-text', async () => {
           try {
             if (item.type === 'text') await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content);
             else {
               /* 复制必须读原图：缩略图缓存只用于列表显示，不能拿来写剪贴板 */
               let du = contentRef;
               if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
-              /* 【读不到图不能报"已复制"】历史里的图片文件可能已被清理（用户在
-               * 别处删了数据目录、或清理脚本动了 hehe-clip）。du 为空时原来
-               * 直接落到下面的 toast('已复制') —— 剪贴板里其实什么都没变。 */
               if (!du) { if (alive()) toast(T('图片文件已不存在，无法复制'), 'warn'); return; }
               await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du);
             }
             if (alive()) toast(T('已复制'), 'success', 1000);
           } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
-        }));
-        btns.appendChild(btn(T('删除'), 'btn-sm btn-text', async () => {
+        });
+      }
+      function makeDeleteBtn(item) {
+        return btn(T('删除'), 'btn-sm btn-text', async () => {
           const idx = history.indexOf(item);
           if (idx < 0) return;
           const backup = history.slice();
@@ -606,58 +589,71 @@
           }
           await dropImages([item]);
           if (alive()) render();
-        }));
-        head.appendChild(btns);
-        card.appendChild(head);
-        if (item.type === 'text') {
-          const pre = h('div', { class: 'mono', style: { fontSize: '12px', color: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '100px', overflow: 'hidden', userSelect: 'text' } },
-            item.content.length > 500 ? item.content.slice(0, 500) + '…' : item.content);
-          pre.addEventListener('dblclick', async () => {
+        });
+      }
+      function makeTextBlock(item) {
+        const pre = h('div', { class: 'mono', style: { fontSize: '12px', color: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '100px', overflow: 'hidden', userSelect: 'text' } },
+          item.content.length > 500 ? item.content.slice(0, 500) + '…' : item.content);
+        pre.addEventListener('dblclick', async () => {
           try { await invoke(Channels.CHANNELS.CLIP.WRITE_TEXT, item.content); if (alive()) toast(T('已复制'), 'success', 1000); }
           catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
         });
-          card.appendChild(pre);
-        } else {
-          /* 【不能给 src 传空串】src="" 会按文档 URL 解析，浏览器真的会去
-           * 请求一次当前页面当图片（控制台报错、白占一次请求）。没有缓存时
-           * 干脆不设 src，交给下面的异步读盘填。 */
-          const imgEl = h('img', { src: contentRef || undefined, alt: T('剪贴板历史图片'), style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
-          /* 点图片 = 把这张图重新写回剪贴板，这是图片条目**唯一**的操作入口。
-           * 不接键盘的话，纯键盘用户能看见历史图片却一张都复用不了。 */
-          imgEl.addEventListener('click', async () => {
-            try {
-              let du = contentRef;
-              if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
-              if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); if (alive()) toast(T('已复制'), 'success', 1000); }
-              else if (alive()) toast(T('图片文件已不存在，无法复制'), 'warn');
-            } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
-          });
-          if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, T('复制这张历史图片'));
-          if (window.ui.focusable) window.ui.focusable(imgEl);
-          card.appendChild(imgEl);
-          /* 【缩略图必须缓存，否则每 1.2 秒轮询都把全部历史图片重读一遍】
-           * 入库的图片条目只有 file 路径、没有 content（dataURL 会把 store 撑爆），
-           * 所以下面这行 async 读盘是唯一来源。而 render() 的触发点极密集：
-           * 每次捕获新剪贴板（最密 1.2 秒一次）、每次置顶/删除、每次改筛选条件。
-           * 历史里 30 张图时，一次 render 就是 30 次 READ_FILE_B64 ——
-           * 主进程要整文件读盘 + base64，渲染层要拼 dataURL 字符串，
-           * 期间界面明显卡顿，而绝大多数图根本没变。
-           * 用页面级 Map 按文件路径缓存；不进 store（否则 hehe-data.json 被塞爆）。
-           * 缓存条目在文件被清理时只是读不到，下次 render 的 catch 会提示。 */
-          const cachedThumb = item.file ? thumbCache.get(item.file) : null;
-          if (cachedThumb) imgEl.src = cachedThumb;
-          if (!contentRef && item.file && !cachedThumb) {
-            /* 主进程返回 320px 缩略图 data URL（旧数据首次读取时懒生成），
-             * 不再把整张原图 base64 读进渲染层。 */
-            invoke(Channels.CHANNELS.CLIP.READ_THUMB, item.file)
-              .then((du) => {
-                if (!du) throw new Error('empty');
-                if (item.file) cacheThumb(item.file, du);
-                if (imgEl.isConnected) imgEl.src = du;
-              })
-              .catch(() => { if (imgEl.isConnected) card.appendChild(div('field-hint', T('（图片文件已清理）'))); });
-          }
+        return pre;
+      }
+      function makeImageBlock(card, item, contentRef) {
+        /* 【不能给 src 传空串】src="" 会按文档 URL 解析，浏览器真的会去
+         * 请求一次当前页面当图片。没有缓存时干脆不设 src，交给下面的异步读盘填。 */
+        const imgEl = h('img', { src: contentRef || undefined, alt: T('剪贴板历史图片'), style: { maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', cursor: 'pointer' } });
+        imgEl.addEventListener('click', async () => {
+          try {
+            let du = contentRef;
+            if (!du && item.file) { const r = await invoke(Channels.CHANNELS.FS.READ_FILE_B64, item.file); du = fileDataUrl(item.file, r.b64); }
+            if (du) { await invoke(Channels.CHANNELS.CLIP.WRITE_IMAGE, du); if (alive()) toast(T('已复制'), 'success', 1000); }
+            else if (alive()) toast(T('图片文件已不存在，无法复制'), 'warn');
+          } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
+        });
+        if (window.ui.makeButtonLike) window.ui.makeButtonLike(imgEl, T('复制这张历史图片'));
+        if (window.ui.focusable) window.ui.focusable(imgEl);
+        card.appendChild(imgEl);
+        const cachedThumb = item.file ? thumbCache.get(item.file) : null;
+        if (cachedThumb) imgEl.src = cachedThumb;
+        if (!contentRef && item.file && !cachedThumb) {
+          /* 主进程返回 320px 缩略图 data URL（旧数据首次读取时懒生成），
+           * 不再把整张原图 base64 读进渲染层。 */
+          invoke(Channels.CHANNELS.CLIP.READ_THUMB, item.file)
+            .then((du) => {
+              if (!du) throw new Error('empty');
+              if (item.file) cacheThumb(item.file, du);
+              if (imgEl.isConnected) imgEl.src = du;
+            })
+            .catch(() => { if (imgEl.isConnected) card.appendChild(div('field-hint', T('（图片文件已清理）'))); });
         }
+      }
+      function buildCard(item) {
+        const card = div('card clip-hist-card');
+        card.style.padding = '12px';
+        card.style.border = '1px solid var(--border-light)';
+        const head = div('form-row');
+        head.appendChild(h('span', { class: 'tag ' + (item.type === 'text' ? 'tag-blue' : 'tag-green') }, item.type === 'text' ? T('文本') : T('图片')));
+        if (item.pinned) head.appendChild(h('span', { class: 'tag tag-orange' }, T('置顶')));
+        /* 敏感标记只给文本：图片无法在不解码的情况下判断内容。 */
+        if (item.type === 'text') {
+          try {
+            if (window.Sensitive && window.Sensitive.isSensitive(item.content)) {
+              head.appendChild(h('span', { class: 'tag tag-red', title: window.Sensitive.inspect(item.content).why || '' }, T('敏感')));
+            }
+          } catch (e) { /* 判据失败不影响列表渲染 */ }
+        }
+        head.appendChild(h('span', { class: 'field-hint' }, fmtDate(item.time)));
+        const btns = h('span', { style: { marginLeft: 'auto' } });
+        const contentRef = item.content || null; // 图片：优先已有 dataURL，否则异步读文件
+        btns.appendChild(makePinBtn(item));
+        btns.appendChild(makeCopyBtn(item, contentRef));
+        btns.appendChild(makeDeleteBtn(item));
+        head.appendChild(btns);
+        card.appendChild(head);
+        if (item.type === 'text') card.appendChild(makeTextBlock(item));
+        else makeImageBlock(card, item, contentRef);
         return card;
       }
       function render() {

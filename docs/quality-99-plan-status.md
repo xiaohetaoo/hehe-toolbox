@@ -390,3 +390,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 24 个超标文件 / 63 个高复杂度函数收紧到 **23 个超标文件 / 60 个高复杂度函数**（357 文件 / 90,592 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.5 s）、`test-all-tools-render` 240/240、`test-card-drag-flow` 13/0、`test-tab-drag-cleanup` 6/0、`test-tab-drag-reorder` 26/0、`test-fav-batch-wiring` 23/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 23 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R374 高复杂度模块收敛第二十批：22 超标文件 / 57 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/tools/security.js` 3 个超标函数全部清零（最高 47→14），把密码字符池/规则提示、轮询定时扫描、历史提交与文本/图片记录、剪贴板卡片置顶/复制/删除/文本/图片块拆为低复杂度 helper；保留 `Date.now() - lastSweepAt > 60000`、两处 `trimHistory(history)`、`thumbCache` 读写与 `catch` 回滚顺序等 16a/PS-5/S13/R35-20/R36-09/R57 源码断言形态。
+- 代码健康：`scripts/code-health-baseline.json` 从 23 个超标文件 / 60 个高复杂度函数收紧到 **22 个超标文件 / 57 个高复杂度函数**（357 文件 / 90,588 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（21.3 s）、`test-all-tools-render` 240/240、`test-clip-history` 3/0、`test-regressions` 21/0、`test-prefs` 9/0、`test-keepalive` 16/0、`test-round20-fixes` 14/0、`test-round35-fixes` 214/0、`test-password-gen` 全部通过、`test-pwd-bias` 5/0 通过。
+- 未完成（如实）：单函数 ≤25 仍有约 22 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
