@@ -138,7 +138,8 @@ t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
   const LazyLib = require('./lib/tool-manifest-helper').loadLazyLib();
   /* 锁的是：settings 组漏配或顺序错（config-bundle/settings-extra 必须先于 settings-panel）。 */
   assert.deepStrictEqual([...LazyLib.GROUPS.settings],
-    ['lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/dependency-catalog.js',
+    ['lib/file-kind.js', 'lib/app-catalog.js', 'lib/super-drop-prefs.js',
+      'lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/dependency-catalog.js',
       'lib/settings-spec.js', 'lib/tray-actions.js', 'lib/settings-format.js', 'lib/onboarding-state.js',
       'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-panel.js', 'js/onboarding.js']);
   for (const f of ['settings-spec.js', 'tray-actions.js', 'settings-format.js', 'dependency-catalog.js']) {

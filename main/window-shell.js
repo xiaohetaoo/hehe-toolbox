@@ -162,9 +162,17 @@ module.exports = function buildWindowShell({
     autoReloadTimes = [];
     crashLoopReported = false;
     const packagedArg = '--hehe-packaged=' + (app.isPackaged ? '1' : '0');
+    /* 【R341 主窗即时显示】普通启动不弹启动窗时，先以 backgroundColor 显示空窗，
+     * 紧接着静态壳 #boot-shell 与内联关键样式负责首帧，比等 ready-to-show 后再 show
+     * 少一段「进程已起但桌面无反馈」的空档。测试隐藏与便携版启动窗仍走原显示时序，
+     * 避免自动化测试弹窗、也避免启动窗下面提前露出一块主窗。 */
+    const immediateShow = WindowShow.shouldShowImmediately({
+      hideTest: WindowShow.shouldHideTestWindows(),
+      splash: splashEnabled(),
+    });
     win = new BrowserWindow({
       width: 1000, height: 660, minWidth: 860, minHeight: 580,
-      frame: false, show: false,
+      frame: false, show: immediateShow,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#F2F3F5',
       icon: path.join(appDir, 'assets', 'icon.png'),
       title: '核核工具箱',
@@ -178,6 +186,12 @@ module.exports = function buildWindowShell({
       }
     });
     const self = win;
+    if (immediateShow) {
+      /* 窗口已随构造显示：这里就把主窗标记为已显示并记 window-shown，
+       * ready-to-show 回调只补记首帧就绪，不再重复 show 或走启动窗淡出。 */
+      mainShown = true;
+      bootMark('window-shown');
+    }
     /* 【closed 里不能再访问 webContents】窗口触发 closed 时 webContents 已经销毁，
      * 读取 win.webContents.id 会抛错并被 catch 吞掉，结果 cancelOwnedBy 永远拿不到 id，
      * 主窗口上启动的任务无法在关窗时取消；同时 win 可能已被重建替换，必须只清自己。
@@ -236,7 +250,10 @@ module.exports = function buildWindowShell({
       if (win !== self || self.isDestroyed()) return;
       bootMark('ready-to-show'); showWindowAfterSplash();
     });
-    self.webContents.once('dom-ready', () => splashSend('splash:step', { pct: 72, label: '准备界面…' }));
+    self.webContents.once('dom-ready', () => {
+      bootMark('dom-ready');
+      splashSend('splash:step', { pct: 72, label: '准备界面…' });
+    });
     self.webContents.once('did-finish-load', () => {
       mainPageReady = true;
       bootMark('renderer-loaded');

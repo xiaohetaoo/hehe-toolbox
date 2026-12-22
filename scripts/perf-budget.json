@@ -2,11 +2,12 @@
   "schemaVersion": 1,
   "description": "性能与首屏资产预算：tests 强制校验，bench-startup --gate 强制校验冷启动耗时。",
   "staticBytes": {
-    "css/app.css": 182000,
-    "dist-renderer/core.min.js": 440000,
-    "preload.bundle.js": 43000,
-    "index.bundled.html": 19000,
-    "js/tool-manifest.js": 47000
+    "css/app.css": 176000,
+    "dist-renderer/core.min.js": 290000,
+    "dist-renderer/i18n-en.js": 56000,
+    "preload.bundle.js": 20000,
+    "index.bundled.html": 18000,
+    "js/tool-manifest.js": 46000
   },
   "runtimeMs": {
     "store-load-5000": 1200,

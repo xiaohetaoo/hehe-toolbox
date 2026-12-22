@@ -141,3 +141,15 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 门禁：新增 `test-r340-perf.js`（6/0）并登记 features；`perf-budget.json` 收紧；`test-source-assertions` 2854 条全部带“锁的是”、裸 readFileSync 0 新增；代码健康 118 个超标文件基线不新增；全量测试 390 脚本 / 4594 PASS / 0 失败（7 个环境项跳过，857.5 s）；覆盖率门禁通过（24280/52461 = 46.3%；`test-lib-globals` 延迟加载 deferred 库拉低 `lib/safe-name.js` 后，补一条超长名硬截断全空格回退边界测试恢复 91.5%）；`release:verify`、`verify-reproducible`、`release:check`、`verify:appx`、`check-dist-freshness`、`verify-fixes-in-package`（0.14.7 六项）、`test-packaged-assets`、`check:store` 通过。
 - 0.14.7 本地四产物：Portable 101,341,127 B（`790FDF2F…0BBD`）、Setup 102,900,303 B（`D7D41C4A…2F26`）、zip 147,122,105 B（`F415D057…F2D5`）、appx 156,692,811 B（`063D3682…11EF`）；旧 0.14.6 产物归档 `dist/archive/0.14.6-final/`。未 push/tag/上传。
 - 仍未完成（如实）：118 个超标文件 / 235 个高复杂度函数、2854 条源码断言行为化、覆盖率 85/90/80 目标、`css/app.css` 拆分、PDF.js 升版、8 小时真实浸泡/签名证书/升级回滚实机演练/独立外部审计与真机环境项。
+
+### R341 性能与流畅度专项（0.14.8，2026-12-22）
+
+- 主窗即时显示：`lib/window-show.js` 导出 `shouldShowImmediately({hideTest,splash})`；`main/window-shell.js` 普通启动建窗即 `show: true` 并记 `window-shown`，保留 `ready-to-show` 并新增 `dom-ready` 打点；`index.html` 在 `app.css` 前内联 `boot-critical` 启动壳关键样式（浅/深色与 reduced-motion），`css/app.css` 移除重复 `#boot-shell` 块。
+- 首屏减负：`lazy-libs.js` 新增 `dropOps`（11 个拖放/剪贴板/输入中转站脚本）与 `dragSort`（卡片/标签拖拽）懒加载组，`index.html` 首屏核心脚本 70→59→46 个；`tool-loader` 新增 `ensureCoreOps()` 打开工具前兜底；`app-extras.js` 新增 `createPostBoot` 在 `home-interactive` 后下一帧加载并绑定，卡片/标签拖拽在脚本就绪后补挂；`settings/cmdk/favBatch` 补齐前置依赖。
+- 英文词典分片：`build-renderer.js` 拆出 `dist-renderer/i18n-en.js`（48,970 B / 833 键），核心包只带中文；`js/i18n.js` 新增 `ensureLang/isReady`，首帧前与切换语言时等待英文分片；`core.min.js` 259.4 KB（原始 529.4 KB，较 R340 约 411 KB 下降约 37%）。
+- preload 精简：`preload.bundle.js` 39 KB→15.6 KB（16,071 B），仅压缩空白与语法并保留桥接与 `resolvePageRule` 标识符。
+- 渲染与流畅度：`lib/ui-table.js` >300 行改用虚拟滚动（34px 行高、上下 12 行缓冲、`.vt-spacer` 占位、rAF 重绘并作废旧 token），≤300 行保留首帧 60 行逐帧补齐；`css/app.css` 为 `.tool-card/.search-result` 增加 `content-visibility:auto; contain-intrinsic-size:auto 92px`。
+- 基准：可见窗 5 轮 `window-shown` 中位 170 ms、`dom-ready` 485 ms、`ready-to-show` 513 ms、`home-rendered` 526 ms、`home-interactive` 562 ms（P90 571 ms），9 项启动预算通过；首页可交互与 R340（557 ms）基本持平，收益是窗口可见提前约 340 ms 与首屏包明显减小。
+- 门禁与测试：`perf-budget.json` 收紧（css 176 KB、core 290 KB、i18n-en 56 KB、preload 20 KB、index 18 KB、tool-manifest 46 KB）；`check-renderer-bundle` 新增 B6 英文分片检查；新增 `test-r341-perf.js` 7/0 并登记 features；修复全量首轮暴露的 8 个失败（7 个接线/断言更新 + 像素基线复跑通过）；全量 391 脚本 / 4602 PASS / 0 失败（7 个环境项跳过，886.9 s），断言基线已刷新；覆盖率门禁通过（23772/51756 = 45.9%，产物 `preload.bundle.js` 不再计入源码）；`release:verify`、`test-source-assertions` 7/0、`check-code-health`、`test-packaged-assets`、`check:store`、`release:check` 11/11 均通过。
+- 0.14.8 本地四产物：Portable 101,307,784 B（`5E90B27C…6687`）、Setup 102,905,199 B（`F94CBE3F…F5A3`）、zip 147,146,764 B（`AC6E27FF…BB80`）、appx 156,660,484 B（`F6CC2606…9F4E`）；SBOM 123 组件（`ACF2C3AC…81ED`）；旧 0.14.7 四产物归档 `dist/archive/0.14.7-final/`。未 push/tag/上传。
+- 仍未完成（如实）：118 个超标文件 / 235 个高复杂度函数、2858 条源码断言行为化、覆盖率 85/90/80 目标、`css/app.css` 拆分、PDF.js 升版、8 小时真实浸泡/签名证书/升级回滚实机演练/独立外部审计与真机环境项。

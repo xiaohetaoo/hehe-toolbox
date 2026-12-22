@@ -82,6 +82,7 @@ const SAMPLES = [
   'preload.bundle.js',
   'index.bundled.html',
   'dist-renderer/core.min.js',
+  'dist-renderer/i18n-en.js',
 ];
 
 /* 这些文件「包里必须有」—— 拆分新增的模块，漏打包会让应用启动就崩 */
@@ -119,6 +120,7 @@ const MUST_EXIST = [
   'main/lifecycle.js',
   'index.bundled.html',
   'dist-renderer/core.min.js',
+  'dist-renderer/i18n-en.js',
 ];
 
 /** @electron/asar 的 extractFile 在 Windows 下按 path.sep 拆分目录，必须把 URL 风格斜杠转成本机分隔符。 */

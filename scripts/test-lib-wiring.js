@@ -52,7 +52,10 @@ const LAZY = new Map();
 for (const m of require('./lib/harness').readText('js/tool-loader.js').matchAll(/'((?:js\/tools\/)[^']+\.js)':\s*\[([^\]]*)\]/g)) {
   LAZY.set(m[1], [...m[2].matchAll(/'(lib\/[^']+)'/g)].map((x) => x[1]));
 }
-const lazyAllowed = (rel, libPath) => (LAZY.get(rel) || []).includes(libPath);
+/* R341：dropOps 懒加载组内部按序带 lib；工具页打开前 ToolLoader 也会先 ensure 该组。 */
+const DROP_OPS = (require('./lib/tool-manifest-helper').loadLazyLib().GROUPS.dropOps || []);
+const lazyAllowed = (rel, libPath) => (LAZY.get(rel) || []).includes(libPath)
+  || (DROP_OPS.includes(libPath) && (DROP_OPS.includes(rel) || rel.startsWith('js/tools/')));
 
 /* ---- ① 渲染层引用的 window.<API> 必须真的被加载 ---- */
 t('W1 渲染层引用的 UMD 模块都在 index.html 里加载了', () => {

@@ -133,8 +133,25 @@
     return p;
   }
 
+  let coreOpsReady = null;
+  /* 工具页脚本里会直接使用 DropOpen / PasteDrop / ClipActions 等全局；
+   * 这些已移到首帧后的 dropOps 懒加载组。打开工具前确保它们就绪；
+   * 若 LazyLib 不存在（单测/极简页面）则跳过，不影响工具脚本本身加载。 */
+  function ensureCoreOps() {
+    if (window.DropOpen && window.ClipActions && window.InputHub && window.PasteDrop) return Promise.resolve();
+    if (!window.LazyLib || typeof window.LazyLib.ensure !== 'function') return Promise.resolve();
+    if (!coreOpsReady) {
+      coreOpsReady = window.LazyLib.ensure('dropOps').catch((e) => {
+        coreOpsReady = null;
+        console.warn('drop ops load failed', e && e.message ? e.message : e);
+      });
+    }
+    return coreOpsReady;
+  }
+
   async function ensure(file) {
     if (!file) return;
+    await ensureCoreOps();
     const deps = depsFor(file);
     if (!deps.length) {
       const dict = dictFor(file);

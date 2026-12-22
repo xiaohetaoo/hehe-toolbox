@@ -125,9 +125,14 @@ t('PasteDrop 13 个目标工具页全部接入', () => {
     assert.ok(all.includes("toolId: '" + id + "'"), id + ' 未接入 PasteDrop');
   }
   const idx = readProject('index.html', { raw: true });
-  /* 锁的是：index.html 必须加载 paste-drop.js，否则 13 个页面运行时会缺模块。
+  /* 锁的是：paste-drop.js 必须由 dropOps 懒加载组在 input-hub 之后加载，
+   * 否则 13 个页面运行时会缺模块，或挂在未就绪的等待队列上。
    * 只能用源码断言：页面静态入口顺序无法在无 Electron 的单元测试里观察。 */
-  assert.ok(idx.includes('js/paste-drop.js'), 'index.html 未引入 paste-drop.js');
+  const lazy = require('./lib/tool-manifest-helper').loadLazyLib();
+  assert.ok(lazy.GROUPS.dropOps.includes('js/paste-drop.js'), 'dropOps 懒加载组未包含 paste-drop.js');
+  assert.ok(lazy.GROUPS.dropOps.indexOf('js/input-hub.js') < lazy.GROUPS.dropOps.indexOf('js/paste-drop.js'),
+    'paste-drop.js 必须排在 input-hub.js 之后');
+  assert.ok(!idx.includes('<script src="js/paste-drop.js">'), 'paste-drop.js 不应回到首屏同步加载');
   const app = readProject('js/app.js');
   /* 锁的是：保活复用页必须消费 pendingDrop，否则拖入文件在复用页丢失。
    * 只能用源码断言：复用分支需要完整标签页 DOM/IPC 才能驱动。 */

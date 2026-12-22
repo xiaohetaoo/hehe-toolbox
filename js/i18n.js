@@ -45,8 +45,37 @@
     return n;
   }
 
+  /* R341：打包版首屏只带中文词典，英文半区在 dist-renderer/i18n-en.js。
+   * 切到英文前先 await ensureLang('en')；中文或源码直载（词典完整）时立即返回。 */
+  let enLoading = null;
+  function hasEn() { return !!(DICT.en && Object.keys(DICT.en).length > 0); }
+  function isReady(lang) { const n = normalize(lang) || 'zh'; return n !== 'en' || hasEn(); }
+  function ensureLang(lang) {
+    const n = normalize(lang);
+    if (n !== 'en' || hasEn()) return Promise.resolve(n || 'zh');
+    if (enLoading) return enLoading;
+    enLoading = new Promise((resolve, reject) => {
+      const doc = typeof document !== 'undefined' ? document : null;
+      if (!doc || typeof doc.createElement !== 'function') { reject(new Error('英文词典加载失败：缺少 document')); return; }
+      const s = doc.createElement('script');
+      s.src = 'dist-renderer/i18n-en.js';
+      s.async = false;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        try { if (s.parentNode) s.parentNode.removeChild(s); } catch (e) {}
+        reject(new Error('英文词典加载失败'));
+      };
+      (doc.head || doc.documentElement).appendChild(s);
+    }).then(() => {
+      if (!DICT.en && window.I18N_DICT && window.I18N_DICT.en) DICT.en = window.I18N_DICT.en;
+      if (!hasEn()) throw new Error('英文词典加载后为空');
+      return 'en';
+    }).catch((e) => { enLoading = null; throw e; });
+    return enLoading;
+  }
+
   window.i18n = {
-    t, setLang, detect, normalize,
+    t, setLang, ensureLang, isReady, detect, normalize,
     get lang() { return current; },
     get supported() { return SUPPORTED.slice(); },
     DICT

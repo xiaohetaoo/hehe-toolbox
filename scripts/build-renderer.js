@@ -13,6 +13,7 @@ const SRC_HTML = path.join(ROOT, 'index.html');
 const OUT_HTML = path.join(ROOT, 'index.bundled.html');
 const OUT_DIR = path.join(ROOT, 'dist-renderer');
 const OUT_JS = path.join(OUT_DIR, 'core.min.js');
+const OUT_I18N_EN = path.join(OUT_DIR, 'i18n-en.js');
 const SRC_PRELOAD = path.join(ROOT, 'preload.js');
 const OUT_PRELOAD = path.join(ROOT, 'preload.bundle.js');
 const BUDGET_BYTES = 450 * 1024;   // 首屏 JS 预算：450 KiB
@@ -29,6 +30,27 @@ function readCoreList(html) {
   return [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
 }
 
+/* R341：词典按当前语言拆分。源码 js/i18n-dict.js 保持中英一份方便测试与维护；
+ * 打包时把 en 半区抽到 dist-renderer/i18n-en.js，首屏 bundle 只带 zh。
+ * 英文界面在启动读取/切换语言前 await i18n.ensureLang('en') 再执行。 */
+function splitI18nSource(src) {
+  const enMark = '\n  en: {\n';
+  const tailMark = '\n  }\n};\n';
+  const i = src.indexOf(enMark);
+  const j = src.lastIndexOf(tailMark);
+  const start = src.indexOf('const DICT = {');
+  if (i < 0 || j < i || start < 0) throw new Error('i18n-dict.js 结构变化，无法拆分中英词典');
+  const zh = src.slice(start, i) + '\n};';
+  const enBody = src.slice(i + enMark.length, j);
+  const zhCode = "(function(root){\n'use strict';\n" + zh
+    + "\nroot.I18N_DICT = DICT;\nif (typeof module === 'object' && module.exports) module.exports = DICT;\n"
+    + "})(typeof window !== 'undefined' ? window : globalThis);";
+  const enCode = "(function(root){\n'use strict';\nconst DICT = root.I18N_DICT || (root.I18N_DICT = { zh: {} });\nDICT.en = {\n"
+    + enBody + "\n};\nif (typeof module === 'object' && module.exports) module.exports = DICT;\n"
+    + "})(typeof window !== 'undefined' ? window : globalThis);";
+  return { zhCode, enCode };
+}
+
 function build() {
   const html = readLf(SRC_HTML);
   const list = readCoreList(html);
@@ -36,7 +58,17 @@ function build() {
   for (const rel of list) {
     if (!fs.existsSync(path.join(ROOT, rel))) throw new Error('核心脚本不存在：' + rel);
   }
-  const parts = list.map((rel) => readLf(path.join(ROOT, rel)));
+  let enCode = '';
+  const parts = list.map((rel) => {
+    const src = readLf(path.join(ROOT, rel));
+    if (rel === 'js/i18n-dict.js') {
+      const split = splitI18nSource(src);
+      enCode = split.enCode;
+      return split.zhCode;
+    }
+    return src;
+  });
+  if (!enCode) throw new Error('首屏清单缺少 js/i18n-dict.js，无法生成英文词典分片');
   const raw = parts.join('\n;\n');
   const out = esbuild.transformSync(raw, {
     minify: true,
@@ -49,6 +81,14 @@ function build() {
   const head = '/* 自动生成：node scripts/build-renderer.js；源顺序见 index.html，勿手改 */\n';
   const content = head + out + '\n';
   fs.writeFileSync(OUT_JS, lf(content), 'utf8');
+  const enOut = esbuild.transformSync(enCode, {
+    minify: true,
+    target: 'es2022',
+    charset: 'utf8',
+    legalComments: 'none',
+  }).code;
+  if (!enOut) throw new Error('英文词典分片输出为空');
+  fs.writeFileSync(OUT_I18N_EN, lf('/* 自动生成：node scripts/build-renderer.js；英文词典按需加载分片，勿手改 */\n' + enOut + '\n'), 'utf8');
 
   /* 生成 index.bundled.html：去掉所有首屏 <script src>，在原第一个脚本位置放 bundle。
    * `defer` 让静态壳先参与首帧绘制，解析完 DOM 后再执行核心脚本。 */
@@ -71,7 +111,11 @@ function build() {
     format: 'cjs',
     target: 'es2022',
     external: ['electron'],
-    minify: false,
+    /* 只压空白与语法、不混淆标识符：preload 体积更小，同时保留 resolvePageRule
+     * 等关键函数名供测试与排障定位（0.14.3 包内容校验也依赖这些名字）。 */
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
     legalComments: 'none',
     write: false,
     charset: 'utf8',
@@ -83,7 +127,7 @@ function build() {
 
   return {
     list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled,
-    preloadBytes: Buffer.byteLength(preloadCode),
+    preloadBytes: Buffer.byteLength(preloadCode), i18nEnBytes: Buffer.byteLength(enOut),
   };
 }
 
@@ -103,4 +147,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, BUDGET_BYTES, MAX_SCRIPTS };
+module.exports = { build, readCoreList, splitI18nSource, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, BUDGET_BYTES, MAX_SCRIPTS };

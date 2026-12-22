@@ -163,8 +163,8 @@ function main() {
        * scripts/test-* 是测试自身（覆盖率永远是 100%），dist 是产物。 */
       if (!abs.startsWith(ROOT)) continue;
       const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
-      if (rel.startsWith('node_modules/') || rel.startsWith('dist/') ||
-          rel.startsWith('.tmp-') || rel.startsWith('reports/')) continue;
+      if (rel.startsWith('node_modules/') || rel.startsWith('dist/') || rel.startsWith('dist-renderer/') ||
+          rel === 'preload.bundle.js' || rel.startsWith('.tmp-') || rel.startsWith('reports/')) continue;
       if (!/\.js$/.test(rel)) continue;
       if (/^scripts\//.test(rel) && !/^scripts\/lib\//.test(rel)) continue;
 

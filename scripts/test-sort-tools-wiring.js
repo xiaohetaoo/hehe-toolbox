@@ -127,22 +127,29 @@ t('CD10 点收藏星星不会触发拖拽', () => {
   assert.ok(/tc-star/.test(drag), '没有排除收藏按钮');
 });
 
-t('CD11 脚本加载顺序：排序与拖拽依赖都早于 app.js', () => {
-  /* 锁的是：app.js 执行时 window.SortTools / window.CardDrag / window.CardGrid 还没定义，
-   * 排序和拖拽静默失效。 */
+t('CD11 脚本加载顺序：排序、布局早于 app.js，拖拽脚本进入首帧后懒加载组', () => {
+  /* 锁的是：app.js 执行时 window.SortTools / CardLayout / CardGrid 还没定义，
+   * 排序和网格接线静默失效；R341 起 card-drag / tab-drag 改由 LazyLib 的
+   * dragSort 组在首帧后加载，app.js 需能在缺失时先跳过、加载后补挂。 */
   const iSort = html.indexOf('<script src="lib/sort-tools.js">');
-  const iDrag = html.indexOf('<script src="js/card-drag.js">');
   const iLayout = html.indexOf('<script src="lib/card-layout.js">');
   const iGrid = html.indexOf('<script src="js/card-grid.js">');
   const iApp = html.indexOf('<script src="js/app.js">');
   assert.ok(iSort > 0, '没有加载 sort-tools.js');
-  assert.ok(iDrag > 0, '没有加载 card-drag.js');
   assert.ok(iLayout > 0, '没有加载 card-layout.js');
   assert.ok(iGrid > 0, '没有加载 card-grid.js');
   assert.ok(iApp > 0, '找不到 app.js');
   assert.ok(iSort < iApp, 'sort-tools.js 必须早于 app.js');
-  assert.ok(iDrag < iApp, 'card-drag.js 必须早于 app.js');
   assert.ok(iLayout < iGrid && iGrid < iApp, 'card-layout.js 与 card-grid.js 必须早于 app.js');
+  assert.ok(html.indexOf('<script src="js/card-drag.js">') < 0, 'card-drag.js 不应再同步占首屏');
+  assert.ok(html.indexOf('<script src="js/tab-drag.js">') < 0, 'tab-drag.js 不应再同步占首屏');
+  const lazySrc = srcText('js/lazy-libs.js');
+  /* 锁的是：懒加载组里漏掉某个拖拽脚本或顺序反了，后加载的一方会读不到前者。 */
+  assert.ok(/dragSort:\s*\[[^\]]*'js\/card-drag\.js'[^\]]*'js\/tab-drag\.js'/.test(lazySrc),
+    'LazyLib 应有 dragSort 组按序加载 card-drag 与 tab-drag');
+  /* 锁的是：首帧后没有调度 dragSort，拖拽拖到脚本加载完仍不生效。 */
+  assert.ok(/createPostBoot\(\{[^}]*onDragSort:\s*initTabDrag/.test(app), 'app.js 首帧后应通过 createPostBoot 调度 initTabDrag');
+  assert.ok(/postBoot\.schedule\(\)/.test(app), '首屏交互完成后应调用 postBoot.schedule()');
 });
 
 t('CD12 有拖拽的样式（占位块 + 拿起态）', () => {

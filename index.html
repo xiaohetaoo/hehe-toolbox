@@ -22,6 +22,30 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; font-src 'self' data:; connect-src 'self' blob: https://cdn.jsdelivr.net https://api.mymemory.translated.net; media-src 'self' blob: file:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>核核工具箱</title>
+  <!-- 首屏关键样式内联：app.css 尚未解析完时，静态启动壳也能用正确底色与布局画出第一帧。 -->
+  <style id="boot-critical">
+    html, body { margin: 0; background: #F2F3F5; }
+    #boot-shell {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+      background: #F2F3F5; color: #1D2129;
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; user-select: none; -webkit-app-region: drag;
+    }
+    #boot-shell .boot-logo { width: 76px; height: 76px; border-radius: 20px; object-fit: cover; box-shadow: 0 8px 24px rgba(29, 33, 41, 0.16); }
+    #boot-shell .boot-name { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
+    #boot-shell .boot-tip { font-size: 13px; color: #4E5969; }
+    #boot-shell .boot-bar { width: 148px; height: 4px; margin-top: 4px; border-radius: 999px; overflow: hidden; background: rgba(22, 93, 255, 0.16); }
+    #boot-shell .boot-bar span { display: block; width: 42%; height: 100%; border-radius: inherit; background: #165DFF; animation: boot-slide 1.15s ease-in-out infinite; }
+    @keyframes boot-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(340%); } }
+    @media (prefers-color-scheme: dark) {
+      html, body, #boot-shell { background: #202020; }
+      #boot-shell { color: #F2F3F5; }
+      #boot-shell .boot-tip { color: #A9AEB8; }
+      #boot-shell .boot-bar { background: rgba(64, 128, 255, 0.18); }
+      #boot-shell .boot-bar span { background: #4080FF; }
+    }
+    @media (prefers-reduced-motion: reduce) { #boot-shell .boot-bar span { animation: none; width: 100%; opacity: 0.55; } }
+  </style>
   <link rel="stylesheet" href="css/app.css">
   <link rel="icon" href="assets/icon32.png">
 </head>
@@ -150,25 +174,11 @@
        是结构上保证的；英文表漏翻时回退中文，不会出现空白或键名。 -->
   <script src="js/tools/i18n.js"></script>
   <script src="js/tool-loader.js"></script>
-  <!-- 拖拽路由表（纯数据+纯函数，无 UI）：扩展名 → 能处理的工具。
-       必须在 js/drop-open.js 与各工具页之前 —— 两边都要查它。 -->
-  <script src="lib/drop-route.js"></script>
-  <!-- 超级拖拽的类型说明与推荐软件目录：必须在 js/super-drop.js 之前。
-       两份都是 UMD，Node 测试可直接 require，浏览器里挂 window.FileKind / AppCatalog。 -->
-  <script src="lib/file-kind.js"></script>
-  <!-- lib/dependency-catalog.js（依赖安装目录）由 LazyLib 的 settings 组按需加载。 -->
-  <script src="lib/app-catalog.js"></script>
-  <!-- 超级拖拽的「每种格式用哪个软件」偏好：设置页与拖拽卡片共用同一份
-       清洗规则，避免手改 store 后把任意字符串当 appId 传下去。 -->
-  <script src="lib/super-drop-prefs.js"></script>
-  <!-- 常见格式打开检查的纯逻辑 + 超级拖拽主按钮选择：必须在
-       js/tools/open-check.js 与 ipc/file-actions.js（Node require）之前。
-       放到 lib 是为了让「检查页说能打开」和「拖入后真的用哪个程序」
-       共用同一份判断，不再各写一套。 -->
-  <script src="lib/open-check.js"></script>
-  <!-- 剪贴板内容分析（纯函数，无 UI）：内容 → 类型 → 建议动作。
-       必须早于 js/clip-actions.js —— 后者只负责把结果画出来。 -->
-  <script src="lib/clip-analyze.js"></script>
+  <!-- R341 首帧后工作后移：全局拖放路由、超级拖拽、剪贴板动作、输入中转站、
+       粘贴文件入口及其纯逻辑依赖（drop-route/file-kind/app-catalog/super-drop-prefs/
+       open-check/clip-analyze/super-drop/drop-open/clip-actions/input-hub/paste-drop）
+       统一由 LazyLib.ensure('dropOps') 在首帧交互完成后加载并绑定；设置页与工具加载器
+       会按需补 ensure，避免首屏同步解析约 200 KB 非关键脚本。 -->
   <!-- 敏感内容识别（纯函数）：剪贴板历史的「敏感内容自动清理」用它判定。
        抽到 lib 是为了能在 Node 里单测 —— 写在工具页里就只能靠 E2E。 -->
   <!-- R240 的四个纯逻辑模块（都是 UMD，Node 里可直接 require 单测）：
@@ -187,17 +197,8 @@
   <!-- 工具模块：启动时只加载元数据清单（首页/搜索/模块页用）。各工具脚本由
        js/tool-loader.js 在首次打开对应工具页时按需加载；media/shared、archive-tools 与
        工具专属纯逻辑库等跨文件依赖由加载器自动先加载，不再在启动时执行 50+ 个工具脚本。 -->
-  <!-- 全局拖拽：把文件拖到窗口任意位置 → 路由到能处理的工具。
-       排在 app.js 之前（它要用 App.openTool / ui.modal，这些在运行时才有，
-       加载顺序只要不早于 ui.js / registry.js 即可）。 -->
-  <script src="js/super-drop.js"></script>
-  <script src="js/drop-open.js"></script>
-  <!-- 剪贴板动作面板（Ctrl+Shift+V）。依赖 lib/clip-analyze.js 与 ui.modal。 -->
-  <script src="js/clip-actions.js"></script>
-  <!-- 输入 / 结果中转站：复用 clip-actions 的读取与动作，文件走 drop-route。 -->
-  <script src="js/input-hub.js"></script>
+  <!-- R341：全局拖拽 / 剪贴板动作 / 输入中转站 / 粘贴入口已移到 dropOps 组，首帧后按需加载。 -->
 <!-- js/op-journal.js 随 op-history / sys-tools / net-tools 工具按需加载。 -->
-  <script src="js/paste-drop.js"></script>
 
   <!-- 外壳（最后加载） -->
   <!-- 工具说明文案表（112 个工具的中英说明）改为首次打开问号说明时按需加载
@@ -215,15 +216,8 @@
   <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
        长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
   <script src="js/job-indicator.js"></script>
-  <!-- 卡片拖拽排序：Pointer Events + FLIP 动画（不依赖 HTML5 drag）。 -->
-  <!-- 设置页扩展、设置面板、配置迁移、新手引导统一在首次打开设置时由
-       LazyLib.ensure('settings') 按顺序加载（config-bundle → settings-extra →
-       settings-panel → onboarding），首屏不再解析这约 160 KB 脚本。 -->
-  <!-- 正则匹配的 Worker 执行器（lib/regex-worker.js）改为按工具依赖加载：
-       打开 file-tools / json-regex 时由 ToolLoader 注入。 -->
-  <!-- 收藏页批量管理（lib/fav-batch.js + lib/fav-batch-ui.js）改为首次进入
-       收藏页时由 LazyLib.ensure('favBatch') 按序加载。 -->
-  <script src="js/card-drag.js"></script>
+  <!-- R341：卡片拖拽与标签拖拽（card-drag.js / tab-drag.js）移到 dragSort 组，
+       首帧后按需加载；模块页渲染和收藏页会在需要时先 ensure，行为保持一致。 -->
   <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
        这里把两者和“切页清理/持久化”接起来，app.js 只留一行调用。 -->
   <script src="js/card-grid.js"></script>
@@ -240,7 +234,6 @@
   <script src="js/tab-keys.js"></script>
   <!-- 渲染层性能观测：导航关键时间、longtask、慢交互；控制台 PerfMetrics.snapshot() 查看。 -->
   <script src="js/perf-metrics.js"></script>
-  <script src="js/tab-drag.js"></script>
   <script src="js/app-views.js"></script>
   <script src="js/app.js"></script>
 

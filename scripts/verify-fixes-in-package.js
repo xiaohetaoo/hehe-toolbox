@@ -44,6 +44,30 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.8：R341 主窗即时显示与首屏关键样式、首屏后懒加载、英文词典分片、
+   * preload 精简、长表格虚拟滚动与屏幕外卡片跳过布局绘制。 */
+  '0.14.8': [
+    ['main/window-shell.js', 'R341 主窗即时显示与 dom-ready 打点',
+      (s2) => /show:\s*immediateShow/.test(s2) && /shouldShowImmediately/.test(s2)
+        && /bootMark\('dom-ready'\)/.test(s2)],
+    ['index.bundled.html', 'R341 启动壳关键样式内联且拖放/拖拽脚本移出首屏',
+      (s2) => /id="boot-critical"/.test(s2) && !s2.includes('<script src="js/drop-open.js">')
+        && !s2.includes('<script src="js/card-drag.js">') && !s2.includes('<script src="js/input-hub.js">')],
+    ['dist-renderer/core.min.js', 'R341 英文词典不再打进首屏核心包',
+      (s2) => s2.length > 0 && !s2.includes('HeHe Toolbox')],
+    ['dist-renderer/i18n-en.js', 'R341 英文词典分片随包携带',
+      (s2) => s2.includes('HeHe Toolbox') && /I18N_DICT/.test(s2)],
+    ['preload.bundle.js', 'R341 preload 精简后仍保留桥接与 resolvePageRule',
+      (s2) => s2.length > 0 && Buffer.byteLength(s2) <= 24 * 1024
+        && s2.includes('contextBridge') && /resolvePageRule/.test(s2)],
+    ['lib/ui-table.js', 'R341 >300 行长表格虚拟滚动',
+      (s2) => /VIRTUAL_MIN = 300/.test(s2) && /vt-spacer/.test(s2) && /renderVirtual/.test(s2)],
+    ['css/app.css', 'R341 卡片 content-visibility 与虚拟占位行样式',
+      (s2) => /content-visibility:\s*auto/.test(s2) && /\.vt-spacer/.test(s2)],
+    ['js/app-extras.js', 'R341 首帧后懒加载接线与语言分片等待',
+      (s2) => /createPostBoot/.test(s2) && /ensureLangReady/.test(s2) && /whenLazy/.test(s2)],
+  ],
+
   /* v0.14.7：启动错峰与轻量基准；首屏核心包瘦身并按需加载；工具页按下预热与空闲预取补足；
    * 长表格 60 行分批渲染。 */
   '0.14.7': [

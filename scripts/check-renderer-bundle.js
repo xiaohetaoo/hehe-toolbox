@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
-const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
 const { readText } = require('./lib/harness');
 const ROOT = path.resolve(__dirname, '..');
 let pass = 0, fail = 0;
@@ -53,6 +53,21 @@ t('B5 preload.bundle.js 存在、与源码同步且不超预算', () => {
   const after = readText('preload.bundle.js');
   assert.strictEqual(sha(Buffer.from(before)), sha(Buffer.from(after)), 'preload.bundle.js 已过期：改了 preload.js 或依赖但没重新 build:renderer');
   assert.ok(Buffer.byteLength(after) <= 64 * 1024, 'preload.bundle.js ' + Buffer.byteLength(after) + ' 字节超出 64 KiB 预算');
+});
+
+t('B6 英文词典分片存在、与源码同步且不进入首屏 bundle', () => {
+  assert.ok(fs.existsSync(OUT_I18N_EN), '缺少 dist-renderer/i18n-en.js，先运行 npm run build:renderer');
+  const before = readText('dist-renderer/i18n-en.js');
+  build();
+  const after = readText('dist-renderer/i18n-en.js');
+  assert.strictEqual(sha(Buffer.from(before)), sha(Buffer.from(after)), 'dist-renderer/i18n-en.js 已过期：改了词典却没重新 build:renderer');
+  const core = readText('dist-renderer/core.min.js');
+  const en = after;
+  /* 锁的是：打包时把英文半区又打进首屏核心包，首屏白胖 48 KB。 */
+  assert.ok(!core.includes('HeHe Toolbox'), '英文词典不应再打进首屏核心包');
+  /* 锁的是：拆分脚本把英文半区切丢了，英文用户看不到任何英文文案。 */
+  assert.ok(en.includes('HeHe Toolbox'), '英文分片缺少 app.name 等英文词条');
+  assert.ok(Buffer.byteLength(en) <= 64 * 1024, '英文词典分片 ' + Buffer.byteLength(en) + ' 字节超出 64 KiB 预算');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

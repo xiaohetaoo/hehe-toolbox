@@ -319,7 +319,7 @@ function makeBindSandbox(opts) {
     o.isDesktop === false ? false : true,
     on,
     { CHANNELS: { APP: { UI_PREFS_CHANGED: 'app:ui-prefs-changed' } } },
-    { i18n: { normalize: (x) => (x === 'en' || x === 'zh' ? x : null) } },
+    { i18n: { normalize: (x) => (x === 'en' || x === 'zh' ? x : null), isReady: () => true }, AppExtras: { applyLangWhenReady: (_l, fn) => fn() } },
     (a) => { calls.applied.push(['accent', a]); },
     (th) => { calls.applied.push(['theme', th]); },
     (l) => { calls.applied.push(['lang', l]); },

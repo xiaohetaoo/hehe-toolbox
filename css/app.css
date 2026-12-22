@@ -3070,34 +3070,7 @@ body.card-dragging-active * { cursor: grabbing !important; }
 /* 纯粘贴型工具页接收文件拖入时的边界高亮 */
 .page.paste-drop-over { outline: 2px dashed var(--primary); outline-offset: -4px; border-radius: 8px; }
 
-
-/* ============ 首屏静态壳 ============
-   仅在 index.bundled.html 的 defer 核心 bundle 执行前可见；
-   js/app.js 的 buildShell() 一进来就移除，不参与后续布局与交互。 */
-#boot-shell {
-  position: fixed; inset: 0; z-index: 9999;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: var(--page-bg, #F2F3F5); color: var(--text-1, #1D2129);
-  font-family: inherit; user-select: none; -webkit-app-region: drag;
-}
-#boot-shell .boot-logo {
-  width: 76px; height: 76px; border-radius: 20px; object-fit: cover;
-  box-shadow: 0 8px 24px rgba(var(--shadow-rgb, 29,33,41), 0.16);
-}
-#boot-shell .boot-name { font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
-#boot-shell .boot-tip { font-size: 13px; color: var(--text-2, #4E5969); }
-#boot-shell .boot-bar {
-  width: 148px; height: 4px; margin-top: 4px; border-radius: 999px; overflow: hidden;
-  background: color-mix(in srgb, var(--primary, #165DFF) 16%, transparent);
-}
-#boot-shell .boot-bar span {
-  display: block; width: 42%; height: 100%; border-radius: inherit;
-  background: var(--primary, #165DFF); animation: boot-slide 1.15s ease-in-out infinite;
-}
-@keyframes boot-slide {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(340%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #boot-shell .boot-bar span { animation: none; width: 100%; opacity: 0.55; }
-}
+/* R341 滚动屏幕外卡片跳过布局/绘制；首屏可见卡片不受影响。 */
+.tool-card, .search-result { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+/* 虚拟滚动表格的上下占位行不画边框、不接收内边距。 */
+.table .vt-spacer td { padding: 0; border: 0; }

@@ -165,10 +165,17 @@ chk(!/\.page\s*\{[\s\S]{0,80}pageEnter/.test(cssSrc.replace(/\.page\.page-enter/
  * 然后闪一下变成英文。改成同步读 localStorage 再建壳，首帧就是对的。
  * 另一条锁的是"同步读"这件事必须被写进缓存：只读不写的话，
  * 用户第一次切语言之后仍然要等一次 store 往返。 */
-if (!/applyLang\(readLangSync\(\)\)/.test(appSrc)) {
-  chk(false, '首帧语言没有走同步读取（应 applyLang(readLangSync())）');
+const domHead = (() => {
+  const p = appSrc.indexOf("document.addEventListener('DOMContentLoaded'");
+  return p > 0 ? appSrc.slice(p, p + 700) : '';
+})();
+/* R341：中文仍走同步 readLangSync 建壳；英文词典改为首屏外分片，
+ * 启动时先 await ensureLangReady('en') 再 applyLang/buildShell，首帧仍不闪中文。 */
+if (!(/readLangSync\(\)/.test(domHead) && /applyLang\(bootLang\)/.test(domHead)
+  && /ensureLangReady\('en'\)/.test(domHead) && domHead.indexOf('ensureLang') < domHead.indexOf('buildShell()'))) {
+  chk(false, '首帧语言没有走同步读取/英文分片预载（应 readLangSync → ensureLangReady → applyLang）');
 } else {
-  chk(true, '首帧语言走同步读取（applyLang(readLangSync())）');
+  chk(true, '首帧语言先同步读取缓存、英文按需预载分片后再建壳');
 }
 
 /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */

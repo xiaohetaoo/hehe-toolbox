@@ -15,6 +15,11 @@
       'node_modules/dompurify/dist/purify.min.js',
     ],
     settings: [
+      /* 设置页会直接读这几个软件目录与偏好清洗函数；若 dropOps 还没在首帧后
+       * 加载完，这里先补上，同一路径由 loaded 去重，不会重复执行。 */
+      'lib/file-kind.js',
+      'lib/app-catalog.js',
+      'lib/super-drop-prefs.js',
       'lib/config-bundle.js',
       'lib/env-health.js',
       'lib/startup-report.js',
@@ -29,10 +34,26 @@
       'lib/settings-panel.js',
       'js/onboarding.js',
     ],
-    cmdk: ['js/cmdk.js'],
+    cmdk: ['lib/app-catalog.js', 'js/cmdk.js'],
+    /* R341 首帧后工作后移：全局拖放/剪贴板动作/输入中转站不是首屏渲染必需，
+     * 首帧完成后再按序加载并绑定；工具加载器会在打开工具页前补一次 ensure。 */
+    dropOps: [
+      'lib/drop-route.js',
+      'lib/file-kind.js',
+      'lib/app-catalog.js',
+      'lib/super-drop-prefs.js',
+      'lib/open-check.js',
+      'lib/clip-analyze.js',
+      'js/super-drop.js',
+      'js/drop-open.js',
+      'js/clip-actions.js',
+      'js/input-hub.js',
+      'js/paste-drop.js',
+    ],
+    dragSort: ['js/card-drag.js', 'js/tab-drag.js'],
     onboarding: ['js/onboarding-state.js', 'js/onboarding.js'],
     holidayBanner: ['lib/holidays.js', 'js/holiday-banner.js'],
-    favBatch: ['lib/fav-batch.js', 'lib/fav-batch-ui.js'],
+    favBatch: ['js/card-drag.js', 'lib/fav-batch.js', 'lib/fav-batch-ui.js'],
     toolHelp: ['lib/tool-help.js'],
     regexWorker: ['lib/regex-worker.js'],
   };

@@ -53,6 +53,7 @@
   let shellCleanup = null;
   let uiPrefsUnsub = null;
   let tabDragUnsub = null;
+  let attachTabDragDelegation = null;
   let schemeListenerBound = false;
   const prefsFromBroadcast = { accent: false, theme: false };
   function applyTheme() {
@@ -115,23 +116,11 @@
         try { window.Prefs.applyFromStore(p.prefs); } catch (e) { /* 缓存对齐失败不影响外观 */ }
       }
       if (p.lang && window.i18n && window.i18n.normalize(p.lang) && p.lang !== lang) {
-        applyLang(p.lang);
-        applyLangLabels();
+        const nextLang = p.lang;
+        if (window.AppExtras) window.AppExtras.applyLangWhenReady(nextLang, () => { if (nextLang !== lang) { applyLang(nextLang); applyLangLabels(); } });
       }
     });
   }
-  let updateAvailUnsub = null;
-  function bindUpdateAvailable() {
-    if (!isDesktop) return;
-    if (typeof updateAvailUnsub === 'function') { try { updateAvailUnsub(); } catch (e) {} }
-    updateAvailUnsub = on(Channels.CHANNELS.UPDATE.AVAILABLE, (p) => {
-      if (!p || !p.latest) return;
-      try {
-        toast(T('update.availableToast', { v: p.latest }), 'success', 6000);
-      } catch (e) { /* 提示失败不影响任何功能 */ }
-    });
-  }
-
   /* 切换主题；origin = {x, y} 时以该点为圆心做扩散揭示动画 */
     /* ============ 收藏 / 最近使用 ============ */
   /** 把启动快照或旧串行读取的结果落到同一个内存形状；两路必须共用清洗规则。 */
@@ -208,14 +197,6 @@
   /* ============ 布局 ============ */
   let sidebarEl, contentEl, tabbarEl, breadcrumbEl, searchInput, searchDrop, searchWrapEl, statusText, cpuEl, memEl, maxBtn, themeIconEl;
 
-  function installNumberWheelGuard() {
-    document.addEventListener('wheel', (e) => {
-      const el = e.target;
-      if (!(el instanceof window.HTMLInputElement) || el.type !== 'number') return;
-      if (document.activeElement === el) return; // 已聚焦：用户明确在操作它
-      e.preventDefault();
-    }, { passive: false });
-  }
   const bootParams = (() => {
     try {
       const q = new URLSearchParams(window.location.search || '');
@@ -574,7 +555,7 @@
     function renderTabs() {
     /* 独立窗只有一个工具，没有标签栏可画。 */
     if (IS_STANDALONE || !tabbarEl) return;
-    tabDragUnsub = attachTabDragDelegation(tabbarEl) || tabDragUnsub;
+    if (attachTabDragDelegation) tabDragUnsub = attachTabDragDelegation(tabbarEl) || tabDragUnsub;
     tabbarEl.innerHTML = '';
     tabbarEl.setAttribute('role', 'tablist');   // 子项 role=tab 由 TabKeys.bind 设
     if (!state.tabs.length) return;
@@ -630,11 +611,11 @@
       }
     }
   }
-  const TabDrag = window.TabDrag.create({
-    state, renderTabs, invoke, Channels, T, TN, R, toast, icon, div, h, requestAnimationFrame,
-    document, TabOrder: window.TabOrder || null,
-  });
-  const attachTabDragDelegation = TabDrag.attachTabDragDelegation;
+  /* R341：tab-drag.js 移到 dragSort 懒加载组，首帧后或需要时再创建实例；
+   * renderTabs 在未加载时先跳过拖拽委托，加载完成后 initTabDrag 会给现有标签栏补绑。 */
+  const initTabDrag = window.AppExtras.createTabDrag({
+    state, renderTabs, invoke, Channels, T, TN, R, toast, icon, div, h, raf: requestAnimationFrame,
+    onBound: (fn) => { attachTabDragDelegation = fn; if (!IS_STANDALONE && tabbarEl) { try { tabDragUnsub = fn(tabbarEl) || tabDragUnsub; } catch (e) {} } } });
 
   const KEEPALIVE_MIN = 1;
   const KEEPALIVE_MAX_LIMIT = 10;
@@ -963,9 +944,19 @@
  */
 function attachCardDrag(grid, moduleId) {
   if (!CardGrid) return null;
+  if (grid && grid.__heheCardDragBound) return null;
+  /* R341：card-drag.js 已移到 dragSort 懒加载组；模块页比脚本更早打开时
+   * 先触发 ensure，加载完成后如果页面还在当前文档再补挂，避免拖拽静默失效。 */
+  const dragApi = /** @type {any} */ (window).CardDrag;
+  if (!dragApi) {
+    if (window.AppExtras) window.AppExtras.whenLazy('dragSort', () => { if (grid && grid.isConnected !== false) attachCardDrag(grid, moduleId); });
+    return null;
+  }
+  if (grid) grid.__heheCardDragBound = true;
   return CardGrid.attach({
     grid,
     moduleId,
+    cardDrag: dragApi,
     getTools: () => R.byModule(moduleId),
     getOrder: () => (state.toolOrder && state.toolOrder[moduleId]) || null,
     saveOrder: (next) => {
@@ -1363,20 +1354,27 @@ function renderModulePage(page, moduleId) {
     },
     toggleLang: async () => {
       const cur = await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', 'zh').catch(() => 'zh');
-      await applyLang(cur === 'zh' ? 'en' : 'zh');
+      const next = cur === 'zh' ? 'en' : 'zh';
+      await (window.AppExtras ? window.AppExtras.ensureLangReady(next) : Promise.resolve());
+      await applyLang(next);
     },
   };
   /* openSettings 也在 js/settings.js 里 */
   function markBoot(name) { try { if (window.PerfMetrics) window.PerfMetrics.mark(name); console.log('[boot] ' + name); } catch (e) {} }
+  /* R341 首帧后工作后移：拖放/剪贴板/输入中转站与拖拽排序脚本不参与首屏解析。
+   * 首帧交互完成后下一帧再加载并绑定；若工具页提前打开，ToolLoader 会先 ensure dropOps。 */
+  const postBoot = window.AppExtras ? window.AppExtras.createPostBoot({ onDropOps: window.AppExtras.bindDropOps, onDragSort: initTabDrag })
+    : { schedule() {} };
   document.addEventListener('DOMContentLoaded', async () => {
-    applyLang(readLangSync());
+    const bootLang = readLangSync();
+    /* 打包版中文词典在核心包里，英文词典按需分片；英文用户等分片就绪再建壳，首帧不闪中文。 */
+    if (bootLang === 'en' && window.AppExtras) await window.AppExtras.ensureLangReady('en');
+    applyLang(bootLang);
     buildShell();
     applyTheme();
     bindUiPrefs();
-    bindUpdateAvailable();
-    installNumberWheelGuard();
-    try { if (window.DropOpen && window.DropOpen.bind) window.DropOpen.bind(); } catch (e) { console.warn('drop bind', e); }
-    try { if (window.ClipActions && window.ClipActions.bind) window.ClipActions.bind(); } catch (e) { console.warn('clip bind', e); }
+    window.AppExtras.bindUpdateAvailable({ isDesktop, on, Channels, toast, t: T });
+    window.AppExtras.installNumberWheelGuard();
     let bootSnapshotOk = false;
     try {
       if (isDesktop && Channels.CHANNELS.BOOT && Channels.CHANNELS.BOOT.SNAPSHOT) {
@@ -1420,9 +1418,11 @@ function renderModulePage(page, moduleId) {
     let savedLang = null;
     try { savedLang = await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null); } catch (e) {}
     if (savedLang && savedLang !== lang && (window.i18n ? window.i18n.normalize(savedLang) : savedLang)) {
+      if (window.AppExtras) await window.AppExtras.ensureLangReady(savedLang);
       applyLang(savedLang);
       applyLangLabels();
     }
     markBoot('home-interactive');
+    postBoot.schedule();
   });
 })();

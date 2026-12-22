@@ -46,8 +46,12 @@ t('FM1-1 index.html 加载了 lib/fav-batch.js', () => {
    * 用户完全看不到这个功能，而所有测试都能过。 */
   assert.ok(HTML.includes('<script src="js/lazy-libs.js">'), 'index.html 没引入 js/lazy-libs.js');
   /* 锁的是：懒加载组漏掉 fav-batch（收藏页空态回归）。 */
-  assert.deepStrictEqual([...LAZY.GROUPS.favBatch], ['lib/fav-batch.js', 'lib/fav-batch-ui.js'],
-    'favBatch 懒加载组应依次包含 fav-batch.js 与 fav-batch-ui.js');
+  assert.ok(LAZY.GROUPS.favBatch.includes('lib/fav-batch.js')
+    && LAZY.GROUPS.favBatch.indexOf('lib/fav-batch.js') < LAZY.GROUPS.favBatch.indexOf('lib/fav-batch-ui.js'),
+    'favBatch 懒加载组应按序包含 fav-batch.js 与 fav-batch-ui.js');
+  /* 锁的是：收藏页管理态拖拽依赖 CardDrag，card-drag 必须排在 fav-batch-ui 之前。 */
+  assert.strictEqual(LAZY.GROUPS.favBatch.indexOf('js/card-drag.js'), 0,
+    'favBatch 组首个应为 js/card-drag.js');
   /* 锁的是：删掉静态引入后又跑回首屏同步解析 2900 行，拖慢启动。 */
   assert.ok(!/src="lib\/fav-batch\.js"/.test(HTML), 'lib/fav-batch.js 应改为按需加载而非首屏静态引入');
 });
@@ -75,8 +79,9 @@ t('FM1-4 index.html 加载了 lib/fav-batch-ui.js（2026-12-10 补）', () => {
   /* 锁的是：渲染层文件写好、测过，却没被引入 —— 收藏页整块批量管理功能消失。
    * 现改为懒加载：favBatch 组必须先 fav-batch 后 fav-batch-ui，收藏页 ensure 该组。 */
   /* 锁的是：favBatch 组内顺序颠倒会导致 fav-batch-ui 找不到 FavBatch 逻辑模块。 */
-  assert.strictEqual(LAZY.GROUPS.favBatch[1], 'lib/fav-batch-ui.js',
-    'favBatch 组第 2 个应为 lib/fav-batch-ui.js');
+  assert.strictEqual(LAZY.GROUPS.favBatch.indexOf('lib/fav-batch-ui.js'),
+    LAZY.GROUPS.favBatch.indexOf('lib/fav-batch.js') + 1,
+    'favBatch 组里 fav-batch-ui.js 应紧跟 fav-batch.js');
   /* 锁的是：收藏页渲染时不触发 ensure，懒加载组永远不被加载。 */
   assert.ok(/ensure\('favBatch'\)/.test(String(LAZY.renderFavPage)), '收藏页未按需加载 favBatch 组');
   /* 锁的是：又退回 index.html 静态引入，破坏按需加载。 */

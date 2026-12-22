@@ -489,7 +489,7 @@
     const b = window.ui.h('button', { class: 'tb-btn', title: T('hub.title') }, window.ui.icon('layers', 'icon-lg'));
     b.addEventListener('click', open);
     hubBtn = b;
-    host.appendChild(b);
+    if (typeof host.insertBefore === 'function' && host.firstChild) host.insertBefore(b, host.firstChild); else host.appendChild(b);
   }
 
   window.InputHub = { open, close, pushResult, mount };
