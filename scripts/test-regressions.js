@@ -151,9 +151,9 @@ t('P2 关于页下载进度按 job id 过滤', () => {
 
 /* ---------- P2-3：回滚脚本进程名 ---------- */
 t('P2 回滚脚本按 exe 路径停进程，不用写死的中文名', () => {
-  const s = readMainPlusFs();
-  const start = s.indexOf('const rb = [');
-  const seg = s.slice(start, s.indexOf("].join('\\r\\n');", start));
+  const { buildRollbackScript } = require('../lib/update-scripts');
+  const quote = (v) => "'" + String(v).replace(/'/g, "''") + "'";
+  const seg = buildRollbackScript('C:\\Apps\\hehe.exe', 'C:\\Apps\\hehe.exe.bak', quote);
   assert.ok(seg.length > 0, '没找到回滚脚本文本');
   /* 锁的是：P2 回滚脚本按 exe 路径停进程，不用写死的中文名 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/Get-Process -Name/.test(seg), '仍按硬编码进程名杀进程');

@@ -21,6 +21,7 @@ const ROOT = path.resolve(__dirname, '..');
 const BASELINE = path.join(__dirname, 'ui-visual-baseline.json');
 const UPDATE = process.argv.includes('--update-baseline');
 const WIDTHS = [[1280, 800], [1024, 700], [800, 600], [640, 500]];
+const SCALE = String(process.env.UIA_SCALE || '1').replace(/[^0-9.]/g, '') || '1';
 const VIEWS = [
   { key: 'home', expr: "App.showView({ type: 'home' })" },
   { key: 'fav', expr: "App.showView({ type: 'fav' })" },
@@ -326,6 +327,35 @@ app.whenReady().then(async () => {
       result.zoom[String(z)] = { factor: w.webContents.getZoomFactor(), rows: zRows };
     }
     w.webContents.setZoomFactor(1);
+    result.motion = null;
+    try {
+      w.webContents.debugger.attach('1.3');
+      await w.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      });
+      const prefers = await w.webContents.executeJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches", true);
+      if (prefers) {
+        await w.webContents.executeJavaScript("window.App.showView({ type: 'home' })", true);
+        await new Promise((r) => setTimeout(r, 260));
+        const probe = await w.webContents.executeJavaScript(
+          "(function(){var p=document.querySelector('.page');var g=document.createElement('div');g.className='tab-drag-ghost';document.body.appendChild(g);var o={pageAnimation:p?getComputedStyle(p).animationName:null,ghostTransition:getComputedStyle(g).transitionDuration};g.remove();return o;})()",
+          true);
+        result.motion = Object.assign({ prefers: true }, probe);
+      } else {
+        result.motion = { prefers: false };
+      }
+      w.webContents.debugger.detach();
+    } catch (e) {
+      try { w.webContents.debugger.detach(); } catch (e2) {}
+      result.motion = { error: String(e && e.message || e) };
+    }
+    result.dark = null;
+    try {
+      await w.webContents.executeJavaScript("document.documentElement.setAttribute('data-theme', 'dark')", true);
+      const darkKeys = ['home', 'settings', firstModule];
+      result.dark = await w.webContents.executeJavaScript('window.__auditViews(' + JSON.stringify(darkKeys) + ')', true);
+      await w.webContents.executeJavaScript("document.documentElement.removeAttribute('data-theme')", true);
+    } catch (e) { result.dark = null; }
     fs.writeFileSync(OUT, JSON.stringify(result), 'utf8');
     console.log('UIA_RESULT_WRITTEN');
   } catch (e) {
@@ -339,7 +369,7 @@ app.whenReady().then(async () => {
 fs.writeFileSync(runnerPath, runner, 'utf8');
 const env = { UIA_OUT: resultFile };
 try {
-  launch.runElectronSync(runnerPath, { env, scratchDir: tmp, timeout: 240000, extraFlags: ['--force-device-scale-factor=1'] });
+  launch.runElectronSync(runnerPath, { env, scratchDir: tmp, timeout: 240000, extraFlags: ['--force-device-scale-factor=' + SCALE] });
 } catch (e) {
   console.log('没跑完 Electron 探针：' + (e && e.message ? e.message : e));
 }
@@ -450,6 +480,17 @@ const badZoom = zoomRows.filter((r) => r.overflowX > 2 || r.missingNamesTotal > 
 chk('V9 125%/150%/200% 缩放：首页/设置/首个模块页无横向溢出且控件名称完整（' + zoomRows.length + ' 组）',
   zoomRows.length === 9 && badZoom.length === 0,
   badZoom.slice(0, 6).map((r) => r.view + '@' + r.zoom + 'x over=' + r.overflowX + ' names=' + r.missingNamesTotal).join('；'));
+
+/* V10 减少动画模式 */
+const mo = result.motion || {};
+const moOk = mo.prefers === true && mo.pageAnimation === 'none' && String(mo.ghostTransition).split(',').every((x) => parseFloat(x) <= 0.02);
+chk('V10 prefers-reduced-motion：页面入场动画与拖拽预览过渡都被关闭',
+  moOk, JSON.stringify(mo));
+const darkRows = Array.isArray(result.dark) ? result.dark : [];
+const badDark = darkRows.filter((r) => r.overflowX > 2 || r.textLen === 0 || r.missingNamesTotal > 0);
+chk('V11 深色主题：首页/设置/首个模块页无横向溢出且内容与可访问名完整（' + darkRows.length + ' 组）',
+  darkRows.length === 3 && badDark.length === 0,
+  badDark.slice(0, 6).map((r) => r.view + ' over=' + r.overflowX + ' names=' + r.missingNamesTotal + ' text=' + r.textLen).join('；'));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail === 0 ? 0 : 1);

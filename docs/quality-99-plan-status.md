@@ -494,3 +494,11 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - UI 回归：`scripts/test-ui-a11y-visual.js` 新增 V9，用真实 Electron `setZoomFactor` 覆盖 125%/150%/200% 缩放下首页、设置页与首个模块页的横向溢出、可访问名称与内容非空检查（9 组全通过）；100% 缩放与 4 个视口由 V1–V8 的 52 组覆盖。未改 CSS，不触碰并行 WIP。
 - 验证：全量非 Electron 单元集 354 脚本 / 3812 条全部通过（307.5s，环境跳过 3 个脚本）；`test-mutation-harness` 4/0；`mutation-test.js` 23 个变异体全部 KILLED（killed=23 survived=0 score=100.0%）；`npm run test:quick` 4 项 4 通过（20.5s）；真实 Electron `test-axe-a11y` 四级问题均为 0、`test-ui-a11y-visual` 9/0、`test-ui-pixel-baseline` 3/0（13 视图）、`test-ui-tool-pixel-baseline` 3/0（120 工具页）。
 - 未完成（如实）：8 小时连续浸泡未执行（当前时段不足 8 小时）、高 DPI/多显示器切换/减少动画模式尚无真实硬件回归；R386/R387 所列其余未完成项与外部条件阻塞保持不变；未重新打包、未 push、未打 tag、未上传。
+
+### R389 修复重构失配、OCR 守卫覆盖与显示环境回归扩展（2026-12-23）
+
+- 重构失配修复：R387 把更新脚本生成移入 `lib/update-scripts.js` 后，`test-destructive.js` 的 P1 三条与 `test-regressions.js` 的 P2 回滚脚本文本断言因仍从 `ipc/update.js` 提取 `const ps = [`/`const rb = [` 而失败；改为直接调用 `buildApplyScript`/`buildRollbackScript` 生成脚本文本断言，既恢复全量 unit 又去掉跨文件源码形态依赖。
+- OCR 守卫：`scripts/test-temp-and-ocr.js` 新增 OCR4/OCR5，覆盖 `createPending` 打开失败归因与清理、槽位占用时清理旧图、打开中失联归还、归属 token 变化、序号过期、页面已离开与释放异常吞噬，以及 `withTimeout` 正常/异常透传、默认与自定义超时错误码、Infinity/非法时长回退和 `failReason` 六类归因；`lib/ocr-guard.js` 行覆盖率 54% → 92%，达到核心模块 90% 目标。
+- UI 显示环境：`scripts/test-ui-a11y-visual.js` 新增 V10 减少动画（Chromium 媒体仿真验证 `.page` 动画 none、拖拽预览过渡 ≤0.02s）与 V11 深色主题布局/可访问名/非空检查；支持 `UIA_SCALE` 设备缩放参数，1.0、1.5、2.0 三档均 11/11 通过；DPI 专项 `test-ui-dpi-fixes` 10/0（真机标尺部分环境跳过，静态判据全过）。
+- 验证：`test-destructive` 56/0、`test-regressions` 21/0、`test-temp-and-ocr` 10/0、`test-path-guard` 44/0、`test-source-assertions` 7/0、`test-ui-a11y-visual` 11/0（1.0/1.5/2.0 三档）。
+- 未完成（如实）：多显示器切换与真实减少动画系统设置未做；全量 unit 与覆盖率将在本批修复后重跑确认；其余未完成项/外部阻塞同 R388。

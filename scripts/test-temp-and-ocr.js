@@ -134,4 +134,86 @@ t('OCR3 createPending 消费成功删临时图，重截删旧图，离页放回�
   gone = true; g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
 });
 
+t('OCR4 createPending 异常/竞态：打开失败归因并清理、离页与失联归还、序号过期与释放异常', async () => {
+  const { createPending } = require('../lib/ocr-guard');
+  const g = globalThis;
+  g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+  const events = [];
+  let gone = false; let connected = true; let seq = 0; let mode = '';
+  const ctl = createPending({
+    invoke: (ch, p) => {
+      if (mode === 'throwInvoke') throw new Error('invoke-boom');
+      events.push(['del', p]);
+      return Promise.resolve();
+    },
+    deleteChannel: 'del',
+    isPageGone: () => gone, isConnected: () => connected,
+    nextSeq: () => ++seq, currentSeq: () => (mode === 'stale' ? 0 : seq),
+    open: (p) => {
+      events.push(['open', p]);
+      if (mode === 'failOpen') return Promise.reject(new Error('open-fail'));
+      if (mode === 'mutateOwner') g.__ocrPendingOwner = 'other';
+      if (mode === 'disconnectInOpen') connected = false;
+      return Promise.resolve();
+    },
+    onError: (e) => events.push(['err', e.message]),
+  });
+  ctl.consume(0);
+  assert.deepStrictEqual(events, [], '无待处理路径时不应触发任何动作');
+  g.__ocrPendingPath = 'fail'; mode = 'failOpen';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(events.some((x) => x[0] === 'err' && x[1] === 'open-fail'), '打开失败应回调 onError');
+  assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'fail'), '打开失败应归还/清理临时图');
+  events.length = 0; mode = '';
+  g.__ocrPendingPath = 'left'; ctl.consume(50); ctl.drop(true);
+  assert.strictEqual(g.__ocrPendingPath, 'left', '离页或未触发时应把待处理图放回槽位');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(!events.some((x) => x[0] === 'open'));
+  events.length = 0; g.__ocrPendingPath = null;
+  g.__ocrPendingPath = 'occupied'; ctl.consume(50); g.__ocrPendingPath = 'already'; ctl.drop(true);
+  assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'occupied'), '槽位被占时不能再覆盖，应清理待处理图');
+  assert.strictEqual(g.__ocrPendingPath, 'already');
+  events.length = 0;
+  g.__ocrPendingPath = 'disc'; mode = 'disconnectInOpen'; connected = true; gone = false;
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(g.__ocrPendingPath, 'disc', '打开过程中失联应把图放回槽位');
+  assert.ok(!events.some((x) => x[0] === 'del'), '失联归还时不应删除');
+  events.length = 0; mode = ''; connected = true;
+  g.__ocrPendingPath = 'moved'; mode = 'mutateOwner';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'moved'), '归属 token 改变后必须清理旧图');
+  events.length = 0; mode = 'stale';
+  g.__ocrPendingPath = 'stale'; ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(events.some((x) => x[0] === 'del' && x[1] === 'stale'), '序号过期后必须清理旧图');
+  assert.ok(!events.some((x) => x[0] === 'open' && x[1] === 'stale'));
+  mode = 'throwInvoke'; ctl.release('boom');
+  gone = true; g.__ocrPendingPath = 'skip'; events.length = 0; ctl.consume(0); ctl.drop(true);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepStrictEqual(events, [], '页面已离开时 consume 不应动作');
+  gone = false; mode = ''; g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+});
+
+t('OCR5 withTimeout 与 failReason：超时码、正常/异常透传、非法时长回退与六类归因', async () => {
+  const { withTimeout, failReason } = require('../lib/ocr-guard');
+  assert.strictEqual(await withTimeout(Promise.resolve(42), 50), 42, '正常 promise 应原样返回');
+  assert.strictEqual(await withTimeout(Promise.resolve('ok'), Infinity), 'ok', 'Infinity 不能立刻超时，应回退默认并保留结果');
+  assert.strictEqual(await withTimeout(Promise.resolve('ok2'), 'bad'), 'ok2');
+  await assert.rejects(() => withTimeout(new Promise(() => {}), 15),
+    (e) => e && e.code === 'OCR_TIMEOUT' && e.message === '识别超时', '默认超时消息与错误码不正确');
+  await assert.rejects(() => withTimeout(new Promise(() => {}), 15, '自定义超时'),
+    (e) => e && e.code === 'OCR_TIMEOUT' && e.message === '自定义超时', '自定义超时消息丢失');
+  await assert.rejects(() => withTimeout(Promise.reject(new Error('engine-boom')), 50), /engine-boom/, '引擎错误应原样透传');
+  assert.strictEqual(failReason(null), '识别失败（原因未知）');
+  assert.ok(failReason({ code: 'OCR_TIMEOUT' }).includes('识别超时'));
+  assert.ok(failReason(new Error('WebAssembly compile failed')).includes('WebAssembly 被安全策略阻止'));
+  assert.ok(failReason(new Error('Failed to fetch traineddata')).includes('语言包下载失败'));
+  assert.ok(failReason(new Error('worker crashed')).includes('OCR 后台线程启动失败'));
+  assert.strictEqual(failReason(new Error('plain-error')), 'plain-error');
+  assert.strictEqual(failReason('raw-string'), 'raw-string');
+});
+
 done();

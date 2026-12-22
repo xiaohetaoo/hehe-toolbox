@@ -116,13 +116,14 @@ function fnBody(src, name) {
   const end = srcScan.scanBrace(src, open);
   return end > 0 ? src.slice(start2, end) : src.slice(start2);
 }
-/* 取升级脚本（const ps = [ ... ].join('\r\n');）的正文 */
-function updateScriptBody(src) {
-  const start = src.indexOf('const ps = [');
-  assert.ok(start > 0, '找不到升级脚本');
-  const end = src.indexOf("].join('", start);
-  assert.ok(end > start, '找不到升级脚本结尾');
-  return src.slice(start, end);
+/* 取升级脚本正文：直接调用纯脚本生成器，避免跨文件源码提取因重构失配。 */
+function updateScriptBody() {
+  const { buildApplyScript } = require('../lib/update-scripts');
+  const quote = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  return buildApplyScript({
+    pid: 1, newExe: 'C:\\tmp\\new.exe', target: 'C:\\tmp\\app.exe',
+    backup: 'C:\\tmp\\app.exe.bak', sha256: 'a'.repeat(64), size: 128,
+  }, quote);
 }
 
 /* ================= P0：fs:delete 无边界 ================= */
@@ -392,7 +393,7 @@ t('P0 临时产物白名单覆盖所有本应用目录', () => {
 
 /* ================= P1：升级脚本三个破坏点 ================= */
 t('P1 升级脚本备份不覆盖历史版本', () => {
-  const fn = updateScriptBody(readMainPlusFs());
+  const fn = updateScriptBody();
   /* 锁的是：「P1 升级脚本备份不覆盖历史版本」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
@@ -403,7 +404,7 @@ t('P1 升级脚本备份不覆盖历史版本', () => {
   assert.ok(/Destination \(\$backup \+ "\." \+ \$stamp\)/.test(fn), '历史备份没保留');
 });
 t('P1 升级脚本替换后校验大小', () => {
-  const fn = updateScriptBody(readMainPlusFs());
+  const fn = updateScriptBody();
   /* 锁的是：P1 升级脚本替换后校验大小 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('$srcLen'), '没有记录源大小');
   /* 锁的是：「P1 升级脚本替换后校验大小」这一组回归。
@@ -416,7 +417,7 @@ t('P1 升级脚本替换后校验大小', () => {
   assert.ok(fn.includes('大小不符'), '没有大小校验');
 });
 t('P1 升级脚本启动失败时保留下载包', () => {
-  const fn = updateScriptBody(readMainPlusFs());
+  const fn = updateScriptBody();
   /* 锁的是：「P1 升级脚本启动失败时保留下载包」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
