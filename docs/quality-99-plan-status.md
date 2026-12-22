@@ -184,3 +184,12 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `src-node/ipc/app-reset.ts`、`src-node/ipc/context-menu.ts`，对应 `ipc/app-reset.js`、`ipc/context-menu.js` 由构建生成，累计 26 个 TS 模块；恢复出厂顺序（停写盘、备份、删数据、清缓存/会话、关自启、延迟重启）、右键菜单注册表读取/禁用/启用与路径白名单、层级限制逻辑保持不变。
 - 验证：`tsc -p tsconfig.node.json` 0 错误、`tsc -p jsconfig.json` 0 错误、ESLint 0；`test-factory-reset` 11/0、`test-factory-reset-e2e` 7/0、`test-ctxmenu` 全部通过、`test-main-modules` 4/0、`test-ipc-split` 10/0、`test-lib-globals` 3/0；`npm run release:verify` 全通过，代码健康仍为 118 超标文件/236 高复杂度函数。
 - 未完成（如实）：其余 IPC/主进程与纯逻辑模块 TS 化、并发与事务故障注入、测试分层与覆盖率目标、巨型文件拆分、UI 四态/无障碍/缩放回归、PDF.js 升级、签名回滚演练、八小时浸泡、重新打包与最终验收仍未完成；本轮未重新打包、未 push。
+
+### R347 TypeScript 迁移第三批与第一批施工清单收口（累计 39 个模块，2026-12-22）
+
+- 本批新增 13 个 TS 模块（26→39）：`lib/jsonpath.ts`、`lib/yaml-codec.ts`、`lib/toml-codec.ts`、`lib/path-guard.ts`、`lib/fs-tx.ts`、`main/window-shell.ts`、`main/ipc-register.ts`、`ipc/file-actions.ts`、`ipc/update.ts`、`ipc/media-ffmpeg.ts`、`ipc/dir-acl-links.ts`、`ipc/fs-ops.ts`、`ipc/fs-tx-rename.ts`，运行文件均由 `node scripts/build-ts.js` 生成，保持原运行路径与导出接口；`lib/fs-tx.js` 与 `ipc/fs-tx-rename.js` 以工作区并行重写版本为准迁移，未使用仓库旧版覆盖。
+- 类型与门禁：`tsc -p tsconfig.node.json` 0 错误、`tsc -p jsconfig.json` 0 错误、`check-ts-hygiene` 通过（39 源文件、0 个 any/豁免、12 条 UMD 映射）、`check-ts-build` 通过、ESLint 0；首次接入 `jsconfig` 后为 `dir-acl-links` 的 lockers 行与 `path-guard` 的 `err()` 补 JSDoc 类型注释，并修正 `media-ffmpeg` 的 spawn 错误码读取形态。
+- 测试适配：`test-dir-move-impl`、`test-flow-cleanup`、`test-round25-fixes`、`test-round26-fixes`、`test-round35-fixes`、`test-update-cleanup`、`test-r317-fixes`、`test-r340-perf`、`test-media-ffmpeg`、`test-round19-fixes`、`test-destructive` 等仅放宽 tsc 生成格式差异；`seg-from-handler`、`test-channels-sync`、`test-ipc-channels` 补认 `channels_1.CHANNELS.*` 生成形态。定向测试（事务/搬家/ACL/媒体/安全/扫描/拆分/通道/维护性等）全部通过；`node scripts/mutation-test.js` 23/23 KILLED；`npm run release:verify` 通过。
+- 基线与健康：`maintainability-baseline.json` 巨型文件行数同步本次生成物（`dir-acl-links` 1391、`media-ffmpeg` 1568、`fs-ops` 1613）；`code-health-baseline.json` 仅同步已迁移生成物行数（`dir-acl-links` 1391、`file-actions` 718、`fs-ops` 1613、`media-ffmpeg` 1568、`update` 740、`jsonpath` 520、`path-guard` 765、`toml-codec` 590、`yaml-codec` 524），`over`/`max` 未放宽，代码健康仍为 118 个超标文件 / 236 个高复杂度函数。
+- 未完成（如实）：第 2–9 项（统一 IPC 契约、巨型/高复杂度模块拆分与 `css/app.css` 拆分、启动速度治理、响应并发治理、状态机/异步竞态/文件事务闭环、测试体系重构、UI 无障碍与显示环境回归、发布与运维闭环）尚未开始；未重新打包、未 push、未打 tag、未上传网络。
+

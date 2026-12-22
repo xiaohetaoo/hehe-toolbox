@@ -230,7 +230,7 @@ t('R317-13 update:apply 演练路径复位 updateApplying，opts=null 不抛 Typ
   const src = readProject('ipc/update.js');
   has(src, /if \(opts && opts\.dryRun\) \{\s*updateApplying = false;[\s\S]{0,120}return \{ ok: true, dryRun: true/,
     'dryRun 成功返回前必须复位 updateApplying');
-  has(src, /handle\(CH\.UPDATE\.APPLY, async \(e, opts = \{\}\) => \{\s*if \(!opts \|\| typeof opts !== 'object'\) opts = \{\};/,
+  has(src, /handle\(CH\.UPDATE\.APPLY,[\s\S]{0,80}if \(!opts \|\| typeof opts !== 'object'\)\s*opts = \{\};/,
     'UPDATE.APPLY 入口要兜住 opts=null');
 });
 

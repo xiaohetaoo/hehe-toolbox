@@ -222,7 +222,7 @@ t('R340-6 主进程启动错峰：托盘/热键与周期任务延后到首帧之
   /* 锁的是：托盘/热键又回到建窗后同步创建，与首页渲染抢主进程事件循环。 */
   assert.ok(/setTimeout\(\(\) => \{ createTray\(\); applyHotkey/.test(src), '托盘/热键应延迟执行');
   /* 锁的是：周期任务武装又回到首帧前同步执行，拖慢首屏。 */
-  assert.ok(/setTimeout\(\(\) => \{ try \{ armStartupSchedules\(\); \}/.test(src), '周期任务武装应延迟执行');
+  assert.ok(/setTimeout\(\(\) => \{ try \{\s*armStartupSchedules\(\);/.test(src), '周期任务武装应延迟执行');
   /* 锁的是：主进程缺少基准自动退出，只能用全量冒烟模式测启动。 */
   assert.ok(src.includes('HEHE_BENCH'), '主进程应支持基准模式自动退出');
   const shell = readRaw('main/window-shell.js');

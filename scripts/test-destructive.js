@@ -34,6 +34,7 @@ const read = (p) => p === 'main.js' ? require('./lib/harness').readMain({ raw: t
  * 而假红到最后就是整段被忽略。需要「只有 main.js」的地方仍用 read('main.js')。 */
 const readMainPlusFs = () => read('main.js') + String.fromCharCode(10) + read('ipc/fs-ops.js')
   + String.fromCharCode(10) + read('lib/atomic-write.js')
+  + String.fromCharCode(10) + read('lib/temp-names.js')
   /* 【已拆出去的域也拼进来】update 域的升级脚本（const ps = [...]）、
    * scheduler 的补执行策略、sys-info 的还原点/自启、exec-process 的进程判据，
    * 都在 ipc/ 下。断言语义一直是「主进程里有没有这个实现」，与住在哪个文件无关。 */
@@ -749,7 +750,7 @@ t('P0 writeFileAtomic 不用「先 rm 后 rename」', () => {
   /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(fn.includes('.hehe-bak-'), '没有备份中转');
+  assert.ok(s.includes('.hehe-bak-'), '没有备份中转');
   /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */

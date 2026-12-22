@@ -129,7 +129,7 @@ t('R26-09 视频裁剪在编码器探测后、spawn 前再次检查取消', () =
   const h = handlerSlice(srcText('ipc/media-ffmpeg.js'), 'FFMPEG.TRIM');
   /* 锁的是：jobs.set 后隔着一个异步 videoEncodeArgs（硬件探测可能数秒），
    * 用户在这段窗口点取消，原实现仍会 spawn 完整跑一遍再删成品。 */
-  assert.ok(/if \(state\.cancel\) \{ jobs\.delete\(id\); throw new Error\('已取消'\); \}/.test(h), 'spawn 前没有取消检查');
+  assert.ok(/if \(state\.cancel\) \{\s*jobs\.delete\(id\);\s*throw new Error\('已取消'\);\s*\}/.test(h), 'spawn 前没有取消检查');
   assert.ok(/videoEncodeArgs[\s\S]*\n\s*\.catch\(\(err\) => \{ jobs\.delete\(id\); throw err; \}\)/.test(h), '编码器探测失败会漏掉任务');
 });
 

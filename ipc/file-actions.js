@@ -1,4 +1,4 @@
-'use strict';
+"use strict";
 /* 超级拖拽的主进程能力：读文件信息、检测已安装软件、打开、winget 安装。
  *
  * ============ 为什么单独一个 IPC 域 ============
@@ -17,613 +17,701 @@
  *   · SUPER.OPEN_WITH_DIALOG 只打开 Windows 的「打开方式」对话框，不直接执行。
  *   · 不自动运行 exe/msi/bat/ps1；界面层负责二次确认。
  */
-
-const { spawn, execFile } = require('child_process');
-const { pathToFileURL } = require('url');
+const child_process_1 = require("child_process");
+const url_1 = require("url");
+const super_drop_prefs_1 = require("../lib/super-drop-prefs");
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 const AppCatalog = require('../lib/app-catalog');
 const OpenCheck = require('../lib/open-check');
-const SuperDropPrefs = require('../lib/super-drop-prefs');
 const { spawnChecked } = require('../lib/spawn-detached');
-
+function errText(e) {
+    const m = e && typeof e === 'object' ? e.message : undefined;
+    return (m ? String(m) : '') || String(e);
+}
 module.exports = function register(deps) {
-  const { handle, send, fs, fsp, path, shell, getStore } = deps;
-
-  /* 每个进程只检测一次，安装成功后 force 重探。 */
-  let detectCache = { at: 0, map: null };
-  const DETECT_TTL = 30 * 1000;
-  const installing = new Set();
-  /* 注册表预热不阻塞启动；用户拖入文件时先用固定路径，几百毫秒后
-   * 的「重新检查 / 设置页」就能看到 App Paths 的结果。 */
-  setTimeout(() => { try { warmRegistry(); } catch (e) { /* 环境不允许时静默 */ } }, 300);
-
-  function envVal(name) {
-    const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase());
-    return k ? process.env[k] : '';
-  }
-
-  /* 展开 %ProgramFiles% / %LOCALAPPDATA% 这类变量。值里的变量名大小写
-   * 不固定（Windows 环境变量本身不区分大小写），所以不能直接 process.env[k]。 */
-  function expandPath(p) {
-    return String(p || '').replace(/%([^%]+)%/g, (_, k) => envVal(k));
-  }
-
-  function firstExisting(paths) {
-    for (const raw of (paths || [])) {
-      const p = expandPath(raw);
-      if (!p) continue;
-      try { if (fs.existsSync(p)) return p; } catch (e) { /* 忽略不可访问路径 */ }
+    const { handle, send, fs, fsp, path, shell, getStore } = deps;
+    /* 每个进程只检测一次，安装成功后 force 重探。 */
+    let detectCache = { at: 0, map: null };
+    const DETECT_TTL = 30 * 1000;
+    const installing = new Set();
+    /* 注册表预热不阻塞启动；用户拖入文件时先用固定路径，几百毫秒后
+     * 的「重新检查 / 设置页」就能看到 App Paths 的结果。 */
+    setTimeout(() => { try {
+        warmRegistry();
     }
-    return null;
-  }
-
-  /* 注册表 App Paths：很多程序允许装到 D 盘或自定义目录，固定 paths
-   * 检测不到并不代表没装。这里不是逐个程序查（19 个程序 × 3 个根会
-   * 让「打开检查」页首屏多等一两秒），而是对三个根各跑一次
-   * `reg query /s`，把 <exe 名> → 默认值 一次收齐。
-   *
-   * 【必须异步预热】reg.exe 在 Electron 子进程里单次可能几百毫秒；
-   * 同步跑三个根会把拖入文件时的主进程卡住。这里在模块加载后异步
-   * 预热，检测函数只读当前缓存；缓存没就绪时先按固定路径返回，
-   * 最多下一次「重新检查」就带上注册表结果。 */
-  const REG_ROOTS = [
-    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
-    'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths',
-    'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
-  ];
-  let registryCache = { at: 0, map: null };
-  let registryWarming = false;
-  let registryWarmPromise = null;
-  function parseRegistryOutput(out, map) {
-    let current = null;
-    for (const rawLine of String(out || '').split(/\r?\n/)) {
-      const line = rawLine.trim();
-      const keyMatch = line.match(/\\App Paths\\([^\\]+)$/i);
-      if (keyMatch) { current = keyMatch[1].toLowerCase(); continue; }
-      if (!current) continue;
-      const valueMatch = line.match(/^\(Default\)\s+REG_SZ\s+(.+)$/i);
-      if (!valueMatch) continue;
-      const p = expandPath(valueMatch[1].trim().replace(/^"(.*)"$/, '$1'));
-      if (!p || path.basename(p).toLowerCase() !== current) continue;
-      try {
-        if (fs.existsSync(p) && fs.statSync(p).isFile() && !map[current]) map[current] = p;
-      } catch (e) { /* 键存在但文件已删 */ }
+    catch (e) { /* 环境不允许时静默 */ } }, 300);
+    function envVal(name) {
+        const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase());
+        return k ? (process.env[k] || '') : '';
     }
-  }
-  function warmRegistry() {
-    if (process.platform !== 'win32') return Promise.resolve();
-    /* 已经在预热就复用同一份完成信号：安装成功后需要等它落地再判断，
-     * 不能因为上一次预热还没结束就立刻返回旧缓存。 */
-    if (registryWarming) return registryWarmPromise || Promise.resolve();
-    registryWarming = true;
-    const map = Object.create(null);
-    let pending = REG_ROOTS.length;
-    let resolveWarm = null;
-    const promise = new Promise((resolve) => { resolveWarm = resolve; });
-    registryWarmPromise = promise;
-    const done = () => {
-      if (--pending > 0) return;
-      registryWarming = false;
-      registryCache = { at: Date.now(), map };
-      /* 预热期间可能有 SUPER.INFO 用固定路径算过一次并缓存 30 秒；
-       * 注册表结果到达后必须让检测缓存失效，否则用户要等半分钟
-       * 才能在拖拽卡片里看到装在自定义目录的软件。 */
-      detectCache = { at: 0, map: null };
-      if (resolveWarm) resolveWarm();
-    };
-    for (const root of REG_ROOTS) {
-      try {
-        execFile('reg.exe', ['query', root, '/s'], {
-          encoding: 'utf8', windowsHide: true, timeout: 2500,
-          maxBuffer: 8 * 1024 * 1024,
-        }, (err, stdout) => {
-          if (!err) parseRegistryOutput(stdout, map);
-          done();
-        });
-      } catch (e) {
-        done();
-      }
+    /* 展开 %ProgramFiles% / %LOCALAPPDATA% 这类变量。值里的变量名大小写
+     * 不固定（Windows 环境变量本身不区分大小写），所以不能直接 process.env[k]。 */
+    function expandPath(p) {
+        return String(p || '').replace(/%([^%]+)%/g, (_m, k) => envVal(k));
     }
-    /* 同步异常也走 done()，promise 已经 resolve；finally 只负责把共享句柄
-     * 释放掉，避免下一次预热拿到一个已完成的旧 Promise。 */
-    promise.finally(() => {
-      if (registryWarmPromise === promise) registryWarmPromise = null;
-    });
-    return promise;
-  }
-  function registryAppPath(exeName) {
-    if (process.platform !== 'win32' || !exeName || !registryCache.map) return null;
-    return registryCache.map[String(exeName).toLowerCase()] || null;
-  }
-
-  function detectApp(id, app) {
-    const direct = firstExisting(app && app.paths);
-    if (direct) return direct;
-    for (const exe of ((AppCatalog.appPathsOf && AppCatalog.appPathsOf(id)) || [])) {
-      const hit = registryAppPath(exe);
-      if (hit) return hit;
-    }
-    return null;
-  }
-
-  /* 只查目录里登记过的路径与已预热的 App Paths 缓存，不扫盘。
-   * 返回 appId → 可执行文件路径（检测不到就是 null）。 */
-  function detectAll(force) {
-    /* 安装成功后强制重探时，也要让 App Paths 注册表缓存重新预热。
-     * 只在固定目录里找会漏掉“装到自定义目录但注册了 App Paths”的软件，
-     * 用户会看到 winget 成功、随后一直报“找不到路径”。 */
-    if (force) {
-      registryCache = { at: 0, map: null };
-      try { warmRegistry(); } catch (e) { /* 注册表不可用时继续用固定路径 */ }
-    }
-    const now = Date.now();
-    if (!force && detectCache.map && now - detectCache.at < DETECT_TTL) return detectCache.map;
-    const map = {};
-    for (const id of AppCatalog.all()) {
-      const app = AppCatalog.get(id);
-      map[id] = detectApp(id, app);
-    }
-    detectCache = { at: now, map };
-    return map;
-  }
-
-  /* 用户保存过的自定义程序路径。渲染层不能随便传一个 exe 来执行；
-   * SUPER.OPEN 只接受 store 里确实存在的自定义路径。 */
-  function savedCustomPaths() {
-    let settings = null;
-    try {
-      const s = typeof getStore === 'function' ? getStore() : null;
-      settings = s && s.settings ? s.settings : null;
-    } catch (e) { settings = null; }
-    const map = settings && settings.superDropApps;
-    const values = map && typeof map === 'object' && !Array.isArray(map) ? Object.values(map) : [];
-    const out = [];
-    for (const v of values) {
-      if (v && typeof v === 'object' && v.type === 'custom' && typeof v.path === 'string') {
-        try { out.push(path.resolve(v.path).toLowerCase()); } catch (e) { /* 忽略坏路径 */ }
-      }
-    }
-    return out;
-  }
-
-  function isSavedCustomPath(exe) {
-    try {
-      const want = path.resolve(exe).toLowerCase();
-      return savedCustomPaths().indexOf(want) !== -1;
-    } catch (e) { return false; }
-  }
-
-  /* 自定义程序还必须属于目标文件的类型：用户给图片选了 Honeyview，
-   * 不能拿同一个 exe 去打开一个文档。这样即使渲染层被注入，也无法
-   * 借用某个已保存程序去启动另一类文件。 */
-  function savedCustomPathForFile(filePath, isDir) {
-    try {
-      const kind = FileKind.kindOf(filePath, { isDir: !!isDir });
-      const store = getStore() || {};
-      const map = SuperDropPrefs.normalize(store.settings && store.settings.superDropApps);
-      const value = map[kind && kind.id];
-      if (!SuperDropPrefs.isValidFor(kind, value)) return null;
-      return SuperDropPrefs.isCustom(value) ? path.resolve(value.path).toLowerCase() : null;
-    } catch (e) { return null; }
-  }
-
-  /* 程序/安装包只做介绍：渲染层用 isIntroOnly 隐藏了打开入口，但 IPC 是
-   * 另一条通路，必须在主进程再拦一次。否则注入一个 SUPER.OPEN 就能让
-   * 资源管理器 shell.openPath 直接执行 exe，绕过“只介绍”的承诺。 */
-  function assertNotIntroOnly(filePath, isDir) {
-    let kind = null;
-    try { kind = FileKind.kindOf(filePath, { isDir: !!isDir }); } catch (e) { kind = null; }
-    if (kind && kind.risk === 'executable') {
-      throw new Error('程序/安装包只做介绍，核核工具箱不会直接运行它');
-    }
-  }
-
-  /* builtin 应用（照片、播放器）没有独立 exe 时走 shell.openPath。
-   * 对脚本/代码文件，shell.openPath 会交给关联程序执行，而不是当文本打开；
-   * 这里再拦一次，避免恶意 appId 绕过渲染层的「记事本优先」安全路径。 */
-  function assertShellBuiltinSafe(filePath) {
-    let kind = null;
-    try { kind = FileKind.kindOf(filePath, { isDir: false }); } catch (e) { kind = null; }
-    if (!kind) return;
-    if (kind.risk === 'script'
-      || /^(?:js|jse|py|pyw|pl|rb|php|inf|scf|msc)$/i.test(kind.ext || '')) {
-      throw new Error('这个文件是脚本/代码，不能用系统默认关联直接执行');
-    }
-  }
-
-  function customAppInfo(custom, installed) {
-    return {
-      id: SuperDropPrefs.CUSTOM,
-      nameZh: custom.name,
-      nameEn: custom.name,
-      noteZh: custom.path,
-      noteEn: custom.path,
-      sizeZh: '',
-      sizeEn: '',
-      officialUrl: '',
-      wingetId: null,
-      canInstall: false,
-      builtin: false,
-      alwaysAvailable: false,
-      discontinued: false,
-      installed: !!installed,
-      exePath: installed ? custom.path : null,
-      custom: { type: 'custom', path: custom.path, name: custom.name },
-    };
-  }
-
-  function systemAppInfo() {
-    return {
-      id: SuperDropPrefs.SYSTEM,
-      nameZh: '系统默认程序',
-      nameEn: 'System default',
-      noteZh: '由 Windows 按文件关联选择',
-      noteEn: 'Chosen by Windows file association',
-      sizeZh: '',
-      sizeEn: '',
-      officialUrl: '',
-      wingetId: null,
-      canInstall: false,
-      builtin: true,
-      alwaysAvailable: true,
-      discontinued: false,
-      installed: true,
-      exePath: null,
-      system: true,
-    };
-  }
-
-
-  function appInfo(id) {
-    const a = AppCatalog.get(id);
-    if (!a) return null;
-    return {
-      id,
-      nameZh: a.nameZh,
-      nameEn: a.nameEn,
-      noteZh: a.noteZh,
-      noteEn: a.noteEn,
-      sizeZh: a.sizeZh,
-      sizeEn: a.sizeEn,
-      officialUrl: a.officialUrl,
-      wingetId: a.wingetId || null,
-      canInstall: !!a.wingetId,
-      builtin: !!a.builtin,
-      /* 没有固定 exe、但系统一定可用的项目（目前是 Windows 照片）。
-       * 渲染层用它决定“能打开”而不是“建议安装”；它不会被写进 detected，
-       * 避免 SUPER.OPEN 拿到一个假路径去 spawn。 */
-      alwaysAvailable: !!a.alwaysAvailable,
-      discontinued: !!a.discontinued,
-    };
-  }
-
-  function withAlternatives(kind, detected) {
-    const ids = [];
-    if (kind.appId) ids.push(kind.appId);
-    for (const id of (kind.altApps || [])) if (ids.indexOf(id) === -1) ids.push(id);
-    return ids.map((id) => {
-      const info = appInfo(id);
-      if (!info) return null;
-      const installed = !!detected[id] || !!info.alwaysAvailable;
-      return Object.assign(info, { installed, exePath: detected[id] || null });
-    }).filter(Boolean);
-  }
-
-  /* 批量取文件说明。上限 500：多文件总览够用，也防止一次拖整个盘进来
-   * 把主进程的 stat 队列占满。 */
-  handle(CH.SUPER.INFO, async (e, paths, preferred) => {
-    const list = Array.isArray(paths) ? paths : [paths];
-    if (list.length > 500) throw new Error('一次最多查看 500 个文件，请分批拖入');
-    const detected = detectAll(false);
-    const out = new Array(list.length);
-    let idx = 0;
-    async function worker() {
-      while (true) {
-        const i = idx++;
-        if (i >= list.length) return;
-        const p = list[i];
-        if (typeof p !== 'string' || !path.isAbsolute(p)) {
-          out[i] = { path: p, error: '需要绝对路径' };
-          continue;
+    function firstExisting(paths) {
+        for (const raw of (paths || [])) {
+            const p = expandPath(raw);
+            if (!p)
+                continue;
+            try {
+                if (fs.existsSync(p))
+                    return p;
+            }
+            catch (e) { /* 忽略不可访问路径 */ }
         }
-        let st = null;
-        try { st = await fsp.stat(p); } catch (err) { st = null; }
-        /* 拖入后、IPC 处理前文件被移走/删除，或路径不可访问：不能继续
-         * 按扩展名画一张“已找到软件、可直接打开”的卡。按文件不存在报错，
-         * 让单文件卡和多文件列表都显示真实状态，而不是点开才失败。 */
-        if (!st) {
-          out[i] = { path: p, error: '文件不存在或无法访问' };
-          continue;
+        return null;
+    }
+    /* 注册表 App Paths：很多程序允许装到 D 盘或自定义目录，固定 paths
+     * 检测不到并不代表没装。这里不是逐个程序查（19 个程序 × 3 个根会
+     * 让「打开检查」页首屏多等一两秒），而是对三个根各跑一次
+     * `reg query /s`，把 <exe 名> → 默认值 一次收齐。
+     *
+     * 【必须异步预热】reg.exe 在 Electron 子进程里单次可能几百毫秒；
+     * 同步跑三个根会把拖入文件时的主进程卡住。这里在模块加载后异步
+     * 预热，检测函数只读当前缓存；缓存没就绪时先按固定路径返回，
+     * 最多下一次「重新检查」就带上注册表结果。 */
+    const REG_ROOTS = [
+        'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+        'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+        'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths',
+    ];
+    let registryCache = { at: 0, map: null };
+    let registryWarming = false;
+    let registryWarmPromise = null;
+    function parseRegistryOutput(out, map) {
+        let current = null;
+        for (const rawLine of String(out || '').split(/\r?\n/)) {
+            const line = rawLine.trim();
+            const keyMatch = line.match(/\\App Paths\\([^\\]+)$/i);
+            if (keyMatch) {
+                current = keyMatch[1].toLowerCase();
+                continue;
+            }
+            if (!current)
+                continue;
+            const valueMatch = line.match(/^\(Default\)\s+REG_SZ\s+(.+)$/i);
+            if (!valueMatch)
+                continue;
+            const p = expandPath(valueMatch[1].trim().replace(/^"(.*)"$/, '$1'));
+            if (!p || path.basename(p).toLowerCase() !== current)
+                continue;
+            try {
+                if (fs.existsSync(p) && fs.statSync(p).isFile() && !map[current])
+                    map[current] = p;
+            }
+            catch (e) { /* 键存在但文件已删 */ }
         }
-        const isDir = st.isDirectory();
-        const kind = FileKind.kindOf(p, { isDir });
-        /* 主按钮的选择规则放在 lib/open-check.js：检查页要显示「超级拖拽
-         * 会怎么处理」，必须和这里用同一份判断，否则检查页说能打开、
-         * 真拖进来却提示安装。 */
-        const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
-        const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
-        let primary = choice.primaryId ? appInfo(choice.primaryId) : null;
-        let installed = choice.installed;
-        let customMissing = false;
-        if (choice.system) {
-          primary = systemAppInfo();
-          installed = true;
-        } else if (choice.custom) {
-          let customExists = false;
-          try {
-            const customStat = await fsp.stat(choice.custom.path);
-            customExists = customStat.isFile();
-          } catch (err) { customExists = false; }
-          primary = customAppInfo(choice.custom, customExists);
-          installed = customExists;
-          customMissing = !customExists;
-        }
-        const alternatives = withAlternatives(kind, detected);
-        let previewUrl = null;
-        if (!isDir && (kind.preview === 'image' || kind.preview === 'video' || kind.preview === 'audio')) {
-          try { previewUrl = pathToFileURL(p).href; } catch (err) { previewUrl = null; }
-        }
-        out[i] = {
-          path: p,
-          name: path.basename(p),
-          ext: kind.ext,
-          size: st ? st.size : 0,
-          mtime: st ? st.mtimeMs : 0,
-          isDir,
-          kind,
-          recommended,
-          primary,
-          installed,
-          system: !!choice.system,
-          customMissing,
-          exePath: installed
-            ? (choice.custom
-              ? choice.custom.path
-              : (choice.system ? null : (primary ? (detected[primary.id] || null) : null)))
-            : null,
-          alternatives,
-          previewUrl,
+    }
+    function warmRegistry() {
+        if (process.platform !== 'win32')
+            return Promise.resolve();
+        /* 已经在预热就复用同一份完成信号：安装成功后需要等它落地再判断，
+         * 不能因为上一次预热还没结束就立刻返回旧缓存。 */
+        if (registryWarming)
+            return registryWarmPromise || Promise.resolve();
+        registryWarming = true;
+        const map = Object.create(null);
+        let pending = REG_ROOTS.length;
+        let resolveWarm = null;
+        const promise = new Promise((resolve) => { resolveWarm = resolve; });
+        registryWarmPromise = promise;
+        const done = () => {
+            if (--pending > 0)
+                return;
+            registryWarming = false;
+            registryCache = { at: Date.now(), map };
+            /* 预热期间可能有 SUPER.INFO 用固定路径算过一次并缓存 30 秒；
+             * 注册表结果到达后必须让检测缓存失效，否则用户要等半分钟
+             * 才能在拖拽卡片里看到装在自定义目录的软件。 */
+            detectCache = { at: 0, map: null };
+            if (resolveWarm)
+                resolveWarm();
         };
-      }
+        for (const root of REG_ROOTS) {
+            try {
+                (0, child_process_1.execFile)('reg.exe', ['query', root, '/s'], {
+                    encoding: 'utf8', windowsHide: true, timeout: 2500,
+                    maxBuffer: 8 * 1024 * 1024,
+                }, (err, stdout) => {
+                    if (!err)
+                        parseRegistryOutput(stdout, map);
+                    done();
+                });
+            }
+            catch (e) {
+                done();
+            }
+        }
+        /* 同步异常也走 done()，promise 已经 resolve；finally 只负责把共享句柄
+         * 释放掉，避免下一次预热拿到一个已完成的旧 Promise。 */
+        promise.finally(() => {
+            if (registryWarmPromise === promise)
+                registryWarmPromise = null;
+        });
+        return promise;
     }
-    const workers = Array.from({ length: Math.min(8, list.length) }, () => worker());
-    await Promise.all(workers);
-    return out;
-  });
-
-  handle(CH.SUPER.DETECT, async () => {
-    /* 用户点「重新检测」时要等注册表那一路真正完成，不能只返回
-     * 固定路径的结果；否则装在自定义目录的软件会一直显示未找到。 */
-    let detected = detectAll(true);
-    if (process.platform === 'win32') {
-      try {
-        await warmRegistry();
-        detected = detectAll(false);
-      } catch (e) { /* 注册表不可用时保留固定路径结果 */ }
+    function registryAppPath(exeName) {
+        if (process.platform !== 'win32' || !exeName || !registryCache.map)
+            return null;
+        return registryCache.map[String(exeName).toLowerCase()] || null;
     }
-    return { detected };
-  });
-
-  handle(CH.SUPER.OPEN, async (e, p, appId, customExe) => {
-    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('需要绝对路径');
-    const st = await fsp.stat(p);
-    assertNotIntroOnly(p, st.isDirectory());
-    /* 用户选的是「系统默认」：appId 是哨兵值，不是推荐目录里的软件。 */
-    if (appId === SuperDropPrefs.SYSTEM) appId = null;
-    if (customExe) {
-      if (typeof customExe !== 'string' || !path.isAbsolute(customExe) || !/\.(?:exe|com)$/i.test(customExe)) {
-        throw new Error('自定义打开方式必须是绝对路径的 exe 程序');
-      }
-      const savedForKind = savedCustomPathForFile(p, st.isDirectory());
-      if (!isSavedCustomPath(customExe) || !savedForKind
-        || savedForKind !== path.resolve(customExe).toLowerCase()) {
-        throw new Error('这个程序还没有保存为打开方式，请先在设置里重新选择');
-      }
-      let exeStat = null;
-      try { exeStat = await fsp.stat(customExe); } catch (err) { exeStat = null; }
-      if (!exeStat || !exeStat.isFile()) throw new Error('自定义打开方式不存在：' + customExe);
-      const child = await spawnChecked(customExe, [p], { detached: true, stdio: 'ignore' });
-      return { ok: true, custom: true, exe: customExe, pid: child && child.pid ? child.pid : null };
+    function detectApp(id, app) {
+        const direct = firstExisting(app && app.paths);
+        if (direct)
+            return direct;
+        for (const exe of ((AppCatalog.appPathsOf && AppCatalog.appPathsOf(id)) || [])) {
+            const hit = registryAppPath(exe);
+            if (hit)
+                return hit;
+        }
+        return null;
     }
-    /* 没有指定软件时，最后会走 shell.openPath 的系统关联。.js/.py 这类
-     * 代码的默认关联在 Windows 上可能是 WSH/Python，点「打开」就会执行；
-     * 必须阻止这条路径，让用户改用编辑器（notepad/VSCode）或显式选择其他应用。 */
-    if (!appId && FileKind.isUnsafeDefault(p, { isDir: st.isDirectory() })) {
-      throw new Error('这类代码文件不能用系统默认程序打开，请选择编辑器打开');
+    /* 只查目录里登记过的路径与已预热的 App Paths 缓存，不扫盘。
+     * 返回 appId → 可执行文件路径（检测不到就是 null）。 */
+    function detectAll(force) {
+        /* 安装成功后强制重探时，也要让 App Paths 注册表缓存重新预热。
+         * 只在固定目录里找会漏掉“装到自定义目录但注册了 App Paths”的软件，
+         * 用户会看到 winget 成功、随后一直报“找不到路径”。 */
+        if (force) {
+            registryCache = { at: 0, map: null };
+            try {
+                warmRegistry();
+            }
+            catch (e) { /* 注册表不可用时继续用固定路径 */ }
+        }
+        const now = Date.now();
+        if (!force && detectCache.map && now - detectCache.at < DETECT_TTL)
+            return detectCache.map;
+        const map = {};
+        for (const id of AppCatalog.all()) {
+            const app = AppCatalog.get(id);
+            map[id] = detectApp(id, app);
+        }
+        detectCache = { at: now, map };
+        return map;
     }
-    /* 没有指定软件时走的是 shell.openPath；.bat/.cmd/.ps1 等脚本的
-     * 系统默认动作是执行，不是打开文本。渲染层正常情况下不会给脚本
-     * 发无 appId 的 OPEN，但 IPC 是另一条通路，这里必须和 builtin
-     * 分支使用同一道 shell 安全闸。 */
-    if (!appId) assertShellBuiltinSafe(p);
-    if (appId) {
-      const app = AppCatalog.get(appId);
-      if (!app) throw new Error('不在推荐软件目录里的应用：' + appId);
-      /* appId 必须属于这个文件类型，或者是有明确语义的文件夹入口。
-       * 渲染层正常只会给当前类型下拉框里的 id；但 IPC 是另一条通路，
-       * 不能让调用方拿“照片”去打开一个 .docm、或拿播放器去打开脚本。 */
-      const kindForApp = FileKind.kindOf(p, { isDir: st.isDirectory() });
-      const allowedAppIds = [kindForApp.appId].concat(kindForApp.altApps || []).filter(Boolean);
-      if (appId !== 'explorer' && appId !== 'notepad'
-        && allowedAppIds.indexOf(appId) === -1) {
-        throw new Error('这个应用不是该文件类型的推荐或备选打开方式：' + appId);
-      }
-      /* 资源管理器用它打开文件夹最自然；explorer.exe 收到参数时行为
-       * 依赖系统版本（可能忽略路径），必须走 shell.openPath，且要排在
-       * 检测分支之前 —— 否则检测到 %WINDIR%\explorer.exe 后就会走 spawn，
-       * 下面这条分支永远执行不到。 */
-      if (appId === 'explorer') {
-        /* 资源管理器只用于文件夹/磁盘镜像。对普通文件调用 shell.openPath
-         * 会按文件关联执行（.bat 甚至会直接跑），必须在这里挡住。 */
-        const kind = FileKind.kindOf(p, { isDir: st.isDirectory() });
-        if (!st.isDirectory() && kind.id !== 'disk') {
-          throw new Error('资源管理器只能打开文件夹或磁盘镜像');
+    /* 用户保存过的自定义程序路径。渲染层不能随便传一个 exe 来执行；
+     * SUPER.OPEN 只接受 store 里确实存在的自定义路径。 */
+    function savedCustomPaths() {
+        let settings = null;
+        try {
+            const s = (typeof getStore === 'function' ? getStore() : null);
+            settings = s && s.settings ? s.settings : null;
+        }
+        catch (e) {
+            settings = null;
+        }
+        const map = settings && settings.superDropApps;
+        const values = map && typeof map === 'object' && !Array.isArray(map) ? Object.values(map) : [];
+        const out = [];
+        for (const v of values) {
+            if (v && typeof v === 'object' && v.type === 'custom' && typeof v.path === 'string') {
+                try {
+                    out.push(path.resolve(v.path).toLowerCase());
+                }
+                catch (e) { /* 忽略坏路径 */ }
+            }
+        }
+        return out;
+    }
+    function isSavedCustomPath(exe) {
+        try {
+            const want = path.resolve(exe).toLowerCase();
+            return savedCustomPaths().indexOf(want) !== -1;
+        }
+        catch (e) {
+            return false;
+        }
+    }
+    /* 自定义程序还必须属于目标文件的类型：用户给图片选了 Honeyview，
+     * 不能拿同一个 exe 去打开一个文档。这样即使渲染层被注入，也无法
+     * 借用某个已保存程序去启动另一类文件。 */
+    function savedCustomPathForFile(filePath, isDir) {
+        try {
+            const kind = FileKind.kindOf(filePath, { isDir: !!isDir });
+            const store = (getStore() || {});
+            const map = (0, super_drop_prefs_1.normalize)(store.settings && store.settings.superDropApps);
+            const value = map[kind && kind.id];
+            if (!(0, super_drop_prefs_1.isValidFor)(kind, value))
+                return null;
+            return (0, super_drop_prefs_1.isCustom)(value) ? path.resolve(value.path).toLowerCase() : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+    /* 程序/安装包只做介绍：渲染层用 isIntroOnly 隐藏了打开入口，但 IPC 是
+     * 另一条通路，必须在主进程再拦一次。否则注入一个 SUPER.OPEN 就能让
+     * 资源管理器 shell.openPath 直接执行 exe，绕过“只介绍”的承诺。 */
+    function assertNotIntroOnly(filePath, isDir) {
+        let kind = null;
+        try {
+            kind = FileKind.kindOf(filePath, { isDir: !!isDir });
+        }
+        catch (e) {
+            kind = null;
+        }
+        if (kind && kind.risk === 'executable') {
+            throw new Error('程序/安装包只做介绍，核核工具箱不会直接运行它');
+        }
+    }
+    /* builtin 应用（照片、播放器）没有独立 exe 时走 shell.openPath。
+     * 对脚本/代码文件，shell.openPath 会交给关联程序执行，而不是当文本打开；
+     * 这里再拦一次，避免恶意 appId 绕过渲染层的「记事本优先」安全路径。 */
+    function assertShellBuiltinSafe(filePath) {
+        let kind = null;
+        try {
+            kind = FileKind.kindOf(filePath, { isDir: false });
+        }
+        catch (e) {
+            kind = null;
+        }
+        if (!kind)
+            return;
+        if (kind.risk === 'script'
+            || /^(?:js|jse|py|pyw|pl|rb|php|inf|scf|msc)$/i.test(kind.ext || '')) {
+            throw new Error('这个文件是脚本/代码，不能用系统默认关联直接执行');
+        }
+    }
+    function customAppInfo(custom, installed) {
+        return {
+            id: super_drop_prefs_1.CUSTOM,
+            nameZh: custom.name,
+            nameEn: custom.name,
+            noteZh: custom.path,
+            noteEn: custom.path,
+            sizeZh: '',
+            sizeEn: '',
+            officialUrl: '',
+            wingetId: null,
+            canInstall: false,
+            builtin: false,
+            alwaysAvailable: false,
+            discontinued: false,
+            installed: !!installed,
+            exePath: installed ? custom.path : null,
+            custom: { type: 'custom', path: custom.path, name: custom.name },
+        };
+    }
+    function systemAppInfo() {
+        return {
+            id: super_drop_prefs_1.SYSTEM,
+            nameZh: '系统默认程序',
+            nameEn: 'System default',
+            noteZh: '由 Windows 按文件关联选择',
+            noteEn: 'Chosen by Windows file association',
+            sizeZh: '',
+            sizeEn: '',
+            officialUrl: '',
+            wingetId: null,
+            canInstall: false,
+            builtin: true,
+            alwaysAvailable: true,
+            discontinued: false,
+            installed: true,
+            exePath: null,
+            system: true,
+        };
+    }
+    function appInfo(id) {
+        const a = AppCatalog.get(id);
+        if (!a)
+            return null;
+        return {
+            id,
+            nameZh: a.nameZh,
+            nameEn: a.nameEn,
+            noteZh: a.noteZh,
+            noteEn: a.noteEn,
+            sizeZh: a.sizeZh,
+            sizeEn: a.sizeEn,
+            officialUrl: a.officialUrl,
+            wingetId: a.wingetId || null,
+            canInstall: !!a.wingetId,
+            builtin: !!a.builtin,
+            /* 没有固定 exe、但系统一定可用的项目（目前是 Windows 照片）。
+             * 渲染层用它决定“能打开”而不是“建议安装”；它不会被写进 detected，
+             * 避免 SUPER.OPEN 拿到一个假路径去 spawn。 */
+            alwaysAvailable: !!a.alwaysAvailable,
+            discontinued: !!a.discontinued,
+        };
+    }
+    function withAlternatives(kind, detected) {
+        const ids = [];
+        if (kind.appId)
+            ids.push(kind.appId);
+        for (const id of (kind.altApps || []))
+            if (ids.indexOf(id) === -1)
+                ids.push(id);
+        const out = ids.map((id) => {
+            const info = appInfo(id);
+            if (!info)
+                return null;
+            const installed = !!detected[id] || !!info.alwaysAvailable;
+            return Object.assign(info, { installed, exePath: detected[id] || null });
+        });
+        return out.filter(Boolean);
+    }
+    /* 批量取文件说明。上限 500：多文件总览够用，也防止一次拖整个盘进来
+     * 把主进程的 stat 队列占满。 */
+    handle(CH.SUPER.INFO, async (e, paths, preferred) => {
+        const list = Array.isArray(paths) ? paths : [paths];
+        if (list.length > 500)
+            throw new Error('一次最多查看 500 个文件，请分批拖入');
+        const detected = detectAll(false);
+        const out = new Array(list.length);
+        let idx = 0;
+        async function worker() {
+            while (true) {
+                const i = idx++;
+                if (i >= list.length)
+                    return;
+                const p = list[i];
+                if (typeof p !== 'string' || !path.isAbsolute(p)) {
+                    out[i] = { path: p, error: '需要绝对路径' };
+                    continue;
+                }
+                let st = null;
+                try {
+                    st = await fsp.stat(p);
+                }
+                catch (err) {
+                    st = null;
+                }
+                /* 拖入后、IPC 处理前文件被移走/删除，或路径不可访问：不能继续
+                 * 按扩展名画一张“已找到软件、可直接打开”的卡。按文件不存在报错，
+                 * 让单文件卡和多文件列表都显示真实状态，而不是点开才失败。 */
+                if (!st) {
+                    out[i] = { path: p, error: '文件不存在或无法访问' };
+                    continue;
+                }
+                const isDir = st.isDirectory();
+                const kind = FileKind.kindOf(p, { isDir });
+                /* 主按钮的选择规则放在 lib/open-check.js：检查页要显示「超级拖拽
+                 * 会怎么处理」，必须和这里用同一份判断，否则检查页说能打开、
+                 * 真拖进来却提示安装。 */
+                const choice = OpenCheck.choosePrimary(kind, detected, (id) => AppCatalog.get(id), preferred);
+                const recommended = choice.recommendedId ? appInfo(choice.recommendedId) : null;
+                let primary = choice.primaryId ? appInfo(choice.primaryId) : null;
+                let installed = choice.installed;
+                let customMissing = false;
+                if (choice.system) {
+                    primary = systemAppInfo();
+                    installed = true;
+                }
+                else if (choice.custom) {
+                    let customExists = false;
+                    try {
+                        const customStat = await fsp.stat(choice.custom.path);
+                        customExists = customStat.isFile();
+                    }
+                    catch (err) {
+                        customExists = false;
+                    }
+                    primary = customAppInfo(choice.custom, customExists);
+                    installed = customExists;
+                    customMissing = !customExists;
+                }
+                const alternatives = withAlternatives(kind, detected);
+                let previewUrl = null;
+                if (!isDir && (kind.preview === 'image' || kind.preview === 'video' || kind.preview === 'audio')) {
+                    try {
+                        previewUrl = (0, url_1.pathToFileURL)(p).href;
+                    }
+                    catch (err) {
+                        previewUrl = null;
+                    }
+                }
+                out[i] = {
+                    path: p,
+                    name: path.basename(p),
+                    ext: kind.ext,
+                    size: st ? st.size : 0,
+                    mtime: st ? st.mtimeMs : 0,
+                    isDir,
+                    kind,
+                    recommended,
+                    primary,
+                    installed,
+                    system: !!choice.system,
+                    customMissing,
+                    exePath: installed
+                        ? (choice.custom
+                            ? choice.custom.path
+                            : (choice.system ? null : (primary ? (detected[primary.id] || null) : null)))
+                        : null,
+                    alternatives,
+                    previewUrl,
+                };
+            }
+        }
+        const workers = Array.from({ length: Math.min(8, list.length) }, () => worker());
+        await Promise.all(workers);
+        return out;
+    });
+    handle(CH.SUPER.DETECT, async () => {
+        /* 用户点「重新检测」时要等注册表那一路真正完成，不能只返回
+         * 固定路径的结果；否则装在自定义目录的软件会一直显示未找到。 */
+        let detected = detectAll(true);
+        if (process.platform === 'win32') {
+            try {
+                await warmRegistry();
+                detected = detectAll(false);
+            }
+            catch (e) { /* 注册表不可用时保留固定路径结果 */ }
+        }
+        return { detected };
+    });
+    handle(CH.SUPER.OPEN, async (e, p, appIdRaw, customExe) => {
+        if (typeof p !== 'string' || !path.isAbsolute(p))
+            throw new Error('需要绝对路径');
+        const st = await fsp.stat(p);
+        assertNotIntroOnly(p, st.isDirectory());
+        /* 用户选的是「系统默认」：appId 是哨兵值，不是推荐目录里的软件。 */
+        let appId = appIdRaw;
+        if (appId === super_drop_prefs_1.SYSTEM)
+            appId = null;
+        if (customExe) {
+            if (typeof customExe !== 'string' || !path.isAbsolute(customExe) || !/\.(?:exe|com)$/i.test(customExe)) {
+                throw new Error('自定义打开方式必须是绝对路径的 exe 程序');
+            }
+            const savedForKind = savedCustomPathForFile(p, st.isDirectory());
+            if (!isSavedCustomPath(customExe) || !savedForKind
+                || savedForKind !== path.resolve(customExe).toLowerCase()) {
+                throw new Error('这个程序还没有保存为打开方式，请先在设置里重新选择');
+            }
+            let exeStat = null;
+            try {
+                exeStat = await fsp.stat(customExe);
+            }
+            catch (err) {
+                exeStat = null;
+            }
+            if (!exeStat || !exeStat.isFile())
+                throw new Error('自定义打开方式不存在：' + customExe);
+            const child = await spawnChecked(customExe, [p], { detached: true, stdio: 'ignore' });
+            return { ok: true, custom: true, exe: customExe, pid: child && child.pid ? child.pid : null };
+        }
+        /* 没有指定软件时，最后会走 shell.openPath 的系统关联。.js/.py 这类
+         * 代码的默认关联在 Windows 上可能是 WSH/Python，点「打开」就会执行；
+         * 必须阻止这条路径，让用户改用编辑器（notepad/VSCode）或显式选择其他应用。 */
+        if (!appId && FileKind.isUnsafeDefault(p, { isDir: st.isDirectory() })) {
+            throw new Error('这类代码文件不能用系统默认程序打开，请选择编辑器打开');
+        }
+        /* 没有指定软件时走的是 shell.openPath；.bat/.cmd/.ps1 等脚本的
+         * 系统默认动作是执行，不是打开文本。渲染层正常情况下不会给脚本
+         * 发无 appId 的 OPEN，但 IPC 是另一条通路，这里必须和 builtin
+         * 分支使用同一道 shell 安全闸。 */
+        if (!appId)
+            assertShellBuiltinSafe(p);
+        if (appId) {
+            const app = AppCatalog.get(appId);
+            if (!app)
+                throw new Error('不在推荐软件目录里的应用：' + appId);
+            /* appId 必须属于这个文件类型，或者是有明确语义的文件夹入口。
+             * 渲染层正常只会给当前类型下拉框里的 id；但 IPC 是另一条通路，
+             * 不能让调用方拿“照片”去打开一个 .docm、或拿播放器去打开脚本。 */
+            const kindForApp = FileKind.kindOf(p, { isDir: st.isDirectory() });
+            const allowedAppIds = [kindForApp.appId].concat(kindForApp.altApps || []).filter(Boolean);
+            if (appId !== 'explorer' && appId !== 'notepad'
+                && allowedAppIds.indexOf(appId) === -1) {
+                throw new Error('这个应用不是该文件类型的推荐或备选打开方式：' + appId);
+            }
+            /* 资源管理器用它打开文件夹最自然；explorer.exe 收到参数时行为
+             * 依赖系统版本（可能忽略路径），必须走 shell.openPath，且要排在
+             * 检测分支之前 —— 否则检测到 %WINDIR%\explorer.exe 后就会走 spawn，
+             * 下面这条分支永远执行不到。 */
+            if (appId === 'explorer') {
+                /* 资源管理器只用于文件夹/磁盘镜像。对普通文件调用 shell.openPath
+                 * 会按文件关联执行（.bat 甚至会直接跑），必须在这里挡住。 */
+                const kind = FileKind.kindOf(p, { isDir: st.isDirectory() });
+                if (!st.isDirectory() && kind.id !== 'disk') {
+                    throw new Error('资源管理器只能打开文件夹或磁盘镜像');
+                }
+                const err = await shell.openPath(p);
+                if (err)
+                    throw new Error(err);
+                return { ok: true, appId, default: true };
+            }
+            const detected = detectAll(false);
+            const exe = detected[appId];
+            if (!exe) {
+                /* 记事本可能被商店版重定向，固定路径检测不到；此时绝不能走
+                 * shell.openPath —— 对 .py/.bat 会变成“用关联程序执行”，而不是
+                 * 在记事本里打开。spawn notepad.exe 让 PATH/系统别名决定，既
+                 * 能打开文本，也不会执行脚本。 */
+                if (appId === 'notepad') {
+                    const child = await spawnChecked('notepad.exe', [p], { detached: true, stdio: 'ignore' });
+                    return { ok: true, appId, exe: 'notepad.exe', pid: child && child.pid ? child.pid : null };
+                }
+                /* 系统自带但没有固定路径的应用（照片 / 3D 查看器 / 资源管理器）
+                 * 交给 shell.openPath 走默认关联；失败会返回错误字符串。 */
+                if (app.builtin) {
+                    assertShellBuiltinSafe(p);
+                    const err = await shell.openPath(p);
+                    if (err)
+                        throw new Error(err);
+                    return { ok: true, appId, default: true };
+                }
+                throw new Error('没有找到 ' + (app.nameZh || appId) + '，请先安装');
+            }
+            const child = await spawnChecked(exe, [p], { detached: true, stdio: 'ignore' });
+            return { ok: true, appId, exe, pid: child && child.pid ? child.pid : null };
         }
         const err = await shell.openPath(p);
-        if (err) throw new Error(err);
-        return { ok: true, appId, default: true };
-      }
-      const detected = detectAll(false);
-      const exe = detected[appId];
-      if (!exe) {
-        /* 记事本可能被商店版重定向，固定路径检测不到；此时绝不能走
-         * shell.openPath —— 对 .py/.bat 会变成“用关联程序执行”，而不是
-         * 在记事本里打开。spawn notepad.exe 让 PATH/系统别名决定，既
-         * 能打开文本，也不会执行脚本。 */
-        if (appId === 'notepad') {
-          const child = await spawnChecked('notepad.exe', [p], { detached: true, stdio: 'ignore' });
-          return { ok: true, appId, exe: 'notepad.exe', pid: child && child.pid ? child.pid : null };
-        }
-        /* 系统自带但没有固定路径的应用（照片 / 3D 查看器 / 资源管理器）
-         * 交给 shell.openPath 走默认关联；失败会返回错误字符串。 */
-        if (app.builtin) {
-          assertShellBuiltinSafe(p);
-          const err = await shell.openPath(p);
-          if (err) throw new Error(err);
-          return { ok: true, appId, default: true };
-        }
-        throw new Error('没有找到 ' + (app.nameZh || appId) + '，请先安装');
-      }
-      const child = await spawnChecked(exe, [p], { detached: true, stdio: 'ignore' });
-      return { ok: true, appId, exe, pid: child && child.pid ? child.pid : null };
-    }
-    const err = await shell.openPath(p);
-    if (err) throw new Error(err);
-    return { ok: true, default: true };
-  });
-
-  handle(CH.SUPER.OPEN_WITH_DIALOG, async (e, p) => {
-    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('需要绝对路径');
-    const st = await fsp.stat(p);
-    assertNotIntroOnly(p, st.isDirectory());
-    await spawnChecked('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], { detached: true, stdio: 'ignore' });
-    return true;
-  });
-
-  /* winget 位置：优先标准别名，再用 where.exe 兜底。
-   * 打包成 MSIX 时 PATH 可能不完整，所以不能只依赖 spawn('winget')。 */
-  let wingetPathCache = null;
-  async function findWinget() {
-    if (wingetPathCache) return wingetPathCache;
-    const localBase = envVal('LOCALAPPDATA');
-    const local = localBase
-      ? path.join(localBase, 'Microsoft', 'WindowsApps', 'winget.exe')
-      : '';
-    if (local && fs.existsSync(local)) { wingetPathCache = local; return local; }
-    const found = await new Promise((resolve) => {
-      const child = spawn('where.exe', ['winget'], { windowsHide: true });
-      let out = '';
-      child.stdout.on('data', (d) => { out += d.toString('utf8'); });
-      child.on('error', () => resolve(null));
-      child.on('close', (code) => {
-        if (code !== 0) return resolve(null);
-        const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-        resolve(first || null);
-      });
+        if (err)
+            throw new Error(err);
+        return { ok: true, default: true };
     });
-    /* 只缓存成功路径：用户中途装好 App Installer 后，下次点安装还能找到。 */
-    if (found) wingetPathCache = found;
-    return found;
-  }
-
-  function stripAnsi(s) {
-    return String(s || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
-  }
-
-  /* 安装推荐软件。只接受目录里的 appId；没有 wingetId 的软件回退官网。
-   *
-   * 进度：winget 的输出不稳定（有时有百分比，有时只有转圈），所以
-   *   · 能解析到百分比就发 percent；
-   *   · 否则只发阶段文案，界面显示不确定进度。
-   * 不用 `--silent` 的安装器可能弹自己的窗口；nullsoft 的 /S 足够安静。
-   */
-  handle(CH.SUPER.INSTALL, async (e, appId) => {
-    const app = AppCatalog.get(appId);
-    if (!app) throw new Error('不在推荐软件目录里的应用：' + appId);
-    if (!app.wingetId) {
-      return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这个软件需要从官网下载' };
-    }
-    if (detectAll(false)[appId]) return { ok: true, installed: true, already: true };
-    if (installing.has(appId)) return { ok: false, busy: true, error: '这个软件正在安装，请稍候' };
-    const winget = await findWinget();
-    if (!winget) {
-      return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这台电脑没有可用的 winget，请从官网下载' };
-    }
-
-    installing.add(appId);
-    const emit = (data) => {
-      try { send(CH.SUPER.INSTALL_PROGRESS, Object.assign({ appId }, data)); } catch (err) { /* 窗口关了就不推 */ }
-    };
-    emit({ phase: 'starting', message: '正在准备安装…' });
-
-    const args = [
-      'install', '--id', app.wingetId, '--exact',
-      '--silent', '--accept-package-agreements', '--accept-source-agreements',
-      '--disable-interactivity',
-    ];
-    let tail = '';
-    const result = await new Promise((resolve) => {
-      let settled = false;
-      let timer = null;
-      const done = (r) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        resolve(r);
-      };
-      let child;
-      try {
-        child = spawn(winget, args, { windowsHide: true });
-      } catch (err) {
-        done({ code: -1, error: (err && err.message) || String(err) });
-        return;
-      }
-      /* UAC 弹窗可能一直等用户点“是”，没有超时会让 installing 集合永远占着。 */
-      timer = setTimeout(() => {
-        try { child.kill(); } catch (err) { /* 已经退出 */ }
-        done({ code: -1, error: '安装超时（10 分钟）；如果弹出了系统权限窗口，请允许后重试' });
-      }, 10 * 60 * 1000);
-      let lastEmit = 0;
-      const onData = (buf) => {
-        const text = stripAnsi(buf.toString('utf8'));
-        tail = (tail + text).slice(-4000);
-        const now = Date.now();
-        const m = text.match(/(\d{1,3})\s*%/);
-        if (now - lastEmit > 250) {
-          lastEmit = now;
-          if (m) emit({ phase: 'installing', percent: Math.max(0, Math.min(100, Number(m[1]))) });
-          else emit({ phase: 'installing', message: '正在安装，请稍候…' });
-        }
-      };
-      child.stdout.on('data', onData);
-      child.stderr.on('data', onData);
-      child.on('error', (err) => done({ code: -1, error: (err && err.message) || String(err) }));
-      child.on('close', (code) => done({ code }));
+    handle(CH.SUPER.OPEN_WITH_DIALOG, async (e, p) => {
+        if (typeof p !== 'string' || !path.isAbsolute(p))
+            throw new Error('需要绝对路径');
+        const st = await fsp.stat(p);
+        assertNotIntroOnly(p, st.isDirectory());
+        await spawnChecked('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], { detached: true, stdio: 'ignore' });
+        return true;
     });
-
-    installing.delete(appId);
-    detectCache = { at: 0, map: null };
-    let detected = detectAll(true);
-    /* 安装成功的软件可能把路径注册到 App Paths，而不是装进固定目录。
-     * detectAll(true) 只是启动预热，不能假设它已经完成；这里等一次
-     * 注册表查询落地再判断，否则会把装好的软件误报成“找不到路径”。 */
-    if (result.code === 0 && !detected[appId]) {
-      try {
-        await warmRegistry();
-        detected = detectAll(false);
-      } catch (err) { /* 注册表不可用时仍按固定路径判断 */ }
+    /* winget 位置：优先标准别名，再用 where.exe 兜底。
+     * 打包成 MSIX 时 PATH 可能不完整，所以不能只依赖 spawn('winget')。 */
+    let wingetPathCache = null;
+    async function findWinget() {
+        if (wingetPathCache)
+            return wingetPathCache;
+        const localBase = envVal('LOCALAPPDATA');
+        const local = localBase
+            ? path.join(localBase, 'Microsoft', 'WindowsApps', 'winget.exe')
+            : '';
+        if (local && fs.existsSync(local)) {
+            wingetPathCache = local;
+            return local;
+        }
+        const found = await new Promise((resolve) => {
+            const child = (0, child_process_1.spawn)('where.exe', ['winget'], { windowsHide: true });
+            let out = '';
+            child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+            child.on('error', () => resolve(null));
+            child.on('close', (code) => {
+                if (code !== 0)
+                    return resolve(null);
+                const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+                resolve(first || null);
+            });
+        });
+        /* 只缓存成功路径：用户中途装好 App Installer 后，下次点安装还能找到。 */
+        if (found)
+            wingetPathCache = found;
+        return found;
     }
-    if (result.code === 0 && detected[appId]) {
-      emit({ phase: 'done', percent: 100, message: '安装完成' });
-      return { ok: true, installed: true, exePath: detected[appId] };
+    function stripAnsi(s) {
+        return String(s || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
     }
-    if (result.code === 0) {
-      emit({ phase: 'done', message: '安装完成，但没有找到程序路径' });
-      return { ok: true, installed: false, needsCheck: true, error: '安装完成，但没有找到程序路径；请重试打开' };
-    }
-    const err = result.error || tail.trim().split(/\r?\n/).slice(-3).join('\n') || '安装失败';
-    emit({ phase: 'error', message: err });
-    return { ok: false, fallback: true, officialUrl: app.officialUrl, error: err };
-  });
+    /* 安装推荐软件。只接受目录里的 appId；没有 wingetId 的软件回退官网。
+     *
+     * 进度：winget 的输出不稳定（有时有百分比，有时只有转圈），所以
+     *   · 能解析到百分比就发 percent；
+     *   · 否则只发阶段文案，界面显示不确定进度。
+     * 不用 `--silent` 的安装器可能弹自己的窗口；nullsoft 的 /S 足够安静。
+     */
+    handle(CH.SUPER.INSTALL, async (e, appId) => {
+        const app = AppCatalog.get(appId);
+        if (!app)
+            throw new Error('不在推荐软件目录里的应用：' + appId);
+        if (!app.wingetId) {
+            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这个软件需要从官网下载' };
+        }
+        if (detectAll(false)[appId])
+            return { ok: true, installed: true, already: true };
+        if (installing.has(appId))
+            return { ok: false, busy: true, error: '这个软件正在安装，请稍候' };
+        const winget = await findWinget();
+        if (!winget) {
+            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这台电脑没有可用的 winget，请从官网下载' };
+        }
+        installing.add(appId);
+        const emit = (data) => {
+            try {
+                send(CH.SUPER.INSTALL_PROGRESS, Object.assign({ appId }, data));
+            }
+            catch (err) { /* 窗口关了就不推 */ }
+        };
+        emit({ phase: 'starting', message: '正在准备安装…' });
+        const args = [
+            'install', '--id', app.wingetId, '--exact',
+            '--silent', '--accept-package-agreements', '--accept-source-agreements',
+            '--disable-interactivity',
+        ];
+        let tail = '';
+        const result = await new Promise((resolve) => {
+            let settled = false;
+            let timer = null;
+            const done = (r) => {
+                if (settled)
+                    return;
+                settled = true;
+                if (timer)
+                    clearTimeout(timer);
+                resolve(r);
+            };
+            let child;
+            try {
+                child = (0, child_process_1.spawn)(winget, args, { windowsHide: true });
+            }
+            catch (err) {
+                done({ code: -1, error: errText(err) });
+                return;
+            }
+            /* UAC 弹窗可能一直等用户点“是”，没有超时会让 installing 集合永远占着。 */
+            timer = setTimeout(() => {
+                try {
+                    child.kill();
+                }
+                catch (err) { /* 已经退出 */ }
+                done({ code: -1, error: '安装超时（10 分钟）；如果弹出了系统权限窗口，请允许后重试' });
+            }, 10 * 60 * 1000);
+            let lastEmit = 0;
+            const onData = (buf) => {
+                const text = stripAnsi(buf.toString('utf8'));
+                tail = (tail + text).slice(-4000);
+                const now = Date.now();
+                const m = text.match(/(\d{1,3})\s*%/);
+                if (now - lastEmit > 250) {
+                    lastEmit = now;
+                    if (m)
+                        emit({ phase: 'installing', percent: Math.max(0, Math.min(100, Number(m[1]))) });
+                    else
+                        emit({ phase: 'installing', message: '正在安装，请稍候…' });
+                }
+            };
+            child.stdout.on('data', onData);
+            child.stderr.on('data', onData);
+            child.on('error', (err) => done({ code: -1, error: errText(err) }));
+            child.on('close', (code) => done({ code }));
+        });
+        installing.delete(appId);
+        detectCache = { at: 0, map: null };
+        let detected = detectAll(true);
+        /* 安装成功的软件可能把路径注册到 App Paths，而不是装进固定目录。
+         * detectAll(true) 只是启动预热，不能假设它已经完成；这里等一次
+         * 注册表查询落地再判断，否则会把装好的软件误报成“找不到路径”。 */
+        if (result.code === 0 && !detected[appId]) {
+            try {
+                await warmRegistry();
+                detected = detectAll(false);
+            }
+            catch (err) { /* 注册表不可用时仍按固定路径判断 */ }
+        }
+        if (result.code === 0 && detected[appId]) {
+            emit({ phase: 'done', percent: 100, message: '安装完成' });
+            return { ok: true, installed: true, exePath: detected[appId] };
+        }
+        if (result.code === 0) {
+            emit({ phase: 'done', message: '安装完成，但没有找到程序路径' });
+            return { ok: true, installed: false, needsCheck: true, error: '安装完成，但没有找到程序路径；请重试打开' };
+        }
+        const err = result.error || tail.trim().split(/\r?\n/).slice(-3).join('\n') || '安装失败';
+        emit({ phase: 'error', message: err });
+        return { ok: false, fallback: true, officialUrl: app.officialUrl, error: err };
+    });
 };

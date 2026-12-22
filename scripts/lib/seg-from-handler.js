@@ -49,7 +49,7 @@ function handlerIndex(mainSrc, channel) {
   if (!key) return -1;
   /* 别名可能是 CH / dirMoveCh / 任何标识符，都能匹配。
    * 通道名里的冒号在常量路径里已经变成点，正则只需转义点。 */
-  const re = new RegExp('handle\\(\\s*[A-Za-z_$][\\w$]*\\.' + key.split('.').join('\\.') + '\\s*,');
+  const re = new RegExp('handle\\(\\s*(?:[A-Za-z_$][\\w$]*\\.)+' + key.split('.').join('\\.') + '\\s*,');
   const m = re.exec(mainSrc);
   return m ? m.index : -1;
 }

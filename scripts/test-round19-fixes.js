@@ -75,7 +75,7 @@ t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', ()
   const blk = seg(src, 'if (!recSegs.length)', 'let degraded = null;');
   /* 锁的是：早退分支直接 return，recOpts 留着 → 下次开始录制被
    * 「已有录制会话进行中」挡住，只能重启应用。 */
-  has(blk, /recOpts = null; recSegs = \[\]; recSegDir = null; recOwner = null; recDeath = null;(?: recOut = null;)?/, '早退分支没有复位录制会话状态');
+  has(blk, /recOpts = null;\s*recSegs = \[\];\s*recSegDir = null;\s*recOwner = null;\s*recDeath = null;(?:\s*recOut = null;)?/, '早退分支没有复位录制会话状态');
   has(blk, /fsp\.rm\(emptyDir/, '早退分支留下了空的录屏分段目录');
 });
 
@@ -117,7 +117,9 @@ t('S7 path-guard：删除与覆盖都拦"另一个用户 home 深处"', () => {
   has(src, /function inOtherUserHome\(lower, b\)/, 'inOtherUserHome 判定丢失');
   const del = seg(src, 'function checkDeletable', 'function checkOverwritable');
   has(del, /inOtherUserHome\((?:normalizeForCompare\(abs\)|canon), ub\)/, '删除侧没有拦另一个用户的家目录深处');
-  const ow = seg(src, 'function checkOverwritable', 'module.exports');
+  const owStart = src.indexOf('function checkOverwritable');
+  assert.ok(owStart >= 0, '锁的是：找不到 checkOverwritable 定义');
+  const ow = src.slice(owStart);
   has(ow, /inOtherUserHome\((?:normalizeForCompare\(abs\)|canon), usersBoundary\(\)\)/, '覆盖侧没有拦另一个用户的家目录深处');
 });
 

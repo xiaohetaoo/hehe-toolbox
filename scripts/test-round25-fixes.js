@@ -129,7 +129,7 @@ t('R25-10 空目录扫描/垃圾扫描不跟随 junction', () => {
   const code = srcText('ipc/fs-ops.js');
   const empty = code.slice(code.indexOf('CH.FS.SCAN_EMPTY_DIRS'), code.indexOf('CH.FS.DELETE_EMPTY'));
   /* 锁的是：R25-10 空目录扫描/垃圾扫描不跟随 junction（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */
-  assert.ok(/if \(d\.isSymbolicLink\(\)\) \{ hasFile = true; continue; \}/.test(empty),
+  assert.ok(/if \(d\.isSymbolicLink\(\)\) \{\s*hasFile = true;\s*continue;\s*\}/.test(empty),
     'scan-empty-dirs 会递归进 junction');
   const junk = code.slice(code.indexOf('CH.FS.SCAN_JUNK'), code.indexOf('CH.FS.CLEAN_JUNK'));
   /* 锁的是：R25-10 空目录扫描/垃圾扫描不跟随 junction（该入口未导出/需真实环境，行为断言无法直接注入，详见 docs/review-round25.md）。 */

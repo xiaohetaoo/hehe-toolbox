@@ -733,7 +733,7 @@ t('R41-01 写文件的 IPC 必须拒绝空 base64，不能静默产出 0 字节�
   /* 锁的是：非字符串要先于空串判断，否则 undefined 仍会落到 Buffer.from 抛英文 TypeError。 */
   assert.ok(/if \(typeof b64 !== 'string'\)/.test(s), 'WRITE_FILE_B64 未校验类型');
   /* 锁的是：空串是最常见的失败形态（"data:,".split(',')[1] === ''）。 */
-  assert.ok(/if \(!b64\) throw new Error\('写入内容为空/.test(s), 'WRITE_FILE_B64 未拒绝空内容');
+  assert.ok(/if \(!b64\)\s*throw new Error\('写入内容为空/.test(s), 'WRITE_FILE_B64 未拒绝空内容');
   /* 锁的是：校验不能把正常路径改坏，落盘仍必须走原子写。 */
   assert.ok(/Buffer\.from\(b64, 'base64'\)/.test(s) && /writeFileAtomic/.test(s), '正常写入路径被破坏');
 });
@@ -1994,7 +1994,7 @@ t('R141-01 音视频转换的时间输入要接受界面占位符的 mm:ss', () 
   /* 锁的是：CONVERT 分支仍用 Number(opts.ss) 就会把 00:30 判成非法。 */
   assert.ok(!/Number\(opts\.(?:ss|to)\)/.test(src), '时间参数仍在直接 Number()');
   /* 锁的是：超长数字串 Number() 会变成 Infinity，必须在解析器里先判有限。 */
-  assert.ok(/const n = Number\(s\);\s*if \(Number\.isFinite\(n\)\) return n;/.test(src), '纯数字时间没有做有限数判断');
+  assert.ok(/const n = Number\(s\);\s*if \(Number\.isFinite\(n\)\)\s*return n;/.test(src), '纯数字时间没有做有限数判断');
   /* 锁的是：两个时间参数都必须走解析器，不能只改一个。 */
   assert.ok(/parseTimeSpec\(opts\.ss[\s\S]{0,80}parseTimeSpec\(opts\.to/.test(src), '时间参数没有全部走解析器');
   /* 锁的是：视频截帧的时间框占位符是 00:01:30，仍用 Number(ss) 会直接报错。 */
@@ -2163,7 +2163,7 @@ t('R160-01 录屏会话结束后不能留下上一条 recOut', () => {
   const src = srcText('ipc/media-ffmpeg.js');
   /* 锁的是：START 回滚、STOP 无分段早退、STOP 正常收尾三处都必须清 recOut，
    * 否则下一次无分段的 STOP 会把上一条录像路径当成“已保存”。 */
-  const hits = (src.match(/recOpts = null; recSegs = \[\]; recSegDir = null;(?: recProc = null;)? recOwner = null; recDeath = null; recOut = null;/g) || []).length;
+  const hits = (src.match(/recOpts = null;\s*recSegs = \[\];\s*recSegDir = null;(?:\s*recProc = null;)?\s*recOwner = null;\s*recDeath = null;\s*recOut = null;/g) || []).length;
   assert.ok(hits >= 3, '录屏会话状态复位处没有全部清掉 recOut，实际 ' + hits + ' 处');
 });
 

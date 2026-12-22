@@ -83,6 +83,11 @@ function registered() {
       const key = m[1] + '.' + m[2];
       if (chTable[key]) set.add(chTable[key]);
     }
+    /* TS 编译产物保留命名空间导入：handle(channels_1.CHANNELS.APP.GET_INFO, ...) */
+    for (const m of s.matchAll(/handle\((?:channels_1\.)?CHANNELS\.([A-Z0-9_]+)\.([A-Z0-9_]+)\s*,/g)) {
+      const key = m[1] + '.' + m[2];
+      if (chTable[key]) set.add(chTable[key]);
+    }
   }
   return set;
 }

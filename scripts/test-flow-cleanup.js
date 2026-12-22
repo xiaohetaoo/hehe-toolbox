@@ -80,7 +80,9 @@ t('SP10-1 madePaths 提到 handler 作用域（后置失败也能访问）', () 
    * madePaths 在实现里，所以从实现起算（包装层只有十行）。 */
   const i = fso.indexOf('async function splitFileImpl');
   assert.ok(i > 0, '找不到 splitFileImpl');
-  const seg = fso.slice(i, i + 1000);
+  const segEnd = fso.indexOf('await new Promise', i);
+  assert.ok(segEnd > i, '找不到 splitFileImpl 内的首个 Promise');
+  const seg = fso.slice(i, segEnd);
   /* 锁的是：madePaths 留在 Promise 内 —— 后面两处失败访问不到，
    * 留下 N 个孤儿分片。 */
   assert.ok(/const madePaths = \[\];/.test(seg), 'madePaths 没有提到 handler 作用域');
@@ -97,7 +99,7 @@ t('SP10-2 后置的校验与写清单包在 try/catch 里，失败逐片清理',
   const seg = fso.slice(i, j);
   /* 锁的是：writtenBytes 校验抛错时没人清分片。 */
   assert.ok(/writtenBytes !== st\.size/.test(seg), '找不到字节数校验');
-  assert.ok(/\} catch \(err\) \{[\s\S]{0,400}?for \(const fp of madePaths\) \{ try \{ fs\.unlinkSync\(fp\); \}/.test(seg),
+  assert.ok(/\}\s*catch \(err\) \{[\s\S]{0,400}?for \(const fp of madePaths\) \{\s*try \{\s*fs\.unlinkSync\(fp\);/ .test(seg),
     '后置失败没有逐片 unlink');
   /* 锁的是：清理后不把数组置空 —— 上层若再抛会重复 unlink，噪音。 */
   assert.ok(/madePaths\.length = 0;/.test(seg), '清理后没有清空 madePaths');
@@ -108,7 +110,7 @@ t('SP10-3 只清理"本次确实创建成功"的分片（不误删别人已有�
   const seg = fso.slice(i, i + 3400);
   /* 锁的是：在 createWriteStream 之后立刻 push ——
    * EEXIST 时那个**别人已有的**同名分片会被当成"本次产出"删掉。 */
-  assert.ok(/ws\.on\('open', \(\) => \{ if \(!settled\) madePaths\.push\(partPath\); \}\)/.test(seg),
+  assert.ok(/ws\.on\('open', \(\) => \{ if \(!settled\)\s*madePaths\.push\(partPath\); \}\)/.test(seg),
     '分片路径不是在 open 事件里登记的');
 });
 

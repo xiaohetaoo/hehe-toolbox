@@ -640,7 +640,7 @@ t('问题1：collectLockProbe 只收 isFile()，且不跟随链接', () => {
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const fn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/);
+  const fn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n(?: {4})?\}/);
   assert.ok(fn, '找不到 collectLockProbe');
   const code = stripComments(fn[0]);
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
@@ -650,7 +650,7 @@ t('问题1：collectLockProbe 只收 isFile()，且不跟随链接', () => {
   /* 锁的是：「问题1：collectLockProbe 只收 isFile()，且不跟随链接」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/if \(!ent\.isFile\(\)\) continue;/.test(code),
+  assert.ok(/if \(!ent\.isFile\(\)\)\s*continue;/.test(code),
     '必须只收普通文件 —— 目录/junction 会让整批查询 ERR 5');
 });
 
@@ -684,7 +684,7 @@ t('问题1（行为）：含 junction 的目录，collectLockProbe 不会把链�
   /* 锁的是：「问题1（行为）：含 junction 的目录，collectLockProbe 不会把链接注册进去」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-    const srcFn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n\}/)[0];
+    const srcFn = mainSrc.match(/async function collectLockProbe\(dir\)[\s\S]*?\n(?: {4})?\}/)[0];
     const fsp = fs.promises;
     const fn = new Function('fsp', 'path', srcFn + '\nreturn collectLockProbe;')(fsp, path);
     const r = await fn(src);

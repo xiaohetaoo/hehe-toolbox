@@ -7,5 +7,8 @@
   "lib/csv-table.ts": "CsvTable",
   "lib/hotkey.ts": "Hotkey",
   "lib/super-drop-prefs.ts": "SuperDropPrefs",
-  "lib/tray-actions.ts": "TrayActions"
+  "lib/tray-actions.ts": "TrayActions",
+  "lib/jsonpath.ts": "JsonPath",
+  "lib/yaml-codec.ts": "YamlCodec",
+  "lib/toml-codec.ts": "TomlCodec"
 }

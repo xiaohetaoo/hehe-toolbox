@@ -198,11 +198,11 @@ t('20 update:apply：并发调用要被挡住（连点两次会跑两份替换�
   /* 锁的是：并发 apply 会同时跑两份替换脚本，互相覆盖 exe。 */
   assert.ok(/updateApplying/.test(seg), '缺少升级单飞标志');
   /* 锁的是：第二次调用没有直接拒绝（会真的再起一份脚本）。 */
-  assert.ok(/if \(updateApplying\) throw/.test(seg), '第二次调用应直接拒绝');
+  assert.ok(/if \(updateApplying\)\s*throw/.test(seg), '第二次调用应直接拒绝');
   /* 锁的是：校验失败要能重试：commit 之前的错误必须放开标志。 */
   assert.ok(/updateApplyingCommitted/.test(seg), '需要区分「已启动替换脚本」与「还没开始」');
   /* 锁的是：前置错误后标志没放开 —— 用户第一次失败就再也点不动。 */
-  assert.ok(/if \(!updateApplyingCommitted\) updateApplying = false;/.test(seg),
+  assert.ok(/if \(!updateApplyingCommitted\)\s*updateApplying = false;/.test(seg),
     '校验失败等前置错误应放开标志，让用户能重试');
 });
 

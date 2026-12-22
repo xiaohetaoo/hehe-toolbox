@@ -10,7 +10,7 @@
     "max": 16
   },
   "ipc/dir-acl-links.js": {
-    "lines": 1265,
+    "lines": 1391,
     "over": 8,
     "max": 62
   },
@@ -20,7 +20,7 @@
     "max": 27
   },
   "ipc/file-actions.js": {
-    "lines": 630,
+    "lines": 718,
     "over": 2,
     "max": 39
   },
@@ -30,12 +30,12 @@
     "max": 58
   },
   "ipc/fs-ops.js": {
-    "lines": 1204,
+    "lines": 1613,
     "over": 5,
     "max": 44
   },
   "ipc/media-ffmpeg.js": {
-    "lines": 1278,
+    "lines": 1568,
     "over": 10,
     "max": 55
   },
@@ -75,7 +75,7 @@
     "max": 23
   },
   "ipc/update.js": {
-    "lines": 709,
+    "lines": 740,
     "over": 2,
     "max": 43
   },
@@ -485,7 +485,7 @@
     "max": 17
   },
   "lib/jsonpath.js": {
-    "lines": 386,
+    "lines": 520,
     "over": 4,
     "max": 35
   },
@@ -515,7 +515,7 @@
     "max": 46
   },
   "lib/path-guard.js": {
-    "lines": 761,
+    "lines": 765,
     "over": 2,
     "max": 34
   },
@@ -570,7 +570,7 @@
     "max": 19
   },
   "lib/toml-codec.js": {
-    "lines": 438,
+    "lines": 590,
     "over": 6,
     "max": 46
   },
@@ -585,7 +585,7 @@
     "max": 17
   },
   "lib/yaml-codec.js": {
-    "lines": 408,
+    "lines": 524,
     "over": 6,
     "max": 22
   }
