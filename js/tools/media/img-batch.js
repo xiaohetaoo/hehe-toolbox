@@ -64,6 +64,145 @@ register({ i18n: true,
       const prog = progressEl(); prog.hide();
       const status = h('span', { class: 'field-hint' }, '');
       const preview = div('');
+      function computeBatchSize(img, wReq, hReq, scale) {
+        let w = img.naturalWidth, h2 = img.naturalHeight;
+        if (wReq || hReq) {
+          if (wReq && hReq) { w = wReq; h2 = hReq; }
+          else if (wReq) { w = wReq; h2 = Math.max(1, Math.round(w * img.naturalHeight / img.naturalWidth)); }
+          else { h2 = hReq; w = Math.max(1, Math.round(h2 * img.naturalWidth / img.naturalHeight)); }
+        } else if (scale !== 100) { w = Math.round(w * scale / 100); h2 = Math.round(h2 * scale / 100); }
+        /* 【缩小百分比会把小图算成 0 像素】scale 最小 10%，1–4px 的图
+         * Math.round 后是 0，canvas.width=0 会让 toDataURL 直接抛
+         * IndexSizeError，整张记成失败。尺寸下限固定为 1。 */
+        return { w: Math.max(1, w), h: Math.max(1, h2) };
+      }
+      function assertBatchCanvas(outW, outH) {
+        /* 【画布面积要设上限】宽高框只夹到 16384，两个都填满就是
+         * 268M 像素 ≈ 1 GB canvas，渲染进程会直接 OOM（窗口白屏）。
+         * 与「图片拼接」同一口径，超限按单张失败说明，不拖垮整批。 */
+        /* 【单边也要设上限】面积守卫挡不住 50000×1 这种窄长输出：
+         * 面积只有 5 万，但 canvas 单边超过 Chromium 的 32767 上限，
+         * width 赋值/编码会失败。先按单边拒绝，文案给出可操作建议。 */
+        if (outW > 32767 || outH > 32767) {
+          throw new Error(T('输出尺寸 {v0}×{v1} 单边过大（超过 32767 像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
+        }
+        if (outW * outH > 268435456) {
+          throw new Error(T('输出尺寸 {v0}×{v1} 过大（超过 2.68 亿像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
+        }
+      }
+      function batchMimeFor(fmtOpt, p) {
+        if (fmtOpt !== 'keep') return fmtOpt;
+        const ext = p.split('.').pop().toLowerCase();
+        return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      }
+      function batchOutName(p, mime) {
+        /* 【输出名必须带上真实扩展名】
+         * 原来是 `名字.replace(/\.\w+$/, 目标扩展名)`：源文件没有扩展名时
+         * （截图另存、从别的程序导出的临时图）正则不命中，文件名原样保留，
+         * 结果是一份 JPEG 字节、却没有 .jpg 的文件 —— 资源管理器不认它，
+         * 用户以为"处理失败"，其实是成功写盘了。 */
+        const baseName = p.split(/[\\/]/).pop();
+        const wantExt = mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
+        return baseName.replace(/\.[^.]+$/, '') + wantExt;
+      }
+      function resetBatchUi() {
+        running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true;
+      }
+      async function ensureBatchOutDir(batchToken) {
+        let outDir = outDirIn.value.trim();
+        if (!outDir) outDir = window.PathText.dirname(picker.paths[0]) + '/hehe-processed';
+        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) {
+          if (batchToken !== batchRunSeq) return null;
+          resetBatchUi();
+          toast(T('创建输出目录失败：') + window.api.errText(e), 'error');
+          return null;
+        }
+        return outDir;
+      }
+      async function processBatchImage(p, opts, outDir, batchToken) {
+        const img = await loadImg(p);
+        const size = computeBatchSize(img, opts.wReq, opts.hReq, opts.scaleOpt);
+        const rot = opts.rotOpt;
+        const outW = (rot === 90 || rot === 270) ? size.h : size.w;
+        const outH = (rot === 90 || rot === 270) ? size.w : size.h;
+        assertBatchCanvas(outW, outH);
+        const canvas = document.createElement('canvas');
+        canvas.width = outW; canvas.height = outH;
+        const ctx = window.Canvas2d.get(canvas);
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate(rot * Math.PI / 180);
+        ctx.drawImage(img, -size.w / 2, -size.h / 2, size.w, size.h);
+        const mime = batchMimeFor(opts.fmtOpt, p);
+        const dataUrl = canvas.toDataURL(mime, opts.qualityOpt);
+        /* 【编码完再判一次停止】循环开头只能挡住"下一张"，而一张 4000×3000
+         * 的图解码 + 编码可能耗时数秒。用户点「停止」或切页发生在这一段时间里时，
+         * 原来仍会把这一张写盘 —— 但此时状态行已经写"已停止"，磁盘上却多出一个文件。 */
+        if (cancelFlag || batchToken !== batchRunSeq) return { stopped: true };
+        const name = batchOutName(p, mime);
+        const outPath = outDir.replace(/[\\/]$/, '') + '/' + name;
+        // 输出路径必须唯一：既要防止盖掉**输入原图**（输出目录选成原目录、
+        // 格式不变时输出名与原名相同），也要防止盖掉**目录里已有的同名文件**
+        // （例如 a.png 转 jpg 时会盖掉原本就存在的 a.jpg，
+        //  或上一轮的输出 a.jpg 被这一轮冲掉）。
+        // fs:unique-path 在目标不存在时原样返回，所以无损。
+        const finalPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
+        /* UNIQUE_PATH 期间点停止/切页：这一张不再落盘。 */
+        if (cancelFlag || batchToken !== batchRunSeq) return { stopped: true };
+        await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, finalPath, dataUrl.split(',')[1]);
+        /* 写盘期间点停止/切页：这一张已经写出去了，但不能再把结果记成完成。 */
+        if (cancelFlag || batchToken !== batchRunSeq) return { stopped: true };
+        return { ok: true, name, finalPath };
+      }
+      async function appendBatchResult(p, r, batchToken) {
+        preview.appendChild(div('form-row', h('span', { class: 'tag tag-green' }, '✓'), h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, r.name)));
+        /* 【尺寸是附加信息，读不到就算了】原来两次 STAT 夹在 ok++ 与追加之间，
+         * 任何一次抛错（原图恰好在这一瞬间被删/移动）都会落到下面的 catch 里
+         * fail++ —— 而 ok++ 已经执行过，于是同一张图 +1 成功又 +1 失败：
+         * 底部「成功 N / 失败 M」之和大于总数，「剩余 X 张」还会算成负数。
+         * 写盘成功就是成功，尺寸读不到就不显示。
+         * （与第五轮 target-size 的「音视频成功数被算两遍」是同一类缺陷。） */
+        try {
+          const origSize = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
+          const newSize = (await invoke(Channels.CHANNELS.FS.STAT, r.finalPath)).size;
+          /* 这两次 STAT 期间也可能切页：补尺寸同样要看轮次，别写进复用页面。 */
+          if (!cancelFlag && batchToken === batchRunSeq && preview.lastElementChild) {
+            preview.lastElementChild.appendChild(h('span', { class: 'field-hint' }, `${fmtBytes(origSize)} → ${fmtBytes(newSize)}（${newSize <= origSize ? '-' : '+'}${Math.abs((1 - newSize / origSize) * 100).toFixed(0)}%）`));
+          }
+        } catch (e) { /* 尺寸读不到不影响这一张的成功判定 */ }
+      }
+      function announceBatchDone(ok, fail, paths, outDir) {
+        /* 【点了停止就不能说"完成"】停在第 3 张也报"处理完成"会让人以为整批都做了 */
+        if (cancelFlag) {
+          const leftN = paths.length - ok - fail;
+          S.set(status, 'cancelled', T('已停止：成功 {v0}，失败 {v1}，剩余 {v2} 张未处理，已输出的文件在 {v3}', { v0: ok, v1: fail, v2: leftN, v3: outDir }));
+          toast(T('已停止（已处理 {v0} 张，剩余 {v1} 张未处理）', { v0: ok + fail, v1: leftN }), 'warn');
+        } else {
+          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}，输出目录 {v2}', { v0: ok, v1: fail, v2: outDir }));
+          toast(T('处理完成（{v0} 成功 / {v1} 失败）', { v0: ok, v1: fail }), fail ? 'warn' : 'success');
+        }
+      }
+      async function runBatchLoop(paths, opts, outDir, batchToken) {
+        let ok = 0, fail = 0;
+        for (let i = 0; i < paths.length; i++) {
+          if (cancelFlag || batchToken !== batchRunSeq) break;   // 用户点了停止，或已离开页面
+          prog.set((i + 1) / paths.length * 100);
+          S.set(status, 'running', T('处理中 {v0}/{v1}…', { v0: i + 1, v1: paths.length }));
+          const p = paths[i];
+          try {
+            const r = await processBatchImage(p, opts, outDir, batchToken);
+            if (r.stopped) break;
+            ok++;
+            /* 写盘后立刻复查并追加结果行（R30-18 锁的正是"复查必须在追加之前"）。 */
+            if (cancelFlag || batchToken !== batchRunSeq) break;
+            await appendBatchResult(p, r, batchToken);
+          } catch (e) {
+            if (cancelFlag || batchToken !== batchRunSeq) break;
+            fail++;
+            preview.appendChild(div('form-row', h('span', { class: 'tag tag-red' }, '✗'), h('span', { style: { fontSize: '12px' } }, p), h('span', { class: 'field-err' }, window.api.errText(e))));
+          }
+        }
+        return { ok, fail, stale: batchToken !== batchRunSeq };
+      }
       async function run() {
         if (running) return; // 防重入：双击「开始」会并发跑两遍
         if (!picker.count) return toast(T('请先选择图片'), 'warn');
@@ -93,136 +232,33 @@ register({ i18n: true,
         prog.show();
         stopBtn.disabled = false;
         picker.setLocked(true);
-        let outDir = outDirIn.value.trim();
         const paths = picker.paths.slice();
         /* 参数在开跑时快照：处理期间用户改缩放/旋转/格式/质量不能只影响后半批。
            （参数控件不锁，允许先调好下一轮参数，但不能侵入正在跑的这一批。） */
-        const scaleOpt = Math.min(500, Math.max(10, parseInt(scaleIn.value) || 100));
-        const rotOpt = parseInt(rotateSel.value) || 0;
-        const fmtOpt = fmtSel.value;
-        const qualityOpt = Math.min(100, Math.max(10, parseInt(qualityIn.value) || 85)) / 100;
-        if (!outDir) {
-          const firstDir = window.PathText.dirname(paths[0]);
-          outDir = firstDir + '/hehe-processed';
-          try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast(T('创建输出目录失败：') + window.api.errText(e), 'error'); }
-        } else { try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (batchToken !== batchRunSeq) return; running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true; return toast(T('创建输出目录失败：') + window.api.errText(e), 'error'); } }
+        const opts = {
+          wReq, hReq,
+          scaleOpt: Math.min(500, Math.max(10, parseInt(scaleIn.value) || 100)),
+          rotOpt: parseInt(rotateSel.value) || 0,
+          fmtOpt: fmtSel.value,
+          qualityOpt: Math.min(100, Math.max(10, parseInt(qualityIn.value) || 85)) / 100
+        };
+        const outDir = await ensureBatchOutDir(batchToken);
+        if (!outDir) return;
         /* 建目录期间切页：不再清空预览/写状态，也不启动这一轮。 */
         if (batchToken !== batchRunSeq) return;
-        let ok = 0, fail = 0;
         preview.innerHTML = '';
         S.set(status, 'running', T('处理中 0/{v0}…', { v0: paths.length }));
         try {
-        for (let i = 0; i < paths.length; i++) {
-          if (cancelFlag || batchToken !== batchRunSeq) break;   // 用户点了停止，或已离开页面
-          prog.set((i + 1) / paths.length * 100);
-          S.set(status, 'running', T('处理中 {v0}/{v1}…', { v0: i + 1, v1: paths.length }));
-          const p = paths[i];
-          try {
-            const img = await loadImg(p);
-            const canvas = document.createElement('canvas');
-            let w = img.naturalWidth, h2 = img.naturalHeight;
-            const scale = scaleOpt;
-            if (wReq || hReq) {
-              if (wReq && hReq) { w = wReq; h2 = hReq; }
-              else if (wReq) { w = wReq; h2 = Math.max(1, Math.round(w * img.naturalHeight / img.naturalWidth)); }
-              else { h2 = hReq; w = Math.max(1, Math.round(h2 * img.naturalWidth / img.naturalHeight)); }
-            } else if (scale !== 100) { w = Math.round(w * scale / 100); h2 = Math.round(h2 * scale / 100); }
-            /* 【缩小百分比会把小图算成 0 像素】scale 最小 10%，1–4px 的图
-             * Math.round 后是 0，canvas.width=0 会让 toDataURL 直接抛
-             * IndexSizeError，整张记成失败。尺寸下限固定为 1。 */
-            w = Math.max(1, w); h2 = Math.max(1, h2);
-            const rot = rotOpt;
-            const outW = (rot === 90 || rot === 270) ? h2 : w;
-            const outH = (rot === 90 || rot === 270) ? w : h2;
-            /* 【画布面积要设上限】宽高框只夹到 16384，两个都填满就是
-             * 268M 像素 ≈ 1 GB canvas，渲染进程会直接 OOM（窗口白屏）。
-             * 与「图片拼接」同一口径，超限按单张失败说明，不拖垮整批。 */
-            /* 【单边也要设上限】面积守卫挡不住 50000×1 这种窄长输出：
-             * 面积只有 5 万，但 canvas 单边超过 Chromium 的 32767 上限，
-             * width 赋值/编码会失败。先按单边拒绝，文案给出可操作建议。 */
-            if (outW > 32767 || outH > 32767) {
-              throw new Error(T('输出尺寸 {v0}×{v1} 单边过大（超过 32767 像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
-            }
-            if (outW * outH > 268435456) {
-              throw new Error(T('输出尺寸 {v0}×{v1} 过大（超过 2.68 亿像素），请调小宽高或缩放比例', { v0: outW, v1: outH }));
-            }
-            canvas.width = outW; canvas.height = outH;
-            const ctx = window.Canvas2d.get(canvas);
-            ctx.translate(canvas.width / 2, canvas.height / 2);
-            ctx.rotate(rot * Math.PI / 180);
-            ctx.drawImage(img, -w / 2, -h2 / 2, w, h2);
-            let mime = fmtOpt;
-            if (mime === 'keep') {
-              const ext = p.split('.').pop().toLowerCase();
-              mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-            }
-            const q = qualityOpt;
-            const dataUrl = canvas.toDataURL(mime, q);
-            /* 【编码完再判一次停止】循环开头只能挡住"下一张"，而一张 4000×3000
-             * 的图解码 + 编码可能耗时数秒。用户点「停止」或切页发生在这一段时间里时，
-             * 原来仍会把这一张写盘 —— 但此时状态行已经写"已停止"，磁盘上却多出一个文件。 */
-            if (cancelFlag || batchToken !== batchRunSeq) break;
-            /* 【输出名必须带上真实扩展名】
-             * 原来是 `名字.replace(/\.\w+$/, 目标扩展名)`：源文件没有扩展名时
-             * （截图另存、从别的程序导出的临时图）正则不命中，文件名原样保留，
-             * 结果是一份 JPEG 字节、却没有 .jpg 的文件 —— 资源管理器不认它，
-             * 用户以为"处理失败"，其实是成功写盘了。 */
-            const baseName = p.split(/[\\/]/).pop();
-            const wantExt = mime === 'image/jpeg' ? '.jpg' : mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
-            const name = baseName.replace(/\.[^.]+$/, '') + wantExt;
-            const outPath = outDir.replace(/[\\/]$/, '') + '/' + name;
-            // 输出路径必须唯一：既要防止盖掉**输入原图**（输出目录选成原目录、
-            // 格式不变时输出名与原名相同），也要防止盖掉**目录里已有的同名文件**
-            // （例如 a.png 转 jpg 时会盖掉原本就存在的 a.jpg，
-            //  或上一轮的输出 a.jpg 被这一轮冲掉）。
-            // fs:unique-path 在目标不存在时原样返回，所以无损。
-            const finalPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outPath);
-            /* UNIQUE_PATH 期间点停止/切页：这一张不再落盘。 */
-            if (cancelFlag || batchToken !== batchRunSeq) break;
-            await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, finalPath, dataUrl.split(',')[1]);
-            ok++;
-            /* 写盘后立刻复查并追加结果行（R30-18 锁的正是"复查必须在追加之前"）。 */
-            if (cancelFlag || batchToken !== batchRunSeq) break;
-            preview.appendChild(div('form-row', h('span', { class: 'tag tag-green' }, '✓'), h('span', { style: { flex: '1', fontSize: '12px', wordBreak: 'break-all' } }, name)));
-            /* 【尺寸是附加信息，读不到就算了】原来两次 STAT 夹在 ok++ 与追加之间，
-             * 任何一次抛错（原图恰好在这一瞬间被删/移动）都会落到下面的 catch 里
-             * fail++ —— 而 ok++ 已经执行过，于是同一张图 +1 成功又 +1 失败：
-             * 底部「成功 N / 失败 M」之和大于总数，「剩余 X 张」还会算成负数。
-             * 写盘成功就是成功，尺寸读不到就不显示。
-             * （与第五轮 target-size 的「音视频成功数被算两遍」是同一类缺陷。） */
-            try {
-              const origSize = (await invoke(Channels.CHANNELS.FS.STAT, p)).size;
-              const newSize = (await invoke(Channels.CHANNELS.FS.STAT, finalPath)).size;
-              /* 这两次 STAT 期间也可能切页：补尺寸同样要看轮次，别写进复用页面。 */
-              if (!cancelFlag && batchToken === batchRunSeq && preview.lastElementChild) {
-                preview.lastElementChild.appendChild(h('span', { class: 'field-hint' }, `${fmtBytes(origSize)} → ${fmtBytes(newSize)}（${newSize <= origSize ? '-' : '+'}${Math.abs((1 - newSize / origSize) * 100).toFixed(0)}%）`));
-              }
-            } catch (e) { /* 尺寸读不到不影响这一张的成功判定 */ }
-          } catch (e) {
-            if (cancelFlag || batchToken !== batchRunSeq) break;
-            fail++;
-            preview.appendChild(div('form-row', h('span', { class: 'tag tag-red' }, '✗'), h('span', { style: { fontSize: '12px' } }, p), h('span', { class: 'field-err' }, window.api.errText(e))));
-          }
-        }
-        /* 旧轮收尾不能改写复用页面的状态：新一轮可能已经开始了。 */
-        if (batchToken !== batchRunSeq) return;
-        /* 【点了停止就不能说"完成"】停在第 3 张也报"处理完成"会让人以为整批都做了 */
-        if (cancelFlag) {
-          const leftN = paths.length - ok - fail;
-          S.set(status, 'cancelled', T('已停止：成功 {v0}，失败 {v1}，剩余 {v2} 张未处理，已输出的文件在 {v3}', { v0: ok, v1: fail, v2: leftN, v3: outDir }));
-          toast(T('已停止（已处理 {v0} 张，剩余 {v1} 张未处理）', { v0: ok + fail, v1: leftN }), 'warn');
-        } else {
-          S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}，输出目录 {v2}', { v0: ok, v1: fail, v2: outDir }));
-          toast(T('处理完成（{v0} 成功 / {v1} 失败）', { v0: ok, v1: fail }), fail ? 'warn' : 'success');
-        }
+          const result = await runBatchLoop(paths, opts, outDir, batchToken);
+          /* 旧轮收尾不能改写复用页面的状态：新一轮可能已经开始了。 */
+          if (result.stale) return;
+          announceBatchDone(result.ok, result.fail, paths, outDir);
         } finally {
           // 无论成功、失败还是抛异常，都必须解锁列表并复位按钮状态，
           // 否则一次异常就让整个工具页永久不可用。
           /* 但只复位「自己这一代」：页面离开后新一轮已经开始的，这一步
            * 会把新一轮的 running/prog 一起清掉（旧轮还没真正结束）。 */
-          if (batchToken === batchRunSeq) {
-            running = false; startBtn.disabled = false; prog.hide(); picker.setLocked(false); stopBtn.disabled = true;
-          }
+          if (batchToken === batchRunSeq) resetBatchUi();
         }
       }
       /* 【页面生命周期】交给 lib/page-lifecycle 统一调度。

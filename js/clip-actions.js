@@ -68,112 +68,127 @@
     return null;
   }
 
+  async function panelOpenUrl(analysis) {
+    await window.api.invoke(window.Channels.CHANNELS.SHELL.OPEN_URL, analysis.raw.url);
+    close();
+  }
+  async function panelRevealPath(analysis) {
+    await window.api.invoke(window.Channels.CHANNELS.FS.SHOW_ITEM, analysis.raw.path);
+    close();
+  }
+  async function panelPathProps(analysis) {
+    /* 属性面板没有专门的通道，用现有的 fs:stat 拼一屏基本信息 */
+    await showPathProps(analysis.raw.path, modalEl);
+  }
+  async function panelCopyPath(actionId, analysis) {
+    /* 【三个"复制为…"动作】纯文本变换，直接写剪贴板后关面板。
+     * 复制完自动关：用户要的是内容，不是"已复制"的提示墙。 */
+    const p = String(analysis.raw.path || '');
+    let out = p;
+    if (actionId === 'pathUnix') {
+      /* WSL / Git Bash 都吃正斜杠。UNC 的 \\server\share 转成
+       * //server/share 也合法 —— 一并处理，不做特例。 */
+      out = p.replace(/\\/g, '/');
+    } else if (actionId === 'pathName') {
+      /* 统一走 lib/path-text.js：目录路径带结尾反斜杠时不能得到空串。 */
+      out = window.PathText.basename(p);
+    } else {
+      /* 统一走 lib/path-text.js：C:\foo 的“所在目录”必须是 C:\，
+       * 不能是盘符相对路径 C:。 */
+      out = window.PathText.dirname(p) || p;
+    }
+    const api = window.api;
+    const Ch = window.Channels && window.Channels.CHANNELS;
+    await api.invoke(Ch.CLIP.WRITE_TEXT, out);
+    const shown = out.length > 40 ? out.slice(0, 40) + '…' : out;
+    window.ui.toast(tr('clipAct.copied', { out: shown }, '已复制：' + shown), 'success');
+    close();
+  }
+  function panelImageData(panelClip, analysis) {
+    return panelClip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(panelClip.text) : '');
+  }
+  async function panelImagePin(panelClip, analysis) {
+    /* 优先用面板已经读到的这张图：从输入中转站拖入/粘贴的图片不在
+     * 系统剪贴板里，PIN_CLIPBOARD 会贴错图或直接报「剪贴板中没有图片」。
+     * 只有拿不到 dataUrl 时才回退去读剪贴板。 */
+    const api = window.api;
+    const Ch = window.Channels.CHANNELS;
+    const du = panelImageData(panelClip, analysis);
+    if (du && /^data:image\//i.test(du)) await api.invoke(Ch.SNIP.FINISH, { action: 'pin', dataUrl: du });
+    else await api.invoke(Ch.SNIP.PIN_CLIPBOARD);
+    close();
+  }
+  async function panelImageSave(panelClip, analysis) {
+    const api = window.api;
+    const Ch = window.Channels.CHANNELS;
+    const out = await api.invoke(Ch.DIALOG.SAVE, { title: tr('clipAct.saveTitle', null, '保存剪贴板图片'), defaultPath: 'clipboard.png' });
+    if (!out) return;
+    const du = panelImageData(panelClip, analysis);
+    if (!du) { window.ui.toast(tr('clipAct.noImage', null, '没有可保存的图片'), 'error'); return; }
+    const b64 = String(du).split(',')[1] || '';
+    await api.invoke(Ch.FS.WRITE_FILE_B64, out, b64);
+    window.ui.toast(tr('clipAct.saved', { out }, '已保存：' + out), 'success');
+    close();
+  }
+  async function panelHashHint(analysis) {
+    /* 剪贴板里本来就是哈希值，用户多半是想拿它比对某个文件。
+     * 这里给一句说明而不是假装能做什么 —— 误导比不提供更糟。 */
+    const algo = (analysis.raw && analysis.raw.algo) || '';
+    window.ui.toast(tr('clipAct.hashHint', { algo }, '剪贴板里是 ' + algo + ' 值。用它比对文件请打开「哈希校验」工具'), 'info', 4000);
+    close();
+  }
+  async function runPanelAction(actionId, panelClip, analysis) {
+    const handlers = {
+      urlOpen: () => panelOpenUrl(analysis),
+      pathReveal: () => panelRevealPath(analysis),
+      pathProps: () => panelPathProps(analysis),
+      pathUnix: () => panelCopyPath('pathUnix', analysis),
+      pathName: () => panelCopyPath('pathName', analysis),
+      pathDir: () => panelCopyPath('pathDir', analysis),
+      imgPin: () => panelImagePin(panelClip, analysis),
+      imgSave: () => panelImageSave(panelClip, analysis),
+      hashNone: () => panelHashHint(analysis),
+    };
+    const handler = handlers[actionId];
+    if (!handler) return;
+    /* ---- 面板自己处理的动作（不需要打开工具页） ---- */
+    try {
+      await handler();
+    } catch (e) {
+      window.ui.toast(tr('clipAct.opFail', { e: window.api.errText(e) }, '操作失败：' + window.api.errText(e)), 'error');
+    }
+  }
+  function queueClipForTool(act, toolClip, analysis) {
+    /* 【把内容送进工具页】
+     * 与拖拽共用同一个交接队列（window.__pendingDrop 的兄弟）：
+     * 工具页不知道面板从哪来，它只关心"有没有待处理内容"。 */
+    window.__pendingClip = {
+      /* 【记下目标工具】取用侧 takePendingClip 要按它过滤，见那边说明。 */
+      toolId: act.tool,
+      kind: analysis.kind,
+      text: toolClip.isImage ? '' : String(toolClip.text || ''),
+      dataUrl: panelImageData(toolClip, analysis),
+      raw: analysis.raw || null,
+      at: Date.now(),
+    };
+    close();
+    try { window.App.openTool(act.tool); } catch (e) {
+      /* 目标工具打不开时清掉交接队列，避免之后打开别的工具被旧内容误投。 */
+      window.__pendingClip = null;
+    }
+  }
+
   /** 执行一个动作。 */
   async function runAction(actionId, clip, analysis) {
     const A = window.ClipAnalyze && window.ClipAnalyze.ACTIONS;
     const act = A && A[actionId];
     if (!act) return;
-    const api = window.api;
-    const Ch = window.Channels && window.Channels.CHANNELS;
-    const App = window.App;
-    const ui = window.ui;
-
-    /* ---- 面板自己处理的动作（不需要打开工具页） ---- */
     if (!act.tool) {
-      try {
-        if (actionId === 'urlOpen') {
-          await api.invoke(Ch.SHELL.OPEN_URL, analysis.raw.url);
-          close();
-          return;
-        }
-        if (actionId === 'pathReveal') {
-          await api.invoke(Ch.FS.SHOW_ITEM, analysis.raw.path);
-          close();
-          return;
-        }
-        if (actionId === 'pathProps') {
-          /* 属性面板没有专门的通道，用现有的 fs:stat 拼一屏基本信息 */
-          await showPathProps(analysis.raw.path, modalEl);
-          return;
-        }
-        /* 【三个"复制为…"动作】纯文本变换，直接写剪贴板后关面板。
-         * 复制完自动关：用户要的是内容，不是"已复制"的提示墙。 */
-        if (actionId === 'pathUnix' || actionId === 'pathName' || actionId === 'pathDir') {
-          const p = String(analysis.raw.path || '');
-          let out = p;
-          if (actionId === 'pathUnix') {
-            /* WSL / Git Bash 都吃正斜杠。UNC 的 \\server\share 转成
-             * //server/share 也合法 —— 一并处理，不做特例。 */
-            out = p.replace(/\\/g, '/');
-          } else if (actionId === 'pathName') {
-            /* 统一走 lib/path-text.js：目录路径带结尾反斜杠时不能得到空串。 */
-            out = window.PathText.basename(p);
-          } else {
-            /* 统一走 lib/path-text.js：C:\foo 的“所在目录”必须是 C:\，
-             * 不能是盘符相对路径 C:。 */
-            out = window.PathText.dirname(p) || p;
-          }
-          await api.invoke(Ch.CLIP.WRITE_TEXT, out);
-          const shown = out.length > 40 ? out.slice(0, 40) + '…' : out;
-          ui.toast(tr('clipAct.copied', { out: shown }, '已复制：' + shown), 'success');
-          close();
-          return;
-        }
-        if (actionId === 'imgPin') {
-          /* 优先用面板已经读到的这张图：从输入中转站拖入/粘贴的图片不在
-           * 系统剪贴板里，PIN_CLIPBOARD 会贴错图或直接报「剪贴板中没有图片」。
-           * 只有拿不到 dataUrl 时才回退去读剪贴板。 */
-          const du = clip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(clip.text) : '');
-          if (du && /^data:image\//i.test(du)) await api.invoke(Ch.SNIP.FINISH, { action: 'pin', dataUrl: du });
-          else await api.invoke(Ch.SNIP.PIN_CLIPBOARD);
-          close();
-          return;
-        }
-        if (actionId === 'imgSave') {
-          const out = await api.invoke(Ch.DIALOG.SAVE, { title: tr('clipAct.saveTitle', null, '保存剪贴板图片'), defaultPath: 'clipboard.png' });
-          if (!out) return;
-          const du = clip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(clip.text) : '');
-          if (!du) { ui.toast(tr('clipAct.noImage', null, '没有可保存的图片'), 'error'); return; }
-          const b64 = String(du).split(',')[1] || '';
-          await api.invoke(Ch.FS.WRITE_FILE_B64, out, b64);
-          ui.toast(tr('clipAct.saved', { out }, '已保存：' + out), 'success');
-          close();
-          return;
-        }
-        if (actionId === 'hashNone') {
-          /* 剪贴板里本来就是哈希值，用户多半是想拿它比对某个文件。
-           * 这里给一句说明而不是假装能做什么 —— 误导比不提供更糟。 */
-          const algo = (analysis.raw && analysis.raw.algo) || '';
-          ui.toast(tr('clipAct.hashHint', { algo }, '剪贴板里是 ' + algo + ' 值。用它比对文件请打开「哈希校验」工具'), 'info', 4000);
-          close();
-          return;
-        }
-      } catch (e) {
-        ui.toast(tr('clipAct.opFail', { e: window.api.errText(e) }, '操作失败：' + window.api.errText(e)), 'error');
-        return;
-      }
+      await runPanelAction(actionId, clip, analysis);
+      return;
     }
-
     /* ---- 交给工具页 ---- */
-    if (act.tool) {
-      /* 【把内容送进工具页】
-       * 与拖拽共用同一个交接队列（window.__pendingDrop 的兄弟）：
-       * 工具页不知道面板从哪来，它只关心"有没有待处理内容"。 */
-      window.__pendingClip = {
-        /* 【记下目标工具】取用侧 takePendingClip 要按它过滤，见那边说明。 */
-        toolId: act.tool,
-        kind: analysis.kind,
-        text: clip.isImage ? '' : String(clip.text || ''),
-        dataUrl: clip.dataUrl || (analysis.kind === 'base64image' ? normalizeDataUrl(clip.text) : ''),
-        raw: analysis.raw || null,
-        at: Date.now(),
-      };
-      close();
-      try { App.openTool(act.tool); } catch (e) {
-        /* 目标工具打不开时清掉交接队列，避免之后打开别的工具被旧内容误投。 */
-        window.__pendingClip = null;
-      }
-    }
+    queueClipForTool(act, clip, analysis);
   }
 
   /** "abc" 这种裸 base64 补成 data URL，才能交给图片通道。 */
@@ -240,30 +255,7 @@
   }
 
   /** 显示面板。 */
-  async function show() {
-    const ui = window.ui;
-    const C = window.ClipAnalyze;
-    if (!ui || !C) return;
-    if (modalEl) { close(); return; }   // 再按一次就收起（开关式）
-    if (opening) return;                // 读取剪贴板期间的第二次触发直接忽略
-
-    opening = true;
-    let clip;
-    try {
-      clip = await readClipboard();
-    } catch (e) {
-      /* readClipboard 目前内部会吞掉单次 IPC 失败并返回 null；这里兜的是
-       * 将来改动或 Image 构造等同步异常。不能让它变成未处理 rejection，
-       * 否则用户按快捷键只会看到「没反应」，控制台里才有错误。 */
-      try { ui.toast(tr('clipAct.readFail', { e: window.api.errText(e) }, '读取剪贴板失败：' + window.api.errText(e)), 'error'); } catch (err) {}
-      return;
-    } finally {
-      opening = false;                  // 只挡 IPC 往返窗口，后续同步建 DOM 不再放行第二次
-    }
-    const analysis = C.analyze(clip || { text: '' });
-
-    const body = document.createElement('div');
-
+  function appendClipPreview(ui, body, clip, analysis) {
     /* ---- 内容预览卡 ---- */
     const head = ui.div('clip-act-head');
     head.appendChild(ui.div('clip-act-kind', analysis.label));
@@ -293,19 +285,18 @@
       box.style.background = String((clip && clip.text) || '').trim();
       body.appendChild(box);
     }
-
-    if (analysis.kind === 'empty') {
-      body.appendChild(ui.div('empty-tip', tr('clipAct.empty', null, '剪贴板里没有可用内容。先复制点什么再按 Ctrl+Shift+V。')));
-      modalEl = ui.modal({
-        title: tr('clipAct.title', null, '剪贴板动作'), width: 520, body,
-        /* 同上：空剪贴板这一屏也必须清掉 modalEl，否则 Esc 关闭后
-         * 快捷键只会走「收起」分支，永远弹不出下一次面板。 */
-        onClose: () => { modalEl = null; },
-        foot: [ui.btn(tr('dialog.close', null, '关闭'), 'btn-primary', () => close())],
-      });
-      return;
-    }
-
+  }
+  function openEmptyClipModal(ui, body) {
+    body.appendChild(ui.div('empty-tip', tr('clipAct.empty', null, '剪贴板里没有可用内容。先复制点什么再按 Ctrl+Shift+V。')));
+    modalEl = ui.modal({
+      title: tr('clipAct.title', null, '剪贴板动作'), width: 520, body,
+      /* 同上：空剪贴板这一屏也必须清掉 modalEl，否则 Esc 关闭后
+       * 快捷键只会走「收起」分支，永远弹不出下一次面板。 */
+      onClose: () => { modalEl = null; },
+      foot: [ui.btn(tr('dialog.close', null, '关闭'), 'btn-primary', () => close())],
+    });
+  }
+  function appendClipActions(ui, C, body, clip, analysis) {
     /* ---- 动作按钮 ---- */
     const list = ui.div('clip-act-list');
     let firstBtn = null;
@@ -335,7 +326,12 @@
         runAction(id, clip || {}, analysis);
       }
     });
-
+  }
+  function showClipPanel(ui, C, clip, analysis) {
+    const body = document.createElement('div');
+    appendClipPreview(ui, body, clip, analysis);
+    if (analysis.kind === 'empty') { openEmptyClipModal(ui, body); return; }
+    appendClipActions(ui, C, body, clip, analysis);
     modalEl = ui.modal({
       title: tr('clipAct.title', null, '剪贴板动作'),
       width: 560,
@@ -344,6 +340,29 @@
       foot: [ui.btn(tr('dialog.close', null, '关闭'), 'btn-secondary', () => close())],
     });
     setTimeout(() => { try { body.setAttribute('tabindex', '0'); body.focus(); } catch (e) {} }, 0);
+  }
+  async function show() {
+    const ui = window.ui;
+    const C = window.ClipAnalyze;
+    if (!ui || !C) return;
+    if (modalEl) { close(); return; }   // 再按一次就收起（开关式）
+    if (opening) return;                // 读取剪贴板期间的第二次触发直接忽略
+
+    opening = true;
+    let clip;
+    try {
+      clip = await readClipboard();
+    } catch (e) {
+      /* readClipboard 目前内部会吞掉单次 IPC 失败并返回 null；这里兜的是
+       * 将来改动或 Image 构造等同步异常。不能让它变成未处理 rejection，
+       * 否则用户按快捷键只会看到「没反应」，控制台里才有错误。 */
+      try { ui.toast(tr('clipAct.readFail', { e: window.api.errText(e) }, '读取剪贴板失败：' + window.api.errText(e)), 'error'); } catch (err) {}
+      return;
+    } finally {
+      opening = false;                  // 只挡 IPC 往返窗口，后续同步建 DOM 不再放行第二次
+    }
+    const analysis = C.analyze(clip || { text: '' });
+    showClipPanel(ui, C, clip, analysis);
   }
 
   /* ---- 快捷键绑定（窗口内，不是系统级）---- */

@@ -29,11 +29,6 @@
     "over": 3,
     "max": 44
   },
-  "ipc/seven-zip.js": {
-    "lines": 322,
-    "over": 3,
-    "max": 31
-  },
   "js/app-views.js": {
     "lines": 289,
     "over": 1,
@@ -49,20 +44,10 @@
     "over": 3,
     "max": 33
   },
-  "js/clip-actions.js": {
-    "lines": 388,
-    "over": 2,
-    "max": 39
-  },
   "js/i18n-dict.js": {
     "lines": 1754,
     "over": 0,
     "max": 3
-  },
-  "js/input-hub.js": {
-    "lines": 496,
-    "over": 3,
-    "max": 23
   },
   "js/page-hotkeys.js": {
     "lines": 180,
@@ -84,50 +69,15 @@
     "over": 0,
     "max": 15
   },
-  "js/tools/diff3.js": {
-    "lines": 385,
-    "over": 3,
-    "max": 19
-  },
-  "js/tools/dir-move.js": {
-    "lines": 474,
-    "over": 3,
-    "max": 30
-  },
-  "js/tools/env-manager.js": {
-    "lines": 487,
-    "over": 3,
-    "max": 21
-  },
   "js/tools/file-tools.js": {
     "lines": 1206,
     "over": 0,
     "max": 15
   },
-  "js/tools/file-unlock.js": {
-    "lines": 520,
-    "over": 2,
-    "max": 45
-  },
-  "js/tools/media/av-convert.js": {
-    "lines": 385,
-    "over": 3,
-    "max": 26
-  },
-  "js/tools/media/img-batch.js": {
-    "lines": 287,
-    "over": 1,
-    "max": 54
-  },
   "js/tools/media/img-compress.js": {
     "lines": 550,
     "over": 1,
     "max": 81
-  },
-  "js/tools/media/img-dedup.js": {
-    "lines": 233,
-    "over": 1,
-    "max": 37
   },
   "js/tools/media/video-press.js": {
     "lines": 563,

@@ -25,12 +25,14 @@ t('R30-01 音频剪辑在预检与取唯一路径后各判一次序号', () => {
 });
 
 t('R30-02 视频截帧在预检和选目录后各判一次序号', () => {
-  const seg = bodyOf('js/tools/media/video-frames.js', 'async function run()', 'page.appendChild');
+  const vf = srcText('js/tools/media/video-frames.js');
+  const runSeg = bodyOf('js/tools/media/video-frames.js', 'async function run()', 'page.appendChild');
   /* 锁的是：用户在选目录框里停留后切页，旧实现回来仍拿这个目录启动截帧。 */
   assert.ok(/FFMPEG\.STATUS[\s\S]{0,120}if \(runToken !== frameRunSeq\)[\s\S]{0,80}return;/
-    .test(seg), 'STATUS 后没有判本轮序号');
-  assert.ok(/DIALOG\.OPEN[\s\S]{0,600}if \(runToken !== frameRunSeq\)[\s\S]{0,80}return;/
-    .test(seg), '选目录后没有判本轮序号');
+    .test(runSeg), 'STATUS 后没有判本轮序号');
+  assert.ok(/await pickFrameDir\(runToken\);[\s\S]{0,120}if \(runToken !== frameRunSeq\) return;/
+    .test(runSeg) && /DIALOG\.OPEN[\s\S]{0,420}if \(runToken !== frameRunSeq\)/
+    .test(vf), '选目录后没有判本轮序号');
 });
 
 t('R30-03 视频裁剪在取唯一路径后判一次序号', () => {
@@ -63,15 +65,19 @@ t('R30-05 图片压缩在 UNIQUE_PATH 后停止不再写盘', () => {
 t('R30-06 批量图片处理在 UNIQUE_PATH 后停止不再写盘', () => {
   const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：循环开头/编码后各判一次，UNIQUE_PATH 这段空窗仍会多写一张。 */
-  assert.ok(/UNIQUE_PATH[\s\S]{0,120}if \(cancelFlag \|\| batchToken !== batchRunSeq\) break;/
+  assert.ok(/UNIQUE_PATH[\s\S]{0,160}if \(cancelFlag \|\| batchToken !== batchRunSeq\) return \{ stopped: true \};/
     .test(src), 'UNIQUE_PATH 后没有复查停止/序号');
+  /* 锁的是：写盘完成后到记账前仍要复查停止/轮次，切页后不能多记一张成功。 */
+  assert.ok(/FS\.WRITE_FILE_B64[\s\S]{0,120}if \(cancelFlag \|\| batchToken !== batchRunSeq\) return \{ stopped: true \};/
+    .test(src), '写盘后没有复查停止/序号');
 });
 
 t('R30-07 图片水印在 UNIQUE_PATH 后停止不再写盘', () => {
   const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：同 img-batch，唯一名生成期间切页仍会多写一张水印图。 */
-  assert.ok(/UNIQUE_PATH[\s\S]{0,120}if \(cancelFlag \|\| wmToken !== wmRunSeq\) break;/
+  assert.ok(/UNIQUE_PATH[\s\S]{0,160}if \(cancelFlag \|\| token !== wmRunSeq\) return '';/
     .test(src), 'UNIQUE_PATH 后没有复查停止/序号');
+  assert.ok(/FS\.WRITE_FILE_B64[\s\S]{0,160}if \(cancelFlag \|\| token !== wmRunSeq\) return '';/.test(src), '水印写盘后没有复查轮次');
 });
 
 t('R30-08 二维码页离页后作废在飞的读图', () => {
@@ -181,9 +187,10 @@ t('R30-18 批量图片处理离页后不再追加旧结果/旧状态', () => {
   const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：切页发生在 WRITE/STAT 期间时，旧轮仍把结果行追加进复用页面；
    * 收尾又写“完成/已停止”，盖掉新一轮。 */
-  assert.ok(/await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64[\s\S]{0,300}?if \(cancelFlag \|\| batchToken !== batchRunSeq\) break;[\s\S]{0,120}?preview\.appendChild/.test(src), '写盘后没有复查轮次就追加结果');
+  assert.ok(/await processBatchImage\([\s\S]{0,220}?if \(cancelFlag \|\| batchToken !== batchRunSeq\) break;[\s\S]{0,120}?await appendBatchResult/.test(src), '写盘后没有复查轮次就追加结果');
   /* 锁的是：旧轮收尾的“完成/已停止”会盖掉复用页面的新一轮状态。 */
-  assert.ok(/if \(batchToken !== batchRunSeq\) return;[\s\S]{0,80}?if \(cancelFlag\)/.test(src), '旧轮收尾仍会改写状态');
+  assert.ok(/if \(result\.stale\) return;[\s\S]{0,80}?announceBatchDone/.test(src) &&
+    /function announceBatchDone[\s\S]{0,220}?if \(cancelFlag\)/.test(src), '旧轮收尾仍会改写状态');
   /* 锁的是：离页时状态行还停在“处理中”，回来与可操作按钮矛盾。 */
   assert.ok(/if \(running\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有说明任务已停止');
   /* 锁的是：回来仍显示“已离开页面”，按钮却已经可用。 */
@@ -200,9 +207,9 @@ t('R30-19 相似图片扫描离页后旧轮不再写结果', () => {
   /* 锁的是：切页后旧的逐张解码循环仍继续读完整个目录。 */
   assert.ok(/for \(let i = 0; i < imgs\.length; i\+\+\) \{[\s\S]{0,100}?if \(cancelFlag \|\| myRun !== runSeq\) break;/.test(src), '逐张解码没有判轮次');
   /* 锁的是：旧轮开始比对时把“比对中…”写进复用页面。 */
-  assert.ok(/if \(myRun !== runSeq\) return;[\s\S]{0,80}?S\.set\(status, 'running', '[^']+'\)/.test(src), '比对前没有判轮次');
+  assert.ok(/if \(myRun !== runSeq\) return;[\s\S]{0,200}?S\.set\(status, 'running', '[^']+'/.test(src), '比对前没有判轮次');
   /* 锁的是：离页后状态行仍停在“计算指纹/比对中”，与已复位的按钮矛盾。 */
-  assert.ok(/runSeq\+\+;[\s\S]{0,240}?if \(running\) S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有说明扫描已停止');
+  assert.ok(/runSeq\+\+;[\s\S]{0,240}?if \(running\) S\.set\(status, 'left', (?:T\()?'[^']+'/.test(src), '离页没有说明扫描已停止');
   /* 锁的是：回来仍显示“已离开页面”，用户不知道该不该重新扫描。 */
   assert.ok(/App\.onEnter[\s\S]{0,180}?上一次扫描已停止/.test(src), '回来没有转成可重试状态');
 });
@@ -212,13 +219,13 @@ t('R30-20 水印/混淆写盘后也按轮次收口', () => {
   const sc = srcText('js/tools/media/img-scramble.js');
   /* 锁的是：水印写盘返回后直接追加预览/计数，切页时旧图会出现在复用页面；
    * 收尾还会把“完成/已停止”弹到别的任务上。 */
-  assert.ok(/WRITE_FILE_B64[\s\S]{0,160}?if \(cancelFlag \|\| wmToken !== wmRunSeq\) break;[\s\S]{0,80}?ok\+\+/.test(wm), '水印写盘后没有复查轮次');
-  /* 锁的是：水印旧轮收尾仍把“完成/已停止”toast 到复用页面。
-   * 【窗口放宽到 300】第十七轮接 i18n 后守卫与 if (cancelFlag) 之间多了
-   * failPart 的取词行，80 字符放不下；判据语义不变（守卫在前、收尾分支在后）。 */
-  assert.ok(/if \(wmToken !== wmRunSeq\) return;[\s\S]{0,300}?if \(cancelFlag\)/.test(wm), '水印旧轮收尾仍会 toast');
+  assert.ok(/WRITE_FILE_B64[\s\S]{0,160}?if \(cancelFlag \|\| token !== wmRunSeq\) return '';/.test(wm), '水印写盘后没有复查轮次');
+  assert.ok(/if \(!dataUrl\) break;[\s\S]{0,80}?ok\+\+/.test(wm), '水印拿到空结果后仍计为成功');
+  /* 锁的是：水印旧轮收尾仍把“完成/已停止”toast 到复用页面。 */
+  assert.ok(/async function runWatermark\([\s\S]{0,900}?if \(wmToken !== wmRunSeq\) return;[\s\S]{0,300}?announceWatermarkDone/.test(wm) &&
+    /function announceWatermarkDone[\s\S]{0,220}?if \(cancelFlag\)/.test(wm), '水印旧轮收尾仍会 toast');
   /* 锁的是：混淆 processOne 返回后直接写预览；旧 finally 会关掉新一轮的停止按钮。 */
-  assert.ok(/processOne\([\s\S]{0,140}?if \(runToken !== scrambleRunSeq\) return;[\s\S]{0,80}?ok\+\+/.test(sc), '混淆处理返回后没有复查轮次');
+  assert.ok(/processOne\([\s\S]{0,180}?if \(runToken !== scrambleRunSeq\) return \{ stale: true, ok, errs \};[\s\S]{0,80}?ok\+\+/.test(sc), '混淆处理返回后没有复查轮次');
   /* 锁的是：离页后旧轮还卡在 loadImg 时，复用页面按钮/选择器仍是锁死的。 */
   assert.ok(/onCleanup\([\s\S]{0,180}?stopBtn\.disabled = true;[\s\S]{0,80}?picker\.setLocked\(false\);/.test(sc), '离页没有立即复位按钮/选择器');
   /* 锁的是：旧轮 finally 把新一轮的停止按钮重新禁用、进度条隐藏。 */
@@ -240,13 +247,13 @@ t('R30-22 批量 OCR 离页后旧批结果不再追加', () => {
   /* 锁的是：切页后循环仍继续读下一张，进度条还画在老页面。 */
   assert.ok(/for \(const it of imgs\) \{[\s\S]{0,100}?if \(cancelFlag \|\| myRun !== ocrSeq\) break;/.test(src), '逐张识别没有判批次');
   /* 锁的是：OCR 返回后直接 out.value +=，旧文本会写进复用页面。 */
-  assert.ok(/withTimeout\([\s\S]{0,700}?if \(myRun !== ocrSeq\) return;[\s\S]{0,120}?out\.value \+=/.test(src), 'OCR 返回后没有复查批次');
+  assert.ok(/withTimeout\([\s\S]{0,700}?if \(myRun !== ocrSeq\) return(?: 'stale')?;[\s\S]{0,120}?out\.value \+=/.test(src), 'OCR 返回后没有复查批次');
   /* 锁的是：旧批 finally 清掉新批的 running/停止按钮。 */
   assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true;(?: ocrRunBtn\.disabled = false;)? \}/.test(src), '旧批 finally 仍会复位新批');
   /* 锁的是：停止/离页必须真正终止 tesseract worker（不能像旧实现那样只靠时间窗挡并发）。 */
   assert.ok(/function cancelWork\(\) \{[\s\S]{0,280}?terminateWorker\(w\);/.test(src), '停止/离页没有真正 terminate worker');
   assert.ok(/onLeave\(\) \{\s*cancelWork\(\);\s*ocrSeq\+\+;/.test(src), '离页没有调用 cancelWork 作废旧批');
-  assert.ok(/if \(cancelFlag \|\| \(e && e\.code === 'OCR_CANCELLED'\)\) break;/.test(src), '单张等待没有响应取消信号');
+  assert.ok(/if \(cancelFlag \|\| \(e && e\.code === 'OCR_CANCELLED'\)\) (?:break;|return 'break';)/.test(src), '单张等待没有响应取消信号');
   /* 锁的是：离页状态行还停在“识别中 x/N”，回来按钮已可用。 */
   assert.ok(/if \(running\) \{ S\.set\(status, 'left', '[^']+'\);/.test(src), '离页没有改状态行');
 });

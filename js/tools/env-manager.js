@@ -208,6 +208,40 @@
         return detected.find((d) => d.id === id) || null;
       }
 
+      function runtimeInfo(id) {
+        return catalog && (catalog.runtimes || []).find((r) => r.id === id);
+      }
+      function buildDetectedRow(d) {
+        const rt = runtimeInfo(d.id);
+        return div('form-row',
+          h('span', { style: { fontWeight: 500, width: '150px' } }, rt ? rt.name : d.id),
+          h('span', { class: 'mono', style: { width: '160px', fontSize: '12px' } }, d.version || T('版本未知')),
+          h('span', { class: 'mono field-hint', style: { flex: '1', wordBreak: 'break-all', fontSize: '11px' } },
+            d.path || (d.paths || []).join(' ; ')),
+          rt && rt.installed ? h('span', { class: 'tag tag-green' }, T('工具箱已装')) : h('span', { class: 'tag tag-gray' }, T('仅本机')));
+      }
+      function hasDetectConflict(d) {
+        /* 冲突警告：有旧版本且与工具箱版本不同。
+         * 版本比较对 Python 只比 major.minor（`py -0p` 只给 3.12），否则永远误报。 */
+        const rt = runtimeInfo(d.id);
+        if (!d.version) return false;
+        if (!rt || !rt.version) return true;
+        if (d.id === 'python') return d.version.replace(/^Python\s*/i, '').slice(0, 4) !== rt.version.slice(0, 4);
+        return d.version !== rt.version;
+      }
+      function appendDetectConflicts(conflicts) {
+        const c = div('card');
+        c.style.border = '1px solid var(--warning)';
+        c.appendChild(div('card-title', icon('alert'), ' ' + T('检测到已有版本')));
+        for (const d of conflicts) {
+          const rt = runtimeInfo(d.id);
+          c.appendChild(div('field-hint', T('· {name}：本机 {ver}（{path}）', {
+            name: rt ? rt.name : d.id, ver: d.version, path: d.path || (d.paths || []).join(' ; '),
+          })));
+        }
+        c.appendChild(div('field-hint', T('加入用户环境后，新终端会优先使用工具箱版本（旧版本仍在，只是不在 PATH 最前面）。不想改变现有行为就选「仅本工具箱使用」。')));
+        warnBox.appendChild(c);
+      }
       function drawDetect() {
         detectBox.innerHTML = '';
         const found = detected.filter((d) => d.found);
@@ -216,73 +250,45 @@
         if (!found.length) {
           card.appendChild(div('empty-tip', T('没有检测到已安装的 Python / Java / Node / GCC —— 直接往下安装即可')));
         }
-        for (const d of found) {
-          const rt = catalog && (catalog.runtimes || []).find((r) => r.id === d.id);
-          card.appendChild(div('form-row',
-            h('span', { style: { fontWeight: 500, width: '150px' } }, rt ? rt.name : d.id),
-            h('span', { class: 'mono', style: { width: '160px', fontSize: '12px' } }, d.version || T('版本未知')),
-            h('span', { class: 'mono field-hint', style: { flex: '1', wordBreak: 'break-all', fontSize: '11px' } },
-              d.path || (d.paths || []).join(' ; ')),
-            rt && rt.installed ? h('span', { class: 'tag tag-green' }, T('工具箱已装')) : h('span', { class: 'tag tag-gray' }, T('仅本机'))));
-        }
+        for (const d of found) card.appendChild(buildDetectedRow(d));
         card.appendChild(div('field-hint', T('加入用户环境后，新开的终端会优先使用工具箱里的版本；系统原有版本不会被删除或修改。')));
         detectBox.appendChild(card);
-
-        /* 冲突警告：有旧版本且与工具箱版本不同。
-         * 版本比较对 Python 只比 major.minor（`py -0p` 只给 3.12），否则永远误报。 */
-        const conflicts = found.filter((d) => {
-          const rt = catalog && (catalog.runtimes || []).find((r) => r.id === d.id);
-          if (!d.version) return false;
-          if (!rt || !rt.version) return true;
-          if (d.id === 'python') return d.version.replace(/^Python\s*/i, '').slice(0, 4) !== rt.version.slice(0, 4);
-          return d.version !== rt.version;
-        });
+        const conflicts = found.filter(hasDetectConflict);
         warnBox.innerHTML = '';
-        if (conflicts.length) {
-          const c = div('card');
-          c.style.border = '1px solid var(--warning)';
-          c.appendChild(div('card-title', icon('alert'), ' ' + T('检测到已有版本')));
-          for (const d of conflicts) {
-            const rt = catalog && (catalog.runtimes || []).find((r) => r.id === d.id);
-            c.appendChild(div('field-hint', T('· {name}：本机 {ver}（{path}）', {
-              name: rt ? rt.name : d.id, ver: d.version, path: d.path || (d.paths || []).join(' ; '),
-            })));
-          }
-          c.appendChild(div('field-hint', T('加入用户环境后，新终端会优先使用工具箱版本（旧版本仍在，只是不在 PATH 最前面）。不想改变现有行为就选「仅本工具箱使用」。')));
-          warnBox.appendChild(c);
-        }
+        if (conflicts.length) appendDetectConflicts(conflicts);
       }
 
+      function buildRuntimeCard(r) {
+        const d = findDetected(r.id);
+        const installed = r.installed;
+        const applied = r.applied;
+        const card = div('card');
+        card.appendChild(div('card-title', icon('box'), ' ' + r.name,
+          h('span', { class: 'tag tag-gray', style: { marginLeft: '8px' } }, 'v' + r.version),
+          installed ? h('span', { class: 'tag tag-green', style: { marginLeft: '6px' } }, T('已安装')) : null,
+          applied ? h('span', { class: 'tag tag-blue', style: { marginLeft: '6px' } }, T('已加入用户环境')) : null));
+        card.appendChild(div('form-row',
+          h('span', { class: 'field-hint', style: { flex: '1' } }, r.note || ''),
+          installed ? btn(T('删除'), 'btn-sm btn-danger-plain', () => removeEnv(r), 'trash') : null,
+          !installed ? btn(T('下载安装'), 'btn-sm btn-primary', () => installEnv(r), 'download') : null,
+          installed && !applied ? btn(T('加入环境'), 'btn-sm btn-secondary', () => applyOne(r), 'zap') : null,
+          applied ? btn(T('从环境移除'), 'btn-sm btn-text', () => unapplyOne(r), 'unlock') : null,
+          btn(T('官方安装器'), 'btn-sm btn-text', () => openOfficial(r), 'external')));
+        if (installed) {
+          card.appendChild(div('field-hint mono', { style: { fontSize: '11px', wordBreak: 'break-all' } }, installed.dir));
+        }
+        if (d && d.found) {
+          card.appendChild(div('field-hint', T('本机已装：{ver}（{path}）', {
+            ver: d.version || T('版本未知'), path: d.path || (d.paths || []).join(' ; '),
+          })));
+        }
+        return card;
+      }
       function draw() {
         if (!catalog) return;
         listBox.innerHTML = '';
         const runtimes = catalog.runtimes || [];
-        for (const r of runtimes) {
-          const d = findDetected(r.id);
-          const installed = r.installed;
-          const applied = r.applied;
-          const card = div('card');
-          card.appendChild(div('card-title', icon('box'), ' ' + r.name,
-            h('span', { class: 'tag tag-gray', style: { marginLeft: '8px' } }, 'v' + r.version),
-            installed ? h('span', { class: 'tag tag-green', style: { marginLeft: '6px' } }, T('已安装')) : null,
-            applied ? h('span', { class: 'tag tag-blue', style: { marginLeft: '6px' } }, T('已加入用户环境')) : null));
-          card.appendChild(div('form-row',
-            h('span', { class: 'field-hint', style: { flex: '1' } }, r.note || ''),
-            installed ? btn(T('删除'), 'btn-sm btn-danger-plain', () => removeEnv(r), 'trash') : null,
-            !installed ? btn(T('下载安装'), 'btn-sm btn-primary', () => installEnv(r), 'download') : null,
-            installed && !applied ? btn(T('加入环境'), 'btn-sm btn-secondary', () => applyOne(r), 'zap') : null,
-            applied ? btn(T('从环境移除'), 'btn-sm btn-text', () => unapplyOne(r), 'unlock') : null,
-            btn(T('官方安装器'), 'btn-sm btn-text', () => openOfficial(r), 'external')));
-          if (installed) {
-            card.appendChild(div('field-hint mono', { style: { fontSize: '11px', wordBreak: 'break-all' } }, installed.dir));
-          }
-          if (d && d.found) {
-            card.appendChild(div('field-hint', T('本机已装：{ver}（{path}）', {
-              ver: d.version || T('版本未知'), path: d.path || (d.paths || []).join(' ; '),
-            })));
-          }
-          listBox.appendChild(card);
-        }
+        for (const r of runtimes) listBox.appendChild(buildRuntimeCard(r));
         /* 【重建后必须重新套用 busy】draw() 会被多处调用（loadCatalog、
          * loadDetect 完成后、安装完成后……），每次都把 listBox 里的按钮
          * 重新造一遍，而新按钮默认是「启用」态。安装进行中若走了一次 draw()
@@ -292,11 +298,7 @@
         try { setBusy(busy); } catch (e) {}
       }
 
-      async function installEnv(r) {
-        if (busy) return toast(T('已有操作进行中'), 'warn');
-        if (pendingKillEnv) return toast(T('正在取消上一次安装，请稍候'), 'warn');
-        const mode = modeSel.value;
-        const d = findDetected(r.id);
+      function installConfirmMessage(r, d, mode) {
         const lines = [
           T('将下载并安装 {name} {ver}（{fmt}，来源已在清单里固定并校验 SHA-256）。', {
             name: r.name, ver: r.version, fmt: r.archive,
@@ -311,7 +313,27 @@
           }));
         }
         lines.push('', T('确定继续？'));
-        if (!(await confirmBox({ title: T('安装 {name}', { name: r.name }), message: lines.join('\n'), okText: T('开始下载') }))) return;
+        return lines.join('\n');
+      }
+      async function finishStaleInstall() {
+        /* 【过期就别改界面】用户已点了停止（或离开页面）——这次的安装结果
+         * 不属于当前界面。但仍要刷新清单：主进程那边可能真的装完了。 */
+        pendingKillEnv = false; lastJob = null;
+        progressLine.textContent = '';
+        if (pageAlive) { try { await loadCatalog(true); } catch (e) {} }
+      }
+      async function showInstallSuccess(r, res) {
+        toast((res.already ? T('已安装，无需重复下载') : T('已安装 {name} {ver}', { name: r.name, ver: res.version }))
+          + (res.applied ? T('，并已加入用户环境') : ''), 'success', 5000);
+        if (res.warnings && res.warnings.length) toast(res.warnings[0], 'warn', 7000);
+        await loadCatalog(true);
+      }
+      async function installEnv(r) {
+        if (busy) return toast(T('已有操作进行中'), 'warn');
+        if (pendingKillEnv) return toast(T('正在取消上一次安装，请稍候'), 'warn');
+        const mode = modeSel.value;
+        const d = findDetected(r.id);
+        if (!(await confirmBox({ title: T('安装 {name}', { name: r.name }), message: installConfirmMessage(r, d, mode), okText: T('开始下载') }))) return;
         /* 确认框在飞时另一张卡可能已经开工；返回后必须再判一次（R24-31）。 */
         if (busy) return toast(T('已有操作进行中'), 'warn');
         progressLine.textContent = T('准备下载…');
@@ -327,21 +349,9 @@
         cancelBtn.disabled = false;
         try {
           const res = await invoke(Channels.CHANNELS.ENV.INSTALL, r.id, { applyPath: mode === 'user' });
-          /* 【过期就别改界面】用户已点了停止（或离开页面）——这次的安装结果
-           * 不属于当前界面。但仍要刷新清单：主进程那边可能真的装完了。 */
-          if (runToken !== installRunSeq) {
-            pendingKillEnv = false; lastJob = null;
-            progressLine.textContent = '';
-            if (pageAlive) { try { await loadCatalog(true); } catch (e) {} }
-            return;
-          }
+          if (runToken !== installRunSeq) { await finishStaleInstall(); return; }
           progressLine.textContent = '';
-          if (pageAlive) {
-            toast((res.already ? T('已安装，无需重复下载') : T('已安装 {name} {ver}', { name: r.name, ver: res.version }))
-              + (res.applied ? T('，并已加入用户环境') : ''), 'success', 5000);
-            if (res.warnings && res.warnings.length) toast(res.warnings[0], 'warn', 7000);
-            await loadCatalog(true);
-          }
+          if (pageAlive) await showInstallSuccess(r, res);
         } catch (e) {
           /* 过期的失败不弹错（用户已经取消/离开了） */
           if (runToken !== installRunSeq) { pendingKillEnv = false; lastJob = null; progressLine.textContent = ''; return; }

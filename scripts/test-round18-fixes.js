@@ -174,10 +174,12 @@ t('S10 av-convert：选音频容器时视频编码/CRF/分辨率/帧率置灰', 
 
 t('S11 batch-rename：执行期间必须防重入并禁用「执行」', () => {
   const src = srcText('js/tools/file-tools.js');
-  has(src, /btn\('执行重命名', 'btn-primary', guard\(async \(\) => \{/,
+  has(src, /applyBtn = btn\('执行重命名', 'btn-primary', guard\(doApplyRename\)\);/,
     '「执行重命名」没有走 guard（两趟改名会互相踩临时文件名）');
-  const execSeg = seg(src, 'applyBtn.disabled = true;');
+  const execSeg = seg(src, 'async function runRenamePlan', 'async function doApplyRename');
   has(execSeg, /prog\.show\(\);/, '禁用按钮没有落在执行分支内');
+  has(src, /doApplyRename[\s\S]{0,400}?applyBtn\.disabled = true;[\s\S]{0,200}?runRenamePlan\(/,
+    '执行前没有先禁用按钮');
   has(src, /applyBtn\.disabled = false;/, '执行结束没有把按钮恢复');
 });
 
@@ -210,8 +212,10 @@ t('S13 img-batch：离开页面复位 running 与选择锁', () => {
   /* 编码完到写盘之间必须再判一次停止：否则"已停止"之后还会多写一张。
    * 这里必须读原文（readSrc 默认会剥注释，而判据的注释夹在两条语句之间）。 */
   const raw = srcText('js/tools/media/img-batch.js', { raw: true });
-  has(raw, /const dataUrl = canvas\.toDataURL\(mime, q\);\s*\/\*[\s\S]*?\*\/\s*if \(cancelFlag(?:\s*\|\|\s*batchToken\s*!==\s*batchRunSeq)?\) break;/,
+  has(raw, /const dataUrl = canvas\.toDataURL\(mime, [^;]+\);\s*\/\*[\s\S]*?\*\/\s*if \(cancelFlag(?:\s*\|\|\s*batchToken\s*!==\s*batchRunSeq)?\) return \{ stopped: true \};/,
     '编码后没有再次判断停止（点停止后仍会多写一张）');
+  has(raw, /if \(r\.stopped\) break;/,
+    '循环没有在编码返回 stopped 后立即停止计数');
 });
 
 /* ==================================================================

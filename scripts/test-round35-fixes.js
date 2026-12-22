@@ -471,10 +471,13 @@ t('R36-14 定时关机：必须先判退出码，再判页面是否还在', () =
   assert.ok(at > 0, '找不到退出码判断');
   /* 锁的是：先判 pageShown 会把「切走 + 排期失败」记成一条并不存在的计划，
    * 回来看到倒计时在走、点取消还去 /a 一个不存在的计划。 */
-  const after = src.slice(at, at + 900);
-  const codeIdx = after.indexOf('if (code !== 0)');
-  const shownIdx = after.indexOf('if (!pageShown) { mode = m;');
+  const after = src.slice(at, at + 420);
+  const codeIdx = after.indexOf('if (code === 0) return false;');
+  const shownIdx = after.indexOf('if (!pageShown) return true;');
   assert.ok(codeIdx >= 0 && shownIdx > codeIdx, 'pageShown 判断仍在退出码之前');
+  /* 锁的是：调用侧也必须先走非零退出码处理，别让 pageShown 分支抢先写状态。 */
+  assert.ok(/if \(handlePowerArmNonZero\(runRes, confirmMsg\)\) return;[\s\S]{0,80}?if \(!pageShown\) \{ mode = m;/.test(src),
+    '调用侧仍在处理非零退出码前就落入 pageShown 分支');
 });
 
 t('R36-15 工具链：逐文件操作在文件之间要能停', () => {
@@ -483,7 +486,7 @@ t('R36-15 工具链：逐文件操作在文件之间要能停', () => {
   assert.ok(/class ChainStopped/.test(src), '没有专用的停止信号');
   assert.ok(/function checkStop\(ctx\)/.test(src), '没有 checkStop 辅助');
   /* 锁的是：「用户要求停止」不能走进失败分支 —— 否则报告里变成「压缩图片：已停止」。 */
-  assert.ok(/e\.isChainStop\) \{[\s\S]{0,120}canceled: true/.test(src), '停止信号没有被单独处理');
+  assert.ok(/if \(e && e\.isChainStop\) (?:return \{ canceled: true|\{[\s\S]{0,120}canceled: true)/.test(src), '停止信号没有被单独处理');
   /* 锁的是：压缩/解压/哈希/重命名四个逐文件循环都要检查（漏一个就少一处可停点）。 */
   const hits = src.split('checkStop(ctx)').length - 1;
   assert.ok(hits >= 4, 'checkStop 调用点不足 4 处');
@@ -1369,7 +1372,7 @@ t('R90-01 正则测试页的「替换」真的算出替换结果', () => {
   /* 锁的是：页面有替换输入框、替换结果框、复制按钮，desc 还写着「批量替换」，
    * 但 fire() 从没读过 replaceIn、也没往 replOut 写过 —— 用户填好替换串
    * 只看到一个空盒子，复制按钮永远复制空字符串。 */
-  assert.ok(/if \(replaceIn\.value && matches\.length\) \{/.test(s), '替换输入框没有被读取');
+  assert.ok(/if \(!replaceIn\.value \|\| !matches\.length\) return;/.test(s), '替换输入框没有被读取');
   /* 锁的是：只做了「非空就显示点什么」的假动作，仍然没算替换结果；
    * 现在替换也走 Worker（RW.replace），结果写进 replOut。 */
   assert.ok(/RW\.replace\(patternIn\.value, flags, text, replaceIn\.value/.test(s)
@@ -1434,16 +1437,17 @@ t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理�
   const vf = srcText('js/tools/media/video-frames.js');
   /* 锁的是：宽度仍走 `+value || 0` 再 Math.max(1) —— 敲 `abc` 得到 1px。 */
   assert.ok(/if \(!Number\.isFinite\(wv\) \|\| wv <= 0\) \{/.test(vf), '抽帧宽度没有校验');
+  assert.ok(/return \{ error: '宽度必须是正整数（留空 = 原尺寸）' \};/.test(vf), '抽帧宽度没有给出非法提示');
   /* 锁的是：校验了却没有中止（照样弹目录框、照样导出 1px 图）。 */
-  assert.ok(/return toast\((?:T\()?'宽度必须是正整数（留空 = 原尺寸）'/.test(vf), '抽帧宽度非法时没有中止');
+  assert.ok(/return toast\(width\.error, 'warn'\);/.test(vf), '抽帧宽度非法时没有中止');
   /* 锁的是：只改校验、请求参数仍用旧表达式 —— 等于没改。 */
-  assert.ok(/width: widthParam/.test(vf), '抽帧请求没有用校验后的宽度');
+  assert.ok(/width: width\.value/.test(vf), '抽帧请求没有用校验后的宽度');
 
   const ib = srcText('js/tools/media/img-batch.js');
   /* 锁的是：宽/高仍用 `Math.max(1, Math.round(+el.value) || 0)` —— 整批压成 1px。 */
   assert.ok(/const dimOf = \(el, label\) => \{/.test(ib), '批量处理的宽高没有校验');
   /* 锁的是：在建输出目录之后才报错，留一个空目录。 */
-  assert.ok(ib.indexOf('const wReq = dimOf(widthIn') < ib.indexOf("firstDir + '/hehe-processed'"),
+  assert.ok(ib.indexOf('const wReq = dimOf(widthIn') < ib.indexOf('await ensureBatchOutDir'),
     '宽高校验晚于建目录');
   /* 锁的是：循环里又回退到旧表达式。 */
   assert.ok(/if \(wReq \|\| hReq\) \{/.test(ib), '循环里没有使用预校验后的宽高');
@@ -1452,8 +1456,10 @@ t('R94-01 宽度框写错不能被悄悄当成 1 像素（抽帧与批量处理�
 t('R95-01 随机字符串的「长度上限」只提示一次；链条「包名」不能当路径用', () => {
   const dev = srcText('js/tools/dev.js');
   /* 锁的是：toast 仍在 1000 次的循环体里 —— 长度填 10 万会被同一条提示糊满屏幕。 */
-  assert.ok(/if \(i === 0 && wantLen > len\) toast\('长度上限 65536', 'warn'\);/.test(dev),
+  assert.ok(/if \(wantLen > len\) toast\('长度上限 65536', 'warn'\);/.test(dev),
     '长度上限提示没有收成一次');
+  assert.ok(/function prepareStringGen\(n\)[\s\S]{0,800}?if \(wantLen > len\) toast\('长度上限 65536', 'warn'\);/.test(dev),
+    '长度上限提示不在循环外的预处理里');
   const ch = srcText('js/tools/chain.js');
   /* 锁的是：包名原样拼进 `dir + '/' + name + '.zip'` —— 填 ..\..\x 就写出源目录外。 */
   const safeLine = ch.split('\n').find((l) => l.includes('const safeName =')) || '';
@@ -1517,9 +1523,9 @@ t('R99-01 批量处理：无扩展名的源图不能产出「没有扩展名」�
   const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：输出名仍用 `replace(/\.\w+$/)`，源文件没有扩展名时正则不命中，
    * 写出一个 JPEG 字节但没有 .jpg 的文件。 */
-  assert.ok(/const name = baseName\.replace\(\/\\\.\[\^\.\]\+\$\/, ''\) \+ wantExt;/.test(src), '输出名没有强制补扩展名');
+  assert.ok(/return baseName\.replace\(\/\\\.\[\^\.\]\+\$\/, ''\) \+ wantExt;/.test(src), '输出名没有强制补扩展名');
   /* 锁的是：wantExt 必须覆盖 keep→实际编码结果，而不是回落到原扩展名。 */
-  assert.ok(/const wantExt = mime === 'image\/jpeg' \? '\.jpg'/.test(src), '没有按实际编码格式选扩展名');
+  assert.ok(/const wantExt = mime === 'image\/png' \? '\.png' : mime === 'image\/webp' \? '\.webp' : '\.jpg';/.test(src), '没有按实际编码格式选扩展名');
 });
 
 t('R100-01 进制转换要接受 0x / 0b / 0o 前缀', () => {
@@ -1858,7 +1864,7 @@ t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', 
   /* 锁的是：目录未就绪时不能拼出盘符根下的路径。 */
   assert.ok(/if \(!notesDir\) \{/.test(src), 'notesDir 为空时仍会继续拼路径');
   /* 锁的是：离页兜底保存不能再弹「已保存」打扰下一个页面。 */
-  assert.ok(/if \(!quiet && page\.isConnected !== false\) \{\s*\n\s*toast\('已保存'/.test(src), '静默保存仍会弹提示');
+  assert.ok(/if \(!quiet && (?:page\.isConnected !== false|noteUiAlive\(\))\) \{\s*\n\s*toast\('已保存'/.test(src), '静默保存仍会弹提示');
 });
 
 t('R128-01 端口扫描的进度必须按本轮 token 隔离，离页要停', () => {
@@ -1922,7 +1928,7 @@ t('R133-01 音频剪辑/视频截帧的过期 finally 不能复位新一轮状�
 t('R133-02 批量处理缩小比例不能算出 0 像素，画布面积要有上限', () => {
   const src = srcText('js/tools/media/img-batch.js');
   /* 锁的是：1–4px 小图按 10% 缩放后 Math.round 成 0，canvas.width=0 会抛异常。 */
-  assert.ok(/w = Math\.max\(1, w\); h2 = Math\.max\(1, h2\);/.test(src), '批量处理没有把输出尺寸夹到至少 1px');
+  assert.ok(/return \{ w: Math\.max\(1, w\), h: Math\.max\(1, h2\) \};/.test(src), '批量处理没有把输出尺寸夹到至少 1px');
   /* 锁的是：宽高各 16384 时画布约 1GB，渲染进程 OOM；必须按面积拒绝。 */
   assert.ok(/outW \* outH > 268435456/.test(src), '批量处理没有画布面积上限');
 });
@@ -2062,9 +2068,11 @@ t('R147-01 工具链里的图片压缩/合 PDF 也要挡超大图', () => {
 t('R148-01 音频剪辑时长写错不能被当成整段', () => {
   const src = srcText('js/tools/media/audio-cut.js');
   /* 锁的是：-5 / abc 旧写法会变 0，主进程把 0 当“不截时长”，实际输出整段。 */
-  assert.ok(/const durRaw = Number\(toIn\.value\)/.test(src), '音频剪辑没有单独解析时长');
+  assert.ok(/const durRaw = readAudioNumber\(durEl\)/.test(src) &&
+    /readAudioParams\(toIn, fadeInIn, fadeOutIn, gainIn\)/.test(src), '音频剪辑没有单独解析时长');
   assert.ok(/!Number\.isFinite\(durRaw\) \|\| durRaw < 0/.test(src), '音频剪辑没有拒绝负/非法时长');
-  assert.ok(/const dur = Math\.max\(0, durRaw\)/.test(src), '音频剪辑时长没有采用校验后的值');
+  /* 锁的是：校验通过后返回的 dur 必须夹到非负，不能把非法值残留给请求。 */
+  assert.ok(/dur: Math\.max\(0, durRaw\)/.test(src), '音频剪辑时长没有采用校验后的值');
 });
 
 t('R149-01 音频剪辑输出名对无扩展名源文件也要带 _cut', () => {
@@ -2093,7 +2101,9 @@ t('R152-01 批量图片处理开始后主按钮要变灰，结束/离页要恢�
   /* 锁的是：running 只挡第二次点击，按钮仍亮着会让用户以为没点上。 */
   assert.ok(/const startBtn = btn\('开始处理'/.test(src), '批量图片没有保存开始按钮引用');
   assert.ok(/running = true;\s*startBtn\.disabled = true;/.test(src), '批量图片开始后没有禁用主按钮');
-  assert.ok(/batchToken === batchRunSeq[\s\S]{0,140}startBtn\.disabled = false;/.test(src), '批量图片结束没有恢复主按钮');
+  /* 锁的是：结束复位走统一的 resetBatchUi，本轮已过期时不能动新一轮按钮。 */
+  assert.ok(/function resetBatchUi\(\)[\s\S]{0,180}?startBtn\.disabled = false;/.test(src) &&
+    /if \(batchToken === batchRunSeq\) resetBatchUi\(\);/.test(src), '批量图片结束没有恢复主按钮');
   /* 锁的是：离页清理也要恢复主按钮，否则保活复用回来还是灰的。 */
   assert.ok(/stopBtn\.disabled = true; prog\.hide\(\);[\s\S]{0,80}startBtn\.disabled = false;/.test(src), '批量图片离页没有恢复主按钮');
 });
@@ -2113,7 +2123,7 @@ t('R154-01 音频剪辑开始后主按钮要立即变灰，早退要恢复', () 
   /* 锁的是：running 只挡第二次点击，STATUS 预检期间按钮仍亮着会误导。 */
   assert.ok(/running = true;\s*goBtn\.disabled = true;/.test(src), '音频剪辑开始后没有立即禁用主按钮');
   assert.ok(/if \(!picker\.count\) \{ running = false; goBtn\.disabled = false;/.test(src), '音频剪辑无文件早退没有恢复按钮');
-  assert.ok(/!Number\.isFinite\(durRaw\) \|\| durRaw < 0[\s\S]{0,160}goBtn\.disabled = false;/.test(src), '音频剪辑非法时长早退没有恢复按钮');
+  assert.ok(/const params = readAudioParams\(toIn, fadeInIn, fadeOutIn, gainIn\);[\s\S]{0,140}?if \(params\.error\) \{[\s\S]{0,120}?goBtn\.disabled = false;/.test(src), '音频剪辑非法时长早退没有恢复按钮');
 });
 
 t('R155-01 转换/压制的 CRF 0 不能被 || 23 吃掉', () => {
@@ -2170,7 +2180,7 @@ t('R160-01 录屏会话结束后不能留下上一条 recOut', () => {
 t('R161-01 水印页建目录失败也必须在离页后闭嘴', () => {
   const src = srcText('js/tools/media/img-watermark.js');
   /* 锁的是：MKDIR 的 await 期间用户可能已经切页，迟到的失败 toast 不能弹到新页面。 */
-  assert.ok(/MKDIR, outDir\); \} catch \(e\) \{ if \(wmToken !== wmRunSeq\) return;/.test(src),
+  assert.ok(/MKDIR, outDir\); return true; \} catch \(e\) \{ if \(wmToken !== wmRunSeq\) return(?: false)?;/.test(src),
     '水印页建目录失败的 catch 没有先判本轮是否过期');
 });
 
@@ -2192,18 +2202,15 @@ t('R163-01 音频剪辑的淡入淡出/增益写错不能静默变 0', () => {
   /* 锁的是：增益必须在 -96~60 dB 内，非数字/越界要明说。 */
   assert.ok(/gainRaw < -96 \|\| gainRaw > 60\)[\s\S]{0,120}音量增益必须在/.test(src),
     '增益没有拦非法值');
-  /* 锁的是：时长输入 type=number 敲字母后 value 为空，必须靠 badInput 区分。 */
-  assert.ok(/toIn\.validity && toIn\.validity\.badInput/.test(src),
+  /* 锁的是：时长/淡入/淡出/增益输入 type=number 敲字母后 value 为空，必须靠 badInput 区分。 */
+  assert.ok(/function readAudioNumber\(input\) \{\s*if \(input\.validity && input\.validity\.badInput\) return NaN;/.test(src),
     '时长没有用 badInput 识别非法数字');
-  /* 锁的是：淡入同样要识别 badInput。 */
-  assert.ok(/fadeInIn\.validity && fadeInIn\.validity\.badInput/.test(src),
-    '淡入没有用 badInput 识别非法数字');
-  /* 锁的是：淡出同样要识别 badInput。 */
-  assert.ok(/fadeOutIn\.validity && fadeOutIn\.validity\.badInput/.test(src),
-    '淡出没有用 badInput 识别非法数字');
-  /* 锁的是：增益同样要识别 badInput。 */
-  assert.ok(/gainIn\.validity && gainIn\.validity\.badInput/.test(src),
-    '增益没有用 badInput 识别非法数字');
+  assert.ok(/readAudioNumber\(durEl\)/.test(src) && /readAudioParams\(toIn, fadeInIn, fadeOutIn, gainIn\)/.test(src),
+    '时长没有走统一的 badInput 读取');
+  /* 锁的是：淡入/淡出/增益都必须走同一个 readAudioNumber 的 badInput 路径。 */
+  assert.ok(/readAudioNumber\(fadeInEl\)/.test(src), '淡入没有用 badInput 识别非法数字');
+  assert.ok(/readAudioNumber\(fadeOutEl\)/.test(src), '淡出没有用 badInput 识别非法数字');
+  assert.ok(/readAudioNumber\(gainEl\)/.test(src), '增益没有用 badInput 识别非法数字');
 });
 
 t('R164-01 主进程 CPU 编码也不能把 CRF 0 吞成 23', () => {
@@ -2291,7 +2298,7 @@ t('R171-01 截图窗口/贴图建窗失败要回收临时图', () => {
 t('R172-01 图片打乱选目录失败不能静默', () => {
   const src = srcText('js/tools/media/img-scramble.js');
   /* 锁的是：DIALOG.OPEN 在内部 try 之外，guard 会重新抛出，必须自己 toast。 */
-  assert.ok(/try \{\s*outDir = await invoke\(Channels\.CHANNELS\.DIALOG\.OPEN[\s\S]{0,260}?catch \(e\) \{[\s\S]{0,180}?打开目录选择框失败：/.test(src),
+  assert.ok(/try \{\s*const dir = await invoke\(Channels\.CHANNELS\.DIALOG\.OPEN[\s\S]{0,260}?catch \(e\) \{[\s\S]{0,180}?打开目录选择框失败：/.test(src),
     '选目录异常没有界面提示');
 });
 
@@ -2585,11 +2592,11 @@ t('R194-11 页面重建后也要认领仍在运行的备份任务', () => {
     '页面初始化/回页没有调用备份任务认领');
   /* 锁的是：认领查询还没返回时用户手快点了「立即备份」，第二趟会与
    * 上一页遗留的复制并发写同一个目标。 */
-  assert.ok(/if \(adopting\) \{[\s\S]{0,120}?return;/.test(src),
+  assert.ok(/if \(adopting\) (?:return\b|\{[\s\S]{0,120}?return;)/.test(src),
     '认领查询期间没有拦住「立即备份」');
   /* 锁的是：认领成功后 keptJobId 已置位，但备份函数入口必须再挡一次，
    * 不能只靠按钮 disabled（快捷键/页面重建/脚本触发都能绕开 disabled）。 */
-  assert.ok(/if \(keptJobId\) \{[\s\S]{0,160}?return;/.test(src),
+  assert.ok(/if \(keptJobId\) (?:return\b|\{[\s\S]{0,160}?return;)/.test(src),
     '已认领后台任务后备份函数入口没有互斥');
 });
 

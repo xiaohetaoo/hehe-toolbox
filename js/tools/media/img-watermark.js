@@ -115,9 +115,7 @@ register({
         return dataUrl;
       }
       async function ensureWatermarkDir(outDir, wmToken) {
-        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); return true; }
-        catch (e) {
-          if (wmToken !== wmRunSeq) return false;
+        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); return true; } catch (e) { if (wmToken !== wmRunSeq) return false;
           running = false; wmRunBtn.disabled = false; wmStopBtn.disabled = true; prog.hide(); picker.setLocked(false);
           toast(T('创建输出目录失败：') + e.message, 'error');
           return false;
@@ -175,6 +173,13 @@ register({
         }
         return { ok, fail, errs };
       }
+      async function runWatermark(wmToken, paths, opts) {
+        if (!(await ensureWatermarkDir(opts.outDir, wmToken))) return;
+        const result = await watermarkBatch(paths, opts, wmToken);
+        /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
+        if (wmToken !== wmRunSeq) return;
+        announceWatermarkDone(result.ok, result.fail, result.errs, paths, opts.outDir);
+      }
       async function run() {
         if (running) return; // 防重入：双击「开始」会并发跑两遍
         if (!picker.count) return toast(T('请先选择图片'), 'warn');
@@ -207,12 +212,8 @@ register({
           alpha: Math.min(1, Math.max(0.05, (Number.isFinite(alphaRaw) ? alphaRaw : 50) / 100)),
           outDir: window.PathText.dirname(paths[0]) + '/hehe-watermark'
         };
-        if (!(await ensureWatermarkDir(opts.outDir, wmToken))) return;
         try {
-          const result = await watermarkBatch(paths, opts, wmToken);
-          /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
-          if (wmToken !== wmRunSeq) return;
-          announceWatermarkDone(result.ok, result.fail, result.errs, paths, opts.outDir);
+          await runWatermark(wmToken, paths, opts);
         } finally {
           // 异常也必须解锁，否则一次失败就让本页永久不可用
           if (wmToken === wmRunSeq) {

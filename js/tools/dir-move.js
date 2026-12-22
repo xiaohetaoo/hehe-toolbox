@@ -171,6 +171,62 @@
         }
       }
 
+      function appendLinkInfoRows(rows, r) {
+        /* 【源目录里的链接必须提前告知】
+         * 搬家会把它们重建到新位置，用户若不知道，事后看到「多了一个链接」
+         * 会以为是 bug（甚至是「被塞了东西」）。
+         *
+         * 【文案要区分「原样重建」与「改写目标」】
+         * 早期这里一律写「会原样重建到新位置」，但对目标落在**源目录树内部**
+         * 的链接（指向源自身、源内子目录、源内兄弟目录）必须把目标改写成
+         * 新位置里的对应路径 —— 否则它指向的旧路径会随 .hehe-bak 一起被删，
+         * 重建出来就是死链，而流程还显示「搬家完成」。
+         * 所以这两类要分开说，做的事和文案才对得上。 */
+        if (!r.linkCount) return;
+        const parts = [];
+        const inner = Number(r.innerLinkCount) || 0;
+        const outer = r.linkCount - inner;
+        if (outer > 0) parts.push(outer + T(' 个指向源目录之外，原样重建'));
+        if (inner > 0) parts.push(inner + T(' 个的目标在源目录内部，会改写成新位置的对应路径'));
+        rows.push({
+          k: T('源里的链接'),
+          v: r.linkCount + T(' 个（') + parts.join('；') + '）' +
+            (r.fileLinkCount ? T('。其中 ') + r.fileLinkCount + T(' 个是文件符号链接 —— ') +
+              T('Windows 创建符号链接需要特权，这一步可能失败') : ''),
+        });
+      }
+      function buildPrecheckRows(r) {
+        /* 把「这次要做什么」用数据摆出来，而不是让用户凭感觉 */
+        const rows = [
+          { k: T('源目录'), v: r.src },
+          { k: T('新位置'), v: r.dst },
+          { k: T('需要空间'), v: r.needBytes != null ? fmtBytes(r.needBytes)
+            : (r.needBytesUnknown ? T('（无法预估，空间是否足够未校验）') : T('（无法预估）')) },
+          /* 【读不到剩余空间时必须把话说全】
+           * 原来只写「（未知）」，用户很容易扫一眼就当成"校验过了"。
+           * 事实是：freeBytes 拿不到时 NO_SPACE 那条判据整段跳过 ——
+           * 空间够不够**根本没校验**。搬家是「先完整复制再改名」的长流程，
+           * 空间不够会拷到一半失败，所以这行必须把"未校验"讲明白。 */
+          { k: T('目标盘剩余'), v: r.freeBytes != null ? fmtBytes(r.freeBytes)
+            : (r.freeBytesUnknown ? T('（无法获取，空间是否足够未校验）') : T('（未知）')) },
+        ];
+        appendLinkInfoRows(rows, r);
+        /* 占用查询本身失败（Restart Manager 报错）时如实说明：
+         * 「查不到」不等于「没有占用」，两者混同会让用户反复重试。 */
+        if (r.lockCheckError) {
+          rows.push({ k: T('占用检查'), v: T('查询失败：') + r.lockCheckError + T('（这不代表没有占用）') });
+        }
+        /* 链接性质查询失败同理：查不到「目录还是文件」时重建会拒绝，
+         * 而 fileLinkCount 会漏算 —— 那不代表没有文件链接。 */
+        if (r.linkNaturesError) {
+          rows.push({
+            k: T('链接性质'),
+            v: T('查询失败：') + r.linkNaturesError +
+              T('（这不代表没有文件链接；目标在源目录内部的链接也可能因此没被查出）'),
+          });
+        }
+        return rows;
+      }
       function renderPrecheck() {
         precheckBox.innerHTML = '';
         const r = state.precheck;
@@ -186,58 +242,7 @@
         }
 
         card.appendChild(div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, T('可以搬'))));
-
-        /* 把「这次要做什么」用数据摆出来，而不是让用户凭感觉 */
-        const rows = [
-          { k: T('源目录'), v: r.src },
-          { k: T('新位置'), v: r.dst },
-          { k: T('需要空间'), v: r.needBytes != null ? fmtBytes(r.needBytes)
-            : (r.needBytesUnknown ? T('（无法预估，空间是否足够未校验）') : T('（无法预估）')) },
-          /* 【读不到剩余空间时必须把话说全】
-           * 原来只写「（未知）」，用户很容易扫一眼就当成"校验过了"。
-           * 事实是：freeBytes 拿不到时 NO_SPACE 那条判据整段跳过 ——
-           * 空间够不够**根本没校验**。搬家是「先完整复制再改名」的长流程，
-           * 空间不够会拷到一半失败，所以这行必须把"未校验"讲明白。 */
-          { k: T('目标盘剩余'), v: r.freeBytes != null ? fmtBytes(r.freeBytes)
-            : (r.freeBytesUnknown ? T('（无法获取，空间是否足够未校验）') : T('（未知）')) },
-        ];
-        /* 【源目录里的链接必须提前告知】
-         * 搬家会把它们重建到新位置，用户若不知道，事后看到「多了一个链接」
-         * 会以为是 bug（甚至是「被塞了东西」）。
-         *
-         * 【文案要区分「原样重建」与「改写目标」】
-         * 早期这里一律写「会原样重建到新位置」，但对目标落在**源目录树内部**
-         * 的链接（指向源自身、源内子目录、源内兄弟目录）必须把目标改写成
-         * 新位置里的对应路径 —— 否则它指向的旧路径会随 .hehe-bak 一起被删，
-         * 重建出来就是死链，而流程还显示「搬家完成」。
-         * 所以这两类要分开说，做的事和文案才对得上。 */
-        if (r.linkCount) {
-          const parts = [];
-          const inner = Number(r.innerLinkCount) || 0;
-          const outer = r.linkCount - inner;
-          if (outer > 0) parts.push(outer + T(' 个指向源目录之外，原样重建'));
-          if (inner > 0) parts.push(inner + T(' 个的目标在源目录内部，会改写成新位置的对应路径'));
-          rows.push({
-            k: T('源里的链接'),
-            v: r.linkCount + T(' 个（') + parts.join('；') + '）' +
-              (r.fileLinkCount ? T('。其中 ') + r.fileLinkCount + T(' 个是文件符号链接 —— ') +
-                T('Windows 创建符号链接需要特权，这一步可能失败') : ''),
-          });
-        }
-        /* 占用查询本身失败（Restart Manager 报错）时如实说明：
-         * 「查不到」不等于「没有占用」，两者混同会让用户反复重试。 */
-        if (r.lockCheckError) {
-          rows.push({ k: T('占用检查'), v: T('查询失败：') + r.lockCheckError + T('（这不代表没有占用）') });
-        }
-        /* 链接性质查询失败同理：查不到「目录还是文件」时重建会拒绝，
-         * 而 fileLinkCount 会漏算 —— 那不代表没有文件链接。 */
-        if (r.linkNaturesError) {
-          rows.push({
-            k: T('链接性质'),
-            v: T('查询失败：') + r.linkNaturesError +
-              T('（这不代表没有文件链接；目标在源目录内部的链接也可能因此没被查出）'),
-          });
-        }
+        const rows = buildPrecheckRows(r);
         card.appendChild(renderTable({
           columns: [
             { key: 'k', title: T('项目'), width: '110px' },
@@ -295,6 +300,143 @@
        * 「路径已改动」那个早退分支是**故意**把按钮禁到重新校验为止的）。 */
       const goBtn = btn(T('② 开始搬家'), 'btn-danger', guard(runMoveOnce));
 
+      function rejectMovedPathChange() {
+        state.precheck = null;
+        goBtn.disabled = true;
+        precheckBox.innerHTML = '';
+        precheckBox.appendChild(div('card',
+          div('card-title', T('路径已修改，请重新校验')),
+          div('field-hint', T('你改了源目录或新位置，之前那次校验的结论已经不适用了。') +
+            T('请重新点「① 校验能不能搬」。'))));
+        toast(T('路径已修改，请重新校验'), 'warn');
+      }
+      function dirMoveConfirmMessage() {
+        return T('源目录：') + state.src + T('\n新位置：') + state.dst + '\n\n' +
+          T('流程：复制 → 完整校验 → 源目录改名 .bak → 原位置建链接 → 验证链接 → 保留源备份。\n') +
+          T('请关闭相关程序；完成后核对数据，再手动删除源备份以释放空间。\n') +
+          T('中途任何一步失败都会自动回退，最终保证原路径能打开东西。\n\n') +
+          T('搬家期间请不要操作这两个目录。');
+      }
+      function finishRunningSteps(status) {
+        for (const s of state.steps) if (s.status === 'running') s.status = status;
+        renderSteps();
+      }
+      function showDirMoveSuccess(r) {
+        toast(T('搬家完成'), 'success');
+        finishRunningSteps('ok');
+        stepsBox.appendChild(div('field-hint', { style: { padding: '8px 6px' } }, r.advice || ''));
+        /* 【搬完之后必须作废校验结论】
+         * 源路径此刻已经变成「指向新位置的联接」，不可能再搬一次 —— 主进程
+         * 会用 SRC_IS_LINK 拒掉。如果这里仍留着那张绿卡「可以搬」、
+         * 按钮还点得动，用户点下去就弹「源本身已经是链接」：
+         * 界面先说可以、再说不行，两个说法互相打脸。
+         * 所以作废预检、把卡片换成「已搬完」的说明，并在路径变化前保持禁用
+         * （invalidate() 已挂在两个输入框的 input 事件上，改路径就恢复）。 */
+        state.precheck = null;
+        state.moved = true;
+        state.steps = [];
+        precheckBox.innerHTML = '';
+        precheckBox.appendChild(div('card',
+          div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, T('已搬完'))),
+          div('field-hint', T('源路径现在是一个指向新位置的目录联接，不能对同一路径再搬一次。')),
+          div('field-hint', { style: { marginTop: '4px', color: 'var(--text-2)' } },
+            T('如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。'))));
+      }
+      function showDirMoveFailure(e) {
+        toast(window.api.errText(e), 'error');
+        /* 【失败后不能留一张「进行中」的卡片】
+         * 主进程抛错（磁盘满、目标被占、权限被拒）时，失败那一段的
+         * stage 事件可能还没发出，步骤卡片会永远停在「进行中」——
+         * 用户看到转着的点、以为还在跑，实际上整个流程已经中止。
+         * 这里把 running 一律收敛成 fail；后面还没轮到的步骤保持 idle，
+         * 与「没有继续执行」的语义一致。 */
+        for (const s of state.steps) if (s.status === 'running') s.status = 'fail';
+        renderSteps();
+        stepsBox.appendChild(div('card',
+          div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, T('搬家未完成'))),
+          div('field-err', '✗ ' + window.api.errText(e))));
+      }
+      function goneText(files, dirs, examples, when) {
+        /* 【把「复制期间消失」的文案集中到一处】
+         * 复制阶段与校验阶段都会遇到源条目被删，两个阶段各写一份文案的话，
+         * 措辞迟早会不一致（而且早期那版把目录也算成「文件」）。
+         * 这里按 skippedFiles / skippedDirs 分开说，为 0 的那类不提。 */
+        const f = files || 0, dd = dirs || 0;
+        if (!f && !dd) return '';
+        const parts = [];
+        if (f) parts.push(f + T(' 个文件'));
+        if (dd) parts.push(dd + T(' 个目录'));
+        let s = '；⚠ ' + parts.join('、') + T('在') + (when || T('复制期间')) + T('从源目录消失，已跳过');
+        const ex = Array.isArray(examples) ? examples : [];
+        if (ex.length) s += T('（如 ') + ex.slice(0, 3).join('、') + ((f + dd) > 3 ? T(' 等') : '') + '）';
+        return s;
+      }
+      function baseMoveStageNote(j) {
+        let note = '';
+        if (j.error) note = T('失败：') + j.error;
+        if (j.files != null) note = T('校验通过：') + j.files + T(' 个文件，完整哈希 ') + (j.hashed || 0) + T(' 个');
+        if (j.retained) note = T('源备份已保留：') + j.bakPath + T('；核对后手动删除以释放空间');
+        if (j.sampled != null) note = T('链接可读，抽查 ') + j.sampled + T(' 个文件');
+        if (j.restored === false) note = T('⚠ 回退也失败了，请按提示手动恢复');
+        return note;
+      }
+      function copyMoveStageNote(j, note) {
+        if (j.stage !== 'copy' || j.ok !== true || j.links == null) return note;
+        /* 链接重建：说清「改写了多少个目标」，这件事对用户是有后果的 ——
+         * 那些链接现在指向新位置，而不是它原来的绝对路径。 */
+        let out = j.links + T(' 个链接已重建');
+        if (j.innerRewritten) out += T('（其中 ') + j.innerRewritten + T(' 个的目标在源目录内部，已改写到新位置）');
+        if (j.fileLinks) out += T('；含 ') + j.fileLinks + T(' 个文件符号链接');
+        if (j.files != null) out = (j.files + T(' 个文件、') + (j.dirs || 0) + T(' 个目录已复制；') + out);
+        /* 【复制期间消失的条目必须点名】
+         * 这类跳过不是错误（源目录是活的，被别的程序删了很正常），
+         * 但它意味着目标侧**比源侧少**了东西 —— 用户有权知道少了几个。
+         * 不说明的话，后面校验发现数量对不上会让人怀疑搬家坏了。
+         *
+         * 【文件与目录要分开说】
+         * 早期把两者合进一个计数却统一写成「N 个文件…消失」：
+         * 消失的是一个目录时那句话直接是错的，用户会去数文件、数不出来。
+         * 现在按 skippedFiles / skippedDirs 分别写，各为 0 就不提它。 */
+        out += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
+        return out;
+      }
+      function finalMoveStageNote(j, note) {
+        let out = note;
+        /* 链接性质查询失败：不是致命错，但必须让用户看见 ——
+         * 否则后面「无法判断这个链接指向目录还是文件」会显得莫名其妙。 */
+        if (j.linkNaturesError) out = T('⚠ 链接性质查询失败：') + j.linkNaturesError + T('（这不代表没有文件链接）');
+        /* 校验阶段也可能遇到源条目被删（复制完、校验前）。主进程已经把
+         * 两阶段的数字合并成一个总数传过来（避免出现「跳过 2 个」又「跳过 3 个」），
+         * 所以这里只负责说清楚。 */
+        if (j.stage === 'verify' && j.ok === true && j.skippedDisappeared) {
+          out += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
+        }
+        return out;
+      }
+      function handleDirMoveStreamEvent(d) {
+        if (!d || !d.id) return;
+        if (!window.JobPrefix) return;
+        if (!runClaimedId) {
+          if (!window.JobPrefix.belongsTo(d.id, 'dirmv')) return;
+          runClaimedId = d.id;
+        } else if (d.id !== runClaimedId) {
+          return;
+        }
+        let j = null;
+        try { j = JSON.parse(d.data); } catch (e) { return; }
+        if (!j || !j.stage) return;
+        if (j.stage === 'done') return;
+        const status = j.ok === null ? 'running' : (j.ok ? 'ok' : 'fail');
+        let note = baseMoveStageNote(j);
+        note = copyMoveStageNote(j, note);
+        note = finalMoveStageNote(j, note);
+        setStep(j.stage, status, note);
+      }
+      function finishDirMoveRun(myRun, done) {
+        try { if (runUnsub) runUnsub(); } catch (err) {}
+        /* 成功时保持禁用（见上）；失败时才恢复可点，让用户能改完重试 */
+        if (myRun === runSeq) { runClaimedId = null; goBtn.disabled = done ? true : false; }
+      }
       async function runMoveOnce() {
         if (!state.precheck || !state.precheck.ok) {
           return toast(T('请先通过校验'), 'warn');
@@ -307,23 +449,12 @@
         const curSrc = srcInput.value.trim();
         const curDst = dstInput.value.trim();
         if (curSrc !== state.src || curDst !== state.dst) {
-          state.precheck = null;
-          goBtn.disabled = true;
-          precheckBox.innerHTML = '';
-          precheckBox.appendChild(div('card',
-            div('card-title', T('路径已修改，请重新校验')),
-            div('field-hint', T('你改了源目录或新位置，之前那次校验的结论已经不适用了。') +
-              T('请重新点「① 校验能不能搬」。'))));
-          return toast(T('路径已修改，请重新校验'), 'warn');
+          rejectMovedPathChange();
+          return;
         }
         const ok = await confirmBox({
           title: T('确认开始搬家'),
-          message:
-            T('源目录：') + state.src + T('\n新位置：') + state.dst + '\n\n' +
-            T('流程：复制 → 完整校验 → 源目录改名 .bak → 原位置建链接 → 验证链接 → 保留源备份。\n') +
-            T('请关闭相关程序；完成后核对数据，再手动删除源备份以释放空间。\n') +
-            T('中途任何一步失败都会自动回退，最终保证原路径能打开东西。\n\n') +
-            T('搬家期间请不要操作这两个目录。'),
+          message: dirMoveConfirmMessage(),
           danger: true, okText: T('开始'),
         });
         if (!ok || page.isConnected === false) return;
@@ -341,70 +472,7 @@
          * 现在不传 jobId，让主进程按 jobSeq 生成 dirmv<序号>；
          * 渲染层这里按前缀认领（搬家是主进程单飞的，同一时刻只会有一个 dirmv 任务）。 */
         runClaimedId = null;
-        /* 【把「复制期间消失」的文案集中到一处】
-         * 复制阶段与校验阶段都会遇到源条目被删，两个阶段各写一份文案的话，
-         * 措辞迟早会不一致（而且早期那版把目录也算成「文件」）。
-         * 这里按 skippedFiles / skippedDirs 分开说，为 0 的那类不提。 */
-        const goneText = (files, dirs, examples, when) => {
-          const f = files || 0, dd = dirs || 0;
-          if (!f && !dd) return '';
-          const parts = [];
-          if (f) parts.push(f + T(' 个文件'));
-          if (dd) parts.push(dd + T(' 个目录'));
-          let s = '；⚠ ' + parts.join('、') + T('在') + (when || T('复制期间')) + T('从源目录消失，已跳过');
-          const ex = Array.isArray(examples) ? examples : [];
-          if (ex.length) s += T('（如 ') + ex.slice(0, 3).join('、') + ((f + dd) > 3 ? T(' 等') : '') + '）';
-          return s;
-        };
-        runUnsub = window.api.on('job:stream', (d) => {
-          if (!d || !d.id) return;
-          if (!window.JobPrefix) return;
-          if (!runClaimedId) {
-            if (!window.JobPrefix.belongsTo(d.id, 'dirmv')) return;
-            runClaimedId = d.id;
-          } else if (d.id !== runClaimedId) {
-            return;
-          }
-          let j = null;
-          try { j = JSON.parse(d.data); } catch (e) { return; }
-          if (!j || !j.stage) return;
-          if (j.stage === 'done') return;
-          const status = j.ok === null ? 'running' : (j.ok ? 'ok' : 'fail');
-          let note = '';
-          if (j.error) note = T('失败：') + j.error;
-          if (j.files != null) note = T('校验通过：') + j.files + T(' 个文件，完整哈希 ') + (j.hashed || 0) + T(' 个');
-          if (j.retained) note = T('源备份已保留：') + j.bakPath + T('；核对后手动删除以释放空间');
-          if (j.sampled != null) note = T('链接可读，抽查 ') + j.sampled + T(' 个文件');
-          if (j.restored === false) note = T('⚠ 回退也失败了，请按提示手动恢复');
-          /* 链接重建：说清「改写了多少个目标」，这件事对用户是有后果的 ——
-           * 那些链接现在指向新位置，而不是它原来的绝对路径。 */
-          if (j.stage === 'copy' && j.ok === true && j.links != null) {
-            note = j.links + T(' 个链接已重建');
-            if (j.innerRewritten) note += T('（其中 ') + j.innerRewritten + T(' 个的目标在源目录内部，已改写到新位置）');
-            if (j.fileLinks) note += T('；含 ') + j.fileLinks + T(' 个文件符号链接');
-            if (j.files != null) note = (j.files + T(' 个文件、') + (j.dirs || 0) + T(' 个目录已复制；') + note);
-            /* 【复制期间消失的条目必须点名】
-             * 这类跳过不是错误（源目录是活的，被别的程序删了很正常），
-             * 但它意味着目标侧**比源侧少**了东西 —— 用户有权知道少了几个。
-             * 不说明的话，后面校验发现数量对不上会让人怀疑搬家坏了。
-             *
-             * 【文件与目录要分开说】
-             * 早期把两者合进一个计数却统一写成「N 个文件…消失」：
-             * 消失的是一个目录时那句话直接是错的，用户会去数文件、数不出来。
-             * 现在按 skippedFiles / skippedDirs 分别写，各为 0 就不提它。 */
-            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
-          }
-          /* 链接性质查询失败：不是致命错，但必须让用户看见 ——
-           * 否则后面「无法判断这个链接指向目录还是文件」会显得莫名其妙。 */
-          if (j.linkNaturesError) note = T('⚠ 链接性质查询失败：') + j.linkNaturesError + T('（这不代表没有文件链接）');
-          /* 校验阶段也可能遇到源条目被删（复制完、校验前）。主进程已经把
-           * 两阶段的数字合并成一个总数传过来（避免出现「跳过 2 个」又「跳过 3 个」），
-           * 所以这里只负责说清楚。 */
-          if (j.stage === 'verify' && j.ok === true && j.skippedDisappeared) {
-            note += goneText(j.skippedFiles, j.skippedDirs, j.skippedExamples, T('复制期间'));
-          }
-          setStep(j.stage, status, note);
-        });
+        runUnsub = window.api.on('job:stream', (d) => handleDirMoveStreamEvent(d));
 
         let done = false;
         try {
@@ -412,45 +480,12 @@
           /* 离页后这一趟已作废（主进程按分级可能仍在后台收尾）：不写旧 DOM、不弹全局 toast。 */
           if (myRun !== runSeq) { runClaimedId = null; return; }
           done = true;
-          toast(T('搬家完成'), 'success');
-          for (const s of state.steps) if (s.status === 'running') s.status = 'ok';
-          renderSteps();
-          stepsBox.appendChild(div('field-hint', { style: { padding: '8px 6px' } }, r.advice || ''));
-
-          /* 【搬完之后必须作废校验结论】
-           * 源路径此刻已经变成「指向新位置的联接」，不可能再搬一次 —— 主进程
-           * 会用 SRC_IS_LINK 拒掉。如果这里仍留着那张绿卡「可以搬」、
-           * 按钮还点得动，用户点下去就弹「源本身已经是链接」：
-           * 界面先说可以、再说不行，两个说法互相打脸。
-           * 所以作废预检、把卡片换成「已搬完」的说明，并在路径变化前保持禁用
-           * （invalidate() 已挂在两个输入框的 input 事件上，改路径就恢复）。 */
-          state.precheck = null;
-          state.moved = true;
-          state.steps = [];
-          precheckBox.innerHTML = '';
-          precheckBox.appendChild(div('card',
-            div('card-title', h('span', { class: 'tag tag-green', style: { marginRight: '8px' } }, T('已搬完'))),
-            div('field-hint', T('源路径现在是一个指向新位置的目录联接，不能对同一路径再搬一次。')),
-            div('field-hint', { style: { marginTop: '4px', color: 'var(--text-2)' } },
-              T('如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。'))));
+          showDirMoveSuccess(r);
         } catch (e) {
           if (myRun !== runSeq) return;
-          toast(window.api.errText(e), 'error');
-          /* 【失败后不能留一张「进行中」的卡片】
-           * 主进程抛错（磁盘满、目标被占、权限被拒）时，失败那一段的
-           * stage 事件可能还没发出，步骤卡片会永远停在「进行中」——
-           * 用户看到转着的点、以为还在跑，实际上整个流程已经中止。
-           * 这里把 running 一律收敛成 fail；后面还没轮到的步骤保持 idle，
-           * 与「没有继续执行」的语义一致。 */
-          for (const s of state.steps) if (s.status === 'running') s.status = 'fail';
-          renderSteps();
-          stepsBox.appendChild(div('card',
-            div('card-title', h('span', { class: 'tag tag-red', style: { marginRight: '8px' } }, T('搬家未完成'))),
-            div('field-err', '✗ ' + window.api.errText(e))));
+          showDirMoveFailure(e);
         } finally {
-          try { if (runUnsub) runUnsub(); } catch (err) {}
-          /* 成功时保持禁用（见上）；失败时才恢复可点，让用户能改完重试 */
-          if (myRun === runSeq) { runClaimedId = null; goBtn.disabled = done ? true : false; }
+          finishDirMoveRun(myRun, done);
         }
       }
 

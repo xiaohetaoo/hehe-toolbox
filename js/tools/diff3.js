@@ -75,6 +75,28 @@
        * **丢掉最后一行**，而且不报错。
        * 对齐算法抽到 lib/diff3-align.js（LCS，可单测）。行数特别多时它会退回
        * 按行号对齐并给 approx=true，这里据此提示用户结果可能错位。 */
+      function diff3LineKind(hasBase, hasA, hasB, bl, al, cl) {
+        let kind;
+        if (!hasA && !hasB) kind = 'base-only';
+        else if (!hasA || !hasB || !hasBase) kind = 'miss';
+        else if (al === bl && cl === bl) kind = 'same';
+        else if (al === cl && al !== bl) kind = 'both-same';
+        else if (al === bl) kind = 'b';
+        else if (cl === bl) kind = 'a';
+        else kind = 'both';
+        return kind;
+      }
+      function diff3RowsByLine(base, a, b) {
+        const n = Math.max(base.length, a.length, b.length);
+        const rows = [];
+        for (let i = 0; i < n; i++) {
+          const bl = base[i], al = a[i], cl = b[i];
+          const hasBase = i < base.length, hasA = i < a.length, hasB = i < b.length;
+          const kind = diff3LineKind(hasBase, hasA, hasB, bl, al, cl);
+          rows.push({ i, baseNo: hasBase ? i + 1 : null, base: hasBase ? bl : null, a: hasA ? al : null, b: hasB ? cl : null, kind });
+        }
+        return rows;
+      }
       function compare(base, a, b) {
         const Align = window.Diff3Align;
         if (Align) {
@@ -86,60 +108,41 @@
         }
         /* 兜底（理论上不会走到：index.html 里 lib 排在页面脚本之前）：
          * 保留旧的按行号对齐，宁可错位也不能整页空白。 */
-        const n = Math.max(base.length, a.length, b.length);
-        const rows = [];
-        for (let i = 0; i < n; i++) {
-          const bl = base[i], al = a[i], cl = b[i];
-          const hasBase = i < base.length, hasA = i < a.length, hasB = i < b.length;
-          let kind;
-          if (!hasA && !hasB) kind = 'base-only';
-          else if (!hasA || !hasB || !hasBase) kind = 'miss';
-          else if (al === bl && cl === bl) kind = 'same';
-          else if (al === cl && al !== bl) kind = 'both-same';
-          else if (al === bl) kind = 'b';
-          else if (cl === bl) kind = 'a';
-          else kind = 'both';
-          rows.push({ i, baseNo: hasBase ? i + 1 : null, base: hasBase ? bl : null, a: hasA ? al : null, b: hasB ? cl : null, kind });
-        }
-        return { approx: true, rows };
+        return { approx: true, rows: diff3RowsByLine(base, a, b) };
       }
 
-      function run() {
-        result.innerHTML = '';
-        const base = lines(taBase.value), a = lines(taA.value), b = lines(taB.value);
-        if (!taBase.value && !taA.value && !taB.value) {
-          return toast(T('请至少填入基准版本与一份改法'), 'warn');
-        }
-        const cmp = compare(base, a, b);
-        const rows = cmp.rows;
-
+      function diff3Stats(rows) {
+        return {
+          conflicts: rows.filter((r) => r.kind === 'both').length,
+          onlyA: rows.filter((r) => r.kind === 'a').length,
+          onlyB: rows.filter((r) => r.kind === 'b').length,
+          bothSame: rows.filter((r) => r.kind === 'both-same').length,
+          mismatch: rows.filter((r) => r.kind === 'miss').length,
+        };
+      }
+      function diff3Summary(stats) {
         /* 统计：先给出结论，再给明细。用户最想知道"有几个冲突"。 */
-        const conflicts = rows.filter((r) => r.kind === 'both').length;
-        const onlyA = rows.filter((r) => r.kind === 'a').length;
-        const onlyB = rows.filter((r) => r.kind === 'b').length;
-        const bothSame = rows.filter((r) => r.kind === 'both-same').length;
-        const mismatch = rows.filter((r) => r.kind === 'miss').length;
-
-        const head = div('form-row',
-          conflicts ? h('span', { class: 'tag tag-red' }, icon('alert'), T('{n} 处冲突', { n: conflicts })) : h('span', { class: 'tag tag-green' }, T('无冲突')),
-          onlyA ? h('span', { class: 'tag tag-blue' }, T('仅 A 改 {n} 行', { n: onlyA })) : null,
-          onlyB ? h('span', { class: 'tag tag-blue' }, T('仅 B 改 {n} 行', { n: onlyB })) : null,
-          bothSame ? h('span', { class: 'tag tag-green' }, T('两边改成一样 {n} 行', { n: bothSame })) : null,
-          mismatch ? h('span', { class: 'tag tag-orange' }, T('行数不一致 {n} 行', { n: mismatch })) : null);
-        result.appendChild(head);
-
-        if (mismatch) {
-          result.appendChild(div('field-hint', { style: { marginTop: '4px' } },
+        return div('form-row',
+          stats.conflicts ? h('span', { class: 'tag tag-red' }, icon('alert'), T('{n} 处冲突', { n: stats.conflicts })) : h('span', { class: 'tag tag-green' }, T('无冲突')),
+          stats.onlyA ? h('span', { class: 'tag tag-blue' }, T('仅 A 改 {n} 行', { n: stats.onlyA })) : null,
+          stats.onlyB ? h('span', { class: 'tag tag-blue' }, T('仅 B 改 {n} 行', { n: stats.onlyB })) : null,
+          stats.bothSame ? h('span', { class: 'tag tag-green' }, T('两边改成一样 {n} 行', { n: stats.bothSame })) : null,
+          stats.mismatch ? h('span', { class: 'tag tag-orange' }, T('行数不一致 {n} 行', { n: stats.mismatch })) : null);
+      }
+      function appendDiffHints(box, stats, cmp) {
+        if (stats.mismatch) {
+          box.appendChild(div('field-hint', { style: { marginTop: '4px' } },
             T('三份文本的行数不同。本工具按行号对齐，行数不一致的位置已标橙——那种情况下后面的行可能整体错位，建议先让三份文本行数一致再比。')));
         }
         /* 【对齐方式变了要说明】默认按内容对齐：A/B 与基准里相同的行会自动配对，
          * 中间插入或删除一行不再让后面整体错位。
          * 只有行数太多（超过对齐算法上限）时才退回按行号对齐 —— 那种情况必须
          * 明说，否则用户会以为看到的就是逐行对应关系。 */
-        result.appendChild(div('field-hint', { style: { marginTop: '4px' } }, cmp.approx
+        box.appendChild(div('field-hint', { style: { marginTop: '4px' } }, cmp.approx
           ? T('文本行数过多，没有做内容对齐（按行号逐行比较）：插入/删除行之后的部分可能整体错位，建议拆小后再比。')
           : T('已按内容对齐：A / B 里与基准相同的行会自动配对，某一边插入或删除一行不会让后面整体错位。')));
-
+      }
+      function diff3ShownRows(rows) {
         /* 只显示"有差异的行 + 前后各 2 行上下文"，其余折叠。
          * 三份几十行的文本全铺出来没人看，冲突往往只有一两处。 */
         const show = new Set();
@@ -150,37 +153,62 @@
             if (k >= 0 && k < rows.length) show.add(k);
           }
         });
-        const shown = rows.filter((r) => show.has(r.i));
-
+        return rows.filter((r) => show.has(r.i));
+      }
+      function buildDiffRow(r) {
+        const st = KIND_STYLE[r.kind] || KIND_STYLE.same;
+        const row = h('div', {
+          style: {
+            display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '6px',
+            padding: '2px 6px', background: st.bg, alignItems: 'start'
+          }
+        });
+        /* 行号列显示的是**基准**行号；插入行没有基准行号，显示「＋」
+         * （按内容对齐之后，行号不再是"第几槽"，用槽序号会误导）。 */
+        row.appendChild(h('div', { style: { color: 'var(--text-3)', textAlign: 'right' } },
+          r.baseNo == null ? '＋' : String(r.baseNo)));
+        const cell = (v, highlight) => {
+          const d = h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: highlight ? 'var(--text-1)' : 'var(--text-3)' } }, v == null ? '' : v);
+          return d;
+        };
+        row.appendChild(cell(r.a, r.kind === 'a' || r.kind === 'both' || r.kind === 'miss'));
+        row.appendChild(cell(r.base, r.kind !== 'same'));
+        row.appendChild(cell(r.b, r.kind === 'b' || r.kind === 'both' || r.kind === 'miss'));
+        return row;
+      }
+      function buildDiffTable(shown) {
         const table = h('div', { style: { marginTop: '10px', fontFamily: 'Consolas, monospace', fontSize: '12px' } });
         // 表头
         const head2 = h('div', { style: { display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '6px', color: 'var(--text-3)', padding: '4px 6px', borderBottom: '1px solid var(--border)' } },
           h('div', null, T('行号')), h('div', null, 'A'), h('div', null, T('基准')), h('div', null, 'B'));
         table.appendChild(head2);
-
-        for (const r of shown) {
-          const st = KIND_STYLE[r.kind] || KIND_STYLE.same;
-          const row = h('div', {
-            style: {
-              display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '6px',
-              padding: '2px 6px', background: st.bg, alignItems: 'start'
-            }
-          });
-          /* 行号列显示的是**基准**行号；插入行没有基准行号，显示「＋」
-           * （按内容对齐之后，行号不再是"第几槽"，用槽序号会误导）。 */
-          row.appendChild(h('div', { style: { color: 'var(--text-3)', textAlign: 'right' } },
-            r.baseNo == null ? '＋' : String(r.baseNo)));
-          const cell = (v, highlight) => {
-            const d = h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: highlight ? 'var(--text-1)' : 'var(--text-3)' } }, v == null ? '' : v);
-            return d;
-          };
-          row.appendChild(cell(r.a, r.kind === 'a' || r.kind === 'both' || r.kind === 'miss'));
-          row.appendChild(cell(r.base, r.kind !== 'same'));
-          row.appendChild(cell(r.b, r.kind === 'b' || r.kind === 'both' || r.kind === 'miss'));
-          table.appendChild(row);
+        for (const r of shown) table.appendChild(buildDiffRow(r));
+        return table;
+      }
+      function conflictText(rows) {
+        return rows.filter((r) => r.kind === 'both')
+          /* 基准行号可能是空的（两边各自插入的冲突行），此时写「基准无此行」；
+           * 一律写 r.i+1 会给出一个对不上原文的行号。 */
+          .map((r) => T('第 {n} 行：\n  A: {a}\n  基准: {base}\n  B: {b}', {
+            n: r.baseNo == null ? T('（无基准行）') : r.baseNo,
+            a: r.a == null ? T('（无）') : r.a,
+            base: r.base == null ? T('（无）') : r.base,
+            b: r.b == null ? T('（无）') : r.b,
+          })).join('\n\n');
+      }
+      function run() {
+        result.innerHTML = '';
+        const base = lines(taBase.value), a = lines(taA.value), b = lines(taB.value);
+        if (!taBase.value && !taA.value && !taB.value) {
+          return toast(T('请至少填入基准版本与一份改法'), 'warn');
         }
-        result.appendChild(table);
-
+        const cmp = compare(base, a, b);
+        const rows = cmp.rows;
+        const stats = diff3Stats(rows);
+        result.appendChild(diff3Summary(stats));
+        appendDiffHints(result, stats, cmp);
+        const shown = diff3ShownRows(rows);
+        result.appendChild(buildDiffTable(shown));
         if (shown.length < rows.length) {
           result.appendChild(div('field-hint', { style: { marginTop: '8px' } },
             T('只显示有差异的行及其前后 2 行（共 {total} 行，显示 {shown} 行）。', { total: rows.length, shown: shown.length })));
@@ -188,15 +216,7 @@
 
         result.appendChild(div('form-row', { style: { marginTop: '10px' } },
           btn(T('复制冲突行'), 'btn-sm btn-secondary', () => {
-            const txt = rows.filter((r) => r.kind === 'both')
-              /* 基准行号可能是空的（两边各自插入的冲突行），此时写「基准无此行」；
-               * 一律写 r.i+1 会给出一个对不上原文的行号。 */
-              .map((r) => T('第 {n} 行：\n  A: {a}\n  基准: {base}\n  B: {b}', {
-                n: r.baseNo == null ? T('（无基准行）') : r.baseNo,
-                a: r.a == null ? T('（无）') : r.a,
-                base: r.base == null ? T('（无）') : r.base,
-                b: r.b == null ? T('（无）') : r.b,
-              })).join('\n\n');
+            const txt = conflictText(rows);
             if (!txt) return toast(T('没有冲突行'), 'info');
             copyText(txt);
           }),
@@ -228,6 +248,46 @@
        *   · base-only（两边都删）    → 默认删除（选"删除"而不是留空行）
        *   · miss（行数不一致）       → 默认选基准（有就用，没有就空）
        * 只有"只有一方改"才自动采信 —— 那是无争议的。冲突一律不替用户决定。 */
+      function buildMergeRow(r, choice, decided, refresh) {
+        const st = KIND_STYLE[r.kind] || KIND_STYLE.same;
+        const row = div('merge-row');
+        row.style.background = st.bg;
+
+        const num = div('merge-num', r.baseNo == null ? '＋' : String(r.baseNo));
+        row.appendChild(num);
+
+        const opts = div('merge-opts');
+        const mkChoice = (val, label, text) => {
+          const id = 'mg' + r.i + '_' + val;
+          const input = h('input', { type: 'radio', name: 'mg' + r.i, id, class: 'radio' });
+          input.checked = choice.get(r.i) === val;
+          input.addEventListener('change', () => { choice.set(r.i, val); decided.add(r.i); refresh(); });
+          /* 【不显示 null】那一方没有这一行时，选项要写"（无此行）"
+           * 而不是显示空白 —— 空白和"这一行是空字符串"看起来一样，
+           * 用户没法判断自己选的是什么。 */
+          const shown = text == null ? T('（无此行）') : text;
+          const lab = h('label', { for: id, class: 'merge-opt' },
+            input, h('span', { class: 'merge-tag' }, label),
+            h('span', { class: 'merge-text' }, shown));
+          return lab;
+        };
+        opts.appendChild(mkChoice('a', 'A', r.a));
+        opts.appendChild(mkChoice('base', T('基准'), r.base));
+        opts.appendChild(mkChoice('b', 'B', r.b));
+        /* "删除这一行"只对能删的行有意义（两边都没这行时没得删） */
+        if (r.a != null || r.base != null || r.b != null) {
+          opts.appendChild(mkChoice('none', T('删除'), ''));
+        }
+        row.appendChild(opts);
+
+        /* 冲突行额外标红，并把"必须人工决定"说清楚 */
+        if (r.kind === 'both') {
+          row.appendChild(h('span', { class: 'tag tag-red merge-conflict' }, T('冲突')));
+        } else if (r.kind === 'miss') {
+          row.appendChild(h('span', { class: 'tag tag-orange merge-conflict' }, T('行数不一致')));
+        }
+        return row;
+      }
       function enterMerge(rows) {
         const wrap = div('');
         /* 每行当前选择：'a' | 'base' | 'b' | 'none' */
@@ -278,44 +338,7 @@
         const listWrap = div('merge-list');
         for (const r of rows) {
           if (r.kind === 'same') continue;
-          const st = KIND_STYLE[r.kind] || KIND_STYLE.same;
-          const row = div('merge-row');
-          row.style.background = st.bg;
-
-          const num = div('merge-num', r.baseNo == null ? '＋' : String(r.baseNo));
-          row.appendChild(num);
-
-          const opts = div('merge-opts');
-          const mkChoice = (val, label, text) => {
-            const id = 'mg' + r.i + '_' + val;
-            const input = h('input', { type: 'radio', name: 'mg' + r.i, id, class: 'radio' });
-            input.checked = choice.get(r.i) === val;
-            input.addEventListener('change', () => { choice.set(r.i, val); decided.add(r.i); refresh(); });
-            /* 【不显示 null】那一方没有这一行时，选项要写"（无此行）"
-             * 而不是显示空白 —— 空白和"这一行是空字符串"看起来一样，
-             * 用户没法判断自己选的是什么。 */
-            const shown = text == null ? T('（无此行）') : text;
-            const lab = h('label', { for: id, class: 'merge-opt' },
-              input, h('span', { class: 'merge-tag' }, label),
-              h('span', { class: 'merge-text' }, shown));
-            return lab;
-          };
-          opts.appendChild(mkChoice('a', 'A', r.a));
-          opts.appendChild(mkChoice('base', T('基准'), r.base));
-          opts.appendChild(mkChoice('b', 'B', r.b));
-          /* "删除这一行"只对能删的行有意义（两边都没这行时没得删） */
-          if (r.a != null || r.base != null || r.b != null) {
-            opts.appendChild(mkChoice('none', T('删除'), ''));
-          }
-          row.appendChild(opts);
-
-          /* 冲突行额外标红，并把"必须人工决定"说清楚 */
-          if (r.kind === 'both') {
-            row.appendChild(h('span', { class: 'tag tag-red merge-conflict' }, T('冲突')));
-          } else if (r.kind === 'miss') {
-            row.appendChild(h('span', { class: 'tag tag-orange merge-conflict' }, T('行数不一致')));
-          }
-          listWrap.appendChild(row);
+          listWrap.appendChild(buildMergeRow(r, choice, decided, refresh));
         }
 
         const pendingBadge = h('span', { class: 'tag merge-pending' }, '');

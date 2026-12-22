@@ -90,7 +90,9 @@ register({
          * 有内容就必须是能用的正整数。 */
         if (!wIn.value.trim()) return { value: null };
         const wv = Math.round(Number(wIn.value));
-        if (!Number.isFinite(wv) || wv <= 0) return { error: T('宽度必须是正整数（留空 = 原尺寸）') };
+        if (!Number.isFinite(wv) || wv <= 0) {
+          return { error: T('宽度必须是正整数（留空 = 原尺寸）') };
+        }
         return { value: Math.min(7680, Math.max(8, wv)) };
       }
       async function pickFrameDir(runToken) {

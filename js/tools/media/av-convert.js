@@ -125,6 +125,17 @@ register({ i18n: true,
         const found = (Array.isArray(list) ? list : []).find(it => it && window.JobPrefix.belongsTo(String(it.id || ''), 'avc'));
         if (found) adoptJob(String(found.id));
       }
+      function markPendingRowsCancelled() {
+        for (let i = 0; i < picker.paths.length; i++) {
+          const row = picker.list.rowAt(i);
+          const tag = row && row.querySelector('.av-tag');
+          const bar = row && row.querySelector('.progress-fill');
+          if (tag && (tag.dataset.state === 'running' || !tag.dataset.state)) {
+            S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag';
+            if (bar) bar.style.width = '0%';
+          }
+        }
+      }
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
@@ -143,32 +154,17 @@ register({ i18n: true,
         running = false;
         try {
           resetConvUi();
-          for (let i = 0; i < picker.paths.length; i++) {
-            const row = picker.list.rowAt(i);
-            const tag = row && row.querySelector('.av-tag');
-            const bar = row && row.querySelector('.progress-fill');
-            if (tag && (tag.dataset.state === 'running' || !tag.dataset.state)) {
-              S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag';
-              if (bar) bar.style.width = '0%';
-            }
-          }
+          markPendingRowsCancelled();
           S.set(status, 'cancelled', T('已取消转换，已完成的文件保留'));
         } catch (e) {}
       }
-      function pageCleanup(leftPage) {
-        onScreen = false;
-        if (adoptedId) { detachAdopted(); return; }
-        if (!running) return;
+      function canKeepJobOnLeave(leftPage) {
         /* 长任务已在主进程运行且分级为可续跑（avc 是 long 档）：保留任务与订阅，
          * 原 run() 收尾会继续更新这块保活 DOM；回页 onEnter 恢复按钮状态。 */
-        const keep = leftPage !== false && jobStarted
+        return leftPage !== false && jobStarted
           && typeof window.shouldKillJob === 'function' && !window.shouldKillJob(runJobId);
-        if (keep) {
-          if (!S.isFinished(status)) {
-            S.set(status, 'running', T('转换在后台继续，可在顶栏任务中心查看进度'));
-          }
-          return;
-        }
+      }
+      function abortPageJob(leftPage) {
         convRunSeq++;
         jobStarted = false;
         if (runJobId) {
@@ -182,18 +178,22 @@ register({ i18n: true,
         try {
           resetConvUi();
           /* 取消后行上还挂着「转换中」：任务已停，不会再有结果事件来改它 */
-          for (let i = 0; i < picker.paths.length; i++) {
-            const row = picker.list.rowAt(i);
-            const tag = row && row.querySelector('.av-tag');
-            const bar = row && row.querySelector('.progress-fill');
-            if (tag && (tag.dataset.state === 'running' || !tag.dataset.state)) {
-              S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag';
-              if (bar) bar.style.width = '0%';
-            }
-          }
+          markPendingRowsCancelled();
           /* 【状态行必须说话】原来取消后状态行停在空白或上一轮的"完成：…" */
           if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，转换已取消') : T('已取消转换，已完成的文件保留'));
         } catch (e) {}
+      }
+      function pageCleanup(leftPage) {
+        onScreen = false;
+        if (adoptedId) { detachAdopted(); return; }
+        if (!running) return;
+        if (canKeepJobOnLeave(leftPage)) {
+          if (!S.isFinished(status)) {
+            S.set(status, 'running', T('转换在后台继续，可在顶栏任务中心查看进度'));
+          }
+          return;
+        }
+        abortPageJob(leftPage);
       }
       function enterPage() {
         onScreen = true;
@@ -249,6 +249,91 @@ register({ i18n: true,
         running = true; startBtn.disabled = true;
         jobStarted = false; adoptedId = null;
         let unsub = null;
+        function handleStaleConvEvent(jid, unsubFn) {
+          /* 页面/本轮已取消但取消时 id 还没到：拿到首个事件立刻真正杀掉主进程任务。 */
+          if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
+          try { unsubFn(); } catch (e) {}
+          if (pageUnsub === unsubFn) pageUnsub = null;
+        }
+        function applyConvProgressEvent(j) {
+          const row = picker.list.rowAt(j.i);
+          if (!row) return;
+          const tag = row.querySelector('.av-tag');
+          const bar = row.querySelector('.progress-fill');
+          if (j.stage === 'start') { if (tag) { S.set(tag, 'running', T('转换中')); tag.className = 'tag tag-orange av-tag'; } return; }
+          if (j.pct != null && bar) bar.style.width = (j.pct || 0) + '%';
+          if (j.done && tag) { S.set(tag, j.ok ? 'done' : 'error', j.ok ? T('✓ 完成') : T('✗ 失败')); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
+        }
+        function handleConvStreamEvent(d, token, unsubFn) {
+          const jid = String(d.id || '');
+          if (token !== convRunSeq) { handleStaleConvEvent(jid, unsubFn); return; }
+          /* 前缀认领已由 subscribe 完成；这里只同步 runJobId（job:kill 要传它）。
+           * runJobId 是业务状态（取消按钮用），与 subscribe 内部的 claimedId 用途不同，
+           * 两边都要维护。 */
+          if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
+          try {
+            const j = JSON.parse(d.data);
+            applyConvProgressEvent(j);
+          } catch (e) {}
+        }
+        function buildConvertOpts() {
+          const crfNum = parseInt(crfIn.value, 10);
+          return {
+            format: fmtSel.value, vcodec: vcodecSel.value,
+            /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
+            crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
+            scale: scaleSel.value,
+            fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,
+            mute: muteChk.checked, ss: ssIn.value.trim(), to: toIn.value.trim(),
+            gifWidth: Math.min(4096, Math.max(16, parseInt(gifWIn.value) || 480))
+          };
+        }
+        function applyOneConvResult(res, i) {
+          const row = picker.list.rowAt(i);
+          if (!row) return;
+          const tag = row.querySelector('.av-tag');
+          const errEl = row.querySelector('.av-err');
+          if (res.ok) { if (tag) { S.set(tag, 'done', T('✓ 完成')); tag.className = 'tag tag-green av-tag'; } return; }
+          if (res.canceled) {
+            if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
+            if (errEl) errEl.textContent = '';
+            return;
+          }
+          if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
+          if (errEl) errEl.textContent = res.err;
+        }
+        function applyConvResults(r) {
+          /* 【取消条目不能计入失败】任务中心点了取消时 CONVERT 仍会 resolve：
+           * 最后一个未完成条目带 canceled:true、err='已取消'。旧代码把它按
+           * 通用失败路径标红并计入失败数，状态行还写「完成：…失败 1」——
+           * 用户明明停了任务却看到一条“失败”。现在取消条目标灰「已取消」，
+           * 不计失败；整批被取消时状态语义为 cancelled，不再写成功完成。 */
+          r.results.forEach((res, i) => applyOneConvResult(res, i));
+        }
+        function announceConvResult(r, outDir) {
+          const okN = r.results.filter(x => x.ok).length;
+          const failN = r.results.filter(x => !x.ok && !x.canceled).length;
+          if (r.canceled) {
+            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: failN }));
+            if (onScreen) toast(T('已停止转换：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
+          } else {
+            S.set(status, failN ? 'error' : 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: failN, v2: outDir }));
+            if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+          }
+        }
+        function finishConvRun(token, unsubFn) {
+          jobStarted = false;
+          /* 【过期的那趟不许改界面】（取消/切页后界面属于下一趟） */
+          if (token === convRunSeq) {
+            /* 【复位必须无条件执行】上面每一条早退路径（未选文件之外的：
+             * FFmpeg 未安装、参数无效、异常）都要走到这里，否则按钮会永久禁用。
+             * unsub 可能还是 null（在 subscribe 之前就早退了），要判一下。 */
+            running = false; startBtn.disabled = false; cancelBtn.disabled = true;
+            try { picker.setLocked(false); } catch (e) {}
+          }
+          if (unsubFn) { try { unsubFn(); } catch (e) {} }
+          if (pageUnsub === unsubFn) pageUnsub = null;
+        }
         try {
           const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
           /* 【先判过期，再判环境】顺序反过来的话：用户在预检期间已取消/切页，
@@ -269,101 +354,33 @@ register({ i18n: true,
           // 会抓任意任务的第一个 id —— 别的标签页在跑哈希/下载时，
           // 本页拿到的 runJobId 其实是人家的任务，点「取消」杀错对象。
           // 本任务 id 形如 avc<数字>，只认这个前缀；认领之后只认那一个 id。
-          unsub = window.JobPrefix.subscribe('avc', (d) => {
-          const jid = String(d.id || '');
-            if (runToken !== convRunSeq) {
-              /* 页面/本轮已取消但取消时 id 还没到：拿到首个事件立刻真正杀掉主进程任务。 */
-              if (jid) invoke(Channels.CHANNELS.JOB.KILL, jid).catch(() => {});
-              try { unsub(); } catch (e) {}
-              if (pageUnsub === unsub) pageUnsub = null;
-              return;
-            }
-            /* 前缀认领已由 subscribe 完成；这里只同步 runJobId（job:kill 要传它）。
-             * runJobId 是业务状态（取消按钮用），与 subscribe 内部的 claimedId 用途不同，
-             * 两边都要维护。 */
-            if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
-          try {
-            const j = JSON.parse(d.data);
-            const row = picker.list.rowAt(j.i);
-            if (!row) return;
-            const tag = row.querySelector('.av-tag');
-            const bar = row.querySelector('.progress-fill');
-            if (j.stage === 'start') { if (tag) { S.set(tag, 'running', T('转换中')); tag.className = 'tag tag-orange av-tag'; } return; }
-            if (j.pct != null && bar) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { S.set(tag, j.ok ? 'done' : 'error', j.ok ? T('✓ 完成') : T('✗ 失败')); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
-          } catch (e) {}
-          });
+          unsub = window.JobPrefix.subscribe('avc', (d) => handleConvStreamEvent(d, runToken, unsub));
           /* 【交给页面级清理，不在这里追加 App.onCleanup】见 pageCleanup 的说明 */
           pageUnsub = unsub;
           if (runToken !== convRunSeq) return;
-          const crfNum = parseInt(crfIn.value, 10);
           jobStarted = true;
           try {
-          const r = await invoke(Channels.CHANNELS.FFMPEG.CONVERT, {
-            items: picker.paths, outDir,
-            opts: {
-              format: fmtSel.value, vcodec: vcodecSel.value,
-              /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
-              crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
-              scale: scaleSel.value,
-              fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,
-              mute: muteChk.checked, ss: ssIn.value.trim(), to: toIn.value.trim(),
-              gifWidth: Math.min(4096, Math.max(16, parseInt(gifWIn.value) || 480))
-            }
-          });
-          /* 【过期的那趟不许写界面】用户在转换中取消/切页时 convRunSeq 已经递增，
-           * 这一趟返回的结果属于上一代页面：行可能已被复用页面的新列表替换，
-           * 写回去只是无效操作；但 status 与 toast 是页面级元素，会直接弹到
-           * 用户正在看的新页面上（"完成：成功 3/3" —— 而他根本没在跑）。 */
-          if (runToken !== convRunSeq) return;
-          /* 【取消条目不能计入失败】任务中心点了取消时 CONVERT 仍会 resolve：
-           * 最后一个未完成条目带 canceled:true、err='已取消'。旧代码把它按
-           * 通用失败路径标红并计入失败数，状态行还写「完成：…失败 1」——
-           * 用户明明停了任务却看到一条“失败”。现在取消条目标灰「已取消」，
-           * 不计失败；整批被取消时状态语义为 cancelled，不再写成功完成。 */
-          r.results.forEach((res, i) => {
-            const row = picker.list.rowAt(i);
-            if (!row) return;
-            const tag = row.querySelector('.av-tag');
-            const errEl = row.querySelector('.av-err');
-            if (res.ok) { if (tag) { S.set(tag, 'done', T('✓ 完成')); tag.className = 'tag tag-green av-tag'; } return; }
-            if (res.canceled) {
-              if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
-              if (errEl) errEl.textContent = '';
-              return;
-            }
-            if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
-            if (errEl) errEl.textContent = res.err;
-          });
-          const okN = r.results.filter(x => x.ok).length;
-          const failN = r.results.filter(x => !x.ok && !x.canceled).length;
-          if (r.canceled) {
-            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: failN }));
-            if (onScreen) toast(T('已停止转换：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
-          } else {
-            S.set(status, failN ? 'error' : 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: failN, v2: outDir }));
-            if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
-          }
+            const r = await invoke(Channels.CHANNELS.FFMPEG.CONVERT, {
+              items: picker.paths, outDir,
+              opts: buildConvertOpts()
+            });
+            /* 【过期的那趟不许写界面】用户在转换中取消/切页时 convRunSeq 已经递增，
+             * 这一趟返回的结果属于上一代页面：行可能已被复用页面的新列表替换，
+             * 写回去只是无效操作；但 status 与 toast 是页面级元素，会直接弹到
+             * 用户正在看的新页面上（"完成：成功 3/3" —— 而他根本没在跑）。 */
+            if (runToken !== convRunSeq) return;
+            applyConvResults(r);
+            announceConvResult(r, outDir);
           } catch (e) {
-          /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
-           * 更不该把红字与 toast 印到用户已经切到的页面上。 */
-          if (runToken !== convRunSeq) return;
-          status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
-          S.set(status, 'error');
-          if (onScreen) toast(window.api.errText(e), 'error');
+            /* 取消/离页会让 CONVERT 以「已取消」reject —— 那不是失败，
+             * 更不该把红字与 toast 印到用户已经切到的页面上。 */
+            if (runToken !== convRunSeq) return;
+            status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+            S.set(status, 'error');
+            if (onScreen) toast(window.api.errText(e), 'error');
           }
         } finally {
-          jobStarted = false;
-          /* 【过期的那趟不许改界面】（取消/切页后界面属于下一趟） */
-          if (runToken === convRunSeq) {
-            /* 【复位必须无条件执行】上面每一条早退路径（未选文件之外的：
-             * FFmpeg 未安装、参数无效、异常）都要走到这里，否则按钮会永久禁用。
-             * unsub 可能还是 null（在 subscribe 之前就早退了），要判一下。 */
-            running = false; startBtn.disabled = false; cancelBtn.disabled = true;
-            try { picker.setLocked(false); } catch (e) {}
-          }
-          if (unsub) { try { unsub(); } catch (e) {} }
-          if (pageUnsub === unsub) pageUnsub = null;
+          finishConvRun(runToken, unsub);
         }
       }
       page.appendChild(div('card', div('card-title', T('选择文件')), picker.el));

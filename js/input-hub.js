@@ -190,6 +190,17 @@
     setCurrent({ kind: 'files', paths: filesOnly, dirs, text: '' });
   }
 
+  function reportEmptyClipboard(opts) {
+    if (!opts || !opts.quiet) ui().toast(T('hub.clipboardEmpty'), 'info');
+  }
+  function applyClipboardClip(clip) {
+    setCurrent({
+      kind: clip.isImage ? 'image' : 'text',
+      text: clip.isImage ? '' : String(clip.text || ''),
+      dataUrl: clip.dataUrl || '',
+      imageSize: clip.imageSize || null,
+    });
+  }
   async function readClipboard(opts) {
     const CA = window.ClipActions;
     if (!CA || !CA.readClipboard) return;
@@ -198,73 +209,51 @@
     try { clip = await CA.readClipboard(); } catch (e) {}
     /* 面板已经关闭或换了一轮：迟到的结果不能再改写当前输入/弹提示。 */
     if (myGen !== hubGen) return;
-    if (!clip) {
-      if (!opts || !opts.quiet) ui().toast(T('hub.clipboardEmpty'), 'info');
-      return;
-    }
+    if (!clip) { reportEmptyClipboard(opts); return; }
     /* 自动读剪贴板是异步的：如果用户已经先拖入/粘贴了内容，不能拿
      * 剪贴板的旧内容把它盖掉。 */
     if (opts && opts.onlyIfEmpty && !isEmpty()) return;
-    setCurrent({
-      kind: clip.isImage ? 'image' : 'text',
-      text: clip.isImage ? '' : String(clip.text || ''),
-      dataUrl: clip.dataUrl || '',
-      imageSize: clip.imageSize || null,
-    });
+    applyClipboardClip(clip);
   }
 
-  function paintInput() {
-    if (!inputEl) return;
-    inputEl.innerHTML = '';
-    if (isEmpty()) {
-      inputEl.appendChild(makeDropZone());
-      return;
-    }
-
-    const head = ui().div('input-hub-input-head');
-    const label = current.kind === 'files' ? T('hub.files', { n: current.paths.length })
-      : current.kind === 'image' ? T('hub.image')
-        : T('hub.text');
-    head.appendChild(ui().div('input-hub-kind', label));
-    head.appendChild(ui().btn(T('hub.clear'), 'btn-sm btn-text', () => setCurrent(null), 'x'));
-    inputEl.appendChild(head);
-
+  function inputKindLabel() {
+    if (current.kind === 'files') return T('hub.files', { n: current.paths.length });
+    if (current.kind === 'image') return T('hub.image');
+    return T('hub.text');
+  }
+  function appendInputFiles(el) {
     if (current.kind === 'files') {
       const list = ui().div('input-hub-files');
       for (const p of current.paths.slice(0, 20)) {
         list.appendChild(ui().div('input-hub-file mono', p));
       }
       if (current.paths.length > 20) list.appendChild(ui().div('field-hint', T('hub.moreFiles', { n: current.paths.length - 20 })));
-      inputEl.appendChild(list);
+      el.appendChild(list);
       if (current.dirs && current.dirs.length) {
-        inputEl.appendChild(ui().div('field-hint', T('hub.dirsSkipped', { n: current.dirs.length })));
+        el.appendChild(ui().div('field-hint', T('hub.dirsSkipped', { n: current.dirs.length })));
       }
-      inputEl.appendChild(fileActions(current.paths));
-      return;
+      el.appendChild(fileActions(current.paths));
+      return true;
     }
-
+    return false;
+  }
+  function appendInputPreview(el) {
     if (current.kind === 'image' && current.dataUrl) {
       const im = document.createElement('img');
       im.src = current.dataUrl;
       im.className = 'input-hub-thumb';
-      inputEl.appendChild(im);
-    } else {
-      const pre = ui().div('input-hub-preview mono');
-      const text = String(current.text || '');
-      pre.textContent = text.slice(0, 1200) + (text.length > 1200 ? '…' : '');
-      inputEl.appendChild(pre);
-      if (text.length > 1200) {
-        inputEl.appendChild(ui().div('field-hint', T('hub.previewHint', { n: text.length })));
-      }
-    }
-
-    const analysis = window.ClipAnalyze
-      ? window.ClipAnalyze.analyze({ text: current.text || '', isImage: current.kind === 'image', imageSize: current.imageSize })
-      : null;
-    if (!analysis || analysis.kind === 'empty') {
-      inputEl.appendChild(ui().div('empty-tip', T('hub.noActions')));
+      el.appendChild(im);
       return;
     }
+    const pre = ui().div('input-hub-preview mono');
+    const text = String(current.text || '');
+    pre.textContent = text.slice(0, 1200) + (text.length > 1200 ? '…' : '');
+    el.appendChild(pre);
+    if (text.length > 1200) {
+      el.appendChild(ui().div('field-hint', T('hub.previewHint', { n: text.length })));
+    }
+  }
+  function appendInputActions(el, analysis) {
     const acts = ui().div('input-hub-actions');
     let first = true;
     for (const id of analysis.actions) {
@@ -282,8 +271,32 @@
       first = false;
       acts.appendChild(b);
     }
-    if (!acts.childElementCount) inputEl.appendChild(ui().div('empty-tip', T('hub.noActions')));
-    else inputEl.appendChild(acts);
+    if (!acts.childElementCount) el.appendChild(ui().div('empty-tip', T('hub.noActions')));
+    else el.appendChild(acts);
+  }
+  function paintInput() {
+    if (!inputEl) return;
+    inputEl.innerHTML = '';
+    if (isEmpty()) {
+      inputEl.appendChild(makeDropZone());
+      return;
+    }
+
+    const head = ui().div('input-hub-input-head');
+    head.appendChild(ui().div('input-hub-kind', inputKindLabel()));
+    head.appendChild(ui().btn(T('hub.clear'), 'btn-sm btn-text', () => setCurrent(null), 'x'));
+    inputEl.appendChild(head);
+    if (appendInputFiles(inputEl)) return;
+    appendInputPreview(inputEl);
+
+    const analysis = window.ClipAnalyze
+      ? window.ClipAnalyze.analyze({ text: current.text || '', isImage: current.kind === 'image', imageSize: current.imageSize })
+      : null;
+    if (!analysis || analysis.kind === 'empty') {
+      inputEl.appendChild(ui().div('empty-tip', T('hub.noActions')));
+      return;
+    }
+    appendInputActions(inputEl, analysis);
   }
 
   /* 文件输入：先给路由候选，不猜。唯一候选直接打开，多候选交给拖拽模块
@@ -317,21 +330,28 @@
 
   /* ---------- 结果暂存 ---------- */
 
+  function normalizeResultItem(item) {
+    const isObj = typeof item === 'object';
+    return {
+      text: typeof item === 'string' ? item : String(item.text || ''),
+      path: isObj ? String(item.path || '') : '',
+      dataUrl: isObj ? String(item.dataUrl || '') : '',
+      imageSize: (isObj && item.imageSize) || null,
+      label: (isObj && item.label) ? String(item.label) : '',
+    };
+  }
   function pushResult(item) {
     if (!item) return false;
-    const text = typeof item === 'string' ? item : String(item.text || '');
-    const path = typeof item === 'object' ? String(item.path || '') : '';
-    const dataUrl = typeof item === 'object' ? String(item.dataUrl || '') : '';
-    const imageSize = (typeof item === 'object' && item.imageSize) || null;
-    if (!text && !path && !dataUrl) return false;
-    if (text.length > MAX_INPUT_BYTES || dataUrl.length > MAX_RESULT_IMAGE_CHARS) return false;
+    const norm = normalizeResultItem(item);
+    if (!norm.text && !norm.path && !norm.dataUrl) return false;
+    if (norm.text.length > MAX_INPUT_BYTES || norm.dataUrl.length > MAX_RESULT_IMAGE_CHARS) return false;
     results.unshift({
       id: 'r' + Date.now() + Math.random().toString(16).slice(2, 6),
-      label: (typeof item === 'object' && item.label) ? String(item.label) : T('hub.untitledResult'),
-      text,
-      path,
-      dataUrl,
-      imageSize,
+      label: norm.label || T('hub.untitledResult'),
+      text: norm.text,
+      path: norm.path,
+      dataUrl: norm.dataUrl,
+      imageSize: norm.imageSize,
       at: Date.now(),
     });
     results = results.slice(0, MAX_RESULTS);

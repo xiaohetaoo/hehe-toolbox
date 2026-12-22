@@ -182,18 +182,76 @@
        * 后台会重新查一遍占用、逐 pid 过安全判据、杀完再复核，
        * 三步原子，界面不会停在"进程杀了但文件还在占用"这种半截状态。
        * 详见 lib/channels.js 里 UNLOCK 的注释。 */
-      async function unlockOne(row) {
+      function beginUnlock(row) {
         const targets = row ? [row] : state.lockers.slice();
-        if (!targets.length || unlocking) return;
+        if (!targets.length || unlocking) return null;
         const names = targets.map((x) => (x.procName || x.name || ('PID ' + x.pid)));
         /* 服务类先在界面上挡一层：后台也会挡，但提前说清能少一次无谓的确认 */
         const svc = targets.filter((x) => x.type === 'service');
         if (row && svc.length) {
-          return toast(T('这是系统服务，请到「服务管理」里停止它，不要直接结束'), 'warn');
+          toast(T('这是系统服务，请到「服务管理」里停止它，不要直接结束'), 'warn');
+          return null;
         }
         const my = state.seq;
         const paths = state.items.map((it) => it.path);
         unlocking = true;
+        return { targets, names, my, paths };
+      }
+      function unlockStillActive(my, warnOnSeqChange) {
+        if (my !== state.seq) {
+          if (warnOnSeqChange) toast(T('页面状态已变化，已取消本次解锁'), 'warn');
+          return false;
+        }
+        return resultBox.isConnected;
+      }
+      function reportUnlockError(e, my) {
+        if (!unlockStillActive(my, false)) return;
+        toast(window.api.errText ? window.api.errText(e) : (e && e.message) || T('解锁失败'), 'error');
+        state.notes = [];
+      }
+      function toastUnlockSummary(r) {
+        /* 文案统一由主进程给（unlockSummary）… */
+        /* 离开页面/选择变更后不再把旧任务的全局 toast 弹到别的页面上。 */
+        if (r && r.summary) {
+          toast(r.summary, r.ok ? 'success' : 'warn', r.ok ? 2600 : 5000);
+        }
+      }
+      function appendUnlockRemainingNotes(notes, r) {
+        if (r && r.stillLocked) {
+          notes.push(T('文件仍然被占用') + (r.remaining && r.remaining.length
+            ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
+            : '') + T('。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。'));
+        }
+        if (r && r.recheckFailed && !r.stillLocked) {
+          notes.push(T('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），')
+            + T('请直接试一次删除 / 改名确认是否真的解开了。'));
+        }
+        if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
+      }
+      async function unlockOne(row) {
+        const ctx = beginUnlock(row);
+        if (!ctx) return;
+        const { targets, names, my, paths } = ctx;
+        function buildUnlockNotes(r) {
+          const notes = [];
+          if (r && r.missing && r.missing.length) {
+            notes.push(T('这些进程已经自行退出，无需结束：') + r.missing.join('、') +
+              T('（文件现在应该可以删了，可以再试一次原操作）'));
+          }
+          for (const b of (r && r.blocked) || []) {
+            notes.push(T('未结束「') + b.name + '」（PID ' + b.pid + '）：' + b.reason);
+          }
+          for (const f of (r && r.failed) || []) {
+            notes.push(T('结束「') + f.name + '」（PID ' + f.pid + T('）失败：') + (f.error || T('未知原因')));
+          }
+          if (r && r.stillLocked) {
+            notes.push(T('文件仍然被占用') + (r.remaining && r.remaining.length
+              ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
+              : '') + T('。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。'));
+          }
+          appendUnlockRemainingNotes(notes, r);
+          return notes;
+        }
         try {
           const ok = await confirmBox({
             title: targets.length === 1 ? T('结束进程并解锁') : T('结束 ') + targets.length + T(' 个进程并解锁'),
@@ -204,48 +262,22 @@
             danger: true, okText: T('结束并解锁'),
           });
           if (!ok) return;
-          if (my !== state.seq) return toast(T('页面状态已变化，已取消本次解锁'), 'warn');
-          if (!resultBox.isConnected) return;
+          if (!unlockStillActive(my, true)) return;
+          let r = null;
           try {
-            const r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
+            r = await invoke(Channels.CHANNELS.ACL_LINKS.UNLOCK, {
               paths,
               pids: targets.map((x) => x.pid),
             });
-            /* 文案统一由主进程给（unlockSummary）… */
-            /* 离开页面/选择变更后不再把旧任务的全局 toast 弹到别的页面上。 */
-            if (my !== state.seq || !resultBox.isConnected) return;
-            if (r && r.summary) {
-              toast(r.summary, r.ok ? 'success' : 'warn', r.ok ? 2600 : 5000);
-            }
-            const notes = [];
-            if (r && r.missing && r.missing.length) {
-              notes.push(T('这些进程已经自行退出，无需结束：') + r.missing.join('、') +
-                T('（文件现在应该可以删了，可以再试一次原操作）'));
-            }
-            for (const b of (r && r.blocked) || []) {
-              notes.push(T('未结束「') + b.name + '」（PID ' + b.pid + '）：' + b.reason);
-            }
-            for (const f of (r && r.failed) || []) {
-              notes.push(T('结束「') + f.name + '」（PID ' + f.pid + T('）失败：') + (f.error || T('未知原因')));
-            }
-            if (r && r.stillLocked) {
-              notes.push(T('文件仍然被占用') + (r.remaining && r.remaining.length
-                ? '：' + r.remaining.map((x) => (x.name || 'PID ' + x.pid)).join('、')
-                : '') + T('。可能是驱动或杀软扫描（这类占用 Restart Manager 看不到），建议重启后再试。'));
-            }
-            if (r && r.recheckFailed && !r.stillLocked) {
-              notes.push(T('进程已结束，但复核时没能查到占用状态（Restart Manager 查询失败），')
-                + T('请直接试一次删除 / 改名确认是否真的解开了。'));
-            }
-            if (r && !r.killed.length && !notes.length && r.reason) notes.push(r.reason);
-            state.notes = notes;
           } catch (e) {
-            if (my !== state.seq || !resultBox.isConnected) return;
-            toast(window.api.errText ? window.api.errText(e) : (e && e.message) || T('解锁失败'), 'error');
-            state.notes = [];
+            reportUnlockError(e, my);
+            return;
           }
-          if (my !== state.seq || !resultBox.isConnected) return;
-          scan();   // 无论成败都重查：失败了也要让用户看到"还剩下谁"
+          if (!unlockStillActive(my, false)) return;
+          toastUnlockSummary(r);
+          const notes = buildUnlockNotes(r);
+          state.notes = notes;
+          if (unlockStillActive(my, false)) scan();   // 无论成败都重查：失败了也要让用户看到"还剩下谁"
         } finally {
           unlocking = false;
         }
@@ -300,34 +332,16 @@
        * 界面闪烁且结论可能来自不同时刻。手写 running 标志在这里没有，
        * 一律走 ui.guard()：并发时第二次直接挡掉，任何 return/throw 都复位。
        * （scan 的调用点有两处：按钮，以及解锁成功后自动重查。） */
-      async function scanOnce() {
-        if (!state.items.length) return toast(T('请先选择文件或目录'), 'warn');
-
-        /* 【整轮扫描只认这一份快照】
-         * resolveTypes 有 await，期间用户完全可能又改了选择（onChange 会整体
-         * 替换 state.items 的数组与对象）。一旦「补类型的对象」和「发任务的
-         * 对象」不是同一批，就会把目录当文件查（见 resolveTypes 的注释）。
-         * 所以先切片，之后类型、任务、结果归并全部基于快照；和最新选择不一致
-         * 时只说一句「选择已变，请重扫」，不去猜用户想查哪一批。 */
-        const snapshot = state.items.slice();
-        const my = ++state.seq;
-        await resolveTypes(snapshot);
-        /* 选择或新一轮扫描已经变化：旧结果不得再写 DOM / 状态。 */
-        if (my !== state.seq) return;
-
-        const changed = state.items.length !== snapshot.length
+      function selectionChanged(snapshot) {
+        return state.items.length !== snapshot.length
           || state.items.some((it, i) => !snapshot[i] || it.path !== snapshot[i].path);
-        if (changed) {
-          resultBox.innerHTML = '';
-          state.lockers = [];
-          state.notes = [T('选择在查询过程中发生了变化，请重新点「查出占用它的进程」。')];
-          renderResult();
-          return;
-        }
-
-        /* 清空放在 resolveTypes 之后：await 期间可能已经渲染过一次 */
-        resultBox.innerHTML = '';
-
+      }
+      function skippedScanNote(skipped) {
+        return T('有 ') + skipped.length + T(' 个条目查不出是文件还是目录（可能已被移走或没有访问权限），已跳过：')
+          + skipped.slice(0, 5).map((it) => it.name || it.path).join('、')
+          + (skipped.length > 5 ? T(' 等') : '');
+      }
+      function buildScanTasks(snapshot) {
         const tasks = [];
         const taskItems = [];        // 与 tasks 一一对应（下面归并结果要用）
         const skipped = [];
@@ -346,14 +360,72 @@
             ? invoke(Channels.CHANNELS.ACL_LINKS.WHO_LOCKS_DIR, it.path)
             : invoke(Channels.CHANNELS.ACL_LINKS.WHO_LOCKS, [it.path]));
         }
-
-        const notes = [];
-        if (skipped.length) {
-          notes.push(T('有 ') + skipped.length + T(' 个条目查不出是文件还是目录（可能已被移走或没有访问权限），已跳过：')
-            + skipped.slice(0, 5).map((it) => it.name || it.path).join('、')
-            + (skipped.length > 5 ? T(' 等') : ''));
+        return { tasks, taskItems, notes: skipped.length ? [skippedScanNote(skipped)] : [] };
+      }
+      function appendLockQueryNotes(notes, r) {
+        if (r.missing && r.missing.length) notes.push(T('路径不存在：') + r.missing.join('、'));
+        if (r.scanned != null && r.total != null) notes.push(T('目录扫描 ') + r.scanned + '/' + r.total + T(' 项'));
+        if (r.advice) notes.push(r.advice);
+      }
+      function mergeOneLockResult(one, src, byPid, notes) {
+        if (!one.ok) {
+          return { name: (src && (src.name || src.path)) || T('（未知条目）'), msg: one.e ? window.api.errText(one.e) : '' };
         }
-        if (!tasks.length) {
+        const r = one.r || {};
+        for (const l of (r.lockers || [])) {
+          if (!byPid.has(l.pid)) {
+            byPid.set(l.pid, Object.assign({}, l, { files: [] }));
+          }
+          byPid.get(l.pid).files.push(src ? src.path : '');
+        }
+        appendLockQueryNotes(notes, r);
+        return null;
+      }
+      function failedScanNote(failed, total) {
+        return failed.length + T(' 个条目查询失败：')
+          + failed.slice(0, 5).map((f) => f.name + (f.msg ? '（' + String(f.msg).slice(0, 60) + '）' : '')).join('；')
+          + (failed.length > 5 ? T(' 等') : '')
+          + T('。其余 ') + (total - failed.length) + T(' 个条目已查询，结果见上。');
+      }
+      function mergeScanResults(settled, taskItems, notes) {
+        /* 同一个进程占用多个文件时按 pid 归并，展示更清爽 */
+        const byPid = new Map();
+        const failed = [];
+        for (let i = 0; i < settled.length; i++) {
+          const failedOne = mergeOneLockResult(settled[i], taskItems[i], byPid, notes);
+          if (failedOne) failed.push(failedOne);
+        }
+        if (failed.length) notes.push(failedScanNote(failed, settled.length));
+        return [...byPid.values()];
+      }
+      async function scanOnce() {
+        if (!state.items.length) return toast(T('请先选择文件或目录'), 'warn');
+
+        /* 【整轮扫描只认这一份快照】
+         * resolveTypes 有 await，期间用户完全可能又改了选择（onChange 会整体
+         * 替换 state.items 的数组与对象）。一旦「补类型的对象」和「发任务的
+         * 对象」不是同一批，就会把目录当文件查（见 resolveTypes 的注释）。
+         * 所以先切片，之后类型、任务、结果归并全部基于快照；和最新选择不一致
+         * 时只说一句「选择已变，请重扫」，不去猜用户想查哪一批。 */
+        const snapshot = state.items.slice();
+        const my = ++state.seq;
+        await resolveTypes(snapshot);
+        /* 选择或新一轮扫描已经变化：旧结果不得再写 DOM / 状态。 */
+        if (my !== state.seq) return;
+
+        if (selectionChanged(snapshot)) {
+          resultBox.innerHTML = '';
+          state.lockers = [];
+          state.notes = [T('选择在查询过程中发生了变化，请重新点「查出占用它的进程」。')];
+          renderResult();
+          return;
+        }
+
+        /* 清空放在 resolveTypes 之后：await 期间可能已经渲染过一次 */
+        resultBox.innerHTML = '';
+        const plan = buildScanTasks(snapshot);
+        const notes = plan.notes;
+        if (!plan.tasks.length) {
           state.lockers = [];
           state.notes = notes;
           renderResult();
@@ -365,41 +437,13 @@
          * 或者没有列目录权限（这两个通道遇到那种情况会 reject），
          * 另外 19 个已经查到的结果全部丢掉，界面只剩一行「✗ 读取目录失败」。
          * 用户看到的是「功能坏了」，而不是「这 19 个没问题、那 1 个查不了」。 */
-        const settled = await Promise.all(tasks.map((p) => p.then(
+        const settled = await Promise.all(plan.tasks.map((p) => p.then(
           (r) => ({ ok: true, r }),
           (e) => ({ ok: false, e })
         )));
         if (my !== state.seq) return;
 
-        /* 同一个进程占用多个文件时按 pid 归并，展示更清爽 */
-        const byPid = new Map();
-        const failed = [];
-        for (let i = 0; i < settled.length; i++) {
-          const one = settled[i];
-          const src = taskItems[i];
-          if (!one.ok) {
-            failed.push({ name: (src && (src.name || src.path)) || T('（未知条目）'), msg: one.e ? window.api.errText(one.e) : '' });
-            continue;
-          }
-          const r = one.r || {};
-          for (const l of (r.lockers || [])) {
-            if (!byPid.has(l.pid)) {
-              byPid.set(l.pid, Object.assign({}, l, { files: [] }));
-            }
-            byPid.get(l.pid).files.push(src ? src.path : '');
-          }
-          if (r.missing && r.missing.length) notes.push(T('路径不存在：') + r.missing.join('、'));
-          if (r.scanned != null && r.total != null) notes.push(T('目录扫描 ') + r.scanned + '/' + r.total + T(' 项'));
-          if (r.advice) notes.push(r.advice);
-        }
-        if (failed.length) {
-          notes.push(failed.length + T(' 个条目查询失败：')
-            + failed.slice(0, 5).map((f) => f.name + (f.msg ? '（' + String(f.msg).slice(0, 60) + '）' : '')).join('；')
-            + (failed.length > 5 ? T(' 等') : '')
-            + T('。其余 ') + (settled.length - failed.length) + T(' 个条目已查询，结果见上。'));
-        }
-
-        state.lockers = [...byPid.values()];
+        state.lockers = mergeScanResults(settled, plan.taskItems, notes);
         state.notes = notes;
         renderResult();
       }
