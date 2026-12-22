@@ -42,10 +42,10 @@ t('pickOne 按钮回调：resolve(val) 必须先于 md.close()（锁的是"选�
  * if (!x) return 兜底同样关键 —— 用户关掉弹窗时流程必须静默退出；
  * 源码断言是因为「取消」要走 UIA 三步弹窗才能触发，行为测试在本机环境无法稳定执行。 */
 t('快捷启动 add() 与命令收藏 add() 都在 pickOne 之后判空返回（取消时静默退出）', () => {
-  assert.ok(/const type = await pickOne\('添加快捷项[^']*'[\s\S]{0,200}?if\s*\(!type\)\s*return;/.test(SRC),
+  assert.ok(/const type = await pickOne\([\s\S]{0,250}?if\s*\(!type(?:\s*\|\|.*?)?\)\s*return;/.test(SRC),
     '快捷启动 add() 在 pickOne 之后没有判空返回');
   /* 锁的是：命令收藏的取消兜底（同上：取消走不到行为断言，源码锁死）。 */
-  assert.ok(/const shell = await pickOne\('选择执行环境'[\s\S]{0,120}?if\s*\(!shell\)\s*return;/.test(SRC),
+  assert.ok(/const shell = await pickOne\([\s\S]{0,150}?if\s*\(!shell(?:\s*\|\|.*?)?\)\s*return;/.test(SRC),
     '命令收藏 add() 在 pickOne 之后没有判空返回');
 });
 

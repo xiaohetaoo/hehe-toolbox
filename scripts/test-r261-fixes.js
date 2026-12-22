@@ -17,7 +17,8 @@ t('R261-01 视频截帧过期轮次不再复位新一轮状态', () => {
   assert.ok(!/if \(runToken !== frameRunSeq\) \{ running = false; goBtn\.disabled = false; return; \}/.test(MEDIA),
     '视频截帧过期轮次仍在复位新一轮状态');
   /* 锁的是：等待选目录框期间离页/开新一轮后，旧对话框取消或失败仍写旧状态并弹跨页提示。 */
-  assert.ok(/DIALOG\.OPEN[\s\S]{0,360}if \(runToken !== frameRunSeq\) return;[\s\S]{0,650}if \(runToken !== frameRunSeq\) return;\s+if \(!picked \|\| !picked\[0\]\) \{ running = false; goBtn\.disabled = false; return; \}/.test(MEDIA),
+  assert.ok(/function pickFrameDir\(runToken\)[\s\S]{0,300}DIALOG\.OPEN[\s\S]{0,500}if \(runToken !== frameRunSeq\) return undefined;/.test(MEDIA)
+    && /const picked = await pickFrameDir\(runToken\);[\s\S]{0,180}if \(runToken !== frameRunSeq\) return;[\s\S]{0,120}if \(!picked \|\| !picked\[0\]\) \{ running = false; goBtn\.disabled = false; return; \}/.test(MEDIA),
     '视频截帧选目录返回/失败缺少过期轮次守卫');
 });
 
@@ -36,7 +37,9 @@ t('R261-03 FFmpeg 环境手动导入与图片拼接保存提示按存活收口',
     /catch \(e\) \{ if \(!disposed\) toast\(String\(\(e && e\.message\) \|\| e\), 'error'\); \}/.test(MEDIA),
     'FFmpeg 手动导入缺少离页守卫');
   /* 锁的是：图片拼接保存框/写盘返回时已离页，仍写盘或把成功/失败提示弹到别的页面。 */
-  assert.ok(/const alive = \(\) => runToken === stitchSeq && canvasBox\.isConnected;[\s\S]{0,420}if \(!p \|\| !alive\(\)\) return;[\s\S]{0,260}if \(alive\(\)\) toast\(/.test(MEDIA),
+  assert.ok(MEDIA.includes('function addSaveButton(canvas, loaded, isV, runToken, alive)')
+    && /const alive = \(\) => runToken === stitchSeq && canvasBox\.isConnected;/.test(MEDIA)
+    && /DIALOG\.SAVE[\s\S]{0,160}if \(!p \|\| !alive\(\)\) return;[\s\S]{0,240}if \(alive\(\)\) toast\(/.test(MEDIA),
     '图片拼接保存缺少轮次/离页守卫');
 });
 

@@ -538,6 +538,7 @@
       "test-color-utils.js",
       "test-modal-close.js",
       "test-pickone.js",
+      "test-dialog-parent.js",
       "test-fmt.js",
       "test-sanitize.js",
       "test-lib.js",

@@ -207,7 +207,7 @@ t('D6-1 静态服务器必须用 resolveInsideRoot 统一做包含检查', () =>
    * root 里放一个指向外部的 index.html 链接就能读外部文件。 */
   assert.ok(/resolveInsideRoot/.test(s), '没有抽 resolveInsideRoot 辅助函数');
   /* 锁的是：目录分支没有二次调用包含检查。 */
-  assert.ok(/realFp = resolveInsideRoot\(idx\)/.test(s), '目录追加 index.html 后没有二次 realpath 检查');
+  assert.ok(/realFp = resolveInsideRoot\(realRoot, path\.join\(realFp, 'index\.html'\)\)/.test(s), '目录追加 index.html 后没有二次 realpath 检查');
   /* 锁的是：缺少 isFile 判据（目录/设备会被当文件吐出去）。 */
   assert.ok(/!st\.isFile\(\)/.test(s), '最终目标必须是普通文件（isFile）');
 });

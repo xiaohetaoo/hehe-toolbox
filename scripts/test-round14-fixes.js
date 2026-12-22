@@ -503,7 +503,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
 t('S8-5 保留原图但非"已达标"时必须显示「已保留原图」而不是绿色 -0%', () => {
   const s = srcText('js/tools/media/img-compress.js');
   /* 锁的是：没有区分"保留原图但非已达标"的分支 → 落到最后的 else，pct=0 显示绿色 -0%。 */
-  assert.ok(/keptOriginalNotFits/.test(s), '没有区分"保留原图但非已达标"的分支');
+  assert.ok(/if \(prep\.useOrig && !prep\.alreadyFits[^\n]*\) return 'kept';/.test(s), '没有区分"保留原图但非已达标"的分支');
   /* 锁的是：该分支没有专门文案（用户会看到绿色 -0%）。 */
   assert.ok(/已保留原图/.test(s), '保留原图时没有专门文案');
   /* 【只看该分支内部】从 "已保留原图" 往前找所属的 else-if 块，

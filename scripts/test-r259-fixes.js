@@ -19,10 +19,16 @@ t('R259-01 截图 OCR 结束后作废本轮回调', () => {
 
 t('R259-02 OCR 引擎按需加载期间离页或换图后中止启动', () => {
   /* 锁的是：截图 OCR 在 await Vendor.ensure 期间离页，返回后仍继续起 worker 写旧页面。 */
-  assert.ok(/const startGen = ocrRunSeq;[\s\S]{0,700}if \(pageGone \|\| startGen !== ocrRunSeq\) return;/.test(MEDIA),
+  assert.ok(MEDIA.includes('async function ensureOcrEngine(startGen)')
+    && /if \(pageGone \|\| startGen !== ocrRunSeq\) return false;/.test(MEDIA)
+    && MEDIA.includes('const startGen = ocrRunSeq;')
+    && MEDIA.includes('if (!(await ensureOcrEngine(startGen))) return;'),
     '截图 OCR 引擎加载后缺少换图/离页守卫');
   /* 锁的是：批量 OCR 在 await Vendor.ensure 期间离页，返回后仍开始遍历识别并写旧页面。 */
-  assert.ok(/const startSeq = ocrSeq;[\s\S]{0,500}if \(startSeq !== ocrSeq\) return;/.test(MEDIA),
+  assert.ok(MEDIA.includes('async function ensureOcrEngine(startSeq)')
+    && MEDIA.includes('if (startSeq !== ocrSeq) return false;')
+    && MEDIA.includes('const startSeq = ocrSeq;')
+    && MEDIA.includes('if (!(await ensureOcrEngine(startSeq))) return;'),
     '批量 OCR 引擎加载后缺少离页守卫');
 });
 

@@ -64,7 +64,7 @@ t('R257-04 剪贴板历史操作在异步返回后保留离页守卫', () => {
     '剪贴板历史缺少页面存活判断');
   /* 锁的是：置顶失败/成功返回后仍弹跨页 toast 或重绘旧列表。 */
   assert.ok(/if \(!alive\(\)\) return;\s+toast\('保存失败：' \+ window\.api\.errText\(e\), 'error'\);/.test(TOOLS) &&
-    /if \(alive\(\)\) render\(\);\s+\}\)\);/.test(TOOLS),
+    /if \(alive\(\)\) render\(\);\s+\}\);/.test(TOOLS),
     '剪贴板历史置顶缺少离页守卫');
   /* 锁的是：删除/清空/复制返回后仍弹跨页提示或重绘旧列表。 */
   assert.ok(/await dropImages\(\[item\]\);\s+if \(alive\(\)\) render\(\);/.test(TOOLS) &&

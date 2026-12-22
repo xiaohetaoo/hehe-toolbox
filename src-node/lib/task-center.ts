@@ -451,6 +451,32 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
   };
 }
 
+export interface TaskProgressReporter {
+  reportProgress(id: string, percent: number, data?: unknown): boolean;
+}
+
+function jobProgressId(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const id = (data as { id?: unknown }).id;
+  return typeof id === 'string' && id ? id : null;
+}
+
+/** 把主进程 job:progress 事件折算为任务中心进度；缺 id 或无法折算时静默忽略，
+ * 保留任务上一次可信进度，绝不把进度条打回 0。 */
+export function reportJobProgress(
+  center: TaskProgressReporter | null | undefined,
+  percentOf: (event: unknown) => number | null,
+  data: unknown,
+): boolean {
+  if (!center || typeof center.reportProgress !== 'function') return false;
+  const id = jobProgressId(data);
+  if (!id) return false;
+  let pct: number | null = null;
+  try { pct = percentOf(data); } catch (e) { pct = null; }
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return false;
+  try { return center.reportProgress(id, pct, data); } catch (e) { return false; }
+}
+
 export function createProgressCoalescer(opts: ProgressCoalescerOptions): ProgressCoalescer {
   const intervalMs = Math.max(0, Number(opts.intervalMs) || 100);
   const now = typeof opts.now === 'function' ? opts.now : Date.now;

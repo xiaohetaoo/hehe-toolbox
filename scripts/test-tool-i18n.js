@@ -390,7 +390,12 @@ t('目标体积取消判定走 T()，音视频取消结果标 canceled 且不记
   /* 锁的是：同一处旧硬编码比较，必须完全消失。 */
   assert.ok(!ts.includes(rawCall), 'no hardcoded Chinese comparison');
   /* 锁的是：音视频取消条目不得被计入失败，且未完成行要标已停止。 */
-  assert.ok(ts.includes('if (item.canceled)') && ts.includes(STOP) && /else \{\s*failCount\+\+/.test(ts.slice(ts.indexOf('if (item.canceled)'), ts.indexOf('if (item.canceled)') + 500)), 'canceled AV items must show stopped without counting failure');
+  assert.ok(ts.includes("if (item.canceled) { setTargetRowStopped(idx); return { state: 'cancelled' }; }"),
+    'canceled AV items must mark the row stopped and return cancelled');
+  assert.ok(/if \(res\.state === 'ok'\) okCount\+\+;\s*else if \(res\.state === 'failed'\) \{ failCount\+\+/.test(ts),
+    'cancelled AV items must not be counted as failures');
+  /* 锁的是：已停止状态标签仍需走翻译表，不能硬编码。 */
+  assert.ok(ts.includes(STOP), 'stopped state label must stay translated');
   const mf = readTree('ipc', { raw: true });
   /* 锁的是：主进程取消结果必须带 canceled 标记，界面才能区分停止与失败。 */
   assert.ok(mf.includes("canceled: state.cancel && lastErr === '" + C + "'"), 'main cancel result needs canceled flag');

@@ -80,6 +80,7 @@
       '服务已在运行': 'Server is already running',
       '服务配置': 'Server config',
       '未启动': 'Not started',
+      '未知颜色格式': 'Unknown color format',
       '格式不正确：': 'Invalid format: ',
       '桌面端可用': 'Available on desktop',
       '桌面端可用（需要屏幕捕获）': 'Available on desktop (screen capture required)',

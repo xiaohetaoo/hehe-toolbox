@@ -181,7 +181,7 @@ t('M22 农历 -1 归一成「无数据」，番茄钟时长夹到界面标称范
   assert.ok(/const norm = \(x\) => \(x && x !== -1 && x\.yearCn \? x : null\);/.test(src),
     'MONTH 结果没有把 -1 归一成 null');
   /* 锁的是：逐日兜底路径漏了同一道归一（整月通道不可用时又满屏 undefined）。 */
-  assert.ok(/l = \(got && got !== -1 && got\.yearCn\) \? got : null;/.test(src),
+  assert.ok(/\(got && got !== -1 && got\.yearCn\)\s*\?\s*got\s*:\s*null/.test(src),
     '逐日兜底没有挡 -1');
   /* 锁的是：详情卡照样拼 undefined。 */
   assert.ok(/这个日期超出农历可换算范围/.test(src), '详情/转换器没有越界说明');

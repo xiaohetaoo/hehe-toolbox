@@ -137,7 +137,7 @@ t('R250-03 剪贴板历史页防止载入/轮询竞态与重复轮询', () => {
   /* 锁的是：敏感开关异步读回不检查用户已拨动，旧值会覆盖刚做的选择。 */
   assert.ok(/if \(sensitiveTouched\) return;/.test(TOOLS) && /sensitiveTouched = true;/.test(TOOLS), '敏感开关缺少用户操作守卫');
   /* 锁的是：剪贴板被清空后 lastClip 不复位，重新复制同一内容不会被记录。 */
-  assert.ok(/else if \(!img\) \{/.test(TOOLS) && /lastClip = '';/.test(TOOLS), '清空后未复位 lastClip');
+  assert.ok(/else if \(!img\)/.test(TOOLS) && /lastClip = '';/.test(TOOLS), '清空后未复位 lastClip');
   /* 锁的是：首次打开页面时暂停提示在异步读取前被跳过，界面不给任何提示。 */
   assert.ok(/pausedHint\.hidden = !window\.__clipPaused/.test(TOOLS), '暂停提示未随状态刷新');
   assert.ok(/pausedHint\.hidden = !window\.__clipPaused/.test(JS + TOOLS), '暂停提示缺少初始化');
@@ -280,17 +280,18 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(TOOLS.includes('if (my !== opSeq || state.target !== target || !pageAlive) return;')
     && TOOLS.includes("window.registerPageLifecycle('acl-repair'"), '权限修复缺少操作代数/页面存活守卫');
   /* 锁的是：批量图片处理/水印/OCR 在循环里实时读参数控件，同批前后文件参数漂移。 */
-  assert.ok(MEDIA.includes('const scaleOpt =') && MEDIA.includes('const rotOpt =') && MEDIA.includes('const runLang = langSel.value;')
-    && MEDIA.includes('const wmText = textIn.value;'), '批量媒体工具缺少开跑参数快照');
+  assert.ok(MEDIA.includes('scaleOpt: Math.min(500') && MEDIA.includes('rotOpt: parseInt(rotateSel.value)')
+    && MEDIA.includes('const runLang = langSel.value;') && MEDIA.includes('text: textIn.value,'),
+    '批量媒体工具缺少开跑参数快照');
   /* 锁的是：PDF 水印与文字提取在 await 之后实时读输入框，加载期间编辑会让前后页参数不一致。 */
   assert.ok(TOOLS.includes('const wmModeVal = wmMode.value;') && TOOLS.includes('const rangeVal = pageRange.value;'),
     'PDF 水印/文字提取缺少开跑参数快照');
   /* 锁的是：占用解锁/扫描的旧响应在换选择或重扫后写回新页面。 */
-  assert.ok(TOOLS.includes('const my = ++state.seq;') && TOOLS.includes('if (my !== state.seq || !resultBox.isConnected) return;')
-    && TOOLS.includes('let unlocking = false;'), '文件占用解锁缺少代数/快照/并发守卫');
+  assert.ok(TOOLS.includes('const my = state.seq;') && TOOLS.includes('function unlockStillActive(my, warnOnSeqChange)')
+    && TOOLS.includes('return resultBox.isConnected;') && TOOLS.includes('let unlocking = false;'), '文件占用解锁缺少代数/快照/并发守卫');
   /* 锁的是：解锁页离开后 confirm 返回或主进程完成时仍弹全局 toast、把已离开页面的提示打到新页面。 */
-  assert.ok(TOOLS.includes("if (my !== state.seq) return toast('页面状态已变化，已取消本次解锁', 'warn');")
-    && TOOLS.includes('if (my !== state.seq || !resultBox.isConnected) return;\n            if (r && r.summary) {'),
+  assert.ok(TOOLS.includes("if (warnOnSeqChange) toast('页面状态已变化，已取消本次解锁', 'warn');")
+    && /if \(!unlockStillActive\(my, false\)\) return;\s*\n\s*toastUnlockSummary\(r\);/.test(TOOLS),
     '解锁页离页后仍会弹过期 toast');
   /* 锁的是：内容搜索与快扫必须带请求 token 过滤旧任务收尾事件。 */
   assert.ok(TOOLS.includes('d.csToken === String(runToken)') && TOOLS.includes('d.qsToken === String(runToken)')
@@ -307,8 +308,9 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.strictEqual((IPC.match(/stage: 'accepted'/g) || []).length, 5,
     '阻塞式长任务未在登记句柄后立即广播 accepted 事件');
   /* 锁的是：取消/离页时 jobId 尚未随 accepted 到达，订阅被提前退订导致主进程任务无人可杀。 */
-  assert.ok(MEDIA.includes('if (runToken !== convRunSeq) {') && MEDIA.includes('if (runToken !== pressRunSeq) {')
-    && MEDIA.includes('if (runToken !== trimRunSeq) {') && TOOLS.includes('if (runToken !== targetRunSeq) {')
+  assert.ok(MEDIA.includes('if (token !== convRunSeq) { handleStaleConvEvent(jid, unsubFn); return; }')
+    && MEDIA.includes('function handleStaleConvEvent') && MEDIA.includes('if (runToken !== pressRunSeq) {')
+    && MEDIA.includes('if (token !== trimRunSeq) {') && TOOLS.includes('if (runToken !== targetRunSeq) {')
     && TOOLS.includes('invoke(Channels.CHANNELS.JOB.KILL, jid)')
     && TOOLS.includes('if (canceled) { invoke(Channels.CHANNELS.JOB.KILL, runJobId)')
     && TOOLS.includes('pendingKillEnv = false;'), '取消/离页缺少等待 accepted 后补杀的任务守卫');

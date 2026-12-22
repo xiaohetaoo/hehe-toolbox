@@ -64,7 +64,7 @@ t('R29-05 工具链离开页面后不再启动下一步', () => {
   assert.ok(/async function runChain\(chain, files, onProgress, shouldStop\)/.test(src),
     'runChain 没有接收停止判据');
   /* 锁的是：判据命中时要立刻返回部分报告并标 canceled，不能继续下一步。 */
-  assert.ok(/if \(shouldStop && shouldStop\(\)\) \{[\s\S]{0,120}canceled: true/.test(src),
+  assert.ok(/if \(shouldStop && shouldStop\(\)\)[^\n]*canceled: true/.test(src),
     'runChain 没有在步骤边界停止');
 });
 

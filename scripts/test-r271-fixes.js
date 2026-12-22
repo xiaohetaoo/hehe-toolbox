@@ -37,7 +37,7 @@ t('R271-02 图片混淆停止后可继续操作且不再写当前图', () => {
     /const outPath = await invoke\(Channels\.CHANNELS\.FS\.UNIQUE_PATH[\s\S]{0,160}?if \(token !== scrambleRunSeq\) return '';/.test(MEDIA),
     '图片混淆 processOne 写盘前缺少停止/离页复查');
   /* 锁的是：调用 processOne 时传入本轮 token。 */
-  assert.ok(/await processOne\(files\[i\], img, perm, inverse, outDir\[0\], runToken\)/.test(MEDIA),
+  assert.ok(/await processOne\(files\[i\], img, perm, inverse, outDir(?:\[0\])?, runToken\)/.test(MEDIA),
     '图片混淆没有把本轮 token 传给 processOne');
 });
 
@@ -45,11 +45,13 @@ t('R271-03 端口占用查询并发与输入快照', () => {
   const i = TOOLS.indexOf("id: 'port-occupy'");
   const block = TOOLS.slice(i, i + 4200);
   /* 锁的是：每次查询领序号并快照端口输入，旧查询迟到的结果不能覆盖/追加到新界面。 */
-  assert.ok(/let querySeq = 0;\s+async function query\(\) \{\s+const my = \+\+querySeq;\s+const wantPort = portIn\.value\.trim\(\);/.test(block),
+  assert.ok(block.includes('let querySeq = 0;')
+    && block.includes('function queryStale(my) { return my !== querySeq || page.isConnected === false; }')
+    && /async function query\(\) \{\s+const my = \+\+querySeq;\s+const wantPort = portIn\.value\.trim\(\);/.test(block),
     '端口占用查询缺少序号与端口快照');
   /* 锁的是：netstat 与进程列表两个 await 返回后都检查序号与页面存活。 */
-  assert.ok(/EXEC\.RUN,[\s\S]{0,180}?if \(my !== querySeq \|\| page\.isConnected === false\) return;/.test(block) &&
-    /PROC\.LIST\)\.catch\(\(\) => \[\]\);\s+if \(my !== querySeq \|\| page\.isConnected === false\) return;/.test(block),
+  assert.ok(/EXEC\.RUN,[\s\S]{0,180}?if \(queryStale\(my\)\) return;/.test(block) &&
+    /PROC\.LIST\)\.catch\(\(\) => \[\]\);\s+if \(queryStale\(my\)\) return null;/.test(block),
     '端口占用查询 await 后缺少序号/存活守卫');
   /* 锁的是：过滤条件使用快照端口而不是 await 期间可能被改动的输入框。 */
   assert.ok(/if \(wantPort && port !== wantPort\) continue;\s+if \(!wantPort && state !== 'LISTENING'\) continue;/.test(block),

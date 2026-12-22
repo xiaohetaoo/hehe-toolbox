@@ -16,7 +16,7 @@
 const { srcText } = require('./lib/harness');
 const assert = require('assert');
 
-const src = srcText('main.js');
+const src = srcText('main/ipc-register.js');
 
 let pass = 0, fail = 0;
 function chk(cond, name) {
@@ -26,10 +26,10 @@ function chk(cond, name) {
 
 /* 锁的是：dialog:open 的父窗口必须按发起窗口路由；写死 win 时独立窗口的
  * 对话框全部挂到主窗（R1 的直接现场）。 */
-chk(/handle\(CH\.DIALOG\.OPEN, async \(e, opts = \{\}\) => \{\s*\n\s*const r = await dialog\.showOpenDialog\(senderWindow\(\), \{/.test(src),
+chk(/handle\(CH\.DIALOG\.OPEN, async \(e, rawOpts = \{\}\) => \{\s*\n\s*(?:const opts = rawOpts;\s*\n\s*)?const r = await dialog\.showOpenDialog\(senderWindow\(\), \{/.test(src),
   'dialog:open 父窗口是 senderWindow()');
 /* 锁的是：dialog:save 同上；保存对话框在独立窗口场景下同样必须归属发起者。 */
-chk(/handle\(CH\.DIALOG\.SAVE, async \(e, opts = \{\}\) => \{\s*\n\s*const r = await dialog\.showSaveDialog\(senderWindow\(\), \{/.test(src),
+chk(/handle\(CH\.DIALOG\.SAVE, async \(e, rawOpts = \{\}\) => \{\s*\n\s*(?:const opts = rawOpts;\s*\n\s*)?const r = await dialog\.showSaveDialog\(senderWindow\(\), \{/.test(src),
   'dialog:save 父窗口是 senderWindow()');
 /* 锁的是：写死主窗的旧写法必须整体消失 —— 只要还有一处残留，那个场景就
  * 仍是「对话框挂在主窗」。全项目 39 个调用点都经这两条通道，这里是最上游。 */

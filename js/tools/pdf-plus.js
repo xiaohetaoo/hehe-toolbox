@@ -460,8 +460,8 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
     return { chunks, emptyPages };
   }
 
-  function extractStatusMessage(allEmpty, targetCount, textLen, emptyPages) {
-    if (allEmpty) return T('这 ') + targetCount + T(' 页全部没有文字层');
+  function extractStatusMessage(noText, targetCount, textLen, emptyPages) {
+    if (noText) return T('这 ') + targetCount + T(' 页全部没有文字层');
     const tail = emptyPages ? ('，' + emptyPages + T(' 页无文字')) : '';
     return T('共 ') + targetCount + T(' 页，提取 ') + textLen + T(' 字符') + tail;
   }

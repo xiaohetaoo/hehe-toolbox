@@ -87,18 +87,21 @@ t('R255-04 录屏区域框选离页后主动取消并停止写旧界面', () => 
   assert.ok(MEDIA.includes("SNIP.FINISH, { action: 'cancel' }"),
     '区域框选离页后未取消主进程遮罩');
   /* 锁的是：等待 snip:region 返回后仍写旧状态/弹提示。 */
-  assert.ok(/if \(rect && rect\.w >= 64[\s\S]{0,400}catch \(e\) \{ if \(!disposed\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(MEDIA) &&
-    /if \(disposed\) return;\s+if \(rect && rect\.w >= 64/.test(MEDIA),
+  assert.ok(/if \(disposed\) return;\s+applyPickedRegion\(rect\);/.test(MEDIA)
+    && /function applyPickedRegion\(rect\) \{[\s\S]{0,300}rect\.w >= 64 && rect\.h >= 64/.test(MEDIA)
+    && /catch \(e\) \{ if \(!disposed\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(MEDIA),
     '区域框选等待返回后缺少离页守卫');
 });
 
 t('R255-05 目标体积图片压缩各 await 阶段取消都会清理已写文件', () => {
   /* 锁的是：UNIQUE_PATH 后未再检查取消，已取消仍继续写盘。 */
-  assert.ok((TOOLS.match(/if \(canceled\) return \{ ok: false, err: '已取消' \};/g) || []).length >= 6,
+  assert.ok(TOOLS.includes('function canceledResult()') && TOOLS.includes('async function discardOutput(path)')
+    && (TOOLS.match(/if \(canceled\)/g) || []).length >= 10
+    && TOOLS.includes('return canceledResult()') && TOOLS.includes('return { canceled: true }'),
     '目标体积压缩缺少 UNIQUE_PATH 后的取消检查');
   /* 锁的是：候选/直达/最终改名后取消仍把文件留在输出目录。 */
-  assert.ok(TOOLS.includes('OWN_DELETE, dst') && TOOLS.includes('OWN_DELETE, finalPath') &&
-    (TOOLS.match(/OWN_DELETE, cand/g) || []).length >= 2,
+  assert.ok(TOOLS.includes('OWN_DELETE, path') && TOOLS.includes('discardOutput(dst)') && TOOLS.includes('discardOutput(finalPath)') &&
+    (TOOLS.match(/discardOutput\(cand\)/g) || []).length >= 2,
     '目标体积压缩取消时未清理已写出的文件');
   /* 锁的是：写入候选后、量体积后取消仍继续进入判定或提交。 */
   assert.ok((TOOLS.match(/if \(canceled\) \{/g) || []).length >= 5,

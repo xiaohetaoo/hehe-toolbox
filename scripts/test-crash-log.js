@@ -19,7 +19,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { t, done, readMain } = require('./lib/harness');
+const { t, done, readMain, srcText } = require('./lib/harness');
 
 const crashLog = require('../lib/crash-log');
 
@@ -368,7 +368,8 @@ t('正常退出时清掉会话标记（否则每次启动都误报异常）', ()
 });
 
 t('启动时先读标记再写标记（顺序写反会永远判定正常）', () => {
-  const i = mainSrc.indexOf('lastSessionCrashed = !!prev');
+  const lifecycleSrc = srcText('main/lifecycle.js');
+  const i = lifecycleSrc.indexOf('const lastSessionCrashed = !!prev;');
   assert.ok(i > 0, '找不到判定赋值');
 
   /* 【关键：在「判定之前」不能出现任何 writeMarker】
@@ -378,16 +379,16 @@ t('启动时先读标记再写标记（顺序写反会永远判定正常）', ()
    * 这个 bug 的实际后果是标记被自己的新记录覆盖，永远读到"刚写的"，
    * 于是「上次异常退出」在正常运行时**永远显示 false**，完全看不出来。
    * 所以判据改成：从会话判定块的起点到赋值之间，不允许出现 writeMarker。 */
-  const blockStart = mainSrc.lastIndexOf('if (process.env.HEHE_SMOKE) return;', i);
+  const blockStart = lifecycleSrc.lastIndexOf('function markCrashSession()', i);
   assert.ok(blockStart > 0, '找不到会话判定块的起点');
-  const beforeAssign = mainSrc.slice(blockStart, i);
+  const beforeAssign = lifecycleSrc.slice(blockStart, i);
   // 锁的是：判定前必须先读旧标记（顺序契约，见上一个用例的行为验证）。
   assert.ok(/readMarker/.test(beforeAssign), '判定之前必须先 readMarker');
   // 锁的是：判定之前不能写标记 —— 否则读到的是刚写的那份，永远判定为正常。
   assert.ok(!/writeMarker/.test(beforeAssign),
     '判定之前不能 writeMarker（会覆盖旧标记，永远判定为正常）');
 
-  const afterAssign = mainSrc.slice(i);
+  const afterAssign = lifecycleSrc.slice(i);
   const firstWrite = afterAssign.indexOf('writeMarker');
   const firstRead = afterAssign.indexOf('readMarker');
   // 锁的是：判定之后确实写了本次会话的标记（下次启动靠它识别异常退出）。
@@ -410,7 +411,7 @@ t('启动时先读标记再写标记（顺序写反会永远判定正常）', ()
 t('自动更新重启（app.exit 路径）也会清掉会话标记', () => {
   /* 找到真正的 app.exit(0) 那行（跳过注释里的示例），
    * 然后检查它**之前的同一段代码**里有没有 clearMarker。 */
-  const lines = mainSrc.split('\n');
+  const lines = srcText('ipc/update.js').split('\n');
   let exitLine = -1;
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trimStart();
@@ -421,7 +422,8 @@ t('自动更新重启（app.exit 路径）也会清掉会话标记', () => {
     // 但它随「检查更新」域搬到 ipc/update.js 后改成了 ref 形式
     // `isQuittingRef.set(true)` —— 那是为了跨模块共享同一份状态，语义不变。
     if (/isQuitting = true; app\.exit\(0\)/.test(lines[i])
-      || /isQuittingRef\.set\(true\); app\.exit\(0\)/.test(lines[i])) { exitLine = i; break; }
+      || /isQuittingRef\.set\(true\); app\.exit\(0\)/.test(lines[i])
+      || (/isQuittingRef\.set\(true\)/.test(lines[i]) && /app\.exit\(0\)/.test(lines[i + 1] || ''))) { exitLine = i; break; }
   }
   assert.ok(exitLine > 0, '找不到自动更新重启的 app.exit 调用');
   // 往上找 25 行内的 clearMarker（补的语句就在同一段里）

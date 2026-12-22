@@ -37,11 +37,12 @@ const LAYOUTS = {
 };
 
 /**
- * 算出一组窗口的目标矩形。
- * @param {string} kind   布局 id
- * @param {{x:number,y:number,width:number,height:number}} area 可用区域（屏幕工作区）
- * @param {number} count  窗口数量
- * @param {number} [gap]  窗口之间的间距
+ * 层叠布局：每个窗口按固定比例与步长依次错开。
+ * @param {number} n  窗口数量
+ * @param {number} ax 可用区域左边界
+ * @param {number} ay 可用区域上边界
+ * @param {number} aw 可用区域宽度
+ * @param {number} ah 可用区域高度
  * @returns {Array<{x:number,y:number,width:number,height:number}>}
  */
 function stackLayout(n, ax, ay, aw, ah) {

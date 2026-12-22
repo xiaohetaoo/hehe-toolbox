@@ -18,7 +18,7 @@ t('R267-01 二维码解码按轮次与离页守卫，旧图不写结果不弹跨
   /* 锁的是：两处 load 事件都把本轮 my 传给 decodeImage。 */
   assert.ok((TOOLS.match(/decodeImage\(img, my\)/g) || []).length >= 2, '二维码加载回调没有传入本轮序号');
   /* 锁的是：jsQR 引擎加载失败与返回后都按 alive 守卫，换图/离页后不再写结果或弹提示。 */
-  assert.ok(/catch \(e\) \{\s+if \(!alive\(\)\) return;\s+result\.value = '';\s+toast\(T\('二维码识别引擎加载失败：'/.test(TOOLS),
+  assert.ok(/catch \(e\) \{\s+if \(!alive\(\)\) return(?: false)?;\s+result\.value = '';\s+toast\(T\('二维码识别引擎加载失败：'/.test(TOOLS),
     '二维码引擎加载失败分支缺少存活守卫');
   assert.ok(/if \(!alive\(\)\) return;\s+const code = window\.jsQR \? window\.jsQR/.test(TOOLS),
     '二维码引擎加载返回后缺少存活守卫');

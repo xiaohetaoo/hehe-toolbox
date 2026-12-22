@@ -15,14 +15,14 @@ const TOOLS = readTree('js/tools');
 const MEDIA = readTree('js/tools/media');
 
 t('R270-01 批量 OCR 读图返回后复查停止与批次', () => {
-  const iRec = MEDIA.indexOf('worker.recognize(imgDataUrl(p, r.b64)');
+  const iRec = MEDIA.indexOf('ocrWorker.recognize(imgDataUrl(p, r.b64)');
   const iRead = MEDIA.lastIndexOf('FS.READ_FILE_B64, p)', iRec);
-  const iGuard = MEDIA.indexOf('if (cancelFlag || myRun !== ocrSeq) break;', iRead);
+  const iGuard = MEDIA.indexOf("if (cancelFlag || myRun !== ocrSeq) return 'break';", iRead);
   /* 锁的是：读图返回后、启动识别前必须复查停止标记与批次，避免停止/离页后仍跑当前图。 */
   assert.ok(iRead >= 0 && iGuard > iRead && iRec > iGuard,
     '批量 OCR 读图后缺少停止/批次守卫或值守卫位于识别之后');
   /* 锁的是：源码里的守卫必须跟在 READ_FILE_B64 调用同一轮循环内。 */
-  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.FS\.READ_FILE_B64, p\);\s+if \(cancelFlag \|\| myRun !== ocrSeq\) break;/.test(MEDIA),
+  assert.ok(/const r = await invoke\(Channels\.CHANNELS\.FS\.READ_FILE_B64, p\);\s+if \(cancelFlag \|\| myRun !== ocrSeq\) return 'break';/.test(MEDIA),
     '批量 OCR 读图后的停止守卫形态不对');
 });
 
@@ -45,13 +45,15 @@ t('R270-04 本地笔记打开与保存异步提示补轮次/存活守卫', () =>
   assert.ok(/\} catch \(e\) \{ if \(my === navSeq && page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(TOOLS),
     '笔记打开失败提示缺少轮次/存活守卫');
   /* 锁的是：查重失败提示与自动保存状态写回只在页面仍存活时更新。 */
-  assert.ok(/if \(!quiet && page\.isConnected !== false\) toast\('无法确认同名笔记是否存在，已取消保存：'/.test(TOOLS),
+  assert.ok(TOOLS.includes('function noteUiAlive() { return page.isConnected !== false; }')
+    && TOOLS.includes("if (!quiet && noteUiAlive()) toast(toastMsg, 'error', 5000);")
+    && TOOLS.includes("'无法确认同名笔记是否存在，已取消保存：' + window.api.errText(e)"),
     '笔记查重失败提示缺少离页守卫');
   /* 锁的是：覆盖确认框前后都检查页面存活，离页后不再弹覆盖确认或继续写盘。 */
-  assert.ok(/if \(page\.isConnected === false\) return;\s+const ok = await window\.ui\.confirmBox\(\{[\s\S]{0,260}?\}\);\s+if \(page\.isConnected === false\) return;\s+if \(!ok\) \{ if \(page\.isConnected !== false\) toast\('已取消保存（避免覆盖已有笔记）', 'warn'\); return; \}/.test(TOOLS),
+  assert.ok(/async function confirmNoteOverwrite\(name\) \{\s+if \(page\.isConnected === false\) return false;\s+const ok = await window\.ui\.confirmBox\(\{[\s\S]{0,420}?\}\);\s+if \(page\.isConnected === false\) return false;\s+if \(!ok\) \{ if \(noteUiAlive\(\)\) toast\('已取消保存（避免覆盖已有笔记）', 'warn'\); return false; \}\s+return true;/.test(TOOLS),
     '笔记覆盖确认流程缺少离页守卫');
   /* 锁的是：写盘失败提示只在页面仍存活时弹出。 */
-  assert.ok(/if \(page\.isConnected !== false\) toast\('保存失败：' \+ window\.api\.errText\(e\), 'error'\);/.test(TOOLS),
+  assert.ok(/if \(noteUiAlive\(\)\) toast\('保存失败：' \+ window\.api\.errText\(e\), 'error'\);/.test(TOOLS),
     '笔记保存失败提示缺少离页守卫');
 });
 

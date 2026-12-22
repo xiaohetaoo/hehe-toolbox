@@ -1359,9 +1359,9 @@
   }
 
   /**
-   * 入口：drop-open.js 在展开目录之前调用。
-   * @param {string[]} paths
-   * @param {{onToolbox?: Function}} [opts]
+   * 把当前布局偏好写回每个可打开项，供下拉框改选时保持基线。
+   * @param {Array<object>} infos
+   * @param {unknown} preferred
    */
   function attachPreferred(infos, preferred) {
     /* 让下拉框写回偏好时有基线；SUPER.INFO 已经按同一份偏好选过 primary。 */

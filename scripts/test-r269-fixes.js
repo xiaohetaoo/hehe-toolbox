@@ -17,12 +17,13 @@ t('R269-01 自动更新按合法状态机推进并按 checking 单飞', () => {
   const start = IPC.indexOf('async function autoUpdateMaybeDownload');
   const end = IPC.indexOf('handle(CH.UPDATE.AUTO_STATE', start);
   const fn = IPC.slice(start, end > start ? end : start + 6000);
+  const pushFn = IPC.slice(IPC.indexOf('function pushAutoUpdateState'), IPC.indexOf('function autoUpdateEnv'));
   /* 锁的是：pushAutoUpdateState 对非法转移返回 false、成功返回 true，调用方才能拿它当单飞闸。 */
-  /* 现在走 shouldApplyUpdateState：跨状态仍走 canTransition，同状态（下载进度）
-   * 允许原地刷新 info —— 否则 downloading→downloading 被拒，进度百分比全被吞。
-  'pushAutoUpdateState 没有返回状态转移是否成功');
+  assert.ok(/if \(!autoUpdate\.shouldApplyUpdateState\(autoUpdateState, next\)\) \{[\s\S]{0,220}return false;\s+\}/.test(pushFn)
+    && /return true;\s+\}/.test(pushFn),
+    'pushAutoUpdateState 没有返回状态转移是否成功');
   /* 锁的是：自动下载入口先领 checking 再 bind/check，重复调用时 checking 被拒直接返回。 */
-  assert.ok(/if \(!au\) return;[\s\S]{0,400}?if \(!pushAutoUpdateState\('checking', \{ version: info && info\.latest \}\)\) return;\s+try \{/.test(fn),
+  assert.ok(/if \(!au\)\s+return;[\s\S]{0,500}?if \(!pushAutoUpdateState\('checking', \{ version: info && info\.latest \}\)\)\s+return;\s+try \{/.test(fn),
     '自动更新没有先领 checking 或没有按返回值单飞');
   /* 锁的是：状态推进顺序必须是 checking → checkForUpdates → available → downloading，available 不能在查之前推。 */
   const iCheck = fn.indexOf("pushAutoUpdateState('checking'");
@@ -61,8 +62,9 @@ t('R269-03 快捷启动与命令收藏的迟到回调守卫并补命令删除确
   assert.ok((TOOLS.match(/const alive = \(\) => page\.isConnected !== false;/g) || []).length >= 2,
     '快捷启动/命令收藏缺少页面存活判据');
   /* 锁的是：快捷启动添加流程每个弹窗/读 store 返回后都判空或判存活，离页后不再写 store。 */
-  assert.ok(/if \(!type\) return;[\s\S]{0,90}?if \(!alive\(\)\) return;/.test(TOOLS) &&
-    /const name = await promptBox\(\{ title: '命名'[\s\S]{0,140}?if \(!name\) return;\s+if \(!alive\(\)\) return;\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'quicklaunch', \[\]\);\s+if \(!alive\(\)\) return;/.test(TOOLS),
+  assert.ok(TOOLS.includes('if (!type || !alive()) return;')
+    && /const name = await promptBox\(\{ title: '命名'[\s\S]{0,180}?if \(!name \|\| !alive\(\)\) return;[\s\S]{0,120}?if \(!\(await persistLaunchItem\(name, target, type\)\)\) return;/.test(TOOLS)
+    && /async function persistLaunchItem\(name, target, type\) \{\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'quicklaunch', \[\]\);\s+if \(!alive\(\)\) return false;/.test(TOOLS),
     '快捷启动添加流程缺少离页守卫');
   /* 锁的是：快捷启动打开与添加的提示只在页面仍在时弹出。 */
   assert.ok(/if \(alive\(\)\) toast\('已打开：'/.test(TOOLS) &&

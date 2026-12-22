@@ -16,7 +16,7 @@ t('R266-01 笔记列表刷新只认最新轮次并快照筛选条件', () => {
   assert.ok(/const my = \+\+listSeq;\s+const q = searchIn\.value\.trim\(\)\.toLowerCase\(\);\s+const tagNow = curTag;/.test(TOOLS),
     '笔记列表刷新未领取序号或未快照搜索词/标签');
   /* 锁的是：LIST/READ_TEXT 返回后以及绘制前都按序号与页面存活守卫，旧轮次不再继续追加列表。 */
-  assert.ok((TOOLS.match(/if \(my !== listSeq \|\| page\.isConnected === false\) return;/g) || []).length >= 3,
+  assert.ok((TOOLS.match(/if \(my !== listSeq \|\| page\.isConnected === false\) return(?: null)?;/g) || []).length >= 3,
     '笔记列表刷新异步返回后缺少序号/离页守卫');
   /* 锁的是：列表与标签栏等本轮数据齐全后再清空重画，旧轮次不会把新一轮清空成空白。 */
   assert.ok(/for \(const p of noteCache\.keys\(\)\) if \(!alive\.has\(p\)\) noteCache\.delete\(p\);\s+sideList\.innerHTML = '';\s+tagFilter\.innerHTML = '';/.test(TOOLS),
@@ -31,7 +31,7 @@ t('R266-02 笔记保存排队串行并记录写盘起点', () => {
   assert.ok(/const prevName = curName;\s+const snap = snapshot\(\);/.test(TOOLS),
     '笔记保存未记录写盘起点文件名/快照');
   /* 锁的是：改名保存的旧副本删除使用 prevName，不用实时 curName 误删后来打开的笔记。 */
-  assert.ok(/if \(prevName && String\(prevName\)\.toLowerCase\(\) !== key\) \{\s+await invoke\(Channels\.CHANNELS\.FS\.DELETE, notesDir \+ '\/' \+ prevName\)/.test(TOOLS),
+  assert.ok(/if \(prevName && String\(prevName\)\.toLowerCase\(\) !== name\.toLowerCase\(\)\) \{\s+await invoke\(Channels\.CHANNELS\.FS\.DELETE, notesDir \+ '\/' \+ prevName\)/.test(TOOLS),
     '笔记保存删旧副本仍读实时 curName');
 });
 
@@ -40,7 +40,8 @@ t('R266-03 笔记保存收尾只更新同一篇且离页不弹跨页提示', () 
   assert.ok(/if \(curName === prevName\) \{\s+curName = name;\s+savedSnapshot = snap;\s+\}/.test(TOOLS),
     '笔记保存收尾会覆盖用户后来切换的笔记状态');
   /* 锁的是：保存成功提示与列表刷新只在页面仍存活时触发。 */
-  assert.ok(/if \(!quiet && page\.isConnected !== false\) \{\s+toast\('已保存', 'success', 1200\);\s+refreshList\(\);/.test(TOOLS),
+  assert.ok(TOOLS.includes('function noteUiAlive() { return page.isConnected !== false; }')
+    && /if \(!quiet && noteUiAlive\(\)\) \{\s+toast\('已保存', 'success', 1200\);\s+refreshList\(\);/.test(TOOLS),
     '笔记保存提示缺少离页守卫');
 });
 

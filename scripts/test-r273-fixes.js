@@ -27,8 +27,9 @@ t('R273-02 剪贴板轮询落盘后按监听状态/轮次守卫重绘', () => {
   const j = TOOLS.indexOf("\n    id: '", i + 10);
   const block = i >= 0 ? TOOLS.slice(i, j === -1 ? i + 40000 : j) : '';
   /* 锁的是：trimHistory 可能已删图落盘，必须先完成 STORE.SET，再按监听状态丢弃旧轮重绘。 */
-  const hits = block.match(/STORE\.SET, 'clipHistory', history\);\s+if \(!watching \|\| my !== watchGen\) return;\s+render\(\);/g) || [];
-  assert.ok(hits.length >= 2, '剪贴板文本/图片分支缺少落盘后的轮次守卫');
+  const hits = block.match(/await finishPollEntry\(nextHistory, my, pollVersion\);/g) || [];
+  assert.ok(/async function finishPollEntry\(nextHistory, my, pollVersion\) \{[\s\S]{0,360}await invoke\(Channels\.CHANNELS\.STORE\.SET, 'clipHistory', history\);\s+if \(!watching \|\| my !== watchGen\) return;\s+render\(\);/.test(block)
+    && hits.length >= 2, '剪贴板文本/图片分支缺少落盘后的轮次守卫');
 });
 
 t('R273-03 Hosts 加载按轮次隔离且失败提示不跨页', () => {
@@ -40,8 +41,8 @@ t('R273-03 Hosts 加载按轮次隔离且失败提示不跨页', () => {
 
 t('R273-04 批量重命名/改后缀离页后停止执行', () => {
   /* 锁的是：冲突检测、确认框等待期间离页后不再执行；循环内每步检查，离页即停。 */
-  assert.ok(/const nowConflict = await detectConflicts\(files\); if \(!canWriteOnPage\(page, true\)\) return;/.test(TOOLS) &&
-    /if \(!\(await confirmBox\(\{ title: '执行重命名'[\s\S]{0,160}?\)\)\) return; if \(!canWriteOnPage\(page, true\)\) return;/.test(TOOLS),
+  assert.ok(/const nowConflict = await detectConflicts\(files\);\s+if \(!canWriteOnPage\(page, true\)\) return false;/.test(TOOLS) &&
+    /if \(!\(await confirmBox\(\{ title: '执行重命名'[\s\S]{0,220}?\)\)\) return;\s+if \(!canWriteOnPage\(page, true\)\) return;/.test(TOOLS),
     '批量重命名执行前缺少离页拦截');
   /* 锁的是：改后缀执行前拦离页，执行改走事务通道（全有或全无）且返回后复查离页。 */
   assert.ok(/out\.snapMatches = \(s, d, f, t, r\) => !!\(s && s\.dir === d && s\.from === f && s\.to === t && s\.rec === r\);/.test(readTree('lib', { raw: true })) &&

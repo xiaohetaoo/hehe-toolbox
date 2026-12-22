@@ -44,7 +44,8 @@ const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源
 const { makeCached, warmUp } = require('./lib/query-cache');
 const { runSmokeTest } = require('./lib/smoke-test');
 const { OwnerJobMap } = require('./lib/job-owner');   // 任务归属（谁发起的、关窗时清账）
-const { createTaskCenter, createProgressCoalescer } = require('./lib/task-center'); // 统一任务中心与进度合并
+const { createTaskCenter, createProgressCoalescer, reportJobProgress } = require('./lib/task-center'); // 统一任务中心与进度合并
+const JobProgress = require('./lib/job-progress'); // job:progress → 0~100 纯函数
 const { pickSendTarget } = require('./lib/ipc-route'); // 推送发给谁（三档判据，纯函数）
 const toolNames = require('./lib/tool-names');      // 工具 id → 中英文名（独立窗口标题用）
 const RegexWorker = require('./lib/regex-worker');  // 正则放进 worker_threads 跑（可超时 terminate）
@@ -95,6 +96,7 @@ let ipcReg = null;
 let warmUpRun = () => {};
 const send = (ev, data) => {
   if (ev === 'job:progress') {
+    reportJobProgress(taskCenter, JobProgress.percentOf, data);
     progressCoalescer.push(data);
     return;
   }

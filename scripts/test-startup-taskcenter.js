@@ -305,4 +305,40 @@ t('R349-8 首屏可交互后空闲切片调度：单任务执行、异常隔离�
   assert.strictEqual(sched.schedule('f', () => {}), false, '销毁后必须拒绝新任务');
 });
 
+t('R349-9 job:progress 折算进任务中心：缺字段不打回 0、旧任务进度不覆盖新任务', async () => {
+  const { percentOf } = require('../lib/job-progress');
+  const fake = fakeClock();
+  const events = [];
+  const center = TC.createTaskCenter({
+    maxConcurrent: 2, progressIntervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+    onEvent: (e) => events.push(e),
+  });
+  let oldProgress = null;
+  const hOld = center.start({ id: 'hash1', ownerId: 7, run: (_s, p) => new Promise(() => { oldProgress = p; }) });
+  assert.strictEqual(TC.reportJobProgress(center, percentOf, { id: 'hash1', kind: 'hash', done: 3, total: 4 }), true);
+  await fake.advance(100);
+  assert.strictEqual(center.get('hash1').progress, 75);
+  assert.strictEqual(events.filter((e) => e.type === 'task:progress').length, 1);
+  assert.strictEqual(TC.reportJobProgress(center, percentOf, { id: 'hash1', kind: 'dedupe', files: 5 }), false,
+    '没有可信百分比的事件不能把进度打回 0');
+  assert.strictEqual(center.get('hash1').progress, 75);
+  assert.strictEqual(TC.reportJobProgress(center, percentOf, null), false);
+  assert.strictEqual(TC.reportJobProgress(center, () => { throw new Error('boom'); }, { id: 'hash1', done: 1, total: 2 }), false,
+    '折算函数异常不能拖垮进度事件');
+  hOld.cancel();
+  await assert.rejects(() => hOld.promise, (e) => e && e.code === 'TASK_CANCELLED');
+
+  let newProgress = null;
+  const hNew = center.start({ id: 'hash1', ownerId: 8, run: (_s, p) => new Promise(() => { newProgress = p; }) });
+  oldProgress(99, 'old');
+  TC.reportJobProgress(center, percentOf, { id: 'hash1', kind: 'hash', done: 1, total: 2 });
+  await fake.advance(100);
+  assert.strictEqual(center.get('hash1').progress, 50, '旧任务进度不得覆盖新任务');
+  assert.strictEqual(events.filter((e) => e.type === 'task:progress').pop().percent, 50);
+  hNew.cancel();
+  await assert.rejects(() => hNew.promise, (e) => e && e.code === 'TASK_CANCELLED');
+  void newProgress;
+  center.dispose();
+});
+
 done();

@@ -13,7 +13,8 @@ const TOOLS = readTree('js/tools');
 
 t('R264-01 PDF 转图片加载引擎前占锁并校验起始序号', () => {
   /* 锁的是：ensurePdfJs 之前先记 startSeq 并置 rendering/禁用按钮，加载返回后过期分支复位并离开，不再拿新序号继续渲染。 */
-  assert.ok(/const startSeq = pdfImgRunSeq;\s+rendering = true;\s+renderBtn\.disabled = true;\s+try \{ await ensurePdfJs\(\); \} catch \(e\) \{[\s\S]{0,180}if \(startSeq === pdfImgRunSeq\) toast\(window\.api\.errText\(e\), 'error'\);[\s\S]{0,120}\}\s+if \(startSeq !== pdfImgRunSeq\) \{ rendering = false; renderBtn\.disabled = false; return; \}/.test(TOOLS),
+  assert.ok(/const startSeq = pdfImgRunSeq;\s+rendering = true;\s+renderBtn\.disabled = true;\s+const ready = await ensurePdfJsForRender\(startSeq, \(\) => pdfImgRunSeq, \(\) => \{ rendering = false; renderBtn\.disabled = false; \}\);\s+if \(!ready\) return;/.test(TOOLS)
+    && /async function ensurePdfJsForRender\(startSeq, getSeq, reset\) \{[\s\S]{0,500}if \(startSeq !== getSeq\(\)\) \{ reset\(\); return false; \}/.test(TOOLS),
     'PDF 转图片 ensurePdfJs 阶段未占锁或未按起始序号作废');
 });
 
@@ -23,7 +24,7 @@ t('R264-02 PDF 转图片读盘/写页前补轮次校验', () => {
   assert.ok(/pdf = await window\.pdfjsLib\.getDocument\(\{ data: bytes, isEvalSupported: false \}\)\.promise;\s+if \(runToken !== pdfImgRunSeq\) return;[\s\S]{0,260}FS\.MKDIR/.test(TOOLS),
     'PDF 转图片解析完成到建目录之间缺少轮次校验或未关闭 eval');
   /* 锁的是：UNIQUE_PATH 返回后、WRITE_FILE_B64 前判轮次，离页不写页图。 */
-  assert.ok(/FS\.UNIQUE_PATH, `\$\{outDir\}\/page-[\s\S]{0,160}if \(runToken !== pdfImgRunSeq\) \{ S\.set\(status, 'left', '[^']+'\); return; \}\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64/.test(TOOLS),
+  assert.ok(/FS\.UNIQUE_PATH, `\$\{outDir\}\/page-[\s\S]{0,160}if \(runToken !== getSeq\(\)\) \{ S\.set\(status, 'left', '[^']+'\); return false; \}\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64/.test(TOOLS),
     'PDF 转图片取唯一路径到写盘之间缺少轮次校验');
 });
 
@@ -38,7 +39,8 @@ t('R264-03 PDF 提取文字加载引擎前记录起始序号并守卫', () => {
 
 t('R264-04 文档预览 renderPdf 引擎阶段按预览序号守卫', () => {
   /* 锁的是：renderPdf 的 ensurePdfJs 失败 toast 仅在当前预览轮次弹出，返回后过期直接退出。 */
-  assert.ok(/async function renderPdf\(p, seqToken\) \{\s+try \{ await ensurePdfJs\(\); \} catch \(e\) \{\s+if \(seqToken == null \|\| seqToken === previewSeq\) toast\(window\.api\.errText\(e\), 'error'\);\s+return;\s+\}\s+if \(seqToken != null && seqToken !== previewSeq\) return;/.test(TOOLS),
+  assert.ok(/async function preparePdfPreviewSource\(p, seqToken, getSeq\) \{[\s\S]{0,450}if \(!isPreviewStale\(getSeq\(\), seqToken\)\) toast\(window\.api\.errText\(e\), 'error'\);[\s\S]{0,120}if \(isPreviewStale\(getSeq\(\), seqToken\)\) return null;/.test(TOOLS)
+    && /async function renderPdf\(p, seqToken\) \{\s+const src = await preparePdfPreviewSource\(p, seqToken, \(\) => previewSeq\);/.test(TOOLS),
     '文档预览 renderPdf 引擎加载阶段缺少预览序号守卫');
 });
 
