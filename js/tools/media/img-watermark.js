@@ -44,109 +44,112 @@ register({
       const wmRunBtn = btn(T('添加水印'), 'btn-primary', run, 'droplet');
       const wmStopBtn = btn(T('停止'), 'btn-danger-plain', () => { cancelFlag = true; wmStopBtn.disabled = true; }, 'square');
       wmStopBtn.disabled = true;
-      async function run() {
-        if (running) return; // 防重入：双击「开始」会并发跑两遍
-        if (!picker.count) return toast(T('请先选择图片'), 'warn');
-        if (!textIn.value.trim()) return toast(T('请输入水印文字'), 'warn');
-        cancelFlag = false;
-        running = true;
-        const wmToken = ++wmRunSeq;
-        prog.show();
-        /* 【停止按钮必须真的可用】它初始化是 disabled（没有任务不该能点），
-         * 但原实现从头到尾没有把它解开：整批处理期间「停止」一直是灰的，
-         * 而 cleanup/停止标志的整套机制都以"用户能按到它"为前提 ——
-         * 等于这一个页面的停止功能完全不存在。 */
-        wmStopBtn.disabled = false;
-        /* 【开始后主按钮要变灰】running 只能挡住第二次点击，按钮看起来仍可点，
-         * 用户会以为没反应而反复点；同时无法从界面看出任务已经在跑。 */
-        wmRunBtn.disabled = true;
-        picker.setLocked(true);
-        const paths = picker.paths.slice();
-        /* 参数开跑时快照：处理期间改文字/位置/字号/透明度不能只影响后半批。 */
-        const wmText = textIn.value;
-        const wmPos = posSel.value;
-        const wmFontSize = parseInt(sizeIn.value) || 28;
-        /* 【透明度必须夹在 0.05–1 之间】
-         * globalAlpha 超出 0..1 时 ctx 直接抛 IndexSizeError —— 在循环里
-         * 表现为「这一张失败」，用户只看到"失败 N 张"却不知道为什么。
-         * 输入框 min=5 挡不住手打：-20 会算出 -0.2、500 会算出 5。
-         * 0 也要抬到 0.05：全透明的水印等于没加水印，成品却算成功。 */
-        const alphaRaw = parseInt(opacityIn.value);
-        const wmAlpha = Math.min(1, Math.max(0.05, (Number.isFinite(alphaRaw) ? alphaRaw : 50) / 100));
-        const firstDir = window.PathText.dirname(paths[0]);
-        const outDir = firstDir + '/hehe-watermark';
-        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); } catch (e) { if (wmToken !== wmRunSeq) return; running = false; wmRunBtn.disabled = false; wmStopBtn.disabled = true; prog.hide(); picker.setLocked(false); return toast(T('创建输出目录失败：') + e.message, 'error'); }
+      function drawTextWatermark(ctx, canvas, opts) {
+        const fontSize = Math.max(12, Math.min(opts.fontSize, canvas.width / 4));
+        ctx.font = `${fontSize}px "Microsoft YaHei", sans-serif`;
+        ctx.globalAlpha = opts.alpha;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.lineWidth = Math.max(1, fontSize / 14);
+        const m = ctx.measureText(opts.text);
+        const pad = fontSize * 0.6;
+        let x, y;
+        if (opts.pos === 'center') { x = (canvas.width - m.width) / 2; y = canvas.height / 2; }
+        else {
+          x = opts.pos.includes('r') ? canvas.width - m.width - pad : pad;
+          y = opts.pos.includes('b') ? canvas.height - pad : pad + fontSize;
+        }
+        ctx.strokeText(opts.text, x, y);
+        ctx.fillText(opts.text, x, y);
+      }
+      function watermarkOutName(path, mime) {
+        /* 【扩展名必须跟着真实编码走，不能照抄原扩展名】
+         * 原来只分 png / 其它两种情况（其它一律按 JPEG 编码），
+         * 但输出名却照抄原扩展名。WebP 输入于是得到：
+         *   · 内容是 JPEG（toDataURL('image/jpeg')）
+         *   · 文件名是 xxx_wm.webp
+         * 这是一个**扩展名说谎**的文件：资源管理器按 .webp 显示缩略图、
+         * 部分程序按扩展名选解码器，都会打不开或显示错误。
+         * 而本工具的图片白名单里就包含 webp/bmp/gif（见 shared.js），
+         * 所以这条路径不是理论上的边角。
+         *
+         * 现在：能原样保持的只有 png / jpg / jpeg / webp 四种（canvas 都支持编码）；
+         * 其余（bmp / gif）统一按 JPEG 输出，扩展名同步改成 .jpg ——
+         * 宁可改扩展名，也不让文件内容与名字对不上。 */
+        const rawName = path.split(/[\\/]/).pop();
+        // 原来用 name.replace(/\.(\w+)$/, '_wm.$1')：文件名**没有扩展名**时
+        // replace 不匹配，输出名就等于原名 -> 输出到原目录时把原图盖掉。
+        // 改成显式拆出扩展名再拼，没有扩展名时补一个默认的。
+        const dot = rawName.lastIndexOf('.');
+        const hasExt = dot > 0; // 0 表示以点开头（隐藏文件），负数表示无扩展名
+        const stem = hasExt ? rawName.slice(0, dot) : rawName;
+        const extPart = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        return stem + '_wm.' + extPart;
+      }
+      async function watermarkOne(path, opts, token) {
+        const img = await loadImg(path);
+        const iw = img.naturalWidth, ih = img.naturalHeight;
+        if (iw > MAX_CANVAS_SIDE || ih > MAX_CANVAS_SIDE || iw * ih > MAX_CANVAS_AREA) {
+          throw new Error(`图片 ${iw}×${ih} 过大，请先用「图片压缩」缩小再加水印`);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        const ctx = window.Canvas2d.get(canvas);
+        ctx.drawImage(img, 0, 0);
+        drawTextWatermark(ctx, canvas, opts);
+        const ext = path.split('.').pop().toLowerCase();
+        const ENCODABLE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+        const mime = ENCODABLE[ext] || 'image/jpeg';
+        const dataUrl = canvas.toDataURL(mime, 0.92);
+        /* 【编码完再判一次停止】同 img-batch：一张图解码+编码可能数秒，
+         * 用户在这期间点停止/切页时，不该再多写一张。 */
+        if (cancelFlag || token !== wmRunSeq) return '';
+        const outName = watermarkOutName(path, mime);
+        // 一律取唯一名：既防覆盖原图，也防覆盖目录里已存在的同名输出
+        const outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, opts.outDir.replace(/[\\/]$/, '') + '/' + outName);
+        /* UNIQUE_PATH 期间点停止/切页：不再多写这一张。 */
+        if (cancelFlag || token !== wmRunSeq) return '';
+        await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, dataUrl.split(',')[1]);
+        /* 写盘期间也可能切页：不要把旧轮的预览/计数写回复用页面。 */
+        if (cancelFlag || token !== wmRunSeq) return '';
+        return dataUrl;
+      }
+      async function ensureWatermarkDir(outDir, wmToken) {
+        try { await invoke(Channels.CHANNELS.FS.MKDIR, outDir); return true; }
+        catch (e) {
+          if (wmToken !== wmRunSeq) return false;
+          running = false; wmRunBtn.disabled = false; wmStopBtn.disabled = true; prog.hide(); picker.setLocked(false);
+          toast(T('创建输出目录失败：') + e.message, 'error');
+          return false;
+        }
+      }
+      function announceWatermarkDone(ok, fail, errs, paths, outDir) {
+        /* 【点了停止就不能说"完成"】原来 break 之后照样弹「完成，成功 N 张」——
+         * 停在第 3 张也报完成。停了就说停了，并点名还剩几个没处理。 */
+        /* 失败段单独取词，再塞进整句（占位符，中文输出不变） */
+        const failPart = fail ? TT('imgwatermark', '，失败 {n} 张', { n: fail }) : '';
+        if (cancelFlag) {
+          const leftN = paths.length - ok - fail;
+          toast(TT('imgwatermark', '已停止：已处理 {ok} 张{v}，剩余 {left} 张未处理；已输出的文件在 {dir}',
+            { ok, v: failPart, left: leftN, dir: outDir }), 'warn');
+        } else {
+          toast(TT('imgwatermark', '完成，成功 {ok} 张{v}，输出：{dir}',
+            { ok, v: failPart, dir: outDir }),
+            fail ? 'warn' : 'success');
+        }
+        if (fail) toast(T('失败明细：') + errs.join('；') + (fail > errs.length ? ' …' : ''), 'error', 6000);
+      }
+      async function watermarkBatch(paths, opts, wmToken) {
         let ok = 0;
         let fail = 0;
         const errs = [];
-        try {
         for (let i = 0; i < paths.length; i++) {
           if (cancelFlag || wmToken !== wmRunSeq) break;   // 用户点了停止，或页面已离开
           prog.set((i + 1) / paths.length * 100);
           try {
-            const p = paths[i];
-            const img = await loadImg(p);
-            const iw = img.naturalWidth, ih = img.naturalHeight;
-            if (iw > MAX_CANVAS_SIDE || ih > MAX_CANVAS_SIDE || iw * ih > MAX_CANVAS_AREA) {
-              throw new Error(`图片 ${iw}×${ih} 过大，请先用「图片压缩」缩小再加水印`);
-            }
-            const canvas = document.createElement('canvas');
-            canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
-            const ctx = window.Canvas2d.get(canvas);
-            ctx.drawImage(img, 0, 0);
-            const fontSize = Math.max(12, Math.min(wmFontSize, canvas.width / 4));
-            ctx.font = `${fontSize}px "Microsoft YaHei", sans-serif`;
-            ctx.globalAlpha = wmAlpha;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-            ctx.lineWidth = Math.max(1, fontSize / 14);
-            const m = ctx.measureText(wmText);
-            const pad = fontSize * 0.6;
-            const pos = wmPos;
-            let x, y;
-            if (pos === 'center') { x = (canvas.width - m.width) / 2; y = canvas.height / 2; }
-            else {
-              x = pos.includes('r') ? canvas.width - m.width - pad : pad;
-              y = pos.includes('b') ? canvas.height - pad : pad + fontSize;
-            }
-            ctx.strokeText(wmText, x, y);
-            ctx.fillText(wmText, x, y);
-            const ext = p.split('.').pop().toLowerCase();
-            /* 【扩展名必须跟着真实编码走，不能照抄原扩展名】
-             * 原来只分 png / 其它两种情况（其它一律按 JPEG 编码），
-             * 但输出名却照抄原扩展名。WebP 输入于是得到：
-             *   · 内容是 JPEG（toDataURL('image/jpeg')）
-             *   · 文件名是 xxx_wm.webp
-             * 这是一个**扩展名说谎**的文件：资源管理器按 .webp 显示缩略图、
-             * 部分程序按扩展名选解码器，都会打不开或显示错误。
-             * 而本工具的图片白名单里就包含 webp/bmp/gif（见 shared.js），
-             * 所以这条路径不是理论上的边角。
-             *
-             * 现在：能原样保持的只有 png / jpg / jpeg / webp 四种（canvas 都支持编码）；
-             * 其余（bmp / gif）统一按 JPEG 输出，扩展名同步改成 .jpg ——
-             * 宁可改扩展名，也不让文件内容与名字对不上。 */
-            const ENCODABLE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
-            const mime = ENCODABLE[ext] || 'image/jpeg';
-            const dataUrl = canvas.toDataURL(mime, 0.92);
-            /* 【编码完再判一次停止】同 img-batch：一张图解码+编码可能数秒，
-             * 用户在这期间点停止/切页时，不该再多写一张。 */
-            if (cancelFlag || wmToken !== wmRunSeq) break;
-            const rawName = p.split(/[\\/]/).pop();
-            // 原来用 name.replace(/\.(\w+)$/, '_wm.$1')：文件名**没有扩展名**时
-            // replace 不匹配，输出名就等于原名 -> 输出到原目录时把原图盖掉。
-            // 改成显式拆出扩展名再拼，没有扩展名时补一个默认的。
-            const dot = rawName.lastIndexOf('.');
-            const hasExt = dot > 0; // 0 表示以点开头（隐藏文件），负数表示无扩展名
-            const stem = hasExt ? rawName.slice(0, dot) : rawName;
-            const extPart = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-            const outName = stem + '_wm.' + extPart;
-            // 一律取唯一名：既防覆盖原图，也防覆盖目录里已存在的同名输出
-            const outPath = await invoke(Channels.CHANNELS.FS.UNIQUE_PATH, outDir.replace(/[\\/]$/, '') + '/' + outName);
-            /* UNIQUE_PATH 期间点停止/切页：不再多写这一张。 */
-            if (cancelFlag || wmToken !== wmRunSeq) break;
-            await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, outPath, dataUrl.split(',')[1]);
-            /* 写盘期间也可能切页：不要把旧轮的预览/计数写回复用页面。 */
-            if (cancelFlag || wmToken !== wmRunSeq) break;
+            const dataUrl = await watermarkOne(paths[i], opts, wmToken);
+            /* UNIQUE_PATH / 写盘期间点停止/切页：不再多写这一张。 */
+            if (!dataUrl) break;
             ok++;
             if (i === 0) {
               preview.innerHTML = '';
@@ -170,22 +173,46 @@ register({
             }
           }
         }
-        /* 【点了停止就不能说"完成"】原来 break 之后照样弹「完成，成功 N 张」——
-         * 停在第 3 张也报完成。停了就说停了，并点名还剩几个没处理。 */
-        /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
-        if (wmToken !== wmRunSeq) return;
-        /* 失败段单独取词，再塞进整句（占位符，中文输出不变） */
-        const failPart = fail ? TT('imgwatermark', '，失败 {n} 张', { n: fail }) : '';
-        if (cancelFlag) {
-          const leftN = paths.length - ok - fail;
-          toast(TT('imgwatermark', '已停止：已处理 {ok} 张{v}，剩余 {left} 张未处理；已输出的文件在 {dir}',
-            { ok, v: failPart, left: leftN, dir: outDir }), 'warn');
-        } else {
-          toast(TT('imgwatermark', '完成，成功 {ok} 张{v}，输出：{dir}',
-            { ok, v: failPart, dir: outDir }),
-            fail ? 'warn' : 'success');
-        }
-        if (fail) toast(T('失败明细：') + errs.join('；') + (fail > errs.length ? ' …' : ''), 'error', 6000);
+        return { ok, fail, errs };
+      }
+      async function run() {
+        if (running) return; // 防重入：双击「开始」会并发跑两遍
+        if (!picker.count) return toast(T('请先选择图片'), 'warn');
+        if (!textIn.value.trim()) return toast(T('请输入水印文字'), 'warn');
+        cancelFlag = false;
+        running = true;
+        const wmToken = ++wmRunSeq;
+        prog.show();
+        /* 【停止按钮必须真的可用】它初始化是 disabled（没有任务不该能点），
+         * 但原实现从头到尾没有把它解开：整批处理期间「停止」一直是灰的，
+         * 而 cleanup/停止标志的整套机制都以"用户能按到它"为前提 ——
+         * 等于这一个页面的停止功能完全不存在。 */
+        wmStopBtn.disabled = false;
+        /* 【开始后主按钮要变灰】running 只能挡住第二次点击，按钮看起来仍可点，
+         * 用户会以为没反应而反复点；同时无法从界面看出任务已经在跑。 */
+        wmRunBtn.disabled = true;
+        picker.setLocked(true);
+        const paths = picker.paths.slice();
+        /* 参数开跑时快照：处理期间改文字/位置/字号/透明度不能只影响后半批。 */
+        /* 【透明度必须夹在 0.05–1 之间】
+         * globalAlpha 超出 0..1 时 ctx 直接抛 IndexSizeError —— 在循环里
+         * 表现为「这一张失败」，用户只看到"失败 N 张"却不知道为什么。
+         * 输入框 min=5 挡不住手打：-20 会算出 -0.2、500 会算出 5。
+         * 0 也要抬到 0.05：全透明的水印等于没加水印，成品却算成功。 */
+        const alphaRaw = parseInt(opacityIn.value);
+        const opts = {
+          text: textIn.value,
+          pos: posSel.value,
+          fontSize: parseInt(sizeIn.value) || 28,
+          alpha: Math.min(1, Math.max(0.05, (Number.isFinite(alphaRaw) ? alphaRaw : 50) / 100)),
+          outDir: window.PathText.dirname(paths[0]) + '/hehe-watermark'
+        };
+        if (!(await ensureWatermarkDir(opts.outDir, wmToken))) return;
+        try {
+          const result = await watermarkBatch(paths, opts, wmToken);
+          /* 旧轮不能把“已停止/完成”弹回复用页面的新一轮里。 */
+          if (wmToken !== wmRunSeq) return;
+          announceWatermarkDone(result.ok, result.fail, result.errs, paths, opts.outDir);
         } finally {
           // 异常也必须解锁，否则一次失败就让本页永久不可用
           if (wmToken === wmRunSeq) {

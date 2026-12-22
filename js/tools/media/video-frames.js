@@ -82,31 +82,18 @@ register({
       const goBtn = btn(T('开始截帧'), 'btn-primary', run, 'send');
       const refresh = () => { timeIn.disabled = modeSel.value !== 'single'; everyIn.disabled = countIn.disabled = modeSel.value !== 'seq'; };
       modeSel.addEventListener('change', refresh); refresh();
-      async function run() {
-        if (running) return; // 防重入：双击会起两个 ffmpeg 抢同一输出
-        const runToken = ++frameRunSeq;
-        running = true; goBtn.disabled = true;
-        if (!picker.count) { running = false; goBtn.disabled = false; return toast(T('请先选择视频'), 'warn'); }
-        const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
-        /* 预检期间切页：不能再弹环境提示或继续往下走。 */
-        if (runToken !== frameRunSeq) return;
-        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
-        const src = picker.paths[0];
+      function readFrameWidth() {
         /* 【宽度框写错不能悄悄变成 1 像素】
          * 原来是 `Math.max(1, Math.round(+wIn.value) || 0) || null`：
          * 用户敲 `abc`（或只敲了个 `-`）→ +值 是 NaN → `|| 0` → Math.max 给 1
          * → 导出 1 像素宽的整组帧，界面只说「完成」。留空才是「原尺寸」，
          * 有内容就必须是能用的正整数。 */
-        let widthParam = null;
-        if (wIn.value.trim()) {
-          const wv = Math.round(Number(wIn.value));
-          if (!Number.isFinite(wv) || wv <= 0) {
-            running = false;
-            goBtn.disabled = false;
-            return toast(T('宽度必须是正整数（留空 = 原尺寸）'), 'warn');
-          }
-          widthParam = Math.min(7680, Math.max(8, wv));
-        }
+        if (!wIn.value.trim()) return { value: null };
+        const wv = Math.round(Number(wIn.value));
+        if (!Number.isFinite(wv) || wv <= 0) return { error: T('宽度必须是正整数（留空 = 原尺寸）') };
+        return { value: Math.min(7680, Math.max(8, wv)) };
+      }
+      async function pickFrameDir(runToken) {
         /* 【用户点「取消」必须真的取消，不能当成"用默认目录"】
          * 原来写的是 `.catch(() => null)` 然后 `(r && r[0]) ? r[0] : outDir`，
          * 于是两种完全不同的情况被合并成同一条路径：
@@ -124,20 +111,49 @@ register({
          *
          * 真正抛错时如实报错并中止；返回 null（取消）时静默中止 ——
          * 这两者是不同的事，不能都当成"用默认目录"。 */
-        let picked;
         try {
-          picked = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          return await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
         } catch (e) {
           /* 过期的失败（等待目录框期间离页/已开新一轮）不得复位新一轮的状态或弹跨页提示。 */
-          if (runToken !== frameRunSeq) return;
+          if (runToken !== frameRunSeq) return undefined;
           running = false;
           goBtn.disabled = false;
           S.set(outLabel, 'error', T('✗ 打开目录选择框失败：{e}', { e: window.api.errText(e) }));
           toast(T('打开目录选择框失败'), 'error');
-          return;
+          return [];
         }
-        /* 选目录期间也可能已经切页：任何迟到返回都不能碰新一轮的状态机。 */
+      }
+      function showFramesDone(r, mode) {
+        outLabel.textContent = mode === 'single'
+          ? T('✓ 已导出：{first}', { first: r.first })
+          : T('✓ 帧序列 {count} 张已导出到 {outDir}', { count: r.count, outDir: r.outDir }) +
+            /* 上次的帧被同名覆盖时必须说出来 —— 用户会以为那是「追加」，
+               实际旧的那几张已经没了。 */
+            (r.overwritten ? T('（另有 {n} 张上次导出的同名帧被覆盖）', { n: r.overwritten }) : '');
+        /* 写回终态：否则状态停在 running，用户离开页面时 cleanup 会把
+         * 已经完成的「已导出」结果改写成「已离开页面，结果不再写回」。 */
+        S.set(outLabel, 'done');
+        toast(T('截帧完成'), 'success');
+      }
+      async function run() {
+        if (running) return; // 防重入：双击会起两个 ffmpeg 抢同一输出
+        const runToken = ++frameRunSeq;
+        running = true; goBtn.disabled = true;
+        if (!picker.count) { running = false; goBtn.disabled = false; return toast(T('请先选择视频'), 'warn'); }
+        const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
+        /* 预检期间切页：不能再弹环境提示或继续往下走。 */
         if (runToken !== frameRunSeq) return;
+        if (!st.ffmpeg) { running = false; goBtn.disabled = false; toast(T('未安装 FFmpeg'), 'warn'); window.App.openTool('ffmpeg-setup'); return; }
+        const src = picker.paths[0];
+        const width = readFrameWidth();
+        if (width.error) {
+          running = false;
+          goBtn.disabled = false;
+          return toast(width.error, 'warn');
+        }
+        const picked = await pickFrameDir(runToken);
+        if (runToken !== frameRunSeq) return;
+        /* 选目录期间也可能已经切页：任何迟到返回都不能碰新一轮的状态机。 */
         if (!picked || !picked[0]) { running = false; goBtn.disabled = false; return; }   // 用户取消：什么都不做
         const finalDir = picked[0];
         S.set(outLabel, 'running', T('处理中…'));
@@ -146,19 +162,10 @@ register({
             input: src, outDir: finalDir, mode: modeSel.value,
             ss: timeIn.value.trim(), every: Math.max(1, +everyIn.value || 1),
             count: Math.min(500, Math.max(1, Math.round(+countIn.value) || 20)),
-            width: widthParam
+            width: width.value
           });
           if (runToken !== frameRunSeq) return;   // 页面已离开，结果不写回
-          outLabel.textContent = modeSel.value === 'single'
-            ? T('✓ 已导出：{first}', { first: r.first })
-            : T('✓ 帧序列 {count} 张已导出到 {outDir}', { count: r.count, outDir: r.outDir }) +
-              /* 上次的帧被同名覆盖时必须说出来 —— 用户会以为那是「追加」，
-                 实际旧的那几张已经没了。 */
-              (r.overwritten ? T('（另有 {n} 张上次导出的同名帧被覆盖）', { n: r.overwritten }) : '');
-          /* 写回终态：否则状态停在 running，用户离开页面时 cleanup 会把
-           * 已经完成的「已导出」结果改写成「已离开页面，结果不再写回」。 */
-          S.set(outLabel, 'done');
-          toast(T('截帧完成'), 'success');
+          showFramesDone(r, modeSel.value);
         } catch (e) {
           if (runToken !== frameRunSeq) return;   // 过期的失败不弹错
           S.set(outLabel, 'error', '✗ ' + window.api.errText(e));

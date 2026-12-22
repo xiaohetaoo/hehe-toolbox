@@ -68,22 +68,52 @@ register({
         ocrWorker = null;
         terminateWorker(w);
       }
-      async function recognize() {
-        if (!currentImg) return toast(T('请先提供图片'), 'warn');
-        /* 引擎按需加载期间用户可能换图、清空或离页：cancelOcr 已递增序号，
-         * 加载晚到后不能再起 worker 或弹跨页提示。 */
-        const startGen = ocrRunSeq;
+      async function ensureOcrEngine(startGen) {
         /* Tesseract 的 worker/core 很重，不在首屏加载；真正识别前按需取。
          * 失败时给出“引擎加载失败”，不要误报成图片识别失败。 */
         if (!window.Tesseract && Vendor) {
           try { await Vendor.ensure('tesseract'); }
           catch (e) {
             if (startGen === ocrRunSeq && !pageGone) toast(T('OCR 引擎加载失败：') + window.api.errText(e), 'error');
-            return;
+            return false;
           }
         }
-        if (pageGone || startGen !== ocrRunSeq) return;
-        if (!window.Tesseract) return toast(T('OCR 引擎未加载，请重启应用'), 'error');
+        if (pageGone || startGen !== ocrRunSeq) return false;
+        if (!window.Tesseract) { toast(T('OCR 引擎未加载，请重启应用'), 'error'); return false; }
+        return true;
+      }
+      function makeOcrLogger(myOcr) {
+        return (m) => {
+          if (myOcr !== ocrRunSeq) return;
+          if (m.progress != null) {
+            status.textContent = (m.status || T('处理中')) + ' ' + (m.progress * 100).toFixed(0) + '%';
+            prog.set(m.progress * 100);
+          }
+        };
+      }
+      async function startGuardedOcrWorker(myOcr, lang) {
+        /* 【不用 Tesseract.recognize 便捷封装】它在内部 createWorker 并在
+         * worker.recognize() 的 finally 才 terminate；外层超时/离页时拿不到
+         * worker，旧任务会继续跑。这里显式持有 worker，超时、换图、离页都能杀。 */
+        const workerPromise = window.Tesseract.createWorker(lang, 1, {
+          workerPath: 'node_modules/tesseract.js/dist/worker.min.js',
+          corePath: 'node_modules/tesseract.js-core',
+          logger: makeOcrLogger(myOcr)
+        });
+        try {
+          return await OcrGuard.withTimeout(workerPromise, OCR_TIMEOUT_MS);
+        } catch (e) {
+          /* createWorker 超时后底层仍可能晚到：到了就立刻终止，别留孤儿。 */
+          workerPromise.then((x) => { if (x && x !== ocrWorker) terminateWorker(x); }).catch(() => {});
+          throw e;
+        }
+      }
+      async function recognize() {
+        if (!currentImg) return toast(T('请先提供图片'), 'warn');
+        /* 引擎按需加载期间用户可能换图、清空或离页：cancelOcr 已递增序号，
+         * 加载晚到后不能再起 worker 或弹跨页提示。 */
+        const startGen = ocrRunSeq;
+        if (!(await ensureOcrEngine(startGen))) return;
         /* 【防重入】识别一次要起 worker + 可能下载语言包（几十秒到几分钟）。
          * 引擎没加载完之前按钮一直可点，连点两下会各自起一个 worker，
          * 两份进度写进同一条状态行，而 Tesseract 的 worker 还都占着内存。 */
@@ -95,27 +125,7 @@ register({
         status.textContent = T('初始化 OCR 引擎（首次识别需下载语言包，请耐心等待）…');
         let w = null;
         try {
-          /* 【不用 Tesseract.recognize 便捷封装】它在内部 createWorker 并在
-           * worker.recognize() 的 finally 才 terminate；外层超时/离页时拿不到
-           * worker，旧任务会继续跑。这里显式持有 worker，超时、换图、离页都能杀。 */
-          const workerPromise = window.Tesseract.createWorker(langSel.value, 1, {
-            workerPath: 'node_modules/tesseract.js/dist/worker.min.js',
-            corePath: 'node_modules/tesseract.js-core',
-            logger: (m) => {
-              if (myOcr !== ocrRunSeq) return;
-              if (m.progress != null) {
-                status.textContent = (m.status || T('处理中')) + ' ' + (m.progress * 100).toFixed(0) + '%';
-                prog.set(m.progress * 100);
-              }
-            }
-          });
-          try {
-            w = await OcrGuard.withTimeout(workerPromise, OCR_TIMEOUT_MS);
-          } catch (e) {
-            /* createWorker 超时后底层仍可能晚到：到了就立刻终止，别留孤儿。 */
-            workerPromise.then((x) => { if (x && x !== ocrWorker) terminateWorker(x); }).catch(() => {});
-            throw e;
-          }
+          w = await startGuardedOcrWorker(myOcr, langSel.value);
           if (myOcr !== ocrRunSeq) { terminateWorker(w); return; }
           ocrWorker = w;
           const r = await OcrGuard.withTimeout(w.recognize(img), OCR_TIMEOUT_MS);

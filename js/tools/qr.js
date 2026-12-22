@@ -75,48 +75,60 @@
     render(page) {
       const preview = h('div', { style: { minHeight: '120px', display: 'flex', justifyContent: 'center' } });
       const result = h('textarea', { class: 'pane-ta readonly mono', readonly: true, placeholder: T('识别结果…'), style: { minHeight: '80px' } });
-      async function decodeImage(img, my) {
-        const alive = () => my === loadSeq && page.isConnected !== false;
-        if (!alive()) return;
+      function getQrImageSize(img) {
         const w = img.naturalWidth, h0 = img.naturalHeight;
         /* 二维码识别会把整张图 getImageData 进内存。一张 20000×20000 的
          * 图能申请到 1.6GB 像素数组，标签页会直接崩；先在入口挡下来。 */
         if (!w || !h0) {
           result.value = '';
           toast(T('图片尺寸无效，请换一张图片'), 'error');
-          return;
+          return null;
         }
         if (w > 32767 || h0 > 32767 || w * h0 > MAX_QR_PIXELS) {
           result.value = '';
           toast(T('图片过大，请先缩小到 1600 万像素以内再识别'), 'error');
-          return;
+          return null;
         }
+        return { w, h0 };
+      }
+      async function ensureQrDecoder(alive) {
+        /* jsQR 不在首屏加载：识别前按需取。加载失败必须告诉用户，
+         * 不能落进「未识别到二维码」——那会把环境问题说成图片问题。 */
+        if (!window.jsQR && Vendor) {
+          try { await Vendor.ensure('jsqr'); }
+          catch (e) {
+            if (!alive()) return false;
+            result.value = '';
+            toast(T('二维码识别引擎加载失败：') + window.api.errText(e), 'error');
+            return false;
+          }
+        }
+        return alive();
+      }
+      function showQrDecoded(code) {
+        if (code && code.data) {
+          result.value = code.data;
+          toast(T('识别成功'), 'success');
+        } else {
+          result.value = '';
+          toast(T('未识别到二维码，请确保图片清晰完整'), 'warn');
+        }
+      }
+      async function decodeImage(img, my) {
+        const alive = () => my === loadSeq && page.isConnected !== false;
+        if (!alive()) return;
+        const size = getQrImageSize(img);
+        if (!size) return;
         const canvas = h('canvas');
-        canvas.width = w; canvas.height = h0;
+        canvas.width = size.w; canvas.height = size.h0;
         try {
           const ctx = window.Canvas2d.get(canvas);
           ctx.drawImage(img, 0, 0);
-          const data = ctx.getImageData(0, 0, w, h0);
-          /* jsQR 不在首屏加载：识别前按需取。加载失败必须告诉用户，
-           * 不能落进「未识别到二维码」——那会把环境问题说成图片问题。 */
-          if (!window.jsQR && Vendor) {
-            try { await Vendor.ensure('jsqr'); }
-            catch (e) {
-              if (!alive()) return;
-              result.value = '';
-              toast(T('二维码识别引擎加载失败：') + window.api.errText(e), 'error');
-              return;
-            }
-          }
+          const data = ctx.getImageData(0, 0, size.w, size.h0);
+          if (!(await ensureQrDecoder(alive))) return;
           if (!alive()) return;
           const code = window.jsQR ? window.jsQR(data.data, canvas.width, canvas.height) : null;
-          if (code && code.data) {
-            result.value = code.data;
-            toast(T('识别成功'), 'success');
-          } else {
-            result.value = '';
-            toast(T('未识别到二维码，请确保图片清晰完整'), 'warn');
-          }
+          showQrDecoded(code);
         } catch (e) {
           /* getImageData/画布分配仍可能失败（内存不足、上下文丢失）；
            * load 回调里没人接 Promise，必须在这里收口，否则只剩一条

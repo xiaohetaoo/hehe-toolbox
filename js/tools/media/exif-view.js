@@ -86,9 +86,13 @@ register({
       /* EXIF 解析已抽到 lib/exif.js（纯函数、可单测，也被
        * 「按拍摄时间批量重命名」复用）。这里只保留 stripExif ——
        * 那是「删除 EXIF 段」的写操作，与"读"是两件事，且只有本工具用。 */
-      function stripExif(b) {
+      function isStandaloneJpegMarker(marker) {
+        /* 无长度字段的 marker：SOI(0xD8)、TEM(0x01)、RST0~7(0xD0~0xD7)。
+         * 对它们读长度字段毫无意义，只能跳过这一个字节。 */
+        return marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7);
+      }
+      function findJpegExifDrops(b, dv) {
         // remove APP1 segment
-        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
         /* 要删的 APP1 可能有**多段**：照片里 EXIF 与 XMP 各占一段 APP1
          * （Adobe / Google 导出的文件很常见），XMP 里同样能带 GPS 坐标。
          * 旧实现遇到第一段 APP1 就 return，第二段原样留在副本里 ——
@@ -109,9 +113,7 @@ register({
           while (m < b.length && b[m] === 0xFF) m++;
           if (m >= b.length) break;
           const marker = b[m];
-          /* 无长度字段的 marker：SOI(0xD8)、TEM(0x01)、RST0~7(0xD0~0xD7)。
-           * 对它们读长度字段毫无意义，只能跳过这一个字节。 */
-          if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { offset = m + 1; continue; }
+          if (isStandaloneJpegMarker(marker)) { offset = m + 1; continue; }
           if (m + 2 >= b.length) break;
           const size = dv.getUint16(m + 1);
           /* 段长字段含自身 2 字节，合法值必然 >= 2。小于 2 说明文件已损坏，
@@ -127,16 +129,20 @@ register({
           if (marker === 0xDA) break;
           offset = m + 1 + size;
         }
+        return drops;
+      }
+      function dropExifSegments(b, drops) {
+        if (!drops.length) return b;
         /* 统一拼接：drops 里的区间按出现顺序、互不重叠，保留其余字节原样。
          * 没有 APP1 时 out 就是 b 本身（输出与输入逐字节相同）。 */
-        let out = b;
-        if (drops.length) {
-          const cut = drops.reduce((a, r) => a + (r[1] - r[0]), 0);
-          out = new Uint8Array(b.length - cut);
-          let oi = 0, cur = 0;
-          for (const [s, e] of drops) { out.set(b.subarray(cur, s), oi); oi += s - cur; cur = e; }
-          out.set(b.subarray(cur), oi);
-        }
+        const cut = drops.reduce((a, r) => a + (r[1] - r[0]), 0);
+        const out = new Uint8Array(b.length - cut);
+        let oi = 0, cur = 0;
+        for (const [s, e] of drops) { out.set(b.subarray(cur, s), oi); oi += s - cur; cur = e; }
+        out.set(b.subarray(cur), oi);
+        return out;
+      }
+      function bytesToBase64Chunked(out) {
         // 【分块转换】不能写 String.fromCharCode(...b) —— 展开运算符会把整个
         // Uint8Array 作为实参压入调用栈，实测 1,000,000 字节即抛
         // RangeError: Maximum call stack size exceeded。
@@ -144,6 +150,10 @@ register({
         let bin2 = '';
         for (let i = 0; i < out.length; i += 0x8000) bin2 += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
         return btoa(bin2);
+      }
+      function stripExif(b) {
+        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        return bytesToBase64Chunked(dropExifSegments(b, findJpegExifDrops(b, dv)));
       }
       page.appendChild(div('card', div('card-title', T('照片')), picker.el, result));
     }

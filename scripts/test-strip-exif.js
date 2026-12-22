@@ -24,18 +24,22 @@ const { t, done, ROOT, srcText } = require('./lib/harness');
  * 缩进都会变，`      }` 这个收尾判据就不可靠了。 */
 const SRC_LINES = srcText(path.join(ROOT, 'js', 'tools', 'media', 'exif-view.js'), { raw: true }).split(/\r?\n/);
 
-const strip = (() => {
-  /* 锁的是：stripExif 的定位方式（函数头 + 第一个 6 空格缩进的 `}`）。
-   * 为什么不能改写成行为断言：它是 IIFE 私有函数、没有导出，
-   * 行为测试只能这样把函数体整段取出来跑；判据一旦失配必须判红。 */
-  const start = SRC_LINES.findIndex((l) => /function stripExif\(b\) \{/.test(l));
-  assert.ok(start >= 0, '找不到 stripExif 定义（函数被改名或移走了？）');
+const EXTRACT_NAMES = ['isStandaloneJpegMarker', 'findJpegExifDrops', 'dropExifSegments', 'bytesToBase64Chunked', 'stripExif'];
+function extractFn(name) {
+  /* 锁的是：各私有函数的定位方式（函数头 + 第一个 6 空格缩进的 `}`）。
+   * 为什么不能改写成行为断言：它们是 IIFE 私有函数、没有导出，
+   * 行为测试只能把函数体整段取出来跑；判据一旦失配必须判红。 */
+  const start = SRC_LINES.findIndex((l) => l.includes('function ' + name + '('));
+  assert.ok(start >= 0, '找不到 ' + name + ' 定义（函数被改名或移走了？）');
   /* 锁的是：函数体行数下限 —— 抽取规则一旦只截到函数头（或提前截断），
    * 下面的用例会在空实现上"通过"。 */
   const end = SRC_LINES.findIndex((l, i) => i > start && l === '      }');
-  assert.ok(end > start, '找不到 stripExif 的收尾大括号');
-  assert.ok((end - start) > 20, '抽出来的函数体只有 ' + (end - start) + ' 行，抽取规则失效');
-  const src = SRC_LINES.slice(start, end + 1).join('\n');
+  assert.ok(end > start, '找不到 ' + name + ' 的收尾大括号');
+  assert.ok((end - start) > 2, name + ' 抽出来的函数体只有 ' + (end - start) + ' 行，抽取规则失效');
+  return SRC_LINES.slice(start, end + 1).join('\n');
+}
+const strip = (() => {
+  const src = EXTRACT_NAMES.map(extractFn).join('\n');
   const factory = new Function(src + '\nreturn stripExif;');
   return factory();
 })();

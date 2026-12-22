@@ -220,6 +220,50 @@
         return dataUrl;
       }
 
+      async function chooseScrambleDir(runToken) {
+        try {
+          const dir = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
+          return { ok: true, dir };
+        } catch (e) {
+          /* guard 只保证按钮复位，不会替调用方吞异常；对话框 IPC 失败
+           * 若不接，用户只会看到按钮闪一下，控制台留一条未捕获拒绝。 */
+          if (runToken === scrambleRunSeq) toast(T('打开目录选择框失败：') + window.api.errText(e), 'error');
+          return { ok: false };
+        }
+      }
+      async function scrambleBatch(files, inverse, outDir, seed, runToken) {
+        let ok = 0;
+        const errs = [];
+        /* 【置换表按「尺寸 + 密钥」缓存】
+         * 置换表只取决于像素数 n 与密钥种子，同一批图里尺寸相同的图
+         * （手机截图、同一相机连拍）表完全相同。原实现每张图都
+         * buildPermutation 一次：4000×3000 是 1200 万项 Uint32Array ≈ 48MB，
+         * 500 张就是 500 次 48MB 分配 —— GC 压力直接体现为批处理越来越慢、
+         * 中途掉帧，任务管理器里内存锯齿状飙升。
+         * 只缓存最近一张的表：再多存没意义（尺寸通常只有一两种，而表本身很占内存）。 */
+        let permCache = { n: 0, seed: -1, perm: null };
+        for (let i = 0; i < files.length; i++) {
+          if (runToken !== scrambleRunSeq) return { stale: true, ok, errs };   // 页面已离开，停止写盘
+          prog.set((i + 1) / files.length * 100);
+          try {
+            const img = await loadImg(files[i]);
+            const n = img.naturalWidth * img.naturalHeight;
+            if (img.naturalWidth > 32767 || img.naturalHeight > 32767 || n > MAX_PIXELS) throw new Error(T('图片过大（单边上限 32767 像素 / 超过 1600 万像素）'));
+            // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
+            let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
+            if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
+            const dataUrl = await processOne(files[i], img, perm, inverse, outDir, runToken);
+            /* processOne 内部会写盘/编码，期间切页时不能把旧预览写回复用页面。 */
+            if (runToken !== scrambleRunSeq) return { stale: true, ok, errs };
+            ok++;
+            if (i === 0) {
+              preview.innerHTML = '';
+              preview.appendChild(h('img', { src: dataUrl, style: { maxWidth: '100%', maxHeight: '240px', borderRadius: '8px', border: '1px solid var(--border)' } }));
+            }
+          } catch (e) { errs.push(files[i].split(/[\\/]/).pop() + '：' + window.api.errText(e)); }
+        }
+        return { stale: false, ok, errs };
+      }
       async function runOnce() {
         /* 【必须用 picker.paths，picker 上没有 files() 这个方法】
          * 原来写的是 `picker.files()` —— 而 filePicker() 返回的 api 只有
@@ -246,55 +290,20 @@
          * 任务在已经离开的页面上继续解码写盘，直到整批结束。
          * 先领序号、对话框回来后再比对，才真正是"离开即作废"。 */
         const runToken = ++scrambleRunSeq;
-        let outDir;
-        try {
-          outDir = await invoke(Channels.CHANNELS.DIALOG.OPEN, { properties: ['openDirectory'] });
-        } catch (e) {
-          /* guard 只保证按钮复位，不会替调用方吞异常；对话框 IPC 失败
-           * 若不接，用户只会看到按钮闪一下，控制台留一条未捕获拒绝。 */
-          if (runToken === scrambleRunSeq) toast(T('打开目录选择框失败：') + window.api.errText(e), 'error');
-          return;
-        }
+        const chosen = await chooseScrambleDir(runToken);
+        const outDir = chosen.dir;
+        if (!chosen.ok) return;
         if (runToken !== scrambleRunSeq) return;   // 选目录期间离开了页面
         if (!outDir || !outDir[0]) return;
         stopBtn.disabled = false;
         prog.show();
         picker.setLocked(true);
-        let ok = 0;
-        const errs = [];
-        /* 【置换表按「尺寸 + 密钥」缓存】
-         * 置换表只取决于像素数 n 与密钥种子，同一批图里尺寸相同的图
-         * （手机截图、同一相机连拍）表完全相同。原实现每张图都
-         * buildPermutation 一次：4000×3000 是 1200 万项 Uint32Array ≈ 48MB，
-         * 500 张就是 500 次 48MB 分配 —— GC 压力直接体现为批处理越来越慢、
-         * 中途掉帧，任务管理器里内存锯齿状飙升。
-         * 只缓存最近一张的表：再多存没意义（尺寸通常只有一两种，而表本身很占内存）。 */
-        let permCache = { n: 0, seed: -1, perm: null };
         const seed = seedOf(key);
         try {
-          for (let i = 0; i < files.length; i++) {
-            if (runToken !== scrambleRunSeq) return;   // 页面已离开，停止写盘
-            prog.set((i + 1) / files.length * 100);
-            try {
-              const img = await loadImg(files[i]);
-              const n = img.naturalWidth * img.naturalHeight;
-              if (img.naturalWidth > 32767 || img.naturalHeight > 32767 || n > MAX_PIXELS) throw new Error(T('图片过大（单边上限 32767 像素 / 超过 1600 万像素）'));
-              // 同一密钥 + 同一尺寸 → 表相同，才能还原（缓存不改变这个前提）
-              let perm = (permCache.n === n && permCache.seed === seed) ? permCache.perm : null;
-              if (!perm) { perm = buildPermutation(n, seed); permCache = { n, seed, perm }; }
-              const dataUrl = await processOne(files[i], img, perm, inverse, outDir[0], runToken);
-              /* processOne 内部会写盘/编码，期间切页时不能把旧预览写回复用页面。 */
-              if (runToken !== scrambleRunSeq) return;
-              ok++;
-              if (i === 0) {
-                preview.innerHTML = '';
-                preview.appendChild(h('img', { src: dataUrl, style: { maxWidth: '100%', maxHeight: '240px', borderRadius: '8px', border: '1px solid var(--border)' } }));
-              }
-            } catch (e) { errs.push(files[i].split(/[\\/]/).pop() + '：' + window.api.errText(e)); }
-          }
-          if (runToken !== scrambleRunSeq) return;   // 页面已离开，不 toast
-          if (ok) toast(T('完成 ') + ok + T(' 张，输出：') + outDir[0], 'success');
-          if (errs.length) toast(T('失败 ') + errs.length + T(' 张：') + errs.slice(0, 3).join('；'), 'error', 6000);
+          const result = await scrambleBatch(files, inverse, outDir[0], seed, runToken);
+          if (result.stale) return;   // 页面已离开，不 toast
+          if (result.ok) toast(T('完成 ') + result.ok + T(' 张，输出：') + outDir[0], 'success');
+          if (result.errs.length) toast(T('失败 ') + result.errs.length + T(' 张：') + result.errs.slice(0, 3).join('；'), 'error', 6000);
         } finally {
           /* 只复位自己这一轮：旧轮不能在复用页面里关掉新一轮的停止按钮/进度。 */
           if (runToken === scrambleRunSeq) {

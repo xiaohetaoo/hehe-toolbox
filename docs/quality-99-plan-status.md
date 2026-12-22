@@ -341,3 +341,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 48 个超标文件 / 120 个高复杂度函数收紧到 **47 个超标文件 / 114 个高复杂度函数**（357 文件 / 90,047 行），无放宽条目。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.7 s）通过；`test-all-tools-render` 240/240、`test-source-assertions` 7/0 通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 17 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R367 高复杂度模块收敛第十三批：41 超标文件 / 108 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`js/tools/media/exif-view.js` 抽出 JPEG 独立 marker 判定、APP1 区间扫描、区间拼接与分块 base64 helper（`stripExif` 18→低复杂度，并同步 `test-strip-exif.js` 的私有函数抽取方式）；`js/tools/media/video-frames.js` 抽出帧宽读取、目录选择与完成播报 helper（`run` 21→低复杂度）；`js/tools/qr.js` 抽出图片尺寸读取、解码器懒加载与结果渲染 helper（`decodeImage` 17→低复杂度）；`js/tools/media/img-watermark.js` 抽出文字水印绘制、输出命名、单张处理、目录创建、批次循环与结果播报 helper（`run` 38→11）；`js/tools/media/img-scramble.js` 抽出目录选择与批次循环 helper（`runOnce` 24→低复杂度）；`js/tools/media/screenshot-ocr.js` 抽出引擎按需加载、日志器与带超时守卫的 worker 启动 helper（`recognize` 20→12）。
+- 代码健康：`scripts/code-health-baseline.json` 从 47 个超标文件 / 114 个高复杂度函数收紧到 **41 个超标文件 / 108 个高复杂度函数**（357 文件 / 90,122 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run lint`、`test-all-tools-render` 240/240、`test-source-assertions` 7/0、`test-img-scramble` 15/0、`test-strip-exif` 5/0、`test-exif-lib` 16/0、`test-exif-offset` 4/0、`test-temp-and-ocr` 8/0 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 11 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

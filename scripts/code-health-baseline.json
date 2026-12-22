@@ -114,11 +114,6 @@
     "over": 3,
     "max": 26
   },
-  "js/tools/media/exif-view.js": {
-    "lines": 152,
-    "over": 1,
-    "max": 18
-  },
   "js/tools/media/img-batch.js": {
     "lines": 287,
     "over": 1,
@@ -133,26 +128,6 @@
     "lines": 233,
     "over": 1,
     "max": 37
-  },
-  "js/tools/media/img-scramble.js": {
-    "lines": 327,
-    "over": 1,
-    "max": 24
-  },
-  "js/tools/media/img-watermark.js": {
-    "lines": 252,
-    "over": 1,
-    "max": 38
-  },
-  "js/tools/media/screenshot-ocr.js": {
-    "lines": 275,
-    "over": 1,
-    "max": 20
-  },
-  "js/tools/media/video-frames.js": {
-    "lines": 183,
-    "over": 1,
-    "max": 21
   },
   "js/tools/media/video-press.js": {
     "lines": 563,
@@ -173,11 +148,6 @@
     "lines": 709,
     "over": 3,
     "max": 45
-  },
-  "js/tools/qr.js": {
-    "lines": 246,
-    "over": 1,
-    "max": 17
   },
   "js/tools/security.js": {
     "lines": 738,
