@@ -297,7 +297,7 @@
         const bytes = (await invoke(Channels.CHANNELS.FS.STAT, cand)).size;
         if (canceled) { await discardOutput(cand); return { canceled: true }; }
         const verdict = await invoke(Channels.CHANNELS.TARGET.EVAL_IMAGE, { outBytes: bytes, targetBytes, round });
-        if (canceled) { await discardOutput(cand); return { canceled: true }; }
+        if (canceled) { try { await invoke(Channels.CHANNELS.FS.OWN_DELETE, cand); } catch (e) {} return { ok: false, err: T('已取消') }; }
         if (verdict.ok) {
           return await finalizeImageCandidate(cand, tmpDir, base, outExt, bytes);
         }
@@ -320,6 +320,9 @@
         const outExt = (ext === 'png') ? 'png' : 'jpg'; // PNG 保留 alpha，其余转 JPG 更好压
         return { name, base, outExt };
       }
+      function imageOverCanvasLimit(iw, ih) {
+        return iw > 32767 || ih > 32767 || iw * ih > 268435456;
+      }
       async function compressImage(path, targetBytes, outDir, rowIdx) {
         const img = await loadImg(path);
         const srcBytes = (await invoke(Channels.CHANNELS.FS.STAT, path)).size;
@@ -332,7 +335,7 @@
          * 相同的口径挡下，文案给出可操作的下一步。 */
         const iw = Math.max(1, img.naturalWidth || 1);
         const ih = Math.max(1, img.naturalHeight || 1);
-        if (iw > 32767 || ih > 32767 || iw * ih > 268435456) {
+        if (imageOverCanvasLimit(iw, ih)) {
           return { ok: false, err: T('图片尺寸 {v0}×{v1} 过大（单边上限 32767 / 面积上限 2.68 亿像素），请先用「图片压缩」缩小再压缩到目标大小', { v0: iw, v1: ih }) };
         }
         const tmpDir = outDir;
@@ -340,6 +343,7 @@
         for (let round = 0; round < 8; round++) {
           const rr = await runImageRound(img, outExt, base, tmpDir, targetBytes, round, rowIdx);
           if (rr.canceled) return canceledResult();
+          if (rr.err) return { ok: false, err: rr.err };
           if (rr.empty) { lastErr = T('canvas 编码失败'); break; }
           lastBytes = rr.bytes;
           if (rr.ok) return { ok: true, out: rr.out, srcSize: srcBytes, outSize: rr.bytes, rounds: round + 1 };
@@ -445,7 +449,6 @@
         clearAvUnsub();
         const unsub = subscribeTargetAv(avs, files, runToken);
         avUnsub = unsub;
-        let stale = false;
         try {
           S.set(status, 'running', T('处理中（音视频 {v0} 个）…', { v0: avs.length }));
           const r = await invoke(Channels.CHANNELS.TARGET.COMPRESS_AV, {
@@ -453,24 +456,22 @@
             targetBytes, mode, ratio
           });
           /* 离页后这一趟立刻失效：不认领结果、不写旧 DOM，也不弹全局提示。 */
-          if (runToken !== targetRunSeq) { stale = true; }
-          else {
-            runJobId = r.id;
-            for (const item of r.results || []) {
-              const res = applyAvResultRow(item, files);
-              if (res.state === 'ok') okCount++;
-              else if (res.state === 'failed') { failCount++; if (res.msg) failures.push(res.msg); }
-            }
-            if (r.canceled) canceled = true;
+          if (runToken !== targetRunSeq) return;
+          runJobId = r.id;
+          for (const item of r.results || []) {
+            const res = applyAvResultRow(item, files);
+            if (res.state === 'ok') okCount++;
+            else if (res.state === 'failed') { failCount++; if (res.msg) failures.push(res.msg); }
           }
+          if (r.canceled) canceled = true;
         } catch (e) {
           /* 被取代的那一趟不弹错（任务多半是 cleanup 杀掉的） */
-          if (!stale && runToken === targetRunSeq) {
+          if (runToken === targetRunSeq) {
             toast(T('音视频压缩失败：') + (window.api.errText ? window.api.errText(e) : e.message), 'error');
             failCount += avs.length;
           }
         } finally { try { unsub(); } catch (e) {} if (avUnsub === unsub) avUnsub = null; }
-        return { okCount, failCount, failures, stale };
+        return { okCount, failCount, failures };
       }
       function reportTargetRun(stats, outDirBase) {
         const { okCount, failCount, failures } = stats;
@@ -549,7 +550,7 @@
           /* ---- 音视频：主进程内部完成 8 轮逼近，这里只订阅进度 ---- */
           if (avs.length && !canceled && runToken === targetRunSeq) {
             const avRes = await processTargetAv(avs, outDirBase, runToken);
-            if (avRes.stale) return;
+            if (!avRes) return;
             okCount += avRes.okCount; failCount += avRes.failCount;
             failures.push(...avRes.failures);
           }

@@ -369,3 +369,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 28 个超标文件 / 77 个高复杂度函数收紧到 **26 个超标文件 / 71 个高复杂度函数**（357 文件 / 90,431 行），无放宽条目。
 - 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.3 s）、`test-all-tools-render` 240/240、`test-target-size` 26/0、`test-targetsize-cancel` 5/0、`test-round18-fixes` 18/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0、`test-media-reentry-guard` 5/0、`test-media-background` 13/0、`test-job-continue-wiring` 13/0、`test-presets-wiring` 9/0、`test-temp-and-ocr` 8/0、`test-ts-sniff` 4/0、`test-tool-loader` 6/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 26 个函数待收敛（`lib/settings-deps.js`、`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`、`js/super-drop.js`、`js/card-drag.js`、`js/tools/office.js`、`js/tools/pdf-plus.js`、`js/tools/security.js` 等）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R371 高复杂度模块收敛第十七批：25 超标文件 / 67 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`lib/settings-extra.js` 4 个超标函数全部清零（最高 24→14），抽出环境体检行/路径问题/修复按钮、配置选择与读取、导入备份与写入回滚、清空前剪贴板快照与回滚 helper；`js/tools/target-size.js` 恢复 R254 源码断言所需的取消清理与离页守卫形态并抽出画布尺寸闸门 helper（最高 15）；`js/tools/dir-move.js` 修复 R254-05 断言失败（失败 toast 回到 catch 内联并保留 `showDirMoveFailure` 其余收尾）。
+- 代码健康：`scripts/code-health-baseline.json` 从 26 个超标文件 / 71 个高复杂度函数收紧到 **25 个超标文件 / 67 个高复杂度函数**（357 文件 / 90,481 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.6 s）、`test-all-tools-render` 240/240、`test-settings-panel` 23/0、`test-r247-fixes` 9/0、`test-r254-fixes` 6/0、`test-i18n-coverage` 17/0、`test-dir-move` 44/0、`test-dir-move-impl` 35/0、`test-target-size` 26/0、`test-targetsize-cancel` 5/0、`test-round30-fixes` 26/0、`test-round35-fixes` 214/0 通过。
+- 未完成（如实）：单函数 ≤25 仍有约 26 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

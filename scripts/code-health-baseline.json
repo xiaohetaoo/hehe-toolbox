@@ -119,11 +119,6 @@
     "over": 4,
     "max": 76
   },
-  "lib/settings-extra.js": {
-    "lines": 549,
-    "over": 4,
-    "max": 24
-  },
   "lib/settings-panel.js": {
     "lines": 1227,
     "over": 0,

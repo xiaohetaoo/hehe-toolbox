@@ -343,7 +343,6 @@
             T('如果要搬别的目录，改一下上面的路径（或点「浏览…」）就会重新启用校验。'))));
       }
       function showDirMoveFailure(e) {
-        toast(window.api.errText(e), 'error');
         /* 【失败后不能留一张「进行中」的卡片】
          * 主进程抛错（磁盘满、目标被占、权限被拒）时，失败那一段的
          * stage 事件可能还没发出，步骤卡片会永远停在「进行中」——
@@ -483,6 +482,7 @@
           showDirMoveSuccess(r);
         } catch (e) {
           if (myRun !== runSeq) return;
+          toast(window.api.errText(e), 'error');
           showDirMoveFailure(e);
         } finally {
           finishDirMoveRun(myRun, done);
