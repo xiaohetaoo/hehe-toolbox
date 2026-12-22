@@ -313,3 +313,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 62 个超标文件 / 141 个高复杂度函数收紧到 **57 个超标文件 / 136 个高复杂度函数**（357 文件 / 89,932 行），基线差异仅为 25 行删除、0 行新增。
 - 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.2 s）通过；`test-chain` 11/0、`test-all-tools-render` 240/240 通过。
 - 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 27 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R363 高复杂度模块收敛第九批：54 超标文件 / 132 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`js/tools/life.js` 抽出整月/单日农历加载、农历文案与日历格构造 helper（`draw` 30→13）；`js/auxwin/snip-2.js` 抽出输入框判定、撤销/重做与键盘分派函数（匿名 keydown 21→低复杂度）；`js/tab-drag.js` 把出界几何判定、浮层内容填充与横向重排拆为 `attachTabDragDelegation` 内命名 helper（匿名 pointermove 20→低复杂度）；`js/tools/file-tools.js` 把执行重命名拆为预检、执行与提交三层 helper（匿名按钮回调 18→低复杂度）。
+- 代码健康：`scripts/code-health-baseline.json` 从 57 个超标文件 / 136 个高复杂度函数收紧到 **54 个超标文件 / 132 个高复杂度函数**（357 文件 / 89,943 行），无新增超标条目或放宽。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.1 s）通过；`test-tab-drag-cleanup` 6/0、`test-tab-drag-reorder` 26/0、`test-snip-toolbar-ui` 15/0、`test-snip-temp` 2/0、`test-snip-dpi-map` 11/0、`test-all-tools-render` 240/240 通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 24 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

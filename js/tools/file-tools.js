@@ -260,30 +260,31 @@
         try { new RegExp(findIn.value, 'g'); const RW = /** @type {any} */ (window).RegexWorker; if (RW && RW.audit && RW.audit(findIn.value).length) { toast(T('这个正则可能造成灾难性回溯，可能卡死界面；请先改写再执行'), 'error'); return true; } } catch (e) { toast(T('替换规则里的正则无效：') + window.api.errText(e), 'error'); return true; }
         return false;
       };
-      const applyBtn = btn(T('执行重命名'), 'btn-primary', guard(async () => {
-        if (!files.length) return toast(T('请先添加文件'), 'warn');
-        /* 正则替换在 newName 里静默吞错；执行前统一拦非法/灾难性回溯，给用户明确反馈。 */
-        if (checkRegexRule()) return;
+      async function preflightApplyRename() {
+        if (!files.length) { toast(T('请先添加文件'), 'warn'); return false; }
+        if (checkRegexRule()) return false;
         if (useExif.checked) await ensureExifTimes();
-        if (!(await prepareRegex())) return;
-        const nowConflict = await detectConflicts(files); if (!canWriteOnPage(page, true)) return;
+        if (!(await prepareRegex())) return false;
+        const nowConflict = await detectConflicts(files);
+        if (!canWriteOnPage(page, true)) return false;
         if (nowConflict.size) {
           await alertBox(T('有 ') + nowConflict.size + T(' 个文件的目标名会冲突（同名或磁盘上已存在）。\n\n')
             + T('请调整命名规则（例如加序号、换前缀）后重试。\n')
             + T('为避免覆盖已存在的文件，本次没有执行任何重命名。'), T('无法执行重命名')).catch(() => {});
           await buildPreview();
-          return;
+          return false;
         }
-        if (!(await confirmBox({ title: T('执行重命名'), message: T('将对 {v0} 个文件执行重命名，确定继续？', { v0: files.length }) }))) return; if (!canWriteOnPage(page, true)) return;
+        return true;
+      }
+
+      async function runRenamePlan(plan) {
         let ok = 0;
         const failures = [];
-        const plan = files.map((p, i) => ({ from: p, to: newName(p, i) })).filter((x) => x.from !== x.to);
-        applyBtn.disabled = true;
         prog.show();
         try {
           prog.set(50);
           const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, plan) || {};
-          if (page.isConnected === false) return;
+          if (page.isConnected === false) return { ok, failures, left: true };
           ok = r.ok ? plan.length : 0;
           failures.push(...txFailures(r, T, plan[0] && plan[0].from));
           prog.set(100);
@@ -293,11 +294,21 @@
           prog.hide();
           try { syncApplyState(conflictIdx.size); } catch (e) { applyBtn.disabled = false; }
         }
-        // 失败原因必须可见（原来只进 console.error），否则用户只看到「失败 1」，
-        // 不知道是哪个文件、为什么，也无法判断批量操作后的半成功状态。
+        return { ok, failures, left: false };
+      }
+
+      async function doApplyRename() {
+        if (!(await preflightApplyRename())) return;
+        if (!(await confirmBox({ title: T('执行重命名'), message: T('将对 {v0} 个文件执行重命名，确定继续？', { v0: files.length }) }))) return;
+        if (!canWriteOnPage(page, true)) return;
+        const plan = files.map((p, i) => ({ from: p, to: newName(p, i) })).filter((x) => x.from !== x.to);
+        applyBtn.disabled = true;
+        const { ok, failures, left } = await runRenamePlan(plan);
+        if (left) return;
         if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), T('部分文件未能重命名')).catch(() => {})))) return;
         if (dirMode && dirInput.value) loadDirBtn.click(); else { picker.clear(); files = []; safePreview(); }
-      }));
+      }
+      const applyBtn = btn(T('执行重命名'), 'btn-primary', guard(doApplyRename));
       syncApplyState = (n) => {
         const busy = n > 0;
         applyBtn.disabled = busy;

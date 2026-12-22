@@ -258,6 +258,39 @@
       const grid = div('');
       const info = div('');
       let drawSeq = 0; // 连续点 ‹/› 时丢弃过期的绘制，避免两份日历交错
+      async function loadMonthData(year, month, token) {
+        try {
+          const r = await invoke(Channels.CHANNELS.LUNAR.MONTH, year, month);
+          if (token !== drawSeq) return undefined;
+          const norm = (x) => (x && x !== -1 && x.yearCn ? x : null);
+          return r && Array.isArray(r.items) ? r.items.map(norm) : null;
+        } catch (e) { return null; }
+      }
+
+      async function fetchOneLunar(year, month, day, token) {
+        try {
+          const got = await invoke(Channels.CHANNELS.LUNAR.S2L, year, month, day);
+          if (token !== drawSeq) return undefined;
+          return (got && got !== -1 && got.yearCn) ? got : null;
+        } catch (e) { return null; }
+      }
+
+      function lunarLabelOf(l) {
+        if (!l) return '';
+        return l.isTerm ? l.term : (l.lDay === 1 ? l.monthCn : l.dayCn);
+      }
+
+      function makeCalendarDayCell(d, l) {
+        const lunarText = lunarLabelOf(l);
+        const isToday = d === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
+        const td = h('td', { style: { padding: '8px 4px', borderRadius: '6px', cursor: 'pointer', background: isToday ? 'var(--primary)' : 'transparent', color: isToday ? '#fff' : 'var(--text-1)' } },
+          h('div', { style: { fontWeight: isToday ? 600 : 400 } }, String(d)),
+          h('div', { style: { fontSize: '11px', color: isToday ? 'rgba(255,255,255,0.85)' : 'var(--text-2)' } }, lunarText));
+        makeButtonLike(td, viewYear + '-' + pad2(viewMonth + 1) + '-' + pad2(d) + (lunarText ? ' ' + lunarText : ''));
+        td.addEventListener('click', () => showInfo(viewYear, viewMonth + 1, d));
+        return td;
+      }
+
       async function draw() {
         const t = ++drawSeq;
         today = new Date();   // 跨零点后重绘 / 点「今天」都以最新日期为准
@@ -271,60 +304,25 @@
         const days = new Date(viewYear, viewMonth + 1, 0).getDate();
         const startWeek = first.getDay();
         const table = h('table', { style: { width: '100%', borderCollapse: 'collapse', textAlign: 'center' } });
-        /* 【表头用 --text-2】星期几是用户对位日期的坐标轴（找「三」在哪一列），
-         * 14px + --text-3（3.24:1）实测偏淡。值的部分已是 --text-1，层级区分足够。 */
         const thead = h('thead', null, h('tr', null, ...[T('日'), T('一'), T('二'), T('三'), T('四'), T('五'), T('六')].map(d => h('th', { scope: 'col', style: { padding: '8px 4px', color: 'var(--text-2)', fontWeight: 500 } }, d))));
         const tbody = h('tbody');
         let row = h('tr');
-        /* 【整月一次取，不要逐日 await】
-         * 原来每个格子都 await 一次 S2L —— 渲染一个月 = 28~31 次串行 IPC
-         * 往返。翻一次月就是 31 次，连续翻几个月会明显卡顿。
-         * 农历换算是纯计算，一次算完整月没有任何额外代价。 */
-        let monthData = null;
-        try {
-          const r = await invoke(Channels.CHANNELS.LUNAR.MONTH, viewYear, viewMonth + 1);
-          if (t !== drawSeq) return;
-          /* 【-1 必须先归一成 null】solarlunar 对超出 1900–2100 的公历返回
-           * 数字 -1（实测 solar2lunar(1800,1,1) === -1）。-1 是**真值**，
-           * 所以原来 `!l ? '' : l.term / l.dayCn` 全都落到"取属性"这一支，
-           * 每个格子的农历位置显示 undefined —— 一直点 ‹ 翻到 1900 年以前，
-           * 整张日历全是 "undefined"。归一之后越界月份只是没有农历行。 */
-          const norm = (x) => (x && x !== -1 && x.yearCn ? x : null);
-          monthData = r && Array.isArray(r.items) ? r.items.map(norm) : null;
-        } catch (e) { monthData = null; }
-        /* 批量通道不可用（老版本主进程 / 通道异常）时退回逐日取，
-         * 保证功能不因此变空白 —— 只是慢一点。 */
+        const monthData = await loadMonthData(viewYear, viewMonth + 1, t);
+        if (monthData === undefined) return;
         for (let i = 0; i < startWeek; i++) row.appendChild(h('td'));
         for (let d = 1; d <= days; d++) {
           let l = monthData ? monthData[d - 1] : null;
           if (!l && !monthData) {
-            try {
-              const got = await invoke(Channels.CHANNELS.LUNAR.S2L, viewYear, viewMonth + 1, d);
-              if (t !== drawSeq) return;
-              /* 逐日兜底路径同样要挡 -1（见上面 MONTH 分支的说明） */
-              l = (got && got !== -1 && got.yearCn) ? got : null;
-            } catch (e) { l = null; }
+            l = await fetchOneLunar(viewYear, viewMonth + 1, d, t);
+            if (l === undefined) return;
           }
-          const lunarText = !l ? '' : (l.isTerm ? l.term : (l.lDay === 1 ? l.monthCn : l.dayCn));
-          const isToday = d === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
-          const td = h('td', { style: { padding: '8px 4px', borderRadius: '6px', cursor: 'pointer', background: isToday ? 'var(--primary)' : 'transparent', color: isToday ? '#fff' : 'var(--text-1)' } },
-            h('div', { style: { fontWeight: isToday ? 600 : 400 } }, String(d)),
-            /* 【农历用 --text-2】农历是这一格日期的补充信息（「廿三」对应初几），
-             * 用户会主动去看它是不是节假日。11px 已是最小字号，再配 --text-3
-             * （3.24:1）就双重削弱了。 */
-            h('div', { style: { fontSize: '11px', color: isToday ? 'rgba(255,255,255,0.85)' : 'var(--text-2)' } }, lunarText));
-          /* 日历格子是这一页唯一的交互区，纯鼠标的话键盘用户
-           * 连「看看这个月某天的农历」都做不到。读屏名称带上完整日期。 */
-          makeButtonLike(td, viewYear + '-' + pad2(viewMonth + 1) + '-' + pad2(d) + (lunarText ? ' ' + lunarText : ''));
-          td.addEventListener('click', () => showInfo(viewYear, viewMonth + 1, d));
-          row.appendChild(td);
+          row.appendChild(makeCalendarDayCell(d, l));
           if ((startWeek + d) % 7 === 0) { tbody.appendChild(row); row = h('tr'); }
         }
         if (row.children.length) tbody.appendChild(row);
         table.appendChild(thead); table.appendChild(tbody);
         if (t !== drawSeq) return;
         grid.appendChild(table);
-        /* 越界月份要说明「为什么格子只有公历」，而不是让用户以为农历丢了 */
         if (monthData && monthData.every((x) => !x)) {
           grid.appendChild(div('field-hint', T('这个月超出农历可换算范围（约 1900–2100 年），只显示公历。')));
         }

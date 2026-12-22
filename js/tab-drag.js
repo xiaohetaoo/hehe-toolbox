@@ -74,6 +74,16 @@
     if (!bar || bar.__heheTabDrag) return null;
     bar.__heheTabDrag = true;
 
+    function tabDragOutsideOf(e, barRect, adx, ady) {
+      const dxOutLeft = e.clientX < barRect.left;
+      const dxOutRight = e.clientX > barRect.right;
+      const outVert = e.clientY < barRect.top || e.clientY > barRect.bottom;
+      const outside = dxOutLeft || dxOutRight || outVert;
+      const horizontalOut = (dxOutLeft || dxOutRight) && adx > TAB_REORDER_THRESHOLD;
+      const verticalOut = outVert && ady > TAB_DRAG_THRESHOLD;
+      return outside ? (horizontalOut || verticalOut) : (ady > TAB_DRAG_THRESHOLD && ady > adx * 2);
+    }
+
     let dragState = null;
     let rafPending = false;
     let lastX = 0, lastY = 0;
@@ -136,23 +146,45 @@
       try { tab.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件不支持，忽略 */ }
     };
 
+    function paintTabGhost(ghost, st, url, x, y) {
+      ghost.innerHTML = '';
+      if (!url) {
+        const t = R.get(st.toolId);
+        ghost.appendChild(div('tab-drag-ghost-fallback',
+          t ? icon(t.icon, 'icon-lg') : null,
+          t ? TN(t) : (st.toolId || '')));
+      } else {
+        ghost.appendChild(h('img', { src: url, alt: '' }));
+      }
+      ghost.style.transform = 'translate3d(' + (x + 14) + 'px,' + (y + 14) + 'px,0)';
+      ghost.style.display = '';
+      ghost.classList.add('show');
+      scheduleGhostPos(x, y);
+    }
+
+    function updateTabReorder(st, e, adx, ady) {
+      const movingHorizontally = adx > TAB_REORDER_THRESHOLD && adx > ady;
+      if (movingHorizontally) {
+        st.reorder = true;
+        st.tabEl.classList.add('tab-reorder');
+        bar.classList.add('dragging');
+        const target = computeDropTarget(bar, st.toolId, e.clientX);
+        st.targetIndex = target.index;
+        showDropMarker(bar, target.x);
+      } else if (st.reorder) {
+        st.reorder = false;
+        st.tabEl.classList.remove('tab-reorder');
+        hideDropMarker();
+      }
+    }
+
     const onMove = (e) => {
       if (!dragState || e.pointerId !== dragState.pointerId) return;
       const st = dragState;
       const dx = e.clientX - st.startX;
       const dy = e.clientY - st.startY;
       const adx = Math.abs(dx), ady = Math.abs(dy);
-
-      const barRect = bar.getBoundingClientRect();
-      const outLeft = e.clientX < barRect.left;
-      const outRight = e.clientX > barRect.right;
-      const outVert = e.clientY < barRect.top || e.clientY > barRect.bottom;
-      const outside = outLeft || outRight || outVert;
-      const horizontalOut = (outLeft || outRight) && adx > TAB_REORDER_THRESHOLD;
-      const verticalOut = outVert && ady > TAB_DRAG_THRESHOLD;
-      const nowOut = outside
-        ? (horizontalOut || verticalOut)
-        : (ady > TAB_DRAG_THRESHOLD && ady > adx * 2);
+      const nowOut = tabDragOutsideOf(e, bar.getBoundingClientRect(), adx, ady);
 
       if (nowOut !== st.out) {
         st.out = nowOut;
@@ -162,28 +194,12 @@
           st.tabEl.classList.remove('tab-reorder');
           hideDropMarker();
           bar.classList.add('dragging');
-
           const ghost = ensureDragGhost();
           if (!st.ghostReady) {
             st.ghostReady = true;
             captureContentThumb().then((url) => {
               if (dragState !== st || !st.out) return;
-              if (!url) {
-                ghost.innerHTML = '';
-                const t = R.get(st.toolId);
-                ghost.appendChild(div('tab-drag-ghost-fallback',
-                  t ? icon(t.icon, 'icon-lg') : null,
-                  t ? TN(t) : (st.toolId || '')));
-              } else {
-                ghost.innerHTML = '';
-                ghost.appendChild(h('img', { src: url, alt: '' }));
-              }
-              const gx = lastX || e.clientX;
-              const gy = lastY || e.clientY;
-              ghost.style.transform = 'translate3d(' + (gx + 14) + 'px,' + (gy + 14) + 'px,0)';
-              ghost.style.display = '';
-              ghost.classList.add('show');
-              scheduleGhostPos(gx, gy);
+              paintTabGhost(ghost, st, url, lastX || e.clientX, lastY || e.clientY);
             });
           }
         } else {
@@ -193,23 +209,7 @@
         }
       }
 
-      if (!st.out) {
-        const movingHorizontally = adx > TAB_REORDER_THRESHOLD && adx > ady;
-        if (movingHorizontally) {
-          st.reorder = true;
-          st.tabEl.classList.add('tab-reorder');
-          bar.classList.add('dragging');
-          const target = computeDropTarget(bar, st.toolId, e.clientX);
-          st.targetIndex = target.index;
-          showDropMarker(bar, target.x);
-        } else if (st.reorder) {
-          /* 又拖回到阈值以内：撤掉重排视觉，避免"只是抖了一下"留下痕迹 */
-          st.reorder = false;
-          st.tabEl.classList.remove('tab-reorder');
-          hideDropMarker();
-        }
-      }
-
+      if (!st.out) updateTabReorder(st, e, adx, ady);
       if (st.out) scheduleGhostPos(e.clientX, e.clientY);
     };
 

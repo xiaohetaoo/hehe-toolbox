@@ -54,11 +54,6 @@
     "over": 1,
     "max": 28
   },
-  "js/auxwin/snip-2.js": {
-    "lines": 773,
-    "over": 1,
-    "max": 21
-  },
   "js/card-drag.js": {
     "lines": 635,
     "over": 3,
@@ -94,11 +89,6 @@
     "over": 10,
     "max": 39
   },
-  "js/tab-drag.js": {
-    "lines": 285,
-    "over": 1,
-    "max": 20
-  },
   "js/tools/dev.js": {
     "lines": 1038,
     "over": 2,
@@ -120,19 +110,14 @@
     "max": 21
   },
   "js/tools/file-tools.js": {
-    "lines": 1195,
-    "over": 1,
-    "max": 18
+    "lines": 1206,
+    "over": 0,
+    "max": 15
   },
   "js/tools/file-unlock.js": {
     "lines": 520,
     "over": 2,
     "max": 45
-  },
-  "js/tools/life.js": {
-    "lines": 530,
-    "over": 1,
-    "max": 30
   },
   "js/tools/media/audio-cut.js": {
     "lines": 211,

@@ -720,23 +720,25 @@
       try { hehe.invoke(window.Channels.CHANNELS.SNIP.FINISH, payload).catch(() => {}); } catch (e) {}
       try { window.close(); } catch (e) {}
     }
-    window.addEventListener('keydown', (e) => {
-      /* 文字工具正在输入时，Ctrl+Z / Ctrl+Y 属于输入框自己的撤销栈；
-       * 不能把用户刚画的标注当成「上一步」撤掉。 */
+    function snipEditingText(e) {
       const target = /** @type {HTMLElement|null} */ (e.target);
-      const editing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (editing && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) return;
-      /* 原来写的是 `finish(sel ? 'cancel' : 'cancel')` —— 三元两边一样，
-       * 读起来像"有选区才取消"，实际无条件取消。直接写清楚。 */
+      return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    }
+
+    function snipHandleUndoRedo(e) {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === 'z' || e.key === 'Z') { if (e.shiftKey) redoShape(); else undoShape(); return; }
+      if (e.key === 'y' || e.key === 'Y') redoShape();
+    }
+
+    function snipHandleKeydown(e) {
+      if (snipEditingText(e) && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) return;
       if (e.key === 'Escape') finish('cancel');
       if (e.key === 'Enter' && sel && MODE !== 'region') finish('copy');
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
-        /* Shift/Ctrl+Y 是 Windows 上与 Ctrl+Z 成对的恢复快捷键；
-         * 统一走 undoShape/redoShape，避免键盘和按钮的历史栈分叉。 */
-        if (e.shiftKey) redoShape(); else undoShape();
-      }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) redoShape();
-    });
+      snipHandleUndoRedo(e);
+    }
+
+    window.addEventListener('keydown', snipHandleKeydown);
     window.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (sel) reselect(); // 右键重选
