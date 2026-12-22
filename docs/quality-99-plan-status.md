@@ -298,3 +298,11 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - `src-node/ipc/update.ts` 补充 `Process.windowsStore` / `Process.resourcesPath` 的全局类型声明，并把手动更新守卫改为语义等价的 `canUseUpdater` 复合条件，去掉两处类型断言；`ipc/update.js` 由 `node scripts/build-ts.js` 重建。
 - 验证：`test-round35-fixes` 214/0（此前 R114-01 失败项恢复）、`test-update-cleanup` 14/0、`typecheck:ts`、`release:verify` 全通过；代码健康保持 65 个超标文件 / 148 个高复杂度函数（89,991 行），无新增超标。
+
+### R361 高复杂度模块收敛第七批：62 超标文件 / 141 高复杂度函数（2026-12-23）
+
+- 复杂度收敛（保持导出与行为）：`src-node/lib/expr-eval.ts` 拆出数字/单词读取与括号区间、百分号操作数及上下文判定 helper，`tokenize` 24→低复杂度、两个匿名闭包 23/23 清零，`lib/expr-eval.js` 与 `preload.bundle.js` 重建；`lib/regex-worker.js` 抽出批量替换上下文/Node/浏览器/同步兜底与单次匹配的收尾、浏览器 Worker 启动 helper，两个匿名 Promise executor 18/16 清零；`lib/src-scan.js` 抽出注释/引号/正则扫描基础函数，`stripComments` 27→低复杂度、`scanBrace` 28→13。
+- 说明：本批曾尝试重构 `lib/card-menu.js` 与 `js/page-hotkeys.js`，但两者属于首屏核心包输入，而 `dist-renderer/core.min.js` 属并行会话未提交 WIP；为不覆盖并行产物，已将两个源文件恢复为 HEAD 并重建核心包校验恢复至并行 WIP 原哈希，这两项改动未入本批提交。
+- 代码健康：`scripts/code-health-baseline.json` 从 65 个超标文件 / 148 个高复杂度函数收紧到 **62 个超标文件 / 141 个高复杂度函数**（357 文件 / 89,959 行），基线差异 15 行删除、0 行新增。
+- 验证：`npm run typecheck`、`npm run typecheck:ts`、`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4（20.3 s）通过；定向测试 `test-expr-eval` 22/0、`test-expr-eval-security` 14/0、`test-regex-worker` 21/0、`test-i18n-coverage` 17/0、`test-report-fixes` 14/0、`test-dz-el` 20/0 均通过。
+- 未完成（如实）：距最终 ≤30 超标文件 / 单函数 ≤25 仍差 32 个文件；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。

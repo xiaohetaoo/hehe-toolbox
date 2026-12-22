@@ -19,6 +19,31 @@ const CONSTS: Record<string, number> = Object.assign(Object.create(null) as Reco
 
 const has = (tbl: object, k: string): boolean => Object.prototype.hasOwnProperty.call(tbl, k);
 
+function readNumberToken(s: string, start: number): { token: Token; next: number } {
+  let j = start;
+  while (j < s.length && /[0-9._]/.test(s[j]!)) j++;
+  if (j < s.length && (s[j] === 'e' || s[j] === 'E')) {
+    let k = j + 1;
+    if (k < s.length && (s[k] === '+' || s[k] === '-')) k++;
+    let d = k;
+    while (d < s.length && /[0-9]/.test(s[d]!)) d++;
+    if (d > k) j = d;
+  }
+  const numRaw = s.slice(start, j);
+  const numStr = numRaw.replace(/_/g, '');
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(numStr)) throw new Error('数字格式无效: ' + numRaw);
+  return { token: { t: 'num', v: parseFloat(numStr) }, next: j };
+}
+
+function readWordToken(s: string, start: number): { token: Token; next: number } {
+  let j = start;
+  while (j < s.length && /[A-Za-z0-9]/.test(s[j]!)) j++;
+  const word = s.slice(start, j).toLowerCase();
+  if (has(FUNCS, word)) return { token: { t: 'func', v: word }, next: j };
+  if (has(CONSTS, word)) return { token: { t: 'const', v: word }, next: j };
+  throw new Error('不支持的函数或常量: ' + s.slice(start, j));
+}
+
 export function tokenize(src: unknown): Token[] {
   const s = String(src || '')
     .replace(/×/g, '*').replace(/÷/g, '/').replace(/，/g, ',');
@@ -26,36 +51,14 @@ export function tokenize(src: unknown): Token[] {
   let i = 0;
   while (i < s.length) {
     const c = s[i]!;
-    if (/[\s]/.test(c)) { i++; continue; }
-    if (c === '_') { i++; continue; }
-    if (/[0-9.]/.test(c)) {
-      let j = i;
-      while (j < s.length && /[0-9._]/.test(s[j]!)) j++;
-      if (j < s.length && (s[j] === 'e' || s[j] === 'E')) {
-        let k = j + 1;
-        if (k < s.length && (s[k] === '+' || s[k] === '-')) k++;
-        let d = k;
-        while (d < s.length && /[0-9]/.test(s[d]!)) d++;
-        if (d > k) j = d;
-      }
-      const numRaw = s.slice(i, j);
-      const numStr = numRaw.replace(/_/g, '');
-      if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(numStr)) {
-        throw new Error('数字格式无效: ' + numRaw);
-      }
-      tokens.push({ t: 'num', v: parseFloat(numStr) });
-      i = j;
+    const read = /[0-9.]/.test(c) ? readNumberToken : /[A-Za-z]/.test(c) ? readWordToken : null;
+    if (read) {
+      const r = read(s, i);
+      tokens.push(r.token);
+      i = r.next;
       continue;
     }
-    if (/[A-Za-z]/.test(c)) {
-      let j = i;
-      while (j < s.length && /[A-Za-z0-9]/.test(s[j]!)) j++;
-      const raw = s.slice(i, j);
-      const word = raw.toLowerCase();
-      if (has(FUNCS, word)) { tokens.push({ t: 'func', v: word }); i = j; continue; }
-      if (has(CONSTS, word)) { tokens.push({ t: 'const', v: word }); i = j; continue; }
-      throw new Error('不支持的函数或常量: ' + s.slice(i, j));
-    }
+    if (/[\s]/.test(c) || c === '_') { i++; continue; }
     if ('+-*/%^()'.includes(c)) { tokens.push({ t: 'op', v: c }); i++; continue; }
     throw new Error('不支持的字符: ' + c);
   }
@@ -154,61 +157,64 @@ function parse(tokens: Token[]): number {
 
 interface OperandInfo { len: number; isPercentCandidate: boolean }
 
+function parenSpanEnd(tokens: Token[], startOpen: number): number {
+  let depth = 0;
+  for (let k = startOpen; k < tokens.length; k++) {
+    const t = tokens[k]!;
+    if (t.t === 'op' && t.v === '(') depth++;
+    else if (t.t === 'op' && t.v === ')') {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
+function percentOperandAt(tokens: Token[], i: number): OperandInfo | null {
+  const tk = tokens[i];
+  if (!tk) return null;
+  if (tk.t === 'num' || tk.t === 'const') return { len: 1, isPercentCandidate: false };
+  if (tk.t === 'func') {
+    const end = parenSpanEnd(tokens, i + 1);
+    return end < 0 ? null : { len: end - i + 1, isPercentCandidate: false };
+  }
+  if (tk.t === 'op' && tk.v === '(') {
+    const end = parenSpanEnd(tokens, i);
+    return end < 0 ? null : { len: end - i + 1, isPercentCandidate: false };
+  }
+  if (tk.t === 'op' && (tk.v === '-' || tk.v === '+')) {
+    const inner = percentOperandAt(tokens, i + 1);
+    return inner ? { len: 1 + inner.len, isPercentCandidate: false } : null;
+  }
+  return null;
+}
+
+function percentNextAllows(tokens: Token[], i: number): boolean {
+  const next = tokens[i + 1];
+  if (!next) return true;
+  if (next.t === 'op' && (next.v === ')' || next.v === '*' || next.v === '/' || next.v === '^')) return true;
+  const op = percentOperandAt(tokens, i + 1);
+  if (!op) return true;
+  const after = tokens[i + 1 + op.len];
+  return !!(after && after.t === 'op' && after.v === '%');
+}
+
+function isOperandEnd(tk: Token): boolean {
+  return tk.t === 'num' || tk.t === 'const' || (tk.t === 'op' && tk.v === ')');
+}
+
+function percentSignAt(tokens: Token[], i: number): boolean {
+  const tk = tokens[i];
+  if (!tk || tk.t !== 'op' || tk.v !== '%') return false;
+  const prev = tokens[i - 1];
+  if (!prev || (prev.t === 'op' && prev.v === '%') || !isOperandEnd(prev)) return false;
+  return percentNextAllows(tokens, i);
+}
+
 function normalizePercent(tokens: Token[]): Token[] {
-  const operandAt = (i: number): OperandInfo | null => {
-    const tk = tokens[i];
-    if (!tk) return null;
-    if (tk.t === 'num' || tk.t === 'const') return { len: 1, isPercentCandidate: false };
-    if (tk.t === 'func') {
-      let depth = 0;
-      for (let k = i + 1; k < tokens.length; k++) {
-        const t = tokens[k]!;
-        if (t.t === 'op' && t.v === '(') depth++;
-        else if (t.t === 'op' && t.v === ')') { depth--; if (depth === 0) return { len: k - i + 1, isPercentCandidate: false }; }
-      }
-      return null;
-    }
-    if (tk.t === 'op' && tk.v === '(') {
-      let depth = 0;
-      for (let k = i; k < tokens.length; k++) {
-        const t = tokens[k]!;
-        if (t.t === 'op' && t.v === '(') depth++;
-        else if (t.t === 'op' && t.v === ')') { depth--; if (depth === 0) return { len: k - i + 1, isPercentCandidate: false }; }
-      }
-      return null;
-    }
-    if (tk.t === 'op' && (tk.v === '-' || tk.v === '+')) {
-      const inner = operandAt(i + 1);
-      if (!inner) return null;
-      return { len: 1 + inner.len, isPercentCandidate: false };
-    }
-    return null;
-  };
-
-  const isPercentAt = (i: number): boolean => {
-    const tk = tokens[i];
-    if (!tk || tk.t !== 'op' || tk.v !== '%') return false;
-    const prevPct = tokens[i - 1];
-    if (prevPct && prevPct.t === 'op' && prevPct.v === '%') return false;
-    const prev = tokens[i - 1];
-    if (!prev) return false;
-    const prevIsOperandEnd = prev.t === 'num' || prev.t === 'const'
-      || (prev.t === 'op' && prev.v === ')');
-    if (!prevIsOperandEnd) return false;
-    const next = tokens[i + 1];
-    if (!next) return true;
-    if (next.t === 'op' && next.v === ')') return true;
-    if (next.t === 'op' && (next.v === '*' || next.v === '/' || next.v === '^')) return true;
-    const op = operandAt(i + 1);
-    if (!op) return true;
-    const after = tokens[i + 1 + op.len];
-    if (after && after.t === 'op' && after.v === '%') return true;
-    return false;
-  };
-
   const out: Token[] = [];
   for (let i = 0; i < tokens.length; i++) {
-    if (isPercentAt(i)) {
+    if (percentSignAt(tokens, i)) {
       let start = out.length - 1;
       if (start >= 0 && out[start]!.t === 'op' && out[start]!.v === ')') {
         let depth = 0;

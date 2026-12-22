@@ -284,11 +284,6 @@
     "over": 3,
     "max": 19
   },
-  "lib/expr-eval.js": {
-    "lines": 322,
-    "over": 3,
-    "max": 24
-  },
   "lib/hotkey.js": {
     "lines": 161,
     "over": 1,
@@ -298,11 +293,6 @@
     "lines": 981,
     "over": 0,
     "max": 15
-  },
-  "lib/regex-worker.js": {
-    "lines": 559,
-    "over": 2,
-    "max": 18
   },
   "lib/settings-deps.js": {
     "lines": 637,
@@ -318,10 +308,5 @@
     "lines": 1227,
     "over": 0,
     "max": 15
-  },
-  "lib/src-scan.js": {
-    "lines": 185,
-    "over": 2,
-    "max": 28
   }
 }
