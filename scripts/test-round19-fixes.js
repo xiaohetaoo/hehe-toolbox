@@ -136,7 +136,7 @@ t('S8 power-gate：schtasks/at/WMI 三种"参数里关机"的形态必须命中'
    * 这些首词都无害，旧实现整条放行。行为用例：test-powergate 的 mustBlock。 */
   has(src, /const SCHEDULER_HEADS = new Set\(/, '计划任务入口判定丢失');
   has(src, /const WMI_METHOD_HEADS = new Set\(/, 'WMI 入口判定丢失');
-  has(src, /if \(head === 'at'\) \{\s*if \(POWER_VERB_RE\.test\(seg\)\) return true;/, 'at + 关机动词的判定丢失');
+  has(src, /if \(head === 'at'\) return POWER_VERB_RE\.test\(seg\);/, 'at + 关机动词的判定丢失');
   has(src, /new-scheduledtaskaction\/i\.test\(seg\) \|\| head === 'new-scheduledtaskaction'/, 'schtasks /tr + 关机动词的判定丢失');
   has(src, /\.win32shutdown\\s\*\\\(/, 'PowerShell 直接调 Win32Shutdown 的判定丢失');
   has(src, /'psshutdown'/, 'psshutdown 未登记为危险工具');
@@ -164,7 +164,7 @@ t('S10 expr-eval：百分号判定的「左侧操作数结尾」必须包含常�
   const src = srcText('lib/expr-eval.js');
   /* 锁的是：prev 只认 num / ) / %，`pi%`、`e%` 被当取余 → parser 报
    * 「表达式不完整」。行为用例：test-expr-eval 30。 */
-  has(src, /prev\.t === 'num' \|\| prev\.t === 'const'/, '常量不再被当成操作数结尾（pi% 会报错）');
+  has(src, /tk\.t === 'num' \|\| tk\.t === 'const'/, '常量不再被当成操作数结尾（pi% 会报错）');
 });
 
 /* ==================================================================

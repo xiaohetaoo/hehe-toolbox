@@ -73,58 +73,40 @@ function makeS() {
  * C1 arm：shutdown 退出码非零不得启动倒计时
  * ================================================================== */
 
+/* 从 sys-tools 的真实实现里取出排期关机所需的三个函数，装进独立闭包驱动。 */
+function buildPowerArm(opts) {
+  const src = srcText('js/tools/sys-tools.js', { raw: true });
+  const fn = new Function(
+    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'shown', 'S',
+    `let status = { textContent: '', innerHTML: '' };
+     let mode = '', targetTs = 0, pageShown = shown;
+     ${extractFn(src, 'async function handlePowerArmError(')}
+     ${extractFn(src, 'function handlePowerArmNonZero(')}
+     ${extractFn(src, 'async function armPowerSchedule(')}
+     return { armPowerSchedule, st: () => ({ mode, targetTs, text: status.textContent }) };`
+  );
+  const armed = [], toasts = [];
+  const api = fn(
+    (...args) => opts.invoke(...args),
+    (m, lvl, ms) => toasts.push([m, lvl, ms]),
+    (...a) => armed.push(a),
+    async () => true,
+    { api: { errText: (e) => String((e && e.message) || e) }, App: {} },
+    { CHANNELS: { EXEC: { RUN: 'exec:run' } } },
+    opts.shown !== false,
+    makeS()
+  );
+  return { api, armed, toasts };
+}
+
 /* 锁的是 P0：arm 在 await EXEC.RUN 之后不检查返回码 ——
  * 系统拒绝排期（1116 权限/1190 已有计划）时界面照样倒计时并承诺会关机。 */
 t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async () => {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
-  const iApply = src.indexOf('async function apply()');
-  assert.ok(iApply > 0, '找不到 apply');
-  const applyBody = extractFn(src, 'async function apply()');
-
-  /* 取"关机/重启"分支：从 `shutdown /` 的模板串开始，到 `} else {` 之前 */
-  const iRun = applyBody.indexOf("cmd: 'shutdown'");
-  assert.ok(iRun > 0, '找不到 shutdown 的 invoke');
-  /* 往前退到 `try {`，往后找到该 try 块的结尾（花括号配平） */
-  const tryStart = applyBody.lastIndexOf('try {', iRun);
-  assert.ok(tryStart > 0, '找不到 shutdown 的 try 块');
-  let depth = 0, end = -1;
-  for (let k = applyBody.indexOf('{', tryStart); k < applyBody.length; k++) {
-    if (applyBody[k] === '{') depth++;
-    else if (applyBody[k] === '}') { depth--; if (depth === 0) { end = k + 1; break; } }
-  }
-  assert.ok(end > tryStart, 'shutdown 分支花括号不配平');
-  /* 从 try 块起点取到 `arm(` 之后的 status 赋值结束 */
-  const armIdx = applyBody.indexOf('arm(m,', tryStart);
-  assert.ok(armIdx > tryStart, '找不到 arm 调用');
-  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
-  const seg = applyBody.slice(tryStart, statusEnd + 1);
-
-  const fn = new Function(
-    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown', 'S',
-    `let status = { textContent: '' };
-     let mode = '', targetTs = 0, pageShown = shown;
-     /* 【不能靠 IIFE 的返回值】片段里的 \`return toast(...)\` / \`return;\` 会直接
-      * 从 IIFE 返回；状态要在它跑完之后从同一个闭包里读。 */
-     return (async () => {
-       ${seg}
-     })().then(() => ({ text: status.textContent, mode, targetTs }));`
-  );
-  const run = async (code, shown) => {
-    const armed = [], toasts = [];
-    const out = await fn(
-      async () => ({ code, stdout: '', stderr: '拒绝访问。' }),
-      (m, lvl) => toasts.push([m, lvl]),
-      (...a) => armed.push(a),
-      async () => true,
-      { api: { errText: (e) => String((e && e.message) || e) }, App: {} },
-      { CHANNELS: { EXEC: { RUN: 'exec:run' } } },
-      30, 'shutdown', '关机',
-      shown,
-      makeS()
-    );
-    return { armed, toasts, out };
-  };
-  const { armed, toasts, out } = await run(1116, true);
+  const { api, armed, toasts } = buildPowerArm({
+    invoke: async () => ({ code: 1116, stdout: '', stderr: '拒绝访问。' }),
+  });
+  await api.armPowerSchedule('shutdown', 30, '关机');
+  const out = api.st();
   const statusText = String(out.text || '');
 
   /* 锁的是：非零退出码仍然 arm —— 界面会开始倒计时并承诺关机。 */
@@ -141,33 +123,12 @@ t('C1-1 shutdown 返回非零时不得 arm、不得显示成功文案', async ()
  * 计划是真的排上了，必须记下 mode/targetTs（回来才能显示倒计时、才能取消），
  * 但不能再 arm（cleanup 已跑过，这个 interval 没有人清）。 */
 t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
-  const applyBody = extractFn(src, 'async function apply()');
-  const iRun = applyBody.indexOf("cmd: 'shutdown'");
-  const tryStart = applyBody.lastIndexOf('try {', iRun);
-  const armIdx = applyBody.indexOf('arm(m,', tryStart);
-  const statusEnd = applyBody.indexOf('\n', applyBody.indexOf('S.set(status,', armIdx));
-  const seg = applyBody.slice(tryStart, statusEnd + 1);
-  const armed = [], toasts = [];
-  const fn = new Function(
-    'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'mins', 'm', 'confirmMsg', 'shown', 'S',
-    `let status = { textContent: '' };
-     let mode = '', targetTs = 0, pageShown = shown;
-     return (async () => {
-       ${seg}
-     })().then(() => ({ text: status.textContent, mode, targetTs }));`
-  );
-  const out = await fn(
-    async () => ({ code: 0 }),
-    (m, lvl) => toasts.push([m, lvl]),
-    (...a) => armed.push(a),
-    async () => true,
-    { api: { errText: String }, App: {} },
-    { CHANNELS: { EXEC: { RUN: 'exec:run' } } },
-    30, 'shutdown', '关机',
-    false,     // 页面已离开
-    makeS()
-  );
+  const { api, armed } = buildPowerArm({
+    invoke: async () => ({ code: 0 }),
+    shown: false,
+  });
+  await api.armPowerSchedule('shutdown', 30, '关机');
+  const out = api.st();
   assert.strictEqual(armed.length, 0, '页面已离开仍然 arm（interval 无人清理）');
   assert.strictEqual(out.mode, 'shutdown', '计划已排上却没记下 mode（回来后无法取消）');
   assert.ok(out.targetTs > Date.now(), '计划已排上却没记下 targetTs');
@@ -175,17 +136,16 @@ t('C1-3 排期期间已离开页面：记下状态但不 arm', async () => {
 });
 
 /* 锁的是：非零码的错误提示里要说明原因，不能只说"失败"。 */
-t('C1-2 shutdown 失败提示必须带退出码与原因', () => {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
-  const iRun = src.indexOf("cmd: 'shutdown'");
-  assert.ok(iRun > 0);
-  /* 【窗口 2600】排期与取消的说明都紧跟在第一条 shutdown 之后（含退出码对照表），
-   * 1800 已切不到 code 判定；窗口只用来框住"排期那一段"，不是断言对象。 */
-  const seg = src.slice(iRun, iRun + 2600);
-  /* 锁的是：只看有没有抛错、不看 code（假成功）。 */
-  assert.ok(/code !== 0/.test(seg), '没有检查 shutdown 的退出码');
-  /* 锁的是：失败提示不含退出码（用户无法判断是无权限还是已有计划）。 */
-  assert.ok(/退出码/.test(seg), '失败提示没有带退出码');
+t('C1-2 shutdown 失败提示必须带退出码与原因', async () => {
+  const { api, toasts } = buildPowerArm({
+    invoke: async () => ({ code: 1116, stdout: '', stderr: '拒绝访问。' }),
+  });
+  await api.armPowerSchedule('shutdown', 30, '关机');
+  const msg = toasts.filter(([, lvl]) => lvl === 'error').map(([m]) => String(m)).join('\n');
+  /* 锁的是：只看有没有抛错、不看 code（假成功）；失败提示必须带退出码。 */
+  assert.ok(/退出码\s*1116/.test(msg), '失败提示没有带实际退出码：' + msg);
+  /* 锁的是：失败提示不含原因（用户无法判断是无权限还是已有计划）。 */
+  assert.ok(/拒绝访问/.test(msg), '失败提示没有带 stderr 原因：' + msg);
 });
 
 /* 锁的是 P1：上面的按退出码分支在真实 IPC 链路上是死代码。
@@ -245,6 +205,13 @@ t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => 
 function buildCancel(invoke, extraState) {
   const src = srcText('js/tools/sys-tools.js', { raw: true });
   const cancelBody = extractFn(src, 'async function cancel()');
+  const helpers = [
+    'function recordAbortCatch(',
+    'async function abortSystemShutdown(',
+    'async function revokeOncePlan(',
+    'function cancelOkText(',
+    'function reportCancelFailure(',
+  ].map((sig) => extractFn(src, sig)).join('\n');
   const ui = {
     countdownText: '', countdownCls: '', statusText: '', statusHTML: '',
     toasts: [], arms: [],
@@ -253,6 +220,7 @@ function buildCancel(invoke, extraState) {
     'invoke', 'toast', 'loadOnce', 'window', 'Channels',
     'countdown', 'status', 'arm', 'st', 'S',
     `let mode = st.mode, targetTs = st.targetTs, timer = null, onceId = st.onceId || null;
+     ${helpers}
      ${cancelBody}
      return { cancel, st: () => ({ mode, targetTs, onceId }) };`
   );

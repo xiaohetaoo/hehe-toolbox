@@ -263,17 +263,53 @@ t('P1 sweepClipImages 同样校验 clipHistory', () => {
   assert.ok(fn.includes('storeLoadFailed'), '没有保留加载失败守卫');
 });
 
-/* ---------- P1-2：原子写回滚失败要上报 ---------- */
-t('P1 writeFileAtomic 回滚失败会明确报错并给备份路径', () => {
-  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  const fn = main.match(/async function writeFileAtomic[\s\S]*?\n\}/)[0];
-  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(fn.includes('ROLLBACK_FAILED'), '没有回滚失败错误码');
-  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(fn.includes('原文件已保全在'), '没有告诉用户备份在哪');
-  /* 锁的是：P1 writeFileAtomic 回滚失败会明确报错并给备份路径 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(!/if \(moved\) await fsp\.rename\(bak, dest\)\.catch\(\(\) => \{\}\);/.test(fn),
-    '仍在静默吞掉回滚失败');
+/* ---------- P1-2：原子写回滚失败要上报 (behavior) ---------- */
+t('P1 writeFileAtomic 回滚失败会明确报错并给备份路径', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const createAtomicWrite = require('../lib/atomic-write');
+  const pathGuard = require('../lib/path-guard');
+  const tempNames = require('../lib/temp-names');
+  const crypto = require('crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-atomic-rb-'));
+  const dest = path.join(dir, 'target.txt');
+  try {
+    const realFsp = fs.promises;
+    let commitFails = 0;
+    let backupPath = null;
+    const fsp = {
+      mkdir: (...a) => realFsp.mkdir(...a),
+      writeFile: (...a) => realFsp.writeFile(...a),
+      lstat: (...a) => realFsp.lstat(...a),
+      rename: async (src, dst) => {
+        const isCommit = src.includes('.hehe-w-') && dst === dest;
+        const isRollback = src.includes('.hehe-bak-') && dst === dest;
+        if (isCommit && commitFails < 2) {
+          commitFails++;
+          throw Object.assign(new Error('模拟目标文件被占用'), { code: 'EPERM' });
+        }
+        if (isRollback) {
+          backupPath = src;
+          throw Object.assign(new Error('模拟回滚失败'), { code: 'EACCES' });
+        }
+        if (src === dest && String(dst).includes('.hehe-bak-')) backupPath = dst;
+        return realFsp.rename(src, dst);
+      },
+      rm: async (p, opts) => realFsp.rm(p, opts),
+    };
+    await realFsp.writeFile(dest, '旧内容', 'utf8');
+    const writeFileAtomic = createAtomicWrite({ fsp, path, crypto, pathGuard, tempNames });
+    let error = null;
+    try { await writeFileAtomic(dest, '新内容', 'utf8'); }
+    catch (e) { error = e; }
+    assert.ok(error, '回滚失败却没有抛出错误');
+    assert.strictEqual(error.code, 'ROLLBACK_FAILED', '没有回滚失败错误码');
+    assert.ok(/原文件已保全在/.test(error.message), '没有告诉用户备份在哪');
+    assert.ok(backupPath && error.message.includes(backupPath), '错误信息未包含实际备份路径');
+    assert.strictEqual(await fs.promises.readFile(backupPath, 'utf8'), '旧内容', '备份文件内容不是原文件');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /* ---------- P1-3：分片排他创建 ---------- */

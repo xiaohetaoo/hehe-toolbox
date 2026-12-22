@@ -708,7 +708,7 @@
         let pdf = null;
         let handedOff = false;
         try {
-          pdf = await window.pdfjsLib.getDocument(src.docOpts).promise;
+          pdf = await window.pdfjsLib.getDocument({ ...src.docOpts, isEvalSupported: false }).promise;
           if (isPreviewStale(previewSeq, seqToken)) return;
           activePdf = pdf;
           const mounted = await mountPdfPreview(pdf, view, status,

@@ -735,26 +735,66 @@ t('P0 PDF 转图片输出目录带时间戳', () => {
   assert.ok(/`\$\{outDir\}\/page-/.test(s.slice(pg, pg + 200)), '页面图片唯一化的实参应是 `${outDir}/page-…`');
 });
 
-/* P0 writeFileAtomic 不得先删原文件 */
-t('P0 writeFileAtomic 不用「先 rm 后 rename」', () => {
-  const s = readMainPlusFs();
-  /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  const fn = s.match(/async function writeFileAtomic[\s\S]*?\n\}/)[0];
-  /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(!/fsp\.rm\(dest, \{ force: true \}\)\.catch\(\(\) => \{\}\);\s*\n\s*await fsp\.rename\(tmp, dest\)/.test(fn),
-    '仍是先删目标再改名（会丢原文件）');
-  /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(s.includes('.hehe-bak-'), '没有备份中转');
-  /* 锁的是：「P0 writeFileAtomic 不用「先 rm 后 rename」」这一组回归。
-   * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
-   * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/rename\(bak, dest\)/.test(fn), '失败时没有把备份搬回去');
+/* P0 writeFileAtomic 不得先删原文件（行为测试：用真实临时目录与可控 rename 故障注入） */
+async function exerciseAtomicWrite(dest, oldText, newText, failCommitTimes, failRollback) {
+  const createAtomicWrite = require('../lib/atomic-write');
+  const pathGuard = require('../lib/path-guard');
+  const tempNames = require('../lib/temp-names');
+  const crypto = require('crypto');
+  const realFsp = fs.promises;
+  const calls = { rename: [], rm: [] };
+  let commitFails = 0;
+  const fsp = {
+    mkdir: (...a) => realFsp.mkdir(...a),
+    writeFile: (...a) => realFsp.writeFile(...a),
+    lstat: (...a) => realFsp.lstat(...a),
+    rename: async (src, dst) => {
+      calls.rename.push([src, dst]);
+      const isCommit = src.includes('.hehe-w-') && dst === dest;
+      const isRollback = src.includes('.hehe-bak-') && dst === dest;
+      if (isCommit && commitFails < failCommitTimes) {
+        commitFails++;
+        throw Object.assign(new Error('模拟目标文件被占用'), { code: 'EPERM' });
+      }
+      if (isRollback && failRollback) {
+        throw Object.assign(new Error('模拟回滚失败'), { code: 'EACCES' });
+      }
+      return realFsp.rename(src, dst);
+    },
+    rm: async (p, opts) => { calls.rm.push(p); return realFsp.rm(p, opts); },
+  };
+  await realFsp.writeFile(dest, oldText, 'utf8');
+  const writeFileAtomic = createAtomicWrite({ fsp, path, crypto, pathGuard, tempNames });
+  let result = null, error = null;
+  try { result = await writeFileAtomic(dest, newText, 'utf8'); }
+  catch (e) { error = e; }
+  return { result, error, calls };
+}
+
+t('P0 writeFileAtomic 不用「先 rm 后 rename」', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-atomic-'));
+  const dest = path.join(dir, 'target.txt');
+  try {
+    /* 第一次提交 rename 失败（模拟文件被占用），走备份中转后第二次成功。 */
+    const ok = await exerciseAtomicWrite(dest, '旧内容', '新内容', 1, false);
+    assert.ifError(ok.error);
+    assert.strictEqual(ok.result, dest);
+    assert.strictEqual(await fs.promises.readFile(dest, 'utf8'), '新内容', '成功提交后内容不对');
+    assert.ok(!ok.calls.rm.includes(dest), '失败路径直接 rm 了目标文件（会丢原文件）');
+    assert.ok(ok.calls.rename.some(([src, dst]) => src === dest && dst.includes('.hehe-bak-')),
+      '失败时没有建立备份中转');
+    assert.ok(ok.calls.rename.some(([src, dst]) => src.includes('.hehe-bak-') || src.includes('.hehe-w-')),
+      '没有从临时文件/备份完成提交');
+
+    /* 两次提交都失败：必须把备份搬回原位，原文件不丢。 */
+    const fail = await exerciseAtomicWrite(dest, '旧内容', '新内容', 2, false);
+    assert.ok(fail.error, '连续提交失败却没有抛错');
+    assert.strictEqual(await fs.promises.readFile(dest, 'utf8'), '旧内容', '失败时没有把备份搬回去');
+    assert.ok(fail.calls.rename.some(([src, dst]) => src.includes('.hehe-bak-') && dst === dest),
+      '失败时没有把备份搬回去');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /* P1-4 笔记文件名过滤 */

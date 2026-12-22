@@ -55,20 +55,25 @@ t('SR9-2 pickRegion 的定时器与订阅都登记到 App.onCleanup', () => {
   const i = rec.indexOf('function pickRegion()');
   assert.ok(i > 0, '找不到 pickRegion');
   const seg = rec.slice(i, i + 2200);
-  /* 锁的是：切页时既不退订也不清定时器 —— 两道一起泄漏。 */
+  /* 锁的是：切页时既不退订也不清定时器 —— 两道一起泄漏。
+   * 现实现把定时器/订阅收进 waitSnipRegion，由它统一在结束与 onCleanup 时清理。 */
   assert.ok(/App\.onCleanup\(cleanup\)/.test(seg), 'pickRegion 没有登记 cleanup');
+  const ic = rec.indexOf('function waitSnipRegion(');
+  assert.ok(ic > 0, '找不到 waitSnipRegion');
+  const waiterSeg = rec.slice(ic, ic + 1200);
   /* 锁的是：收到事件后没 clearTimeout —— 定时器继续挂着。 */
-  assert.ok(/clearTimeout\(t\)/.test(seg), '没有 clearTimeout');
+  assert.ok(/clearTimeout\(t\)/.test(waiterSeg), '没有 clearTimeout');
   /* 锁的是：重复框选时叠订阅 —— 上一次的监听还在。 */
-  assert.ok(/try \{ unsub\(\); \} catch/.test(seg), '没有退订');
+  assert.ok(/try \{ unsub\(\); \} catch/.test(waiterSeg), '没有退订');
 });
 
 t('SR9-3 pickRegion 收到 null 后按"未选择区域"收尾（不再等超时）', () => {
-  const i = rec.indexOf('function pickRegion()');
-  const seg = rec.slice(i, i + 2200);
+  const i = rec.indexOf('function applyPickedRegion(');
+  assert.ok(i > 0, '找不到 applyPickedRegion');
+  const seg = rec.slice(i, i + 500);
   /* 锁的是：收到 null 时进 else-if (rect) 分支报"区域太小" ——
    * 用户明明是主动取消的，却被告知选小了。 */
-  assert.ok(/else (?:S\.set\(status, '\w+', |status\.textContent = )'未选择区域（保持全屏）'/.test(seg),
+  assert.ok(/else S\.set\(status, 'done', '未选择区域（保持全屏）'\)/.test(seg),
     'null 没有走"未选择区域"分支');
 });
 
