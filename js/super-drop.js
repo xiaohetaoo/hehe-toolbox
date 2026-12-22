@@ -212,20 +212,18 @@
     return bits.join(' · ');
   }
 
-  function statusFor(info) {
-    if (info.isDir) return { kind: 'ok', text: T('super.folderStatus', '这是一个文件夹，点下面的按钮打开。') };
-    if (info.kind.risk === 'executable') {
-      return { kind: 'danger', text: T('super.dangerExec', '这是程序或安装包，运行可能改变电脑设置；请只运行你信任来源的文件。') };
-    }
-    if (info.kind.risk === 'script') {
-      return { kind: 'warn', text: T('super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。') };
-    }
-    if (info.kind.risk === 'macro') {
-      return { kind: 'warn', text: T('super.dangerMacro', '这个文档带有宏。打开前请确认来源可信。') };
-    }
-    if (info.kind.risk === 'link') {
-      return { kind: 'warn', text: T('super.dangerLink', '这是一个快捷方式或链接文件，可能指向别的位置。') };
-    }
+  function statusFromMap(entry) {
+    return { kind: entry[0], text: T(entry[1], entry[2]) };
+  }
+
+  function statusSpecial(info) {
+    const riskMap = {
+      executable: ['danger', 'super.dangerExec', '这是程序或安装包，运行可能改变电脑设置；请只运行你信任来源的文件。'],
+      script: ['warn', 'super.dangerScript', '这是脚本文件，里面是会自动执行的命令。默认用记事本打开，不要直接运行不认识的脚本。'],
+      macro: ['warn', 'super.dangerMacro', '这个文档带有宏。打开前请确认来源可信。'],
+      link: ['warn', 'super.dangerLink', '这是一个快捷方式或链接文件，可能指向别的位置。'],
+    };
+    if (riskMap[info.kind.risk]) return statusFromMap(riskMap[info.kind.risk]);
     if (info.kind.id === 'archive') {
       return { kind: 'warn', text: T('super.archiveStatus', '这是一个压缩包。点下面的「解压到旁边文件夹」，先解压再使用里面的文件。') };
     }
@@ -235,6 +233,10 @@
     if (info.customMissing) {
       return { kind: 'danger', text: T('super.customMissing', '之前选择的程序已经不在了，请在「打开方式」里重新选择。') };
     }
+    return null;
+  }
+
+  function statusForApp(info) {
     const app = appOf(info);
     if (isCustomApp(app)) {
       return { kind: 'ok', text: T('super.customStatus', '将用 {app} 打开。', { app: appDisplayName(app) }) };
@@ -242,16 +244,20 @@
     if (app && info.installed) {
       return { kind: 'ok', text: T('super.installed', '已经找到 {app}，可以直接打开。', { app: appDisplayName(app) }) };
     }
-    if (app) {
-      if (app.canInstall) {
-        return { kind: 'warn', text: T('super.notInstalled', '没有找到能打开它的软件。建议安装 {app}（{size}）。', { app: appDisplayName(app), size: (lang() === 'en' ? app.sizeEn : app.sizeZh) || '' }) };
-      }
-      if (app.builtin) {
-        return { kind: 'warn', text: T('super.tryDefault', '没有找到 {app}，先试着用电脑上已有的软件打开。', { app: appDisplayName(app) }) };
-      }
-      return { kind: 'warn', text: T('super.notInstalledManual', '没有找到能打开它的软件。可以打开官网下载，或选择其他应用。') };
+    if (!app) return { kind: 'warn', text: T('super.noApp', '暂时没有找到合适的软件。可以先在文件夹里看看，或选择其他应用。') };
+    if (app.canInstall) {
+      return { kind: 'warn', text: T('super.notInstalled', '没有找到能打开它的软件。建议安装 {app}（{size}）。', { app: appDisplayName(app), size: (lang() === 'en' ? app.sizeEn : app.sizeZh) || '' }) };
     }
-    return { kind: 'warn', text: T('super.noApp', '暂时没有找到合适的软件。可以先在文件夹里看看，或选择其他应用。') };
+    if (app.builtin) {
+      return { kind: 'warn', text: T('super.tryDefault', '没有找到 {app}，先试着用电脑上已有的软件打开。', { app: appDisplayName(app) }) };
+    }
+    return { kind: 'warn', text: T('super.notInstalledManual', '没有找到能打开它的软件。可以打开官网下载，或选择其他应用。') };
+  }
+
+  function statusFor(info) {
+    if (info.isDir) return { kind: 'ok', text: T('super.folderStatus', '这是一个文件夹，点下面的按钮打开。') };
+    const special = statusSpecial(info);
+    return special || statusForApp(info);
   }
 
   /* 程序/安装包不能在这里查看内部，也不应由工具箱直接运行。
@@ -363,6 +369,45 @@
    *   · 选中未安装项时，右侧出现「下载」按钮；
    *   · 选择会写进 settings.superDropApps，下次拖入同类型文件仍然生效。
    */
+  function pickerInitialValue(info, P, current) {
+    if (isSystemChoice(info) && !info.kind.unsafeDefault) return P ? P.SYSTEM : '__system__';
+    if (isCustomApp(current)) return P ? P.CUSTOM : '__custom__';
+    if (current) return current.id;
+    return '';
+  }
+
+  function appendPickerApps(select, info, pool) {
+    for (const app of pool) {
+      const role = appRoleText(info, app);
+      const state = appStateText(app);
+      const opt = window.ui.h('option', {
+        value: app.id,
+        title: role + ' · ' + appDisplayName(app) + ' · ' + state,
+      }, appDisplayName(app) + ' · ' + state);
+      select.appendChild(opt);
+    }
+  }
+
+  function updateSavedCustomOption(customOpt, info, P) {
+    if (!P) return;
+    const preferredForKind = info.preferred && info.preferred[info.kind.id];
+    if (P.isCustom(preferredForKind)) {
+      customOpt.textContent = T('super.customSaved', { app: preferredForKind.name });
+    }
+  }
+
+  function snapshotInfo(info) {
+    return {
+      primary: info.primary,
+      installed: info.installed,
+      exePath: info.exePath,
+      system: info.system,
+      selectedAppId: info.selectedAppId,
+      customMissing: info.customMissing,
+      preferred: info.preferred,
+    };
+  }
+
   function makeAppPicker(info, statusEl, getPrimaryBtn, onDownloaded, onSelected) {
     const P = window.SuperDropPrefs;
     /* 以 SuperDropPrefs.canChoose 为唯一判据：压缩包、文件夹、脚本、
@@ -378,15 +423,7 @@
       class: 'select sd-app-select',
       'aria-label': T('super.openWithLabel', '打开方式'),
     });
-    for (const app of pool) {
-      const role = appRoleText(info, app);
-      const state = appStateText(app);
-      const opt = window.ui.h('option', {
-        value: app.id,
-        title: role + ' · ' + appDisplayName(app) + ' · ' + state,
-      }, appDisplayName(app) + ' · ' + state);
-      select.appendChild(opt);
-    }
+    appendPickerApps(select, info, pool);
     const systemOpt = window.ui.h('option', { value: P ? P.SYSTEM : '__system__' },
       T('super.systemDefault', '系统默认程序'));
     let customOpt = window.ui.h('option', { value: P ? P.CUSTOM : '__custom__' },
@@ -396,15 +433,9 @@
     if (!info.kind.unsafeDefault) select.appendChild(systemOpt);
     select.appendChild(customOpt);
     const current = appOf(info);
-    if (P) {
-      const preferredForKind = info.preferred && info.preferred[info.kind.id];
-      if (P.isCustom(preferredForKind)) {
-        customOpt.textContent = T('super.customSaved', { app: preferredForKind.name });
-      }
-    }
-    if (isSystemChoice(info) && !info.kind.unsafeDefault) select.value = P ? P.SYSTEM : '__system__';
-    else if (isCustomApp(current)) select.value = P ? P.CUSTOM : '__custom__';
-    else if (current) select.value = current.id;
+    updateSavedCustomOption(customOpt, info, P);
+    const initialValue = pickerInitialValue(info, P, current);
+    if (initialValue) select.value = initialValue;
     row.appendChild(select);
 
     /* change 事件触发时 select.value 已经是新值；取消自定义选择要回到
@@ -454,22 +485,55 @@
       }
     }
 
+    function rollbackCustomChoice(before, beforeInfo) {
+      Object.assign(info, beforeInfo);
+      select.value = before || '';
+      lastValue = before || '';
+      const oldPref = beforeInfo.preferred && beforeInfo.preferred[info.kind.id];
+      customOpt.textContent = P && P.isCustom(oldPref)
+        ? T('super.customSaved', { app: oldPref.name })
+        : T('super.chooseOther', '选择其他程序…');
+      showStatus(statusEl, statusFor(info));
+      setBtnLabel(getPrimaryBtn(), primaryLabel(info));
+      refreshDownload();
+    }
+
+    async function saveChoicePreference(stored, before, beforeInfo) {
+      if (!P) return;
+      try {
+        const next = P.set(info.preferred || {}, info.kind.id, stored, info.kind.appId);
+        info.preferred = next;
+        /* 保存完成前禁止点主按钮：SUPER.OPEN 只认 store 里已保存的
+         * 自定义路径，抢在写盘前点会得到“还没有保存”的误报。 */
+        const btn = getPrimaryBtn();
+        if (btn) disabled(btn, true);
+        try {
+          await invoke(window.Channels.CHANNELS.STORE.SET, P.KEY, next);
+        } finally {
+          if (btn) disabled(btn, false);
+        }
+      } catch (e) {
+        /* 自定义程序不能像普通 appId 一样“只在本卡生效”：打开时主进程
+         * 会校验 store 里的已保存路径。写盘失败必须把卡的状态、下拉框和
+         * 文案一起回退，否则用户看到“将用 X 打开”，点下去却报未保存。 */
+        if (P && P.isCustom(stored)) {
+          rollbackCustomChoice(before, beforeInfo);
+          toast(T('super.customSaveFail',
+            '没能保存这个自定义程序，已恢复原来的打开方式。'), 'error');
+          return;
+        }
+        /* 普通 appId / 系统默认不阻塞本次打开：只是下次拖入会退回默认。 */
+        toast(T('super.prefSaveFail',
+          '这个选择只在本次生效：没能保存到设置，下次拖入同类型文件会恢复默认。'), 'error');
+      }
+    }
+
     select.addEventListener('change', async () => {
-      const before = lastValue || info.selectedAppId
-        || (isSystemChoice(info) ? (P ? P.SYSTEM : '__system__')
-          : (isCustomApp(current) ? (P ? P.CUSTOM : '__custom__') : (current && current.id)));
+      const before = lastValue || info.selectedAppId || pickerInitialValue(info, P, current) || '';
       /* 自定义程序必须等写盘成功才能真的被 SUPER.OPEN 接受。写盘失败时
        * 要把整个展示状态一起回退，不能只弹 toast —— 否则卡片显示“将用
        * 某程序打开”，点下去主进程却以“尚未保存”拒绝。 */
-      const beforeInfo = {
-        primary: info.primary,
-        installed: info.installed,
-        exePath: info.exePath,
-        system: info.system,
-        selectedAppId: info.selectedAppId,
-        customMissing: info.customMissing,
-        preferred: info.preferred,
-      };
+      const beforeInfo = snapshotInfo(info);
       const value = select.value;
       let stored = value;
       if (value === (P ? P.SYSTEM : '__system__')) {
@@ -498,43 +562,7 @@
       /* 偏好写盘失败不阻塞本次打开：下次拖入会退回目录默认值。
        * 这里 await 一下，避免用户刚选完自定义程序、立刻点打开时主进程
        * 还没看到保存路径而提示「尚未保存」。 */
-      try {
-        if (P) {
-          const next = P.set(info.preferred || {}, info.kind.id, stored, info.kind.appId);
-          info.preferred = next;
-          /* 保存完成前禁止点主按钮：SUPER.OPEN 只认 store 里已保存的
-           * 自定义路径，抢在写盘前点会得到“还没有保存”的误报。 */
-          const btn = getPrimaryBtn();
-          if (btn) disabled(btn, true);
-          try {
-            await invoke(window.Channels.CHANNELS.STORE.SET, P.KEY, next);
-          } finally {
-            if (btn) disabled(btn, false);
-          }
-        }
-      } catch (e) {
-        /* 自定义程序不能像普通 appId 一样“只在本卡生效”：打开时主进程
-         * 会校验 store 里的已保存路径。写盘失败必须把卡的状态、下拉框和
-         * 文案一起回退，否则用户看到“将用 X 打开”，点下去却报未保存。 */
-        if (P && P.isCustom(stored)) {
-          Object.assign(info, beforeInfo);
-          select.value = before || '';
-          lastValue = before || '';
-          const oldPref = beforeInfo.preferred && beforeInfo.preferred[info.kind.id];
-          customOpt.textContent = P && P.isCustom(oldPref)
-            ? T('super.customSaved', { app: oldPref.name })
-            : T('super.chooseOther', '选择其他程序…');
-          showStatus(statusEl, statusFor(info));
-          setBtnLabel(getPrimaryBtn(), primaryLabel(info));
-          refreshDownload();
-          toast(T('super.customSaveFail',
-            '没能保存这个自定义程序，已恢复原来的打开方式。'), 'error');
-          return;
-        }
-        /* 普通 appId / 系统默认不阻塞本次打开：只是下次拖入会退回默认。 */
-        toast(T('super.prefSaveFail',
-          '这个选择只在本次生效：没能保存到设置，下次拖入同类型文件会恢复默认。'), 'error');
-      }
+      await saveChoicePreference(stored, before, beforeInfo);
     });
 
     row.appendChild(download);
@@ -638,6 +666,44 @@
     }
   }
 
+  function decodeBase64Bytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function ensurePdfWorker() {
+    if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
+    }
+  }
+
+  async function renderPdfFirstPage(wrap, pdf) {
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(1.4, 420 / base.width);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.className = 'sd-preview-pdf';
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
+    if (!wrap.isConnected) return;
+    wrap.appendChild(canvas);
+    wrap.appendChild(window.ui.div('sd-preview-meta',
+      T('super.pdfPages', '共 {n} 页', { n: pdf.numPages })));
+    wrap.style.display = '';
+  }
+
+  async function destroyPdfDoc(pdf) {
+    /* 卡片在中途关闭时上面会提前 return；PDF.js 的文档/worker 不会因为
+     * DOM 脱离文档而自动释放，连续拖入大 PDF 会积压 worker 内存。 */
+    if (pdf && typeof pdf.destroy === 'function') {
+      try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 已退出 */ }
+    }
+  }
+
   async function fillPdfPreview(wrap, info) {
     /* pdf.js 不再随首屏加载；只有真的拖进 PDF 才拉，失败就退化成“点打开”。 */
     try { await window.Vendor.ensure('pdfjs'); } catch (e) {
@@ -656,37 +722,16 @@
     try {
       const r = await invoke(window.Channels.CHANNELS.FS.READ_FILE_B64, info.path);
       if (!wrap.isConnected) return;
-      const bin = atob(r.b64 || '');
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'node_modules/pdfjs-dist/build/pdf.worker.min.js';
-      }
+      const bytes = decodeBase64Bytes(r.b64 || '');
+      ensurePdfWorker();
       pdf = await window.pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
       if (!wrap.isConnected) return;
-      const page = await pdf.getPage(1);
-      const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(1.4, 420 / base.width);
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.className = 'sd-preview-pdf';
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      await page.render({ canvasContext: window.Canvas2d.get(canvas), viewport }).promise;
-      if (!wrap.isConnected) return;
-      wrap.appendChild(canvas);
-      wrap.appendChild(window.ui.div('sd-preview-meta',
-        T('super.pdfPages', '共 {n} 页', { n: pdf.numPages })));
-      wrap.style.display = '';
+      await renderPdfFirstPage(wrap, pdf);
     } catch (e) {
       if (wrap.isConnected) showPreviewMessage(wrap, T('super.previewFailed', '预览失败，点“打开”用软件查看。'));
     } finally {
-      /* 卡片在中途关闭时上面会提前 return；PDF.js 的文档/worker 不会因为
-       * DOM 脱离文档而自动释放，连续拖入大 PDF 会积压 worker 内存。
-       * 显式 destroy，失败也不影响已经展示的预览。 */
-      if (pdf && typeof pdf.destroy === 'function') {
-        try { await pdf.destroy(); } catch (e) { /* 已销毁或 worker 已退出 */ }
-      }
+      /* 显式 destroy，失败也不影响已经展示的预览。 */
+      await destroyPdfDoc(pdf);
     }
   }
 
@@ -704,6 +749,102 @@
   }
 
   /* ---------- 更多操作 ---------- */
+  function moreOpenHandler(statusEl, runner) {
+    return async () => {
+      try { await runner(); closeActive(); }
+      catch (e) { showError(statusEl, e); }
+    };
+  }
+
+  function addOpenMore(add, statusEl, text, runner) {
+    return add(text, 'external', moreOpenHandler(statusEl, runner));
+  }
+
+  function appendArchiveMore(add, info, statusEl, seen, mainApp) {
+    const seven = appById(info, '7zip');
+    if (seven && seven.installed) {
+      seen.add('7zip');
+      addOpenMore(add, statusEl, T('super.openArchiveApp', '用 {app} 打开压缩包', { app: appDisplayName(seven) }), () => openWith(info, '7zip'));
+      return;
+    }
+    if (mainApp && mainApp.installed && mainApp.id !== '7zip') {
+      seen.add(mainApp.id);
+      addOpenMore(add, statusEl, T('super.openArchiveApp', '用 {app} 打开压缩包', { app: appDisplayName(mainApp) }), () => openWith(info, mainApp.id));
+    }
+  }
+
+  function appendMorePrimary(add, info, statusEl, seen) {
+    const mainApp = appOf(info);
+    if (isSystemChoice(info)) {
+      addOpenMore(add, statusEl, T('super.openDefault', '用电脑已有的程序打开'), () => openDefault(info));
+      return;
+    }
+    if (isCustomApp(mainApp) && !info.customMissing) {
+      addOpenMore(add, statusEl, T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), () => openWith(info, null, mainApp.custom.path));
+      return;
+    }
+    /* 压缩包主按钮固定是解压；想先看看压缩包结构的人，可以从更多里
+     * 用压缩软件打开。用户明确要求保留「用 7-Zip 打开」——即使自动
+     * 检测把另一个压缩软件提成了 primary，也优先给 7-Zip 留一个入口。 */
+    if (info.kind.id === 'archive') {
+      appendArchiveMore(add, info, statusEl, seen, mainApp);
+      return;
+    }
+    if (mainApp && info.installed && !isSystemChoice(info) && !isCustomApp(mainApp)) {
+      /* 系统默认与自定义程序在上一段已经加过入口；这里再走一遍会生成
+       * 重复项（自定义程序还会带着目录里不存在的 __custom__ id 去打开，
+       * 点下去只会报错）。只给普通目录软件补「用 X 打开」。 */
+      seen.add(mainApp.id);
+      addOpenMore(add, statusEl, T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), () => openWith(info, mainApp.id));
+    }
+  }
+
+  function appendAltMore(add, info, statusEl, seen) {
+    /* 备选程序：只列已安装的，避免给小白再制造选择困难。
+     * 资源管理器不是压缩包阅读器，压缩包不再给它一个「用资源管理器打开」
+     * 的入口；这与设置页和 choosePrimary 的安全边界保持一致。
+     * 去重统一用 seen：系统默认分支没有加 mainApp，此时推荐软件仍在
+     * 备选里，应该继续出现在「更多」中；旧逻辑无条件跳过 mainApp.id，
+     * 会让选了系统默认的用户少一个已安装的推荐入口。 */
+    for (const alt of (info.alternatives || [])) {
+      if (!alt || !alt.installed || seen.has(alt.id)) continue;
+      if (info.kind.id === 'archive' && alt.id === 'explorer') continue;
+      seen.add(alt.id);
+      addOpenMore(add, statusEl, T('super.openWith', '用 {app} 打开', { app: appName(alt.id) }), () => openWith(info, alt.id));
+    }
+  }
+
+  function appendMissingAppMore(add, info, statusEl) {
+    const mainApp = appOf(info);
+    /* 推荐软件没找到，不等于电脑上一定没有能开的程序（例如 WPS 装在 D 盘、
+     * 或系统关联是商店应用）。给一个不安装也能试的出口，避免小白被“安装”
+     * 按钮堵死。程序/脚本不在此列：它们必须走风险确认。 */
+    if (mainApp && !info.installed && info.kind.risk !== 'executable' && info.kind.risk !== 'script') {
+      addOpenMore(add, statusEl, T('super.openDefault', '用电脑已有的程序打开'), () => openDefault(info));
+    }
+  }
+
+  function appendScriptRunMore(add, info, statusEl) {
+    add(T('super.runScript', '仍要运行（有风险）'), 'alert', async () => {
+      const ok = await window.ui.confirmBox({
+        title: T('super.runTitle', '确认运行这个文件？'),
+        message: T('super.runScriptConfirm', '这是脚本，运行后可能自动改动文件或设置。只有在你信任它时才继续。'),
+        danger: true,
+        okText: T('super.runAnywayShort', '仍要打开'),
+      });
+      if (!ok) return;
+      try { await openDefault(info); closeActive(); }
+      catch (e) { showError(statusEl, e); }
+    }, true);
+  }
+
+  function appendCopyPathMore(add, info) {
+    add(T('super.copyPath', '复制文件路径'), 'copy', async () => {
+      try { await window.ui.copyText(info.path); toast(T('super.copied', '路径已复制')); }
+      catch (e) { toast(T('super.copyFail', '复制失败'), 'error'); }
+    });
+  }
+
   function makeMore(info, statusEl, onRecheck) {
     const more = window.ui.div('sd-more');
     more.style.display = 'none';
@@ -716,101 +857,17 @@
       return b;
     };
 
-    const mainApp = appOf(info);
     const seen = new Set();
-    if (isSystemChoice(info)) {
-      add(T('super.openDefault', '用电脑已有的程序打开'), 'external', async () => {
-        try { await openDefault(info); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      });
-    } else if (isCustomApp(mainApp) && !info.customMissing) {
-      add(T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), 'external', async () => {
-        try { await openWith(info, null, mainApp.custom.path); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      });
-    }
-    /* 压缩包主按钮固定是解压；想先看看压缩包结构的人，可以从更多里
-     * 用压缩软件打开。用户明确要求保留「用 7-Zip 打开」——即使自动
-     * 检测把另一个压缩软件提成了 primary，也优先给 7-Zip 留一个入口。 */
-    if (info.kind.id === 'archive') {
-      const seven = appById(info, '7zip');
-      if (seven && seven.installed) {
-        seen.add('7zip');
-        add(T('super.openArchiveApp', '用 {app} 打开压缩包', { app: appDisplayName(seven) }), 'external', async () => {
-          try { await openWith(info, '7zip'); closeActive(); }
-          catch (e) { showError(statusEl, e); }
-        });
-      } else if (mainApp && mainApp.installed && mainApp.id !== '7zip') {
-        seen.add(mainApp.id);
-        add(T('super.openArchiveApp', '用 {app} 打开压缩包', { app: appDisplayName(mainApp) }), 'external', async () => {
-          try { await openWith(info, mainApp.id); closeActive(); }
-          catch (e) { showError(statusEl, e); }
-        });
-      }
-    } else if (mainApp && info.installed
-      && !isSystemChoice(info) && !isCustomApp(mainApp)) {
-      /* 系统默认与自定义程序在上一段已经加过入口；这里再走一遍会生成
-       * 重复项（自定义程序还会带着目录里不存在的 __custom__ id 去打开，
-       * 点下去只会报错）。只给普通目录软件补「用 X 打开」。 */
-      seen.add(mainApp.id);
-      add(T('super.openWith', '用 {app} 打开', { app: appDisplayName(mainApp) }), 'external', async () => {
-        try { await openWith(info, mainApp.id); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      });
-    }
-
-    /* 备选程序：只列已安装的，避免给小白再制造选择困难。
-     * 资源管理器不是压缩包阅读器，压缩包不再给它一个「用资源管理器打开」
-     * 的入口；这与设置页和 choosePrimary 的安全边界保持一致。
-     * 去重统一用 seen：系统默认分支没有加 mainApp，此时推荐软件仍在
-     * 备选里，应该继续出现在「更多」中；旧逻辑无条件跳过 mainApp.id，
-     * 会让选了系统默认的用户少一个已安装的推荐入口。 */
-    for (const alt of (info.alternatives || [])) {
-      if (!alt || !alt.installed || seen.has(alt.id)) continue;
-      if (info.kind.id === 'archive' && alt.id === 'explorer') continue;
-      seen.add(alt.id);
-      add(T('super.openWith', '用 {app} 打开', { app: appName(alt.id) }), 'external', async () => {
-        try { await openWith(info, alt.id); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      });
-    }
-
-    /* 推荐软件没找到，不等于电脑上一定没有能开的程序（例如 WPS 装在 D 盘、
-     * 或系统关联是商店应用）。给一个不安装也能试的出口，避免小白被“安装”
-     * 按钮堵死。程序/脚本不在此列：它们必须走风险确认。 */
-    if (mainApp && !info.installed
-      && info.kind.risk !== 'executable' && info.kind.risk !== 'script') {
-      add(T('super.openDefault', '用电脑已有的程序打开'), 'external', async () => {
-        try { await openDefault(info); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      });
-    }
-
-    add(T('super.chooseApp', '选择其他应用'), 'chev-down', async () => {
-      try { await invoke(window.Channels.CHANNELS.SUPER.OPEN_WITH_DIALOG, info.path); closeActive(); }
-      catch (e) { showError(statusEl, e); }
-    });
+    appendMorePrimary(add, info, statusEl, seen);
+    appendAltMore(add, info, statusEl, seen);
+    appendMissingAppMore(add, info, statusEl);
+    addOpenMore(add, statusEl, T('super.chooseApp', '选择其他应用'), () => invoke(window.Channels.CHANNELS.SUPER.OPEN_WITH_DIALOG, info.path));
     add(T('super.reveal', '在文件夹中显示'), 'folder', async () => {
       await reveal(info.path);
       closeActive();
     });
-    if (info.kind.risk === 'script') {
-      add(T('super.runScript', '仍要运行（有风险）'), 'alert', async () => {
-        const ok = await window.ui.confirmBox({
-          title: T('super.runTitle', '确认运行这个文件？'),
-          message: T('super.runScriptConfirm', '这是脚本，运行后可能自动改动文件或设置。只有在你信任它时才继续。'),
-          danger: true,
-          okText: T('super.runAnywayShort', '仍要打开'),
-        });
-        if (!ok) return;
-        try { await openDefault(info); closeActive(); }
-        catch (e) { showError(statusEl, e); }
-      }, true);
-    }
-    add(T('super.copyPath', '复制文件路径'), 'copy', async () => {
-      try { await window.ui.copyText(info.path); toast(T('super.copied', '路径已复制')); }
-      catch (e) { toast(T('super.copyFail', '复制失败'), 'error'); }
-    });
+    if (info.kind.risk === 'script') appendScriptRunMore(add, info, statusEl);
+    appendCopyPathMore(add, info);
     if (onRecheck) {
       add(T('super.retry', '重新检查'), 'refresh', onRecheck);
     }
@@ -839,6 +896,97 @@
   }
 
   /* ---------- 安装 ---------- */
+  function installRetryUi(statusEl, primaryBtn, setRecheck, status) {
+    showStatus(statusEl, status);
+    setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+    disabled(primaryBtn, false);
+    if (setRecheck) setRecheck(true);
+  }
+
+  function installOutcome(r) {
+    if (r && r.ok && r.installed) return 'installed';
+    if (r && r.ok && r.needsCheck) return 'needsCheck';
+    if (r && r.busy) return 'busy';
+    if (r && r.fallback) return 'fallback';
+    return 'failed';
+  }
+
+  async function openInstallPage(app, statusEl, primaryBtn, setRecheck) {
+    try {
+      await openUrl(app.officialUrl);
+      showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
+      setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+      if (setRecheck) setRecheck(true);
+    } catch (e) {
+      /* 官网打不开必须落到卡片状态里，不能只留一条未捕获拒绝。 */
+      showError(statusEl, e);
+    }
+  }
+
+  function applyInstallProgress(d, appId, progressEl) {
+    if (!d || d.appId !== appId) return;
+    if (d.percent != null) {
+      progressEl.classList.remove('indeterminate');
+      const fill = progressEl.querySelector('.sd-progress-fill');
+      if (fill) fill.style.width = Math.max(0, Math.min(100, d.percent)) + '%';
+    }
+    /* 主进程的 d.message 是中文兜底文案；界面已经用 T('super.installing')
+     * 显示了同一条状态，不能再把它覆盖成中文（英文界面会闪中文）。 */
+  }
+
+  async function applyInstallOutcome(info, app, statusEl, primaryBtn, setRecheck, r) {
+    const outcome = installOutcome(r);
+    if (outcome === 'installed') {
+      info.installed = true;
+      if (r.exePath) info.exePath = r.exePath;
+      showStatus(statusEl, { kind: 'ok', text: T('super.installDone', '安装完成，正在打开…') });
+      setBtnLabel(primaryBtn, T('super.open', '打开'));
+      disabled(primaryBtn, false);
+      try { await openWith(info, app.id); closeActive(); } catch (e) { showError(statusEl, e); }
+      return;
+    }
+    if (outcome === 'needsCheck') {
+      /* winget 成功但固定路径没找到：可能装到了别的盘。不能报“安装失败”，
+       * 也不能直接打开（没有 exePath）；让用户重新检测一次。 */
+      installRetryUi(statusEl, primaryBtn, setRecheck, {
+        kind: 'warn',
+        text: T('super.installNeedsCheck', '安装已完成，但没有找到程序路径。请点“重新检查”。'),
+      });
+      return;
+    }
+    if (outcome === 'busy') {
+      /* 另一个窗口正在装同一个软件。主进程的 r.error 是中文兜底，
+       * 英文界面不能直接显示；用本地化文案并让用户稍后重新检查。 */
+      installRetryUi(statusEl, primaryBtn, setRecheck, { kind: 'warn', text: T('super.installBusy', '这个软件正在安装，请稍候。') });
+      return;
+    }
+    if (outcome === 'fallback') {
+      /* r.error 里是主进程的具体原因（winget 缺失等）。中文界面可以
+       * 带上；英文界面只显示本地化结论，避免中英混排。 */
+      const reason = lang() === 'zh' && r.error ? r.error + ' ' : '';
+      installRetryUi(statusEl, primaryBtn, setRecheck, {
+        kind: 'warn',
+        text: reason + T('super.installFallback', '无法自动安装，请从官网下载后重试。')
+          + ' ' + T('super.downloadHint', '下载安装后，回到这里点“重新检查”。'),
+      });
+      if (r.officialUrl) openUrl(r.officialUrl).catch(() => {});
+      return;
+    }
+    const msg = lang() === 'zh' && r && r.error
+      ? T('super.installFailed', '安装失败：{err}', { err: r.error })
+      : T('super.installFailedShort', '安装失败');
+    installRetryUi(statusEl, primaryBtn, setRecheck, { kind: 'danger', text: msg });
+  }
+
+  function showInstallCatch(statusEl, primaryBtn, setRecheck, e) {
+    showError(statusEl, e, T('super.installFailed', '安装失败：{err}', {
+      err: (window.api.errText ? window.api.errText(e) : String((e && e.message) || e)),
+    }));
+    setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
+    disabled(primaryBtn, false);
+    if (setRecheck) setRecheck(true);
+  }
+
   async function installApp(info, statusEl, primaryBtn, progressEl, setRecheck, isOpen) {
     const app = appOf(info);
     if (!app) return;
@@ -847,90 +995,23 @@
      * 会误退订旧安装，旧安装的进度条则永远留在内存里）。 */
     const ownerCard = active;
     if (!app.canInstall) {
-      try {
-        await openUrl(app.officialUrl);
-        showStatus(statusEl, { kind: 'warn', text: T('super.downloadHint', '下载安装后，回到这里点“重新检查”。') });
-        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-        if (setRecheck) setRecheck(true);
-      } catch (e) {
-        /* 官网打不开必须落到卡片状态里，不能只留一条未捕获拒绝。 */
-        showError(statusEl, e);
-      }
+      await openInstallPage(app, statusEl, primaryBtn, setRecheck);
       return;
     }
     disabled(primaryBtn, true);
     showStatus(statusEl, { kind: 'warn', text: T('super.installing', '正在安装 {app}…', { app: appName(app.id) }) });
     progressEl.style.display = '';
     progressEl.classList.add('indeterminate');
-    const off = on(window.Channels.CHANNELS.SUPER.INSTALL_PROGRESS, (d) => {
-      if (!d || d.appId !== app.id) return;
-      if (d.percent != null) {
-        progressEl.classList.remove('indeterminate');
-        const fill = progressEl.querySelector('.sd-progress-fill');
-        if (fill) fill.style.width = Math.max(0, Math.min(100, d.percent)) + '%';
-      }
-      /* 主进程的 d.message 是中文兜底文案；界面已经用 T('super.installing')
-       * 显示了同一条状态，不能再把它覆盖成中文（英文界面会闪中文）。 */
-    });
+    const off = on(window.Channels.CHANNELS.SUPER.INSTALL_PROGRESS, (d) => applyInstallProgress(d, app.id, progressEl));
     if (ownerCard && active === ownerCard) ownerCard.offProgress = off;
     try {
       const r = await invoke(window.Channels.CHANNELS.SUPER.INSTALL, app.id);
       /* 用户可能等不及把卡片关了；安装是主进程的事，但“装完自动打开”
        * 不能越过用户已经关窗的意图。 */
       if (isOpen && !isOpen()) return;
-      if (r && r.ok && r.installed) {
-        info.installed = true;
-        if (r.exePath) info.exePath = r.exePath;
-        showStatus(statusEl, { kind: 'ok', text: T('super.installDone', '安装完成，正在打开…') });
-        setBtnLabel(primaryBtn, T('super.open', '打开'));
-        disabled(primaryBtn, false);
-        try { await openWith(info, app.id); closeActive(); return; } catch (e) { showError(statusEl, e); }
-      } else if (r && r.ok && r.needsCheck) {
-        /* winget 成功但固定路径没找到：可能装到了别的盘。不能报“安装失败”，
-         * 也不能直接打开（没有 exePath）；让用户重新检测一次。 */
-        showStatus(statusEl, {
-          kind: 'warn',
-          text: T('super.installNeedsCheck', '安装已完成，但没有找到程序路径。请点“重新检查”。'),
-        });
-        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-        disabled(primaryBtn, false);
-        if (setRecheck) setRecheck(true);
-      } else if (r && r.busy) {
-        /* 另一个窗口正在装同一个软件。主进程的 r.error 是中文兜底，
-         * 英文界面不能直接显示；用本地化文案并让用户稍后重新检查。 */
-        showStatus(statusEl, { kind: 'warn', text: T('super.installBusy', '这个软件正在安装，请稍候。') });
-        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-        disabled(primaryBtn, false);
-        if (setRecheck) setRecheck(true);
-      } else if (r && r.fallback) {
-        /* r.error 里是主进程的具体原因（winget 缺失等）。中文界面可以
-         * 带上；英文界面只显示本地化结论，避免中英混排。 */
-        const reason = lang() === 'zh' && r.error ? r.error + ' ' : '';
-        showStatus(statusEl, {
-          kind: 'warn',
-          text: reason + T('super.installFallback', '无法自动安装，请从官网下载后重试。')
-            + ' ' + T('super.downloadHint', '下载安装后，回到这里点“重新检查”。'),
-        });
-        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-        disabled(primaryBtn, false);
-        if (setRecheck) setRecheck(true);
-        if (r.officialUrl) openUrl(r.officialUrl).catch(() => {});
-      } else {
-        const msg = lang() === 'zh' && r && r.error
-          ? T('super.installFailed', '安装失败：{err}', { err: r.error })
-          : T('super.installFailedShort', '安装失败');
-        showStatus(statusEl, { kind: 'danger', text: msg });
-        setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-        disabled(primaryBtn, false);
-        if (setRecheck) setRecheck(true);
-      }
+      await applyInstallOutcome(info, app, statusEl, primaryBtn, setRecheck, r);
     } catch (e) {
-      showError(statusEl, e, T('super.installFailed', '安装失败：{err}', {
-        err: (window.api.errText ? window.api.errText(e) : String((e && e.message) || e)),
-      }));
-      setBtnLabel(primaryBtn, T('super.retry', '重新检查'));
-      disabled(primaryBtn, false);
-      if (setRecheck) setRecheck(true);
+      showInstallCatch(statusEl, primaryBtn, setRecheck, e);
     } finally {
       try { off(); } catch (e) { /* ignore */ }
       if (active && active.offProgress === off) active.offProgress = null;
@@ -1067,58 +1148,59 @@
       const isOpen = more.style.display !== 'none';
       more.style.display = isOpen ? 'none' : '';
     }, 'chev-down');
-    primaryBtn = window.ui.btn(primaryLabel(info), 'btn-primary btn-lg', async () => {
-      if (recheckMode) {
-        if (info.installed) recheckMode = false;
-        else { await recheck(); return; }
+    async function handleRecheckPrimary() {
+      if (!recheckMode) return false;
+      if (info.installed) {
+        recheckMode = false;
+        return false;
       }
-      if (info.isDir) {
-        try { await openWith(info, 'explorer'); closeActive(); } catch (e) { showError(statusEl, e); }
+      await recheck();
+      return true;
+    }
+    async function openExplorerPrimary() {
+      try { await openWith(info, 'explorer'); closeActive(); } catch (e) { showError(statusEl, e); }
+    }
+    async function handleArchivePrimary() {
+      if (extractedDir) {
+        try { await invoke(window.Channels.CHANNELS.FS.OPEN_PATH, extractedDir); closeActive(); } catch (e) { showError(statusEl, e); }
         return;
       }
-      if (info.kind.id === 'archive') {
-        if (extractedDir) {
-          try { await invoke(window.Channels.CHANNELS.FS.OPEN_PATH, extractedDir); closeActive(); } catch (e) { showError(statusEl, e); }
-          return;
-        }
-        extractedDir = await extractArchive(info, statusEl, primaryBtn);
+      extractedDir = await extractArchive(info, statusEl, primaryBtn);
+    }
+    async function handleSystemPrimary() {
+      try { await openDefault(info); closeActive(); }
+      catch (e) { showError(statusEl, e); more.style.display = ''; }
+    }
+    async function handleCustomPrimary() {
+      if (info.customMissing) {
+        showStatus(statusEl, statusFor(info));
+        const sel = appPicker && appPicker.row.querySelector('.sd-app-select');
+        if (sel) sel.focus();
         return;
       }
-      if (isSystemChoice(info)) {
-        try { await openDefault(info); closeActive(); }
-        catch (e) { showError(statusEl, e); more.style.display = ''; }
-        return;
-      }
-      if (isCustomApp(appOf(info))) {
-        if (info.customMissing) {
-          showStatus(statusEl, statusFor(info));
-          const sel = appPicker && appPicker.row.querySelector('.sd-app-select');
-          if (sel) sel.focus();
-          return;
-        }
-        const custom = appOf(info).custom;
-        try { await openWith(info, null, custom.path); closeActive(); }
-        catch (e) { showError(statusEl, e); more.style.display = ''; }
-        return;
-      }
+      const custom = appOf(info).custom;
+      try { await openWith(info, null, custom.path); closeActive(); }
+      catch (e) { showError(statusEl, e); more.style.display = ''; }
+    }
+    async function handleScriptPrimary() {
       /* 脚本的主按钮写的是「用记事本打开」，就必须真的用记事本。
        * 不能落到「系统默认程序」：.bat/.cmd 的默认动作是执行，点一下
        * 就可能把脚本跑起来，和界面承诺相反。 */
-      if (info.kind.risk === 'script') {
-        if (!appOf(info) || !info.installed) {
-          showStatus(statusEl, { kind: 'warn', text: T('super.scriptNoEditor', '没有找到记事本，已阻止直接运行。可以先在文件夹里查看。') });
-          await reveal(info.path);
-          return;
-        }
-        try { await openWith(info, 'notepad'); closeActive(); }
-        catch (e) { showError(statusEl, e); more.style.display = ''; }
+      if (!appOf(info) || !info.installed) {
+        showStatus(statusEl, { kind: 'warn', text: T('super.scriptNoEditor', '没有找到记事本，已阻止直接运行。可以先在文件夹里查看。') });
+        await reveal(info.path);
         return;
       }
+      try { await openWith(info, 'notepad'); closeActive(); }
+      catch (e) { showError(statusEl, e); more.style.display = ''; }
+    }
+    async function handleAppPrimary() {
       const app = appOf(info);
       if (app && !info.installed) {
-        if (app.canInstall) await installApp(info, statusEl, primaryBtn, progressEl,
-          (v) => { recheckMode = v; }, () => !!(active && active.m === m));
-        else if (app.builtin) {
+        if (app.canInstall) {
+          await installApp(info, statusEl, primaryBtn, progressEl,
+            (v) => { recheckMode = v; }, () => !!(active && active.m === m));
+        } else if (app.builtin) {
           try { await openDefault(info); closeActive(); }
           catch (e) { showError(statusEl, e); more.style.display = ''; }
         } else {
@@ -1139,7 +1221,18 @@
         showError(statusEl, e);
         more.style.display = '';
       }
-    }, info.isDir ? 'folder' : (info.kind.risk === 'script' ? 'file-text' : 'external'));
+    }
+    async function handlePrimaryClick() {
+      if (await handleRecheckPrimary()) return;
+      if (info.isDir) return openExplorerPrimary();
+      if (info.kind.id === 'archive') return handleArchivePrimary();
+      if (isSystemChoice(info)) return handleSystemPrimary();
+      if (isCustomApp(appOf(info))) return handleCustomPrimary();
+      if (info.kind.risk === 'script') return handleScriptPrimary();
+      return handleAppPrimary();
+    }
+    primaryBtn = window.ui.btn(primaryLabel(info), 'btn-primary btn-lg', handlePrimaryClick,
+      info.isDir ? 'folder' : (info.kind.risk === 'script' ? 'file-text' : 'external'));
 
     /* 主按钮在右侧（符合现有弹窗习惯），「更多」在左侧；焦点仍先给主按钮。 */
     const m = window.ui.modal({
@@ -1162,6 +1255,75 @@
   }
 
   /* ---------- 多文件总览 ---------- */
+  function buildManyMeta(info) {
+    let meta = info.error ? info.error : metaLine(info);
+    const mainApp = appOf(info);
+    /* 压缩包的主按钮走内置 7za 解压，不依赖 7-Zip 图形界面；
+     * 多文件总览里再说「需要 7-Zip」会与单卡片的解压按钮自相矛盾。 */
+    if (mainApp && !info.installed && !info.isDir
+      && !(info.kind && info.kind.id === 'archive')) {
+      meta += ' · ' + T('super.needApp', '需要 {app}', { app: appName(mainApp.id) });
+    }
+    return meta;
+  }
+
+  function needsSingleCard(info, introOnly, mainApp) {
+    if (introOnly) return true;
+    return info.kind.risk === 'script'
+      || info.kind.risk === 'macro'
+      || info.kind.risk === 'link'
+      || info.kind.id === 'archive'
+      || (mainApp && !info.installed);
+  }
+
+  async function handleManyRowClick(info, opts, introOnly, mainApp) {
+    if (!info || info.error) return;
+    if (info.isDir) {
+      try { await openWith(info, 'explorer'); closeActive(); } catch (e) { toast(window.api.errText ? window.api.errText(e) : String(e), 'error'); }
+      return;
+    }
+    if (needsSingleCard(info, introOnly, mainApp)) {
+      closeActive();
+      showSingle(info, opts);
+      return;
+    }
+    try {
+      if (isSystemChoice(info)) await openDefault(info);
+      else if (isCustomApp(mainApp)) await openWith(info, null, mainApp.custom.path);
+      else if (mainApp) await openWith(info, mainApp.id);
+      else await openDefault(info);
+      closeActive();
+    } catch (e) {
+      closeActive();
+      showSingle(info, opts);
+    }
+  }
+
+  function appendManyRow(list, info, opts) {
+    const row = window.ui.div('sd-file-row');
+    row.appendChild(window.ui.div('sd-file-icon', window.ui.icon(info.kind ? info.kind.icon : 'file')));
+    const infoEl = window.ui.div('sd-file-info');
+    infoEl.appendChild(window.ui.div('sd-file-name', info.name || info.path || ''));
+    infoEl.appendChild(window.ui.div('sd-file-meta', buildManyMeta(info)));
+    row.appendChild(infoEl);
+
+    const introOnly = isIntroOnly(info);
+    const mainApp = appOf(info);
+    const action = window.ui.btn(
+      introOnly ? T('super.viewInfo', '查看说明') : T('super.open', '打开'),
+      'btn-text btn-sm',
+      () => handleManyRowClick(info, opts, introOnly, mainApp),
+      info.isDir ? 'folder' : (introOnly ? 'info' : 'external')
+    );
+    if (info.error) {
+      action.disabled = true;
+      action.classList.add('disabled');
+      action.setAttribute('aria-label', T('super.unavailable', '这个文件暂时打不开'));
+    }
+    row.appendChild(action);
+    list.appendChild(row);
+  }
+
   function showMany(infos, opts) {
     closeActive();
     const body = window.ui.div('super-drop');
@@ -1175,61 +1337,7 @@
     body.appendChild(head);
 
     const list = window.ui.div('sd-file-list');
-    for (const info of infos) {
-      const row = window.ui.div('sd-file-row');
-      row.appendChild(window.ui.div('sd-file-icon', window.ui.icon(info.kind ? info.kind.icon : 'file')));
-      const infoEl = window.ui.div('sd-file-info');
-      infoEl.appendChild(window.ui.div('sd-file-name', info.name || info.path || ''));
-      let meta = info.error ? info.error : metaLine(info);
-      const mainApp = appOf(info);
-      /* 压缩包的主按钮走内置 7za 解压，不依赖 7-Zip 图形界面；
-       * 多文件总览里再说「需要 7-Zip」会与单卡片的解压按钮自相矛盾。 */
-      if (mainApp && !info.installed && !info.isDir
-        && !(info.kind && info.kind.id === 'archive')) {
-        meta += ' · ' + T('super.needApp', '需要 {app}', { app: appName(mainApp.id) });
-      }
-      infoEl.appendChild(window.ui.div('sd-file-meta', meta));
-      row.appendChild(infoEl);
-
-      const introOnly = isIntroOnly(info);
-      const action = window.ui.btn(
-        introOnly ? T('super.viewInfo', '查看说明') : T('super.open', '打开'),
-        'btn-text btn-sm',
-        async () => {
-          if (!info || info.error) return;
-          if (info.isDir) {
-            try { await openWith(info, 'explorer'); closeActive(); } catch (e) { toast(window.api.errText ? window.api.errText(e) : String(e), 'error'); }
-            return;
-          }
-          if (introOnly || info.kind.risk === 'script'
-            || info.kind.risk === 'macro' || info.kind.risk === 'link'
-            || info.kind.id === 'archive'
-            || (mainApp && !info.installed)) {
-            closeActive();
-            showSingle(info, opts);
-            return;
-          }
-          try {
-            if (isSystemChoice(info)) await openDefault(info);
-            else if (isCustomApp(mainApp)) await openWith(info, null, mainApp.custom.path);
-            else if (mainApp) await openWith(info, mainApp.id);
-            else await openDefault(info);
-            closeActive();
-          } catch (e) {
-            closeActive();
-            showSingle(info, opts);
-          }
-        },
-        info.isDir ? 'folder' : (introOnly ? 'info' : 'external')
-      );
-      if (info.error) {
-        action.disabled = true;
-        action.classList.add('disabled');
-        action.setAttribute('aria-label', T('super.unavailable', '这个文件暂时打不开'));
-      }
-      row.appendChild(action);
-      list.appendChild(row);
-    }
+    for (const info of infos) appendManyRow(list, info, opts);
     body.appendChild(list);
 
     const statusEl = window.ui.div('sd-status warn', T('super.multiStatus', '先看看每个是什么；能打开的直接打开，只能介绍的点「查看说明」。'));
@@ -1255,33 +1363,50 @@
    * @param {string[]} paths
    * @param {{onToolbox?: Function}} [opts]
    */
+  function attachPreferred(infos, preferred) {
+    /* 让下拉框写回偏好时有基线；SUPER.INFO 已经按同一份偏好选过 primary。 */
+    for (const info of infos) {
+      if (info && typeof info === 'object') info.preferred = preferred;
+    }
+  }
+
+  async function fetchOpenInfos(list, preferred, seq) {
+    try {
+      const infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list, preferred);
+      if (seq !== openSeq) return null;
+      if (!Array.isArray(infos) || !infos.length) return null;
+      return infos;
+    } catch (e) {
+      if (seq === openSeq) {
+        toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
+      }
+      return null;
+    }
+  }
+
+  function hasSingleError(infos) {
+    return !!(infos.length === 1 && infos[0] && infos[0].error);
+  }
+
+  function presentInfos(infos, opts) {
+    if (infos.length === 1) showSingle(infos[0], opts);
+    else showMany(infos, opts);
+  }
+
   async function open(paths, opts) {
     const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
     if (!list.length) return false;
     const seq = ++openSeq;
     const preferred = await loadPreferred();
     if (seq !== openSeq) return false;
-    let infos;
-    try {
-      infos = await invoke(window.Channels.CHANNELS.SUPER.INFO, list, preferred);
-    } catch (e) {
-      if (seq === openSeq) {
-        toast(window.api.errText ? window.api.errText(e) : String((e && e.message) || e), 'error');
-      }
-      return false;
-    }
-    if (seq !== openSeq) return false;
-    if (!Array.isArray(infos) || !infos.length) return false;
-    /* 让下拉框写回偏好时有基线；SUPER.INFO 已经按同一份偏好选过 primary。 */
-    for (const info of infos) {
-      if (info && typeof info === 'object') info.preferred = preferred;
-    }
-    if (infos.length === 1 && infos[0] && infos[0].error) {
+    const infos = await fetchOpenInfos(list, preferred, seq);
+    if (!infos) return false;
+    attachPreferred(infos, preferred);
+    if (hasSingleError(infos)) {
       toast(infos[0].error, 'error');
       return false;
     }
-    if (infos.length === 1) showSingle(infos[0], opts);
-    else showMany(infos, opts);
+    presentInfos(infos, opts);
     return true;
   }
 

@@ -418,3 +418,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 21 个超标文件 / 49 个高复杂度函数收紧到 **21 个超标文件 / 43 个高复杂度函数**（357 文件 / 90,704 行），无放宽条目。
 - 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4、`test-all-tools-render` 240/240、`test-download-finish` 7/0、`test-download-finish` 行为抽取、`test-round13-fixes` D5、`test-round14-fixes` S7、`test-round16-behavior` C3/C6、`test-round24-fixes` 49/0、`test-round25-fixes` 26/0、`test-round28-fixes` 10/0、`test-round29-fixes` R29、`test-round35-fixes` 214/0、`test-net-error-text` 9/0、`test-job-continue-wiring` 13/0、`test-job-prefix-sync` 9/0、`test-r340-perf` 6/0 通过（`test-destructive` 的 `writeFileAtomic` 备份搬回断言为既有失败，与本次改动无关）。
 - 未完成（如实）：仍有 43 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`js/super-drop.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R378 高复杂度模块收敛第二十四批：21 超标文件 / 33 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/super-drop.js` 10 个超标函数全部清零（最高 39→14）：状态说明拆出风险映射与推荐应用分支；打开方式下拉框拆出选项填充、初始值、自定义选项与偏好写盘/回退 helper；PDF 预览拆出 base64 解码、worker 配置、首屏渲染与文档销毁 helper；更多操作拆出主入口/压缩包/备选/未安装/脚本/复制路径 helper；安装流程拆出结果分类、官网兜底、进度回写、结果分发、异常收尾 helper；主按钮点击拆为按类型分派的子流程；多文件总览拆出行元信息、单卡判定、行点击与行构建 helper；入口 open 拆出偏好挂载、INFO 拉取与呈现 helper。保留 SD9–SD17 全部源码契约形态。
+- 代码健康：`scripts/code-health-baseline.json` 收紧到 **21 个超标文件 / 33 个高复杂度函数**（357 文件 / 90,829 行），无放宽条目。
+- 验证：`npm run lint`、`npm run release:verify`、`npm run test:quick` 4/4、`test-all-tools-render` 240/240、`test-super-drop` 17/0、`test-super-drop-e2e` 70/0、`test-round24-fixes` 49/0、`test-round35-fixes` 214/0、`test-r341-perf` 8/0 通过（`test-security-hardening` S1 为既有失败，与本次改动无关）。
+- 未完成（如实）：仍有 33 个高复杂度函数待收敛（重点为 `ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`）；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
