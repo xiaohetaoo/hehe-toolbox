@@ -178,3 +178,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `src-node/ipc/ctx.ts`、`src-node/ipc/app-health.ts`、`src-node/ipc/own-files.ts`，对应 `ipc/ctx.js`、`ipc/app-health.js`、`ipc/own-files.js` 由构建生成，累计 24 个 TS 模块。`ctx` 保留 `win/jobs/isWin/isMac` 实时 getter 与 `send`/`nextJobSeq` 语义；`app-health` 的 `APP.GET_INFO`、`APP.STARTUP_REPORT`、`APP.ENV_HEALTH` 只读诊断逻辑不变；`own-files` 的 `fs:own-delete`、`fs:own-rename` 参数校验、同目录改名、覆盖闸门、目录递归确认逻辑不变。
 - 验证：`tsc -p tsconfig.node.json` 0 错误；`test-ipc-ctx` 5/0、`test-env-health` 7/0、`test-own-files` 9/0、`test-file-safety` 12/0、`test-ipc-split` 10/0、`test-main-modules` 4/0；ESLint、`tsc -p jsconfig.json` 与 `npm run release:verify` 全通过。代码健康仍为 118 超标文件/236 高复杂度函数，无退步。
 - 未完成（如实）：其余 IPC/主进程与纯逻辑模块 TS 化、并发竞态与事务故障注入、测试分层与覆盖率目标、巨型文件拆分、UI 无障碍与缩放回归、依赖升级、重新打包与最终验收仍未完成；本轮未重新打包、未 push。
+
+### R346 恢复出厂与右键菜单管理 TypeScript 化（2026-12-22）
+
+- 新增 `src-node/ipc/app-reset.ts`、`src-node/ipc/context-menu.ts`，对应 `ipc/app-reset.js`、`ipc/context-menu.js` 由构建生成，累计 26 个 TS 模块；恢复出厂顺序（停写盘、备份、删数据、清缓存/会话、关自启、延迟重启）、右键菜单注册表读取/禁用/启用与路径白名单、层级限制逻辑保持不变。
+- 验证：`tsc -p tsconfig.node.json` 0 错误、`tsc -p jsconfig.json` 0 错误、ESLint 0；`test-factory-reset` 11/0、`test-factory-reset-e2e` 7/0、`test-ctxmenu` 全部通过、`test-main-modules` 4/0、`test-ipc-split` 10/0、`test-lib-globals` 3/0；`npm run release:verify` 全通过，代码健康仍为 118 超标文件/236 高复杂度函数。
+- 未完成（如实）：其余 IPC/主进程与纯逻辑模块 TS 化、并发与事务故障注入、测试分层与覆盖率目标、巨型文件拆分、UI 四态/无障碍/缩放回归、PDF.js 升级、签名回滚演练、八小时浸泡、重新打包与最终验收仍未完成；本轮未重新打包、未 push。
