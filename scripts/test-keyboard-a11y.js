@@ -110,16 +110,18 @@ const PROBE = `(async () => {
   App.showView({ type: 'module', moduleId: 'security' });
   await tick(200);
   let cards = [...document.querySelectorAll('.tool-card')];
+  const cardOpen = (card) => card.querySelector('.tc-open');
   chk('工具卡存在', cards.length > 0, cards.length + ' 个');
-  chk('工具卡有 role=button', cards.every(el => el.getAttribute('role') === 'button'));
-  chk('工具卡在 tab 序列里', cards.every(el => el.tabIndex >= 0));
-  chk('工具卡有可读名称', cards.every(el => (el.getAttribute('aria-label')||'').trim().length > 0));
+  chk('工具卡有独立打开按钮（避免嵌套按钮）', cards.every(el => { const b = cardOpen(el); return !!b && b.getAttribute('role') === 'button'; }));
+  chk('打开按钮在 tab 序列里', cards.every(el => { const b = cardOpen(el); return !!b && b.tabIndex >= 0; }));
+  chk('打开按钮有可读名称', cards.every(el => { const b = cardOpen(el); return !!b && (b.getAttribute('aria-label')||'').trim().length > 0; }));
 
   if (cards[0]) {
     const name = cards[0].querySelector('.tc-name');
     const wantName = name ? name.textContent.trim() : null;
-    cards[0].focus();
-    cards[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const open0 = cardOpen(cards[0]);
+    if (open0) open0.focus();
+    if (open0) open0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await tick(300);
     const hdr = document.querySelector('.tool-header h2');
     chk('回车打开了工具页', !!hdr, hdr ? hdr.textContent.trim() : '无 tool-header');
@@ -131,9 +133,10 @@ const PROBE = `(async () => {
   await tick(200);
   cards = [...document.querySelectorAll('.tool-card')];
   if (cards[1]) {
-    cards[1].focus();
+    const open1 = cardOpen(cards[1]);
+    if (open1) open1.focus();
     const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
-    cards[1].dispatchEvent(ev);
+    if (open1) open1.dispatchEvent(ev);
     await tick(300);
     chk('空格也能打开工具页', !!document.querySelector('.tool-header h2'));
     chk('空格阻止了默认滚动行为', ev.defaultPrevented, 'defaultPrevented=' + ev.defaultPrevented);

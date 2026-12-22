@@ -123,3 +123,12 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 可复现构建（`4a38fd9`）：新增 `.gitattributes`（文本 LF），`build-renderer.js` 输入输出换行归一化；Windows CRLF 检出下重建产物与已提交 LF 产物逐字节一致。
 - 最终 CI run 50845191577（`4a38fd9`）：**Success**，387 脚本 / 4588 PASS / 0 失败 / 10 环境跳过（Windows runner 缺 ffmpeg、第二磁盘、小桌面等环境项）；变异测试 7/7；可复现构建通过。
 - 仍未完成（如实）：118 个超标文件、235 个高复杂度函数、2856 条源码断言行为化、覆盖率 85/90/80 目标、全仓变异、axe-core、完整小白任务验收、PDF.js 升版、事务引擎接线、签名证书/升级回滚/8 小时真实浸泡/外部审计；冷启动 `bench-startup --gate` 稳定性待排查。微软商店上传需人工完成。
+
+### R339 质量收口与 0.14.6 本地发版（2026-12-22）
+
+- 事务引擎接线：新增 `ipc/fs-tx-rename.js`（`normalizePlan` / `createJournal` / `register`），`FS.TX_RENAME` 通道与参数契约登记；批量重命名/批量改后缀改为一次事务调用，打开时以 `null` 触发崩溃日志自动恢复；`lib/fs-tx.js` 修正仅大小写改名；`.hehe-tx-` 加入临时名白名单。`lib/file-tools-util.js` 新增 `txFailures` 统一映射失败明细，`js/tools/file-tools.js` 行数 1254→1195、最高复杂度 27→18。
+- 启动稳定性：`lib/smoke-test.js` 用 `MessageChannel` 让出宏任务，冒烟模式关闭后台节流；`bench-startup --gate` 连续 3/3 通过（ready-to-show ≈474 ms、home-rendered ≈477 ms、home-interactive ≈492 ms）；30 分钟真实浸泡 `reports/soak-last.json`：1781 ticks、errors=0、heapGrowth=0.6 MB、pass=true。
+- 无障碍与视觉：`js/app.js` 工具卡改为透明铺满按钮（消除 nested-interactive），`js/a11y.js` 修正下拉框命名、`pre` 可键盘聚焦，`css/app.css` 提升灰标签对比度并保持总行数不超基线；新增 `scripts/test-axe-a11y.js`（axe-core 4.10.2）覆盖 13 个一级视图 + 120 个工具页，critical=0 serious=0 moderate=0 minor=0。工具页像素基线固定日期与随机源，重拍后 120 页逐像素通过。
+- 测试：变异测试 20 个变异体全部杀死（score=100%）；`test-fs-tx.js` 8/0；`test-ipc-arg-specs.js` 17/0；`test-keyboard-a11y.js` 24/0；全量 `node scripts/run-tests.js` **389 脚本 / 4619 PASS / 0 失败**（环境跳过 6 个，835.5s）；覆盖率门禁通过（24253/52430 = 46.3% ≥ 45.3%）；`release:verify`、`verify-reproducible`（渲染层 `ed9113deff6f` / SBOM `231fe0e7f3e9`）、`release:check` 11/11、`verify-fixes-in-package` 6/0、`verify:appx`、`check-dist-freshness`、`test-packaged-assets` 全部通过。
+- 0.14.6 本地四产物：Portable 101,329,941 B（`708C2AE6…74D9E`）、Setup 102,870,532 B（`47C6CCC8…C6A8`）、zip 147,183,442 B（`CA0DF471…DDBC`）、appx 156,699,739 B（`647663CF…FAC`）；旧 0.14.5 四产物归档到 `dist/archive/0.14.5-final/`。**未 push、未打 tag、未创建 Release、未上传商店。**
+- 仍未完成（如实）：代码健康 118 个超标文件 / 235 个高复杂度函数、源码断言 2852 条未降至行为化目标、覆盖率 46.3%（未到 85/90/80）、`css/app.css` 未拆分、PDF.js 未升版、8 小时真实浸泡/签名证书/升级回滚实机演练/独立外部审计/管理员与第二磁盘等真机项未做；冷启动与浸泡已在本机通过，但长时真机尚未复验。

@@ -154,24 +154,24 @@ t('RT1 批量重命名的暂存名：渲染层拼的形态必须被白名单命�
    *      行为层无法发现，因为测试样例是自己造的、不经过渲染层真实拼接）；
    *   ② 时间戳来自批次级变量（同批可辨识、排序不漂移）。
    * 这是「无法行为化」的典型：渲染层拼接逻辑只能在真实页面里触发，CI 跑不了。 */
-  const src = srcText('js/tools/file-tools.js');
-  /* 锁的是：拼接模板被改名（.hehe-ren- 前缀丢失）→ 白名单全部失配。 */
-  const m = src.match(/\\\.hehe-ren-['"]?\s*\+\s*(\w+)/);
-  assert.ok(m, 'file-tools.js 里找不到 .hehe-ren- 临时名拼接（可能已改走生成器，请同步改本用例）');
-  /* 白名单必须命中渲染层实际产出的三种形态：常见扩展名 / 多位序号 / 无扩展名 */
+  const src = srcText('lib/fs-tx.js');
+  /* 锁的是：事务名模板被改名（.hehe-tx- 前缀丢失）→ 白名单全部失配。 */
+  const m = src.match(/\|\|\s*['"]\.hehe-tx-['"]/);
+  assert.ok(m, 'lib/fs-tx.js 里找不到 .hehe-tx- 临时名模板（请同步白名单与本用例）');
+  /* 白名单必须命中事务引擎实际产出的形态：交换重命名 / 多位序号 / 无扩展名 */
   const samples = [
-    '.hehe-ren-1794909921285-1.jpg',
-    '.hehe-ren-1794909921285-12.txt',
-    '.hehe-ren-1794909921285-3',
+    '.hehe-tx-m9qk3-ab12cd-1.jpg',
+    '.hehe-tx-m9qk3-ab12cd-12.txt',
+    '.hehe-tx-m9qk3-ab12cd-3',
   ];
   for (const s of samples) {
-    assert.ok(T.isOwnTempName(s), '白名单认不出重命名暂存名（崩溃后永久残留）：' + s);
+    assert.ok(T.isOwnTempName(s), '白名单认不出事务重命名暂存名（崩溃后永久残留）：' + s);
   }
   /* 锁的是：形态相近但非本应用产物被误收 —— 清理会误删用户文件。 */
-  assert.ok(!T.isOwnTempName('.hehe-ren-x-1.jpg'), '时间戳位置混入字母不应命中');
-  assert.ok(!T.isOwnTempName('.hehe-ren-12345-1.jpg'), '时间戳位数不足（<10）不应命中');
-  /* 锁的是：批次级时间戳变量被改回逐文件 Date.now()。 */
-  assert.ok(/REN_TS/.test(src), '临时名时间戳应来自批次级变量 REN_TS，而不是逐文件 Date.now()');
+  assert.ok(!T.isOwnTempName('.hehe-tx-x-1.jpg'), '随机段混入异常形态不应命中');
+  assert.ok(!T.isOwnTempName('.hehe-tx-m9qk3-ab12cd-x.jpg'), '序号位置非数字不应命中');
+  /* 锁的是：批次级 nonce 被改回逐文件 Date.now()，同毫秒可撞名。 */
+  assert.ok(/const nonce = d\.nonce \|\| String\(Date\.now\(\)\);/.test(src), '临时名 nonce 应来自批次级变量而非逐文件 Date.now()');
 });
 
 t('10e OWN_TEMP_PATTERNS 非空且每条都是正则', () => {
@@ -214,6 +214,7 @@ t('17 全项目：凡是从 %TEMP% 提交到用户输出目录的地方，都不
      * 三处都在**目标备份目录的同级**，与最终目标同卷，不会跨卷。 */
     'fsp.rename(destRoot, oldDir)',     // 全量备份：旧目录让位为同级 .hehe-old-*
     'fsp.rename(oldDir, destRoot)',     // 全量备份：上位失败时旧目录改回原名
+    'fsp.rename(tmp, file)',            // 事务日志原子落盘：临时文件与 journal 同目录同卷
   ];
   const hits = [...mainSrc.matchAll(/fsp\.rename\(([^)]*)\)/g)].map((m) => 'fsp.rename(' + m[1] + ')');
   /* 锁的是：fsp.rename 的调用清单出现新成员 —— 新调用若跨卷（源在 %TEMP%、

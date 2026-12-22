@@ -39,7 +39,10 @@
       })) return true;
       if (clean(el.getAttribute('title'))) return true;
       if (el.labels && el.labels.length && [...el.labels].some((l) => clean(l.textContent))) return true;
-      if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && clean(el.getAttribute('placeholder'))) return true;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
+        if (clean(el.getAttribute('placeholder'))) return true;
+        return false; /* select 的 option 文本不是可访问名称，必须由 label/aria-label 提供 */
+      }
       if (clean(el.textContent)) return true;
       return false;
     };
@@ -77,6 +80,10 @@
       if (hasName(el)) continue;
       const name = nearby(el) || fallback(el);
       if (name) el.setAttribute('aria-label', name);
+    }
+    /* 可滚动区域（日志 pre 等）键盘用户必须能聚焦后用方向键滚动，否则 axe 报 scrollable-region-focusable。 */
+    for (const el of root.querySelectorAll('pre')) {
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
     }
   }
 

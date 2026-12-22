@@ -164,9 +164,11 @@ t('SM4-1 外层等 2000ms 让首屏加载完', () => {
   assert.ok(/\}, 2000\);/.test(SMOKE), '外层 setTimeout 不是 2000ms');
 });
 
-t('SM4-2 内部用 setTimeout(0) 让出事件循环', () => {
-  /* 锁的是：改用 requestAnimationFrame —— 隐藏窗口里 rAF 不触发，冒烟会挂住。 */
-  assert.ok(/setTimeout\(res, 0\)/.test(SMOKE), '没找到 setTimeout(res, 0) 的 tick 实现');
+t('SM4-2 内部用 MessageChannel 让出宏任务（不用受节流的 setTimeout0 / rAF）', () => {
+  /* 锁的是：隐藏窗口里 setTimeout(0) 会被节流到秒级、requestAnimationFrame 不触发，
+   * 逐工具页 tick 会累积成冒烟超时；MessageChannel 不受定时器节流影响。 */
+  assert.ok(/new MessageChannel\(\)/.test(SMOKE) && !/requestAnimationFrame/.test(SMOKE),
+    '没找到 MessageChannel tick 实现，或仍用了隐藏窗口不可靠的 rAF');
 });
 
 t('SM4-3 整体包在 try/catch 里且出错也退出非零', () => {

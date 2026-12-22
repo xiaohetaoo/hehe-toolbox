@@ -49,6 +49,7 @@ const hugeArr = new Array(200001).fill(0);
 ok('C3 巨数组在未登记通道也被拒', rejects('no-such-channel', [hugeArr]));
 const cyc = { a: 1 }; cyc.self = cyc;
 ok('C4 循环引用对象不导致死循环且放行形状检查', validateArgSpec('no-such-channel', [cyc]) === null);
+ok('C5 超过 32MB 的单个字符串在未登记通道也被拒', rejects('no-such-channel', ['x'.repeat(32 * 1024 * 1024 + 1)]));
 
 ok('D1 显式 schema 仍在形状校验后生效', rejects('proc:kill', [0]) && rejects('svc:action', ['spooler', 'explode']) &&
   rejects('sys:power', ['explode']) && rejects('hosts:write', ['x'.repeat(4 * 1024 * 1024 + 1)]));

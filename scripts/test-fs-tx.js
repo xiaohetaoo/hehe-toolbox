@@ -75,6 +75,8 @@ t('TX2 预检拒绝相对路径/跨目录/重复源/重复目标/计划外占用
       assert.strictEqual(r.ok, false);
       assert.ok(r.validationErrors && r.validationErrors.length, '应给出预检错误');
     }
+    const rRel = await tx.run([{ from: 'a.txt', to: 'b.txt' }]);
+    assert.ok(rRel.validationErrors.some((x) => x.includes('需要绝对路径')), '相对路径必须给出明确的绝对路径错误');
     assert.deepStrictEqual(names(dir), ['a.txt', 'b.txt', 'c.txt', 'sub']);
     assert.strictEqual(await fsp.readFile(a, 'utf8'), 'A');
   } finally { rm(dir); }

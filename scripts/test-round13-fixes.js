@@ -105,22 +105,21 @@ t('D2-4 图片压缩页必须接入 ImgPick 判据并做写盘后兜底', () => 
 /* 锁的是 D3：还原失败时必须保留登记（done 不置真）。 */
 t('D3-1 重命名失败且还原也失败时，登记必须保留 done=false', () => {
   const s = srcText('js/tools/file-tools.js');
-  /* 锁的是：catch 里无条件 reg.done = true ——
-   * 文件永久留在 .hehe-ren-*，恢复页（只筛 !x.done）再也看不到它。 */
-  assert.ok(/if \(reg && restored\) reg\.done = true/.test(s),
-    '必须只有还原成功才标 done —— 无条件置真会让文件永久失联');
-  /* 锁的是：第二个错误被空 catch 吞掉（用户不知道文件卡在临时名上）。 */
-  assert.ok(/无法还原原名/.test(s), '还原失败的错误必须合并进失败提示，不能吞');
-  /* 锁的是：提示里没有给出恢复入口（用户不知道去哪救）。 */
-  assert.ok(/重命名恢复/.test(s), '失败提示必须告诉用户可在重命名恢复里处理');
+  /* 锁的是：崩溃恢复改走事务日志通道（自动还原并清日志），不再维护旧登记表。 */
+  assert.ok(/invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\)/.test(s),
+    '批量重命名打开时必须调用事务恢复通道');
+  assert.ok(/if \(r && r\.restored\) toast\(/.test(s),
+    '恢复成功提示必须依据恢复数量给出');
+  /* 锁的是：恢复失败提示条件写错或被删，用户看不到失败文件。 */
+  assert.ok(/r\.failed && r\.failed\.length\) toast\(/.test(s),
+    '恢复失败提示必须提醒用户检查占用或移动');
 });
 
-/* 锁的是 D3：恢复页的筛选条件仍是「有 tmp 且未完成」。 */
-t('D3-2 恢复页筛选条件必须能列出「还原失败的」条目', () => {
+/* 锁的是：旧 renameStaged 登记的 done 收尾逻辑已移除，不再出现恢复页漏项。 */
+t('D3-2 旧恢复页筛选条件已随事务化移除', () => {
   const s = srcText('js/tools/file-tools.js');
-  /* 锁的是：筛选条件改成只看 done 或加了额外限制 ——
-   * 还原失败的条目（tmp 存在、done=false）会被漏掉。 */
-  assert.ok(/x\.tmp && !x\.done/.test(s), '恢复页筛选条件必须包含 x.tmp && !x.done');
+  /* 锁的是：旧的 x.tmp && !x.done 过滤已无残留 —— 新事务日志由主进程统一处理。 */
+  assert.ok(!/x\.tmp && !x\.done/.test(s), '不应残留旧恢复页筛选条件');
 });
 
 /* ---------------- D4 清理安装包 ---------------- */

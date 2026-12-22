@@ -910,7 +910,7 @@
     if (danger) info.appendChild(div('tc-danger-tag', cardDangerLabel(dangerOn)));
     card.appendChild(info);
     if (selectMode) return /** @type {any} */ (window).FavBatchUI.decorateCard(card, t, TN, selectMode);
-    makeButtonLike(card, TN(t) + (danger ? '（' + cardDangerLabel(dangerOn) + '）' : ''));
+    const openBtn = h('button', { type: 'button', class: 'tc-open', onclick: (e) => { e.stopPropagation(); openTool(t.id); } }); makeButtonLike(openBtn, TN(t) + (danger ? '（' + cardDangerLabel(dangerOn) + '）' : '')); card.appendChild(openBtn);
     if (danger && !dangerOn) card.appendChild(div('tc-lock', icon('lock')));
     else appendToolStar(card, t, showStar);
     card.addEventListener('click', () => openTool(t.id));

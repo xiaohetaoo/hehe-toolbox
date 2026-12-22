@@ -172,7 +172,9 @@ module.exports = function buildWindowShell({
         preload: path.join(appDir, 'preload.bundle.js'),
         contextIsolation: true, nodeIntegration: false, sandbox: true,
         additionalArguments: [packagedArg],
-        spellcheck: false
+        spellcheck: false,
+        /* 隐藏窗口（冒烟/基准）会被后台定时器节流，逐页 tick 累积到超时；SMOKE 时关闭节流。 */
+        backgroundThrottling: !process.env.HEHE_SMOKE
       }
     });
     const self = win;

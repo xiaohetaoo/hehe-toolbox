@@ -82,7 +82,7 @@ const FREEZE_CSS = \`*,*::before,*::after{animation:none!important;transition:no
 
 async function captureAll(w) {
   await w.webContents.executeJavaScript("window.HolidayBanner = { mount: function () {} }; true", true);
-  await w.webContents.executeJavaScript("(function(){var s=123456789;Math.random=function(){s=(s*1664525+1013904223)>>>0;return s/4294967296};try{Object.defineProperty(crypto,'randomUUID',{value:function(){return '00000000-0000-4000-8000-000000000000'},configurable:true})}catch(e){}try{crypto.getRandomValues=function(a){var x=987654321;for(var i=0;i<a.length;i++){x=(x*1664525+1013904223)>>>0;a[i]=x}return a}}catch(e){}})();true", true);
+  await w.webContents.executeJavaScript("(function(){var s=123456789;Math.random=function(){s=(s*1664525+1013904223)>>>0;return s/4294967296};try{Object.defineProperty(crypto,'randomUUID',{value:function(){return '00000000-0000-4000-8000-000000000000'},configurable:true})}catch(e){}try{crypto.getRandomValues=function(a){var x=987654321;for(var i=0;i<a.length;i++){x=(x*1664525+1013904223)>>>0;a[i]=x}return a}}catch(e){}var RD=Date,FX=Date.UTC(2026,5,15,4,0,0);function FD(){if(!(this instanceof FD))return new RD(FX).toString();if(!arguments.length)return new RD(FX);return new (Function.prototype.bind.apply(RD,[null].concat([].slice.call(arguments))))()}FD.prototype=RD.prototype;FD.now=function(){return FX};FD.parse=RD.parse;FD.UTC=RD.UTC;window.Date=FD})();true", true);
   await w.webContents.insertCSS(FREEZE_CSS);
   const allIds = await w.webContents.executeJavaScript("(window.Registry && window.Registry.all || []).map(function(t){return t.id})", true);
   const only = ${JSON.stringify(process.env.TOOLPX_ONLY || '')};

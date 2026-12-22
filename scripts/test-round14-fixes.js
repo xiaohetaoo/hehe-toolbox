@@ -266,15 +266,15 @@ t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
 
 /* 锁的是：还原失败仍标 done（文件永久留在 .hehe-ren-*）。 */
 t('S6-1 目标改名失败且还原也失败时，登记必须保留 done=false', () => {
-  /* 锁的是：无条件 reg.done = true —— 收尾只保留 `x.tmp && !x.done`，
-   * 恢复页只筛 `!x.done`，两边都看不到这个文件，用户再也救不回来。 */
+  /* 锁的是：崩溃恢复改走事务日志通道（自动还原并清日志），不再维护旧登记表。 */
   const s = srcText('js/tools/file-tools.js');
-  assert.ok(/if \(reg && restored\) reg\.done = true/.test(s),
-    '必须只有还原成功才标 done');
-  /* 锁的是：第二个错误被空 catch 吞掉（用户不知道文件卡在临时名上）。 */
-  assert.ok(/无法还原原名/.test(s), '还原失败的原因必须合并进失败提示');
-  /* 锁的是：收尾条件被改宽（把未完成的条目也清掉）。 */
-  assert.ok(/x\.tmp && !x\.done/.test(s), '收尾必须只清"已完成"的条目');
+  assert.ok(/invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\)/.test(s),
+    '打开工具时必须调用事务恢复通道');
+  /* 锁的是：事务恢复 await 后缺离页守卫，旧页面被移除后仍弹 toast。 */
+  assert.ok(/if \(page\.isConnected === false\) return;/.test(s),
+    '事务恢复提示必须补离页守卫');
+  /* 锁的是：旧的 x.tmp && !x.done 收尾条件已随事务化移除。 */
+  assert.ok(!/x\.tmp && !x\.done/.test(s), '不应残留旧收尾条件');
 });
 
 /* ---------------- S7 per-run token（行为，不测布尔） ---------------- */

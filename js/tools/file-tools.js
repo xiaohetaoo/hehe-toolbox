@@ -13,7 +13,7 @@
 
   const buildFailText = window.FailText.buildFailText;
 
-  const { canWriteOnPage, snapMatches, buildRenamePlan } = window.FileToolsUtil;
+  const { canWriteOnPage, snapMatches, buildRenamePlan, txFailures } = window.FileToolsUtil;
   const collectFiles = (d, r, a) => window.FileToolsUtil.collectFiles(invoke, Channels.CHANNELS.FS.LIST, d, r, a);
   function finishBatchOnPage(page, ok, failures, report) {
     return window.FileToolsUtil.finishBatchOnPage(page, ok, failures, report, toast, T);
@@ -283,13 +283,9 @@
         try {
           prog.set(50);
           const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, plan) || {};
+          if (page.isConnected === false) return;
           ok = r.ok ? plan.length : 0;
-          for (const f of (r.failures || [])) {
-            failures.push({ from: f.from, to: f.to, err: f.err + (f.phase === 'stage' ? T('（暂存阶段）') : T('（提交阶段）')) });
-          }
-          if (r.rollbackFailures && r.rollbackFailures.length) {
-            failures.push({ from: plan[0] && plan[0].from || '', to: '', err: T('回滚时有 ') + r.rollbackFailures.length + T(' 个文件未能还原，请重新打开本工具尝试自动恢复') });
-          }
+          failures.push(...txFailures(r, T, plan[0] && plan[0].from));
           prog.set(100);
         } catch (e) {
           failures.push({ from: '', to: '', err: window.api.errText(e) });
@@ -386,13 +382,9 @@
         const failures = [];
         try {
           const r = await invoke(Channels.CHANNELS.FS.TX_RENAME, plan.map((p) => ({ from: p.path, to: p.newPath }))) || {};
+          if (page.isConnected === false) return;
           ok = r.ok ? plan.length : 0;
-          for (const f of (r.failures || [])) {
-            failures.push({ from: f.from, to: f.to, err: f.err + (f.phase === 'stage' ? T('（暂存阶段）') : T('（提交阶段）')) });
-          }
-          if (r.rollbackFailures && r.rollbackFailures.length) {
-            failures.push({ from: '', to: '', err: T('回滚时有 ') + r.rollbackFailures.length + T(' 个文件未能还原，请重新打开本工具尝试自动恢复') });
-          }
+          failures.push(...txFailures(r, T));
           // 失败明细必须列出来，否则用户不知道半成功状态该怎么处理。
           if (!(await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), T('部分文件未能修改')).catch(() => {})))) return;
           scanBtn.click();

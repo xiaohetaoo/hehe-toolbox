@@ -364,7 +364,7 @@ body {
      只有键盘操作才显示（这正是该伪类的语义） */
 .kb-focusable:focus-visible,
 .nav-item:focus-visible,
-.tool-card:focus-visible,
+.tool-card:focus-visible, .tool-card .tc-open:focus-visible,
 .home-cat:focus-visible,
 .recent-chip:focus-visible,
 .tab:focus-visible,
@@ -913,7 +913,7 @@ html.lite-mode *::after {
   /* 撑满所在格：与 .tool-grid 的 grid-auto-rows: 1fr 一起保证所有卡片等高 */
   height: 100%; box-sizing: border-box;
 }
-.tool-card:hover { border-color: var(--primary); background: var(--hover-fill); transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+.tool-card:hover { border-color: var(--primary); background: var(--hover-fill); transform: translateY(-2px); box-shadow: var(--shadow-hover); } .tool-card .tc-open { position: absolute; inset: 0; z-index: 1; margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; opacity: 0; }
 /* 静态卡片变体：快捷启动等页面复用卡片外观，但卡片本身没有“打开工具”的点击行为，
    只有内部按钮可操作。把布局/光标/悬停语义收在一个类里，避免每个页面写内联样式。 */
 .tool-card--static {
@@ -954,7 +954,7 @@ html.lite-mode *::after {
 .tool-card .tc-name, .tool-card .tc-desc { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .tool-card .tc-name { -webkit-line-clamp: 1; }
 .tool-card .tc-desc { -webkit-line-clamp: 2; }
-.tool-card .tc-star { position: absolute; right: 10px; top: 10px; color: var(--text-3); opacity: 0; transition: opacity 0.15s; }
+.tool-card .tc-star { position: absolute; right: 10px; top: 10px; z-index: 2; color: var(--text-3); opacity: 0; transition: opacity 0.15s; }
 .tool-card:hover .tc-star { opacity: 1; }
 /* fill 必须落在 svg 自身：.icon 自己写了 fill:none，父级 .tc-star.on 的 fill 继承不过去，
    否则收藏后星标只会变橙色描边、永远不填充。 */
@@ -993,7 +993,7 @@ html.lite-mode *::after {
    【为什么保留 :focus-visible】纯 opacity:0 会让键盘用户「聚焦到一个
    看不见的东西」。聚焦时必须与悬停同等可见，否则可访问性倒退。 */
 .tool-card .tc-help {
-  position: absolute; right: 32px; top: 10px; color: var(--text-2); opacity: 0;
+  position: absolute; right: 32px; top: 10px; z-index: 2; color: var(--text-2); opacity: 0;
   width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
   border-radius: 4px; cursor: pointer; transition: opacity 0.15s, color 0.15s, background 0.15s;
 }
@@ -1594,7 +1594,7 @@ label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 
 .tag-green { background: var(--tag-green-bg); color: var(--success-text); }
 .tag-orange { background: var(--tag-orange-bg); color: var(--warning-text); }
 .tag-red { background: var(--tag-red-bg); color: var(--danger-text); }
-.tag-gray { background: var(--page-bg); color: var(--text-3); }
+.tag-gray { background: var(--page-bg); color: var(--text-2); }
 
 /* Toast */
 /* z-index 必须高于 cmdk 遮罩（2000）：两者同级时由 DOM 顺序决定，toast 容器先挂载，

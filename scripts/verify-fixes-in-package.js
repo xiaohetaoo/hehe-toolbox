@@ -44,6 +44,24 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.6：批量重命名接入事务日志与崩溃恢复；隐藏窗口冒烟改用 MessageChannel；
+   * 工具卡透明铺满按钮消除嵌套交互；灰标签对比度与像素基线日期固定。 */
+  '0.14.6': [
+    ['main/ipc-register.js', 'R339 事务重命名 IPC 已注册',
+      (s2) => /require\('\.\.\/ipc\/fs-tx-rename'\)\.register/.test(s2)],
+    ['ipc/fs-tx-rename.js', 'R339 事务通道处理计划执行与崩溃自动恢复',
+      (s2) => /normalizePlan/.test(s2) && /createJournal/.test(s2) && /raw === null|raw == null/.test(s2)],
+    ['js/tools/file-tools.js', 'R339 批量重命名/改后缀走事务通道且恢复走日志',
+      (s2) => /FS\.TX_RENAME, plan\.map\(/.test(s2) && /FS\.TX_RENAME, null/.test(s2)
+        && /page\.isConnected === false\) return;/.test(s2)],
+    ['js/app.js', 'R339 工具卡透明铺满按钮承担打开动作',
+      (s2) => /class: 'tc-open'/.test(s2) && /stopPropagation\(\); openTool\(t\.id\)/.test(s2)],
+    ['lib/smoke-test.js', 'R339 隐藏窗口冒烟用 MessageChannel 让出宏任务',
+      (s2) => /new MessageChannel\(\)/.test(s2)],
+    ['css/app.css', 'R339 工具卡透明按钮与灰标签对比度规则',
+      (s2) => /\.tool-card \.tc-open\s*\{/.test(s2) && /\.tag-gray \{[^}]*var\(--text-2\)/.test(s2)],
+  ],
+
   /* v0.14.5：主窗启动/重载期间也等页面就绪再发事件；托盘工具项判断 false；
    * 托盘 OCR 失败路径删除临时图。 */
   '0.14.5': [

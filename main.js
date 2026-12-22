@@ -8,6 +8,12 @@ const bootMark = bootMarks.mark;
 bootMark('main-start');
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer, session } = require('electron');
 bootMark('electron-loaded');
+/* 冒烟/隐藏窗口模式禁用 Chromium 后台节流，避免逐工具页的 setTimeout(0) 被拉到 1s 级导致冒烟超时。 */
+if (process.env.HEHE_SMOKE) {
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+}
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;

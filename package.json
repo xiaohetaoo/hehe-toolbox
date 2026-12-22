@@ -1,7 +1,7 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@electron/asar": "3.4.1",
+    "axe-core": "^4.10.2",
     "electron": "^43.8.4",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
