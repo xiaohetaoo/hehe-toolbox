@@ -284,11 +284,6 @@
     "over": 3,
     "max": 19
   },
-  "lib/clip-analyze.js": {
-    "lines": 423,
-    "over": 2,
-    "max": 20
-  },
   "lib/expr-eval.js": {
     "lines": 322,
     "over": 3,
