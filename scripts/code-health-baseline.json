@@ -385,9 +385,9 @@
     "max": 41
   },
   "lib/auto-update.js": {
-    "lines": 182,
+    "lines": 97,
     "over": 1,
-    "max": 23
+    "max": 22
   },
   "lib/card-menu.js": {
     "lines": 441,
@@ -410,19 +410,19 @@
     "max": 16
   },
   "lib/cron-expr.js": {
-    "lines": 152,
+    "lines": 173,
     "over": 2,
-    "max": 25
+    "max": 26
   },
   "lib/csv-table.js": {
-    "lines": 255,
+    "lines": 159,
     "over": 1,
     "max": 23
   },
   "lib/diff3-align.js": {
-    "lines": 143,
-    "over": 1,
-    "max": 18
+    "lines": 120,
+    "over": 2,
+    "max": 19
   },
   "lib/dir-move.js": {
     "lines": 376,
@@ -460,7 +460,7 @@
     "max": 26
   },
   "lib/expr-eval.js": {
-    "lines": 383,
+    "lines": 322,
     "over": 3,
     "max": 24
   },
@@ -475,7 +475,7 @@
     "max": 17
   },
   "lib/hotkey.js": {
-    "lines": 176,
+    "lines": 161,
     "over": 1,
     "max": 18
   },
@@ -490,9 +490,9 @@
     "max": 35
   },
   "lib/jwt-debug.js": {
-    "lines": 266,
+    "lines": 300,
     "over": 2,
-    "max": 21
+    "max": 24
   },
   "lib/lan-scan.js": {
     "lines": 294,
@@ -565,7 +565,7 @@
     "max": 36
   },
   "lib/subnet-calc.js": {
-    "lines": 188,
+    "lines": 227,
     "over": 2,
     "max": 19
   },

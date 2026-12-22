@@ -102,6 +102,9 @@ module.exports = [
       'node_modules/**',
       'dist/**',
       'dist-renderer/**',
+      /* TypeScript 源码由 tsc -p tsconfig.node.json 与 check-ts-hygiene.js 单独门禁。 */
+      'src-node/**',
+      'types/**',
       /* build-renderer 生成的预加载单文件包，源码在 preload.js，不按手写源码 lint。 */
       'preload.bundle.js',
       'assets/**',

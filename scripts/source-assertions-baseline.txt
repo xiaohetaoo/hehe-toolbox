@@ -14,6 +14,8 @@
 scripts/assess-split-cost.js | A=1 | B=0 | exact:它把 main.js 的**原文**喂给 espree 解析成 AST（算每个域的行数/依赖/可变状态）。必须读原文 —— 剥掉注释会丢失「===== IPC: xxx =====」这些域标记，而域边界正是从注释里提取的。这不是「用源码字符串断言替代行为测试」，是静态分析工具。
 scripts/bench-startup.js | A=1 | B=0 | exact:冷启动基准读取自己的临时打点文件 boot.tsv，不是项目源码，也不做源码断言
 scripts/build-renderer.js | A=2 | B=0 | exact:首屏打包器必须读每个核心脚本的原始字节按加载顺序拼给 esbuild，并读回输出算哈希；它不做源码文本断言，产物由 test-renderer-bundle 行为校验
+scripts/build-ts.js | A=3 | B=0 | exact:TypeScript→JS 编译器必须读取 .ts 原文、UMD 映射配置与现有产物原文做逐字节新鲜度比对；它不做源码文本断言，输出由 tsc 与行为测试校验
+scripts/check-ts-hygiene.js | A=2 | B=0 | exact:TypeScript 卫生门禁必须读取 src-node 源码原文以检测 any/豁免注释，并读 ts-umd.json 配置；只做静态门禁，不做源码文本断言
 scripts/capture-store-screenshots.js | A=2 | B=0 | exact:读 js/registry.js 提取模块清单（id/name），用于生成 13 张截图的文件名与 showView 参数。这是**读配置数据**，不是源码文本断言 —— 提取结果直接决定截哪些页，可在运行时观察。
 scripts/check-assertion-count.js | A=3 | B=0 | exact:四处 readFileSync 读的都是数据文件不是源码 —— package.json、reports/test-output.log（上一步的测试输出）、scripts/assertions-baseline.json（本守卫自己的基线）（第 4 处是判定分支里再读一次基线，同样是数据文件）；无源码断言
 scripts/check-dependency-audit.js | A=3 | B=0 | exact:依赖审计门禁，读的是 npm audit JSON 报告、依赖豁免清单与 package-lock.json 数据文件，不做任何源码文本断言；这三处都是运行期输入，不能交给会剥注释的 readSrc

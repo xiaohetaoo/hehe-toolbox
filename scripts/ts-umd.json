@@ -1,0 +1,9 @@
+{
+  "lib/diff3-align.ts": "Diff3Align",
+  "lib/cron-expr.ts": "CronExpr",
+  "lib/subnet-calc.ts": "SubnetCalc",
+  "lib/color-utils.ts": "ColorUtils",
+  "lib/jwt-debug.ts": "JwtDebug",
+  "lib/csv-table.ts": "CsvTable",
+  "lib/hotkey.ts": "Hotkey"
+}
