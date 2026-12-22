@@ -29,11 +29,6 @@
     "over": 1,
     "max": 28
   },
-  "js/card-drag.js": {
-    "lines": 635,
-    "over": 3,
-    "max": 33
-  },
   "js/i18n-dict.js": {
     "lines": 1754,
     "over": 0,

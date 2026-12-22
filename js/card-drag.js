@@ -312,8 +312,7 @@
      * 对当前落点相邻的卡片中线留 6px 死区：指针停在两格边界上时手指微抖
      * 不会让占位块在两个位置之间反复横跳。
      */
-    function insertionIndexAt(all, x, y, currentIndex) {
-      if (!all.length) return 0;
+    function groupRows(all) {
       const rows = [];
       for (let i = 0; i < all.length; i++) {
         const r = layoutBoxOf(all[i]);
@@ -326,21 +325,30 @@
         if (r.top < row.top) row.top = r.top;
         if (r.top + r.height > row.bottom) row.bottom = r.top + r.height;
       }
+      return rows;
+    }
+
+    function nearestRow(rows, y) {
+      for (const rw of rows) {
+        if (y >= rw.top && y <= rw.bottom) return rw;
+      }
+      let row = null;
+      let best = Infinity;
+      for (const rw of rows) {
+        let d = 0;
+        if (y < rw.top) d = rw.top - y;
+        else if (y > rw.bottom) d = y - rw.bottom;
+        if (d < best) { best = d; row = rw; }
+      }
+      return row;
+    }
+
+    function insertionIndexAt(all, x, y, currentIndex) {
+      if (!all.length) return 0;
+      const rows = groupRows(all);
       if (y < rows[0].top) return 0;
       if (y > rows[rows.length - 1].bottom) return all.length;
-      let row = null;
-      for (const rw of rows) {
-        if (y >= rw.top && y <= rw.bottom) { row = rw; break; }
-      }
-      if (!row) {
-        let best = Infinity;
-        for (const rw of rows) {
-          let d = 0;
-          if (y < rw.top) d = rw.top - y;
-          else if (y > rw.bottom) d = y - rw.bottom;
-          if (d < best) { best = d; row = rw; }
-        }
-      }
+      const row = nearestRow(rows, y);
       if (!row) return all.length;
       const SLOP = 6;
       for (const it of row.items) {
@@ -397,22 +405,28 @@
       if (moved.length) flip(moved, beforeVisual, 160);
     }
 
-    function finishDrag(s, cancelX, cancelY, swallow) {
+    function releasePointerCapture(el, pointerId) {
+      try {
+        if (el && typeof el.releasePointerCapture === 'function' && typeof pointerId === 'number') {
+          if (typeof el.hasPointerCapture !== 'function' || el.hasPointerCapture(pointerId)) {
+            el.releasePointerCapture(pointerId);
+          }
+        }
+      } catch (e) {}
+    }
+
+    function detachActiveDrag(s) {
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerUp, true);
       if (root && typeof root.removeEventListener === 'function') root.removeEventListener('blur', onWindowBlur);
       try {
         const el0 = s.el;
         if (el0 && typeof el0.removeEventListener === 'function') el0.removeEventListener('lostpointercapture', onLostPointerCapture);
-        if (el0 && typeof el0.releasePointerCapture === 'function' && typeof s.pointerId === 'number') {
-          if (typeof el0.hasPointerCapture !== 'function' || el0.hasPointerCapture(s.pointerId)) {
-            el0.releasePointerCapture(s.pointerId);
-          }
-        }
       } catch (e) {}
-      /* 与 beginDrag 成对：漏掉这一句会让全站从此不能选中任何文字 */
-      document.body.classList.remove('card-dragging-active');
+      releasePointerCapture(s.el, s.pointerId);
+    }
 
+    function settleDraggedElement(s) {
       const el = s.el;
       const ph = s.placeholder;
       el.classList.remove('tool-card-dragging');
@@ -428,57 +442,49 @@
         gridEl.appendChild(el);
       }
       dragging = null;
+    }
+
+    function playDropAnimation(s, cancelX, cancelY) {
+      const el = s.el;
+      const nowRect = rectOf(el);
+      const dropX = Number.isFinite(s.dropX) ? s.dropX : (Number.isFinite(s.lastX) ? s.lastX : cancelX);
+      const dropY = Number.isFinite(s.dropY) ? s.dropY : (Number.isFinite(s.lastY) ? s.lastY : cancelY);
+      if (!(s.originRect && Number.isFinite(dropX) && Number.isFinite(dropY))) return;
+      const dx = (dropX - s.originRect.width / 2) - nowRect.left;
+      const dy = (dropY - s.originRect.height / 2) - nowRect.top;
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+      el.style.transition = 'none';
+      el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      void el.offsetWidth;
+      el.style.transition = 'transform ' + RETURN_MS + 'ms cubic-bezier(.2,.8,.2,1)';
+      el.style.transform = '';
+      const onSettle = (ev) => {
+        if (ev.propertyName !== 'transform') return;
+        el.removeEventListener('transitionend', onSettle);
+        el.style.transition = '';
+      };
+      el.addEventListener('transitionend', onSettle);
+    }
+
+    function notifyReorder() {
+      if (typeof o.onReorder !== 'function') return;
+      try {
+        const ids = cards().map(idOfEl).filter((x) => typeof x === 'string' && x);
+        o.onReorder(ids);
+      } catch (err) { /* 持久化失败不该影响界面 */ }
+    }
+
+    function finishDrag(s, cancelX, cancelY, swallow) {
+      detachActiveDrag(s);
+      /* 与 beginDrag 成对：漏掉这一句会让全站从此不能选中任何文字 */
+      document.body.classList.remove('card-dragging-active');
+      settleDraggedElement(s);
       /* 真的拖过才需要吞 click（只是按下没移动的不吞，否则点不开工具）。
        * 只有 pointerup 收尾才可能紧跟一次浏览器 click；blur / 失联恢复不吞，
        * 否则用户切回来后 400ms 内的正常点击会被莫名吃掉。 */
       if (swallow) swallowUntil = Date.now() + 400;
-
-      /* 落位动画：从"松手处"滑到"最终格位"（短促，不拖沓）
-       *
-       * 【原来这段是空的 —— 注释写了动画，代码一次都没播过】
-       * 原写法是
-       *     el.style.transition = 'none';
-       *     el.style.transform  = 'translate(...)';
-       *     el.style.transform  = '';        ← 与上一行在同一帧被合并
-       *     el.style.transition = '';
-       * 浏览器把同帧内的两次 transform 赋值合并成最后一次（''），于是既没有
-       * 起始位移也没有过渡 —— 松手瞬间跳到位。而且偏移量里 `- w/2 + w/2`
-       * 自己抵消了，只剩 x 方向的一半错误。
-       * 正确做法与上面的 flip() 一致：先落到起始位移、**强制读一次布局**
-       * 让这一帧生效，再清空 transform 交给 transition 滑回去。
-       * 松手坐标优先用 pointerup 的，pointercancel 没有坐标时退回最后一次移动位置。 */
-      const nowRect = rectOf(el);
-      const dropX = Number.isFinite(s.dropX) ? s.dropX : (Number.isFinite(s.lastX) ? s.lastX : cancelX);
-      const dropY = Number.isFinite(s.dropY) ? s.dropY : (Number.isFinite(s.lastY) ? s.lastY : cancelY);
-      if (s.originRect && Number.isFinite(dropX) && Number.isFinite(dropY)) {
-        /* 拖拽期间卡片中心一直对齐指针（见 positionGhost），落位也从那里起算 */
-        const dx = (dropX - s.originRect.width / 2) - nowRect.left;
-        const dy = (dropY - s.originRect.height / 2) - nowRect.top;
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-          el.style.transition = 'none';
-          el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-          void el.offsetWidth;                    // 关键：不读布局，下面的清空会把起始位移一起吃掉
-          el.style.transition = 'transform ' + RETURN_MS + 'ms cubic-bezier(.2,.8,.2,1)';
-          el.style.transform = '';
-          /* 动画结束后清掉内联 transition，恢复 .tool-card 自己的 hover 过渡。
-           * 必须按 propertyName 过滤：class 移除引起的 box-shadow 过渡也会触发
-           * transitionend，用 once 会被它抢先消费掉。 */
-          const onSettle = (ev) => {
-            if (ev.propertyName !== 'transform') return;
-            el.removeEventListener('transitionend', onSettle);
-            el.style.transition = '';
-          };
-          el.addEventListener('transitionend', onSettle);
-        }
-      }
-
-      /* 通知调用方持久化新顺序 */
-      if (typeof o.onReorder === 'function') {
-        try {
-          const ids = cards().map(idOfEl).filter((x) => typeof x === 'string' && x);
-          o.onReorder(ids);
-        } catch (err) { /* 持久化失败不该影响界面 */ }
-      }
+      playDropAnimation(s, cancelX, cancelY);
+      notifyReorder();
     }
 
     function onPointerUp(e) {
@@ -515,6 +521,39 @@
     gridEl.addEventListener('pointerdown', onPointerDown);
     gridEl.addEventListener('dragstart', onDragStart);
 
+    function cleanupDestroyDragState() {
+      if (dragging) {
+        /* 切页/重绘正好发生在拖拽中途时，被拖的卡片在 body 下，占位块还在网格里。
+         * 这里必须把卡片换回占位块，否则页面快照里只剩一个空占位，卡片永久消失。 */
+        try {
+          const ph = (session && session.placeholder) ||
+            (typeof gridEl.querySelector === 'function' ? gridEl.querySelector('.tool-card-placeholder') : null);
+          if (ph && ph.parentElement) ph.parentElement.insertBefore(dragging, ph);
+          else if (dragging.parentElement === document.body) gridEl.appendChild(dragging);
+          if (ph) ph.remove();
+          dragging.classList.remove('tool-card-dragging');
+          dragging.style.transition = '';
+          dragging.style.transform = '';
+          dragging.style.width = '';
+          dragging.style.height = '';
+        } catch (e) {}
+      } else if (session && session.placeholder) {
+        try { session.placeholder.remove(); } catch (e) {}
+      }
+    }
+
+    function clearInlineCardStyles() {
+      /* 让位动画可能还在进行，连带清掉其它卡片上残留的内联 transition/transform */
+      try {
+        for (const c of cards()) {
+          if (c && c.style) {
+            if (c.style.transition) c.style.transition = '';
+            if (c.style.transform) c.style.transform = '';
+          }
+        }
+      } catch (e) {}
+    }
+
     return {
       destroy() {
         gridEl.removeEventListener('pointerdown', onPointerDown);
@@ -533,40 +572,11 @@
           try {
             const el0 = session.el;
             if (el0 && typeof el0.removeEventListener === 'function') el0.removeEventListener('lostpointercapture', onLostPointerCapture);
-            if (el0 && typeof el0.releasePointerCapture === 'function' && typeof session.pointerId === 'number') {
-              if (typeof el0.hasPointerCapture !== 'function' || el0.hasPointerCapture(session.pointerId)) {
-                el0.releasePointerCapture(session.pointerId);
-              }
-            }
           } catch (e) {}
+          releasePointerCapture(session.el, session.pointerId);
         }
-        if (dragging) {
-          /* 切页/重绘正好发生在拖拽中途时，被拖的卡片在 body 下，占位块还在网格里。
-           * 这里必须把卡片换回占位块，否则页面快照里只剩一个空占位，卡片永久消失。 */
-          try {
-            const ph = (session && session.placeholder) ||
-              (typeof gridEl.querySelector === 'function' ? gridEl.querySelector('.tool-card-placeholder') : null);
-            if (ph && ph.parentElement) ph.parentElement.insertBefore(dragging, ph);
-            else if (dragging.parentElement === document.body) gridEl.appendChild(dragging);
-            if (ph) ph.remove();
-            dragging.classList.remove('tool-card-dragging');
-            dragging.style.transition = '';
-            dragging.style.transform = '';
-            dragging.style.width = '';
-            dragging.style.height = '';
-          } catch (e) {}
-        } else if (session && session.placeholder) {
-          try { session.placeholder.remove(); } catch (e) {}
-        }
-        /* 让位动画可能还在进行，连带清掉其它卡片上残留的内联 transition/transform */
-        try {
-          for (const c of cards()) {
-            if (c && c.style) {
-              if (c.style.transition) c.style.transition = '';
-              if (c.style.transform) c.style.transform = '';
-            }
-          }
-        } catch (e) {}
+        cleanupDestroyDragState();
+        clearInlineCardStyles();
         dragging = null;
         session = null;
         /* 【拖拽态必须在这里也摘掉】body.card-dragging-active 上挂着

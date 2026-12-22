@@ -383,3 +383,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 代码健康：`scripts/code-health-baseline.json` 从 25 个超标文件 / 67 个高复杂度函数收紧到 **24 个超标文件 / 63 个高复杂度函数**（357 文件 / 90,582 行），无放宽条目。
 - 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.3 s）、`test-all-tools-render` 240/240、`test-settings-panel` 23/0、`test-super-drop` 17/0、`test-r254-fixes` 6/0 通过。
 - 未完成（如实）：单函数 ≤25 仍有约 24 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R373 高复杂度模块收敛第十九批：23 超标文件 / 60 高复杂度函数（2026-12-23）
+
+- 复杂度收敛：`js/card-drag.js` 3 个超标函数全部清零（最高 33→14），抽出布局行分组与最近行查找、指针捕获释放、拖拽监听解绑、卡片归位、落位动画与重排通知、销毁期拖拽态恢复与内联样式清理；保留 `pointerdown/move/up/cancel` 捕获链、`destroy()` 清理与 `attachFavorites` 回滚行为。
+- 代码健康：`scripts/code-health-baseline.json` 从 24 个超标文件 / 63 个高复杂度函数收紧到 **23 个超标文件 / 60 个高复杂度函数**（357 文件 / 90,592 行），无放宽条目。
+- 验证：`npm run release:verify`、`npm run test:quick` 4/4（20.5 s）、`test-all-tools-render` 240/240、`test-card-drag-flow` 13/0、`test-tab-drag-cleanup` 6/0、`test-tab-drag-reorder` 26/0、`test-fav-batch-wiring` 23/0 通过。
+- 未完成（如实）：单函数 ≤25 仍有约 23 个函数待收敛；`css/app.css` 因并行 WIP 不能覆盖而尚未拆分；启动、并发、状态机与事务故障注入、测试削减与覆盖率/变异/模糊、UI 显示环境回归、PDF.js 升级/更新包签名回滚/8 小时浸泡/四产物重打及外部阻塞项均未完成；未重新打包、未 push、未打 tag、未上传。
