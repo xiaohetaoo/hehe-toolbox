@@ -64,11 +64,6 @@
     "over": 0,
     "max": 15
   },
-  "js/tools/media/video-press.js": {
-    "lines": 563,
-    "over": 3,
-    "max": 31
-  },
   "js/tools/net-tools.js": {
     "lines": 1195,
     "over": 6,
@@ -93,11 +88,6 @@
     "lines": 1470,
     "over": 0,
     "max": 15
-  },
-  "js/tools/target-size.js": {
-    "lines": 577,
-    "over": 3,
-    "max": 56
   },
   "js/tools/text-tools.js": {
     "lines": 859,

@@ -138,6 +138,22 @@ register({ i18n: true,
         const found = (Array.isArray(list) ? list : []).find(it => it && window.JobPrefix.belongsTo(String(it.id || ''), 'prs'));
         if (found) adoptJob(String(found.id));
       }
+      function markCanceledPressRows() {
+        for (let i = 0; i < picker.paths.length; i++) {
+          const row = picker.list.rowAt(i);
+          const tag = row && row.querySelector('.av-tag');
+          const bar = row && row.querySelector('.progress-fill');
+          if (tag && !/tag-(green|red)/.test(tag.className)) {
+            tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = '';
+            if (bar) bar.style.width = '0%';
+          }
+        }
+      }
+      function setPressLeftStatus(leftPage) {
+        if (S.isFinished(status)) return;
+        S.set(status, leftPage !== false ? 'left' : 'cancelled',
+          leftPage !== false ? T('已离开页面，压制已取消') : T('已取消压制，已完成的文件保留'));
+      }
       function cancelRun() {
         if (adoptedId) {
           const id = adoptedId;
@@ -156,15 +172,7 @@ register({ i18n: true,
         running = false;
         try {
           resetPressUi();
-          for (let i = 0; i < picker.paths.length; i++) {
-            const row = picker.list.rowAt(i);
-            const tag = row && row.querySelector('.av-tag');
-            const bar = row && row.querySelector('.progress-fill');
-            if (tag && !/tag-(green|red)/.test(tag.className)) {
-              tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = '';
-              if (bar) bar.style.width = '0%';
-            }
-          }
+          markCanceledPressRows();
           S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
         } catch (e) {}
       }
@@ -194,18 +202,10 @@ register({ i18n: true,
         try {
           resetPressUi();
           /* 取消后行上还挂着「压制中 · libx264」：任务已停，不会再有结果事件来改它 */
-          for (let i = 0; i < picker.paths.length; i++) {
-            const row = picker.list.rowAt(i);
-            const tag = row && row.querySelector('.av-tag');
-            const bar = row && row.querySelector('.progress-fill');
-            if (tag && !/tag-(green|red)/.test(tag.className)) {
-              tag.textContent = T('已取消'); tag.className = 'tag tag-gray av-tag'; tag.title = '';
-              if (bar) bar.style.width = '0%';
-            }
-          }
+          markCanceledPressRows();
           /* 【文案要分清"用户取消"与"离开页面"】原来两种都写「已离开页面」，
            * 用户明明是自己点的取消，却被告知离开了页面。 */
-          if (!S.isFinished(status)) S.set(status, leftPage !== false ? 'left' : 'cancelled', leftPage !== false ? T('已离开页面，压制已取消') : T('已取消压制，已完成的文件保留'));
+          setPressLeftStatus(leftPage);
         } catch (e) {}
       }
       function enterPage() {
@@ -252,6 +252,96 @@ register({ i18n: true,
         running = true; startBtn.disabled = true;
         jobStarted = false; adoptedId = null;
         let unsub = null;
+        function buildPressOpts() {
+          const crfNum = parseInt(crfIn.value, 10);
+          return {
+            vcodec: codecSel.value,
+            /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
+            crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
+            preset: speedSel.value,
+            scale: scaleSel.value,
+            fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,
+            audio: audioSel.value, stripMeta: stripChk.checked
+          };
+        }
+        function paintPressStartTag(tag, j) {
+          if (!tag) return;
+          /* 【把"这次用的哪个编码器"写进标签】
+           * 用户开了硬件加速却没变快时，这一格是唯一能自证的地方。 */
+          const hwName = j.hw ? (j.encoder || 'GPU') : null;
+          tag.textContent = hwName ? (T('压制中 · ') + hwName) : T('压制中');
+          tag.className = 'tag tag-orange av-tag';
+          tag.title = hwName ? (T('正在用硬件编码器 ') + hwName) : T('正在用 CPU 编码');
+        }
+        function applyPressEvent(d) {
+          const j = JSON.parse(d.data);
+          const row = picker.list.rowAt(j.i);
+          if (!row) return;
+          const tag = row.querySelector('.av-tag');
+          const bar = row.querySelector('.progress-fill');
+          if (j.stage === 'start') { paintPressStartTag(tag, j); return; }
+          /* 硬件编码中途失败、已自动改用 CPU：明确告诉用户 */
+          if (j.notice === 'hw-fallback') {
+            if (tag) { tag.textContent = T('压制中 · 已改用 CPU'); tag.className = 'tag tag-orange av-tag'; tag.title = T('硬件编码失败，已自动改用 CPU，文件仍会正常完成'); }
+            return;
+          }
+          if (j.pct != null && bar && !j.done) bar.style.width = (j.pct || 0) + '%';
+          if (j.done && tag) { tag.textContent = j.ok ? T('✓ 完成') : T('✗ 失败'); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
+        }
+        function applyPressResultRow(res, i) {
+          const row = picker.list.rowAt(i);
+          if (!row) return { ok: false, hw: false, fallback: false, save: 0 };
+          const tag = row.querySelector('.av-tag'), errEl = row.querySelector('.av-err'), sizeEl = row.querySelector('.vp-size');
+          if (res.ok) {
+            let pct = 0;
+            if (sizeEl && res.inSize) {
+              pct = Math.max(0, Math.round((1 - res.outSize / res.inSize) * 100));
+              sizeEl.textContent = `${fmtBytes(res.inSize)} → ${fmtBytes(res.outSize)}（-${pct}%）`;
+            }
+            return { ok: true, hw: !!res.hw, fallback: !!res.fellBack, save: Math.max(0, (res.inSize || 0) - (res.outSize || 0)) };
+          }
+          if (res.canceled) {
+            /* 取消产生的占位条目不是失败：标灰已取消，不计入失败数。 */
+            if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
+            if (errEl) errEl.textContent = '';
+            return { ok: false, hw: false, fallback: false, save: 0 };
+          }
+          if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
+          if (errEl) errEl.textContent = res.err;
+          return { ok: false, hw: false, fallback: false, save: 0 };
+        }
+        function showPressResults(r, outDir) {
+          let okN = 0, saveB = 0, hwN = 0, fallbackN = 0;
+          r.results.forEach((res, i) => {
+            const st = applyPressResultRow(res, i);
+            if (st.ok) okN++;
+            if (st.hw) hwN++;
+            if (st.fallback) fallbackN++;
+            saveB += st.save;
+          });
+          /* 【完成语要带上编码器统计】 */
+          const hwInfo = hwN || fallbackN
+            ? T('，硬件编码 {v0} 个{v1}', { v0: hwN, v1: fallbackN ? T('，回退 CPU {v0} 个', { v0: fallbackN }) : '' })
+            : '';
+          const total = r.results.filter(x => !x.canceled).length;
+          /* 【状态必须区分正常完成与取消】按返回的 r.canceled 分支。 */
+          if (r.canceled) {
+            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: total - okN }));
+            if (onScreen) toast(T('已停止压制：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
+          } else {
+            S.set(status, okN === total ? 'done' : 'error', T('完成：成功 {v0} / {v1}{v2}，共节省 {v3}，输出目录 {v4}', { v0: okN, v1: total, v2: hwInfo, v3: fmtBytes(saveB), v4: outDir }));
+            if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: total }), okN === total ? 'success' : (okN ? 'warn' : 'error'));
+          }
+        }
+        function showPressError(e) {
+          /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
+          if (e && e.code === 'CANCELLED') {
+            S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
+            return;
+          }
+          S.set(status, 'error', '✗ ' + window.api.errText(e));
+          if (onScreen) toast(window.api.errText(e), 'error');
+        }
         try {
         const st = await invoke(Channels.CHANNELS.FFMPEG.STATUS).catch(() => ({ ffmpeg: null }));
         /* 【每个 await 之后都要判 token】过期就直接走（finally 会收尾，
@@ -262,7 +352,6 @@ register({ i18n: true,
           window.App.openTool('ffmpeg-setup');
           return;
         }
-        if (runToken !== pressRunSeq) return;
         cancelBtn.disabled = false;
         picker.setLocked(true);
         S.clear(status);
@@ -283,34 +372,7 @@ register({ i18n: true,
              * runJobId 是业务状态（取消按钮用），与 subscribe 内部的 claimedId 用途不同，
              * 两边都要维护。 */
             if (!runJobId) runJobId = jid; else if (jid !== runJobId) return;
-          try {
-            const j = JSON.parse(d.data);
-            const row = picker.list.rowAt(j.i);
-            if (!row) return;
-            const tag = row.querySelector('.av-tag');
-            const bar = row.querySelector('.progress-fill');
-            if (j.stage === 'start') {
-              if (tag) {
-                /* 【把"这次用的哪个编码器"写进标签】
-                 * 用户开了硬件加速却没变快时，这一格是唯一能自证的地方：
-                 * 显示 h264_nvenc 说明显卡在跑，显示 libx264 说明已退回 CPU。
-                 * 不显示的话，那个开关就是个黑盒。 */
-                const hwName = j.hw ? (j.encoder || 'GPU') : null;
-                tag.textContent = hwName ? (T('压制中 · ') + hwName) : T('压制中');
-                tag.className = 'tag tag-orange av-tag';
-                tag.title = hwName ? (T('正在用硬件编码器 ') + hwName) : T('正在用 CPU 编码');
-              }
-              return;
-            }
-            /* 硬件编码中途失败、已自动改用 CPU：明确告诉用户，
-             * 否则他会以为"硬件加速这么慢"，而真相是它没生效。 */
-            if (j.notice === 'hw-fallback') {
-              if (tag) { tag.textContent = T('压制中 · 已改用 CPU'); tag.className = 'tag tag-orange av-tag'; tag.title = T('硬件编码失败，已自动改用 CPU，文件仍会正常完成'); }
-              return;
-            }
-            if (j.pct != null && bar && !j.done) bar.style.width = (j.pct || 0) + '%';
-            if (j.done && tag) { tag.textContent = j.ok ? T('✓ 完成') : T('✗ 失败'); tag.className = 'tag ' + (j.ok ? 'tag-green' : 'tag-red') + ' av-tag'; }
-          } catch (e) {}
+          try { applyPressEvent(d); } catch (e) {}
         });
         /* 【把订阅交给页面级清理，绝不在这里追加 App.onCleanup】
          * pageCleanup 已在 render 时注册，这里只更新它要退订的对象。
@@ -321,74 +383,20 @@ register({ i18n: true,
          *      切走后 ffmpeg 继续写盘而页面没有任何进度与取消入口。 */
         pageUnsub = unsub;
         if (runToken !== pressRunSeq) return;   // 注册订阅后再判一次
-        const crfNum = parseInt(crfIn.value, 10);
         jobStarted = true;
         try {
           const r = await invoke(Channels.CHANNELS.FFMPEG.PRESS, {
             items: picker.paths, outDir,
-            opts: {
-              vcodec: codecSel.value,
-              /* CRF 0 是合法的无损档，不能被 `|| 23` 当成空值吃掉。 */
-              crf: Number.isFinite(crfNum) ? Math.min(51, Math.max(0, crfNum)) : 23,
-              preset: speedSel.value,
-              scale: scaleSel.value,
-              fps: fpsIn.value ? Math.min(120, Math.max(1, parseInt(fpsIn.value) || 30)) : null,
-              audio: audioSel.value, stripMeta: stripChk.checked
-            }
+            opts: buildPressOpts()
           });
           /* 【过期的那趟不许写界面】取消/切页后 pressRunSeq 已经递增，
-           * 这一趟的结果与"完成：成功 N/M"只在上一代页面里有意义；
-           * 写到复用页面的新列表上是串台，toast 更会直接弹给正在看新页的人。 */
+           * 这一趟的结果只在上一代页面里有意义，写到复用页面是串台。 */
           if (runToken !== pressRunSeq) return;
-          let okN = 0, saveB = 0, hwN = 0, fallbackN = 0;
-          r.results.forEach((res, i) => {
-            const row = picker.list.rowAt(i);
-            if (!row) return;
-            const tag = row.querySelector('.av-tag'), errEl = row.querySelector('.av-err'), sizeEl = row.querySelector('.vp-size');
-            if (res.ok) {
-              okN++;
-              if (res.hw) hwN++;
-              if (res.fellBack) fallbackN++;
-              saveB += Math.max(0, (res.inSize || 0) - (res.outSize || 0));
-              if (sizeEl && res.inSize) {
-                const pct = Math.max(0, Math.round((1 - res.outSize / res.inSize) * 100));
-                sizeEl.textContent = `${fmtBytes(res.inSize)} → ${fmtBytes(res.outSize)}（-${pct}%）`;
-              }
-            } else if (res.canceled) {
-              /* 取消产生的占位条目不是失败：标灰已取消，不计入失败数。 */
-              if (tag) { S.set(tag, 'cancelled', T('已取消')); tag.className = 'tag tag-gray av-tag'; }
-              if (errEl) errEl.textContent = '';
-            } else {
-              if (tag) { S.set(tag, 'error', T('✗ 失败')); tag.className = 'tag tag-red av-tag'; }
-              if (errEl) errEl.textContent = res.err;
-            }
-          });
-          /* 【完成语要带上编码器统计】
-           * 「用了几个硬件的、几个退回 CPU 的」都写出来。用户据此判断
-           * 那个开关到底有没有生效，也让"回退"这件事实不被淹没在"成功 N 个"里。 */
-          const hwInfo = hwN || fallbackN
-            ? T('，硬件编码 {v0} 个{v1}', { v0: hwN, v1: fallbackN ? T('，回退 CPU {v0} 个', { v0: fallbackN }) : '' })
-            : '';
-          const total = r.results.filter(x => !x.canceled).length;
-          /* 【状态必须区分正常完成与取消】R284 把这里写死成 'cancelled'：
-           * 正常的全部成功也被标成取消态，与文案「完成：成功 N / N」矛盾。
-           * 按返回的 r.canceled 分支；取消时不弹“压制完成（N/N）”的 success。 */
-          if (r.canceled) {
-            S.set(status, 'cancelled', T('已停止：已完成 {v0} 个，失败 {v1} 个', { v0: okN, v1: total - okN }));
-            if (onScreen) toast(T('已停止压制：已完成 {v0} 个文件仍保留', { v0: okN }), 'warn');
-          } else {
-            S.set(status, okN === total ? 'done' : 'error', T('完成：成功 {v0} / {v1}{v2}，共节省 {v3}，输出目录 {v4}', { v0: okN, v1: total, v2: hwInfo, v3: fmtBytes(saveB), v4: outDir }));
-            if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: total }), okN === total ? 'success' : (okN ? 'warn' : 'error'));
-          }
+          showPressResults(r, outDir);
         } catch (e) {
           /* 「已取消」不是失败，也不该印到用户已切走的页面上。 */
           if (runToken !== pressRunSeq) return;
-          if (e && e.code === 'CANCELLED') {
-            S.set(status, 'cancelled', T('已取消压制，已完成的文件保留'));
-          } else {
-            S.set(status, 'error', '✗ ' + window.api.errText(e));
-            if (onScreen) toast(window.api.errText(e), 'error');
-          }
+          showPressError(e);
         }
         } finally {
           jobStarted = false;
