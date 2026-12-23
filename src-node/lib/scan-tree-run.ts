@@ -136,10 +136,21 @@ function runInline(
   });
 }
 
+/* 仅把「worker 入口未跑起来」的失败判为可回退（ERR_WORKER / MODULE_NOT_FOUND 等）；
+ * 业务错误一律原样抛出，不能回退重跑掩盖真实错误。 */
+function isWorkerStartupFailure(err: unknown): boolean {
+  const e = (err && typeof err === 'object') ? err as { code?: unknown; message?: unknown } : {};
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  if (code.startsWith('ERR_WORKER') || code === 'MODULE_NOT_FOUND') return true;
+  return /Cannot find module|worker_threads is not supported/i.test(msg);
+}
+
 function runWorker(deps: RunScanDeps, WT: WorkerThreadsLike): Promise<ScanResult> {
   const script = path.join(__dirname, 'scan-tree-worker.js');
   return new Promise((resolve, reject) => {
     let settled = false;
+    let gotMessage = false;
     let worker: WorkerLike;
     try {
       worker = new WT.Worker(script, { workerData: { root: deps.root, maxDepth: deps.maxDepth } });
@@ -160,12 +171,14 @@ function runWorker(deps: RunScanDeps, WT: WorkerThreadsLike): Promise<ScanResult
     worker.on('message', (raw: unknown) => {
       if (!isObject(raw) || typeof raw.type !== 'string') return;
       if (raw.type === 'progress' && typeof raw.files === 'number' && typeof raw.totalSize === 'number') {
+        gotMessage = true;
         if (deps.cancelRef.canceled) return;
         const p = raw as unknown as WorkerProgress;
         deps.send('job:progress', { id: deps.id, kind: 'scan', files: p.files, size: p.totalSize });
         return;
       }
       if (raw.type === 'result' && isObject(raw.result)) {
+        gotMessage = true;
         if (deps.cancelRef.canceled) finish(new Error('已取消'));
         else finish(null, raw.result as unknown as ScanResult);
         return;
@@ -176,11 +189,15 @@ function runWorker(deps: RunScanDeps, WT: WorkerThreadsLike): Promise<ScanResult
       }
     });
     worker.on('error', (err: Error) => {
-      finish(deps.cancelRef.canceled ? new Error('已取消') : err);
+      if (deps.cancelRef.canceled) { finish(new Error('已取消')); return; }
+      if (!gotMessage && isWorkerStartupFailure(err)) { finish(new Error('WORKER_UNAVAILABLE')); return; }
+      finish(err);
     });
     worker.on('exit', (code: number) => {
       if (settled) return;
-      finish(deps.cancelRef.canceled ? new Error('已取消') : new Error('目录扫描 worker 异常退出（' + code + '）'));
+      if (deps.cancelRef.canceled) { finish(new Error('已取消')); return; }
+      if (!gotMessage && code !== 0) { finish(new Error('WORKER_UNAVAILABLE')); return; }
+      finish(new Error('目录扫描 worker 异常退出（' + code + '）'));
     });
   });
 }

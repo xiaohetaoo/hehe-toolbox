@@ -62,6 +62,16 @@ function isWorkerMessage(v: unknown): v is WorkerMessage {
   return !!v && typeof v === 'object';
 }
 
+/* 仅把「worker 脚本本身没跑起来」的失败判为可回退；业务异常（权限、文件损坏等）不在此列，
+ * 避免把真实错误吞掉再跑一遍主线程。 */
+function isWorkerStartupFailure(err: unknown): boolean {
+  const e = (err && typeof err === 'object') ? err as { code?: unknown; message?: unknown } : {};
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  if (code.startsWith('ERR_WORKER') || code === 'MODULE_NOT_FOUND' || code === 'ERR_INVALID_ARG_TYPE') return true;
+  return /Cannot find module|worker_threads is not supported|must be a string or URL/i.test(msg);
+}
+
 function loadWorkerThreads(): typeof import('worker_threads') | null {
   try {
     return require('worker_threads') as typeof import('worker_threads');
@@ -129,6 +139,7 @@ function createHashFileMulti(deps: HashDeps) {
     const workerScript = nodePath.join(__dirname, 'hash-worker.js');
     return new Promise((resolve, reject) => {
       let settled = false;
+      let gotMessage = false;
       let worker: import('worker_threads').Worker;
       try {
         worker = new WT.Worker(workerScript, { workerData: { file: p, algos: uniq } });
@@ -149,22 +160,27 @@ function createHashFileMulti(deps: HashDeps) {
       worker.on('message', (raw: unknown) => {
         if (!isWorkerMessage(raw)) return;
         if (raw.type === 'progress' && typeof raw.done === 'number') {
+          gotMessage = true;
           if (cancelRef.canceled) return;
           send('job:progress', { id, kind: 'hash', file: p, done: raw.done, total: size });
           return;
         }
         if (raw.type === 'result' && raw.hex && typeof raw.hex === 'object') {
+          gotMessage = true;
           finish(null, { hex: raw.hex, size: typeof raw.size === 'number' ? raw.size : size });
         }
       });
       worker.on('error', (err: Error) => {
-        if (cancelRef.canceled) finish(new Error('已取消'));
-        else finish(err);
+        if (cancelRef.canceled) { finish(new Error('已取消')); return; }
+        /* 还没收到任何业务消息就报错（如入口加载失败/环境不支持 worker）：视为 worker 不可用回退主线程 */
+        if (!gotMessage && isWorkerStartupFailure(err)) { finish(new Error('WORKER_UNAVAILABLE')); return; }
+        finish(err);
       });
       worker.on('exit', (code: number) => {
         if (settled) return;
-        if (cancelRef.canceled) finish(new Error('已取消'));
-        else finish(new Error('哈希 worker 异常退出（' + code + '）'));
+        if (cancelRef.canceled) { finish(new Error('已取消')); return; }
+        if (!gotMessage && code !== 0) { finish(new Error('WORKER_UNAVAILABLE')); return; }
+        finish(new Error('哈希 worker 异常退出（' + code + '）'));
       });
     });
   }

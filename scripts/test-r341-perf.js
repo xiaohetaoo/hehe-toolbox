@@ -147,12 +147,16 @@ t('R341-6 长表格虚拟滚动：>300 行只渲染视口窗口，滚动按帧�
   try {
     const UiTable = require('../lib/ui-table');
     assert.strictEqual(UiTable.TABLE_VIRTUAL_MIN, 300);
+    /* 假 DOM 也能给出真实行高：每个数据行的第一个 td 用 getBoundingClientRect 报告 53.5px
+     * （浏览器里 tr 的盒子不含 td padding，所以实现量 td 的盒高）。占位行没有 rect 就不算行。 */
+    const ROW_H = 53.5;
     const h = (tag, attrs, ...kids) => {
       const el = new FEl(tag);
       if (attrs && attrs.class) el.className = attrs.class;
       if (attrs && attrs.dataset) el.dataset = attrs.dataset;
       if (attrs && attrs.style) el.style = attrs.style;
       for (const k of kids) if (k != null) el.appendChild(k instanceof FNode ? k : new FText(k));
+      if (tag === 'td') el.getBoundingClientRect = () => ({ height: el.style && el.style.height ? parseFloat(el.style.height) || 0 : ROW_H });
       return el;
     };
     const div = () => new FEl('div');
@@ -168,18 +172,83 @@ t('R341-6 长表格虚拟滚动：>300 行只渲染视口窗口，滚动按帧�
     assert.strictEqual(tbody.children[0].dataset.key, 0, '首屏第一行应是第 0 条');
     const last = tbody.children[tbody.children.length - 1];
     assert.strictEqual(last.className, 'vt-spacer', '底部应有占位行撑高');
-    assert.ok(parseInt(last.children[0].style.height, 10) > 30000, '底部占位行应覆盖未渲染的 900+ 行');
+    /* 首屏实测到 53.5px 后，剩余未渲染行必须按实测高度估算，而不是固定 34px。 */
+    const firstDataCount = tbody.children.length - 1;   // 末尾是底部占位行
+    assert.ok(Math.abs(parseFloat(last.children[0].style.height) - (1000 - firstDataCount) * ROW_H) <= 1,
+      '底部占位行应按实测行高覆盖未渲染行，实际 ' + last.children[0].style.height + '（已渲染 ' + firstDataCount + ' 行）');
+    assert.ok(parseFloat(last.children[0].style.height) > 30000, '底部占位行应覆盖未渲染的 900+ 行');
 
-    wrap.scrollTop = 34 * 500;
+    /* 滚到中部：窗口起点按实测行高累计定位，占位行高度同样按实测值计算。 */
+    wrap.scrollTop = ROW_H * 500;
     wrap.fire('scroll');
     assert.strictEqual(rafQueue.length, 1, '滚动应只在下一帧重绘一次');
     rafQueue.shift()();
     assert.strictEqual(tbody.children[0].className, 'vt-spacer', '滚动到中部后顶部应出现占位行');
-    assert.strictEqual(tbody.children[0].children[0].style.height, ((500 - 12) * 34) + 'px');
+    assert.ok(Math.abs(parseFloat(tbody.children[0].children[0].style.height) - (500 - 12) * ROW_H) <= 1,
+      '顶部占位行应按实测行高计算，实际 ' + tbody.children[0].children[0].style.height);
     assert.strictEqual(tbody.children[1].dataset.key, 488, '窗口应从视口前 12 行开始');
     assert.ok(tbody.children.length < 60, '滚动后仍只保留窗口行与占位行');
+
+    /* 滚到最底：最后一行必须进入窗口，底部不再留占位行。 */
+    const lastKeyBefore = tbody.children[tbody.children.length - 1].dataset.key;
+    assert.notStrictEqual(lastKeyBefore, '999');
+    wrap.scrollTop = 1000 * ROW_H;
+    wrap.fire('scroll');
+    rafQueue.shift()();
+    const dataAtBottom = tbody.children.filter((c) => c.tagName === 'TR' && c.className !== 'vt-spacer');
+    assert.strictEqual(dataAtBottom[dataAtBottom.length - 1].dataset.key, 999, '滚到底后最后一行应可见，实际末行 ' + dataAtBottom[dataAtBottom.length - 1].dataset.key);
+    assert.strictEqual(tbody.children[tbody.children.length - 1].className, '', '最后一行后面不应再有底部占位行');
+    assert.ok(tbody.children[0].className === 'vt-spacer' && parseFloat(tbody.children[0].children[0].style.height) > 40000, '顶部占位行应撑出上方已滚过的内容');
+
+    /* refresh 保持当前滚动位置对应的窗口，不清空重排。 */
     wrap.refresh();
-    assert.strictEqual(tbody.children[1].dataset.key, 488, 'refresh 保持当前滚动窗口，不清空重排');
+    const rowsAfterRefresh = tbody.children.filter((c) => c.className !== 'vt-spacer');
+    assert.strictEqual(rowsAfterRefresh[rowsAfterRefresh.length - 1].dataset.key, 999, 'refresh 后仍停在底部窗口');
+    assert.ok(tbody.children.length < 60, 'refresh 后仍只渲染窗口');
+  } finally {
+    global.requestAnimationFrame = oldRaf;
+    global.document = oldDoc;
+  }
+});
+
+t('R341-6b 虚拟滚动兼容函数 rowKey，窗口未变时滚动不重建 DOM', () => {
+  const rafQueue = [];
+  const oldRaf = global.requestAnimationFrame;
+  const oldDoc = global.document;
+  global.requestAnimationFrame = (fn) => rafQueue.push(fn);
+  global.document = {
+    createTextNode: (t) => new FText(t),
+    createElement: (tag) => new FEl(tag),
+    createDocumentFragment: () => ({
+      isFrag: true, childNodes: [],
+      appendChild(n) { this.childNodes.push(n); return n; },
+    }),
+  };
+  try {
+    const UiTable = require('../lib/ui-table');
+    const h = (tag, attrs, ...kids) => {
+      const el = new FEl(tag);
+      if (attrs && attrs.class) el.className = attrs.class;
+      if (attrs && attrs.dataset) el.dataset = attrs.dataset;
+      if (attrs && attrs.style) el.style = attrs.style;
+      for (const k of kids) if (k != null) el.appendChild(k instanceof FNode ? k : new FText(k));
+      return el;
+    };
+    const wrap = UiTable.renderTable({ h, div: () => new FEl('div'), TT: (k, d) => d || k, NodeCtor: FNode }, {
+      columns: [{ key: 'n', title: 'N' }],
+      rows: Array.from({ length: 400 }, (_, i) => ({ n: i })),
+      rowKey: (r) => 'k-' + r.n,
+    });
+    wrap.clientHeight = 420;
+    const tbody = wrap.children[0].children[1];
+    assert.strictEqual(tbody.children[0].dataset.key, 'k-0', '函数 rowKey 应生效');
+    const firstBefore = tbody.children[0];
+    wrap.scrollTop = 5;
+    wrap.fire('scroll');
+    assert.strictEqual(rafQueue.length, 1);
+    rafQueue.shift()();
+    assert.strictEqual(tbody.children[0], firstBefore, '窗口未变时不应重建已渲染的行节点（焦点/选择不丢）');
+    assert.strictEqual(rafQueue.length, 0, '稳定后不应继续排帧');
   } finally {
     global.requestAnimationFrame = oldRaf;
     global.document = oldDoc;

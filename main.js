@@ -81,7 +81,9 @@ const taskCenter = createTaskCenter({
   progressIntervalMs: 100,
   onEvent: (ev) => {
     if (ev.type === 'task:state' && ev.task.state !== 'queued' && ev.task.state !== 'running') {
-      progressCoalescer.drop(ev.task.id);
+      /* 正常完成先把最后一笔合并中的进度发出去再封存；取消/失败/超时才丢弃未发进度。 */
+      if (ev.task.state === 'succeeded' && typeof progressCoalescer.finish === 'function') progressCoalescer.finish(ev.task.id);
+      else progressCoalescer.drop(ev.task.id);
     }
   },
 });

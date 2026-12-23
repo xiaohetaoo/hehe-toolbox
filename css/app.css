@@ -364,7 +364,7 @@ body {
      只有键盘操作才显示（这正是该伪类的语义） */
 .kb-focusable:focus-visible,
 .nav-item:focus-visible,
-.tool-card:focus-visible, .tool-card .tc-open:focus-visible,
+.tool-card:has(.tc-open:focus-visible),
 .home-cat:focus-visible,
 .recent-chip:focus-visible,
 .tab:focus-visible,

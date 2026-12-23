@@ -85,6 +85,7 @@ scripts/test-fail-text.js | A=1 | B=0 | legacy-source-assertion
 scripts/test-fast-mode.js | A=3 | B=0 | exact:读的两处都不是项目源码 —— ① package.json（JSON 配置，用 JSON.parse）；② scripts/run-tests.js 里 SLOW 白名单那段文本（验证筛选表非空）。这是测试调度器的元信息，不是被测试的实现。
 scripts/test-file-unlock-e2e.js | A=2 | B=0 | e2e-fixture
 scripts/test-fs-ops.js | A=5 | B=0 | exact:迁移自 round2。A=6 是用例读取测试自己生成的临时文件（唯一名/临时名/分片/跨卷复制结果），用于验证「不覆盖已有文件」「跨卷内容正确」这类契约，不是读项目源码
+scripts/test-fs-tx.js | A=1 | B=0 | exact:那 1 处 readFileSync 在 snapshotDir 里读的是用例自己刚创建的临时目录中的文件内容（用来断言回滚/恢复后内容未被覆盖），不是项目源码；本脚本的断言全部针对真实文件系统行为
 scripts/test-hash-results.js | A=1 | B=0 | exact:迁移自 round15 的 3a。结果回填依赖 filePicker 的 rowEnd 回调与真实 DOM，单测只能断言「按路径存进 Map + rowEnd 回填」这个形态；3b 用等价实现验了行为。
 scripts/test-hosts-fallback.js | A=2 | B=0 | e2e-fixture
 scripts/test-hosts-restore.js | A=4 | B=0 | e2e-fixture
@@ -155,6 +156,7 @@ scripts/test-ui-dpi-fixes.js | A=1 | B=0 | exact:那 1 处读的是本测试在 
 scripts/test-ui-prefs-sync.js | A=1 | B=0 | exact:那 1 处用 fs.readFileSync 读 js/channels.js 是为了把它**原样求值**（在最小 window 桩里跑出 window.Channels 再比对，属于行为断言）。不能换成 readSrc：readSrc 会先剥注释，而这里要跑的就是项目里那份 IIFE 原文；剥过注释的文本虽语义等价，却让「求值的是项目里那份」这个前提不再直观。求值前也不需要剥注释 —— 注释本就不参与语义
 scripts/test-version-sync.js | A=5 | B=0 | exact:五处读的全是**配置与文档文件** —— package.json / package-lock.json（用 JSON.parse 校验版本一致）、docs/release-notes/v*.md、index.html。没有一处读项目源码做"实现形态"断言，与 SA-3 的意图（别用源码字符串断言替代行为测试）无关。
 scripts/test-version.js | A=3 | B=0 | exact:三处读的都是用例自己在 %TEMP% 里生成的 package.json 副本（验证 --write 是否落盘、是否只改一行），不是项目源码
+scripts/test-vtable-e2e.js | A=1 | B=0 | e2e-fixture
 scripts/test-win-layout.js | A=1 | B=0 | exact:读 js/tools/win-layout.js 与 js/icons.js 原文核对 Place 的 Win32 常量、图标名是否在库里、三表登记。几何计算的正确性由 vm 沙箱行为断言覆盖（WL1-WL8 共 8 组），此处只锁结构与登记。
 scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。

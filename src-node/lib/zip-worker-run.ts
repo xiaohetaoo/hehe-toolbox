@@ -47,6 +47,16 @@ function codedError(message: string, code?: unknown): CodedError {
   return err;
 }
 
+/* 仅识别「worker 入口脚本本身加载失败」：这类错误返回 null 让调用方回退主线程；
+ * 业务错误（压缩包损坏、路径穿越、目标已存在）一律走 reject 原样抛出。 */
+function isWorkerStartupFailure(err: unknown): boolean {
+  const e = (err && typeof err === 'object') ? err as { code?: unknown; message?: unknown } : {};
+  const code = typeof e.code === 'string' ? e.code : '';
+  const msg = typeof e.message === 'string' ? e.message : '';
+  if (code.startsWith('ERR_WORKER') || code === 'MODULE_NOT_FOUND') return true;
+  return /Cannot find module .*zip-worker|worker_threads is not supported/i.test(msg);
+}
+
 export function runZipWorker(workerData: Record<string, unknown>, opts: RunZipWorkerOpts = {}): Promise<ZipWorkerOutcome | null> {
   if (opts.useWorker === false) return Promise.resolve(null);
   if (process.env.HEHE_ZIP_WORKER === '0') return Promise.resolve(null);
@@ -68,9 +78,14 @@ export function runZipWorker(workerData: Record<string, unknown>, opts: RunZipWo
       if (settled) return;
       settled = true;
       if (timer !== null) { clearTimeout(timer); timer = null; }
-      try { void worker.terminate(); } catch (e) { /* 忽略终止错误 */ }
-      if (err) reject(err);
-      else resolve(value || null);
+      /* 必须等 terminate() 真正结束再向上 reject/resolve：worker 被强杀后退出前仍可能握着
+       * 正在写的文件句柄，调用方（如超时回滚清理 outDir）若立刻删文件会撞 EBUSY/EPERM。 */
+      const done = () => { if (err) reject(err); else resolve(value || null); };
+      try {
+        const t = worker.terminate();
+        if (t && typeof (t as Promise<number>).then === 'function') void (t as Promise<number>).then(done, done);
+        else done();
+      } catch (e) { done(); }
     };
     timer = setTimeout(() => {
       finish(codedError('压缩包处理超时（' + Math.round(timeoutMs / 1000) + ' 秒），已终止后台任务', 'ZIP_WORKER_TIMEOUT'));
@@ -87,10 +102,17 @@ export function runZipWorker(workerData: Record<string, unknown>, opts: RunZipWo
       }
     });
     worker.on('error', (err: Error) => {
-      finish(codedError(err && err.message ? err.message : '压缩包处理失败'));
+      const e = err as Error & { code?: unknown };
+      if (isWorkerStartupFailure(e)) { finish(null, null); return; }
+      finish(codedError(err && err.message ? err.message : '压缩包处理失败', e.code));
     });
     worker.on('exit', (code: number) => {
-      if (!settled) finish(codedError('压缩包后台任务提前退出（代码 ' + code + '）', 'ZIP_WORKER_EXIT'));
+      /* exit 事件触发时 worker 已退出：这里不能再调 terminate 等 Promise 死等（部分 Node 版本在 exit 后 terminate 不 resolve），直接收尾。 */
+      if (!settled) {
+        settled = true;
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+        reject(codedError('压缩包后台任务提前退出（代码 ' + code + '）', 'ZIP_WORKER_EXIT'));
+      }
     });
   });
 }

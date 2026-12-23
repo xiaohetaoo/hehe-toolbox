@@ -734,7 +734,8 @@
       "test-tx-recovery-startup.js",
       "test-suite-runner.js",
       "test-hash-worker.js",
-      "test-state-machine.js"
+      "test-state-machine.js",
+      "test-vtable-e2e.js"
     ]
   }
 }

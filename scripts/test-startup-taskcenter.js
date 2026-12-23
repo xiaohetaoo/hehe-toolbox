@@ -439,4 +439,57 @@ t('R349-10 任务中心分支：监听器异常、同步抛错、排队取消、
   real.dispose();
 });
 
+t('R349-11 正常完成必须 flush 最后一笔合并中的进度再封存；终态快照有界淘汰', async () => {
+  const fake = fakeClock();
+  const out = [];
+  const co = TC.createProgressCoalescer({
+    intervalMs: 100, now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer,
+    emit: (d) => out.push(d),
+  });
+  // 模拟 main.js 接线：succeeded 走 finish，取消/失败走 drop
+  const center = TC.createTaskCenter({
+    now: fake.now, setTimer: fake.setTimer, clearTimer: fake.clearTimer, maxHistory: 60,
+    onEvent: (ev) => {
+      if (ev.type !== 'task:state' || ev.task.state === 'queued' || ev.task.state === 'running') return;
+      if (ev.task.state === 'succeeded') co.finish(ev.task.id);
+      else co.drop(ev.task.id);
+    },
+  });
+  const { OwnerJobMap } = require('../lib/job-owner');
+  const jobs = new OwnerJobMap(() => 1);
+  jobs.attachCenter(center);
+
+  jobs.set('dedupe1', { cancel: () => {} });
+  co.push({ id: 'dedupe1', kind: 'dedupe', files: 1 });
+  await fake.advance(50);
+  co.push({ id: 'dedupe1', kind: 'dedupe', files: 50, phase: 'hash' });
+  jobs.delete('dedupe1'); // 100ms 窗口内完成 → 必须把 files:50 发出去
+  await fake.advance(200);
+  assert.strictEqual(out.length, 2, '完成时最后一笔合并中的进度不得被吞掉，实际 ' + out.length + ' 条');
+  assert.strictEqual(out[1].files, 50);
+  co.push({ id: 'dedupe1', kind: 'dedupe', files: 999 });
+  assert.strictEqual(out.length, 2, '完成后迟到的旧进度仍必须丢弃');
+
+  // 取消仍丢弃未发进度
+  jobs.set('cancel1', { cancel: () => {} });
+  co.push({ id: 'cancel1', done: 1, total: 10 });
+  await fake.advance(20);
+  co.push({ id: 'cancel1', done: 8, total: 10 });
+  jobs.cancelOwnedBy(1);
+  await fake.advance(200);
+  assert.ok(!out.some((d) => d.id === 'cancel1' && d.done === 8), '取消任务不应再发出合并中的进度');
+
+  // 历史记录有界淘汰：200 个终态任务后 total 不超过上限，运行中任务不被淘汰
+  const keep = center.adopt({ id: 'always-running', ownerId: '1' });
+  for (let i = 0; i < 200; i++) {
+    center.adopt({ id: 'hist' + i, ownerId: '1' });
+    center.complete('hist' + i);
+  }
+  assert.ok(center.stats().total <= 65, '终态记录应有界淘汰，实际 total=' + center.stats().total);
+  assert.ok(center.get('always-running') && center.get('always-running').state === 'running', '运行中任务不能被历史淘汰误删');
+  assert.ok(center.get('hist199'), '最近的终态记录仍应保留');
+  center.dispose();
+  void keep;
+});
+
 done();

@@ -44,6 +44,36 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.14.9：事务 blocked 回滚持久化与互斥恢复、任务中心 finish 不丢末笔进度、
+   * ZIP worker 超时回滚与启动失败回退、实测行高虚拟滚动、工具卡焦点环、TS 迁移产物。 */
+  '0.14.9': [
+    ['lib/fs-tx.js', '事务 blocked 项纳入未解决回滚并支持恢复归位',
+      (s2) => /r\.state === 'blocked'/.test(s2) && /function classifyBlocked/.test(s2)
+        && /r\.state === 'committed' \|\| r\.state === 'blocked'/.test(s2)],
+    ['ipc/fs-tx-rename.js', '事务执行与恢复互斥锁及部分恢复日志重写',
+      (s2) => /function withTxLock/.test(s2) && /withTxLock\(journalPath/.test(s2)
+        && /journal\.write\(remaining\)/.test(s2)],
+    ['lib/task-center.js', '进度合并器正常完成 flush 后封存与终态记录有界',
+      (s2) => /function finish\(id\)/.test(s2) && /seal\(id, false\)/.test(s2) && /function pruneRecords/.test(s2)],
+    ['main.js', '主进程正常完成走 progressCoalescer.finish',
+      (s2) => /progressCoalescer\.finish\(ev\.task\.id\)/.test(s2)],
+    ['lib/zip-large.js', 'ZIP worker 解压超时后按快照差集回滚且不碰原文件',
+      (s2) => /function cleanupNewEntries/.test(s2) && /cleanupNewEntries\(fsp, nodePath, outDir, before\)/.test(s2)
+        && /runZipWorker/.test(s2)],
+    ['lib/zip-worker-run.js', 'ZIP worker 超时等待 terminate 完成且入口失败可回退',
+      (s2) => /function isWorkerStartupFailure/.test(s2) && /void worker\.terminate\(\)|worker\.terminate\(\)/.test(s2)
+        && /\.then\(done, done\)/.test(s2)],
+    ['lib/hash-file.js', '文件哈希 worker 入口加载失败回退主线程',
+      (s2) => /function isWorkerStartupFailure/.test(s2) && /WORKER_UNAVAILABLE/.test(s2)],
+    ['lib/ui-table.js', '长表格虚拟滚动按实测行高计算',
+      (s2) => /VIRTUAL_MIN = 300/.test(s2) && /vt-spacer/.test(s2) && /function measureRow/.test(s2)
+        && /function computeWindow/.test(s2)],
+    ['css/app.css', '工具卡焦点环挂在 :has(.tc-open:focus-visible)',
+      (s2) => /\.tool-card:has\(\.tc-open:focus-visible\)/.test(s2)],
+    ['lib/state-machine.js', 'TS 编译的纯状态机模块随包携带',
+      (s2) => /function createStateMachine/.test(s2) && /ILLEGAL_TRANSITION/.test(s2)],
+  ],
+
   /* v0.14.8：R341 主窗即时显示与首屏关键样式、首屏后懒加载、英文词典分片、
    * preload 精简、长表格虚拟滚动与屏幕外卡片跳过布局绘制。 */
   '0.14.8': [

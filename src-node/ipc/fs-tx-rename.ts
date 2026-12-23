@@ -137,6 +137,24 @@ export interface TxRenameIpcHandle {
   journalPath: string;
 }
 
+/* 同一 userData 下事务日志的进程内互斥队列（按 journalPath 分桶，不同 userData 互不阻塞）。
+ * 为什么必须加：启动恢复（首屏后自动跑）、打开批量重命名页时的恢复、以及用户点「执行重命名」
+ * 的 run() 原先并发读写同一个 rename-tx-journal.json：
+ *   · run() 刚把新事务暂存/提交状态写进日志，恢复结束一句 journal.clear() 就把它清成 []，
+ *     随后若崩溃，活动事务的暂存文件彻底失去映射（已实测复现）；
+ *   · 两个并发 run() 也会互相覆盖日志快照。
+ * 串行化后：run() 进行中恢复只排队等它结束，恢复进行中 run() 也不会被清日志打断。
+ * 模块级 Map 保证即便调用方多次调用 register()（含测试重复挂载）也共享同一把锁。 */
+const txLocks = new Map<string, Promise<unknown>>();
+
+export function withTxLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = txLocks.get(key) || Promise.resolve();
+  const next = prev.then(() => fn(), () => fn());
+  /* 队列尾部永远用吞掉错误的版本，避免前一个任务 reject 导致后续任务永远进不来。 */
+  txLocks.set(key, next.then(() => undefined, () => undefined));
+  return next;
+}
+
 export function register(deps: RegisterDeps): TxRenameIpcHandle {
   const { handle, fsp, path, userDataDir } = deps;
   const journalPath = path.join(userDataDir(), 'rename-tx-journal.json');
@@ -147,9 +165,10 @@ export function register(deps: RegisterDeps): TxRenameIpcHandle {
     journal: (records) => journal.write(records),
   });
 
-  /* 启动恢复扫描与 IPC 手动恢复共用同一入口：日志为空是干净状态，幂等返回成功；
-   * 只有全部还原（没有失败、也没有歧义留下的记录）才清空日志，否则保留现场供重试或人工处理。 */
-  async function recoverPending(): Promise<TxRecoverSummary> {
+  /* 启动恢复扫描与 IPC 手动恢复共用同一入口（在互斥锁内执行）：日志为空是干净状态，幂等返回成功；
+   * 只有全部还原（没有失败、也没有歧义留下的记录）才清空日志。
+   * 部分成功时把 remaining 写回日志——已还原项绝不能留在旧日志里，否则下次恢复会按旧状态重新解释它们。 */
+  async function recoverPendingUnlocked(): Promise<TxRecoverSummary> {
     let pending: unknown[];
     try { pending = await journal.read(); }
     catch (err) {
@@ -162,24 +181,41 @@ export function register(deps: RegisterDeps): TxRenameIpcHandle {
     if (!pending.length) return { ok: true, restored: 0, failed: [], remaining: [] };
     const res = await makeTx().recover(pending);
     const remaining = Array.isArray(res.remaining) ? res.remaining : [];
-    if (!res.failed.length && !remaining.length) await journal.clear();
+    if (!res.failed.length && !remaining.length) {
+      await journal.clear();
+    } else {
+      try {
+        await journal.write(remaining);
+      } catch (err) {
+        return {
+          ok: false, restored: res.restored,
+          failed: res.failed.concat([{ from: '', to: '', path: journalPath, err: '事务日志更新失败，剩余记录未落盘：' + errText(err), code: errCode(err, 'FS_TX_JOURNAL_WRITE') }]),
+          remaining,
+        };
+      }
+    }
     return { ok: res.failed.length === 0 && remaining.length === 0, restored: res.restored, failed: res.failed, remaining };
+  }
+
+  function recoverPending(): Promise<TxRecoverSummary> {
+    return withTxLock(journalPath, recoverPendingUnlocked);
   }
 
   handle(CHANNELS.FS.TX_RENAME, async (e, raw) => {
     if (raw == null) return recoverPending();
     const plan = normalizePlan(raw, deps);
-    const tx = makeTx();
-    const result = await tx.run(plan);
-    if (result.validationErrors && result.validationErrors.length) {
-      const e0 = Object.assign(new Error(result.validationErrors[0]), {
-        code: 'FS_TX_INVALID', validationErrors: result.validationErrors,
-      });
-      throw e0;
-    }
-    if (result.ok) return result;
-    /* 回滚成功时 fs-tx 已经把日志清空；有未解决项则保留日志，界面可再次调用恢复。 */
-    return result;
+    /* 路径闸门与参数校验不碰日志，放在锁外快速失败；真正的文件与日志操作在锁内执行。 */
+    return withTxLock(journalPath, async () => {
+      const tx = makeTx();
+      const result = await tx.run(plan);
+      if (result.validationErrors && result.validationErrors.length) {
+        const e0 = Object.assign(new Error(result.validationErrors[0]), {
+          code: 'FS_TX_INVALID', validationErrors: result.validationErrors,
+        });
+        throw e0;
+      }
+      return result;
+    });
   });
 
   return { recoverPending, journalPath };

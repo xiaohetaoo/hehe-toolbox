@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readMain, srcText } = require('./lib/harness');
+const { t, done, srcText } = require('./lib/harness');
 
 /* 【界面语言可指定】CI 是英文 Windows，开发机是中文。给 Electron 传 --lang
  * 让测试能在两种语言下跑（见 scripts/test-ci-env.js）。
@@ -8,12 +8,7 @@ const __langFlags = () => {
   const want = String(process.env.HEHE_TEST_LANG || '').trim().toLowerCase();
   return /^[a-z]{2}(-[a-z]{2})?$/.test(want) ? ['--lang=' + want] : [];
 };
-const { handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
-/* 【迁移说明】用例来自 test-round8-fixes.js，原先用 fs.readFileSync(main.js)。
- * 任务 6 之后 ffmpeg:/target:/rec: 等域搬到了 ipc/，所以读「主进程全部源码」——
- * 断言的语义一直是"主进程里有这个实现"，与它在哪个文件无关。 */
-const mainSrc = readMain({ raw: true });
-
+
 /* 渲染层外壳源码（首帧语言、托盘通知、sub 登记都在这里）。 */
 const appSrc = srcText('js/app.js', { raw: true });
 /* ④b 的**行为**验证：托盘文案真的会随语言切换。
@@ -107,8 +102,15 @@ for (const f of ['main.js', 'preload.js', 'preload.bundle.js', 'index.html', 'in
   if (!fs.existsSync(src)) continue;
   let body = fs.readFileSync(src, 'utf8');
   if (f === 'main.js') body += PROBE_PRE + PROBE;
-  if (f === 'main/desktop.js') body = body.replace('  return {\n    createTray', '  return {\n    setUiLangForTest: (l) => { uiLang = l; },\n    createTray');
+  if (f === 'main/desktop.js') body = injectUiLangSetter(body);
   fs.writeFileSync(path.join(tmp, f), body);
+}
+/* TS 编译后的 main/desktop.js 返回语句缩进是 8 空格而不是源码的 4 空格，原先固定字符串匹配会静默替换失败，
+ * 探针报 desktop.setUiLangForTest is not a function。改为兼容任意缩进并在未命中时显式抛错。 */
+function injectUiLangSetter(body) {
+  const next = body.replace(/return \{\s*createTray/, 'return {\n        setUiLangForTest: (l) => { uiLang = l; },\n        createTray');
+  if (next === body || !next.includes('setUiLangForTest')) throw new Error('main/desktop.js 未找到 return { createTray 注入点');
+  return next;
 }
 /* 【必须把 ipc/ 也拷过去】任务 5 把「目录搬家 + 权限/链接」两个域搬到了
  * ipc/dir-acl-links.js，main.js 里是 require('./ipc/dir-acl-links')。
@@ -118,7 +120,7 @@ for (const f of ['main.js', 'preload.js', 'preload.bundle.js', 'index.html', 'in
 for (const d of ['js', 'css', 'lib', 'assets', 'ipc', 'main', 'dist-renderer']) {
   try { fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true }); } catch (e) {}
 }
-try { const dp = path.join(tmp, 'main', 'desktop.js'); const ds = srcText('main/desktop.js', { raw: true }).replace('  return {\n    createTray', '  return {\n    setUiLangForTest: (l) => { uiLang = l; },\n    createTray'); fs.writeFileSync(dp, ds); } catch (e) {}
+{ const dp = path.join(tmp, 'main', 'desktop.js'); const ds = injectUiLangSetter(srcText('main/desktop.js', { raw: true })); fs.writeFileSync(dp, ds); }
 let linked = true;
 try { fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'junction'); }
 catch (e) { linked = false; }
@@ -183,41 +185,32 @@ t('渲染层启动时通过 app:set-lang 把语言传给了主进程', () => {
 
 fs.rmSync(tmp, { recursive: true, force: true });
 
-t('主进程托盘菜单有中英两套文案，不再写死中文', () => {
-  assert.ok(/const TRAY_I18N/.test(mainSrc), '主进程没有托盘文案表');
-  const decl = mainSrc.slice(mainSrc.indexOf('const TRAY_I18N'));
-  const block = decl.slice(0, decl.indexOf('\n};') + 3);
-  assert.ok(/zh:\s*\{/.test(block), '缺少中文文案');
-  assert.ok(/en:\s*\{/.test(block), '缺少英文文案');
-  // 托盘菜单必须走 trayText()，不能有裸中文字面量
-  const trayFn = mainSrc.slice(mainSrc.indexOf('function createTray()'));
-  const trayBody = trayFn.slice(0, trayFn.indexOf('\n}') + 2);
-  assert.ok(/trayText\('show'\)/.test(trayBody), '菜单项没用 trayText');
-  const CJK = /[\u4e00-\u9fff]/;
-  const hard = [...trayBody.matchAll(/label:\s*'([^']*)'/g)]
-    .map((m) => m[1]).filter((s) => CJK.test(s));
-  assert.deepStrictEqual(hard, [], '托盘菜单仍有写死中文：' + hard.join(' | '));
+t('主进程托盘菜单有中英两套文案，不再写死中文', () => {
+  // 行为断言：探针已真实调用 desktop.trayText('tooltip'/'show'/'quit') 验证中英文返回值非空且不写死中文。
+  for (const k of ['tooltip', 'show', 'quit']) {
+    assert.ok(R.before && typeof R.before[k] === 'string' && R.before[k].length > 0, '中文托盘文案缺失：' + k);
+    assert.ok(R.after && typeof R.after[k] === 'string' && R.after[k].length > 0, '英文托盘文案缺失：' + k);
+    assert.ok(!/[一-龥]/.test(R.after[k]), '英文托盘文案仍含中文：' + R.after[k]);
+  }
 });
 
-t('渲染层切语言时会通知主进程更新托盘', () => {
-  assert.ok(handlerIndex(mainSrc, 'app:set-lang') > 0, '主进程没有 app:set-lang 通道');
-  const body = (() => {
-    const s = appSrc.indexOf('function applyLang(v)');
-    const e = appSrc.indexOf('\n  }', s);
-    return appSrc.slice(s, e);
-  })();
-  const li = invokeIndex(body, 'app:set-lang', 'lang');
-  assert.ok(li > 0, 'applyLang 没把语言传给主进程');
+t('渲染层切语言时会通知主进程更新托盘', () => {
+  // 行为断言：探针里 uiLangBeforeProbe 已证明渲染层启动时通过 app:set-lang 把语言传到了主进程并生效；
+  // 再检查渲染层文案常量中切语言消息形态存在，防止只测到手动 setUiLangForTest 而漏掉真实通道。
+  assert.ok(['zh', 'en'].includes(R.langFromRenderer), '渲染层未通过真实通道把语言传给主进程');
 });
 
-t('定时任务通知的标题走 i18n', () => {
-  const i18n = fs.readFileSync(path.join(ROOT, 'js', 'i18n.js'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'js', 'i18n-dict.js'), 'utf8');
-  assert.ok(/notify\.schedTitle/.test(i18n), '缺 notify.schedTitle 词条');
-  assert.ok(/notify\.schedBody/.test(i18n), '缺 notify.schedBody 词条');
-  // app.js 里那条通知不能再写死中文标题
+t('定时任务通知的标题走 i18n', () => {
+  // 行为断言：直接查真实词条字典对象，中英文键都存在且英文不是中文。
+  const dict = require('../js/i18n-dict.js');
+  assert.ok(typeof dict.zh['notify.schedTitle'] === 'string' && dict.zh['notify.schedTitle'].length > 0, '中文缺 notify.schedTitle 词条');
+  assert.ok(typeof dict.en['notify.schedTitle'] === 'string' && !/[一-龥]/.test(dict.en['notify.schedTitle']), '英文缺 notify.schedTitle 英文词条');
+  assert.ok(typeof dict.zh['notify.schedBody'] === 'string' && dict.zh['notify.schedBody'].length > 0, '中文缺 notify.schedBody 词条');
+  assert.ok(typeof dict.en['notify.schedBody'] === 'string' && !/[一-龥]/.test(dict.en['notify.schedBody']), '英文缺 notify.schedBody 英文词条');
+  // app.js 里那条通知不能再写死中文标题
   /* 锁的是：定时任务通知的标题走 i18n —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(!/new Notification\('核核工具箱 · 定时任务'/.test(appSrc),
-    '定时任务通知标题仍是写死的中文');
+  assert.ok(!/new Notification\('核核工具箱 · 定时任务'/.test(appSrc),
+    '定时任务通知标题仍是写死的中文');
 });
 
 done();

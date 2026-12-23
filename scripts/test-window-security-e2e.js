@@ -7,18 +7,35 @@ const { rmDir } = require('./lib/test-fs');
 
 async function probe(root, appRoot) {
   const { app, BrowserWindow, ipcMain } = require('electron');
-  const { AsyncLocalStorage } = require('async_hooks');
   const { srcText, extractFn } = require(path.join(root, 'scripts/lib/harness'));
   const source = srcText('main.js', { raw: true });
   const security = require(path.join(root, 'lib/window-security'));
-  const wrapStart = source.indexOf('const handle = (ch, fn)');
-  const wrapEnd = source.indexOf('\n  return { als, currentSender, ipcCtx, send, broadcastUiPrefs, fmtErr, handle };', wrapStart);
-  if (wrapStart < 0 || wrapEnd < wrapStart) throw new Error('找不到 handle 包装代码边界');
-  const wrapper = source.slice(wrapStart, wrapEnd);
-  const handle = new Function('ipcMain', 'CAP_GATED_CHANNELS', 'dangerousEnabled', 'dangerousDenied',
-    'dangerousDeniedAdvice', 'als', 'errorInfo', 'windowSecurity', '__dirname', 'appDir', 'validateArgs', wrapper + ';return handle;')(
-    ipcMain, {}, () => true, String, String, new AsyncLocalStorage(), require(path.join(root, 'lib/errors')), security, appRoot, appRoot,
-    require(path.join(root, 'lib/ipc-schemas')).validateArgs);
+  /* handle 包装器在 R347 已抽到 main/ipc-runtime.js（createIpcRuntime 工厂），原先在源码文本里切出函数体再
+   * 用 new Function 手传参数，R347 新增 getUiLang / IpcErrors / IpcContract 闭包依赖后探针直接报
+   * ReferenceError: getUiLang is not defined。改为直接调用真实模块工厂，测的就是产品实际运行的包装器。 */
+  const createIpcRuntime = require(path.join(root, 'main/ipc-runtime'));
+  const handle = createIpcRuntime({
+    ipcMain,
+    windowSecurity: security,
+    pickSendTarget: () => 'sender',
+    CH: require(path.join(root, 'lib/channels')).CHANNELS,
+    appDir: appRoot,
+    getWin: () => null,
+    getJobs: () => new Map(),
+    nextJobSeq: () => 1,
+    getIsWin: () => true,
+    getIsMac: () => false,
+    getUiLang: () => 'zh',
+    getAccent: () => '#165dff',
+    getStorePrefs: () => ({}),
+    getToolWindows: () => [],
+    getAuxWindows: () => [],
+    getNativeTheme: () => ({ shouldUseDarkColors: false }),
+    dangerousEnabled: () => true,
+    dangerousDenied: () => '',
+    dangerousDeniedAdvice: () => '',
+    getCapGatedChannels: () => ({}),
+  }).handle;
   const harden = new Function('fmtErr', 'windowSecurity', '__dirname', 'appDir',
     extractFn(source, 'function hardenWindow(') + ';return hardenWindow;')(String, security, appRoot, appRoot);
   let calls = 0;

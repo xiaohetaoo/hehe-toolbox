@@ -167,7 +167,9 @@ const PROBE = `(async () => {
      * 它会变成退格符 U+0008，整个正则语法错误，executeJavaScript 抛
      * "Script failed to execute"，而真实原因被埋在渲染进程控制台里。
      * 所以这里全部改用 indexOf / includes 做子串判断，不碰反斜杠。 */
-    const needSel = ['.kb-focusable:focus-visible', '.tool-card:focus-visible', '.home-cat:focus-visible', '.nav-item:focus-visible'];
+    /* 工具卡的打开按钮是透明铺满按钮，焦点环必须挂在卡片上（.tool-card:has(.tc-open:focus-visible)）；
+     * 挂在透明按钮自身等于没有焦点提示，所以这里不再要求旧的 .tool-card:focus-visible 选择器。 */
+    const needSel = ['.kb-focusable:focus-visible', '.home-cat:focus-visible', '.nav-item:focus-visible'];
     /* 拼接用 String.fromCharCode(10) 而不是字面量换行：
      * PROBE 是外层模板字符串，写 join（反斜杠 n）会被外层先解析成真正的换行符，
      * 于是渲染进程收到的是 join( <换行> ) —— 字符串没闭合，整个脚本语法错误，
@@ -199,6 +201,22 @@ const PROBE = `(async () => {
 
     // 规则里必须同时有「外圈」和「内圈」两层，否则在圆角卡片上会被边框吃掉
     chk('焦点环是双层（内圈留白 + 外圈主色）', ringValue.split('),').length >= 2, ringValue);
+
+    /* 工具卡焦点可见性：真正聚焦透明打开按钮后，卡片必须出现非 none 的焦点环（R341 修复）。 */
+    App.showView({ type: 'module', moduleId: 'file' });
+    await tick(250);
+    const firstCard = document.querySelector('.tool-card');
+    const openBtn2 = firstCard && firstCard.querySelector('.tc-open');
+    let cardRing = null;
+    if (openBtn2) {
+      openBtn2.focus();
+      await tick(80);
+      const cs = getComputedStyle(firstCard);
+      const bs = getComputedStyle(openBtn2);
+      cardRing = { focused: document.activeElement === openBtn2, cardShadow: cs.boxShadow, buttonOpacity: bs.opacity, buttonShadow: bs.boxShadow };
+    }
+    chk('工具卡打开按钮获得键盘焦点后卡片显示可见焦点环',
+      !!cardRing && cardRing.focused && cardRing.buttonOpacity === '0' && cardRing.cardShadow !== 'none' && cardRing.cardShadow.length > 20, JSON.stringify(cardRing));
   }
 
   // ---- 6b) 工具页内部的次级交互也必须可键盘操作 ----

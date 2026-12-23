@@ -73,7 +73,11 @@ const sevenSrc = read('ipc/seven-zip.js') || read('ipc\\seven-zip.js') || '';
  * 不补这一行，下面「有原子写函数」「有备份中转」两条会永久假红 ——
  * 而假红到最后就是整段校验被忽略。 */
 const atomicSrc = read('lib/atomic-write.js') || read('lib\\atomic-write.js') || '';
-const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, sevenSrc, atomicSrc].join(String.fromCharCode(10));
+/* R387 起升级替换/回滚脚本由 lib/update-scripts.js 纯函数生成，ipc/update.js 只调用它；
+ * 备份名 `.hehe-bak-` 前缀在 lib/temp-names.js 的 writeBak 里定义。不带上这两个文件，
+ * 「writeFileAtomic 有备份中转」「升级脚本启动失败时保留包」会变成假红。 */
+const updateScriptsSrc = read('lib/update-scripts.js') || read('lib\\update-scripts.js') || '';
+const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, updateScriptsSrc, sevenSrc, atomicSrc, tempNamesSrc].join(String.fromCharCode(10));
 
 /* --- 本轮核心修复 --- */
 chk(main.includes('lib/path-guard'), '已引入 path-guard 模块');

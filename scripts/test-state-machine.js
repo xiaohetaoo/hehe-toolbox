@@ -88,12 +88,14 @@ t('SM4 fs-tx 事务状态表覆盖全部七态，非法转移明确为 false', (
     ['staged', 'committing'], ['staged', 'restored'], ['staged', 'blocked'],
     ['committing', 'committed'], ['committing', 'staged'],
     ['committed', 'restored'], ['committed', 'staged'],
+    /* 上次回滚受阻的 blocked 项允许按磁盘实况归位重试（防丢恢复） */
+    ['blocked', 'staged'], ['blocked', 'committed'],
   ];
   for (const [from, to] of legal) assert.strictEqual(tx.canTransitionTx(from, to), true, from + '→' + to + ' 应合法');
   const illegal = [
     ['pending', 'committed'], ['pending', 'restored'], ['staging', 'committing'],
     ['staged', 'pending'], ['committed', 'committing'], ['restored', 'staged'],
-    ['restored', 'pending'], ['blocked', 'staged'], ['blocked', 'restored'],
+    ['restored', 'pending'], ['blocked', 'pending'], ['blocked', 'restored'], ['blocked', 'committing'],
   ];
   for (const [from, to] of illegal) assert.strictEqual(tx.canTransitionTx(from, to), false, from + '→' + to + ' 应非法');
 });

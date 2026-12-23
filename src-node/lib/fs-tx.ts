@@ -90,7 +90,8 @@ export const TX_TRANSITIONS: Record<TxState, readonly TxState[]> = {
   committing: ['committed', 'staged'],
   committed: ['restored', 'staged'],
   restored: [],
-  blocked: [],
+  /* 上次回滚受阻（blocked）留下的暂存项/目标项，下次恢复时按磁盘实况归位到 staged 或 committed 重试。 */
+  blocked: ['staged', 'committed'],
 };
 
 export function canTransitionTx(from: TxState, to: TxState): boolean {
@@ -268,7 +269,10 @@ export function makeFsTx(deps: FsTxDeps) {
     }
   }
 
-  /* 回滚内存中的本次事务。先把预写状态归位到文件真实所在位置。 */
+  /* 回滚内存中的本次事务。先把预写状态归位到文件真实所在位置。
+   * 注意：restoreStaged 失败会把记录置为 'blocked'，这些记录**仍然是未解决项**，
+   * 必须包含在 unresolved 里写回日志；漏掉它们会让日志被清成 []，
+   * 文件却留在 .hehe-tx-* 临时名下，重启后无法找回原名（实测复现）。 */
   async function rollback(records: TxRecord[]): Promise<{ restoreFailures: TxRestoreFailure[]; unresolved: TxRecord[] }> {
     for (const rec of records) {
       if (rec.state === 'staging') { transitionTx(rec, 'pending'); rec.tmp = ''; }
@@ -277,16 +281,24 @@ export function makeFsTx(deps: FsTxDeps) {
     const restoreFailures: TxRestoreFailure[] = [];
     await restoreCommitted(records, new Set<TxSnapshot>(), restoreFailures);
     await restoreStaged(records, restoreFailures);
-    return { restoreFailures, unresolved: records.filter((r) => r.state === 'staged' || r.state === 'committed') };
+    return {
+      restoreFailures,
+      unresolved: records.filter((r) => r.state === 'staged' || r.state === 'committed' || r.state === 'blocked'),
+    };
   }
 
   async function abort(records: TxRecord[], failedRec: TxRecord | undefined, phase: string, err: unknown): Promise<TxRunResult> {
     const { restoreFailures, unresolved } = await rollback(records);
-    /* 尽力把未解决项写回日志；写失败也不能掩盖原始错误。 */
-    try { await journal(snapshot(unresolved)); } catch (e) { /* ignore */ }
+    let journalErr: unknown = null;
+    try { await journal(snapshot(unresolved)); } catch (e) { journalErr = e; }
+    const failures: TxRunFailure[] = [{ from: failedRec ? failedRec.from : '', to: failedRec ? failedRec.to : '', phase, err: errText(err), code: errCode(err, phase === 'stage' ? 'FS_TX_STAGE_FAILED' : 'FS_TX_COMMIT_FAILED') }];
+    if (journalErr) {
+      /* 回滚未解决项没能写进日志：必须显式告知调用方现场可能只剩临时名，不能静默当作已持久化。 */
+      failures.push({ from: '', to: '', phase, err: '回滚未解决项写入事务日志失败，请勿删除 .hehe-tx- 临时文件并检查磁盘：' + errText(journalErr), code: 'FS_TX_JOURNAL_WRITE' });
+    }
     return {
       ok: false, renamed: 0,
-      failures: [{ from: failedRec ? failedRec.from : '', to: failedRec ? failedRec.to : '', phase, err: errText(err), code: errCode(err, phase === 'stage' ? 'FS_TX_STAGE_FAILED' : 'FS_TX_COMMIT_FAILED') }],
+      failures,
       rollbackFailures: restoreFailures, unresolved: snapshot(unresolved),
     };
   }
@@ -334,7 +346,12 @@ export function makeFsTx(deps: FsTxDeps) {
     if (ex.tmp) ctx.entries.push({ ...rec, state: 'staged' });
   }
   async function classifyStaged(rec: TxSnapshot, ex: ExistingState, ctx: RecoverCtx): Promise<void> {
-    if (!ex.tmp) { if (ex.to) ctx.entries.push({ ...rec, state: 'committed' }); return; }
+    if (!ex.tmp) {
+      /* 仅当 tmp 不在、from 也空着、而 to 存在时，才是「旧版崩溃在提交后落盘前」的已提交窗口。
+       * 若 from 已存在（文件已还原回去）而 to 又有文件，to 极可能是外部新文件，绝不能认领去挪动。 */
+      if (ex.to && !ex.from) ctx.entries.push({ ...rec, state: 'committed' });
+      return;
+    }
     /* 原路径 from 又被外部程序占用（例如恢复前别的程序在原名下新建了文件）：
      * 即使 tmp 还在也不能直接 rename 回去覆盖；记为冲突并保留 tmp 与日志。 */
     if (norm(rec.tmp) !== norm(rec.from) && ex.from) { conflict(rec, ctx, '原路径已被其它文件占用，无法自动还原'); return; }
@@ -355,7 +372,22 @@ export function makeFsTx(deps: FsTxDeps) {
     if (ex.to) { ctx.entries.push({ ...rec, state: 'committed' }); return; }
     if (ex.tmp) conflict(rec, ctx, '已提交记录指向的文件不在目标位置');
   }
-  const STATE_HANDLERS: Record<string, StateHandler> = { staging: classifyStaging, staged: classifyStaged, committing: classifyCommitting, committed: classifyCommitted };
+  /* 上次回滚受阻（blocked）的记录：按当前磁盘实况归位。
+   * 与正常 staged/committed 不同，blocked 本身不代表文件确切位置，先看 tmp 再看 to，最后看 from。 */
+  async function classifyBlocked(rec: TxSnapshot, ex: ExistingState, ctx: RecoverCtx): Promise<void> {
+    if (ex.tmp) {
+      if (norm(rec.tmp) !== norm(rec.from) && ex.from) { conflict(rec, ctx, '原路径已被其它文件占用，无法自动还原'); return; }
+      ctx.entries.push({ ...rec, state: 'staged' });
+      return;
+    }
+    if (ex.to) {
+      if (norm(rec.to) !== norm(rec.from) && ex.from) { conflict(rec, ctx, '原路径已被其它文件占用，无法自动还原'); return; }
+      ctx.entries.push({ ...rec, state: 'committed' });
+      return;
+    }
+    if (!ex.from) { conflict(rec, ctx, '暂存文件与目标文件均不存在，无法自动定位数据', rec.tmp || rec.to); }
+  }
+  const STATE_HANDLERS: Record<string, StateHandler> = { staging: classifyStaging, staged: classifyStaged, committing: classifyCommitting, committed: classifyCommitted, blocked: classifyBlocked };
 
   /* 按日志恢复。只信任能由「日志状态 + 磁盘实况」共同证明的位置：
    *   · pending 从未移动过文件，一律跳过（旧实现把它误当已提交，会覆盖别人的源文件）；

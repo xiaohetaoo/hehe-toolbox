@@ -36,6 +36,8 @@ export interface TaskHandle<T> {
 export interface TaskCenterOptions {
   maxConcurrent?: number;
   progressIntervalMs?: number;
+  /** 终态快照最多保留多少条（仅淘汰已结束任务，运行中/排队任务永不淘汰），默认 500。 */
+  maxHistory?: number;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -114,6 +116,9 @@ export interface ProgressCoalescerOptions {
 export interface ProgressCoalescer {
   push(data: unknown): void;
   flush(id?: string): void;
+  /** 正常完成：先把合并窗口里最后一笔 pending 进度发出去，再封存 id（拒绝迟到旧进度）。 */
+  finish(id: string): void;
+  /** 取消/异常：丢弃未发进度并封存 id（迟到旧进度不再发送）。 */
   drop(id: string): void;
   stats(): { sent: number; merged: number; pending: number };
   dispose(): void;
@@ -162,10 +167,21 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
   const setTimer = typeof opts.setTimer === 'function' ? opts.setTimer : defaultTimer;
   const clearTimer = typeof opts.clearTimer === 'function' ? opts.clearTimer : defaultClearTimer;
   const onEvent = typeof opts.onEvent === 'function' ? opts.onEvent : () => {};
+  const maxHistory = Math.max(50, Number(opts.maxHistory) || 500);
   const records = new Map<string, InternalTask>();
   const queue: QueuedTask[] = [];
   let running = 0;
   let seq = 0;
+
+  /* 终态记录有界保留：Map 迭代顺序即插入顺序，只删最早的终态任务。
+   * 原实现 records 只进不出，长跑几万个任务后内存单调上涨。 */
+  function pruneRecords(): void {
+    if (records.size <= maxHistory) return;
+    for (const [id, rec] of records) {
+      if (records.size <= maxHistory) break;
+      if (isTerminal(rec.state)) records.delete(id);
+    }
+  }
 
   const emit = (ev: TaskEvent): void => {
     try { onEvent(ev); } catch (e) { /* 监听器异常不能拖垮任务 */ }
@@ -218,6 +234,7 @@ export function createTaskCenter(opts: TaskCenterOptions = {}): TaskCenter {
     releaseSlot(rec);
     const snap = snapshotOf(rec);
     emit({ type: 'task:state', task: snap });
+    pruneRecords();
     if (ok) rec.resolve?.(value);
     else rec.reject?.(value);
     rec.resolve = undefined;
@@ -534,10 +551,15 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
     for (const key of Array.from(entries.keys())) flush(key);
   }
 
-  function drop(id: string): void {
+  function seal(id: string, discardPending: boolean): void {
     const key = String(id);
     const entry = entries.get(key);
-    if (entry && entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+    if (entry) {
+      if (entry.timer !== null) { clearTimer(entry.timer); entry.timer = null; }
+      /* 正常完成（finish）必须先把窗口内最后一笔进度发出去——否则像 dedupe/lan/dirscan 这类
+       * 只发 job:progress 的任务，最后一笔合并中的进度会被静默吞掉（实测复现）。 */
+      if (!discardPending && entry.hasPending) sendNow(key, entry);
+    }
     entries.delete(key);
     if (dropped.size >= 1000) {
       const first = dropped.values().next().value;
@@ -545,6 +567,9 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
     }
     dropped.add(key);
   }
+
+  function finish(id: string): void { seal(id, false); }
+  function drop(id: string): void { seal(id, true); }
 
   function dispose(): void {
     for (const entry of entries.values()) {
@@ -557,6 +582,7 @@ export function createProgressCoalescer(opts: ProgressCoalescerOptions): Progres
   return {
     push,
     flush,
+    finish,
     drop,
     stats(): { sent: number; merged: number; pending: number } {
       let pending = 0;
