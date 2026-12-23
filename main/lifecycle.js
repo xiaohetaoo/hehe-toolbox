@@ -117,8 +117,11 @@ module.exports = function startLifecycle(ctx) {
             };
             const idleScheduler = (0, startup_profiler_1.createIdleScheduler)({
                 sliceMs: 8,
-                onTask: (id, ms) => { if (ms > 50)
-                    console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms'); },
+                onTask: (id, ms, error) => {
+                    (0, startup_profiler_1.notePostInteractiveTask)(id, ms, error);
+                    if (ms > 50)
+                        console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms');
+                },
             });
             const scheduleIdle = (id, fn, fallbackDelay) => {
                 if (typeof ctx.onHomeInteractiveReady === 'function') {

@@ -15,7 +15,7 @@ interface PathGuardLike {
   checkOverwritable(p: string): { code: string; reason: string } | null;
   canonical(p: string): string;
   resolveInside(dir: string, rel: string): string;
-  ensureDirectoryInsideTracked(outDir: string, rel: string, createdDirs: string[]): string;
+  ensureDirectoryInsideTracked(outDir: string, rel: string, createdDirs: string[]): Promise<string>;
 }
 interface TempNamesLike { cryptTmp(outPath: string): string; tempPathFor(outPath: string, tag: string): string }
 interface FsOpsLike { uniquePath(p: string): Promise<string>; tempPathFor(outPath: string, tag: string): string }
@@ -24,7 +24,24 @@ interface ArchiveGuardLike {
   inspectEntries(raw: unknown[]): { ok: boolean; [k: string]: unknown };
 }
 interface ZipLargeLike {
-  compressIfLarge(o: { paths: string[]; outZip: string; fsp: FspLike; path: PathLike; tempNames: TempNamesLike }): Promise<unknown>;
+  compressIfNeeded(o: { paths: string[]; outZip: string; fsp: FspLike; path: PathLike; tempNames: TempNamesLike }): Promise<unknown>;
+  extractInWorker?(o: { zipPath: string; outDir: string }): Promise<{ outDir: string; entries: number; engine?: string } | null>;
+}
+interface ZipExtractCtxLike {
+  writtenPaths: string[];
+  createdDirs: string[];
+}
+interface ZipExtractModuleLike {
+  createZipExtractContext(o: {
+    outDir: string;
+    fs: typeof import('fs');
+    fsp: FspLike;
+    pathGuard: PathGuardLike;
+    archiveGuard: ArchiveGuardLike;
+    uniqueTarget: (dir: string, name: string) => Promise<string>;
+  }): Promise<ZipExtractCtxLike>;
+  extractZipEntries(ctx: ZipExtractCtxLike, entries: AdmZipEntry[]): Promise<number>;
+  rollbackZipExtract(ctx: ZipExtractCtxLike): Promise<void>;
 }
 interface AdmZipEntry {
   entryName: string;
@@ -81,14 +98,6 @@ interface FsOpsDeps {
   zipLarge?: ZipLargeLike;
 }
 interface FsOpsCtx { nextJobSeq(): number }
-interface ExtractEnv {
-  archiveGuard: ArchiveGuardLike;
-  dirFor: (rel: string) => string;
-  writtenPaths: string[];
-  uniqueTarget: (dir: string, name: string) => Promise<string>;
-  fsp: FspLike;
-}
-
 const lazyRequire = require('../lib/lazy-require');
 const CH = (require('../lib/channels') as { CHANNELS: ChannelsLike }).CHANNELS;
 const FileKind = require('../lib/file-kind') as FileKindLike;
@@ -102,6 +111,7 @@ const { buildDirEntries } = require('../lib/dir-entries') as {
   buildDirEntries: (entries: import('fs').Dirent[], fulls: string[], stats: Map<string, { size: number; mtimeMs: number } | null>) => DirEntry[];
 };
 const fsExists = require('../lib/fs-exists') as { exists(fsp: FspLike, p: string): Promise<boolean> };
+const zipExtract = require('../lib/zip-extract') as ZipExtractModuleLike;
 
 export = function register(ctx: FsOpsCtx, deps: FsOpsDeps) {
   const {
@@ -1149,7 +1159,7 @@ handle(CH.ZIP.COMPRESS, async (e: unknown, paths: unknown, outZip: unknown) => {
   const outNameBad = pathGuard.checkFileName(path.basename(outZip));
   if (outNameBad) throw pathGuard.err(outNameBad.code, outNameBad.reason);
   if (fs.existsSync(outZip)) throw new Error('输出文件已存在，为避免覆盖已拒绝：' + outZip);
-  const largeZip = await zipLarge!.compressIfLarge({ paths: paths as string[], outZip, fsp, path, tempNames });
+  const largeZip = await zipLarge!.compressIfNeeded({ paths: paths as string[], outZip, fsp, path, tempNames });
   if (largeZip) return largeZip;
   const zip: AdmZipInstance = new (AdmZip || lazyRequire('adm-zip'))();
   const names = makeUniqueZipEntryName();
@@ -1168,42 +1178,15 @@ handle(CH.ZIP.COMPRESS, async (e: unknown, paths: unknown, outZip: unknown) => {
   }
   return { outZip, size: (await fsp.stat(outZip)).size };
 });
-async function openExclusiveExtractFile(parentAbs: string, name: string): Promise<{ file: Awaited<ReturnType<FspLike['open']>>; target: string }> {
-  let target!: string;
-  let file: Awaited<ReturnType<FspLike['open']>> | null = null;
-  let attempts = 0, candidateName = path.basename(name);
-  while (!file && attempts < 10000) {
-    target = await uniqueTarget(parentAbs, candidateName);
-    try { file = await fsp.open(target, 'wx'); }
-    catch (e) {
-      if ((e as { code?: string }).code !== 'EEXIST') throw e;
-      const ext = path.extname(name), stem = path.basename(name, ext);
-      candidateName = `${stem}(${++attempts})${ext}`;
-    }
-  }
-  if (!file) throw new Error('无法创建不重名的解压文件：' + name);
-  return { file, target };
-}
-
-async function extractZipEntry(en: AdmZipEntry, env: ExtractEnv): Promise<number> {
-  const name = env.archiveGuard.normalizeName(en.entryName);
-  if (!name || name === '.' || name === './') return 0;
-  if (en.isDirectory) { await env.dirFor(name); return 0; }
-  const parentAbs = await env.dirFor(path.dirname(name) || '.');
-  const data = en.getData();
-  if (data.length !== en.header.size) throw new Error('解压数据大小与条目声明不一致：' + name);
-  const opened = await openExclusiveExtractFile(parentAbs, name);
-  env.writtenPaths.push(opened.target);
-  try { await opened.file.writeFile(data); }
-  finally { await opened.file.close(); }
-  return 1;
-}
-
 handle(CH.ZIP.EXTRACT, async (e: unknown, zipPath: string, outDir: unknown) => {
   if (typeof outDir !== 'string' || !outDir.trim()) throw new Error('解压目标目录不能为空');
   const outProtected = pathGuard.isProtectedForModify(outDir);
   if (outProtected.protected) {
     throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
+  }
+  if (zipLarge && typeof zipLarge.extractInWorker === 'function') {
+    const workerOut = await zipLarge.extractInWorker({ zipPath, outDir });
+    if (workerOut) return workerOut;
   }
   const zip: AdmZipInstance = new (AdmZip || require('adm-zip'))(zipPath);
   const raw = zip.getEntries().map((en) => ({
@@ -1216,24 +1199,12 @@ handle(CH.ZIP.EXTRACT, async (e: unknown, zipPath: string, outDir: unknown) => {
   }));
   const verdict = archiveGuard.inspectEntries(raw);
   if (!verdict.ok) throw new Error('压缩包预检未通过');
-
-  const outDirExisted = fs.existsSync(outDir);
-  await fsp.mkdir(outDir, { recursive: true });
-  const createdDirs: string[] = [];
-  if (!outDirExisted) createdDirs.push(path.resolve(outDir));
-  const dirFor = (rel: string): string => pathGuard.ensureDirectoryInsideTracked(outDir, rel, createdDirs);
-  const writtenPaths: string[] = [];
+  const extractCtx = await zipExtract.createZipExtractContext({ outDir, fs, fsp, pathGuard, archiveGuard, uniqueTarget });
   try {
-    let written = 0;
-    for (const en of zip.getEntries()) {
-      written += await extractZipEntry(en, { archiveGuard, dirFor, writtenPaths, uniqueTarget, fsp });
-    }
+    const written = await zipExtract.extractZipEntries(extractCtx, zip.getEntries());
     return { outDir, entries: written };
   } catch (err) {
-    for (const p of writtenPaths) { try { await fsp.rm(p, { force: true }); } catch (e) {} }
-    for (let i = createdDirs.length - 1; i >= 0; i--) {
-      try { await fsp.rmdir(createdDirs[i]); } catch (e) {}
-    }
+    await zipExtract.rollbackZipExtract(extractCtx);
     throw err;
   }
 });

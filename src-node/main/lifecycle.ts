@@ -1,6 +1,6 @@
 /* 主进程生命周期：测试数据隔离、单实例锁、启动编排、退出清理与崩溃记录入口。 */
 
-import { createIdleScheduler } from '../lib/startup-profiler';
+import { createIdleScheduler, notePostInteractiveTask } from '../lib/startup-profiler';
 
 interface AppLike {
   setPath(name: string, value: string): void;
@@ -168,7 +168,10 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
       };
       const idleScheduler = createIdleScheduler({
         sliceMs: 8,
-        onTask: (id, ms) => { if (ms > 50) console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms'); },
+        onTask: (id, ms, error) => {
+          notePostInteractiveTask(id, ms, error);
+          if (ms > 50) console.warn('[boot] 空闲切片任务过慢：' + id + ' ' + Math.round(ms) + 'ms');
+        },
       });
       const scheduleIdle = (id: string, fn: () => void, fallbackDelay: number): void => {
         if (typeof ctx.onHomeInteractiveReady === 'function') {

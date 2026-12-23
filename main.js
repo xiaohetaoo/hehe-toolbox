@@ -236,6 +236,7 @@ warmUpRun = require('./lib/warmup')({
   storeGet, warmUp,
   sysInfoIpc: ipcReg.sysInfoIpc, fileSearchIpc: ipcReg.fileSearchIpc,
   windowManagerIpc: ipcReg.windowManagerIpc, systemToolsIpc: ipcReg.systemToolsIpc,
+  fileActionsIpc: ipcReg.fileActionsIpc,
 });
 
 startLifecycle({

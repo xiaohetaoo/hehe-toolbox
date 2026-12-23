@@ -226,6 +226,34 @@ t('R318-11 依赖定位缓存：重复查找不反复 spawn where，invalidate �
   assert.strictEqual(calls.filter((x) => x === 'ffmpeg').length, 2);
 });
 
+t('R318-11b 探测缓存带版本号、TTL 与命中统计', () => {
+  let clock = 1000;
+  let version = 'v1';
+  let spawns = 0;
+  const locator = MediaDetect.makeMediaLocator({
+    storeGet: () => null,
+    binDir: () => 'C:\\userdata\\bin',
+    fs: { existsSync: () => false },
+    spawnSync: () => { spawns += 1; return { stdout: 'C:\\tools\\ffmpeg.exe\r\n' }; },
+    version: () => version,
+    ttlMs: 1000,
+    now: () => clock,
+  });
+  assert.strictEqual(locator.findFfmpeg(), 'C:\\tools\\ffmpeg.exe');
+  clock = 1500;
+  assert.strictEqual(locator.findFfmpeg(), 'C:\\tools\\ffmpeg.exe');
+  assert.strictEqual(spawns, 1, 'TTL 内应命中缓存');
+  assert.strictEqual(locator.stats().hits, 1);
+  clock = 2600;
+  assert.strictEqual(locator.findFfmpeg(), 'C:\\tools\\ffmpeg.exe');
+  assert.strictEqual(spawns, 2, '超过 TTL 应重新探测');
+  assert.strictEqual(locator.stats().expired, 1);
+  version = 'v2';
+  assert.strictEqual(locator.findFfmpeg(), 'C:\\tools\\ffmpeg.exe');
+  assert.strictEqual(spawns, 3, '版本号变化应使缓存失效');
+  assert.strictEqual(locator.stats().versionMiss, 1);
+});
+
 t('R318-12 样式与首屏资源约束：无 transition:all，长列表启用 content-visibility，新脚本入 index', () => {
   const css = harness.readText('css/app.css');
   assert.ok(!/transition:\s*all/.test(css), '仍有 transition: all');

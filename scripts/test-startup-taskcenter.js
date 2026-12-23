@@ -94,11 +94,17 @@ t('R349-3 首屏可交互后监测事件循环延迟并写入启动报告', asyn
   assert.strictEqual(mon.isRunning(), true);
   const fn = intervals[0].fn;
   clock = 620; fn();
+  mon.recordTask('tray-hotkey', 80);
+  mon.recordTask('tx-recovery', 20);
   clock = 1050; fn();
+  mon.recordTask('after-done', 999);
   assert.ok(result, '达到时长后应回调汇总');
   assert.strictEqual(result.ticks, 2);
   assert.strictEqual(result.maxDelayMs, 120);
   assert.ok(result.avgLagMs > 0);
+  assert.strictEqual(result.maxTaskMs, 80, '应记录首屏后可交互阶段最长任务耗时');
+  assert.strictEqual(result.taskCount, 2, '结束后不再接纳任务记录');
+  assert.deepStrictEqual(result.slowTasks.map((x) => x.id), ['tray-hotkey'], '只保留慢任务且按耗时排序');
   assert.strictEqual(intervals[0].cleared, true);
   assert.strictEqual(mon.isRunning(), false);
 
@@ -113,6 +119,13 @@ t('R349-3 首屏可交互后监测事件循环延迟并写入启动报告', asyn
   const report = handlers['app:startup-report']();
   assert.ok(report.moduleLoads && typeof report.moduleLoads.count === 'number', '启动报告缺少模块加载追踪');
   assert.ok(Object.prototype.hasOwnProperty.call(report, 'postInteractive'), '启动报告缺少事件循环延迟');
+
+  SP.resetStartupProfilerState();
+  const live = SP.monitorAfterInteractive(1000);
+  SP.notePostInteractiveTask('tx-recovery', 75, '测试异常');
+  const liveSummary = live.stop();
+  assert.ok(liveSummary && liveSummary.maxTaskMs === 75 && liveSummary.slowTasks[0].error === '测试异常', '全局记录应落到活跃监测器');
+  SP.resetStartupProfilerState();
 });
 
 t('R349-4 任务中心并发上限、取消令牌与取消立即生效', async () => {

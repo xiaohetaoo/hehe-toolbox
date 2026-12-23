@@ -117,9 +117,8 @@ export = function register(deps: FileActionsDeps) {
   let detectCache: { at: number; map: Record<string, string | null> | null } = { at: 0, map: null };
   const DETECT_TTL = 30 * 1000;
   const installing = new Set<string>();
-  /* 注册表预热不阻塞启动；用户拖入文件时先用固定路径，几百毫秒后
-   * 的「重新检查 / 设置页」就能看到 App Paths 的结果。 */
-  setTimeout(() => { try { warmRegistry(); } catch (e) { /* 环境不允许时静默 */ } }, 300);
+  /* 注册表预热不阻塞启动；由首屏可交互后的空闲预热调度触发，
+   * 检测函数只读当前缓存；缓存没就绪时先按固定路径返回。 */
 
   function envVal(name: string): string {
     const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase());
@@ -686,4 +685,6 @@ export = function register(deps: FileActionsDeps) {
     emit({ phase: 'error', message: err });
     return { ok: false, fallback: true, officialUrl: app.officialUrl, error: err };
   });
+
+  return { warm: () => warmRegistry().catch(() => {}) };
 };

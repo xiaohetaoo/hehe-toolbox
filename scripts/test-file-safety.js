@@ -26,6 +26,7 @@ function handlers(fsp = fs.promises, tempNames = require('../lib/temp-names')) {
     setLatestCancelable: () => {}, fs, fsp, path, os, crypto, shell: {}, AdmZip, pathGuard,
     tempNames, fsOps: require('../lib/fs-ops'),
     archiveGuard: require('../lib/archive-guard'), uniqueTarget, isOwnTempName: () => false,
+    zipLarge: require('../lib/zip-large'),
   });
   return out;
 }
@@ -230,6 +231,21 @@ t('真实搬家保留切换期间的新内容和源备份', () => temporary(asyn
     assert.strictEqual(await fs.promises.readFile(path.join(src, 'data'), 'utf8'), 'BEFORE');
     assert.ok(result.advice.includes(result.bakPath));
   } finally { policy.validateMove = validateMove; }
+}));
+
+t('zip:extract 大压缩包自动交给 worker 线程并保持返回结构', () => temporary(async root => {
+  const size = 2 * 1024 * 1024 + 65536;
+  const payload = require('crypto').randomBytes(size);
+  const zip = new AdmZip();
+  zip.addFile('big.bin', payload);
+  const zipPath = path.join(root, 'big.zip');
+  zip.writeZip(zipPath);
+  const dest = path.join(root, 'out');
+  const res = await handlers()[CH.ZIP.EXTRACT]({}, zipPath, dest);
+  assert.strictEqual(res.outDir, dest);
+  assert.strictEqual(res.entries, 1);
+  assert.strictEqual(res.engine, 'worker');
+  assert.strictEqual(fs.statSync(path.join(dest, 'big.bin')).size, size);
 }));
 
 done();

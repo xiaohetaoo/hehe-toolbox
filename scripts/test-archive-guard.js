@@ -355,4 +355,152 @@ t('38b archive-guard：normalizeName / resolveTarget 的根目录与边界输入
   assert.strictEqual(AGr.inspectEntries(undefined).ok, true);
 });
 
+t('39 zip worker 解压：嵌套目录、重名冲突保留原文件', async () => {
+  const AdmZip = require(path.join(ROOT, 'node_modules', 'adm-zip'));
+  const zipLarge = require(path.join(ROOT, 'lib', 'zip-large'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zipw-extract-'));
+  try {
+    const outDir = path.join(dir, 'out');
+    fs.mkdirSync(path.join(outDir, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'sub', 'data.txt'), 'OLD');
+    const zipPath = path.join(dir, 'in.zip');
+    const z = new AdmZip();
+    z.addFile('sub/', Buffer.alloc(0));
+    z.addFile('sub/data.txt', Buffer.from('NEW'));
+    z.addFile('top.txt', Buffer.from('TOP'));
+    z.writeZip(zipPath);
+    const res = await zipLarge.extractInWorker({ zipPath, outDir, force: true });
+    assert.ok(res && res.engine === 'worker', '应走 worker 解压');
+    assert.strictEqual(res.entries, 2);
+    assert.strictEqual(await fs.promises.readFile(path.join(outDir, 'sub', 'data.txt'), 'utf8'), 'OLD');
+    assert.strictEqual(await fs.promises.readFile(path.join(outDir, 'sub', 'data(1).txt'), 'utf8'), 'NEW');
+    assert.strictEqual(await fs.promises.readFile(path.join(outDir, 'top.txt'), 'utf8'), 'TOP');
+  } finally { rmDir(dir); }
+});
+
+t('40 zip worker 解压：目录联接触发失败后回滚已写文件', async () => {
+  const AdmZip = require(path.join(ROOT, 'node_modules', 'adm-zip'));
+  const zipLarge = require(path.join(ROOT, 'lib', 'zip-large'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zipw-rollback-'));
+  try {
+    const outDir = path.join(dir, 'out');
+    const outside = path.join(dir, 'outside');
+    fs.mkdirSync(outDir);
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(outDir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+    const zipPath = path.join(dir, 'in.zip');
+    const z = new AdmZip();
+    z.addFile('a.txt', Buffer.from('FIRST'));
+    z.addFile('linked/b.txt', Buffer.from('SECOND'));
+    z.writeZip(zipPath);
+    await assert.rejects(
+      () => zipLarge.extractInWorker({ zipPath, outDir, force: true }),
+      /链接|超出/
+    );
+    assert.ok(!fs.existsSync(path.join(outDir, 'a.txt')), '失败后已写出的 a.txt 应回滚');
+    assert.deepStrictEqual(fs.readdirSync(outside), [], '不能写入联接目录外部');
+  } finally { rmDir(dir); }
+});
+
+t('41 zip worker 解压：路径穿越在创建目标目录前被拒', async () => {
+  const AdmZip = require(path.join(ROOT, 'node_modules', 'adm-zip'));
+  const zipLarge = require(path.join(ROOT, 'lib', 'zip-large'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zipw-traversal-'));
+  try {
+    const outDir = path.join(dir, 'out');
+    const zipPath = path.join(dir, 'evil.zip');
+    const z = new AdmZip();
+    z.addFile('AA/evil.txt', Buffer.from('PAYLOAD'));
+    /* addFile 会自行归一化 ../，这里按等长字节改写条目名，模拟恶意压缩包。 */
+    const rawZip = z.toBuffer();
+    const needle = Buffer.from('AA/evil.txt');
+    const repl = Buffer.from('../evil.txt');
+    for (let at = rawZip.indexOf(needle); at >= 0; at = rawZip.indexOf(needle, at + repl.length)) {
+      repl.copy(rawZip, at);
+    }
+    fs.writeFileSync(zipPath, rawZip);
+    await assert.rejects(
+      () => zipLarge.extractInWorker({ zipPath, outDir, force: true }),
+      (err) => err && /穿越|预检/.test(err.message) && err.code === 'PATH_TRAVERSAL'
+    );
+    assert.ok(!fs.existsSync(outDir), '预检失败不应创建输出目录');
+    assert.ok(!fs.existsSync(path.join(dir, 'evil.txt')), '不得写出压缩包目录');
+  } finally { rmDir(dir); }
+});
+
+t('42 zip worker 压缩：同名文件编号、输出已存在拒绝且清理临时文件', async () => {
+  const AdmZip = require(path.join(ROOT, 'node_modules', 'adm-zip'));
+  const zipLarge = require(path.join(ROOT, 'lib', 'zip-large'));
+  const tempNames = require(path.join(ROOT, 'lib', 'temp-names'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zipw-compress-'));
+  try {
+    const d1 = path.join(dir, 'p1');
+    const d2 = path.join(dir, 'p2');
+    fs.mkdirSync(d1); fs.mkdirSync(d2);
+    const f1 = path.join(d1, 'same.txt');
+    const f2 = path.join(d2, 'same.txt');
+    fs.writeFileSync(f1, 'ONE');
+    fs.writeFileSync(f2, 'TWO');
+    const outZip = path.join(dir, 'out.zip');
+    const res = await zipLarge.compressInWorker({ paths: [f1, f2], outZip, tempNames, force: true });
+    assert.ok(res && res.engine === 'worker', '应走 worker 压缩');
+    const z = new AdmZip(outZip);
+    const names = z.getEntries().map((e) => e.entryName).sort();
+    assert.deepStrictEqual(names, ['same(1).txt', 'same.txt']);
+    const bodies = names.map((n) => z.getEntry(n).getData().toString()).sort();
+    assert.deepStrictEqual(bodies, ['ONE', 'TWO']);
+
+    const existing = path.join(dir, 'existing.zip');
+    fs.writeFileSync(existing, 'KEEP');
+    await assert.rejects(
+      () => zipLarge.compressInWorker({ paths: [f1, f2], outZip: existing, tempNames, force: true }),
+      /输出文件已存在/
+    );
+    assert.strictEqual(await fs.promises.readFile(existing, 'utf8'), 'KEEP', '已有输出文件不能被覆盖');
+    const leftovers = fs.readdirSync(dir).filter((n) => n.includes('.ziptmp-'));
+    assert.deepStrictEqual(leftovers, [], '失败后不应残留临时压缩文件');
+  } finally { rmDir(dir); }
+});
+
+t('43 zip worker 调度阈值与禁用回退', async () => {
+  const zipLarge = require(path.join(ROOT, 'lib', 'zip-large'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zipw-threshold-'));
+  try {
+    const f1 = path.join(dir, 'a.txt');
+    const f2 = path.join(dir, 'b.txt');
+    fs.writeFileSync(f1, 'A'); fs.writeFileSync(f2, 'B');
+    assert.strictEqual(await zipLarge.shouldUseWorkerCompress({ paths: [f1] }), false, '单个小文件应留在主线程');
+    assert.strictEqual(await zipLarge.shouldUseWorkerCompress({ paths: [f1, f2] }), true, '多源压缩应走 worker');
+    const zipPath = path.join(dir, 'small.zip');
+    const AdmZip = require(path.join(ROOT, 'node_modules', 'adm-zip'));
+    const z = new AdmZip(); z.addFile('a.txt', Buffer.from('A')); z.writeZip(zipPath);
+    assert.strictEqual(await zipLarge.extractInWorker({ zipPath, outDir: path.join(dir, 'o') }), null, '小压缩包应留在主线程');
+    assert.strictEqual(await zipLarge.compressInWorker({ paths: [f1, f2], outZip: path.join(dir, 'x.zip'), tempNames: require(path.join(ROOT, 'lib', 'temp-names')), force: true, useWorker: false }), null, '显式禁用应返回 null 回退');
+    assert.ok(!fs.existsSync(path.join(dir, 'x.zip')));
+
+    /* 超过 2MB 的压缩包自动交给 worker 解压。 */
+    const crypto = require('crypto');
+    const bigZip = path.join(dir, 'big.zip');
+    const zBig = new AdmZip();
+    zBig.addFile('big.bin', crypto.randomBytes(2 * 1024 * 1024 + 65536));
+    zBig.writeZip(bigZip);
+    assert.ok(fs.statSync(bigZip).size >= zipLarge.ZIP_WORKER_MIN_BYTES, '测试包应达到 worker 阈值');
+    const bigOut = path.join(dir, 'bigout');
+    const bigRes = await zipLarge.extractInWorker({ zipPath: bigZip, outDir: bigOut });
+    assert.ok(bigRes && bigRes.engine === 'worker', '大压缩包应自动走 worker 解压');
+    assert.strictEqual(bigRes.entries, 1);
+    assert.strictEqual(fs.statSync(path.join(bigOut, 'big.bin')).size, 2 * 1024 * 1024 + 65536);
+  } finally { rmDir(dir); }
+});
+
+t('44 zip worker 入口与执行器可直接引用', () => {
+  const runner = require('../lib/zip-worker-run');
+  const extractLib = require('../lib/zip-extract');
+  assert.strictEqual(typeof runner.runZipWorker, 'function');
+  assert.ok(runner.ZIP_WORKER_MIN_BYTES > 0);
+  assert.strictEqual(typeof extractLib.createZipExtractContext, 'function');
+  assert.strictEqual(typeof extractLib.extractZipEntries, 'function');
+  assert.ok(fs.existsSync(path.join(ROOT, 'lib', 'zip-worker.js')), 'worker 入口脚本应存在');
+});
+
 done();

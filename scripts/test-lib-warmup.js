@@ -48,6 +48,20 @@ t('W3 一个域都没有 warm 时直接返回，不启动预热', () => {
   assert.strictEqual(calls.length, 0);
 });
 
+t('W4 超级拖拽检测预热作为可选任务排队，仍受轻量模式约束', () => {
+  const calls = [];
+  const fn = createWarmUpNow({
+    storeGet: () => false,
+    warmUp: (tasks, opts) => calls.push({ tasks, opts }),
+    sysInfoIpc: { warm: () => 'sys' },
+    fileActionsIpc: { warm: () => 'super' },
+  });
+  fn();
+  assert.strictEqual(calls.length, 1);
+  assert.deepStrictEqual(calls[0].tasks.map((x) => x.name), ['sys-info', 'super-drop-detect']);
+  assert.strictEqual(calls[0].tasks[1].warm(), 'super');
+});
+
 t('D1 dev-shot 导出函数且不自动执行', () => {
   assert.strictEqual(typeof runDevShot, 'function');
 });

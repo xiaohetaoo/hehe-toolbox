@@ -48,12 +48,21 @@ export interface ProbeCache<T> {
   stats(): ProbeCacheStats;
 }
 
+export interface PostInteractiveTaskRecord {
+  id: string;
+  ms: number;
+  at: number;
+  error?: string;
+}
 export interface PostInteractiveSummary {
   durationMs: number;
   intervalMs: number;
   ticks: number;
   maxDelayMs: number;
   avgLagMs: number;
+  maxTaskMs: number;
+  taskCount: number;
+  slowTasks: PostInteractiveTaskRecord[];
 }
 export interface PostInteractiveOptions {
   durationMs?: number;
@@ -66,6 +75,7 @@ export interface PostInteractiveOptions {
 export interface PostInteractiveMonitor {
   stop(): PostInteractiveSummary | null;
   isRunning(): boolean;
+  recordTask(id: string, ms: number, error?: string): void;
 }
 
 export interface IdleSchedulerOptions {
@@ -281,6 +291,9 @@ export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}):
   let ticks = 0;
   let maxDelayMs = 0;
   let totalLagMs = 0;
+  let maxTaskMs = 0;
+  let taskCount = 0;
+  let slowTaskRecords: PostInteractiveTaskRecord[] = [];
   let done = false;
   let handle: unknown = null;
 
@@ -291,7 +304,25 @@ export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}):
       ticks,
       maxDelayMs: round2(maxDelayMs),
       avgLagMs: ticks > 0 ? round2(totalLagMs / ticks) : 0,
+      maxTaskMs: round2(maxTaskMs),
+      taskCount,
+      slowTasks: slowTaskRecords.slice(),
     };
+  }
+
+  function recordTask(id: string, ms: number, error?: string): void {
+    if (done) return;
+    const safeMs = Number.isFinite(ms) ? Math.max(0, Number(ms)) : 0;
+    const taskId = String(id || 'task');
+    taskCount += 1;
+    if (safeMs > maxTaskMs) maxTaskMs = safeMs;
+    if (safeMs >= 50 || error) {
+      const rec: PostInteractiveTaskRecord = { id: taskId, ms: round2(safeMs), at: round2(Math.max(0, now() - startedAt)) };
+      if (error) rec.error = String(error);
+      slowTaskRecords.push(rec);
+      slowTaskRecords.sort((a, b) => b.ms - a.ms);
+      if (slowTaskRecords.length > 10) slowTaskRecords = slowTaskRecords.slice(0, 10);
+    }
   }
 
   function finish(): void {
@@ -321,6 +352,7 @@ export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}):
       return buildSummary();
     },
     isRunning(): boolean { return !done; },
+    recordTask,
   };
 }
 
@@ -337,6 +369,12 @@ export function monitorAfterInteractive(durationMs = 5000): PostInteractiveMonit
     },
   });
   return activePostMonitor;
+}
+
+/** 记录首屏可交互后 5 秒窗口内的任务耗时（空闲切片、启动任务等）。 */
+export function notePostInteractiveTask(id: string, ms: number, error?: string): void {
+  if (!activePostMonitor || !activePostMonitor.isRunning()) return;
+  try { activePostMonitor.recordTask(id, ms, error); } catch (e) { /* 观测失败不影响任务 */ }
 }
 
 export function getStartupDiagnostics(): { moduleLoads: ModuleLoadSummary; postInteractive: PostInteractiveSummary | null } {
