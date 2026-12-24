@@ -918,7 +918,7 @@ const CHECKS_BY_VERSION = {
       (s2) => /snap\.ok !== true/.test(s2) && /snap\.danger\.caps/.test(s2)],
     ['lib/tray-actions.js', 'C2 托盘快捷项清单在共享模块里（不是 main.js 写死）',
       (s2) => /module\.exports = api/.test(s2) && /defaultOn/.test(s2)],
-    ['js/super-drop.js', 'C3 「选择其他程序」按 filePaths 数组取结果（不是按字符串）',
+    ['js/super-drop-parts.js', 'C3 「选择其他程序」按 filePaths 数组取结果（不是按字符串）',
       (s2) => /filePaths/.test(s2)],
     ['lib/super-drop-prefs.js', 'C4 打开方式偏好按格式收敛（自定义程序只对它那类生效）',
       (s2) => /function normalize\(/.test(s2) && /function set\(/.test(s2)],
@@ -1201,7 +1201,7 @@ const CHECKS_BY_VERSION = {
       (s2) => /function validateArgs\(channel, args\)/.test(s2) && /BAD_KEYS/.test(s2)],
     ['main/ipc-runtime.js', 'R324 统一 handle 包装层接入 validateArgs',
       (s2) => /validateArgs\(ch, args\)/.test(s2) && /argCheck\.code/.test(s2)],
-    ['js/super-drop.js', 'R324 拖入 PDF 预览同样关闭 eval',
+    ['js/super-drop-parts.js', 'R324 拖入 PDF 预览同样关闭 eval',
       (s2) => /getDocument\(\{ data: bytes, isEvalSupported: false \}\)/.test(s2)],
   ],
 

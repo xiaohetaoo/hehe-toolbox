@@ -591,6 +591,7 @@
       "js/drop-open.js",
       "js/paste-drop.js",
       "js/super-drop.js",
+      "js/super-drop-parts.js",
       "js/tools/open-check.js",
       "lib/drop-route.js",
       "lib/file-kind.js",

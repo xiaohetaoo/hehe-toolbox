@@ -45,6 +45,7 @@
       'lib/super-drop-prefs.js',
       'lib/open-check.js',
       'lib/clip-analyze.js',
+      'js/super-drop-parts.js',
       'js/super-drop.js',
       'js/drop-open.js',
       'js/clip-actions.js',

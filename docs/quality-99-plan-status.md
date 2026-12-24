@@ -659,3 +659,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-own-files-ipc.js`（4 条行为测试）：覆盖 `fs:own-delete` 的缺路径/非自有文件拒绝、不存在的自有文件 forget、目录 recursive 保护；覆盖 `fs:own-rename` 的缺参/非自有/跨目录/非法文件名/受保护目标拒绝、同路径幂等、目标已存在拒绝，以及成功改名后归属登记迁移。
 - `scripts/features.json` 登记新测试；`test-features-map` 9/0、`test-source-assertions` 7/0。未 push、未打 tag、未上传。
+
+
+### R413 拆分超级拖拽卡片零件模块（2026-12-24）
+
+- 新增 `js/super-drop-parts.js`（675 行），从 `js/super-drop.js` 拆出打开方式下拉框、预览框、更多菜单、兼容安装页与安装流程；卡片零件不持有跨卡片状态，当前卡片通过 `getActive()` 读取，文案、应用目录与状态展示由主文件注入，`window.SuperDropParts.createParts(deps)` 暴露工厂。`js/super-drop.js` 1415→774 行。
+- `js/lazy-libs.js` 的 `dropOps` 组按顺序先加载 `js/super-drop-parts.js`；`scripts/lib/harness.js` 登记伴生源文件；`scripts/features.json` 登记新文件；`scripts/verify-fixes-in-package.js` 的两条检查改查零件文件；代码健康基线收紧为 6 个超标文件（379 文件 / 92540 行 / 0 个复杂度>15 函数）。
+- 验证：`npm run release:verify` 通过；`test-super-drop.js` 17/0、`test-super-drop-e2e.js` 70/0、`test-r341-perf.js` 8/0、`test-settings-panel.js` 23/0、`test-ipc-channels.js` 9/0、`test-i18n-coverage.js` 17/0、`test-code-health-gate.js` 3/0。未 push、未打 tag、未上传。
