@@ -654,3 +654,8 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 同步更新 `scripts/lib/harness.js`（设置页伴生源文件）、`scripts/features.json`、`scripts/check-dist-freshness.js`、`scripts/verify-fixes-in-package.js`（A15b）、`scripts/test-i18n-coverage.js`、`scripts/test-ipc-channels.js`、`scripts/test-settings-panel.js`、`scripts/test-maintainability-ratchets.js`（巨型文件按单文件计数）。
 - 新增 `scripts/test-system-extra.js`（8 条行为测试）：覆盖笔记 PDF 净化（脚本/事件属性/危险协议）、路径保护与窗口销毁、剪贴板图片按真实 MIME 落盘/越权读取拒绝/删除统计、Win11 右键菜单命令与 gbk 状态解析。
 - 验证：`release:verify` 通过；全量快速集 356 脚本 / 3910 条全部通过（140.8s，环境跳过 test-dir-move-e2e）；`test-ui-prefs-e2e` 7/0、`test-danger-jump` 23/0。未 push、未打 tag、未上传。
+
+### R412 补 own-files IPC 行为测试（2026-12-24）
+
+- 新增 `scripts/test-own-files-ipc.js`（4 条行为测试）：覆盖 `fs:own-delete` 的缺路径/非自有文件拒绝、不存在的自有文件 forget、目录 recursive 保护；覆盖 `fs:own-rename` 的缺参/非自有/跨目录/非法文件名/受保护目标拒绝、同路径幂等、目标已存在拒绝，以及成功改名后归属登记迁移。
+- `scripts/features.json` 登记新测试；`test-features-map` 9/0、`test-source-assertions` 7/0。未 push、未打 tag、未上传。
