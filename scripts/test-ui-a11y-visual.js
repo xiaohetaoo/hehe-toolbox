@@ -210,14 +210,21 @@ const PRELUDE = `(function () {
       return (hi + 0.05) / (lo + 0.05);
     }
     const accents = new Set();
-    for (const sheet of document.styleSheets) {
-      let rules;
-      try { rules = sheet.cssRules; } catch (e) { continue; }
+    /* R400 样式拆成 @import 分片后顶层表的 cssRules 只有 CSSImportRule，
+     * 主题选择器在 rule.styleSheet 里，必须递归展开才能测到全部强调色。 */
+    const visitRules = (rules) => {
+      if (!rules) return;
       for (const rule of rules) {
+        if (rule.styleSheet) {
+          try { visitRules(rule.styleSheet.cssRules); } catch (e) {}
+        }
         if (!rule.selectorText) continue;
         const mm = /html\\[data-accent=['"]([a-z0-9-]+)['"]\\]/.exec(rule.selectorText);
         if (mm) accents.add(mm[1]);
       }
+    };
+    for (const sheet of document.styleSheets) {
+      try { visitRules(sheet.cssRules); } catch (e) {}
     }
     const list = [''].concat([...accents].sort());
     const pairs = [

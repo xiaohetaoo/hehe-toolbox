@@ -115,6 +115,24 @@ const PROBE = `(async function () {
   const tick = (ms) => new Promise(r => setTimeout(r, ms || 0));
   const out = { checks: [] };
   const chk = (n, ok, d) => out.checks.push({ n, ok: !!ok, d: d == null ? null : String(d) });
+  /* R400 把样式拆成 css/app.css 的 @import 分片；Chromium 里顶层 link 表的
+   * cssRules 只有 CSSImportRule，选择器在 r.styleSheet 里，必须递归展开。 */
+  const cssHasSelector = (needle) => {
+    const seen = new Set();
+    const visit = (sheet) => {
+      if (!sheet || seen.has(sheet)) return false;
+      seen.add(sheet);
+      let rules = null;
+      try { rules = sheet.cssRules; } catch (e) { return false; }
+      if (!rules) return false;
+      for (const r of rules) {
+        if ((r.selectorText || '').indexOf(needle) >= 0) return true;
+        if (r.styleSheet && visit(r.styleSheet)) return true;
+      }
+      return false;
+    };
+    return [...document.styleSheets].some(visit);
+  };
 
   // ---- A1: 文件夹递归展开 ----
   const ex = await window.ui.expandDroppedPaths([window.__TREE]);
@@ -138,11 +156,7 @@ const PROBE = `(async function () {
   // 渲染条件由自动化测试的源码断言覆盖。
   const noteText = window.i18n.t('tool.bodyNotTranslated');
   chk('A2 英文提示文案已定义', !!(noteText && noteText.length), String(noteText).slice(0, 40));
-  let hasStyle = false;
-  for (const s of document.styleSheets) {
-    try { if ([...s.cssRules].some(r => (r.selectorText || '').indexOf('.tool-i18n-note') >= 0)) { hasStyle = true; break; } }
-    catch (e) {}
-  }
+  const hasStyle = cssHasSelector('.tool-i18n-note');
   chk('A2 提示样式已定义', hasStyle);
 
   // ---- A4: 滚轮守卫 ----
@@ -226,11 +240,7 @@ const PROBE = `(async function () {
     '显示「' + txt + '」→ 估 ' + estSec + ' 秒（把 1.2s 空白算进去会到 ~7s）');
 
   // ---- B2: 拖入文件夹时的样式类存在 ----
-  let hasDirStyle = false;
-  for (const sh of document.styleSheets) {
-    try { if ([...sh.cssRules].some(r => (r.selectorText || '').indexOf('.dragover-dir') >= 0)) { hasDirStyle = true; break; } }
-    catch (e) {}
-  }
+  const hasDirStyle = cssHasSelector('.dragover-dir');
   chk('B2 拖入目录的区分样式已定义', hasDirStyle);
   // 拖拽区实例上应有 dragover 监听（通过 dropzone 构造后能加类来验证）
   const dz = window.ui.dropzone({ onFiles: () => {} });

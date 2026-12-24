@@ -635,3 +635,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 效果：生产首屏样式从 1 个入口 + 7 个串行 `@import` 请求合并为 1 个请求，样式字节减少约 46%；隐藏窗口启动基准（3 次）中位数 1418→1404 ms、P90 1430→1420 ms，属于小幅改善，不是决定性提升。
 - 同步更新 check-renderer-bundle.js（新增 B7：与源码同步、无残留 `@import`、预算与引用检查）、perf-budget.json（dist-renderer/app.min.css 100000 B）、check-dist-freshness.js 与 erify-reproducible.js。验证：uild:renderer、check-renderer-bundle 7/0、	est-perf-budget 5/0、erify-reproducible 通过、	est-r341-perf 8/0、	est-tray-i18n 7/0。
 - 未完成（如实）：剩余 8 个超标文件、i18n 拆分、全量测试/覆盖率/浸泡、重新打包等仍未完成；未 push、未打 tag、未上传。
+
+### R409 修复样式分片后的测试扫描盲区（2026-12-24）
+
+- scripts/test-improvements-a.js 的 A2/B2 原先只遍历顶层 `document.styleSheets` 的 `cssRules`；R400 把样式拆成 `css/app.css` 的 `@import` 分片后，顶层只有 `CSSImportRule`，导致这两条在英文 CI 环境（`test-ci-env`）稳定失败。现改为递归展开 `rule.styleSheet` 并做循环保护。
+- scripts/test-ui-a11y-visual.js 的强调色扫描同样只扫顶层表，拆分后只测到默认主题；改为递归展开后实际覆盖全部强调色并通过。
+- 验证：`test-improvements-a.js` 中英文各 26/0，`test-ci-env.js` 英文环境全部通过，`test-ui-a11y-visual.js` 11/0，`test-keyboard-a11y.js` 24/0。仅测试修复，无产品行为与版本变化；未 push、未打 tag、未上传。
