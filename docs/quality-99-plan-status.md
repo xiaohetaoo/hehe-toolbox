@@ -733,3 +733,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-seven-zip.js`（5 条，7Z1–7Z5）：密码参数空值裸 `-p` 与引号双写转义；STATUS 引擎探测；COMPRESS 空列表/非字符串/缺输出/已存在不覆盖/非法分卷拒绝，自动补 `.7z`、加密头 `-mhe=on` 与分卷 `-v10m` 参数，无密码不附加加密开关，非零退出报末两行，异常信息密码脱敏且保留错误码；LIST 解析多行 `-slt`、total、密码透传与非零错误提示。
 - 登记 `scripts/features.json`；test-seven-zip 5/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
+
+
+### R425 补系统工具域行为测试（2026-12-24）
+
+- 新增 `scripts/test-system-tools.js`（7 条，ST1–ST7）：WiFi 配置中英文输出解析、空列表提示与查看密码参数/字段解析；TTS 音色列表缓存与 force、单对象/坏 JSON 容错；朗读 5000 字上限、引号转义、语速与音量夹取、任务取消与 error/exit 清理通知；WAV 导出路径/字数/受保护目录前置拒绝、临时文件原子替换与失败清理；服务列表状态映射、单对象/坏 JSON；服务启停动作/换行服务名/停止授权/关键服务黑名单拦截及 sc 非零和输出含失败报错；电源计划解析与 `/setactive` 透传。
+- 登记 `scripts/features.json`；test-system-tools 7/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
