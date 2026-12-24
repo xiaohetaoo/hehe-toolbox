@@ -9,22 +9,6 @@ const { normalizePowerShell } = require('../lib/ps-path');
 const { sanitizeCmdError } = require('../lib/cmd-sanitize');
 const fsExists = require('../lib/fs-exists');
 const tempNames = require('../lib/temp-names');
-function errorCode(err) {
-    if (err && typeof err === 'object' && 'code' in err) {
-        const code = err.code;
-        if (typeof code === 'string' || typeof code === 'number')
-            return code;
-    }
-    return undefined;
-}
-function errorLabel(err) {
-    const code = errorCode(err);
-    if (code !== undefined)
-        return String(code);
-    if (err && typeof err === 'object' && 'message' in err)
-        return String(err.message || '');
-    return String(err);
-}
 function errorText(err) {
     if (err && typeof err === 'object' && 'message' in err) {
         return String(err.message || '');
@@ -121,7 +105,9 @@ async function moveFile(src, dst) {
         return { moved: true, copied: false };
     }
     catch (err) {
-        if (errorCode(err) === 'EXDEV') {
+        const labelOf = (e) => (e && typeof e === 'object'
+            ? (e.code || e.message) : e);
+        if (err && typeof err === 'object' && 'code' in err && err.code === 'EXDEV') {
             const st = await fsp.stat(src);
             if (st.isDirectory()) {
                 await fsp.cp(src, dst, { recursive: true, force: true });
@@ -132,7 +118,7 @@ async function moveFile(src, dst) {
                 }
                 const rmErr = await fsp.rm(src, { recursive: true, force: true }).catch((e) => e);
                 if (rmErr)
-                    console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + errorLabel(rmErr) + '）');
+                    console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + labelOf(rmErr) + '）');
                 return { moved: true, copied: true, srcLeftBehind: Boolean(rmErr) };
             }
             await fsp.copyFile(src, dst);
@@ -144,7 +130,7 @@ async function moveFile(src, dst) {
             }
             const rmErr2 = await fsp.rm(src, { force: true }).catch((e) => e);
             if (rmErr2)
-                console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + errorLabel(rmErr2) + '）');
+                console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + labelOf(rmErr2) + '）');
             return { moved: true, copied: true, srcLeftBehind: Boolean(rmErr2) };
         }
         throw err;

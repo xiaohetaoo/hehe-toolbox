@@ -43,19 +43,6 @@ interface MoveResult {
   srcLeftBehind?: boolean;
 }
 
-function errorCode(err: unknown): string | number | undefined {
-  if (err && typeof err === 'object' && 'code' in err) {
-    const code = (err as { code?: unknown }).code;
-    if (typeof code === 'string' || typeof code === 'number') return code;
-  }
-  return undefined;
-}
-function errorLabel(err: unknown): string {
-  const code = errorCode(err);
-  if (code !== undefined) return String(code);
-  if (err && typeof err === 'object' && 'message' in err) return String((err as { message?: unknown }).message || '');
-  return String(err);
-}
 function errorText(err: unknown): string {
   if (err && typeof err === 'object' && 'message' in err) {
     return String((err as { message?: unknown }).message || '');
@@ -148,7 +135,9 @@ async function moveFile(src: string, dst: string): Promise<MoveResult> {
     await fsp.rename(src, dst);
     return { moved: true, copied: false };
   } catch (err) {
-    if (errorCode(err) === 'EXDEV') {
+    const labelOf = (e: unknown): unknown => (e && typeof e === 'object'
+      ? ((e as { code?: unknown }).code || (e as { message?: unknown }).message) : e);
+    if (err && typeof err === 'object' && 'code' in err && (err as { code?: unknown }).code === 'EXDEV') {
       const st = await fsp.stat(src);
       if (st.isDirectory()) {
         await fsp.cp(src, dst, { recursive: true, force: true });
@@ -158,7 +147,7 @@ async function moveFile(src: string, dst: string): Promise<MoveResult> {
           throw new Error('跨盘搬运失败：目录复制后目标不存在');
         }
         const rmErr = await fsp.rm(src, { recursive: true, force: true }).catch((e: unknown) => e);
-        if (rmErr) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + errorLabel(rmErr) + '）');
+        if (rmErr) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + labelOf(rmErr) + '）');
         return { moved: true, copied: true, srcLeftBehind: Boolean(rmErr) };
       }
       await fsp.copyFile(src, dst);
@@ -169,7 +158,7 @@ async function moveFile(src: string, dst: string): Promise<MoveResult> {
         throw new Error('跨盘搬运失败：复制后大小不符（源 ' + st.size + ' / 目标 ' + (dstSt ? dstSt.size : 0) + '）');
       }
       const rmErr2 = await fsp.rm(src, { force: true }).catch((e: unknown) => e);
-      if (rmErr2) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + errorLabel(rmErr2) + '）');
+      if (rmErr2) console.warn('[fs] 跨盘搬运：目标已就位但源删除失败，源仍保留：' + src + '（' + labelOf(rmErr2) + '）');
       return { moved: true, copied: true, srcLeftBehind: Boolean(rmErr2) };
     }
     throw err;
