@@ -18,12 +18,10 @@
  * 确认实现里确实是这个公式（两边互相印证）。
  */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, readText } = require('./lib/harness');
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readText(rel);
 
 /* 与实现同源的换算（见下方 CP5 的源码印证） */
 function colorRefOf(r, g, b) {

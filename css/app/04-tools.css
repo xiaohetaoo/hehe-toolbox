@@ -1,0 +1,531 @@
+/* ============ 工具页通用 ============ */
+/* 【窄窗要能换行】标题 + 说明 + 收藏按钮原来是一条不许折的 flex 行：
+ * 内容区只剩 220px（200% 缩放下最小窗口就是这个宽度）时，收藏按钮被挤到
+ * 视口外而且点不到，长说明也被压成一条竖线。允许换行并让文字块可收缩。 */
+.tool-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.tool-header > div:not(.th-icon):not(.th-star) { min-width: 0; flex: 1 1 160px; }
+.tool-header .th-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--primary-light); color: var(--primary); display: flex; align-items: center; justify-content: center; }
+.tool-header h2 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+/* 【工具页副标题用 --text-2】这是每个工具页标题下的一句话说明
+ * （「硬件信息、进程管理、磁盘分析、系统维护」），属于正文级内容 ——
+ * 用户读它来确认「这个工具是不是我要的」。12px + --text-3（3.5:1）不达标。 */
+.tool-header .th-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
+.tool-header .th-star { margin-left: auto; }
+/* 英文模式下的「正文未翻译」提示。
+   用信息色（不是警告色）：这是已知的、预期的边界，不是出错。
+   放在工具标题下方、正文上方的位置——用户读到的顺序是
+   「这是什么工具 → 正文为什么是中文 → 正文」。 */
+.tool-i18n-note {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--text-2);
+  background: var(--primary-light);
+  border-left: 3px solid var(--primary);
+  border-radius: 6px;
+  padding: 8px 12px; margin-bottom: 12px;
+}
+
+/* 按钮 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 16px; border-radius: 6px; font-size: 14px; border: 1px solid transparent;
+  cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s; background: transparent; color: var(--text-1); font-family: inherit;
+  /* 【nowrap 必须挂在 .btn 上，不能只挂在 .btn-label 上】原来只有
+   * `.btn .btn-label { white-space: nowrap }`，那只保护了走 ui.btn() 创建的按钮。
+   * 全仓还有 15 处直接 `h('button', { class: 'btn …' }, 文案)` 手写的按钮，
+   * 文案是裸文本节点，没有 .btn-label 包着 —— 英文界面下 "Remove all dead links"
+   * 这类长文案在窄工具窗里会折成两行，按钮高度锁死 32px，字被裁掉一半。
+   * 挂在 .btn 上对两种写法都生效。 */
+  white-space: nowrap;
+}
+/* 【white-space 是继承属性，子元素必须收回来】
+ * 上一版只写 `.btn { white-space: nowrap }`，注释里还错写成"块级子元素不受影响" ——
+ * 实际上子元素照样继承：按钮里若塞了 .field-hint 这类长说明文字，会横向溢出到按钮外。
+ * 裸文本节点没有自己的元素，只能靠 .btn 上的 nowrap 保护；子元素统一恢复 normal，
+ * 再由下面的 .btn-label 规则单独把"标签层"锁成不换行（选择器特异性更高，不会被覆盖）。 */
+.btn > * { white-space: normal; }
+/* 文本单独一层 span（见 ui.js 的 btn）：换文案时只改这一层，不动左边的 svg 图标。
+   nowrap 是必需的 —— 长文案按钮在窄容器里会把中文折成两行，撑高按钮、挤歪整行。 */
+.btn .btn-label { white-space: nowrap; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 按钮层级：主操作（实心、较大、加粗）> 次操作（描边、中等）> 轻操作（文字、较小）
+ * 尺寸与字重一起拉开，避免一屏按钮看起来一样重。 */
+.btn-primary { height: 34px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--primary); color: var(--on-primary); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+.btn-primary:active:not(:disabled) { background: var(--primary-active); }
+.btn-secondary { height: 30px; padding: 0 13px; font-size: 13px; font-weight: 500; background: var(--card-bg); border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); color: var(--primary-text); }
+.btn-secondary:hover:not(:disabled) { background: var(--primary-light); border-color: var(--primary); }
+.btn-text { height: 28px; padding: 0 8px; font-size: 13px; font-weight: 400; color: var(--primary-text); }
+.btn-text:hover:not(:disabled) { color: var(--primary-text); background: var(--primary-light); }
+.btn-danger { height: 34px; padding: 0 18px; font-size: 14px; font-weight: 600; background: var(--danger-solid); color: var(--on-solid); }
+.btn-danger:hover:not(:disabled) { background: var(--danger-solid); filter: brightness(1.06); }
+.btn-danger-plain { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500; background: transparent; color: var(--danger-text); }
+.btn-danger-plain:hover:not(:disabled) { background: var(--danger-hover-soft); }
+.btn-sm { height: 26px; padding: 0 10px; font-size: 12px; font-weight: 400; gap: 4px; }
+/* 即使主按钮加了 btn-sm 也保留三档尺寸：主 30 > 次 28 > 轻 26，不能主次一样大 */
+.btn-primary.btn-sm, .btn-danger.btn-sm { height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.btn-secondary.btn-sm, .btn-danger-plain.btn-sm { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.btn-text.btn-sm { height: 26px; padding: 0 8px; font-size: 12px; }
+/* 标签页/分段切换：同组按钮锁定同一高度（30px），选中态只靠底色、描边与字重区分，
+ * 避免从次要切到主按钮时整行高度 28→30 跳动。 */
+.btn-sm.btn-seg, .btn-sm.btn-seg.btn-primary, .btn-sm.btn-seg.btn-secondary { height: 30px; padding: 0 12px; font-size: 13px; }
+.btn-sm.btn-seg.btn-primary { font-weight: 600; }
+.btn-sm.btn-seg.btn-secondary { font-weight: 500; }
+.btn-sm.btn-seg .icon { width: 14px; height: 14px; }
+.btn-lg { height: 40px; padding: 0 24px; font-size: 15px; font-weight: 600; }
+.btn-sm .icon { width: 13px; height: 13px; }
+.btn-lg .icon { width: 18px; height: 18px; }
+
+/* 表单 */
+.form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+/* flex 子项的默认 min-width:auto 等于「内容最小宽度」：一行里塞了长路径、
+   长进程名或长便签时，即使父容器允许换行，这个子项也会把整行撑出横向滚动。
+   允许收缩，并让纯文本 span 在极端长串上按任意位置断行。输入框/按钮不强制
+   断词，只放开 min-width，让它们在窄工具窗里能正常压缩。 */
+.form-row > *:not(button):not(.btn) { min-width: 0; }
+.form-row > span { overflow-wrap: anywhere; }
+
+/* 科学计算器的函数键盘（v0.6.6）。
+ *
+ * 【为什么单独一条规则，而不是继续用 .form-row】
+ * 原来 13 个函数按钮塞在一个 .form-row 里靠 flex-wrap 挤成一条细带：
+ * 每行 26px 高、间距 10px，与上下卡片（输入框 34px、结果 24px 字号）不成比例，
+ * 看起来像"忘了排版"。收到这里之后：
+ *   · 用 grid 自动等宽，按钮宽度随内容自适应且**同行等宽**
+ *     （flex 做不到——每个按钮按自己的文字宽度，sin/log10/sqrt 参差不齐）
+ *   · 高度 30px，比 .btn-sm 的 26px 略高，与输入框的视觉重量对齐
+ *   · 行与行之间 8px，比 .form-row 的 12px 紧一些 —— 它们是同一组控件 */
+.calc-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.calc-keys:last-child { margin-bottom: 0; }
+.calc-key {
+  min-width: 56px;
+  height: 30px;
+  font-family: Consolas, Menlo, monospace;
+  justify-content: center;
+}
+/* 「标签 + 控件」的组合单元：整体显示/隐藏用（否则只藏控件会让标签悬空） */
+.form-inline { display: inline-flex; align-items: center; gap: 6px; }
+.form-label { font-size: 13px; color: var(--text-2); min-width: 84px; flex: none; }
+.input, .select, textarea.input {
+  border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); color: var(--text-1);
+  padding: 6px 10px; font-size: 14px; outline: none; font-family: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent); }
+.input:disabled { background: var(--page-bg); color: var(--text-3); border-style: dashed; }
+.input.error { border-color: var(--danger); }
+.input-sm { padding: 3px 8px; font-size: 13px; }
+textarea.input { resize: vertical; line-height: 1.6; }
+.select { cursor: pointer; }
+/* 【数字框的上下箭头必须去掉】
+ * input[type=number] 会在右侧画出两个三角。那是 Chromium 用**系统控件**画的，
+ * 不吃我们的 border/border-radius/背景，深色主题下就是一块浅灰底 + 深色三角，
+ * 和输入框其余部分完全不是一套视觉（用户截图里的「16 ↕」就是这个）。
+ * 它只在这个输入框被 hover / focus 时出现，所以平时看着没问题、一碰鼠标就露馅。
+ *
+ * 这里改成 appearance:textfield 把它整个去掉，同时补上右侧内边距。
+ * 为什么不去「美化」它：那两个三角是 8px 见方的系统位图，没有稳妥的重绘方式，
+ * 而且数值微调的语义可以由键盘（↑↓/PgUp/PgDn）和每个工具自己的「生成/应用」按钮承担。
+ * min/max/step 属性全部保留，↑↓ 键盘微调、校验、滚轮都照常工作 —— 去掉的只是那对图形。 */
+.input[type='number'] { -webkit-appearance: textfield; appearance: textfield; padding-right: 10px; }
+.input[type='number']::-webkit-outer-spin-button,
+.input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+
+/* 滑块：不加 accent-color 时是系统蓝，9 套配色下都不跟主色走。
+   本项目只有「文本朗读」的语速/音量两处用到，但既然有主色就该一致。 */
+.input[type='range'], input[type='range'] { accent-color: var(--primary); cursor: pointer; }
+/* 日期/时间框右侧的小图标同理，跟着 color-scheme 走（见文件顶部） */
+.input[type='date'], .input[type='time'], .input[type='datetime-local'], .input[type='month'] { font-family: inherit; }
+
+/* 【checkbox 从 15px 提到 16px，并让 label 撑出点击区】实测 15×15px 的勾选框
+ * 在 130 个界面里出现 49 处（URL 编解码 / 时间戳 / JSON 格式化等），比 WCAG 建议的
+ * 24×24 小得多 —— 鼠标用户要点准很费劲，触控板更难。
+ *
+ * 【为什么不用 ::after 外扩热区】input 是替换元素，不支持 ::before/::after
+ * （实测写了没生效）。真正的可点区域由包住它的 label 决定，
+ * 所以：视觉尺寸 15→16（不破坏行高），点击区靠 label 的 padding 撑开。 */
+.checkbox, .radio { accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; }
+/* 包住 checkbox 的 label：上下各 4px padding → 点击区从 19px 提到 27px，
+ * 视觉上行高只多 8px（原本 19px 的行现在 27px，仍在常规行高范围内）。 */
+label:has(> .checkbox), label:has(> .radio) { padding-top: 4px; padding-bottom: 4px; }
+/* 【form-row 里没包 label 的 checkbox】实测 pdf-plus.js 有 3 个 checkbox 是裸的
+ *（numOn / numSkip / withPageMark），前面配了 .form-label 文字「启用」「跳过前几页」
+ * 「标注页号」，但用户点文字没反应 —— 只能点中 16×16 的方块。
+ * 这里把 .form-row 里的 checkbox 上下外边距撑开，让行内的可点高度达标。
+ * （input 不支持 ::after，所以只能靠 margin + flex 对齐。） */
+.form-row > .checkbox, .form-row > .radio { margin-top: 4px; margin-bottom: 4px; }
+/* 【表单说明用 --text-2】field-hint 写的是「同一段文字用 A 编码存、用 B 解码会怎样」
+ * 这类**用户必须读懂才能正确操作**的说明，不是可选的辅助信息。
+ * 实测 157 处（.field-hint + span.field-hint + label.field-hint）。 */
+.field-hint { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.field-err { font-size: 12px; color: var(--danger-text); overflow-wrap: anywhere; }
+
+/* 文本域左右分栏（转换类工具） */
+/* 笔记页：侧栏（搜索/标签/列表）+ 编辑区。窄窗口下侧栏独占一行，
+ * 避免把右侧两个预览栏压到 140px 以下；正常宽度仍是左右分栏。 */
+.notes-split { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+.notes-side { flex: 0 1 220px; min-width: 220px; }
+.notes-main { flex: 1 1 320px; min-width: 0; }
+/* 笔记编辑区与预览区：窄窗口下允许换行，避免各占一半后被压成一条 */
+.notes-panes { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+@media (max-width: 720px) {
+  .notes-side { flex: 1 1 100%; min-width: 0; }
+  .notes-main { flex: 1 1 100%; }
+}
+
+.split-pane { display: grid; grid-template-columns: 1fr 130px 1fr; gap: 12px; align-items: stretch; }
+.split-pane.no-btn { grid-template-columns: 1fr 1fr; }
+.pane-head { display: flex; align-items: center; margin-bottom: 8px; font-size: 13px; color: var(--text-2); font-weight: 500; }
+.pane-head .pane-actions { margin-left: auto; display: flex; gap: 4px; }
+.pane-count { font-size: 12px; color: var(--text-3); font-weight: 400; margin-left: 8px; }
+.pane-ta {
+  width: 100%; height: 100%; min-height: 260px; padding: 10px 12px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--input-bg); color: var(--text-1);
+  outline: none; resize: vertical; font-family: Consolas, "Microsoft YaHei", monospace; line-height: 1.6;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.pane-ta:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent); }
+.pane-ta.readonly { background: var(--page-bg); }
+.split-mid { display: flex; align-items: center; justify-content: center; }
+
+/* 表格 */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  background: var(--table-head); color: var(--text-1); font-weight: 500; text-align: left;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; position: sticky; top: 0; z-index: 1;
+}
+.table th.sortable { cursor: pointer; user-select: none; }
+.table th .sort-arrow { color: var(--primary); font-size: 11px; margin-left: 2px; }
+.table td { padding: 7px 12px; border-bottom: 1px solid var(--border-light); color: var(--text-2); word-break: break-all; }
+.table tbody tr { transition: background 0.1s; }
+.table tbody tr:hover { background: var(--hover-fill); }
+.table tbody tr.selected { background: var(--primary-light); }
+.table-scroll { overflow: auto; border: 1px solid var(--border-light); border-radius: 8px; max-height: 420px; }
+.status-ok { color: var(--success-text); }
+.status-err { color: var(--danger-text); overflow-wrap: anywhere; }
+.status-warn { color: var(--warning-text); }
+.mono { font-family: Consolas, "Courier New", monospace; }
+.break-all { word-break: break-all; }
+/* 批量任务行里的体积列：数字等宽 + 固定最小宽度，进度更新时后面的
+ * 状态标签/进度条不会左右跳（压缩、压制两页共用这套行的视觉节奏）。 */
+.comp-size, .vp-size { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Wi-Fi 密码可能很长，等宽字体 + 可选中、可断行，避免整行被撑出卡片。 */
+.wifi-key { font-family: Consolas, "Courier New", monospace; user-select: text; word-break: break-all; }
+
+/* 拖拽区 */
+.dropzone {
+  border: 2px dashed var(--primary-mid); border-radius: 8px; padding: 32px; text-align: center;
+  color: var(--text-3); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s; background: var(--card-bg);
+}
+.dropzone:hover { background: var(--primary-light); }
+.dropzone.dragover { border-style: solid; border-color: var(--primary); background: var(--primary-light); color: var(--primary-text); }
+/* 拖入的是「文件夹」时用虚线+更明显的底色区分：
+   用户拖文件夹时想的是"整个文件夹里的东西"，拖单个文件是"就这一个"，
+   两者期望不同，界面必须能看出区别，否则用户不确定自己拖对没有。 */
+.dropzone.dragover-dir { border-width: 3px; border-style: dashed; background: color-mix(in srgb, var(--primary) 18%, var(--card-bg)); }
+.dropzone.dragover-dir .dz-main { color: var(--primary-text); font-weight: 600; }
+.dropzone .dz-icon { color: var(--primary); margin-bottom: 8px; }
+.dropzone .dz-main { font-size: 14px; color: var(--text-2); }
+.dropzone .dz-sub { font-size: 12px; margin-top: 4px; }
+/* 列表已有内容后拖拽区收紧成一条「继续添加」的横条，把纵向空间让给列表 */
+.dropzone.compact { padding: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; text-align: left; }
+.dropzone.compact .dz-icon { margin-bottom: 0; }
+.dropzone.compact .dz-main { font-size: 13px; }
+.dropzone.compact .dz-sub { display: none; }
+/* 处理进行中（目标体积压缩等）：拖拽区已被 picker.setLocked 功能性锁定，
+   这里补上对应的视觉反馈 —— 变淡 + 禁用光标，让用户看出"此刻不能拖/点"。
+   此前 JS  toggled 'busy' 类却没有样式，锁定态在视觉上毫无表示。 */
+.dropzone.busy { opacity: 0.55; cursor: not-allowed; }
+.dropzone.busy:hover { background: var(--card-bg); }
+
+/* 待处理文件列表 */
+.file-list { margin-top: 10px; }
+.file-list .fl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 6px; }
+.file-list .fl-count { font-size: 12px; color: var(--text-3); }
+/* 【文件列表空态用 --text-2】「没有选择文件」「还没有添加文件」是操作指引，
+ * 用户读它才知道下一步该做什么。实测 35 处、32 个页面。 */
+.file-list .fl-empty { font-size: 12px; color: var(--text-2); padding: 10px 2px; }
+.file-list .fl-body { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+/* flex-wrap 是必需的：哈希页的摘要在行尾追加 .hash-result（flexBasis:100%），
+ * 没有 wrap 它就挤在同一行末尾，摘要被压成一条窄缝。 */
+.file-list .fl-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--bg-2); transition: background 0.1s; flex-wrap: wrap; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+/* 剪贴板历史上限 1000 条：屏幕外卡片跳过布局与绘制，滚动时再按需恢复。 */
+.clip-hist-card { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+.file-list .fl-row:hover { background: var(--hover-fill); }
+.file-list .fl-idx { flex: none; min-width: 22px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.file-list .fl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.file-list .fl-name { font-size: 12px; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-list .fl-path { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-list .fl-size { flex: none; font-size: 11px; color: var(--text-3); min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+.file-list .fl-del { flex: none; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
+.file-list .fl-del:hover:not(:disabled) { background: var(--danger-hover-strong); color: var(--danger); }
+.file-list .fl-del:disabled { cursor: not-allowed; opacity: 0.35; }
+.file-list.locked .fl-row { opacity: 0.75; }
+/* 行内缩略图（长截图拼接用）：固定尺寸，避免原图尺寸把行撑高 */
+.file-list .fl-thumb { flex: none; border-radius: 4px; object-fit: cover; }
+/* 哈希摘要块：独占一行显示 4 条摘要 */
+.file-list .hash-result { flex-basis: 100%; min-width: 0; margin-top: 2px; }
+
+/* 终端输出 */
+/* 【配色固定为深底彩字，不走主题槽位】终端语义上是「控制台仿真」：
+ * 深底/绿字/蓝高亮/红错误是所有终端的通用约定，用户对它有稳定预期；
+ * 跟随主题反而在浅色主题下变成「白底绿字」没法读。 */
+.term {
+  background: var(--term-bg); color: var(--term-fg); font-family: Consolas, "Courier New", monospace; font-size: 12px;
+  border-radius: 8px; padding: 12px; overflow: auto; line-height: 1.55; white-space: pre-wrap; word-break: break-all;
+  max-height: 380px; min-height: 120px; user-select: text; cursor: text;
+  /* 【深色主题下要一条内描边】这个底是写死的 #1D2129，而深色主题的卡片底在
+   * #2B2B2D 一带 —— 两者只差一档，终端块会和卡片糊在一起，看不出边界
+   * （与 .md-view pre 是同一类问题，那里同样补了描边）。
+   * 描边走 --text-3 混透明，浅色/深色都自适应。 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) 20%, transparent);
+}
+.term .t-hl { color: var(--term-hl); }
+.term .t-err { color: var(--term-err); }
+.term .t-dim { color: var(--term-dim); }
+
+/* 进度条 */
+.progress { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+/* 【必须给默认宽度 0】.progress-fill 是 div，不设 width 时在 flex 父级里会撑满，
+ * 于是「没有任何进度的行」显示成一条实心蓝条 —— 看起来像已经 100% 完成。
+ * 各工具都是靠 style.width 才把它推起来的，所以默认值只能是 0。 */
+.progress .progress-fill { height: 100%; width: 0; background: var(--primary); border-radius: 3px; transition: width 0.2s ease; }
+/* 进度条 + 剩余时间文字：横向排列，文字不换行也不挤压进度条
+   （进度条宽度固定 160px，文字长度变化只影响它自己右侧的空间）。 */
+.progress-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.progress-eta { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* 开关 */
+/* 【开关热区从 20px 提到 28px】.switch 是独立的 div（不在 label 里，
+ * 见 ui.js 的 switchEl），所以它的可点区域就是自身 40×20px —— 实测 37 处、
+ * 19 个页面，比 WCAG 建议的 24px 小。
+ * 做法：用 ::before 铺一层透明热区，上下各外扩 4px。视觉尺寸完全不变，
+ * 只是上下多了 4px 的可点范围（对触控板/鼠标都友好）。
+ * 【为什么用 ::before 不用 ::after】::after 已被滑块占用（见下）。 */
+.switch { position: relative; width: 40px; height: 20px; background: var(--border); border-radius: 10px; cursor: pointer; transition: background 0.2s; flex: none; }
+.switch::before { content: ''; position: absolute; inset: -4px -2px; }
+.switch::after {
+  content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--on-solid); transition: transform 0.2s; box-shadow: var(--shadow-knob);
+}
+.switch.on { background: var(--primary); }
+.switch.on::after { transform: translateX(20px); }
+/* 禁用态（本机没有可用硬件编码器等）：看起来不可点、也确实不可点。
+ * 用 opacity 而不是 display:none —— 开关要留在原位，用户才能看出
+ * "这个功能存在但当前不可用"，而不是以为它不存在。 */
+.switch.disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+
+/* 标签 tag */
+.tag { display: inline-flex; align-items: center; padding: 1px 8px; font-size: 12px; border-radius: 3px; line-height: 20px; }
+.tag-blue { background: var(--primary-light); color: var(--primary-text); }
+.tag-green { background: var(--tag-green-bg); color: var(--success-text); }
+.tag-orange { background: var(--tag-orange-bg); color: var(--warning-text); }
+.tag-red { background: var(--tag-red-bg); color: var(--danger-text); }
+.tag-gray { background: var(--page-bg); color: var(--text-2); }
+
+/* Toast */
+/* z-index 必须高于 cmdk 遮罩（2000）：两者同级时由 DOM 顺序决定，toast 容器先挂载，
+ * 于是 cmdk 打开期间触发的 toast 会被 0.42 的遮罩压暗且点不到关闭。 */
+/* 【位置放右下而不是顶部居中】顶部居中会压住页面标题、面包屑与工具页右侧的
+ * 收藏/操作按钮（保存失败这类长错误停留 5s，用户这段时间没法点被盖住的按钮）。
+ * 右下角是通知的常规位置，也不会遮挡主操作区；仍然保留 2100 的层级。 */
+.toast-container { position: fixed; top: auto; bottom: 44px; right: 18px; left: auto; transform: none; z-index: 2100; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast {
+  display: flex; align-items: center; gap: 8px; padding: 8px 18px; border-radius: 6px; font-size: 13px;
+  color: var(--on-primary); background: var(--primary); box-shadow: var(--shadow-modal);
+  animation: toastIn 0.2s ease;
+  /* 长路径/长错误不能 nowrap 裁掉（R24-41）。 */
+  max-width: min(480px, 80vw); white-space: normal; word-break: break-all; text-align: left;
+}
+.toast.toast-success { background: var(--toast-success-bg); }
+.toast.toast-error { background: var(--toast-error-bg); }
+.toast.toast-warn { background: var(--toast-warn-bg); }
+.toast.leaving { animation: toastOut 0.25s ease forwards; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(-12px); } }
+
+/* 弹窗 */
+.modal-mask {
+  position: fixed; inset: 0; background: var(--overlay-bg); z-index: 1500;
+  display: flex; align-items: center; justify-content: center; animation: fadeIn 0.15s ease;
+}
+.modal {
+  background: var(--card-bg); border-radius: 10px; box-shadow: var(--shadow-modal);
+  min-width: 360px; max-width: min(640px, 90vw); max-height: 85vh; display: flex; flex-direction: column;
+  animation: modalIn 0.18s ease;
+}
+@keyframes modalIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+.modal-head { display: flex; align-items: center; padding: 16px 20px 10px; font-size: 15px; font-weight: 500; }
+.modal-close { margin-left: auto; cursor: pointer; color: var(--text-3); width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 4px; }
+.modal-close:hover { background: var(--page-bg); color: var(--text-1); }
+.modal-body { padding: 4px 20px 16px; font-size: 14px; color: var(--text-2); overflow-y: auto; line-height: 1.7; user-select: text; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px 16px; }
+
+/* 加载动画 */
+.spinner { width: 20px; height: 20px; border: 2px solid var(--primary-light); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: -5px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 【加载提示用 --text-2】「读取硬件信息（首次约需 2-3 秒）」是用户判断
+ * 「它是在加载还是卡死了」的唯一依据，13px 正文尺寸配 2.92:1 容易被忽略。 */
+.loading-block { text-align: center; padding: 32px; color: var(--text-2); font-size: 13px; }
+.loading-block .spinner { margin-right: 8px; }
+
+/* 取色放大镜 */
+.pick-overlay { position: fixed; inset: 0; z-index: 3000; background: var(--pick-overlay-bg); cursor: crosshair; }
+.pick-magnifier { position: fixed; width: 160px; height: 160px; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow-modal); border: 2px solid var(--card-bg); pointer-events: none; z-index: 3001; image-rendering: pixelated; }
+.pick-info { position: fixed; z-index: 3001; background: var(--card-bg); border-radius: 6px; padding: 6px 10px; font-size: 12px; box-shadow: var(--shadow-modal); pointer-events: none; font-family: Consolas, monospace; }
+
+/* 设置页（Win11 风格：左侧融入导航 + 右侧白色大卡） */
+.settings-wrap { display: flex; gap: 8px; min-height: 420px; align-items: flex-start; }
+.settings-nav { width: 180px; flex: none; padding: 4px 0; }
+.settings-nav-item { padding: 9px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text-2); position: relative; margin-bottom: 2px; transition: background 0.15s, color 0.15s; }
+.settings-nav-item .icon { color: var(--text-3); }
+.settings-nav-item:hover { background: var(--nav-hover); color: var(--text-1); }
+.settings-nav-item.active { background: var(--nav-active); color: var(--nav-active-text); font-weight: 500; }
+.settings-nav-item.active .icon { color: var(--nav-active-text); }
+.settings-nav-item.active::before {
+  content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
+  background: var(--primary); border-radius: 2px;
+}
+.settings-body { flex: 1; padding: 22px 26px; background: var(--card-bg); border-radius: 10px; box-shadow: var(--shadow-card); min-width: 0; }
+/* 【设置面板里不要再套一层“浮起来的卡片”】settings-body 本身已经是白卡片，
+ * 里面再用 .card 会得到 card 阴影 + 24px 内边距的双重留白：默认值/依赖/
+ * 托盘几个分区因此比“通用”高出一截，滚动一屏只能看两组。这里把它们降级
+ * 成扁平分组：只留 1px 边界与 16px 内边距，标题也收紧。 */
+.settings-body .card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-light);
+  box-shadow: none;
+  padding: 16px 18px;
+  margin-bottom: 12px;
+}
+.settings-body .card:last-child { margin-bottom: 0; }
+.settings-body .card-title { margin-bottom: 10px; }
+.settings-body .card > .field-hint:last-child { margin-bottom: 0; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--border-light); }
+.set-row:last-child { border-bottom: none; }
+.set-label { font-size: 14px; color: var(--text-1); }
+/* 【设置项说明用 --text-2】每条设置下面的说明（「登录 Windows 后自动运行核核工具箱」）
+ * 是用户判断「这个开关是干什么的」的唯一依据，12px + 3.24:1 读起来吃力。
+ * 它是正文级内容，不是占位符那种装饰性文字。 */
+.set-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+/* 设置项内的探测状态（「检测中… / 未检测到 xx」）与次级解释（「为什么体积不一样」）：
+ * 都跟在 .set-desc 后面，用 4px 顶开，读起来是「标题 / 说明 / 状态」三层。
+ * 两者共用 --text-2，不再往 --text-3（3.5:1）退 —— 它们是正文级内容。 */
+.set-status, .set-why { margin-top: 4px; }
+/* 警告色只给「需要用户动手」的状态（没装 FFmpeg / 没检测到可用编码器），
+ * 「可用: NVIDIA NVENC」这种中性信息仍然留灰字 —— 全染黄会让整页都在告警。 */
+.set-status-warn { color: var(--warning-text); }
+.set-control { margin-left: auto; }
+/* 【设置页右侧控件要有共同的下限宽度】语言选择（"简体中文"≈96px）和
+ * 标签页保留数量（"6 个"≈72px）都靠内容自适应，右边界虽然对齐，
+ * 左边界却参差不齐，一列看下来像没对齐的表。select 统一压到 120px 起，
+ * 更长的选项仍然可以自己撑开。 */
+.settings-body .set-control > select { min-width: 120px; }
+/* 恢复出厂设置：数据页最后一个动作，用一条分隔线与普通清理项拉开距离。
+ * 标签用危险色，但按钮仍是描边样式 —— 它不是一进来就该点的按钮。 */
+.factory-reset-row { margin-top: 6px; border-top: 1px solid var(--border-light); }
+.factory-reset-row .set-label { color: var(--danger-text); }
+/* 托盘快捷项：用两列自适应网格，避免 9 项拉成一条很长的竖排。 */
+.tray-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; padding: 4px 0 8px; }
+.tray-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+.tray-item:hover { background: var(--hover-fill); }
+.tray-item-name { font-size: 13px; color: var(--text-1); }
+
+/* 设置 → 超级拖拽：按文件类型摊开格式与可选软件。
+ * 用独立的 sdg- 前缀，避免和超级拖拽卡片已有的 sd-* 类名冲突。 */
+.sdg-intro { margin-top: 8px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.sdg-tools { display: flex; gap: 8px; margin-top: 10px; }
+.sdg-search { max-width: 280px; }
+.sdg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  /* 格式卡的扩展名数量差异很大（视频 3 个、图片十几个）。原来
+   * grid-auto-rows:1fr 把所有卡拉到同高，内容少的卡中间会空出一大块；
+   * 改成按内容自适应，卡片只占自己需要的高度。 */
+  align-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sdg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  align-self: start;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.sdg-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.sdg-icon { flex: none; display: flex; color: var(--primary); }
+.sdg-icon .icon { width: 17px; height: 17px; }
+.sdg-title { font-size: 13px; font-weight: 600; color: var(--text-1); line-height: 1.45; overflow-wrap: anywhere; }
+.sdg-exts { display: flex; flex-wrap: wrap; gap: 4px; }
+.sdg-ext {
+  padding: 1px 5px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: var(--card-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+/* 扩展名太多时只展示前 12 个，其余收进 +N；悬停可看全量。 */
+.sdg-ext-more { background: transparent; color: var(--text-3); border-style: dashed; cursor: help; }
+.sdg-apps { display: flex; flex-wrap: wrap; gap: 5px; }
+/* 设置页的下拉框：卡片宽度只有约 230px，选择器必须能收缩，右侧下载按钮
+   保持固定宽度；否则长软件名会把卡片撑破。 */
+.sdg-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.sdg-app-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.sdg-download { flex: none; white-space: nowrap; }
+.sdg-app {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.sdg-app-primary { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-light)); background: var(--primary-light); color: var(--primary-text); }
+.sdg-role { opacity: .72; font-size: 10px; }
+.sdg-name { font-weight: 500; overflow-wrap: anywhere; }
+.sdg-state { font-size: 10px; opacity: .82; }
+.sdg-ok { color: var(--success-text); }
+.sdg-missing { color: var(--text-3); }
+.sdg-none { color: var(--text-3); }
+/* 压缩包卡的可选软件：一行一个软件 + 右侧补救入口。
+   卡片只有约 230px 宽，软件名、状态和按钮不能都堆成两行；
+   用 grid 让软件信息占剩余宽度、按钮固定右侧，行高保持在 30px 左右。 */
+.sdg-app-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.sdg-app-row .sdg-app { display: flex; align-items: baseline; flex-wrap: nowrap; width: auto; min-width: 0; overflow: hidden; }
+.sdg-app-row .sdg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdg-app-row .sdg-role { flex: none; }
+.sdg-app-actions { display: flex; justify-content: flex-end; flex-wrap: nowrap; gap: 3px; }
+.sdg-app-actions .btn { min-height: 24px; padding: 1px 6px; font-size: 11px; white-space: nowrap; }

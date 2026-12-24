@@ -125,12 +125,26 @@ function unwrapToolT(text) {
   return out;
 }
 
+/* CSS 入口可能用 @import 拆成多个分片；测试读取时展开成等价的完整样式文本，
+ * 这样源码断言仍然针对「用户最终看到的样式」而不是入口里的几行导入。 */
+function expandCssImports(absFile, seen) {
+  const text = fs.readFileSync(absFile, 'utf8').replace(/\r\n/g, '\n');
+  if (!absFile.endsWith('.css') || text.indexOf('@import') < 0) return text;
+  const visited = seen || new Set([absFile]);
+  return text.replace(/^[ \t]*@import\s+url\(\s*["']?([^"')]+)["']?\s*\)\s*;[ \t]*$/gm, (line, rel) => {
+    const child = path.resolve(path.dirname(absFile), rel.trim());
+    if (!fs.existsSync(child) || visited.has(child)) return line;
+    visited.add(child);
+    return expandCssImports(child, visited).replace(/\s*$/, '\n');
+  });
+}
+
 function readSrc(relPath, opts) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js' && !(opts && opts.fileOnly)) return readMain(opts);
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
   /* 统一成 LF：Windows runner 检出源码时可能把换行转成 CRLF，而测试断言按仓库里的 LF 书写；
    * 不归一化会让同一份代码在本机全绿、在英文/Windows CI 上整批失败（R338 实证 5 个测试）。 */
-  const text = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+  const text = /\.css$/i.test(abs) ? expandCssImports(abs) : fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
   if (opts && opts.raw) return text;
   const clean = srcScan.stripComments(text);
   /* 源码断言按迁移前的字面形态匹配：T('原文') 视为 '原文'（仅测试读取时展开）。 */
@@ -141,7 +155,7 @@ function readSrc(relPath, opts) {
 function readText(relPath) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js') return readMain({ raw: true });
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
-  return fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+  return /\.css$/i.test(abs) ? expandCssImports(abs) : fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
 }
 
 /* 测试源码读取缓存：同一进程里同一文件/同一选项只读盘一次。

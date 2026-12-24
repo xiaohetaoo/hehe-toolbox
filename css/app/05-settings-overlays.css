@@ -1,0 +1,520 @@
+/* ============ 设置 → 依赖安装 ============ */
+.dep-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 2px 0 12px;
+}
+.dep-summary-note { color: var(--text-3); font-size: 11px; }
+.dep-section { margin-bottom: 12px; }
+.dep-section-desc { margin: 2px 0 0; }
+.dep-grid {
+  display: grid;
+  /* 210px 是能容纳「FFmpeg + 已就绪」这类最长标题的下限。
+   * 默认窗口的设置正文约 460–500px，两列需要 2×210+8=428px，可以放下；
+   * 再窄（比如侧栏展开后）会自动退回单列，不需要专门断点。 */
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.dep-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.dep-head { display: flex; align-items: flex-start; gap: 8px; }
+.dep-icon { flex: none; display: flex; color: var(--primary); }
+.dep-title { flex: 1; min-width: 0; }
+.dep-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.dep-meta { margin-top: 1px; color: var(--text-3); font-size: 10px; }
+.dep-note { flex: 1; color: var(--text-2); font-size: 11px; line-height: 1.55; }
+.dep-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dep-actions .btn { min-height: 25px; padding: 1px 7px; font-size: 11px; }
+.dep-status { min-height: 14px; color: var(--text-3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.dep-card .progress { width: 100% !important; }
+.dep-card .progress-wrap { width: 100%; }
+.dep-footnote { margin-top: 2px; }
+.field-hint.dep-detect-warn { color: var(--warning-text); }
+@media (max-width: 760px) {
+  .dep-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .sdg-grid { grid-template-columns: 1fr; grid-auto-rows: auto; }
+}
+
+/* 崩溃日志正文。用等宽字体 + 保留原始换行：堆栈靠缩进表达调用层级，
+   换成比例字体后每层缩进宽度不一致，几百行会读成一团。
+   max-height 是必需的 —— 一份日志可能有几十 KB，不夹住会把设置页撑到很长，
+   下面的「隐私承诺」等条目会被推到屏幕外。 */
+.crash-log {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 11px; line-height: 1.55;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  /* 日志是给人看并复制的，必须可选（全局 body 设了 user-select: none） */
+  user-select: text;
+  cursor: text;
+}
+
+/* 关于分区（原独立「关于」页并入设置后） */
+.about-head { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; margin-bottom: 4px; border-bottom: 1px solid var(--border-light); }
+.about-head img { width: 52px; height: 52px; border-radius: 12px; flex: none; }
+.about-head .about-name { font-weight: 600; font-size: 17px; color: var(--text-1); }
+.about-head .about-head-btn { margin-left: auto; }
+/* kvGrid 自带 auto-fill 网格，塞进设置面板后需要下边距与分隔线 */
+.settings-body .about-head ~ div { margin-bottom: 6px; }
+
+/* 更新历史（设置 → 关于 → 查看更新历史） */
+.release-history-list {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+.release-history-item { border-bottom: 1px solid var(--border-light); }
+.release-history-item.is-current { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.release-history-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 8px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 6px;
+}
+.release-history-summary::-webkit-details-marker { display: none; }
+.release-history-summary::before {
+  content: '›';
+  flex: none;
+  width: 12px;
+  color: var(--text-3);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.release-history-item[open] > .release-history-summary::before { transform: rotate(90deg); }
+.release-history-summary:hover { background: var(--nav-hover); }
+.release-history-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.release-history-version {
+  flex: none;
+  min-width: 72px;
+  color: var(--text-1);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+.release-history-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.release-history-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary-text);
+  font-size: 11px;
+}
+.release-history-content { padding: 0 10px 14px 30px; }
+.release-history-md { font-size: 13px; line-height: 1.7; }
+.release-history-raw {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-1);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (max-width: 720px) {
+  .release-history-content { padding-left: 8px; }
+  .release-history-version { min-width: 62px; }
+}
+
+
+/* 高危功能分区（设置页） */
+.danger-banner {
+  background: var(--danger-light); border: 1px solid var(--danger-line);
+  border-radius: 8px; padding: 14px 16px; margin-bottom: 6px;
+}
+/* 【安全警告标题不能只靠红色】--danger 是 #f53f3f，对白底 3.71:1。
+ * 【勘误】这里原来写「字号提到 14px 就进入大字范畴、只需 3:1」—— 这是错的：
+ * WCAG 的「大字」是 18pt(24px) 正常字重 或 14pt(18.66px) 粗体，
+ * 14px 粗体仍是正文，必须 4.5:1。所以只提字号不够，颜色也得换成
+ * --danger-text(#C62828，对白底 5.62:1)。颜色仍是危险信号，
+ * 但不再因为偏淡而读不清「视觉混淆不是加密」这类关键提醒。 */
+.danger-banner-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--danger-text); margin-bottom: 6px; }
+.danger-banner-title .icon { color: var(--danger); }
+.danger-banner-text { font-size: 12px; color: var(--text-2); line-height: 1.65; }
+.danger-row .set-label { color: var(--text-1); }
+.danger-row .set-label::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--danger); margin-right: 7px; vertical-align: 1px;
+}
+
+/* 「前往设置 → 高危功能」跳转后，目标那一行闪一下。
+ *
+ * 【为什么需要它】跳过去之后页面已经滚到那一行，但如果只是滚过去、
+ * 什么都不标记，用户仍要自己在十几行里确认「刚跳到的这行是不是我要开的那个」——
+ * 尤其在 1080p 以下、可视区只能容下五六行的时候。
+ *
+ * 用 outline 而不是 border：border 会改变盒模型尺寸，整行会跳一下；
+ * outline 不占布局，且能画在圆角外侧。
+ * 动画只做颜色，不做位移 —— 位移类提示在长列表里容易让人以为"内容变了"。 */
+.danger-row-focus {
+  animation: dangerFocusPulse 1.6s ease-out 1;
+  border-radius: 6px;
+}
+@keyframes dangerFocusPulse {
+  0%   { outline: 2px solid var(--warning); outline-offset: 2px; background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  70%  { outline: 2px solid var(--warning); outline-offset: 2px; background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  100% { outline: 2px solid transparent; outline-offset: 2px; background: transparent; }
+}
+/* 关掉动效时仍要让人看出「是这一行」：给一个静态底色，
+   与上面动画的中间态一致，只是不渐变。 */
+@media (prefers-reduced-motion: reduce) {
+  .danger-row-focus {
+    animation: none;
+    outline: 2px solid var(--warning); outline-offset: 2px;
+    background: color-mix(in srgb, var(--warning) 14%, transparent);
+  }
+}
+
+/* 高危工具未启用时的占位卡 */
+.danger-locked { border: 1px dashed var(--danger-line); }
+.danger-locked-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--danger-text); margin-bottom: 10px; }
+.danger-locked-title .icon { color: var(--danger); }
+.danger-locked-text { font-size: 13px; color: var(--text-2); line-height: 1.7; margin-bottom: 16px; }
+
+/* 主题选择卡片（Win11 风格） */
+.theme-cards { display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 4px; }
+.theme-card {
+  width: 152px; cursor: pointer; border-radius: 10px; border: 2px solid transparent;
+  padding: 8px; transition: border-color 0.15s, background 0.15s; text-align: center;
+}
+.theme-card:hover { background: var(--nav-hover); }
+.theme-card.selected { border-color: var(--primary); background: var(--primary-light); }
+.theme-preview {
+  height: 86px; border-radius: 6px; overflow: hidden; position: relative;
+  border: 1px solid var(--border); margin-bottom: 8px; display: flex; flex-direction: column;
+}
+.theme-preview .tp-titlebar { height: 14px; flex: none; }
+.theme-preview .tp-body { flex: 1; display: flex; }
+.theme-preview .tp-side { width: 30px; flex: none; }
+.theme-preview .tp-content { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 8px; }
+.theme-preview .tp-line { height: 6px; border-radius: 3px; }
+.theme-card .tc-check {
+  position: absolute; right: 14px; top: 14px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--primary); color: var(--on-primary); display: none; align-items: center; justify-content: center;
+}
+.theme-card.selected .tc-check { display: flex; }
+.theme-card .tc-name2 { font-size: 13px; color: var(--text-1); }
+
+/* 配色主题选择（accent）：每张卡上下两个色点 = 浅色主色 / 深色主色 */
+.accent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+.accent-card {
+  cursor: pointer; border-radius: 10px; border: 2px solid transparent;
+  padding: 12px 10px 10px; text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.accent-card:hover { background: var(--nav-hover); }
+.accent-card.selected { border-color: var(--primary); background: var(--primary-light); }
+.accent-swatches { display: flex; flex-direction: column; gap: 3px; align-items: center; margin-bottom: 8px; }
+/* 色点取该卡片自身 data-accent 下的槽位变量：上=浅色主色，下=深色主色 */
+.accent-dot { width: 100%; height: 15px; border-radius: 4px; }
+.accent-dot.light { background: var(--l-primary); border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.accent-dot.dark { background: var(--d-primary); border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+/* 色块取该卡片自身 data-accent 下的槽位变量 */
+.accent-card[data-accent='polar'] { --l-primary: #165DFF; --d-primary: #4080FF; }
+.accent-card[data-accent='mist'] { --l-primary: #3D6FE0; --d-primary: #6E9BFF; }
+.accent-card[data-accent='jade'] { --l-primary: #0B8650; --d-primary: #3DD68C; }
+.accent-card[data-accent='violet'] { --l-primary: #7C4DFF; --d-primary: #A78BFA; }
+.accent-card[data-accent='rose'] { --l-primary: #E0457B; --d-primary: #FF7EB3; }
+.accent-card[data-accent='gold'] { --l-primary: #9A6E00; --d-primary: #F0C040; }
+.accent-card[data-accent='teal'] { --l-primary: #00938F; --d-primary: #2FD8D8; }
+.accent-card[data-accent='sand'] { --l-primary: #C2612F; --d-primary: #E8885C; }
+.accent-card[data-accent='mono'] { --l-primary: #2B2B2D; --d-primary: #C9C9CE; }
+.accent-card .tc-name2 { font-size: 13px; color: var(--text-1); font-weight: 500; }
+/* 【配色主题的说明文字用 --text-2】11px 是最小字号，配 --text-3（3.24:1）读不清。
+ * 「经典商务蓝，清爽专业」是用户挑选配色时唯一的判断依据，不是装饰。 */
+.accent-desc { font-size: 11px; color: var(--text-2); margin-top: 3px; line-height: 1.4; }
+
+/* 快速键 kbd */
+kbd { background: var(--page-bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-family: Consolas, monospace; color: var(--text-2); }
+
+/* 数字大字展示 */
+/* 【必须 inline-block，否则单位换行压到图表上】监控页把数字与单位放在
+ * 同一个行容器里（`<div class="stat-num">36.9</div><span class="stat-unit">%</span>`），
+ * 而 div 默认是 block —— 「%」被挤到数字下方，正好压在 canvas 顶部的
+ * y 轴「100」刻度标签上，读数区看起来像两行字叠在一起。
+ * inline-block 让单位紧跟数字同一基线，其他只放数字的页面不受影响。 */
+.stat-num { display: inline-block; font-size: 26px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+/* 【统计数字的单位用 --text-2】单位（「%」「MB」）虽小，但它是读数的组成部分 ——
+ * 少了单位数字就没意义。2px 的视觉弱化足够，不需要降到 3.24:1。 */
+.stat-unit { font-size: 12px; color: var(--text-2); margin-left: 4px; }
+
+/* 占位工具 */
+.placeholder-box { text-align: center; padding: 48px 24px; color: var(--text-3); }
+.placeholder-box .icon { color: var(--primary); opacity: 0.5; }
+.placeholder-box h3 { color: var(--text-2); font-weight: 500; margin: 12px 0 6px; }
+/* 【说明文字用 --text-2】placeholder 的 p 写的是「点击下方按钮将打开一个透明悬浮的
+ * 像素标尺窗口：支持横向 / 纵向切换……」这类操作指引 —— 用户必须读懂才知道下一步。
+ * 它继承父级的 --text-3（2.92:1），13px 正文尺寸下不达标。 */
+.placeholder-box p { font-size: 13px; color: var(--text-2); max-width: 420px; margin: 0 auto; line-height: 1.7; }
+/* 【整页空态里的操作按钮】placeholder 原本只放图标 + 标题 + 说明，
+ * 但「工具不存在」这类状态需要一条回到首页的路（否则用户只能点侧边栏）。
+ * 按钮与上面的说明文字之间留 20px，并保持水平居中。 */
+.placeholder-box .btn { margin-top: 20px; }
+
+/* ============ 全局拖拽：全屏提示层 ============
+ * 拖文件到窗口任意位置时出现的蒙层。三个要点：
+ *   · 固定定位铺满窗口、pointer-events: none —— 它只是视觉反馈，
+ *     不能拦住 drop 事件（drop 要落在 document 上）；
+ *   · 只在 .on 时可见，切 class 而不是频繁改 style，让 transition 生效；
+ *   · 边框用 var(--primary)，跟随 9 套配色自动变色。 */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 9000; display: flex;
+  align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--primary) 10%, var(--overlay-strong));
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0.12s, visibility 0.12s;
+}
+.drop-overlay.on { opacity: 1; visibility: visible; }
+.drop-overlay-inner {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 40px 64px; border-radius: 16px;
+  border: 2px dashed var(--primary);
+  /* 【必须用 --card-bg】项目里没有 --bg-1 这个变量（那是写的时候想当然了），
+   * 背景会退化为透明 —— 暗色主题下遮罩里只剩虚线框和文字浮在半透明黑上，
+   * 卡片本身"消失"。面板分组标题 sticky 底色同理。 */
+  background: var(--card-bg);
+  box-shadow: var(--shadow-dialog);
+}
+.drop-overlay-icon {
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 2px solid var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+/* 圆圈中间那个下载箭头：纯 CSS 画，避免依赖 js/icons.js 的加载时机 */
+.drop-overlay-icon::after {
+  content: ""; width: 2px; height: 15px; background: var(--primary);
+  position: absolute; top: 9px;
+}
+.drop-overlay-icon::before {
+  content: ""; position: absolute; top: 19px;
+  border-left: 5px solid transparent; border-right: 5px solid transparent;
+  border-top: 7px solid var(--primary);
+}
+.drop-overlay-title { font-size: 16px; font-weight: 600; color: var(--text-1); }
+.drop-overlay-sub { font-size: 13px; color: var(--text-3); min-height: 18px; }
+
+/* ============ 全局拖拽：歧义选择面板 ============
+ * 候选工具 ≥2 时弹出。不猜是刻意的：猜错要「退回上一页重来」，
+ * 比让用户点一下更贵。只有唯一候选时才直接打开。 */
+.drop-pick-list { max-height: 340px; overflow-y: auto; margin: 6px -4px; }
+.drop-pick-group {
+  font-size: 12px; color: var(--text-3); padding: 8px 6px 4px;
+  /* sticky 分组标题必须有不透明底色，否则滚动时穿帮（行从字底下透出来）。
+     用 modal 同款 --card-bg；再看一层 color-mix 的 --bg-2 语义不符。 */
+  position: sticky; top: 0; background: var(--card-bg); z-index: 1;
+}
+.drop-pick-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent;
+}
+.drop-pick-row:hover { background: var(--hover-fill); }
+.drop-pick-row.on {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-color: var(--primary);
+}
+.drop-pick-row-icon {
+  width: 30px; height: 30px; border-radius: 8px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--hover-fill); color: var(--primary);
+}
+.drop-pick-row-info { min-width: 0; flex: 1; }
+.drop-pick-row-name { font-size: 13px; color: var(--text-1); font-weight: 500; }
+.drop-pick-row-desc {
+  font-size: 12px; color: var(--text-3); margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ============ 剪贴板动作面板 ============
+ * Ctrl+Shift+V 弹出：先看剪贴板是什么，再给能对它做什么。
+ * 布局是「内容预览卡 → 动作按钮网格」，因为用户的第一需求是确认
+ * "它认对了没有"（认错类型会导致动作全都不对）。 */
+.clip-act-head { padding: 4px 0 10px; border-bottom: 1px solid var(--border-light); margin-bottom: 12px; }
+.clip-act-kind { font-size: 15px; font-weight: 600; color: var(--text-1); }
+.clip-act-detail {
+  font-size: 12px; color: var(--text-3); margin-top: 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.clip-act-thumb {
+  display: block; max-width: 100%; max-height: 200px; margin: 0 auto 14px;
+  border-radius: 8px; border: 1px solid var(--border-light);
+}
+.clip-act-preview {
+  font-size: 12px; color: var(--text-2); background: var(--bg-2);
+  border: 1px solid var(--border-light); border-radius: 8px;
+  padding: 10px; max-height: 140px; overflow: auto; margin-bottom: 14px;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.clip-act-color {
+  width: 100%; height: 64px; border-radius: 10px; margin-bottom: 14px;
+  border: 1px solid var(--border-light);
+}
+/* 动作按钮：一行两列起步，窄屏自动降一列 */
+.clip-act-list {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+.clip-act-btn { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 34px; line-height: 1.35; overflow-wrap: anywhere; }
+.clip-act-btn .btn-label { white-space: normal; }
+.clip-act-hint { font-size: 12px; color: var(--text-3); margin: 10px 0 2px; }
+
+/* ============ 输入 / 结果中转站 ============
+ * 上方输入（拖拽区 / 预览 / 动作），下方结果暂存。使用与剪贴板面板
+ * 相同的按钮与预览样式，避免出现"同一类内容两种长相"。 */
+.input-hub { min-height: 220px; }
+.input-hub-drop {
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  padding: 22px 16px;
+  text-align: center;
+  background: var(--bg-2);
+  transition: border-color .15s, background .15s;
+}
+.input-hub-drop.on { border-color: var(--primary); background: var(--nav-hover); }
+.input-hub-drop-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.input-hub-drop-sub { font-size: 12px; color: var(--text-3); margin-top: 5px; }
+.input-hub-drop-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.input-hub-input-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.input-hub-kind { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.input-hub-preview {
+  font-size: 12px; color: var(--text-2); background: var(--bg-2);
+  border: 1px solid var(--border-light); border-radius: 8px;
+  padding: 10px; max-height: 180px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.input-hub-thumb {
+  display: block; max-width: 100%; max-height: 220px; margin: 0 auto 10px;
+  border-radius: 8px; border: 1px solid var(--border-light);
+}
+.input-hub-files { max-height: 180px; overflow: auto; border: 1px solid var(--border-light); border-radius: 8px; }
+.input-hub-file {
+  font-size: 12px; padding: 6px 10px; color: var(--text-2);
+  border-bottom: 1px solid var(--border-light); overflow-wrap: anywhere;
+}
+.input-hub-file:last-child { border-bottom: none; }
+.input-hub-actions {
+  display: grid; gap: 8px; margin-top: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.input-hub-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 6px; }
+.input-hub-section-title { font-size: 12px; color: var(--text-3); letter-spacing: .02em; }
+.input-hub-results { border-top: 1px solid var(--border-light); }
+.input-hub-result { padding: 9px 0; border-bottom: 1px solid var(--border-light); }
+.input-hub-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.input-hub-result-name { font-size: 13px; color: var(--text-1); }
+.input-hub-result-text {
+  font-size: 12px; color: var(--text-2); margin-top: 3px;
+  max-height: 54px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
+}
+.input-hub-result-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 4px; }
+/* 结果暂存区的图片缩略图：比输入区的大预览矮得多，避免一张图把列表撑开。 */
+.input-hub-result-thumb { max-height: 96px; margin: 6px 0 2px; }
+
+/* 启动性能面板 */
+.startup-section-title { font-size: 12px; font-weight: 600; color: var(--text-2); margin: 16px 0 6px; }
+.startup-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.startup-name { width: 132px; flex: none; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.startup-bar { flex: 1; height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.startup-bar-fill { height: 100%; width: 0; border-radius: 3px; background: var(--primary); opacity: .55; }
+.startup-bar-fill.slow { opacity: 1; background: var(--warning); }
+.startup-ms { width: 68px; flex: none; text-align: right; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* 配置导入预览 */
+.migrate-list { border: 1px solid var(--border-light); border-radius: 8px; overflow: hidden; margin: 8px 0; }
+.migrate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px solid var(--border-light); }
+.migrate-row:last-child { border-bottom: none; }
+.migrate-row-name { font-size: 13px; color: var(--text-1); }
+.migrate-row-count { font-size: 12px; color: var(--text-3); }
+
+/* 环境体检 */
+.dep-health { border: 1px solid var(--border); }
+.dep-health-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.env-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border-light); }
+.env-row:last-of-type { border-bottom: none; }
+.env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
+.env-dot.ok { background: var(--success); }
+.env-dot.bad { background: var(--danger-solid); }
+.env-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-1); }
+.env-state { font-size: 12px; color: var(--text-3); }
+.env-path { max-height: 90px; overflow: auto; white-space: pre-wrap; padding: 6px 8px; border-radius: 6px; background: var(--bg-2); }
+
+/* ============ 三栏对比的「合并模式」 ============
+ * 每个差异行一组单选（A / 基准 / B / 删除），选完实时拼出结果。
+ * 布局用 flex 而不是 grid：三个选项的文本长短差异很大，
+ * grid 会把它们拉成等宽，短选项浪费大量留白、长选项挤成多行。 */
+.merge-list {
+  max-height: 46vh; overflow-y: auto; margin: 8px 0;
+  border: 1px solid var(--border-light); border-radius: 8px;
+}
+.merge-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 6px 8px; border-bottom: 1px solid var(--border-light);
+}
+.merge-row:last-child { border-bottom: none; }
+/* 行号：与对比表格的 44px 列对齐，两处行号一眼能对上 */
+.merge-num {
+  width: 34px; flex: none; text-align: right; color: var(--text-3);
+  font: 12px Consolas, monospace; padding-top: 3px;
+}
+.merge-opts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* 单个选项：radio + 标签 + 内容。内容用 pre-wrap 保留原始空格缩进 ——
+ * 合并代码时缩进错了等于结果错了。 */
+.merge-opt {
+  display: flex; align-items: flex-start; gap: 6px;
+  cursor: pointer; padding: 2px 4px; border-radius: 4px;
+}
+.merge-opt:hover { background: var(--hover-fill); }
+.merge-opt input[type=radio] { margin-top: 3px; flex: none; }
+.merge-tag {
+  flex: none; font-size: 11px; color: var(--text-3);
+  min-width: 34px; padding-top: 1px;
+}
+.merge-opt input:checked ~ .merge-tag { color: var(--primary-text); font-weight: 600; }
+.merge-text {
+  font: 12px Consolas, monospace; color: var(--text-1);
+  white-space: pre-wrap; word-break: break-all; min-width: 0;
+}
+.merge-conflict { flex: none; margin-top: 3px; }

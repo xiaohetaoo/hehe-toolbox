@@ -10,13 +10,11 @@
  * 【为什么不能只用行为断言】要触发必须真实渲染 + 改视口（CDP），
  * CI 无交互桌面会 SKIP，等于没有守卫；所以锁 CSS 形态。 */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, readText } = require('./lib/harness');
 
 t('CSS4 首页分类网格必须有窄视口断点', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+  const css = readText('css/app.css');
   /* 锁的是：宽屏下是等宽多列网格（不看死具体列数 —— 加介绍后
    * 从 4 列改成了 3 列，硬编码列数会让"调整排版"这种正当改动报红）。
    * 必须有 grid-template-columns: repeat(N, 1fr) 且 N>=2。 */

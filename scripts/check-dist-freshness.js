@@ -57,6 +57,13 @@ const SAMPLES = [
   'js/app.js',
   'js/ui.js',
   'css/app.css',
+  'css/app/01-tokens.css',
+  'css/app/02-shell.css',
+  'css/app/03-cards-home.css',
+  'css/app/04-tools.css',
+  'css/app/05-settings-overlays.css',
+  'css/app/06-panels-layout.css',
+  'css/app/07-super-drop-misc.css',
   'lib/window-security.js',
   /* 【2026-12-12 补】这几个是体积大、改动频繁的模块，之前漏了导致
    * 「产物过期」被误判成「一致」。settings-panel.js 62 KB、power-gate.js

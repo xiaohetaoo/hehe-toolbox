@@ -17,7 +17,7 @@ const { invokeIndex } = require('./lib/seg-from-handler');
  */
 const fs = require('fs');
 const path = require('path');
-const { srcText } = require('./lib/harness');
+const { srcText, readText } = require('./lib/harness');
 
 const ROOT = path.resolve(__dirname, '..');
 const mainSrc = require('./lib/harness').readMain({ raw: true });
@@ -144,7 +144,7 @@ chk(/prefers-reduced-motion/.test(splashSrc), '启动窗动画尊重 prefers-red
  * 必须「整个进程只播一次」：每次切页面都重放会显得多余。
  * 用 page-enter 标记 + 独立 keyframes，避免和已有的 fadeIn 相互覆盖。 */
 const appSrc = srcText('js/app.js');
-const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+const cssSrc = readText('css/app.css');
 /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/page-enter/.test(appSrc) && /firstPaintDone/.test(appSrc),
     '主界面首帧入场有「只播一次」的标记');

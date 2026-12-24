@@ -16,12 +16,10 @@
  * 卡片真的显示了那一句，由 CDP 真机走查覆盖（4 项全过 + 深浅色截图）。
  */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, readText } = require('./lib/harness');
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readText(rel);
 
 /* 从 registry.js 里抠出 MODULES 的原文（不 require：那是浏览器 IIFE） */
 function modulesSrc() {

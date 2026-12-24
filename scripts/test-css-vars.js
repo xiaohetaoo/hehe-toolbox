@@ -15,10 +15,10 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, ROOT, readText } = require('./lib/harness');
 
 t('CSS1 css/app.css 里 var() 引用的变量全部有定义且值非空', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+  const css = readText('css/app.css');
   const defined = new Map();
   for (const m of css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;{}]*);/g)) {
     defined.set(m[1], (m[2] || '').trim());
@@ -43,7 +43,7 @@ t('CSS1 css/app.css 里 var() 引用的变量全部有定义且值非空', () =>
 t('CSS2 辅助窗口（snip/pin/ruler）里的 var() 引用也必须有定义', () => {
   /* 辅助窗口有自己的 :root 变量（snip.html 自带 9 套 accent 覆盖），
    * 只查它们**引用了但本文件与 app.css 都没定义**的。 */
-  const appCss = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+  const appCss = readText('css/app.css');
   const appDefined = new Set([...appCss.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
 
   for (const f of ['snip.html', 'pin.html', 'ruler.html']) {
@@ -76,7 +76,7 @@ t('CSS3 js/ 内联样式里的 var() 引用也必须有定义', () => {
    * 出现的 var(--x) 文本"。剥掉注释与字符串中的普通文本没有必要 ——
    * 注释里若提到 var(--x) 也是有效的设计说明，误报只会促使人补定义
    * 或改用反引号写法，不会掩盖真问题。 */
-  const appCss = fs.readFileSync(path.join(ROOT, 'css', 'app.css'), 'utf8');
+  const appCss = readText('css/app.css');
   const defined = new Set([...appCss.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
   /* 辅助窗口 html 也自带一批变量（--aux-*） */
   for (const f of ['snip.html', 'pin.html', 'ruler.html']) {

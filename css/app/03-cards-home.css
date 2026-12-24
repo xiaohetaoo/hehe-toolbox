@@ -1,0 +1,415 @@
+/* ============ 卡片与网格 ============ */
+.card {
+  background: var(--card-bg); border-radius: 8px; box-shadow: var(--shadow-card);
+  padding: 24px; margin-bottom: 14px;
+}
+.card-title { font-size: 15px; font-weight: 600; color: var(--text-1); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; line-height: 1.4; }
+.card-title .icon { color: var(--primary); }
+.card-title-meta { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-3); }
+/* 卡片内结果区：与顶部操作区用一条细分隔线分层，避免“控件 + 结果”糊成一团 */
+.card-slot { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-light); }
+.card-slot:empty { display: none; }
+/* 信息列表：主标题 / 副说明 / 右侧操作三层，行间细线分隔（自启项、建议、只读来源共用） */
+.info-list { display: flex; flex-direction: column; margin-top: 12px; }
+.info-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; min-width: 0; }
+.info-row + .info-row { border-top: 1px solid var(--border-light); }
+.info-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.info-row-title { font-size: 13px; font-weight: 500; color: var(--text-1); overflow-wrap: anywhere; }
+.info-row-sub { font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; word-break: break-all; }
+.info-row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.info-list-more { margin-top: 10px; }
+/* 开机加速建议：先给三档统计，再列明细；说明只出现一次，不在每行重复 */
+.advice-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 2px 0 10px; }
+.advice-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-light); border-left-width: 3px; border-radius: 8px; background: var(--page-bg); min-width: 0; }
+.advice-stat strong { font-size: 20px; font-weight: 600; line-height: 1.15; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.advice-stat span { font-size: 12px; color: var(--text-2); }
+.advice-stat--keep { border-left-color: var(--success-text); }
+.advice-stat--optional { border-left-color: var(--text-3); }
+.advice-stat--review { border-left-color: var(--warning-text); }
+.advice-legend { display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; padding: 10px 12px; border-radius: 8px; background: var(--page-bg); }
+.advice-legend-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.advice-legend-row .tag { flex: none; }
+.advice-legend-row .field-hint { flex: 1; line-height: 1.5; }
+.advice-foot { margin-top: 10px; }
+.autostart-actions { margin-top: 12px; margin-bottom: 0; }
+/* 【卡片等高】grid 默认只会让「同一行」等高（stretch），不同行仍然各高各的，
+   截图里左列两行描述、右列一行描述，一行行参差不齐。
+   grid-auto-rows: 1fr 让所有隐式行平分同一份高度 —— 容器高度不确定时，
+   1fr 行会取「最高那一行」的高度，于是整张网格的卡片一样高。
+   配合下面 .tc-name / .tc-desc 的行数钳制，内容多的卡片不会被撑高、也不会把整行拉长。 */
+/* position: relative 让卡片成为定位后代：拖拽 FLIP 用 offsetLeft/offsetTop 读取
+   不受 transform 影响的布局位置（见 js/card-drag.js 的 layoutBoxOf）。 */
+.tool-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; align-items: stretch; grid-auto-rows: 1fr; }
+/* 相似图片查找的结果格：缩略图 + 文件名（媒体模块 img-dedup） */
+.sim-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.sim-cell {
+  display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  transition: border-color 0.15s;
+}
+.sim-cell:hover, .sim-cell:focus-visible { border-color: var(--primary); }
+.sim-cell img {
+  width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block;
+  border-radius: 6px; background: var(--bg-2);
+}
+.sim-cell .sim-name { font-size: 11px; color: var(--text-2); line-height: 1.3; word-break: break-all; }
+.tool-card {
+  background: var(--card-bg); border: 1px solid transparent; border-radius: 8px; padding: 16px;
+  display: flex; gap: 12px; align-items: flex-start; cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s, background 0.2s; position: relative;
+  /* 撑满所在格：与 .tool-grid 的 grid-auto-rows: 1fr 一起保证所有卡片等高 */
+  height: 100%; box-sizing: border-box;
+}
+.tool-card:hover { border-color: var(--primary); background: var(--hover-fill); transform: translateY(-2px); box-shadow: var(--shadow-hover); } .tool-card .tc-open { position: absolute; inset: 0; z-index: 1; margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; opacity: 0; }
+/* 静态卡片变体：快捷启动等页面复用卡片外观，但卡片本身没有“打开工具”的点击行为，
+   只有内部按钮可操作。把布局/光标/悬停语义收在一个类里，避免每个页面写内联样式。 */
+.tool-card--static {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  cursor: default;
+}
+.tool-card--static:hover {
+  transform: none;
+  border-color: var(--primary);
+  background: var(--hover-fill);
+}
+.tool-card--static .tc-name {
+  max-width: 100%;
+}
+.tool-card__ops {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.tool-card .tc-icon {
+  width: 38px; height: 38px; border-radius: 8px; background: var(--primary-light); color: var(--primary);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+/* 右侧给星标/锁（right:10px）和问号（right:32px，宽 18px）留 52px。
+   只对真正挂了问号的工具卡生效：快捷启动等复用 .tool-card 的卡片没有
+   这些图标，若无条件留白，居中标题会被整体推左。 */
+.tool-card .tc-name { font-size: 14px; font-weight: 500; color: var(--text-1); max-width: 100%; overflow-wrap: anywhere; }
+.tool-card.has-help .tc-name { padding-right: 52px; }
+/* 【工具卡片描述用 --text-2】这是模块页/搜索结果里每个工具下面的一句话
+ * （「查看磁盘的系统健康状态与寿命读数」），用户靠它判断要不要点进去。
+ * 实测 46 处、10 个页面。12px + 3.24:1 不达标。 */
+.tool-card .tc-desc { font-size: 12px; color: var(--text-2); margin-top: 3px; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
+/* 名称钳到 1 行、描述钳到 2 行：卡片高度因此只取决于网格，不取决于文案长短。
+   被截断的内容在「?」说明弹窗里看得到全文。 */
+.tool-card .tc-name, .tool-card .tc-desc { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.tool-card .tc-name { -webkit-line-clamp: 1; }
+.tool-card .tc-desc { -webkit-line-clamp: 2; }
+.tool-card .tc-star { position: absolute; right: 10px; top: 10px; z-index: 2; color: var(--text-3); opacity: 0; transition: opacity 0.15s; }
+.tool-card:hover .tc-star { opacity: 1; }
+/* fill 必须落在 svg 自身：.icon 自己写了 fill:none，父级 .tc-star.on 的 fill 继承不过去，
+   否则收藏后星标只会变橙色描边、永远不填充。 */
+/* 【星标是实心图形，按 WCAG 1.4.11「非文本内容」也要 ≥3:1】
+ * --warning(#FF7D00) 对白底只有 2.57:1，实心星标本身就是状态指示，
+ * 不能靠亮度让用户猜「到底收藏没有」。改用 --warning-text（7.28:1）。 */
+.tool-card .tc-star.on { opacity: 1; color: var(--warning-text); }
+.tool-card .tc-star.on .icon { fill: var(--warning-text); }
+
+/* ---- 高危工具卡片：红色区分 ----
+   涉及删文件 / 杀进程 / 改系统的高危工具用红色描边与红色图标，
+   与普通蓝色卡片一眼可分。closed 表示该工具依赖的高危能力尚未开启。 */
+.tool-card.danger { border-color: var(--danger); }
+.tool-card.danger .tc-icon { background: var(--danger-light); color: var(--danger); }
+.tool-card.danger:hover { border-color: var(--danger); background: var(--danger-hover); }
+.tool-card.danger.closed { border-color: var(--danger-line); border-style: dashed; }
+.tool-card.danger.closed .tc-icon { background: var(--danger-light); color: var(--danger); opacity: 0.75; }
+.tool-card.danger.closed .tc-name { color: var(--text-2); }
+.tool-card .tc-danger-tag {
+  display: inline-flex; align-items: center; gap: 3px; margin-top: 6px;
+  font-size: 11px; font-weight: 500; color: var(--danger-text);
+  background: var(--danger-light); border-radius: 4px; padding: 1px 6px;
+}
+.tool-card.danger.closed .tc-danger-tag { background: transparent; border: 1px solid var(--danger-line); color: var(--text-3); }
+.tool-card .tc-lock { position: absolute; right: 10px; top: 10px; color: var(--danger); opacity: 0.85; }
+.tool-card.danger.closed .tc-lock { color: var(--text-3); opacity: 0.8; }
+
+/* ---- 工具卡右上角的问号：查看说明 ----
+   位置在星标/锁的左侧（right:32px），三者在同一行不会互相压住。
+
+   【2026-12-08 改成悬停才显示】原来是 opacity: 0.8 常显 —— 卡片一多，
+   满屏小问号很吵，而它只是「查看说明」的辅助入口，不是主要操作。
+   改成与 .tc-star（星标）一致的交互：
+     默认不可见 → 悬停卡片淡入 → 悬停自己高亮
+
+   【为什么保留 :focus-visible】纯 opacity:0 会让键盘用户「聚焦到一个
+   看不见的东西」。聚焦时必须与悬停同等可见，否则可访问性倒退。 */
+.tool-card .tc-help {
+  position: absolute; right: 32px; top: 10px; z-index: 2; color: var(--text-2); opacity: 0;
+  width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; cursor: pointer; transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.tool-card:hover .tc-help { opacity: 1; }
+.tool-card .tc-help:hover { opacity: 1; color: var(--primary); background: var(--hover-fill); }
+.tool-card .tc-help:focus-visible { opacity: 1; color: var(--primary); background: var(--hover-fill); }
+/* 触屏/纯触摸设备没有 hover：星标和问号默认透明就永远点不到。
+   这类设备直接常显，保证「收藏 / 查看说明」仍可达。 */
+@media (hover: none) {
+  .tool-card .tc-star, .tool-card .tc-help { opacity: 1; }
+}
+
+/* ---- 右键菜单（卡片：查看说明 / 隐藏卡片）----
+   z-index 高于 modal 遮罩（1500）之下、toast（2100）之下：菜单只会从卡片上
+   打开，不会与弹窗同屏；取 1600 是为了压住页面里其它绝对定位元素。 */
+.ctx-menu {
+  position: fixed; z-index: 1600; min-width: 168px; padding: 5px;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow-modal);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 5px;
+  font-size: 13px; color: var(--text-1); cursor: pointer; white-space: nowrap;
+}
+.ctx-item:hover, .ctx-item:focus-visible { background: var(--hover-fill); }
+.ctx-item.danger { color: var(--danger-text); }
+.ctx-item .icon { color: var(--text-3); }
+.ctx-item.danger .icon { color: var(--danger); }
+.ctx-label { line-height: 1.4; }
+
+/* ---- 说明弹窗正文 ---- */
+.tool-help-body { display: flex; flex-direction: column; gap: 10px; }
+.tool-help-desc { font-size: 12px; color: var(--text-3); line-height: 1.6; }
+.tool-help-text { font-size: 14px; color: var(--text-1); line-height: 1.75; white-space: pre-wrap; }
+
+/* ---- 设置页：隐藏的卡片 ---- */
+.hidden-list { display: flex; flex-direction: column; width: 100%; gap: 8px; margin-top: 8px; }
+.hidden-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--border-light); border-radius: 8px; background: var(--page-bg);
+}
+.hidden-name { font-size: 13px; font-weight: 500; color: var(--text-1); flex: none; }
+.hidden-desc { font-size: 12px; color: var(--text-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden-row .btn { flex: none; }
+
+/* ---- 收藏页：批量管理 ----
+   交互约定（与设置页「隐藏的卡片」保持同一套语言）：
+     · 头部右上角一个按钮进/出管理态
+     · 管理态下卡片不再打开工具，点一下切换选中
+     · 卡片上方出现一条工具栏：全选 + 已选计数 + 取消收藏
+     · 管理态禁用拖拽（拖拽与「点卡片选中」在手势上冲突） */
+
+/* 头部右侧的动作区。tool-header 原来是「图标 + 文字」两栏，
+   加第三栏时不能让标题被挤窄 —— 所以给 flex:none 并把间距交给父级 gap。 */
+.th-actions { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* 工具栏：卡片内部的顶栏，与下面的网格之间留一条分隔线 */
+.fav-batch-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 0 12px; margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+.fav-batch-spacer { flex: 1; }
+
+/* 全选复选框：三态（none / partial / all）。
+   partial 用「减号」而不是「勾」，否则用户看不出「已经选了一部分」，
+   会在以为没选的情况下点全选，结果变成全不选。 */
+.fav-batch-checkbox {
+  width: 18px; height: 18px; flex: none; border-radius: 4px;
+  border: 1.5px solid var(--border); background: var(--card-bg);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.fav-batch-checkbox:hover { border-color: var(--primary); }
+.fav-batch-checkbox.on,
+.fav-batch-checkbox.partial { background: var(--primary); border-color: var(--primary); color: var(--on-solid); }
+.fav-batch-checkbox .icon { width: 12px; height: 12px; }
+/* 键盘用户必须看得见焦点 —— 否则 Tab 到一个看不见的方框 */
+.fav-batch-checkbox:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.fav-batch-label { font-size: 12px; color: var(--text-2); }
+.fav-batch-count { font-size: 12px; color: var(--text-2); margin-left: 4px; }
+
+/* 卡片上的勾选框：右上角，与星标同位置（管理态不显示星标，不会重叠） */
+.tool-card .tc-check {
+  position: absolute; right: 10px; top: 10px;
+  width: 18px; height: 18px; border-radius: 4px;
+  border: 1.5px solid var(--border); background: var(--card-bg);
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.15s, border-color 0.15s;
+}
+.tool-card .tc-check .icon { width: 12px; height: 12px; }
+.tool-card.selectable { cursor: pointer; }
+.tool-card.selectable:hover { transform: none; }   /* 选择态不位移，避免点偏 */
+.tool-card.checked { border-color: var(--primary); background: var(--hover-fill); }
+.tool-card.checked .tc-check { background: var(--primary); border-color: var(--primary); color: var(--on-solid); }
+/* 选择态的卡片不再需要「打开工具」的悬停提示 */
+.tool-card.selectable .tc-name { color: var(--text-1); }
+/* 【选择态的名称要给勾选框让位】管理态下 CardMenu.decorate 不跑，
+   卡片拿不到 has-help 类，于是 .tc-name 的 padding-right: 52px 也没有 ——
+   名称会一路铺到卡片右内边距，被 right:10px 的勾选框压住最后 12px
+   （实测：长名称的尾巴藏在勾选框底下，看不出被截断）。
+   勾选框占 right 10~28px，这里留 30px。 */
+.tool-card.selectable .tc-name { padding-right: 30px; }
+
+/* ---- 首页：搜索主导 ----
+   搜索框是这块区域唯一的主视觉；分类浏览降为次级、可被搜索结果整体替换。 */
+.home-hero { text-align: left; margin-bottom: 18px; }
+.home-hero-top h1 { font-size: 22px; font-weight: 600; color: var(--text-1); }
+.home-hero-top p { color: var(--text-2); margin-top: 4px; font-size: 13px; }
+
+.home-search { position: relative; margin-top: 16px; }
+.home-search .hs-input {
+  width: 100%; height: 52px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--card-bg); padding: 0 84px 0 46px; font-size: 15px; outline: none;
+  color: var(--text-1); font-family: inherit;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.home-search .hs-input::placeholder { color: var(--text-3); }
+/* type=search 会给 Chrome 挂一个原生清除按钮，它用系统配色、深浅色主题下都不跟着变色，
+   而且和「Esc 清空」是两套行为。统一隐藏，清空只走 Esc。 */
+.home-search .hs-input::-webkit-search-cancel-button,
+.home-search .hs-input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.home-search .hs-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.home-search .hs-icon { position: absolute; left: 16px; top: 16px; color: var(--text-3); pointer-events: none; display: flex; }
+.home-search .hs-kbd {
+  position: absolute; right: 14px; top: 15px; pointer-events: none;
+  font-size: 11px; color: var(--text-3); letter-spacing: 0.4px;
+  border: 1px solid var(--border); border-radius: 4px; padding: 2px 7px; background: var(--page-bg);
+}
+
+/* 首页新手引导卡：前三次启动出现，不遮挡搜索；三条入口 + 撤回说明。 */
+.home-guide { margin-top: 16px; margin-bottom: 14px; padding: 16px 18px; border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border)); background: color-mix(in srgb, var(--primary) 5%, var(--card-bg)); }
+.home-guide-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.home-guide-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text-1); line-height: 1.4; }
+.home-guide-title .icon { color: var(--primary); }
+.home-guide-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.home-guide-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--card-bg); border: 1px solid var(--border-light); }
+.home-guide-ico { flex: none; display: flex; color: var(--primary); margin-top: 1px; }
+.home-guide-item-body { min-width: 0; }
+.home-guide-item-title { font-size: 13px; font-weight: 600; color: var(--text-1); line-height: 1.4; }
+.home-guide-item-desc { margin-top: 4px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.home-guide-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.home-guide-undo { flex: 1; min-width: 220px; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.home-guide-undo .icon { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+.home-guide-link { display: inline; padding: 0 2px; border: 0; border-radius: 4px; background: none; font: inherit; color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.home-guide-link:hover { background: var(--primary-light); }
+.home-guide-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.home-guide-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 900px) {
+  .home-guide-grid { grid-template-columns: 1fr; }
+}
+
+/* 搜索结果列表 */
+.home-results { display: none; margin-top: 18px; }
+.home-results.show { display: block; animation: fadeIn 0.15s ease; }
+.hs-head {
+  display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-2);
+  margin-bottom: 8px; padding: 0 2px;
+}
+.hs-head-tip { margin-left: auto; color: var(--text-3); }
+.hs-row { padding: 10px 12px; border-radius: 8px; }
+.hs-row + .hs-row { margin-top: 2px; }
+.hs-row:hover, .hs-row.hl { background: var(--primary-light); }
+.hs-empty { display: flex; align-items: flex-start; gap: 12px; padding: 26px 4px 10px; }
+.hs-empty .hs-empty-icon { color: var(--text-3); display: flex; margin-top: 1px; }
+.hs-empty-title { font-size: 14px; color: var(--text-2); font-weight: 500; }
+.hs-empty-tip { font-size: 12px; color: var(--text-3); margin-top: 6px; line-height: 1.6; }
+
+/* 分类浏览区：搜索时整体让位 */
+.home-browse.hidden { display: none; }
+.home-recent { margin-bottom: 14px; }
+/* 【3 列而不是 4 列】
+ * 加介绍之前 4 列够用（只有图标+名称+数量，一行就完）。
+ * 加了介绍后 4 列每格只有约 250px —— 一句介绍要挤成三四行，
+ * 或者被截掉大半，读起来比没有还累。3 列每格约 340px，
+ * 12px 字一行约 28 个字，三行正好说得清一件事。
+ *
+ * 【grid-auto-rows: 1fr 让所有卡片等高】
+ * 介绍长短不一（有的 40 字、有的 70 字），不加这条时每行高度跟着
+ * 最长的那个走，10 张卡片会出现三四种高度，网格看着参差不齐。 */
+.home-cats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 14px;
+}
+/* 【响应式断点】窗口窄于 1023px 时 3 列会溢出（真机 800x600 实测
+ * .home-cat 右缘超出视口）—— 分类名与计数被截断在窗外。
+ * 桌面工具箱最小可用宽度约 720px，两列在 640px 视口仍放得下。 */
+@media (max-width: 1023px) {
+  .home-cats { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+}
+@media (max-width: 680px) {
+  .home-cats { grid-template-columns: 1fr; gap: 10px; }
+}
+.home-cat {
+  /* 【网格布局：两行 —— 首行图标/名称/数量，次行介绍】
+   * 原来是单行 flex（图标+名称+数量），加不了介绍段落。
+   * 用 grid 的 span 定位：图标与数量固定在首行两端，
+   * 名称跟在图标后，介绍整行铺在第二行。 */
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "icon name count"
+    "intro intro intro";
+  align-content: start; gap: 8px 12px;
+  /* 【间距是"拥挤感"的主要来源，逐项调过】
+   * padding 10/12 → 18/20：原值来自"只有一行字"的时代，
+   * 加了两行介绍后 10px 让文字几乎顶着边框。
+   * 行高 1.45 → 1.8：中文小字号下 1.45 会让上下行粘连成一块灰疙瘩。
+   * 首行与介绍间距 2 → 8：两段文字需要有呼吸感，
+   * 贴太近会被读成"名称的一部分。 */
+  padding: 18px 20px; border-radius: 10px;
+  border: 1px solid transparent; cursor: pointer; color: var(--text-2); font-size: 13px;
+  background: var(--page-bg); transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.home-cat:hover { border-color: var(--primary); color: var(--primary-text); background: var(--hover-fill); }
+.home-cat .hc-icon { grid-area: icon; display: flex; align-items: center; color: var(--text-3); transition: color 0.15s; }
+.home-cat:hover .hc-icon { color: var(--primary); }
+.home-cat .hc-name {
+  grid-area: name; align-self: center;
+  font-size: 14px; font-weight: 500; letter-spacing: 0.2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.home-cat .hc-count {
+  grid-area: count; align-self: center;
+  font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums;
+}
+.home-cat:hover .hc-count { color: var(--primary-text); }
+/* 介绍：行数上限见 -webkit-line-clamp。
+ * 行高 1.8（原 1.45）：中文小字号下 1.45 会让上下行贴得太近，
+ * 整段看起来像一块灰疙瘩 —— 这是"拥挤"的核心来源。
+ * max-width 用 ch 限制行宽：卡片在 2 列时会很宽（约 620px），
+ * 一行能塞下 50 个字，长句子会拉成横条、眼睛难以换行定位。
+ * 限制在 42ch（约 42 个中文字符）后，行宽稳定在易读区间。 */
+.home-cat .hc-intro {
+  grid-area: intro;
+  font-size: 12px; line-height: 1.8; color: var(--text-3);
+  max-width: 42ch;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.home-cat:hover .hc-intro { color: var(--text-2); }
+/* 模块页顶部的完整介绍 */
+/* 【模块页的完整介绍用 --text-2】这是整段正文（「看清楚这台机器在干什么：谁在占
+ * CPU 和内存、磁盘还剩多少、哪些文件最占地」），12px + 1.6 行高、宽 72ch ——
+ * 是需要读完的段落，不是辅助信息。--text-3（3.5:1）不够。 */
+.th-intro {
+  font-size: 12px; line-height: 1.6; color: var(--text-2);
+  margin-top: 6px; max-width: 72ch;
+}
+
+.recent-row { display: flex; gap: 10px; flex-wrap: wrap; padding-bottom: 4px; }
+.recent-chip {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent;
+  border-radius: 19px; cursor: pointer; white-space: nowrap; font-size: 13px; color: var(--text-2);
+  background: var(--card-bg); box-shadow: var(--shadow-card); transition: border-color 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; flex: none;
+}
+.recent-chip:hover { border-color: var(--primary); color: var(--primary-text); background: var(--hover-fill); }
+/* 【空态提示用 --text-2】empty-tip 承载的是「还没有收藏工具，在工具页面点击☆添加」
+ * 这类**下一步指引** —— 用户必须读懂才知道该做什么，不是装饰。
+ * 13px 正文尺寸配 --text-3（3.24~4.05:1）低于 AA 标准。 */
+.empty-tip { text-align: center; color: var(--text-2); padding: 20px 0; font-size: 13px; }
+.card > .empty-tip { padding: 10px 0 4px; }
+.card-slot > .form-row + .form-row { padding-top: 12px; border-top: 1px solid var(--border-light); }
+.card-slot > .form-row:last-child { margin-bottom: 0; }

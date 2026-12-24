@@ -1,0 +1,411 @@
+/* ================= 超级拖拽卡 =================
+ * 目标用户是「不知道文件怎么打开」的人，所以视觉顺序固定：
+ * 大图标 + 文件名 → 一句人话说明 → 预览（可预览时）→ 状态 → 操作。
+ * 程序/安装包没有预览和操作，只保留介绍与关闭。
+ * 所有尺寸用 4 的倍数，和现有弹窗的 12/16 间距保持一致。 */
+.super-drop { display: flex; flex-direction: column; gap: 12px; }
+.sd-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.sd-head-many { align-items: flex-start; }
+.sd-icon {
+  width: 54px; height: 54px; flex: none; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary-light); color: var(--primary);
+}
+.sd-icon .icon { width: 28px; height: 28px; }
+.sd-info { min-width: 0; flex: 1; }
+.sd-name { font-size: 16px; font-weight: 600; color: var(--text-1); line-height: 1.45; word-break: break-all; }
+.sd-meta { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+.sd-desc {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--border-light);
+  font-size: 14px; line-height: 1.7; color: var(--text-2);
+}
+.sd-status {
+  padding: 9px 11px; border-radius: 9px;
+  font-size: 13px; line-height: 1.55; color: var(--text-2);
+  background: var(--bg-2); border: 1px solid var(--border-light);
+}
+.sd-status.ok { color: var(--success-text); background: color-mix(in srgb, var(--success) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--success) 28%, var(--border-light)); }
+.sd-status.warn { color: var(--warning-text); background: color-mix(in srgb, var(--warning) 10%, var(--card-bg)); border-color: color-mix(in srgb, var(--warning) 30%, var(--border-light)); }
+.sd-status.danger { color: var(--danger-text); background: var(--danger-light); border-color: color-mix(in srgb, var(--danger) 35%, var(--border-light)); }
+/* 打开方式下拉框：放在状态行下面，用户不必展开「更多」就能换软件。
+   选择器宽度跟随卡片，右侧下载按钮只在选中项未安装时出现。 */
+.sd-open-with { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sd-open-with-label { flex: none; font-size: 12px; color: var(--text-3); }
+.sd-app-select { flex: 1 1 180px; min-width: 0; }
+.sd-app-download { flex: none; white-space: nowrap; }
+@media (max-width: 520px) {
+  .sd-open-with { flex-wrap: wrap; }
+  .sd-app-select { flex-basis: 100%; }
+}
+.sd-readonly-note {
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+.sd-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; }
+.sd-preview-img, .sd-preview-video, .sd-preview-pdf {
+  display: block; max-width: 100%; max-height: 260px;
+  border-radius: 10px; border: 1px solid var(--border-light); background: var(--bg-2);
+}
+.sd-preview-audio { width: 100%; height: 38px; }
+.sd-preview-meta { font-size: 12px; color: var(--text-3); }
+.sd-preview-note { padding: 14px 12px; font-size: 13px; color: var(--text-3); text-align: center; }
+.sd-preview-text {
+  width: 100%; max-height: 200px; overflow: auto; margin: 0;
+  padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-light);
+  background: var(--bg-2); color: var(--text-2);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+}
+.sd-progress { height: 6px; border-radius: 999px; overflow: hidden; background: var(--bg-2); border: 1px solid var(--border-light); }
+.sd-progress-fill { width: 0; height: 100%; background: var(--primary); transition: width .25s ease; }
+.sd-progress.indeterminate .sd-progress-fill { width: 36%; animation: sd-indeterminate 1.1s ease-in-out infinite; }
+@keyframes sd-indeterminate { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }
+.sd-more { display: flex; flex-wrap: wrap; gap: 6px 8px; padding-top: 2px; }
+.sd-more-title { width: 100%; font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
+.sd-danger-text { color: var(--danger-text) !important; }
+.sd-file-list { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; border: 1px solid var(--border-light); border-radius: 10px; }
+.sd-file-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--border-light); min-width: 0; }
+.sd-file-row:last-child { border-bottom: 0; }
+.sd-file-row:hover { background: var(--bg-2); }
+.sd-file-icon { width: 30px; height: 30px; flex: none; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--primary-light); color: var(--primary); }
+.sd-file-icon .icon { width: 17px; height: 17px; }
+.sd-file-info { min-width: 0; flex: 1; }
+.sd-file-name { font-size: 13px; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-file-meta { margin-top: 2px; font-size: 11px; color: var(--text-3); }
+@media (max-width: 560px) {
+  .sd-head { align-items: flex-start; }
+  .sd-icon { width: 44px; height: 44px; border-radius: 12px; }
+  .sd-icon .icon { width: 24px; height: 24px; }
+  .sd-preview-img, .sd-preview-video, .sd-preview-pdf { max-height: 180px; }
+}
+
+/* ============ 常见格式打开检查 ============ */
+.oc-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.oc-stat {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.oc-stat-num {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.oc-stat-label {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-stat-ok .oc-stat-num { color: var(--success-text); }
+.oc-stat-default .oc-stat-num { color: var(--primary-text); }
+.oc-stat-install .oc-stat-num { color: var(--warning-text); }
+.oc-stat-manual .oc-stat-num { color: var(--danger-text); }
+.oc-verdict {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.oc-group .card-title {
+  margin-bottom: 8px;
+}
+.oc-list {
+  display: flex;
+  flex-direction: column;
+}
+.oc-row {
+  display: grid;
+  grid-template-columns: 180px 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--border-light);
+}
+.oc-row:first-child { border-top: 0; }
+.oc-format {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.oc-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--primary-light);
+  color: var(--primary);
+}
+.oc-icon .icon { width: 17px; height: 17px; }
+.oc-format-text { min-width: 0; }
+.oc-name {
+  font-size: 13px;
+  color: var(--text-1);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-ext {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-badge {
+  justify-self: start;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  color: var(--text-2);
+  background: var(--bg-2);
+  white-space: nowrap;
+}
+.oc-badge.oc-ok {
+  color: var(--success-text);
+  background: color-mix(in srgb, var(--success) 10%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--success) 28%, var(--border-light));
+}
+.oc-badge.oc-default {
+  color: var(--primary-text);
+  background: var(--primary-light);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border-light));
+}
+.oc-badge.oc-install {
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--warning) 10%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--border-light));
+}
+.oc-badge.oc-manual {
+  color: var(--danger-text);
+  background: var(--danger-light);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border-light));
+}
+.oc-badge.oc-unknown {
+  color: var(--text-3);
+  background: var(--bg-2);
+}
+.oc-detail {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.oc-action {
+  justify-self: end;
+  min-width: 46px;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .oc-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 窄窗改成明确的三行：格式 + 状态、说明、官网。
+   * 不能把官网按钮塞进状态同一行：英文状态（如 Install suggested）比中文长，
+   * 在 560px 独立窗口里会把格式名挤到只剩图标。 */
+  .oc-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 11px 2px;
+  }
+  .oc-format { grid-column: 1; grid-row: 1; }
+  .oc-badge { grid-column: 2; grid-row: 1; justify-self: end; }
+  .oc-detail { grid-column: 1 / -1; grid-row: 2; }
+  .oc-action {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    min-width: 0;
+    justify-self: start;
+    text-align: left;
+  }
+  .oc-action:empty { display: none; }
+}
+
+/* 超级拖拽：原来的拖拽选择，默认折叠，放在推荐打开方式之后。 */
+.sd-legacy {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+.sd-legacy-summary {
+  cursor: pointer;
+  list-style-position: inside;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 3px 0;
+  user-select: none;
+}
+.sd-legacy-summary:hover { color: var(--text-1); }
+.sd-legacy-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.sd-legacy-hint {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+
+/* ==========================================================================
+   R240：首页节日横幅 / 首次引导 / 软件库 / 节日与纪念日 / 反馈与诊断
+   --------------------------------------------------------------------------
+   【配色只用 --fb-tint 一个变量，不做整页换肤】
+   横幅底色 = 事件色 rgb(--fb-tint) 的 14% → 4% 渐变叠在卡片底上，
+   浅色主题下约 #FDF3F3 一类的淡色，深色主题下是同一层色罩压深色底 ——
+   正文仍然是 --text-1 / --text-2，对比度不受主题影响。
+   ========================================================================== */
+
+.festival-slot { margin: 0 0 12px; }
+/* 默认底色：JS 每次挂载都会覆盖 --fb-tint，但 CSS 里必须有兜底值。
+   没有默认值时，一旦 JS 还没跑（或 setProperty 抛错），color-mix 与
+   渐变里的 var() 全部失效 —— 边框和底色会一起消失，界面上只剩一行孤立文字。 */
+.festival-banner { --fb-tint: 120, 140, 200; }
+.festival-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, rgb(var(--fb-tint)) 26%, var(--border-light));
+  border-radius: 10px;
+  background-color: var(--card-bg);
+  background-image: linear-gradient(135deg, rgba(var(--fb-tint), 0.14), rgba(var(--fb-tint), 0.04));
+}
+.fb-icon { flex: none; display: flex; padding-top: 1px; color: rgb(var(--fb-tint)); }
+.fb-body { flex: 1; min-width: 0; }
+.fb-title { font-size: 13px; font-weight: 600; color: var(--text-1); overflow-wrap: anywhere; }
+.fb-sub { margin-top: 2px; font-size: 12px; line-height: 1.55; color: var(--text-2); }
+.fb-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.fb-close {
+  width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-3);
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.fb-close:hover { background: var(--border-light); color: var(--text-1); }
+.fb-close:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+@media (max-width: 560px) {
+  .festival-banner { flex-wrap: wrap; }
+  .fb-actions { margin-left: auto; }
+}
+
+/* ---- 首次使用引导（js/onboarding.js 画在 ui.modal 里） ---- */
+.onboard { display: flex; flex-direction: column; gap: 12px; }
+.onboard-dots { display: flex; gap: 6px; }
+.onboard-dot { width: 18px; height: 4px; border-radius: 2px; background: var(--border); }
+.onboard-dot.on { background: var(--primary); }
+.onboard-stage { display: flex; flex-direction: column; gap: 7px; min-height: 132px; }
+.onboard-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.onboard-count { font-size: 11px; color: var(--text-3); }
+.onboard-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text-1); }
+.onboard-body { margin: 0; font-size: 13px; line-height: 1.7; color: var(--text-2); }
+.onboard-kbd kbd {
+  display: inline-block; padding: 2px 8px;
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px;
+  background: var(--bg-2); color: var(--text-1);
+  font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+}
+.onboard-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.onboard-grow { flex: 1; }
+/* 跳过按钮淡一档：它每一步都在，但不能抢「下一步」的主视线 */
+.onboard-skip { color: var(--text-2); }
+.onboard-skip:hover { color: var(--text-1); }
+
+/* ---- 软件库页（js/tools/app-library.js）
+   卡片骨架直接复用 .dep-card / .dep-grid（与设置→依赖安装同一套版式），
+   这里只补工具栏与「说明至少两行」—— 两行能对齐一列里的卡片高度。 ---- */
+.lib-head { margin-bottom: 12px; }
+.lib-title-tag { margin-left: 8px; }
+.lib-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.lib-search { max-width: 240px; }
+.lib-chips { display: flex; gap: 6px; }
+.lib-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--border-light); border-radius: 999px;
+  background: var(--bg-2); color: var(--text-2);
+  font-size: 12px; cursor: pointer;
+}
+.lib-chip:hover { color: var(--text-1); }
+.lib-chip.on { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.lib-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.lib-card .dep-note { min-height: 2.6em; }
+@media (max-width: 560px) {
+  .lib-search { max-width: none; flex: 1 1 100%; }
+}
+
+/* ---- 节日与纪念日页（js/tools/festival.js） ---- */
+.fest-today { display: flex; flex-direction: column; gap: 5px; }
+.fest-date { font-size: 12px; color: var(--text-3); }
+.fest-name { font-size: 18px; font-weight: 600; color: var(--text-1); }
+.fest-greet { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.fest-upcoming { display: flex; flex-direction: column; }
+.fest-row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.fest-row:last-child { border-bottom: 0; }
+.fest-row-when { flex: none; width: 78px; font-size: 12px; color: var(--primary-text); }
+.fest-row-date { flex: none; width: 86px; font-size: 12px; color: var(--text-3); }
+.fest-row-name { min-width: 0; font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
+.fest-row-name.anniv { font-weight: 500; }
+.anniv-list { display: flex; flex-direction: column; margin-top: 8px; }
+.anniv-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.anniv-row:last-child { border-bottom: 0; }
+.anniv-name { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.anniv-date { flex: none; font-size: 12px; color: var(--text-3); }
+.anniv-days { flex: none; width: 84px; text-align: right; font-size: 12px; color: var(--text-2); }
+@media (max-width: 560px) {
+  .fest-row-date { display: none; }
+  .anniv-days { width: auto; }
+}
+
+/* ---- 反馈与诊断页（js/tools/feedback.js） ----
+   诊断正文用等宽字体：里面的字段是「键: 值」对齐的，比例字体会让冒号错位。
+   white-space: pre-wrap + max-height：保留换行，又不让一屏被 300 行撑爆。 */
+.diag-pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light); border-radius: 8px;
+  background: var(--bg-2); color: var(--text-1);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 320px; overflow: auto;
+}
+
+/* 纯粘贴型工具页接收文件拖入时的边界高亮 */
+.page.paste-drop-over { outline: 2px dashed var(--primary); outline-offset: -4px; border-radius: 8px; }
+
+/* R341 滚动屏幕外卡片跳过布局/绘制；首屏可见卡片不受影响。 */
+.tool-card, .search-result { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+/* 虚拟滚动表格的上下占位行不画边框、不接收内边距。 */
+.table .vt-spacer td { padding: 0; border: 0; }

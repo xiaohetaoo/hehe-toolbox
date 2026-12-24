@@ -1,0 +1,553 @@
+/* ============ 左侧导航（与内容区同底色融合，Win11 胶囊选中态） ============ */
+.sidebar {
+  width: 224px; min-width: 224px; height: 100vh;
+  background: transparent; color: var(--text-2);
+  display: flex; flex-direction: column;
+  transition: width 0.25s ease, min-width 0.25s ease;
+  overflow: hidden; z-index: 10;
+  /* 【侧栏与内容区之间的分隔】
+   * 两块区域底色相同（都是 --page-bg），中间原本什么都没有，
+   * 长列表滚动时看不出"导航到哪儿结束、内容从哪儿开始"。
+   *
+   * 用 1px 实线而不是阴影：阴影在深色主题下几乎看不见（深底上的暗影对比度极低），
+   * 而这条线需要两种主题下都清晰。颜色取 --border —— 它已经是
+   * "分隔用的最淡一档"，比卡片的描边再轻，不会喧宾夺主。
+   *
+   * 为什么用 border-right 而不是 ::after 绝对定位：
+   * 这条线要跟着侧栏宽度变化一起走（收起时 224px → 64px），
+   * border 天然跟随盒宽，不需要额外的定位或宽度同步。
+   * box-sizing 已是 border-box（见上方全局规则），所以宽度不会变成 225px。 */
+  border-right: 1px solid var(--border-light);
+}
+.sidebar.collapsed { width: 64px; min-width: 64px; }
+.sidebar .logo {
+  display: flex; align-items: center; gap: 10px; padding: 16px 14px 12px; height: 56px;
+  -webkit-app-region: drag;
+}
+.sidebar .logo img { width: 30px; height: 30px; flex: none; border-radius: 8px; }
+.sidebar .logo .logo-name {
+  font-size: 15px; font-weight: 600; color: var(--text-1); white-space: nowrap;
+  opacity: 1; transition: opacity 0.2s;
+}
+.sidebar.collapsed .logo .logo-name, .sidebar.collapsed .nav-item span, .sidebar.collapsed .nav-section-title { opacity: 0; pointer-events: none; }
+.nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 2px 10px 8px; }
+/* 【分区标题用 --text-2】11px 已经是最小字号，再配 --text-3（3.5:1）就双重削弱。
+ * 它是分组标题（「功能模块」「我的收藏」），用户靠它定位，不是装饰。
+ * 实测全量扫描里这一条占了 130 处（每个页面都有）。 */
+.nav-section-title { font-size: 11px; color: var(--text-2); padding: 12px 10px 4px; white-space: nowrap; letter-spacing: 0.5px; transition: opacity 0.2s; }
+.nav-item {
+  display: flex; align-items: center; gap: 11px; padding: 8px 12px; margin-bottom: 2px;
+  border-radius: 8px; cursor: pointer; color: var(--text-2); font-size: 13px;
+  position: relative; white-space: nowrap; transition: background 0.15s, color 0.15s;
+}
+/* 【英文模块名要能省略，而不是被硬切】
+ * 侧栏固定 224px，减掉图标与两段 padding 后文字区约 138px。
+ * 中文模块名（4–6 字）放得下，英文（Environment Manager、Scheduled Backup）
+ * 会超出 —— 而 .nav-scroll 是 overflow-x: hidden，超出的部分直接被切掉，
+ * 末尾半个字母看着像渲染坏。改为省略号：标题仍挂在 .nav-item 的 title 上，
+ * 悬停可看全。flex: 1 + min-width: 0 是让 span 真正能收缩的必要条件。 */
+.nav-item > span {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* ============ 键盘焦点环 ============
+   界面里可点击元素大多是 div（导航项、工具卡、首页分类、标签页…），
+   它们通过 js/ui.js 的 makeButtonLike() 补上了 role=button + tabindex，
+   于是 Tab 键能走到、回车/空格能触发（与鼠标走同一条 click 路径）。
+
+   但「能聚焦」不等于「看得出聚焦」。默认的 :focus-visible 描边在
+   圆角卡片上是一圈贴合边框的细线，深色主题下几乎看不见；
+   而那些元素本身已经有 border-color 的 hover 态，再加一圈会打架。
+
+   所以统一用 box-shadow 画内描边：
+   · 不占布局（outline 也是，但 outline 在圆角元素上不跟随圆角）
+   · 用主色 + 半透明，和已有的 focus 输入框同一套观感
+   · :focus-visible 而非 :focus —— 鼠标点击不应留下焦点环，
+     只有键盘操作才显示（这正是该伪类的语义） */
+.kb-focusable:focus-visible,
+.nav-item:focus-visible,
+.tool-card:has(.tc-open:focus-visible),
+.home-cat:focus-visible,
+.recent-chip:focus-visible,
+.tab:focus-visible,
+.settings-nav-item:focus-visible,
+.search-result:focus-visible,
+.hs-row:focus-visible,
+.collapse-btn:focus-visible,
+.tab-close:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px color-mix(in srgb, var(--primary) 70%, transparent);
+  border-radius: inherit;
+}
+/* 侧栏折叠态下文字是隐藏的，焦点环要能单独标出图标，
+   所以再补一条：聚焦时把那一段的图标提到正文色。 */
+.nav-item:focus-visible .icon,
+.collapse-btn:focus-visible .icon { color: var(--primary); }
+/* 非键盘用户（纯鼠标）不该看到任何多余的环。上面全部走 :focus-visible，
+   这里不需要额外重置 —— 保留此注释是为了说明「为什么没有 :focus 规则」。 */
+
+.nav-item .icon { color: var(--text-3); transition: color 0.15s; }
+.nav-item span { transition: opacity 0.2s; }
+.nav-item:hover { background: var(--nav-hover); color: var(--text-1); }
+.nav-item:hover .icon { color: var(--text-2); }
+.nav-item.active { background: var(--nav-active); color: var(--nav-active-text); font-weight: 500; }
+.nav-item.active .icon { color: var(--nav-active-text); }
+.nav-item.active::before {
+  content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
+  background: var(--primary); border-radius: 2px;
+}
+.nav-bottom { padding: 6px 10px 10px; }
+.nav-bottom .nav-item { color: var(--text-2); }
+/* 【这条必须写在 .nav-bottom .nav-item 之后】两者同为「2 个类」选择器，
+ * 特异性相同 → 后写的赢。少了这一条，底部「设置 / 关于」激活时文字永远是
+ * --text-2（灰），只有底色和左侧竖条变蓝，与上面那排导航项的激活态不一致。
+ * 实测：激活「设置」时计算色是 rgb(78,89,105)，而「首页」是主色加深档。 */
+.nav-bottom .nav-item.active { color: var(--nav-active-text); }
+/* 【「收起」按钮用 --text-2】它是可点击的控件，不是静态装饰。
+ * 可点元素用 3.5:1 的颜色会让用户误以为不可用（实测 130 处）。 */
+.collapse-btn {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  color: var(--text-2); cursor: pointer; padding: 8px; border-radius: 8px; font-size: 12px;
+}
+.collapse-btn:hover { background: var(--nav-hover); color: var(--text-1); }
+
+/* ============ 主区域（与导航同底色，卡片承载内容） ============ */
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+/* 顶部栏 */
+.titlebar {
+  height: 48px; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 16px;
+  background: transparent; border-bottom: none;
+  -webkit-app-region: drag;
+}
+/* 【面包屑必须显式声明 no-drag】
+ * .titlebar 整条是窗口拖拽区（-webkit-app-region: drag），
+ * 而这个属性会被**子元素继承**。面包屑没有自己的 no-drag 声明，
+ * 于是整条落进拖拽区：鼠标按下时被系统当成"拖窗口"，
+ * 点击事件根本到不了 span，onclick 永远不触发。
+ *
+ * 这正是用户报的「点击这里并不能返回对应的页」——
+ * 上一版给面包屑加了 onclick、hover、键盘可达，但**没有一个能生效**，
+ * 因为事件在更早的一层就被系统拿走了。
+ *
+ * 搜索框与右侧按钮早就各自声明了 no-drag，唯独面包屑漏了。
+ * 这类遗漏的表现极具迷惑性：代码看起来完全正确，鼠标移上去也有
+ * hover 效果（CSS 生效），但点击毫无反应。 */
+/* 【面包屑用 --text-2 而不是 --text-3】面包屑是导航文字（「首页 / 文件处理 /
+ * 哈希校验」），用户靠它判断自己在哪、点它回退 —— 不是装饰性的辅助说明。
+ * --text-3 只有 3.24~4.05:1（实测 9 个主题），低于 WCAG AA 正文标准 4.5:1；
+ * --text-2 是 7.03~8.80:1，全部达标。 */
+.titlebar .breadcrumb { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--text-2); white-space: nowrap; -webkit-app-region: no-drag; }
+/* 【面包屑的可点项必须有可见反馈】
+ * 旧实现只给 home 挂了 inline 的 cursor:pointer，其余层级连光标都不变 ——
+ * 用户看到一行蓝色文字，鼠标移上去毫无反应，自然不会去点。
+ * 现在所有可点层级统一走 .bc-link：手型光标 + hover 底色 + 焦点环。 */
+.titlebar .breadcrumb .bc-node {
+  padding: 2px 6px; border-radius: 4px; transition: background 0.12s, color 0.12s;
+}
+.titlebar .breadcrumb .bc-link { cursor: pointer; }
+.titlebar .breadcrumb .bc-link:hover { background: var(--nav-hover); color: var(--text-1); }
+/* 当前页也参与 hover —— 它现在是可以点的（回到上一级）。
+ * 但底色用 primary 的浅色，与"往回跳"的上一级区分开：
+ * 用户能看出"这一项是当前位置"，同时又不是死的。 */
+.titlebar .breadcrumb .bc-current { color: var(--primary-text); font-weight: 500; }
+.titlebar .breadcrumb .bc-current.bc-link:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary-text);
+}
+.titlebar .breadcrumb .bc-node:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 1px;
+}
+/* 【去掉 opacity 0.6：那是双重减淡】--text-3 本身已是最浅的文字色（3.5:1），
+ * 再乘 0.6 实际落到 #b0b9c6，只有 1.98:1 —— 几乎看不见（实测全量扫描 241 处）。
+ * 分隔符用 --text-2（7.53:1），靠「本身就是浅色」区分层级，不靠透明度。 */
+.titlebar .breadcrumb .bc-sep { color: var(--text-2); padding: 0 1px; }
+.titlebar .search-wrap { flex: 1; max-width: 440px; margin: 0 auto; position: relative; -webkit-app-region: no-drag; }
+.titlebar .search-input {
+  width: 100%; height: 34px; border-radius: 17px; border: 1px solid transparent;
+  background: var(--card-bg); color: var(--text-1); padding: 0 14px 0 34px; font-size: 13px; outline: none;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.titlebar .search-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 14%, transparent); }
+.titlebar .search-icon { position: absolute; left: 12px; top: 9px; color: var(--text-3); pointer-events: none; }
+.search-dropdown {
+  position: absolute; top: 40px; left: 0; right: 0; max-height: 420px; overflow-y: auto;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-modal); z-index: 100; padding: 6px; display: none;
+}
+/* 下拉比输入框宽：结果行里有「名称 + 模块 + 说明」三段，
+   沿用输入框的 440px 会把说明压成「Zİ…」这种只有省略号的东西，等于没有信息。
+   居中展开并留 40px 边距，窄窗口下不会顶出右边界。 */
+.titlebar .search-dropdown {
+  /* 用 max() 同时完成「居中」与「窄窗留 20px 边距」：
+   * 旧写法 width:560 + margin-left:-280 在视口小于 560px 时，
+   * max-width 会把宽度压到 100vw-40，但负外边距仍是 -280，
+   * 结果是左侧越界 20px 以上、右侧还留着空白。max() 让左边距
+   * 永远不小于 20px，宽度与右边距一起收缩，窄窗也能完整显示。 */
+  left: max(20px, calc(50% - 280px)); right: auto;
+  width: min(560px, calc(100vw - 40px));
+  margin-left: 0;
+}
+.search-dropdown.show { display: block; animation: fadeIn 0.15s ease; }
+.search-result {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  min-width: 0;
+}
+.search-result:hover, .search-result.hl { background: var(--primary-light); }
+/* 左栏：图标 + 名称 + 标记，宽度自适应内容 */
+.search-result .sr-main { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; }
+/* 首页是「列表」形态，左栏定宽才能让说明文字从同一处起排，像一张表。
+   标题栏下拉只有 440px，定宽会把说明挤成「Zİ…」，那里改为自然宽度。 */
+.home-results .search-result .sr-main { min-width: 210px; }
+.search-result .sr-name { color: var(--text-1); font-size: 13px; }
+.search-result .sr-module { color: var(--primary-text); font-size: 11px; flex: none; }
+/* 说明固定占剩余空间并从同一处起排：首页一屏十几行，右对齐会让中间空出一大段，
+   视觉上和名称断开，扫读时必须左右来回跳。 */
+.search-result .sr-desc {
+  color: var(--text-3); font-size: 12px; flex: 1; min-width: 0; margin-left: 8px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 命中词高亮：颜色只用主色，不加背景块 —— 一屏十几行全是色块会盖住排版 */
+.search-result .sr-hit { background: transparent; color: var(--primary-text); font-weight: 600; }
+.search-result .sr-danger {
+  font-size: 11px; flex: none; color: var(--danger-text);
+  border: 1px solid var(--danger-line); border-radius: 4px; padding: 0 5px;
+}
+.sr-more { font-size: 12px; color: var(--text-3); padding: 8px 10px 4px; text-align: center; }
+/* 标题栏搜索在首页隐藏（首页有自己的大搜索框，两个框会让用户不知道往哪打） */
+.titlebar .search-wrap.hidden { display: none; }
+/* margin-left:auto 让窗口按钮始终贴右边缘。
+   标题栏平时由 .search-wrap(flex:1) 把右侧推到边上，但首页会隐藏搜索框，
+   那时没有任何东西撑开中间的空隙，最小化/最大化/关闭会紧贴面包屑跑到左半边。
+   auto 外边距在有搜索框时也会正确地分配 0 —— flex:1 已经吃掉了剩余空间。 */
+.tb-right { display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; margin-left: auto; position: relative; }
+.tb-btn {
+  width: 40px; height: 36px; display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; cursor: pointer; color: var(--text-2); border: none; background: transparent;
+  transition: background 0.15s, color 0.15s;
+}
+.tb-btn:hover { background: var(--nav-hover); color: var(--primary); }
+
+/* ===== 任务中心（顶栏）=====
+ * 常驻入口：没有任务时也显示，只是降低存在感；有任务时显示数量徽标。
+ * 面板挂在 .tb-right 内（它是 position:relative），右对齐到窗口控制按钮下方，
+ * 不会再像旧版那样用写死的 top/right 贴到搜索框下面。 */
+.jt-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-width: 30px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.jt-indicator:hover { background: var(--nav-hover); color: var(--primary); }
+.jt-indicator:not(.jt-idle) {
+  border-color: var(--border);
+  background: var(--nav-hover);
+  color: var(--primary-text);
+}
+.jt-indicator.jt-idle { opacity: .65; }
+.jt-indicator.jt-idle:hover { opacity: 1; }
+.jt-icon { display: inline-flex; align-items: center; }
+.jt-label { font-variant-numeric: tabular-nums; }
+
+.jt-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 8px;
+  z-index: 60;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow-pop);
+}
+.jt-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.jt-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.jt-panel .jt-clear { flex: none; }
+.jt-panel .jt-clear:disabled { opacity: .4; cursor: default; }
+.jt-section-title { font-size: 11px; color: var(--text-3); margin: 10px 0 2px; letter-spacing: .02em; }
+.jt-row { padding: 8px 0; }
+.jt-row + .jt-row { border-top: 1px solid var(--border); }
+.jt-row-head { display: flex; align-items: baseline; gap: 8px; }
+.jt-row-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-1); overflow-wrap: anywhere; }
+.jt-row-pct { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jt-row-meta { font-size: 11px; color: var(--text-3); margin-top: 3px; }
+.jt-row-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+.jt-row-done { opacity: .82; }
+/* 状态色当文字必须用 -text 加深档（原色在浅色底对比度不足）。 */
+.jt-row-done-tag { font-size: 11px; color: var(--success-text); }
+.jt-row-cancelled-tag { color: var(--text-2); }
+.jt-bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.jt-bar-fill { height: 100%; width: 0; border-radius: 2px; background: var(--primary); transition: width .3s ease; }
+.jt-empty { padding: 10px 0; font-size: 12px; color: var(--text-3); }
+
+/* 轻量模式：关掉装饰性动画/过渡，减少首帧与切页的合成开销。
+ * 只影响表现，不影响功能；进度条仍会直接跳到新宽度。 */
+html.lite-mode *,
+html.lite-mode *::before,
+html.lite-mode *::after {
+  animation-duration: .001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important;
+  scroll-behavior: auto !important;
+}
+.tb-btn.close:hover { background: var(--danger-solid); color: var(--on-solid); }
+
+/* 标签栏
+ *
+ * 【溢出策略：压缩到可读下限后允许滚动，而不是无限压缩】
+ * 历史方案是纯压缩（flex: 0 1 auto + min-width: 0）：
+ * 标签一多确实全部「可见」，但实测 13 个标签时每个 tab-label 只剩
+ * 0~6px —— 一个汉字都放不下，视觉上是一排无法分辨的图标占位符，
+ * 用户只能悬停 title 逐个确认，比切换窗口还慢。「全部可见」变成
+ * 「全部不可读」，压缩失去了意义。
+ *
+ * 现在分两段：
+ *   1) 先压缩：标签按内容比例分摊，文字超长省略号截断（不换行）；
+ *   2) 压到可读下限（min-width: 44px，能放下图标 + 1~2 个字）后
+ *      不再压，改为横向滚动。滚动条全局隐藏看不见 —— 由两侧渐隐
+ *      mask 提示「另一侧还有标签」（.overflow-left / .overflow-right，
+ *      方向类由 app.js 的 updateTabOverflowHint 依据滚动位置维护）。
+ * 44px 的依据：图标 16 + gap 6 + 2 个汉字 26 ≈ 48，再紧就只剩图标；
+ * 同时它允许 13 个标签在 777px 栏宽内平均分到 ~59px，文字至少露出 1~2 字，
+ * 剩余部分靠滚动，比 0px 的死图标信息量大得多。 */
+.tabbar {
+  display: flex; align-items: flex-end; gap: 2px; background: transparent;
+  padding: 0 16px; overflow-x: auto; min-height: 36px;
+  /* 标签之间不换行 —— 换行会让标签栏高度跳动，把内容区往下推 */
+  flex-wrap: nowrap;
+}
+.tabbar:empty { display: none; }
+.tab {
+  display: flex; align-items: center; gap: 4px; padding: 6px 12px 8px; font-size: 13px; color: var(--text-2);
+  cursor: pointer; border-radius: 8px 8px 0 0; white-space: nowrap; border-bottom: 2px solid transparent;
+  transition: color 0.15s, background 0.15s;
+  /* 【压缩三件套】
+   *   flex: 0 1 auto  —— 可收缩（第一个 0 是不放大，避免少数几个标签时被拉满）
+   *   min-width: 44px —— 可读下限：图标 + 1~2 个字。之前是 0（无限压缩），
+   *                      实测 13 标签时文字全部消失；有下限后多余部分转入滚动，
+   *                      渐隐提示补上「还有标签」的感知（此前否决固定下限的原因
+   *                      是滚动条不可见，提示问题已由 mask 解决）
+   *   overflow: hidden —— 配合下面 .tab-label 的省略号 */
+  flex: 0 1 auto;
+  min-width: 44px;
+  overflow: hidden;
+  /* 单个标签不该吃掉半个标签栏：只开两个工具时，没有上限它们会各自
+     按内容宽度展开、把标签栏撑得很松散。 */
+  max-width: 200px;
+}
+/* 标签名单独成块才能做省略号：直接给 .tab 加 text-overflow 不会生效，
+   因为它是 flex 容器，文字与图标是两个子项。 */
+.tab .tab-label {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+/* 【不要给标签设固定像素下限】
+ * 第一版写了 min-width: 56px（"至少放得下图标 + 两三个字"），
+ * 实测在 125% 缩放的窗口里：标签栏可用 327px，8 个标签 × 56 = 448px，
+ * 照样溢出 5 个 —— 压缩生效了，但被下限顶住。
+ *
+ * 固定像素下限在自适应布局里总是错的：容器宽度不确定，任何绝对下限
+ * 都会在某个宽度下溢出。改成完全弹性：标签按内容比例分摊可用宽度，
+ * 窄到一定程度文字就只余省略号，但**始终全部可见**。
+ * 图标是 flex:none 的 16px，不会被压缩，所以再窄也能认出是哪个标签，
+ * 配合 title 悬停提示读全名。 */
+/* 【min-width: 0 已被撤销，改回可读下限 44px】
+ * 「完全弹性」的前提是滚动提示可用 —— 旧方案在隐藏滚动条下确实做不到，
+ * 但实测 13 个标签时 tab-label 只剩 0~6px，图标之外没有任何信息。
+ * 见上方 .tab 基础规则里的 min-width: 44px 与溢出策略注释。 */
+.tab { min-width: 44px; }
+/* 图标不参与压缩：它是"这是哪个工具"的唯一线索，必须始终完整。 */
+.tab .icon { flex: none; }
+/* 【挤压段内边距收紧：给文字让出空间】
+ * 基础 padding 12px×2、gap 2px 在十几个标签时合计吃掉 ~290px 留白。
+ * 收紧到 clamp(3px, 0.9vw, 10px)、gap 1px：少标签时 clamp 落到上限、
+ * 观感与原来几乎一致；多标签时是白赚的 ~100px 文字空间。
+ * （注意这条必须出现在上面 .tab 的基础 padding 之后 —— 同特异性时后者胜。） */
+.tab { padding-left: clamp(3px, 0.9vw, 10px); padding-right: clamp(3px, 0.9vw, 10px); }
+.tabbar { gap: 1px; }
+
+/* 【溢出提示：两侧渐隐边缘】
+ * 滚动条全局隐藏（* { scrollbar-width: none }），overflow-x 兜底滚动时
+ * 用户完全看不出「右边还有标签」。有溢出的一侧做 18px 渐隐，
+ * 是「没显示完」的直觉信号；两侧都到达边缘时不裁剪。
+ * 方向类由 JS 依据 scrollLeft/scrollWidth 动态维护（app.js renderTabs）：
+ *   overflow-left  = 左侧还有内容（scrollLeft > 0）
+ *   overflow-right = 右侧还有内容（scrollLeft + clientWidth < scrollWidth） */
+.tabbar.overflow-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px);
+  mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px);
+}
+.tabbar.overflow-right {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, var(--mask-ink) 18px);
+  mask-image: linear-gradient(to left, transparent 0, var(--mask-ink) 18px);
+}
+.tabbar.overflow-left.overflow-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px, var(--mask-ink) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 18px, var(--mask-ink) calc(100% - 18px), transparent 100%);
+}
+
+.tab:hover { color: var(--primary-text); background: var(--nav-hover); }
+.tab.active { color: var(--primary-text); border-bottom-color: var(--primary); font-weight: 500; background: var(--hover-fill); }
+/* 【关闭按钮用 display:none，不能用 visibility:hidden】
+ * visibility:hidden 不参与绘制但**仍然参与布局**：每个未悬停的标签都白占
+ * 14px 宽 + 一个 4px gap，13 个标签合计浪费 ~230px —— 挤压段里文字空间
+ * 正是被它吃光的（实测 52px 的 tab 里 label 只剩 0px）。
+ * display:none 才真正从布局摘除；键盘用户仍可到达（hover 或 :focus-within 时显示）。
+ * 触屏/键盘路径用 :focus-within 兜底：Tab 聚焦到标签时关闭按钮同样出现。 */
+.tab .tab-close { width: 14px; height: 14px; display: none; align-items: center; justify-content: center; border-radius: 3px; color: var(--text-3); flex: none; }
+.tab:hover .tab-close, .tab:focus-within .tab-close { display: flex; }
+.tab .tab-close:hover { background: var(--border); color: var(--text-1); }
+
+/* 标签被拖出标签栏时的反馈（v0.6.0）。
+   松手就会弹成独立窗口，所以这里必须让用户**看得出"到位了"** ——
+   没有反馈的话，拖到一半松手什么都不会发生，用户会以为功能坏了。
+   用半透明 + 虚线框：与"选中"（实底 + 主色下划线）在视觉上完全不同，
+   不会让人误以为这一下把标签选中了。 */
+.tab-drag-out {
+  opacity: 0.55;
+  outline: 1px dashed var(--primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+/* 标签正在被拖动（还没离开标签栏，处于"可能重排"的状态，v0.6.5）。
+ *
+ * 与 .tab-drag-out 刻意区分：
+ *   · 重排中 → 半透明 + 跟随指针，但**没有虚线框**（虚线框的语义是"松手会
+ *     弹成窗口"，而重排松手只是换个位置，两者必须一眼能分开）
+ *   · 拖出   → 半透明 + 虚线框（见上一条）
+ * 用户第一次拖动时不知道这个手势有两种结果，视觉上区分清楚比文字提示有效。
+ */
+.tab-reorder {
+  opacity: 0.6;
+  /* 拖动中的标签要浮在其它标签上面，否则它会被相邻标签盖住一半 */
+  position: relative;
+  z-index: 2;
+}
+
+/* 重排时的落点指示条。
+ *
+ * 【为什么是一条竖线而不是"把邻居推开"】
+ * 推开邻居需要给每个标签做 transform 动画 —— 标签是 flex 子项，
+ * 位置由布局决定，要动画就得先算出每个标签的新 x 坐标再逐个写 transform，
+ * 而拖动过程中这个序列每帧都在变。代价大、还容易抖。
+ * 一条 2px 的竖线插在"松手会落到的位置"上，既准确又不干扰布局：
+ * 它是绝对定位的，压根不参与 flex。
+ */
+.tab-drop-marker {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 落点指示条本来就没有动画，这里只是明确记录"它不需要降级" */
+}
+
+/* 拖拽时跟着指针走的页面缩略图（v0.6.3）。
+ *
+ * 【为什么用 position: fixed + transform】
+ * fixed 让它脱离文档流、盖在内容区上方；transform 移位的开销最小
+ * （只走合成层，不触发重排/重绘），所以拖动时能跟手。
+ * 用 top:0/left:0 作原点、只在 transform 里写位移 —— 每帧只改一个属性。
+ *
+ * 【为什么 pointer-events: none】预览必须"摸不到"，否则指针一进入
+ * 预览区域就被它挡住，pointermove 的 target 变了、拖拽跟着抖。
+ *
+ * 【缩放只做 1.02】再大会让人以为"窗口已经变大了"；阴影 + 半透明
+ * 表达的是"被提起来的一层纸"，与浏览器拖标签的观感一致。
+ */
+.tab-drag-ghost {
+  position: fixed; top: 0; left: 0;
+  z-index: 4000;
+  pointer-events: none;
+  will-change: transform;
+  width: 240px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-menu);
+  border: 1px solid var(--border);
+  /* 入场：从略小、略透明放大到位 —— 让"提起"这个动作有实感。
+     120ms 足够短，不会拖慢跟手。 */
+  opacity: 0;
+  transform-origin: top left;
+  transition: opacity 0.12s ease, scale 0.12s ease;
+}
+.tab-drag-ghost.show { opacity: 0.94; scale: 1.02; }
+.tab-drag-ghost img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+
+/* 截不到图时的降级卡片：图标 + 工具名。仍然给用户"拖着一个东西"的反馈。 */
+.tab-drag-ghost-fallback {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px; font-size: 13px; color: var(--text-1);
+}
+.tab-drag-ghost-fallback .icon { color: var(--primary); }
+/* 关掉动效时不做缩放，但保留阴影与半透明 —— 那是"提着"的语义，不是装饰。 */
+@media (prefers-reduced-motion: reduce) {
+  .tab-drag-ghost { transition: none; }
+  .tab-drag-ghost.show { scale: 1; }
+}
+/* 拖动过程中不要选中文字 —— 否则拖出标签会把标签名选成蓝色高亮，
+   看起来像误操作。 */
+.tabbar.dragging { user-select: none; }
+
+/* 内容区 */
+.content { flex: 1; overflow-y: auto; padding: 16px 24px 20px; }
+.page { animation: fadeIn 0.2s ease; max-width: 1200px; margin: 0 auto; }
+/* 首帧入场：整个进程只播一次（见 app.js 的 firstPaintDone）。
+   之所以与上面的 fadeIn 分开：切页面的 fadeIn 每次都放、要极短；
+   而这里的入场只在「应用刚打开」时出现，可以稍慢一点、带一点位移，
+   让启动窗撤走后的第一帧有「装进来了」的实感，而不是硬切。
+   两个动画叠在同一元素上会互相覆盖，所以首帧这次用 page-enter 独占 animation。 */
+.page.page-enter { animation: pageEnter 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+@keyframes pageEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page, .page.page-enter { animation: none; }
+}
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* 状态栏 */
+/* 【状态栏用 --text-2】「CPU 10%」「内存 63%」「就绪」这些是用户会主动去读的
+ * 运行状态（不是装饰），实测全量扫描里 .sb-val 占 191 处、102 个页面。
+ * 12px + --text-3（3.5:1）不达标；--text-2 是 7.53:1。 */
+.statusbar {
+  height: 26px; min-height: 26px; display: flex; align-items: center; gap: 16px; padding: 0 16px;
+  background: transparent; border-top: none; font-size: 12px; color: var(--text-2);
+}
+.statusbar .sb-right { margin-left: auto; display: flex; gap: 14px; }
+/* 【.ok 原来是 --text-3，这是反的】实测：数据采集完成后 .sb-val 会加 .ok 类，
+ * 于是「CPU 0%」「内存 62%」变成 --text-3（2.92:1）—— 而未采集时（无 .ok）
+ * 反而是 --text-2（6.40:1）。也就是说**最常见的状态最难看清**。
+ *
+ * 语义上 .ok 是「一切正常、不需要你管」，用弱化色是有道理的；
+ * 但弱化到 2.92:1 就过头了（WCAG AA 正文要 4.5:1）。
+ * 折中：正常态保持 --text-2（与未采集一致），异常态用 warning/danger 靠**颜色**
+ * 区分而不是靠「正常态更淡」区分 —— 这样既保留了视觉层级，也不再牺牲可读性。 */
+.statusbar .sb-val { font-variant-numeric: tabular-nums; }
+/* 【状态色当文字必须用 -text 档】--warning/--danger 原色在白底上只有
+ * 2.57:1 / 3.71:1（AA 正文要 4.5:1），加深档是 7.28:1 / 5.62:1。
+ * 状态栏这两行是纯文字，改用加深档。 */
+.statusbar .sb-val.warn { color: var(--warning-text); }
+.statusbar .sb-val.bad { color: var(--danger-text); }
+.statusbar .sb-val.ok { color: var(--text-2); }

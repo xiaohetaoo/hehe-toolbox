@@ -1275,10 +1275,23 @@ try {
     }
     return null;
   }
+  /* css/app.css 是指向 css/app/*.css 的入口；检查项要验的是完整样式规则。 */
+  function readFromAsarExpanded(rel, seen) {
+    const raw = readFromAsar(rel);
+    if (raw == null || !rel.endsWith('.css') || raw.indexOf('@import') < 0) return raw;
+    const visited = seen || new Set([rel]);
+    return raw.replace(/^[ \t]*@import\s+url\(\s*["']?([^"')]+)["']?\s*\)\s*;[ \t]*$/gm, (line, ref) => {
+      const child = path.posix.normalize(path.posix.join(path.posix.dirname(rel), ref.trim()));
+      if (visited.has(child)) return line;
+      visited.add(child);
+      const body = readFromAsarExpanded(child, visited);
+      return body == null ? line : body;
+    });
+  }
 
   let pass = 0, fail = 0;
   for (const [rel, label, test] of CHECKS) {
-    const src = readFromAsar(rel);
+    const src = readFromAsarExpanded(rel);
     /* 产物里读不到被检文件 = 该文件没被打进去（files 白名单漏项/旧产物），
      * 这是打包失败，不是「环境不满足」。R24-08 前这里记 SKIP 并 exit 0。 */
     if (src == null) {
