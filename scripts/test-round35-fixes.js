@@ -259,7 +259,7 @@ t('R35-15 JSON→CSV 的嵌套值要序列化，不能变 [object Object]', () =
 });
 
 t('R35-16 笔记自动保存不弹「是否覆盖」确认框', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   /* 锁的是：30 秒定时器调的 save() 与手动保存走同一条路径 —— 撞名时弹模态框，
    * 用户没在操作却被打断，不点它内容就一直不落盘。 */
   assert.ok(/save\(\{ auto: true \}\)/.test(src), '自动保存没有走 auto 分支');
@@ -1384,7 +1384,7 @@ t('R90-01 正则测试页的「替换」真的算出替换结果', () => {
 });
 
 t('R90-02 PDF 转图片的清晰度夹取、翻译截断要说出来', () => {
-  const s = srcText('js/tools/office.js');
+  const s = srcText('js/tools/office.js') + '\n' + srcText('js/tools/office-text.js');
   /* 锁的是：input 的 max=4 只挡步进按钮，用户直接敲 40 就按 40 倍渲染 ——
    * A4 单页 23800px 宽、约 3GB 的 canvas，渲染线程崩溃白屏。 */
   assert.ok(/const scale = Number\.isFinite\(rawScale\) \? Math\.min\(4, Math\.max\(1, rawScale\)\) : 2;/.test(s),
@@ -1855,7 +1855,7 @@ t('R127-03 空回收站不能报「清空失败」', () => {
 });
 
 t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   /* 锁的是：自动保存原来要求 curName 非空。新建笔记后没手动保存过，
    * 写再久也不会落盘，界面却写着「自动保存 30 秒」。 */
   /* 锁的是：定时器只按正文且内容有变化才保存（空的/没改的不白写一次 IPC）；离页要静默保存一次。 */
@@ -2042,7 +2042,7 @@ t('R144-01 图片水印开始后主按钮要变灰，结束/离页要恢复', ()
 });
 
 t('R145-01 笔记编辑/预览在窄窗口下要能换行', () => {
-  const t = srcText('js/tools/text-tools.js');
+  const t = srcText('js/tools/local-notes.js');
   /* 锁的是：编辑区和预览区仍是不可换行的 flex，窄窗口会压到 150px 以下。 */
   assert.ok(/div\('notes-panes'\)/.test(t), '笔记编辑/预览容器没有换成 notes-panes');
   const c = srcText('css/app.css');
@@ -2399,7 +2399,7 @@ t('R182-01 托盘截图失败要给出可见提示', () => {
 });
 
 t('R183-01 取色器要防重入且离页作废在飞截图', () => {
-  const src = srcText('js/tools/dev.js');
+  const src = srcText('js/tools/dev-color.js');
   /* 锁的是：连点两次会并发两次 SCREEN.CAPTURE，两个遮罩叠在一起，
    * pickCleanup 只留最后一个，先建的那个再也清不掉。 */
   assert.ok(/if \(picking\) return;[\s\S]{0,80}?const my = \+\+pickSeq;/.test(src),
@@ -2412,7 +2412,7 @@ t('R183-01 取色器要防重入且离页作废在飞截图', () => {
 });
 
 t('R184-01 取色截图加载失败要报错，不能打开 0×0 画布', () => {
-  const src = srcText('js/tools/dev.js');
+  const src = srcText('js/tools/dev-color.js');
   /* 锁的是：图片加载失败时 onload 永远不触发，800ms 后拿 0×0 画布继续建遮罩，
    * 表现为“取色器打开了但取不到色”。 */
   assert.ok(/shot\.onerror = resolve/.test(src) && /屏幕截图加载失败（图片为空或格式不受支持）/.test(src),

@@ -464,7 +464,7 @@ t('门禁拒绝文案也是双语的', () => {
   /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/const GATE_TEXT = \{/.test(code), '没有 GATE_TEXT');
   /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/GATE_TEXT\[uiLang\]/.test(code), 'dangerousDenied 没有按语言取文案');
+  assert.ok(/GATE_TEXT\[(?:uiLang|language\(\))\]/.test(code), 'dangerousDenied 没有按语言取文案');
   /* 锁的是：门禁拒绝文案也是双语的 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/dangerousDenied\('system-power'\)/.test(code), '电源门禁也应走双语文案');
 });

@@ -142,8 +142,6 @@ function expandCssImports(absFile, seen) {
 /* 拆分模块的伴生源码：测试仍按原入口文件读取时，把纯逻辑/独立工具分片拼回同一逻辑单元。 */
 const COMPANION_FILES = {
   'lib/power-gate.js': 'lib/power-gate-parse.js',
-  'js/tools/text-tools.js': 'js/tools/local-notes.js',
-  'js/tools/office.js': 'js/tools/office-text.js',
 };
 function expandCompanionText(abs, text) {
   const rel = path.relative(ROOT, abs).replace(/\\/g, '/');

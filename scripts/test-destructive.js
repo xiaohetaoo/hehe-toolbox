@@ -812,7 +812,7 @@ t('P1 笔记文件名挡住设备名与尾随点', () => {
   assert.strictEqual(fromTitle('a/b', '.md'), 'a_b.md', '没有替换路径分隔符');
   /* 锁的是：「P1 笔记文件名挡住设备名与尾随点」这一组回归——渲染层必须真的
    * 走 lib/safe-name.js，而不是自己又写一份（两份实现会各自补各自的漏洞）。 */
-  assert.ok(read('js/tools/text-tools.js').includes('SafeName'), '笔记名没有复用 lib/safe-name.js');
+  assert.ok(read('js/tools/local-notes.js').includes('SafeName'), '笔记名没有复用 lib/safe-name.js');
 });
 
 /* P1-5 批量改后缀 */

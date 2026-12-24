@@ -127,7 +127,7 @@ t('工具页里没有「running = true 后、finally 之前」的裸 return', ()
   /* 任务 9 把 media.js 拆成 js/tools/media/*.js，所以这里列的是「文件或目录」，
    * 目录按文件名顺序逐个展开 —— 这条断言的判据是**单文件内的行序**
    * （从 running=true 往下找 try/finally），把多个文件拼成一坨会破坏行序， */
-  const TARGETS = ['js/tools/file-tools.js', 'js/tools/media', 'js/tools/office.js'];
+  const TARGETS = ['js/tools/file-tools.js', 'js/tools/media', 'js/tools/office.js', 'js/tools/office-text.js'];
   const offenders = [];
 
   for (const target of expandTargets(TARGETS)) {
@@ -192,7 +192,7 @@ t('图片查重「没选文件夹」会复位', () => {
 });
 
 t('办公转换「非 PDF 转 DOCX」会复位', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'office.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'office-text.js'), 'utf8');
   /* 锁的是：办公转换「非 PDF 转 DOCX」会复位 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{ running = false; return toast\(T\('转 DOCX/.test(src),
     '办公转换的早退没复位');

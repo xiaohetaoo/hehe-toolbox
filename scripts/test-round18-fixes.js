@@ -135,7 +135,7 @@ t('S7 env-manager：重建列表后必须重新套用 busy', () => {
  * ================================================================== */
 
 t('S8 local-notes：内容缓存按 size+mtime 失效，避免每次刷新全量读盘', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   has(src, /const noteCache = new Map\(\);/, '缺少笔记内容缓存');
   has(src, /entry\.size !== n\.size \|\| entry\.mtime !== n\.mtime/,
     '缓存没有按 size/mtime 失效（改了文件也读旧内容）');

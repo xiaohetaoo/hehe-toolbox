@@ -122,7 +122,8 @@ t('14a 静态服务用 pipeline（或 res.on(close)) 保证销毁读流', () => 
    * 第一次的写法用整段匹配 `^\s*stream\.pipe\(res\);$`，把兜底也算进去了，
    * 于是当前（正确）的代码也会红。 */
   const tryAt = seg.indexOf('try {', seg.indexOf('createReadStream'));
-  const tryEnd = seg.indexOf('} catch (e) {', tryAt);
+  const catchMatch = /\}\s*catch\s*\(e\)\s*\{/.exec(seg.slice(tryAt));
+  const tryEnd = (tryAt >= 0 && catchMatch) ? tryAt + catchMatch.index : -1;
   const mainPath = (tryAt >= 0 && tryEnd > tryAt) ? seg.slice(tryAt, tryEnd) : seg;
   /* 锁的是：「14a 静态服务用 pipeline（或 res.on(close)) 保证销毁读流」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），

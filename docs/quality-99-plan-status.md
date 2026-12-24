@@ -600,3 +600,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 加载器新增 `js/tools/office-text.js` 的 `office` 域映射，清单保持 120 个工具（translate、pdf-office-convert 的 file 指向新文件）；`scripts/lib/harness.js` 增加 office 伴生拼接；同步 `test-tool-loader`（56 个域映射与 office-text 词典断言）、`test-tool-i18n`、`test-ui-consistency`。
 - 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（47.1s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过（translate、pdf-office-convert 两个分辨率均渲染就绪）；`test-tool-loader` 6/0、`test-tool-i18n` 11/0、`test-ui-consistency` 9/0、`test-r340-perf` 6/0、`test-paste-drop` 6/0、`test-markdown-sanitize` 4/0。代码健康 373 文件 / 92,369 行 / 0 个高复杂度函数 / 12 个超标文件（基线 12，移除 `js/tools/office.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 12 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R404 dev 拆分屏幕取色器并修复全量快速集失败（2026-12-24）
+
+- 将 `js/tools/dev.js` 中 `color-picker`（屏幕取色器，337 行）抽到新 `js/tools/dev-color.js`；`dev.js` 1062→726 行，加载器新增 `dev` 域映射，清单保持 120 个工具；`scripts/lib/harness.js` 移除通用工具伴生拼接（避免遍历工具文件时重复统计），改为测试按需读取新文件。
+- 同步修正迁移遗留的类型与测试适配：`js/registry.js` 为 `SEARCH_TIERS` 补 JSDoc 元组类型、`lib/cmd-sanitize.js` 补全 JSDoc 返回字段，`test-app-type-ratchet` 回到 0 错误；`test-runcmd` 注入编译后的 `child_process_1`、`test-split-stream` 兼容编译换行、`test-i18n-coverage` 兼容 `GATE_TEXT[language()]`；更新 `test-color-picker`、`test-destructive`、`test-markdown-sanitize`、`test-pick-point`、`test-reentry-guard`、`test-regressions`、`test-round12/18/20/22/33/35-fixes`、`test-ui-consistency` 等测试读取拆分后的新文件。
+- 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（28.9s）；全量快速集 `node scripts/run-tests.js --fast` 355 脚本 / 3,902 条全部通过（106.5s，环境跳过 1 个）；240 组全工具渲染通过。代码健康 374 文件 / 92,388 行 / 0 个高复杂度函数 / 11 个超标文件（基线 11，移除 `js/tools/dev.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 11 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

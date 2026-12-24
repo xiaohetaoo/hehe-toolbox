@@ -42,7 +42,7 @@ t('R2 office.js 七处长任务全部接上防重入', () => {
   /* 锁的是：R12-2 七个长任务按钮无防重入（连点并发跑两份 pdf-lib / 两次
    * LibreOffice / 翻译乱序）。同文件另两处早有 running 标志，是漏写不是设计；
    * 接线事实只能源码断言 —— 下面循环里每一条 assert 都属于这一组回归。 */
-  const office = srcText('js/tools/office.js');
+  const office = srcText('js/tools/office.js') + '\n' + srcText('js/tools/office-text.js');
   /* 锁的是：同上（循环内逐个按钮核对接线）。 */
   for (const [name, re] of [
     ['mergeBtn', /const mergeBtn = btn\('合并为一个 PDF', 'btn-primary', guard\(async/],

@@ -51,7 +51,7 @@ t('MD2 dev.js 的 Markdown 渲染同上', () => {
 t('MD3 text-tools.js 的两处 Markdown 渲染都安全', () => {
   /* 锁的是：L315 修复 + L437 原本就用 escapeHtml + pre（已是安全写法）。
    * 两处都要有守卫，其中一处允许 escapeHtml 形式的退化。 */
-  const calls = findMarkedCalls('js/tools/text-tools.js');
+  const calls = findMarkedCalls('js/tools/local-notes.js');
   assert.ok(calls.length >= 2, '应有两处 marked.parse');
   for (const c of calls) {
     assert.ok(c.hasGuard, 'text-tools:' + c.line + ' 无守卫');

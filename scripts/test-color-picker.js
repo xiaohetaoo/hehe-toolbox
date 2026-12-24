@@ -73,7 +73,7 @@ t('CP3 HSL 的 gg<bb 跨零修正（红区绕回 360°）', () => {
 });
 
 t('CP4 历史色板：上限 12 且去重', () => {
-  const s = read('js/tools/dev.js');
+  const s = read('js/tools/dev-color.js');
   /* 锁的是：上限与去重。不去重的话连续点同一个按钮取色会
    * 把历史塞满同一个颜色，参考价值为零。 */
   assert.ok(/HISTORY_MAX\s*=\s*12/.test(s), '上限应为 12');
@@ -84,7 +84,7 @@ t('CP4 历史色板：上限 12 且去重', () => {
 });
 
 t('CP5 实现里的公式与测试中的一致', () => {
-  const s = read('js/tools/dev.js');
+  const s = read('js/tools/dev-color.js');
   /* 锁的是：测试抄的公式与实现漂移。上面 CP1/CP2/CP3 用的是测试内
    * 的副本，这条确保实现里确实是同一套公式（两边互相印证）。 */
   /* 锁的是：实现里 COLORREF 的组合顺序（BGR），与测试副本一致。 */
@@ -96,7 +96,7 @@ t('CP5 实现里的公式与测试中的一致', () => {
 });
 
 t('CP6 初次渲染就画出色板与格式行', () => {
-  const s = read('js/tools/dev.js');
+  const s = read('js/tools/dev-color.js');
   /* 锁的是：两个容器在页面打开时是空白。paintHistory/paintFormats
    * 只在交互时调用的话，刚进页面看到的是两张空卡片，像坏了。 */
   assert.ok(/paintHistory\(\);\s*\n\s*paintFormats\(/.test(s),
@@ -115,7 +115,7 @@ t('CP7 色板样式存在且可聚焦', () => {
 });
 
 t('CP8 取色覆盖层的页面级清理只登记一次（第四轮审查）', () => {
-  const s = read('js/tools/dev.js');
+  const s = read('js/tools/dev-color.js');
   /* 背景：每次 pick() 都新建 cleanup 闭包并 App.onCleanup(cleanup)，
    * 而 onCleanup 按引用去重且没有撤销接口 → 取 N 次色就留下 N 个闭包，
    * 每个都捕获整屏 canvas（1080p≈8MB / 4K≈33MB）与 dataUrl。 */

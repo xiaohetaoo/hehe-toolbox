@@ -73,9 +73,10 @@ t('11a runCmd：非零退出码默认必须抛（防"假成功"），allowNonZer
    * 本用例锁的正是这两条新契约。 */
   const build = () => {
     const sanitize = loadSanitize();
-    return new Function('execFile', 'sanitizeCmdError', 'TextDecoder', 'Buffer', 'normalizePowerShell',
+    return new Function('execFile', 'sanitizeCmdError', 'TextDecoder', 'Buffer', 'normalizePowerShell', 'child_process_1',
       segFromFn('function runCmd(', 'runCmd') + '\nreturn runCmd;')(
-      require('child_process').execFile, sanitize, TextDecoder, Buffer, psPath.normalizePowerShell);
+      require('child_process').execFile, sanitize, TextDecoder, Buffer, psPath.normalizePowerShell,
+      { execFile: require('child_process').execFile });
   };
   const runCmd = build();
 

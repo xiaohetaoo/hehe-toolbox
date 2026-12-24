@@ -304,6 +304,7 @@
     const modKey = norm(modDef ? (modDef.name + ' ' + (modDef.nameEn || '')) : '');
     return { t, nameZh, nameEnNorm, name, kwList, kws, desc, modKey };
   }
+  /** @type {Array<[number, (c: ReturnType<typeof searchContext>, tk: string) => boolean]>} */
   const SEARCH_TIERS = [
     [100, (c, tk) => c.nameZh === tk || (c.nameEnNorm && c.nameEnNorm === tk)],
     [80, (c, tk) => c.nameZh.startsWith(tk) || (c.nameEnNorm && c.nameEnNorm.startsWith(tk))],

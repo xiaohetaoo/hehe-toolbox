@@ -66,7 +66,7 @@ function seg(src, from, to) {
  * ================================================================== */
 
 t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   const open = seg(src, 'async function openNote', 'function safeNoteName');
   /* 锁的是：openNote 直接把 ta.value 换成磁盘内容；自动保存 30 秒且只对已存在
    * 笔记生效，用户输入后立刻点另一篇就是无提示丢稿。行为上无法在没有 DOM 的
@@ -80,7 +80,7 @@ t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
 });
 
 t('S2 笔记：保存成功才重设快照', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   const save = seg(src, 'async function save(opts)', 'async function exportPdf');
   /* 锁的是：快照原来不存在，保存后仍会被判"脏"，切换时弹出多余确认；
    * 反过来只在真正写盘成功后才重设，失败/取消不能把脏状态洗掉。 */
@@ -90,7 +90,7 @@ t('S2 笔记：保存成功才重设快照', () => {
 });
 
 t('S3 笔记：删除失败必须报错且不冒充成功', () => {
-  const src = srcText('js/tools/text-tools.js');
+  const src = srcText('js/tools/local-notes.js');
   const del = seg(src, 'async function removeCur', 'searchIn.addEventListener');
   /* 锁的是：旧写法 delete(...).catch(() => {}) 吞掉失败后照样清空编辑区，
    * 文件其实还在。这里锁"await + catch 里 toast + return"的收尾顺序。 */

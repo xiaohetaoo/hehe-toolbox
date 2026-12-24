@@ -263,7 +263,7 @@ t('P3 剪贴板文本有长度上限', () => {
 
 /* ---------- P3：笔记搜索防抖 ---------- */
 t('P3 笔记搜索做了防抖', () => {
-  const s = read('js/tools/text-tools.js');
+  const s = read('js/tools/local-notes.js');
   /* 锁的是：P3 笔记搜索做了防抖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/searchIn\.addEventListener\('input', \(\) => refreshList\(\)\)/.test(s), '仍是每次击键全量读盘');
   /* 锁的是：P3 笔记搜索做了防抖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */

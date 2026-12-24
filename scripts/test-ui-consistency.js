@@ -122,7 +122,7 @@ t('UC5 工具文件显式解构 escapeHtml（错误路径用法不再依赖隐�
    * —— 全局一直可用 —— 而是把"错误消息转义"这一安全敏感操作的依赖
    * 变成显式声明。锁住这个状态，防止哪天"顺手清理解构"时把它删掉。 */
   const files = [
-    'js/tools/dev.js', 'js/tools/file-tools.js', 'js/tools/launch.js',
+    'js/tools/dev.js', 'js/tools/dev-color.js', 'js/tools/file-tools.js', 'js/tools/launch.js',
     'js/tools/media/av-convert.js', 'js/tools/media/av-info.js',
     'js/tools/media/exif-view.js', 'js/tools/media/ffmpeg-setup.js',
     'js/tools/media/screen-rec.js', 'js/tools/media/screenshot-ocr.js',

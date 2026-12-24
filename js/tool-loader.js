@@ -13,6 +13,7 @@
     'js/tools/convert.js': 'convert',
     'js/tools/cron-parser.js': 'cron',
     'js/tools/dev.js': 'dev',
+    'js/tools/dev-color.js': 'dev',
     'js/tools/diff3.js': 'diff3',
     'js/tools/dir-move.js': 'dirmove',
     'js/tools/disk-health.js': 'diskhealth',

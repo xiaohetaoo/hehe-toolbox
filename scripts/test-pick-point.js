@@ -1,5 +1,5 @@
 'use strict';
-const { t, done } = require('./lib/harness');
+const { t, done, readText } = require('./lib/harness');
 /* 取色坐标换算的行为测试（原 test-round15 的 4a / 4b / 4c）。
  *
  * 锁的是：早期用 clientX/clientY（**窗口内**坐标）当屏幕坐标，
@@ -10,10 +10,12 @@ const { t, done } = require('./lib/harness');
 /* ------------ 以下为迁移来的用例（断言逐字保留） ------------ */
 
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 const stripComments = require('../lib/src-scan').stripComments;
-function read(rel) { return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'); }
+function read(rel) {
+  const text = readText(rel);
+  if (rel !== 'js/tools/dev.js') return text;
+  return text + '\n' + readText('js/tools/dev-color.js');
+}
 
 t('4a calcPickPoint：窗口偏移与副屏都正确', () => {
   const code = stripComments(read('js/tools/dev.js'));

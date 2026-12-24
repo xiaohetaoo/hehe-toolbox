@@ -29,7 +29,7 @@ t('S2 快捷启动卡片：长 URL/长名称不能横向溢出卡片', () => {
 });
 
 t('S3 翻译结果：HTML 实体必须一次完整解码', () => {
-  const s = srcText('js/tools/office.js');
+  const s = srcText('js/tools/office-text.js');
   /* 锁的是：MyMemory 返回 &lt;/&gt;/&#x27; 时不能原样显示，
    * 也不能先解 &amp; 再解 &lt; 造成二次解码。 */
   assert.ok(/function decodeEntities\(/.test(s), '缺少 decodeEntities');
