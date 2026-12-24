@@ -1097,7 +1097,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
     const s = srcText('ipc/scheduler.js');
     /* 锁的是：schedFire 必须按类型平级分派（clean / backup / 提醒）。
      * 只要备份又变回 clean 分支内部的 else-if，这条就会红。 */
-    assert.ok(/if \(s\.type === 'clean'\) fireClean\(s\);[\s\S]{0,80}?else if \(s\.type === 'backup'\) fireBackup\(s\);/.test(s),
+    assert.ok(/if \(s\.type === 'clean'\)\s*fireClean\(s\);[\s\S]{0,80}?else if \(s\.type === 'backup'\)\s*fireBackup\(s\);/.test(s),
       'schedFire 没有平级分派 backup');
     const iClean = s.indexOf('function fireClean(');
     const iBackup = s.indexOf('function fireBackup(');

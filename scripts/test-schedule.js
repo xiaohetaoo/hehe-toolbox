@@ -180,10 +180,10 @@ t('26 loop 备份/清理未结束时，下一拍必须跳过而不是再起一�
   assert.strictEqual((mainSrc.match(/schedBusy\.add\(s\.id\)/g) || []).length, 2,
     '清理与备份都必须先占住在跑标记');
   /* 锁的是：失败/异常路径也必须释放标记，否则一次失败会让该任务永久跳过。 */
-  assert.strictEqual((mainSrc.match(/finally \{ if \(endSchedBusy\(s, busyToken\)\) \{ schedBusy\.delete\(s\.id\); schedBusyNotified\.delete\(s\.id\); \} \}/g) || []).length, 2,
+  assert.strictEqual((mainSrc.match(/finally\s*\{\s*if\s*\(endSchedBusy\(s, busyToken\)\)\s*\{\s*schedBusy\.delete\(s\.id\);\s*schedBusyNotified\.delete\(s\.id\);\s*\}\s*\}/g) || []).length, 2,
     '清理与备份的 finally 都必须释放标记');
   /* 锁的是：占住之前先判断，已有一份在跑时跳过并说明一次，不能无声跳过。 */
-  assert.strictEqual((mainSrc.match(/if \(schedBusy\.has\(s\.id\)\) \{ notifyBusy\(s\); return; \}/g) || []).length, 2,
+  assert.strictEqual((mainSrc.match(/if\s*\(schedBusy\.has\(s\.id\)\)\s*\{\s*notifyBusy\(s\);\s*return;\s*\}/g) || []).length, 2,
     '缺少「已在跑则跳过并提示」的判断');
   assert.strictEqual((mainSrc.match(/const busyToken = armSchedWatchdog\(s\);/g) || []).length, 2,
     '清理与备份都必须注册超时看门狗');
