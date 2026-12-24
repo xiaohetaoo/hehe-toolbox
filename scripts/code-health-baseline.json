@@ -29,11 +29,6 @@
     "over": 0,
     "max": 14
   },
-  "js/tools/file-tools.js": {
-    "lines": 1206,
-    "over": 0,
-    "max": 15
-  },
   "js/tools/sys-tools.js": {
     "lines": 1470,
     "over": 0,

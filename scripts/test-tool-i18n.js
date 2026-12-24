@@ -172,6 +172,7 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/dev.js',
   'js/tools/dev-color.js',
   'js/tools/file-tools.js',
+  'js/tools/file-search.js',
   'js/tools/sys-tools.js',
 ];
 function fileCallSites(rel, forcedDomain) {

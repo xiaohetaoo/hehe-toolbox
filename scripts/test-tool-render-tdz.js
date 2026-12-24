@@ -234,7 +234,7 @@ function checkFile(rel) {
 t('TDZ1 「文件内容搜索」不再在 start 声明前引用它（真实崩溃点）', () => {
   /* 锁的是：把结果按名字缩小到 start 相关项 —— 真正的断言是下面的
    * deepStrictEqual；这条正则只是**过滤**，不是形态断言。 */
-  const problems = checkFile('js/tools/file-tools.js').filter((x) => /start/.test(x));
+  const problems = checkFile('js/tools/file-tools.js').concat(checkFile('js/tools/file-search.js')).filter((x) => /start/.test(x));
   /* 锁的是：startBtn 在 `const start = guard(...)` 之前就把 start 当回调传进去 ——
    * 打开这个工具页直接 ReferenceError，整页渲染失败（用户看到「一用就崩」）。 */
   assert.deepStrictEqual(problems, [],
@@ -242,7 +242,7 @@ t('TDZ1 「文件内容搜索」不再在 start 声明前引用它（真实崩�
 });
 
 t('TDZ2 「文件内容搜索」的搜索按钮确实绑到了 guard 包装后的 start', () => {
-  const raw = srcText('js/tools/file-tools.js', { raw: true });
+  const raw = srcText('js/tools/file-search.js', { raw: true });
   const clean = srcScan.stripComments(raw);
   const i = clean.indexOf("id: 'content-search'");
   assert.ok(i > 0, '找不到 content-search');

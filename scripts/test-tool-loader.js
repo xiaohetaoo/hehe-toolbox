@@ -71,11 +71,12 @@ t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档/正则先 a
   assert.strictEqual(loader.dictFor('js/tools/qr.js'), '', '中文模式不应加载工具词典');
   const en = makeLoader('en');
   assert.strictEqual(en.loader.dictFor('js/tools/qr.js'), 'js/tools/i18n/qr.js');
-  assert.strictEqual(Object.keys(en.loader.DOMAIN_FOR_FILE).length, 58, '工具脚本与词典域映射不完整');
+  assert.strictEqual(Object.keys(en.loader.DOMAIN_FOR_FILE).length, 59, '工具脚本与词典域映射不完整');
   assert.strictEqual(en.loader.dictFor('js/tools/local-notes.js'), 'js/tools/i18n/texttools.js');
   assert.strictEqual(en.loader.dictFor('js/tools/office-text.js'), 'js/tools/i18n/office.js');
   assert.strictEqual(en.loader.dictFor('js/tools/dev-color.js'), 'js/tools/i18n/dev.js');
   assert.strictEqual(en.loader.dictFor('js/tools/net-extra.js'), 'js/tools/i18n/nettools.js');
+  assert.strictEqual(en.loader.dictFor('js/tools/file-search.js'), 'js/tools/i18n/filetools.js');
   assert.deepStrictEqual([...loader.depsFor('js/tools/local-notes.js')], ['lib/safe-name.js']);
 });
 

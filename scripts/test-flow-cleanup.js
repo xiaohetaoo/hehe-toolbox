@@ -12,7 +12,7 @@ const assert = require('assert');
 const { t, done, srcText, readMain } = require('./lib/harness');
 
 /* ============ 8) 内容搜索防重入 ============ */
-const ft = srcText('js/tools/file-tools.js');
+const ft = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
 
 t('CS8-1 start 走统一 guard（不手写 running 标志）', () => {
   const i = ft.indexOf("id: 'content-search'");

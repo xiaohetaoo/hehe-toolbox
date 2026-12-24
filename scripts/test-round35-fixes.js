@@ -598,7 +598,7 @@ t('R37-02 所有「输入框回车提交」都要走 isEnterCommit', () => {
     ['js/ui.js', /if \(isEnterCommit\(e\)\) ok\.click\(\)/],
     ['js/tools/life.js', /if \(isEnterCommit\(e\)\) add\(\)/],
     ['js/tools/convert.js', /if \(isEnterCommit\(e\)\) fire\(\)/],
-    ['js/tools/file-tools.js', /if \(isEnterCommit\(e\)\) start\(\)/],
+    ['js/tools/file-search.js', /if \(isEnterCommit\(e\)\) start\(\)/],
     ['js/cmdk.js', /if \(isEnterCommit\(e\)\) \{/],
     ['js/app.js', /else if \(isEnterCommit\(e\)\) \{/],
   ];
@@ -1198,7 +1198,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R76-01 重复文件查找要能中止大目录扫描', () => {
-    const s = srcText('js/tools/file-tools.js');
+    const s = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
     /* 锁的是：DEDUPE 是逐文件算 MD5，几十万文件要几分钟，必须有可点的停止按钮。 */
     assert.ok(/const stopDedupeBtn = btn\('停止'/.test(s), '查重页没有停止按钮');
     /* 锁的是：job id 由主进程生成，只能从 job:progress 认领，否则停止时无 id 可杀。 */
@@ -1407,7 +1407,7 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
   assert.ok(/✓ 已提取 \{v0\} 页/.test(s), '提取没有写状态行');
   assert.ok(/✓ 已拆分为 \{v0\} 个文件/.test(s), '拆分没有写状态行');
   assert.ok(/✓ 已旋转 \{v0\}°/.test(s), '旋转没有写状态行');
-  const ft = srcText('js/tools/file-tools.js');
+  const ft = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   /* 锁的是：`parseInt(0.5) || 10` —— 想要 0.5MB 分片，得到 10MB，粗了 20 倍。 */
   assert.ok(!/parseInt\(sizeIn\.value\) \|\| 10/.test(ft), '分片大小还在用 `|| 10` 兜底');
   /* 锁的是：非法输入仍然被静默替换成默认值，用户以为按自己的值分了。 */
@@ -1908,7 +1908,7 @@ t('R131-01 pdf.js 文档用完必须 destroy，避免 worker/内存累积', () =
 });
 
 t('R132-01 快速扫描启动失败必须退订，避免下次任务被重复接收', () => {
-  const src = srcText('js/tools/file-tools.js');
+  const src = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   /* 锁的是：SEARCH.QUICK 失败时只改标签、不退订，残余监听器会在下一次
    * qs 任务里与新监听器同时 append，同一批结果出现两遍。 */
   assert.ok(/if \(runToken !== quickRunSeq\) return;[\s\S]{0,700}quickUnsub\(\); quickUnsub = null;/.test(src), '快扫失败路径没有退订');

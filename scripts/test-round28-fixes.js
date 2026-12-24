@@ -40,7 +40,7 @@ t('R28-02 PDF 页面管理：换文件时旧读取晚到不能覆盖新文档', 
 });
 
 t('R28-03 压缩包预览：换包后旧 LIST 结果不能覆盖新包', () => {
-  const src = srcText('js/tools/file-tools.js', { raw: true });
+  const src = (srcText('js/tools/file-tools.js', { raw: true }) + '\n' + srcText('js/tools/file-search.js', { raw: true }));
   const start = src.indexOf('/* 预览：不解压直接列出内容 */');
   const end = src.indexOf("id: 'global-search'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);

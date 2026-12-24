@@ -160,7 +160,7 @@ t('R317-7 查重按扫描时模式判定且切换模式清旧结果', () => {
 
 t('R317-8 全局搜索清空结果区同步丢弃旧 tbody，流式追加可自愈', () => {
   /* 锁的是：第二次快速扫描的流式行写进已脱离 DOM 的旧 tbody，界面看不到结果。 */
-  const src = readProject('js/tools/file-tools.js');
+  const src = readProject('js/tools/file-search.js');
   has(src, /if \(resTbody && typeof resTbody\.isConnected === 'boolean' && !resTbody\.isConnected\) resTbody = null;/,
     'renderRows 遇到脱离 DOM 的 resTbody 要重建');
   const qStart = src.indexOf('function startQuick');

@@ -267,7 +267,7 @@ t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
 /* 锁的是：还原失败仍标 done（文件永久留在 .hehe-ren-*）。 */
 t('S6-1 目标改名失败且还原也失败时，登记必须保留 done=false', () => {
   /* 锁的是：崩溃恢复改走事务日志通道（自动还原并清日志），不再维护旧登记表。 */
-  const s = srcText('js/tools/file-tools.js');
+  const s = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   assert.ok(/invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\)/.test(s),
     '打开工具时必须调用事务恢复通道');
   /* 锁的是：事务恢复 await 后缺离页守卫，旧页面被移除后仍弹 toast。 */
@@ -318,7 +318,7 @@ t('S7-2 其余长任务是 per-run token，且 cleanup 复位按钮', () => {
   /* 锁的是：追踪页没有停止按钮（只能等它自己跑完）。 */
   assert.ok(/停止追踪/.test(ping), '路由追踪缺少停止按钮');
 
-  const ft = srcText('js/tools/file-tools.js');
+  const ft = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   /* 锁的是：快速搜索/内容搜索退回布尔 pageDead。 */
   assert.ok(!/pageDead = false/.test(ft), 'file-tools 仍在用布尔 pageDead 复位');
   assert.ok(/quickRunSeq/.test(ft), '快速搜索缺少 per-run 序号');
@@ -394,7 +394,7 @@ t('S8-1 过期请求的判定：不许碰界面、不许弹提示，但必须杀
 
 /* 锁的是 P2-1 的接线：内容搜索的 catch 必须先判 token（判定写对了但没接上等于没修）。 */
 t('S8-1b 内容搜索的 catch 必须先判 token，之后才碰界面', () => {
-  const s = srcText('js/tools/file-tools.js');
+  const s = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   const iCatch = s.indexOf('r = await invoke(Channels.CHANNELS.CONTENT.SEARCH');
   assert.ok(iCatch > 0, '找不到内容搜索的 invoke');
   const seg = s.slice(iCatch, iCatch + 1600);

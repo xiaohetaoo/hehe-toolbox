@@ -614,3 +614,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 加载器新增 `js/tools/net-extra.js` 的 `nettools` 域映射与 `lib/op-journal.js`、`js/op-journal.js`、`lib/safe-name.js` 依赖；清单保持 120 个工具（四个工具指向新文件）；同步 `test-tool-i18n`、`test-ui-consistency`、`test-tool-loader`（58 个域映射与词典断言），并将 9 个引用旧源码位置的定向测试改为合并读取 `net-tools.js` 与 `net-extra.js`。
 - 验证：`npm run build:renderer`、`npm run release:verify` 全部通过；全量快速集 `node scripts/run-tests.js --fast` 355 脚本 / 3,902 条全部通过（98.1s，环境跳过 1 个）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过。代码健康 375 文件 / 92,387 行 / 0 个高复杂度函数 / 10 个超标文件（基线 10，移除 `js/tools/net-tools.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 10 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R406 拆分 file-tools 的搜索与 7z 工具（2026-12-24）
+
+- 将 `js/tools/file-tools.js` 后半段 `global-search`、`content-search`、`archive-7z` 三个工具与 `isCurrentRun` 辅助抽到新 `js/tools/file-search.js`（495 行）；`file-tools.js` 1206→723 行，保留批量重命名、批量改后缀、加密解密、分割合并、重复文件查找。
+- 加载器新增 `js/tools/file-search.js` 的 `filetools` 域映射并纳入 `archive-tools.js` 依赖条件；`scripts/features.json` 补入本轮五组拆分的新文件（`local-notes.js`、`office-text.js`、`dev-color.js`、`net-extra.js`、`file-search.js`）以便 `--changed` 正确归属；清单保持 120 个工具；同步 `test-tool-i18n`、`test-ui-consistency`、`test-tool-loader`（59 个域映射与词典断言）及 8 个旧源码位置测试。
+- 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（26s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过；定向测试与类型棘轮（0 错误）通过。代码健康 376 文件 / 92,400 行 / 0 个高复杂度函数 / 9 个超标文件（基线 9，移除 `js/tools/file-tools.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 9 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

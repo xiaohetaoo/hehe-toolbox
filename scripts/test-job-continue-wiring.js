@@ -89,7 +89,7 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
   /* 锁的是：把停止按钮也改成 shouldKillJob —— 用户点停止却没停，
    * 而界面上按钮已经变了，等于把任务留在后台且用户以为停了。
    * 判据：停止按钮的回调里应该是无条件 kill（doStop/stopXxx 函数）。 */
-  const src = srcText('js/tools/file-tools.js');
+  const src = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   /* file-tools 的 doStop 是用户主动停，里面必须无条件 kill */
   const i = src.indexOf('function doStop');
   assert.ok(i > 0, '找不到 doStop');

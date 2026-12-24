@@ -69,7 +69,7 @@ t('R27-05 上行测速响应也必须流式截断，不能整包读进主进程'
 });
 
 t('R27-06 分片/合并/7z/ZIP 长操作按钮双击不会并发两趟', () => {
-  const src = srcText('js/tools/file-tools.js');
+  const src = (srcText('js/tools/file-tools.js') + '\n' + srcText('js/tools/file-search.js'));
   /* 锁的是：分割/合并原来直接 async 处理，双击会起两趟；分割写的是同一组
    * .part 文件，合并也会抢同一个 finalOut，结果可能互相覆盖。 */
   assert.ok(/btn\('开始分割'[\s\S]{0,160}window\.ui\.guard\(async/.test(src), '分割按钮缺少防重入 guard');

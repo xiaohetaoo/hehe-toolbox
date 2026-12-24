@@ -21,6 +21,7 @@
     'js/tools/feedback.js': 'feedback',
     'js/tools/festival.js': 'festival',
     'js/tools/file-tools.js': 'filetools',
+    'js/tools/file-search.js': 'filetools',
     'js/tools/file-unlock.js': 'fileunlock',
     'js/tools/hash.js': 'hash',
     'js/tools/json-regex.js': 'jsonregex',
@@ -104,7 +105,7 @@
         (file.startsWith('js/tools/media/') && file !== 'js/tools/media/shared.js')) {
       deps.push('js/tools/media/shared.js');
     }
-    if (file === 'js/tools/file-tools.js' || file === 'js/tools/file-unlock.js') {
+    if (file === 'js/tools/file-tools.js' || file === 'js/tools/file-search.js' || file === 'js/tools/file-unlock.js') {
       deps.push('js/tools/archive-tools.js');
     }
     if (file === 'js/tools/file-tools.js' || file === 'js/tools/json-regex.js') {

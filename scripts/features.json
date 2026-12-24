@@ -296,6 +296,7 @@
       "lib/dir-entries.js",
       "lib/scan-tree-agg.js",
       "js/tools/file-tools.js",
+      "js/tools/file-search.js",
       "js/tools/hash.js",
       "js/tools/text-codec.js"
     ],
@@ -378,6 +379,7 @@
     "src": [
       "js/tools/pdf-plus.js",
       "js/tools/office.js",
+      "js/tools/office-text.js",
       "lib/pdf*",
       "js/tools/pdf-pages.js"
     ],
@@ -407,6 +409,7 @@
       "lib/download.js",
       "lib/net-error.js",
       "js/tools/net-tools.js",
+      "js/tools/net-extra.js",
       "js/tools/lan-scan.js",
       "js/tools/subnet-calc.js",
       "lib/subnet-calc.js",
@@ -462,6 +465,7 @@
     "label": "文本与编码（codec/正则/JSON/对比）",
     "src": [
       "js/tools/text-tools.js",
+      "js/tools/local-notes.js",
       "js/tools/json-regex.js",
       "js/tools/convert.js",
       "js/tools/diff3.js",
@@ -518,6 +522,7 @@
       "js/cmdk.js",
       "js/tools/chain.js",
       "js/tools/dev.js",
+      "js/tools/dev-color.js",
       "js/tools/jwt-debug.js",
       "js/tools/cron-parser.js",
       "lib/jwt-debug.js",
