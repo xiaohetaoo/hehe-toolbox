@@ -1,9 +1,4 @@
 {
-  "ipc/dir-acl-links.js": {
-    "lines": 1391,
-    "over": 0,
-    "max": 15
-  },
   "ipc/fs-ops.js": {
     "lines": 1534,
     "over": 0,

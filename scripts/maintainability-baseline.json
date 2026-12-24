@@ -5,7 +5,7 @@
   "giantFiles": {
     "main.js": 1494,
     "js/app.js": 1429,
-    "ipc/dir-acl-links.js": 1391,
+    "ipc/dir-acl-links.js": 693,
     "ipc/media-ffmpeg.js": 1568,
     "ipc/fs-ops.js": 1613,
     "js/tools/sys-tools.js": 1471,

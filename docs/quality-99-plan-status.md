@@ -666,3 +666,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `js/super-drop-parts.js`（675 行），从 `js/super-drop.js` 拆出打开方式下拉框、预览框、更多菜单、兼容安装页与安装流程；卡片零件不持有跨卡片状态，当前卡片通过 `getActive()` 读取，文案、应用目录与状态展示由主文件注入，`window.SuperDropParts.createParts(deps)` 暴露工厂。`js/super-drop.js` 1415→774 行。
 - `js/lazy-libs.js` 的 `dropOps` 组按顺序先加载 `js/super-drop-parts.js`；`scripts/lib/harness.js` 登记伴生源文件；`scripts/features.json` 登记新文件；`scripts/verify-fixes-in-package.js` 的两条检查改查零件文件；代码健康基线收紧为 6 个超标文件（379 文件 / 92540 行 / 0 个复杂度>15 函数）。
 - 验证：`npm run release:verify` 通过；`test-super-drop.js` 17/0、`test-super-drop-e2e.js` 70/0、`test-r341-perf.js` 8/0、`test-settings-panel.js` 23/0、`test-ipc-channels.js` 9/0、`test-i18n-coverage.js` 17/0、`test-code-health-gate.js` 3/0。未 push、未打 tag、未上传。
+
+
+### R414 拆分目录搬家与 ACL 底层文件助手（2026-12-24）
+
+- 新增 `src-node/ipc/dir-acl-links-helpers.ts`（574 行）与生成物 `ipc/dir-acl-links-helpers.js`（720 行）：把目录搬家的复制/链接重建、文件校验、占用查询、ACL 事实读取、链接类型查询与修复辅助从 `ipc/dir-acl-links.ts` 拆出，通过 `createDirAclHelpers({ ps, runCmd, pathExists, shortErr, PS_PATH_BATCH })` 注入平台能力；注册、事务编排、8 个 IPC 入口与 `isRunningAsAdmin` 导出留在原文件。`ipc/dir-acl-links.js` 1390→693 行，代码健康超标文件 6→5，TypeScript 模块 78 个。
+- 同步 `scripts/lib/harness.js` 伴生源映射、`scripts/code-health-baseline.json`、`scripts/maintainability-baseline.json`（dir-acl-links 693）。
+- 验证：`check-ts-build` / `check-ts-hygiene`（78 模块、0 个 any/豁免）通过；`npm run release:verify` 通过；`test-ipc-split` 10/0、`test-dir-move-impl` 35/0、`test-dir-move` 44/0、`test-acl-repair` 51/0、`test-links` 49/0、`test-ipc-send-wiring` 8/0、`test-file-unlock-release` 12/0、`test-round35-fixes` 214/0。未 push、未打 tag、未上传。

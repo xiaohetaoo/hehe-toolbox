@@ -144,6 +144,7 @@ const COMPANION_FILES = {
   'lib/power-gate.js': 'lib/power-gate-parse.js',
   'lib/settings-panel.js': 'lib/settings-sections.js',
   'js/super-drop.js': 'js/super-drop-parts.js',
+  'ipc/dir-acl-links.js': 'ipc/dir-acl-links-helpers.js',
 };
 function expandCompanionText(abs, text) {
   const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
