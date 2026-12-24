@@ -567,3 +567,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 启动预热错峰：`ipc/file-actions.ts` 移除模块加载后 300ms 的 `reg query` 定时器，改为导出 `warm()`，通过 `ipc-register`、`main.js` 与 `lib/warmup.js` 归入首屏可交互后的 3 秒预热调度（`super-drop-detect`）；`test-lib-warmup` 新增 W4，5/0，`test-super-ipc` 17/0、`test-super-drop` 17/0。
 - 验证：`npm run release:verify` 全部通过；`npm run test:quick` 4/4 通过（23 秒）；代码健康 364 文件 / 91,650 行 / 10 个高复杂度函数 / 21 个超标文件（基线 21，`ipc/fs-ops.js` 改善 1590→1534 行，未刷新基线）。`node scripts/bench-startup.js --runs=3 --gate` 3/3 轮成功，但当前环境 `window-to-ready` 中位 1182ms、`home-rendered` 1348ms 超过预算 1000/1200ms（本轮改动前的 1364ms 观测一致，非本轮引入的退化，预算目标尚未达成，需后续结合渲染层首屏继续治理）。
 - 未完成（如实）：本轮未执行全量 `--unit` 与新鲜覆盖率门禁；启动预算在慢环境下仍未达标；核心包禁区、`css/app.css` 拆分、OCR/媒体转码/大文本解析全量 worker 迁移、其余状态机与故障注入、覆盖率与源码断言、UI 显示环境回归、PDF.js 升级、外部签名/商店/8 小时真实 Electron 浸泡、四产物重打与 SBOM 复核、未 push/未打 tag/未上传等均保持未完成。
+
+### R399 TypeScript 迁移收尾（2026-12-24）
+
+- 完成剩余手写 `ipc/sys-info`、`ipc/env-manager` 迁移，并迁移高危/lib 纯逻辑 `lib/temp-names`、`lib/env-catalog`、`lib/tool-names`；`ipc/` 与 `main/` 运行产物已全部由 `src-node/` 生成，TS 源累计 76 个、0 个 any/豁免；修复 `moveFile` 自包含与 `job:cancel-latest` 注释断言。
+- 验证：`npm run build:ts`、`npm run typecheck:ts`、`npm run typecheck`、`npm run lint`、`npm run check:ts-hygiene`、`node scripts/check-code-health.js`、`npm run release:verify` 通过；`npm run test:quick` 4/4 通过（27.1s）；`test-fs-ops` 17/0、`test-job-ownership` 11/0、`test-restore-point`、`test-round20/25/26/35-fixes`、`test-report-fixes`、`test-startup-inventory`、`test-env-manager-impl/state`、`test-env-userenv-read`、`test-env-catalog`、`test-env-health`、`test-temp-names`、`test-r317-fixes`、`test-round13/14/16-behavior`、`test-ipc-*` 等定向测试通过。代码健康 363 文件 / 92,335 行 / 10 个高复杂度函数 / 21 个超标文件（基线 21，未刷新；`ipc/fs-ops.js` 改善 1590→1534）。
+- 未完成（如实）：本轮未跑全量 `npm test`、覆盖率门禁与 8 小时浸泡；核心包 10 个高复杂度函数、`css/app.css` 拆分、OCR/媒体转码/大文本解析全量 worker 迁移、其余流程状态机与故障注入、源码断言削减、覆盖率 85/90/80、UI 多缩放/多显示器/减少动画回归、PDF.js 升级、真实证书/商店/升级回滚、四产物重打与 SBOM 复核仍未完成；未重新打包、未 push、未打 tag、未上传。
