@@ -49,6 +49,7 @@
     'js/tools/mojibake-fix.js': 'mojibake',
     'js/tools/net-tools.js': 'nettools',
     'js/tools/office.js': 'office',
+    'js/tools/office-text.js': 'office',
     'js/tools/op-history.js': 'ophistory',
     'js/tools/open-check.js': 'opencheck',
     'js/tools/pdf-pages.js': 'pdfpages',

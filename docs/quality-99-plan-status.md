@@ -593,3 +593,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 测试适配：`scripts/lib/harness.js` 增加 `js/tools/text-tools.js → js/tools/local-notes.js` 伴生拼接；同步更新 `test-r340-perf`、`test-tool-loader`（55 个文件域映射、local-notes 词典与依赖断言）、`test-paste-drop`、`test-tool-i18n`、`test-ui-consistency`、`test-markdown-sanitize`、`test-destructive`；`test-keyboard-a11y` 焦点环探针改为递归展开 `CSSImportRule.styleSheet.cssRules` 以适配 CSS 分片，真 Electron 复跑 24/0。
 - 验证：`release:verify` 全部通过，`test:quick` 4/4（27.9s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全部通过（含 `local-notes` 两种分辨率渲染就绪）；`test-powergate`、`test-tool-loader` 6/0、`test-markdown-sanitize` 4/0、`test-destructive` 56/0、`test-keyboard-a11y` 24/0。代码健康 372 文件 / 92,358 行 / 0 个高复杂度函数 / 13 个超标文件（基线 13，移除 `js/tools/text-tools.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 13 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R403 office 拆分翻译与 Office 转换工具（2026-12-24）
+
+- 将 `js/tools/office.js` 末尾 `translate` 与 `pdf-office-convert` 两个工具及 `officeResultSummary`、`appendOfficeResults` 辅助抽到新 `js/tools/office-text.js`（183 行），`office.js` 剩余 PDF 合并拆分 / 图片转 PDF / PDF 转图片 / 文档预览，行数 919→746。
+- 加载器新增 `js/tools/office-text.js` 的 `office` 域映射，清单保持 120 个工具（translate、pdf-office-convert 的 file 指向新文件）；`scripts/lib/harness.js` 增加 office 伴生拼接；同步 `test-tool-loader`（56 个域映射与 office-text 词典断言）、`test-tool-i18n`、`test-ui-consistency`。
+- 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（47.1s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过（translate、pdf-office-convert 两个分辨率均渲染就绪）；`test-tool-loader` 6/0、`test-tool-i18n` 11/0、`test-ui-consistency` 9/0、`test-r340-perf` 6/0、`test-paste-drop` 6/0、`test-markdown-sanitize` 4/0。代码健康 373 文件 / 92,369 行 / 0 个高复杂度函数 / 12 个超标文件（基线 12，移除 `js/tools/office.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 12 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

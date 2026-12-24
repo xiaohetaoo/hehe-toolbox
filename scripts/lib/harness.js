@@ -143,6 +143,7 @@ function expandCssImports(absFile, seen) {
 const COMPANION_FILES = {
   'lib/power-gate.js': 'lib/power-gate-parse.js',
   'js/tools/text-tools.js': 'js/tools/local-notes.js',
+  'js/tools/office.js': 'js/tools/office-text.js',
 };
 function expandCompanionText(abs, text) {
   const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
