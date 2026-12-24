@@ -9,7 +9,7 @@ const assert = require('assert');
 const { t, done, srcText } = require('./lib/harness');
 
 t('R28-01 磁盘分析页离开/返回后不会把扫描按钮永久锁死', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   const start = src.indexOf("id: 'disk-analyze'");
   const next = src.indexOf("id: 'junk-clean'", start);
   const seg = src.slice(start, next === -1 ? src.length : next);
@@ -69,7 +69,7 @@ t('R28-04 文档预览：转换期间换文件不能把新文件塞进旧流程'
 });
 
 t('R28-05 空目录扫描双击不会并发两趟递归扫描', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：SCAN_EMPTY_DIRS 是整棵目录树的递归调用；两趟并发后一趟的
    * dirs 会覆盖前一趟，删除按钮可能用半截列表去删。 */
   assert.ok(/if \(scanningDirs\) return toast\('正在扫描，请稍候'/.test(src), '空目录扫描没有拦截重复点击');

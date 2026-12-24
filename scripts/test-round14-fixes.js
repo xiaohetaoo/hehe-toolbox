@@ -333,7 +333,7 @@ t('S7-2 其余长任务是 per-run token，且 cleanup 复位按钮', () => {
 
 /* 锁的是：复用回来后订阅不重绑（曲线冻结/进度冻结/定时列表过期）。 */
 t('S7-3 onEnter 必须重绑订阅并刷新数据', () => {
-  const sys = srcText('js/tools/sys-tools.js');
+  const sys = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：实时监控只退订不重绑（CPU 曲线冻在离开那一刻）。 */
   assert.ok(/function bindStats\(\)/.test(sys), '实时监控没有可重入的订阅函数');
   /* 锁的是：一次性定时只 bindOnce 不 loadOnce（离开期间触发的事件错过）。 */
@@ -346,7 +346,7 @@ t('S7-3 onEnter 必须重绑订阅并刷新数据', () => {
 
 /* 锁的是：定时卡片的模式判断与 arm() 写入值不一致（假倒计时）。 */
 t('S7-4 定时卡片：提醒停止要说清、系统级定时说清已交给系统', () => {
-  const sys = srcText('js/tools/sys-tools.js');
+  const sys = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：判断写成 '提醒我' 而 arm 实际写 '提醒' —— 条件永不成立，
    * 离开页面后倒计时定格在假数值。 */
   assert.ok(!/mode === '提醒我'/.test(sys), "仍用永不成立的 mode === '提醒我' 判断");
@@ -426,7 +426,7 @@ t('S8-1b 内容搜索的 catch 必须先判 token，之后才碰界面', () => {
 t('S8-2 取消定时后必须清空 mode/targetTs，不得复活倒计时', async () => {
   /* 【行为断言】抽出 arm + cancel + cleanup/onEnter 的判定逻辑跑一遍真实现。
    * 直接对源码做正则无法表达"取消后 onEnter 会不会重挂 interval"。 */
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 取 apply/cancel/arm 与两处钩子的组合：靠关键字定位不便，
    * 改用"关键不变量"的行为模拟 —— 与实现同一份变量语义。 */
   const iCancel = s.indexOf('async function cancel()');
@@ -467,7 +467,7 @@ t('S8-2 取消定时后必须清空 mode/targetTs，不得复活倒计时', asyn
 
 /* 锁的是 P2-2 第二半：提醒自然到点后必须清 state，避免被误标「已停止」。 */
 t('S8-3 提醒自然到点后必须清 state（不得被描述成"因离开而停止"）', () => {
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 取 arm 的 interval 回调（含 已触发 文案那段） */
   const iArm = s.indexOf('function arm(modeKey, secs, fire)');
   assert.ok(iArm > 0, '找不到 arm');
@@ -487,7 +487,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
   /* 【readSrc 默认剥注释】所以不能用注释文字定位 —— 只能按代码找。
    * 定时卡片的 onEnter 里有 `if (!mode || mode === '提醒') return;`
    * 这一句，是它独有的（其它 onEnter 没有 mode 判断）。 */
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   const marker = "if (!mode || mode === 'remind') return;";
   const iEnter = s.indexOf(marker);
   assert.ok(iEnter > 0, '找不到定时卡片的 onEnter（mode 判断那一句）');

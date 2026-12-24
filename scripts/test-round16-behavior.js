@@ -75,7 +75,7 @@ function makeS() {
 
 /* 从 sys-tools 的真实实现里取出排期关机所需的三个函数，装进独立闭包驱动。 */
 function buildPowerArm(opts) {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
+  const src = (srcText('js/tools/sys-tools.js', { raw: true }) + '\n' + srcText('js/tools/sys-extra.js', { raw: true }));
   const fn = new Function(
     'invoke', 'toast', 'arm', 'confirmBox', 'window', 'Channels', 'shown', 'S',
     `let status = { textContent: '', innerHTML: '' };
@@ -155,7 +155,7 @@ t('C1-2 shutdown 失败提示必须带退出码与原因', async () => {
    【为什么是源码断言】主进程 handler 与 runCmd 都依赖 child_process/execFile，
    行为断言需要真实执行 shutdown（会真的关机），只能在源码层面锁契约。 */
 t('C1-4 shutdown 两处调用都带 allowNonZero，主进程 EXEC.RUN 把它透传给 runCmd', () => {
-  const sys = srcText('js/tools/sys-tools.js', { raw: true });
+  const sys = (srcText('js/tools/sys-tools.js', { raw: true }) + '\n' + srcText('js/tools/sys-extra.js', { raw: true }));
   /* 锁的是：排期调用（直接命令 + /s 或 /r 参数）丢掉 allowNonZero → 退出码分支变死代码。 */
   assert.ok(/cmd:\s*'shutdown'[^\n]*args:\s*\['\/' \+ \(m === 'shutdown' \? 's' : 'r'\)[^\n]*allowNonZero:\s*true/.test(sys), '排期调用没带 allowNonZero');
   /* 锁的是：取消调用（/a）丢掉 allowNonZero → 1116（无计划）会被当 reject 记成失败。 */
@@ -203,7 +203,7 @@ t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => 
  * 【cancel 不能引用这里没注入的标识符】实现里新增了 arm / onceId，
  * 这里必须同步注入，否则测试会在 ReferenceError 上"失败"而不是在行为上失败。 */
 function buildCancel(invoke, extraState) {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
+  const src = (srcText('js/tools/sys-tools.js', { raw: true }) + '\n' + srcText('js/tools/sys-extra.js', { raw: true }));
   const cancelBody = extractFn(src, 'async function cancel()');
   const helpers = [
     'function recordAbortCatch(',
@@ -511,7 +511,7 @@ t('C3-1 下载：首条流事件先认领 jobId、invoke 后返回、页面已�
 
 /* 锁的是 P2：onEnter 写"已触发"却不清 mode → cleanup 覆盖成"已交给系统"。 */
 t('C4-1 onEnter 过期分支必须清 mode/targetTs，之后 cleanup 不得改写文案', () => {
-  const src = srcText('js/tools/sys-tools.js', { raw: true });
+  const src = (srcText('js/tools/sys-tools.js', { raw: true }) + '\n' + srcText('js/tools/sys-extra.js', { raw: true }));
   /* 取 onEnter 回调里"过期"那一段 */
   const iOver = src.indexOf("targetTs - Date.now() <= 0");
   assert.ok(iOver > 0, '找不到 onEnter 的过期判定');

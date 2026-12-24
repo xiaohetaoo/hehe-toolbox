@@ -300,7 +300,7 @@ t('KA-14 剪贴板自动记录：清理时开关要打回关、复用时按真�
 });
 
 t('KA-15 进程自动刷新：清理时开关要打回关、复用时重刷', () => {
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：清理只清 timer 不改开关 —— 显示"自动刷新开"而实际已停。 */
   assert.ok(/autoSw\.set\(false\)/.test(s), 'sys-tools 清理没有把自动刷新开关打回关');
   /* 锁的是：sched:once-fired 订阅没有可重绑的入口 —— 复用后收不到通知。 */

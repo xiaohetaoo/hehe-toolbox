@@ -61,6 +61,7 @@
     'js/tools/security.js': 'security',
     'js/tools/subnet-calc.js': 'subnet',
     'js/tools/sys-tools.js': 'systools',
+    'js/tools/sys-extra.js': 'systools',
     'js/tools/target-size.js': 'targetsize',
     'js/tools/text-codec.js': 'codec',
     'js/tools/text-tools.js': 'texttools',
@@ -70,6 +71,7 @@
 
   const EXTRA_DEPS = {
     'js/tools/sys-tools.js': ['lib/startup-advice.js', 'lib/autostart-extra.js', 'lib/op-journal.js', 'js/op-journal.js', 'lib/sys-format.js'],
+    'js/tools/sys-extra.js': ['lib/op-journal.js', 'js/op-journal.js'],
     'js/tools/chain.js': ['lib/safe-name.js'],
     'js/tools/net-tools.js': ['lib/op-journal.js', 'js/op-journal.js', 'lib/net-diagnose.js', 'lib/safe-name.js'],
     'js/tools/net-extra.js': ['lib/op-journal.js', 'js/op-journal.js', 'lib/safe-name.js'],

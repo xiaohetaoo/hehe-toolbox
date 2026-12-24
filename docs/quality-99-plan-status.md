@@ -621,3 +621,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 加载器新增 `js/tools/file-search.js` 的 `filetools` 域映射并纳入 `archive-tools.js` 依赖条件；`scripts/features.json` 补入本轮五组拆分的新文件（`local-notes.js`、`office-text.js`、`dev-color.js`、`net-extra.js`、`file-search.js`）以便 `--changed` 正确归属；清单保持 120 个工具；同步 `test-tool-i18n`、`test-ui-consistency`、`test-tool-loader`（59 个域映射与词典断言）及 8 个旧源码位置测试。
 - 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（26s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过；定向测试与类型棘轮（0 错误）通过。代码健康 376 文件 / 92,400 行 / 0 个高复杂度函数 / 9 个超标文件（基线 9，移除 `js/tools/file-tools.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 9 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R407 拆分 sys-tools 后半段系统工具（2026-12-24）
+
+- 将 `js/tools/sys-tools.js` 后半段 `empty-dir-clean`、`quick-ops`、`ctxmenu-manage`、`win-classic-menu`、`window-manager`、`services-power`、`scheduler` 七个工具与 `opRecord` 辅助抽到新 `js/tools/sys-extra.js`（740 行）；`sys-tools.js` 1470→745 行，保留硬件信息、实时监控、进程管理、开机自启、磁盘分析、垃圾清理、系统还原点。
+- 加载器新增 `js/tools/sys-extra.js` 的 `systools` 域映射与 `lib/op-journal.js`、`js/op-journal.js` 依赖；`scripts/features.json` 同步归属；清单保持 120 个工具；同步 `test-tool-i18n`、`test-tool-loader`（60 个域映射与词典断言），并将 8 个引用旧源码位置的测试改为合并读取 `sys-tools.js` 与 `sys-extra.js`。
+- 验证：`npm run build:renderer`、`npm run release:verify` 全部通过；定向测试全部通过；全量快速集首跑 355 脚本中仅 `test-archive-guard.js` 的 zip worker 超时回滚断言因时序波动失败一次，单独复跑 42/0 通过，未修改该测试或实现。代码健康 377 文件 / 92,417 行 / 0 个高复杂度函数 / 8 个超标文件（基线 8，移除 `js/tools/sys-tools.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 8 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

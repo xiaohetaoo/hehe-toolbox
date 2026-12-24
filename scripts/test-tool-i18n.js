@@ -174,6 +174,7 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/file-tools.js',
   'js/tools/file-search.js',
   'js/tools/sys-tools.js',
+  'js/tools/sys-extra.js',
 ];
 function fileCallSites(rel, forcedDomain) {
   const src = stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'));

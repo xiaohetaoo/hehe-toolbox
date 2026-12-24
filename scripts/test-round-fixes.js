@@ -315,7 +315,7 @@ t('SC6 睡眠/锁屏由主进程持久化调度，不再依赖页面定时器', 
    * 会清掉它 —— 用户设了「30 分钟后睡眠」，切到别的工具页就失效了，
    * 界面那句承诺落空。同一个卡片里关机/重启走系统 shutdown 计划（切页不影响），
    * 两种行为不一致最容易让人不信任。 */
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：睡眠/锁屏靠页面定时器 —— 切页即失效 */
   assert.ok(/SCHED\.ONCE_ADD/.test(s), '睡眠/锁屏没有走主进程 ONCE_ADD');
   /* 锁的是：睡眠/锁屏靠页面定时器 —— 切页即失效 */

@@ -458,7 +458,7 @@ t('R36-12 PDF 提取文字：加密文档要给中文提示', () => {
 });
 
 t('R36-13 空目录清理：扫描中与删除中都不许再删', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：删除后会立刻重扫，这期间旧 dirs 仍在，连点会让两趟 DELETE_EMPTY
    * 并发，第二趟目标大多已不存在 —— 用户看到一堆看不懂的失败。 */
   assert.ok(/let deleting = false;/.test(src), '没有删除进行中标志');
@@ -466,7 +466,7 @@ t('R36-13 空目录清理：扫描中与删除中都不许再删', () => {
 });
 
 t('R36-14 定时关机：必须先判退出码，再判页面是否还在', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   const at = src.indexOf('const code = runRes && typeof runRes.code');
   assert.ok(at > 0, '找不到退出码判断');
   /* 锁的是：先判 pageShown 会把「切走 + 排期失败」记成一条并不存在的计划，
@@ -1264,7 +1264,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R83-01 周期任务行的「删除」必须先确认（同页其余删除都确认）', () => {
-    const s = srcText('js/tools/sys-tools.js');
+    const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
     /* 锁的是：删除一条「每天 03:00 自动备份」的配置原来是点一下就没，
      * 而同一页的结束进程 / 永久删除自启项 / 清空回收站都有 confirmBox ——
      * 列表行窄、删除按钮紧贴文字，误触成本不对等。 */
@@ -1278,7 +1278,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R83-02 定时备份在列表里不能被写成「自动清理临时文件」', () => {
-    const s = srcText('js/tools/sys-tools.js');
+    const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
     /* 锁的是：SCHED 的类型里有 backup，但列表文案原来只有一个 else 兜「清理」，
      * 于是「每天 03:00 自动备份 D:\a → E:\b」被显示成「每天 03:00 自动清理
      * 本应用临时文件」、标签还是「提醒」—— 到点其实在复制整个目录。 */
@@ -1307,7 +1307,7 @@ t('R85-01 pdf-plus 两处页码范围都容错反向区间与波浪号', () => {
 });
 
 t('R86-01 sys-tools 三处慢查询在刷新/操作后必须绕过缓存', () => {
-  const s = srcText('js/tools/sys-tools.js');
+  const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：主进程给 RESTORE_LIST(60s) / RESTORE_STORAGE(120s) /
    * WINMGR.LIST(30s) 加了缓存，而这三个页面在「刷新」和每次写操作之后
    * 都重读一次 —— 不传 force 的话列表最多两分钟不变，用户会以为
@@ -1330,7 +1330,7 @@ t('R86-02 win-layout 与磁盘用量也走强制刷新', () => {
   /* 锁的是：窗口布局页的「刷新」点下去仍是 30 秒前的窗口列表 ——
    * 刚关掉的窗口还在、刚打开的看不见。 */
   assert.ok(/WINMGR\.LIST, \{ force: true \}/.test(wl), '窗口布局页枚举窗口没有绕缓存');
-  const st = srcText('js/tools/sys-tools.js');
+  const st = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：离开再回来时磁盘容量仍读 60 秒缓存，插拔 U 盘看不出来。 */
   assert.ok(/function loadDisks\(force\)/.test(st), 'loadDisks 没有 force 参数');
   assert.ok(/SYS\.HW_INFO, !!force\)/.test(st), '磁盘用量没有把 force 传下去');
@@ -1801,7 +1801,7 @@ t('R125-01 日历过夜后「今天」不能停在昨天', () => {
 });
 
 t('R126-01 自启项的「刷新」必须绕过 120 秒缓存', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 【force 必须能传进来】autostart:inventory 在主进程有 120 秒 TTL 缓存（单次约 4.5 秒）。
    * R303 把 loadExtra 的具体实现拆到了 lib/autostart-extra.js，sys-tools 只做委托；
    * 因此 force 透传在 lib 里验，刷新按钮接线仍在 sys-tools 里验。 */

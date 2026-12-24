@@ -9,7 +9,7 @@ const { t, done, srcText } = require('./lib/harness');
 
 /* ============ 6) 经典菜单确认框：「取消」不该叫取消 ============ */
 t('M6 经典菜单确认框的取消按钮写明了"仅切换，稍后生效"', () => {
-  const src = srcText('js/tools/sys-tools.js');
+  const src = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   /* 锁的是：取消按钮沿用默认文案「取消」，而它实际会写注册表、切掉菜单样式。
    * 用户点「取消」以为什么都没变，结果系统状态已改。
    * 这条不能用行为断言：要跑 confirmBox 得造完整 modal + DOM，

@@ -202,7 +202,7 @@ t('1b 行为：把对象数组传给 fs:delete-empty，deleted 必须是 0 且�
 });
 
 t('1c 界面：有失败时不许用 success 样式，且要列出原因', () => {
-  const code = stripComments(read('js/tools/sys-tools.js'));
+  const code = stripComments((read('js/tools/sys-tools.js') + '\n' + read('js/tools/sys-extra.js')));
   const i = invokeIndex(code, 'fs:delete-empty');
   assert.ok(i > 0, '找不到 delete-empty 调用');
   const seg = code.slice(i, i + 900);
@@ -334,7 +334,7 @@ t('P0 fs:scan-junk 新增类别必须标清「默认不勾选 / 需要管理员�
     assert.ok(/needsAdmin: true/.test(fn.slice(i, i + 300)), id + ' 必须标 needsAdmin');
   }
   /* 锁的是：界面把 defaultOff 丢掉 —— 复选框又变回「全部默认勾选」。 */
-  const ui = srcText('js/tools/sys-tools.js');
+  const ui = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
   assert.ok(/checked: !it\.defaultOff/.test(ui), '界面复选框必须尊重 defaultOff');
   assert.ok(/it\.needsAdmin \?/.test(ui), '界面必须把「需要管理员」显示出来');
 });
@@ -1060,7 +1060,7 @@ t('1b 行为：把对象数组传给 fs:delete-empty，deleted 必须是 0 且�
 });
 
 t('1c 界面：有失败时不许用 success 样式，且要列出原因', () => {
-  const code = stripComments(read('js/tools/sys-tools.js'));
+  const code = stripComments((read('js/tools/sys-tools.js') + '\n' + read('js/tools/sys-extra.js')));
   const i = invokeIndex(code, 'fs:delete-empty');
   assert.ok(i > 0, '找不到 delete-empty 调用');
   const seg = code.slice(i, i + 900);
