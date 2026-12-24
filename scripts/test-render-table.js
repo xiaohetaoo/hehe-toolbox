@@ -74,6 +74,7 @@ global.Node = FakeNode;
 try { Object.defineProperty(global, 'navigator', { value: { clipboard: {} }, configurable: true }); } catch (e) { /* 已有可用的就不管 */ }
 try { Object.defineProperty(global, 'location', { value: { href: '' }, configurable: true }); } catch (e) { /* 同上 */ }
 
+require('../js/ui-files.js');
 require('../js/ui.js');
 const ui = fakeWindow.ui;
 

@@ -126,6 +126,8 @@ interface Window {
   JobQueue: any;
   /* 超级拖拽 / 剪贴板 / 路径文本等共享桥。 */
   SuperDropPrefs: any;
+  SuperDropParts: any;
+  UiFiles: any;
   Vendor: any;
   PrefsSpec: any;
   MediaShared: any;

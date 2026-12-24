@@ -680,3 +680,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `js/ui-files.js`（738 行），从 `js/ui.js` 拆出拖拽展开、`dropzone`、`fileList`、`filePicker` 与待处理拖拽消费；组件不持有全局状态，`window.UiFiles.createFiles({ Channels, TT, TV, div, fmtBytes, h, iconLg, invoke, modal, toast })` 注入共享基础能力，返回 `dropzone / fileList / filePicker / expandDroppedPaths / expandNotice`。`js/ui.js` 1418→700 行，代码健康超标文件 5→4。
 - `index.html` 在 `js/ui.js` 前加载 `js/ui-files.js`；`scripts/lib/harness.js` 登记伴生源；`scripts/features.json`、`scripts/check-dist-freshness.js` 加入新文件；`scripts/verify-fixes-in-package.js` 的 F4/P3/P12/D7/R319 检查改查零件文件；`test-dz-el.js` 合并读取两份源码；代码健康与维护性基线收紧（ui.js 700 行）。
 - 验证：`npm run release:verify` 通过（含 bundle B7 预算）；`test-ui-a11y-visual` 11/0、`test-file-list-e2e` 全部通过、`test-keyboard-a11y` 24/0、`test-ui-prefs-e2e` 7/0、`test-dz-el` 20/0、`test-destructive` 56/0、`test-picker-sweep` 24 工具全通过、`test-drop-keepalive` 11/0。未 push、未打 tag、未上传。
+
+
+### R416 补登记拆分模块的窗口类型与 Node 单测加载（2026-12-24）
+
+- 在 `js/window-globals.d.ts` 补充 `SuperDropParts` 与 `UiFiles` 全局声明，修复 R413/R415 后应用层类型闸门出现的 6 条 TS2339/TS2551；`scripts/test-render-table.js` 在加载 ui.js 前先加载 ui-files.js，恢复 Node 环境下的组件单测。
+- 验证：`test-app-type-ratchet` 0/基线 0 通过；`test-render-table` 8/0；快速集 357 脚本 / 3905 条除环境跳过外全部通过。未 push、未打 tag、未上传。
