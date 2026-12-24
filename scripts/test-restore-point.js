@@ -149,7 +149,7 @@ t('RP8 删除模式必须白名单，不能 fail-open 到「删全部」', () =>
     '禁止「非 oldest 一律 /all」的 fail-open 兜底');
   /* 锁的是：all 没被显式白名单、非法 mode 没被拒绝 —— 又变回 fail-open。 */
   assert.ok(/mode === 'all' \? '\/all' : null/.test(seg), 'all 必须显式白名单');
-  assert.ok(/if \(!flag\) throw new Error/.test(seg), '非法 mode 必须拒绝');
+  assert.ok(/if \(!flag\)\s*throw new Error/.test(seg), '非法 mode 必须拒绝');
 });
 
 done();

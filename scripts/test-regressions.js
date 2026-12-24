@@ -220,7 +220,10 @@ t('P3 rec:stop 降级时如实返回 degraded', () => {
   const s = readMain() + String.fromCharCode(10) + (function(){var o=[],P=["ipc/sys-info.js","ipc/exec-process.js","ipc/file-search.js","ipc/update.js","ipc/scheduler.js","ipc/office-convert.js"];for(var i=0;i<P.length;i++){try{o.push(srcText(P[i]));}catch(e){}}return o.join(String.fromCharCode(10));})();
   const at = handlerIndex(s, 'rec:stop');
   assert.ok(at > 0, '找不到 rec:stop 的注册（它可能又被搬到别的文件了）');
-  const end = s.indexOf('\n});', at);
+  let end = s.indexOf('\n});', at);
+  const endWrappedM = /\n\s*\}\)\);/.exec(s.slice(at));
+  const endWrapped = endWrappedM ? at + endWrappedM.index : -1;
+  if (endWrapped > at && (end < at || endWrapped < end)) end = endWrapped;
   const fn = s.slice(at, end > at ? end : at + 3000);
   /* 锁的是：P3 rec:stop 降级时如实返回 degraded —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('degraded'), '没有降级标记');
