@@ -716,3 +716,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-system-helpers.js`（7 条，SH1–SH7）：覆盖 runCmd 的 UTF-8/GBK 解码、非零退出拒绝与 allowNonZero 放行；pathExists 与 uniqueTarget 的不重名与越界拒绝；moveFile 同盘 rename，以及 EXDEV 跨盘文件/目录搬运、源删除失败保留源并标记 srcLeftBehind、复制大小不符删除半成品且源保持不动；isOwnTempName/PS_PATH_BATCH 导出契约。EXDEV 桩通过串行队列执行，避免 harness 并发互相污染 `fs.promises`。
 - 登记 `scripts/features.json`；test-system-helpers 7/0、test-features-map 9/0、test-test-map 6/0、test-source-assertions 7/0、eslint 通过。
+
+
+### R422 补执行与进程域 IPC 行为测试（2026-12-24）
+
+- 新增 `scripts/test-exec-process.js`（8 条，EP1–EP8）：用桩上下文直接驱动 `ipc/exec-process.js` 注册的处理器，覆盖 EXEC.RUN 系统可执行文件允许列表、带路径伪装/未开启 shell/电源命令的 CAP_DENIED；开启能力后 cmd/ps/任意命令的参数与超时透传；EXEC.STREAM 真实子进程 GBK 流式解码、job:stream/job:exit 与退出清理；JOB.KILL 归属校验传调用窗口、JOB.LIST 隐藏过滤与开始时间排序；PROC.LIST 首次空 CPU% 与第二次差分计算、坏 JSON 报错；PROC.DETAIL 非法 PID 拒绝、字段与连接摘要、空输出保底；PROC.KILL 拒绝非法 PID/自身/低 PID/系统关键进程与查询失败，普通进程才执行 taskkill。
+- 登记 `scripts/features.json`；test-exec-process 8/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。

@@ -198,6 +198,7 @@
       "test-file-search-quick.js",
       "test-main-sweeps.js",
       "test-system-helpers.js",
+      "test-exec-process.js",
       "test-factory-reset.js",
       "test-tray-actions.js",
       "test-release-notes.js",
