@@ -153,7 +153,7 @@ function measure() {
   const files = {};
   const complexity = {};
   for (const rel of GIANT) {
-    const src = readSrc(rel, { raw: true, fileOnly: rel === 'main.js' });
+    const src = readSrc(rel, { raw: true, fileOnly: true });
     files[rel] = src.split(/\r?\n/).length;
     const list = functionComplexities(src, rel);
     complexity[rel] = {

@@ -31,6 +31,7 @@
       'lib/onboarding-entry.js',
       'lib/settings-extra.js',
       'lib/settings-deps.js',
+      'lib/settings-sections.js',
       'lib/settings-panel.js',
       'js/onboarding.js',
     ],

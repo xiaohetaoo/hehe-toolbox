@@ -11,7 +11,7 @@
     "js/tools/sys-tools.js": 1471,
     "js/tools/file-tools.js": 1254,
     "js/ui.js": 1418,
-    "lib/settings-panel.js": 1227
+    "lib/settings-panel.js": 800
   },
   "complexity": {
     "main.js": {

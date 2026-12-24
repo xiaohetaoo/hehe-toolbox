@@ -742,7 +742,9 @@ const CHECKS_BY_VERSION = {
     ['lib/tab-order.js', 'A13 标签落点计算在包里',
       (s2) => /computeDropTarget/.test(s2) && /applyDrop/.test(s2)],
     ['lib/settings-panel.js', 'A15 设置页模块在包里',
-      (s2) => /function renderSettings/.test(s2) && /function drawGeneral/.test(s2)],
+      (s2) => /function renderSettings/.test(s2)],
+    ['lib/settings-sections.js', 'A15b 设置页分区实现拆到 settings-sections.js 且在包里',
+      (s2) => /function drawGeneral/.test(s2) && /function drawAppearance/.test(s2) && /function drawTray/.test(s2)],
     /* 【A16 为什么单独一条】settings-panel.js 在包里、但 index.html 漏了
      * <script> —— app.js 拿到空对象，设置页静默失效（点了没反应，不报错）。
      * "文件在包里"与"被页面引用"是两个独立的失败点。 */

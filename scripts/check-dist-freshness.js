@@ -70,6 +70,7 @@ const SAMPLES = [
    * 59 KB、tool-help.js 53 KB —— 它们变了而包没重建，用户看到的就是
    * 旧界面，而检查还说通过。 */
   'lib/settings-panel.js',
+  'lib/settings-sections.js',
   'lib/card-menu.js',
   'lib/tool-help.js',
   'lib/path-guard.js',

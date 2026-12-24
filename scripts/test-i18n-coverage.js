@@ -35,6 +35,7 @@ const ROOT = path.join(__dirname, '..');
  * 断言变成"什么都没检查却通过"（假绿）—— 比红更危险。 */
 const APP_FILES = [
   path.join(ROOT, 'lib', 'settings-panel.js'),
+  path.join(ROOT, 'lib', 'settings-sections.js'),
   path.join(ROOT, 'lib', 'settings-deps.js'),
   path.join(ROOT, 'js', 'app.js'),
 ];

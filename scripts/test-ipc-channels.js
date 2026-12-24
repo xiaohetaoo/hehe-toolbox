@@ -125,7 +125,7 @@ function referenced() {
    *   · 纯逻辑模块（target-size / ffmpeg 参数等）—— 它们的 'pipe:1'
    *     这类字符串长得像通道但不是。
    * 所以只挑真正跑在渲染层、会 invoke 的模块。 */
-  const RENDER_LAYER_LIBS = ['settings-panel.js', 'settings-deps.js'];
+  const RENDER_LAYER_LIBS = ['settings-panel.js', 'settings-sections.js', 'settings-deps.js'];
   for (const name of RENDER_LAYER_LIBS) {
     const p = path.join(ROOT, 'lib', name);
     if (fs.existsSync(p)) files.push(p);
@@ -235,7 +235,7 @@ function referencedByConst() {
   /* 【lib/ 的渲染层模块也要扫】设置页已搬到 lib/settings-panel.js，那里用
    * `Channels.CHANNELS.APP.CRASH_INFO` 这类常量形式调通道；扩展分区在
    * lib/settings-extra.js。不补这些，相关通道会被判成「常量表里有、渲染层没人用」。 */
-  for (const rel of ['lib/settings-panel.js', 'lib/settings-deps.js', 'lib/settings-extra.js', 'lib/autostart-extra.js']) {
+  for (const rel of ['lib/settings-panel.js', 'lib/settings-sections.js', 'lib/settings-deps.js', 'lib/settings-extra.js', 'lib/autostart-extra.js']) {
     const q = path.join(ROOT, rel);
     if (fs.existsSync(q)) files.push(q);
   }

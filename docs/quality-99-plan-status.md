@@ -647,3 +647,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - main.js 新增 lazyModule(loader) 代理，把只在 IPC 处理、托盘创建、空闲清扫或冒烟时才会调用的模块改为首次访问属性时再 `require`：`download`、`archive-guard`、`clip-thumbs`、`target-size`、`super-drop-prefs`、`fs-ops`、`store-migrations`、`tray-actions`、`tray-menu`、`mojibake`、`own-files`、`tool-names`、`regex-worker`、`search-lines`；`smoke-test` 改为仅调用时加载。保留箭头内 `require` 路径写法，代理缓存绑定函数并补齐 ownKeys/descriptor 行为。
 - 3 轮隐藏窗口基准：`deps-loaded` 中位数 57→40 ms、`app-ready` 195→178 ms、`total-to-interactive` 1404→1357 ms；随后 5 轮复测遇到机器负载波动（app-ready P90 331 ms），总时长样本不稳定，因此只把主进程模块加载减少约 17 ms 视为可靠结论。
 - 验证：`test-app-type-ratchet` 0 错误基线、`test-fs-ops` 17/0、`test-main-modules` 4/0、`test-ipc-split` 10/0、`test-smoke-test-module` 34/0、`release:verify` 通过。未 push、未打 tag、未上传。
+
+### R411 设置页分区拆分并补 system-extra 行为测试（2026-12-24）
+
+- 新增 `lib/settings-sections.js`（490 行），把 `lib/settings-panel.js` 的通用分区、托盘、超级拖拽/依赖透传、默认值、外观、高危、数据、隐藏项、崩溃记录与恢复出厂分区拆出；共享的防竞态令牌、焦点高危项与当前强调色改用 getter/setter 透传，避免快照漂移。`lib/settings-panel.js` 1227→800 行，进入 `LazyLib.settings` 组时先加载新模块；代码健康超标文件 8→7，基线已收紧。
+- 同步更新 `scripts/lib/harness.js`（设置页伴生源文件）、`scripts/features.json`、`scripts/check-dist-freshness.js`、`scripts/verify-fixes-in-package.js`（A15b）、`scripts/test-i18n-coverage.js`、`scripts/test-ipc-channels.js`、`scripts/test-settings-panel.js`、`scripts/test-maintainability-ratchets.js`（巨型文件按单文件计数）。
+- 新增 `scripts/test-system-extra.js`（8 条行为测试）：覆盖笔记 PDF 净化（脚本/事件属性/危险协议）、路径保护与窗口销毁、剪贴板图片按真实 MIME 落盘/越权读取拒绝/删除统计、Win11 右键菜单命令与 gbk 状态解析。
+- 验证：`release:verify` 通过；全量快速集 356 脚本 / 3910 条全部通过（140.8s，环境跳过 test-dir-move-e2e）；`test-ui-prefs-e2e` 7/0、`test-danger-jump` 23/0。未 push、未打 tag、未上传。

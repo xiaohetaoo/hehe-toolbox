@@ -23,8 +23,10 @@ const t = (name, fn) => {
 };
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = fs.readFileSync(path.join(ROOT, 'lib', 'settings-panel.js'), 'utf8');
 const harness = require('./lib/harness');
+/* R411 把托盘/外观/高危/数据等分区拆到 lib/settings-sections.js；
+ * 本测试既要在 vm 里加载两段 UMD，也要对合并源码做结构断言。 */
+const SRC = harness.readText('lib/settings-sections.js') + '\n' + fs.readFileSync(path.join(ROOT, 'lib', 'settings-panel.js'), 'utf8');
 const stripped = harness.stripComments(SRC);
 const depsStripped = harness.stripComments(harness.readText('lib/settings-deps.js'));
 
@@ -141,7 +143,7 @@ t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
     ['lib/file-kind.js', 'lib/app-catalog.js', 'lib/super-drop-prefs.js',
       'lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/dependency-catalog.js',
       'lib/settings-spec.js', 'lib/tray-actions.js', 'lib/settings-format.js', 'lib/onboarding-state.js',
-      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-panel.js', 'js/onboarding.js']);
+      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-sections.js', 'lib/settings-panel.js', 'js/onboarding.js']);
   for (const f of ['settings-spec.js', 'tray-actions.js', 'settings-format.js', 'dependency-catalog.js']) {
     /* 锁的是：设置页专用库被重新放回首屏，拖慢冷启动。 */
     assert.ok(!html.includes('<script src="lib/' + f + '">'), f + ' 应延迟到首次打开设置时加载');
