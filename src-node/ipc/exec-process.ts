@@ -172,6 +172,8 @@ export = function register(ctx: ExecProcessDeps) {
     proc.on('error', (err: unknown) => { jobs.delete(id); send('job:exit', { id, code: -1, error: fmtErr(err) }); });
     return id;
   });
+  /* job:cancel-latest 已移除：全项目没有调用方 —— 渲染层的取消按钮一律走
+   * job:kill <id>（带归属校验，不会误杀别人的任务）。 */
   /* 【取消任务必须核对归属】 */
   handle(CH.JOB.KILL, (e, id: string) => {
     const st = als.getStore();
