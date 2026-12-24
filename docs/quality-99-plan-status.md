@@ -710,3 +710,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 ### R420 修复新增测试的未使用变量 lint（2026-12-24）
 
 - `scripts/test-file-search-quick.js` 的 FSQ2 不再接收未使用的 done 载荷，`release:verify` lint 全绿；复跑 test-file-search-quick 5/0，代码健康 381 文件 / 92584 行 / 0 高复杂度函数 / 4 个超标文件（基线 4）。
+
+
+### R421 补主进程系统助手行为测试（2026-12-24）
+
+- 新增 `scripts/test-system-helpers.js`（7 条，SH1–SH7）：覆盖 runCmd 的 UTF-8/GBK 解码、非零退出拒绝与 allowNonZero 放行；pathExists 与 uniqueTarget 的不重名与越界拒绝；moveFile 同盘 rename，以及 EXDEV 跨盘文件/目录搬运、源删除失败保留源并标记 srcLeftBehind、复制大小不符删除半成品且源保持不动；isOwnTempName/PS_PATH_BATCH 导出契约。EXDEV 桩通过串行队列执行，避免 harness 并发互相污染 `fs.promises`。
+- 登记 `scripts/features.json`；test-system-helpers 7/0、test-features-map 9/0、test-test-map 6/0、test-source-assertions 7/0、eslint 通过。
