@@ -2346,7 +2346,7 @@ t('R175-01 一次截图只能提交一次', () => {
 t('R176-01 截图启动要防并发重入', () => {
   const src = srcText('ipc/snip.js');
   /* 锁的是：两次并发 snipStart 都会看到「没有旧窗」，各自建窗写临时图。 */
-  assert.ok(/if \(snipPending\) return Promise\.resolve\(\{ ok: false, busy: true \}\);[\s\S]{0,120}?snipStartOnce\(mode\)\.finally/.test(src),
+  assert.ok(/if \(snipPending\)\s*return Promise\.resolve\(\{ ok: false, busy: true \}\);[\s\S]{0,120}?snipStartOnce\(mode\)\.finally/.test(src),
     'snipStart 没有并发闸');
 });
 
