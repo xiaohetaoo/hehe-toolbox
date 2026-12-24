@@ -26,6 +26,52 @@
   let currentName = '';
 
   const MAX_COMBO_LEN = 40;
+  /* 【集合里是 normalizeString 的形态（'Ctrl+A'，不带 Key 前缀）】 */
+  const NATIVE_EDIT = new Set([
+    'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y',
+    'Meta+A', 'Meta+C', 'Meta+V', 'Meta+X', 'Meta+Z',
+  ]);
+
+  function canonCombo(HK, c) {
+    const n = HK && typeof HK.normalizeString === 'function' ? HK.normalizeString(c) : '';
+    return n || c.toLowerCase();
+  }
+
+  function makeEntry(item, HK, seen, conflicts) {
+    if (!item || typeof item !== 'object') return null;
+    const combo = typeof item.combo === 'string' ? item.combo.trim() : '';
+    if (!combo || combo.length > MAX_COMBO_LEN) return null;
+    if (!item.id || typeof item.run !== 'function') return null;
+    const key = canonCombo(HK, combo);
+    if (seen.has(key)) {
+      conflicts.push(item.id + ' 与 ' + seen.get(key) + ' 都用了 ' + combo);
+      return null;
+    }
+    seen.set(key, item.id);
+    return { id: item.id, combo, norm: '', label: String(item.label || item.id), run: item.run };
+  }
+
+  function validateMap(HK, map, conflicts) {
+    if (!(HK && typeof HK.validate === 'function' && map.size)) return;
+    const raw = {};
+    for (const it of map.values()) raw[it.id] = it.combo;
+    let result = null;
+    try { result = HK.validate(raw); } catch (e) { result = null; }
+    const badActions = new Set((result && result.errors ? result.errors : []).map((x) => x.action));
+    for (const id of badActions) {
+      const it = map.get(id);
+      if (it) conflicts.push(id + ' 的组合不合法：' + it.combo);
+      map.delete(id);
+    }
+  }
+
+  function finalizeNorm(HK, map) {
+    for (const it of map.values()) {
+      it.norm = HK && typeof HK.normalizeString === 'function'
+        ? HK.normalizeString(it.combo)
+        : it.combo.toLowerCase();
+    }
+  }
 
   /**
    * 为某页注册一套快捷键。
@@ -40,62 +86,16 @@
     const HK = root.Hotkey;
     const map = new Map();
     const conflicts = [];
-
-    /* 先校验再写入：边写边验会让"后写的覆盖先写的"，用户不知道谁赢了 */
-    /* 【判重必须用规范化串，不能只 toLowerCase】
-     * 同一组键有无数种写法：`Ctrl+Shift+K` / `Shift+Ctrl+K` / `ctrl + shift + k`。
-     * 原来只比小写原文，前两种写法不算重复 —— 但 lib/hotkey 的 matches
-     * 会把它们认成同一个按键事件，于是排在后面的那条**永远按不到**：
-     * 用户配了键、界面上也显示着，按下去却是另一条动作。
-     * 这正是注释里说要避免的"静默失效"，只是漏了写法顺序这一维。 */
-    const canon = (c) => {
-      const n = HK && typeof HK.normalizeString === 'function' ? HK.normalizeString(c) : '';
-      return n || c.toLowerCase();
-    };
     const seen = new Map();
     for (const item of Array.isArray(items) ? items : []) {
-      if (!item || typeof item !== 'object') continue;
-      const combo = typeof item.combo === 'string' ? item.combo.trim() : '';
-      if (!combo || combo.length > MAX_COMBO_LEN) continue;
-      if (!item.id || typeof item.run !== 'function') continue;
-      /* 用 lib/hotkey 的校验：拒绝无修饰键单键、系统保留键。
-       * 【validate 接收的是"整张表"而不是单个组合】所以这里先攒起来，
-       * 最后一次性校验；否则每个组合单独调会漏掉跨条目的重复检测。 */
-      const key = canon(combo);
-      if (seen.has(key)) {
-        conflicts.push(item.id + ' 与 ' + seen.get(key) + ' 都用了 ' + combo);
-        continue;
-      }
-      seen.set(key, item.id);
-      map.set(item.id, {
-        id: item.id,
-        combo,
-        norm: '',
-        label: String(item.label || item.id),
-        run: item.run,
-      });
+      const entry = makeEntry(item, HK, seen, conflicts);
+      if (entry) map.set(entry.id, entry);
     }
-
     /* 一次性校验整张表：把不合法的条目剔掉（保留合法的那些，
      * 用户不必因为一个写错的组合就丢掉整页快捷键）。 */
-    if (HK && typeof HK.validate === 'function' && map.size) {
-      const raw = {};
-      for (const it of map.values()) raw[it.id] = it.combo;
-      let result = null;
-      try { result = HK.validate(raw); } catch (e) { result = null; }
-      const badActions = new Set((result && result.errors ? result.errors : []).map((x) => x.action));
-      for (const id of badActions) {
-        const it = map.get(id);
-        if (it) conflicts.push(id + ' 的组合不合法：' + it.combo);
-        map.delete(id);
-      }
-    }
+    validateMap(HK, map, conflicts);
     /* 校验后再算一次规范化串（matches 用得到；这里只是留档） */
-    for (const it of map.values()) {
-      it.norm = HK && typeof HK.normalizeString === 'function'
-        ? HK.normalizeString(it.combo)
-        : it.combo.toLowerCase();
-    }
+    finalizeNorm(HK, map);
 
     current = map;
     currentName = String(page || '');
@@ -109,6 +109,16 @@
     };
   }
 
+  function isEditableTarget(target) {
+    return !!(target && (
+      target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
+      (target.isContentEditable === true)
+    ));
+  }
+  function hasCommandModifier(e) {
+    return !!(e.ctrlKey || e.altKey || e.metaKey);
+  }
+
   /**
    * 尝试处理一次按键。
    * @param {KeyboardEvent} e
@@ -116,35 +126,10 @@
    */
   function handleKey(e) {
     if (!current || !current.size) return false;
-    /* 【输入框里不抢键】用户在文本框里打字时，Ctrl+A（全选文字）、
-     * Ctrl+S（浏览器默认保存）之类不该被页面动作劫持。
-     * 只放行带 Ctrl/Alt/Meta 的组合 —— 那是明确的命令意图，
-     * 而不是输入行为。Shift 单独不算（Shift+方向键是选词）。 */
-    const t = /** @type {HTMLElement|null} */ (e.target);
-    const inField = t && (
-      t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
-      (t.isContentEditable === true)
-    );
-    const hasCmdMod = e.ctrlKey || e.altKey || e.metaKey;
-    if (inField && !hasCmdMod) return false;
-
-    /* 【输入框里的原生编辑键要放行，即使带了 Ctrl】
-     * 上面的规则是「带 Ctrl/Alt/Meta 就算命令意图」，但对 Ctrl+A / C / V / X
-     * 恰好相反：在输入框里 Ctrl+A 是「全选这段文字」，不是「全选文件列表」。
-     * 过去媒体页若把 Ctrl+A 绑成全选，用户在文件名框里按 Ctrl+A 会看不到
-     * 任何文字被选中，只觉得「输入框坏了」。这几个键在文本框内有确定的
-     * 原生语义，页面动作不该抢。 */
-    /* 【只放行编辑类，不放行命令类】
-     * A/C/V/X/Z/Y 在文本框里有确定的原生语义（全选/复制/粘贴/剪切/撤销/重做），
-     * 抢掉它们用户会觉得"输入框坏了"。
-     * Ctrl+S / Ctrl+F / Ctrl+P 不同：它们不是编辑行为，而是明确的命令意图 ——
-     * 应用里常见的绑定就是"保存当前结果""搜索"。把它们也放行，等于让
-     * 页面注册的保存键在输入框里静默失灵（既有测试 P6 锁的就是这条）。
-     * 【集合里是 normalizeString 的形态（'Ctrl+A'，不带 Key 前缀）】 */
-    const NATIVE_EDIT = new Set([
-      'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y',
-      'Meta+A', 'Meta+C', 'Meta+V', 'Meta+X', 'Meta+Z',
-    ]);
+    /* 【输入框里不抢键】用户在文本框里打字时，无修饰键不劫持；
+     * 带 Ctrl/Alt/Meta 的编辑键（Ctrl+A/C/V/X/Z/Y）也保留原生语义。 */
+    const inField = isEditableTarget(e.target);
+    if (inField && !hasCommandModifier(e)) return false;
 
     const HK = root.Hotkey;
     for (const item of current.values()) {

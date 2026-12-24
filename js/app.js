@@ -1365,64 +1365,63 @@ function renderModulePage(page, moduleId) {
    * 首帧交互完成后下一帧再加载并绑定；若工具页提前打开，ToolLoader 会先 ensure dropOps。 */
   const postBoot = window.AppExtras ? window.AppExtras.createPostBoot({ onDropOps: window.AppExtras.bindDropOps, onDragSort: initTabDrag })
     : { schedule() {} };
+  function bindStartupSubsystems() {
+    window.AppExtras.bindUpdateAvailable({ isDesktop, on, Channels, toast, t: T });
+    window.AppExtras.installNumberWheelGuard();
+  }
+  async function loadBootFallback() {
+    try { const kaLimit = await invoke(Channels.CHANNELS.STORE.GET, 'settings.keepAlive', 6); applyKeepAliveLimit(kaLimit); } catch (e) { /* 用默认 6 */ }
+    try { await Prefs.load(); } catch (e) { console.error('读取偏好失败，用默认值', e); }
+    await loadUserData();
+    await loadDangerousState();
+    try { if (CardMenu) await CardMenu.load(); } catch (e) { /* 读失败按无隐藏 */ }
+  }
+  async function resolveInitialBootData() {
+    let ok = false;
+    try {
+      if (isDesktop && Channels.CHANNELS.BOOT && Channels.CHANNELS.BOOT.SNAPSHOT) {
+        const snap = await invoke(Channels.CHANNELS.BOOT.SNAPSHOT);
+        ok = applyBootSnapshot(snap);
+      }
+    } catch (e) { ok = false; }
+    if (!ok) await loadBootFallback();
+    return ok;
+  }
+  async function reportStoreHealth() {
+    try {
+      const health = await invoke(Channels.CHANNELS.STORE.HEALTH);
+      if (health && health.ok === false) {
+        if (health.reason === 'future') toast(T('app.storeFuture', { version: health.futureVersion || '?' }), 'error', 120000);
+        else toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 120000);
+        console.error('[store] 数据文件异常。原因：', health.reason || 'corrupt', '原文件副本：', health.corruptCopy || '(无)', '当前数据文件：', health.file);
+      }
+    } catch (e) { /* 老版本主进程没有这条通道，忽略 */ }
+  }
+  async function completeBoot() {
+    if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
+    render(); markBoot('home-rendered');
+    window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
+    await reportStoreHealth();
+    await syncSavedLanguage();
+    markBoot('home-interactive'); postBoot.schedule();
+  }
   document.addEventListener('DOMContentLoaded', async () => {
     const bootLang = readLangSync();
     /* 打包版中文词典在核心包里，英文词典按需分片；英文用户等分片就绪再建壳，首帧不闪中文。 */
     if (bootLang === 'en' && window.AppExtras) await window.AppExtras.ensureLangReady('en');
-    applyLang(bootLang);
-    buildShell();
-    applyTheme();
-    bindUiPrefs();
-    window.AppExtras.bindUpdateAvailable({ isDesktop, on, Channels, toast, t: T });
-    window.AppExtras.installNumberWheelGuard();
-    let bootSnapshotOk = false;
+    applyLang(bootLang); buildShell(); applyTheme(); bindUiPrefs(); bindStartupSubsystems();
+    await resolveInitialBootData();
+    if (IS_STANDALONE) { state.view = { type: 'tool', toolId: bootParams.tool }; state.tabs = [bootParams.tool]; setDocTitle(); }
+    await completeBoot();
+  });
+  async function syncSavedLanguage() {
     try {
-      if (isDesktop && Channels.CHANNELS.BOOT && Channels.CHANNELS.BOOT.SNAPSHOT) {
-        const snap = await invoke(Channels.CHANNELS.BOOT.SNAPSHOT);
-        bootSnapshotOk = applyBootSnapshot(snap);
-      }
-    } catch (e) { bootSnapshotOk = false; }
-    if (!bootSnapshotOk) {
-      try {
-        const kaLimit = await invoke(Channels.CHANNELS.STORE.GET, 'settings.keepAlive', 6);
-        applyKeepAliveLimit(kaLimit);
-      } catch (e) { /* 用默认 6 */ }
-      try { await Prefs.load(); } catch (e) { console.error('读取偏好失败，用默认值', e); }
-      await loadUserData();
-      await loadDangerousState();
-      /* 必须在第一次 render 之前读出被隐藏的卡片，否则首帧会先画出来再消失。 */
-      try { if (CardMenu) await CardMenu.load(); } catch (e) { /* 读失败按无隐藏 */ }
-    }
-    if (IS_STANDALONE) {
-      state.view = { type: 'tool', toolId: bootParams.tool };
-      state.tabs = [bootParams.tool];
-      setDocTitle();
-    }
-    if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
-    render();
-    markBoot('home-rendered');
-    /* 空闲预加载：收藏 + 最近使用里还没读进来的工具脚本（独立窗不预取）。 */
-    window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
-    try {
-      const health = await invoke(Channels.CHANNELS.STORE.HEALTH);
-      if (health && health.ok === false) {
-        if (health.reason === 'future') {
-          toast(T('app.storeFuture', { version: health.futureVersion || '?' }), 'error', 120000);
-        } else {
-          toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 120000);
-        }
-        console.error('[store] 数据文件异常。原因：', health.reason || 'corrupt', '原文件副本：', health.corruptCopy || '(无)', '当前数据文件：', health.file);
+      const savedLang = await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null);
+      if (savedLang && savedLang !== lang && (window.i18n ? window.i18n.normalize(savedLang) : savedLang)) {
+        if (window.AppExtras) await window.AppExtras.ensureLangReady(savedLang);
+        applyLang(savedLang);
+        applyLangLabels();
       }
     } catch (e) { /* 老版本主进程没有这条通道，忽略 */ }
-
-    let savedLang = null;
-    try { savedLang = await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null); } catch (e) {}
-    if (savedLang && savedLang !== lang && (window.i18n ? window.i18n.normalize(savedLang) : savedLang)) {
-      if (window.AppExtras) await window.AppExtras.ensureLangReady(savedLang);
-      applyLang(savedLang);
-      applyLangLabels();
-    }
-    markBoot('home-interactive');
-    postBoot.schedule();
-  });
+  }
 })();

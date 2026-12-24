@@ -293,79 +293,50 @@
     pyCache.set(t.id, key);
     return key;
   }
+  function searchContext(t) {
+    const nameZh = norm(t.name);
+    const nameEnNorm = norm(t.nameEn || '');
+    const name = norm(t.name + ' ' + (t.nameEn || ''));
+    const kwList = (t.keywords || []).map(norm);
+    const kws = kwList.join(' ');
+    const desc = norm((t.desc || '') + ' ' + (t.descEn || ''));
+    const modDef = MODULES.find(m => m.id === t.module);
+    const modKey = norm(modDef ? (modDef.name + ' ' + (modDef.nameEn || '')) : '');
+    return { t, nameZh, nameEnNorm, name, kwList, kws, desc, modKey };
+  }
+  const SEARCH_TIERS = [
+    [100, (c, tk) => c.nameZh === tk || (c.nameEnNorm && c.nameEnNorm === tk)],
+    [80, (c, tk) => c.nameZh.startsWith(tk) || (c.nameEnNorm && c.nameEnNorm.startsWith(tk))],
+    [70, (c, tk) => c.kwList.includes(tk)],
+    [60, (c, tk) => c.name.includes(tk)],
+    [40, (c, tk) => c.kws.includes(tk)],
+    [30, (c, tk) => c.modKey.includes(tk)],
+    [20, (c, tk) => c.desc.includes(tk)],
+  ];
+  function scoreToken(c, tk) {
+    for (const [score, test] of SEARCH_TIERS) {
+      if (test(c, tk)) return score;
+    }
+    if (tk.length < 2) return 0;
+    if (!/^[a-z]+$/.test(tk)) return 0;
+    return pyOfTool(c.t).includes(tk) ? 15 : 0;
+  }
   function search(q) {
     const raw = norm(q).trim();
     if (!raw) return [];
     const tokens = raw.split(/\s+/).filter(Boolean);
     const scored = [];
     for (const t of tools) {
-      /* 【中英文都要命中】v0.4.2 给每个工具补了 nameEn / descEn，
-       * 英文界面下用户看到的是英文名，用英文搜却不命中会很荒谬。
-       * 反过来中文界面照旧用中文键，所以中文输入不受影响。
-       * 两种语言的名字/描述一起参与评分，不区分当前界面语言 ——
-       * 中文用户输 'video' 找到「视频压制」也有好处。 */
-      /* 【精确/前缀判据必须按单个名称比，不能比拼接串】
-       * 原来 `name === tk` 与 `name.startsWith(tk)` 都比的是
-       * 「中文名 + 空格 + 英文名」这个拼接串 —— 而 103 个工具**全部**都有
-       * nameEn，所以那个串恒为「科学计算器 calculator」这种两段式。
-       * 用户输任何**单个词**都不可能与之全等：
-       *   · 精确匹配（100 分）这一档永远是死代码，没人拿得到；
-       *   · 英文名排在拼接串后面，startsWith 也永远为假，
-       *     于是英文界面下搜 "calculator" 只能拿到 includes 的 60 分，
-       *     反而输给某个在 keywords 里恰好有 calculator 整词的 70 分工具 ——
-       *     用户搜的精确英文名被次相关结果压过。
-       * 所以精确/前缀这两档拆成对 name / nameEn 分别判；
-       * 拼接串仍保留给 includes 类判据（跨词包含确实需要它）。 */
-      const nameZh = norm(t.name);
-      const nameEnNorm = norm(t.nameEn || '');
-      const name = norm(t.name + ' ' + (t.nameEn || ''));
-      const kwList = (t.keywords || []).map(norm);
-      const kws = kwList.join(' ');
-      const desc = norm((t.desc || '') + ' ' + (t.descEn || ''));
-      const modDef = MODULES.find(m => m.id === t.module);
-      /* 【模块名要中英文一起参与匹配】
-       * 原来只取 modDef.name（中文），于是英文界面下用户输 security 想找
-       * 「安全与密码」下的工具，模块这一档（30 分）永远拿不到 ——
-       * 而 MODULES 每项都有 nameEn，注释还专门写着「模块名会出现在五处、必须翻译」。
-       *
-       * 【注意：不要把 name/nameEn 的"精确/前缀分档"经验套过来】
-       * 上面 nameZh / nameEnNorm 之所以拆开，是因为精确匹配（100 分）
-       * 与前缀匹配（80 分）必须对**单个名称**判断，拼接串永远不可能全等。
-       * 模块名这里只有 includes 一档（30 分），拼起来比较语义不变，
-       * 不需要拆 —— 拆了反而会多出两个没人用的分值档。
-       *
-       * 【顺便去掉 no-shadow 压制】内层这个变量原来与外层 modName() 同名，
-       * 改叫 modKey 比挂压制注释干净（压制注释比问题活得久）。 */
-      const modKey = norm(modDef ? (modDef.name + ' ' + (modDef.nameEn || '')) : '');
+      const c = searchContext(t);
       let total = 0;
       let ok = true;
       for (const tk of tokens) {
-        let s = 0;
-        if (nameZh === tk || (nameEnNorm && nameEnNorm === tk)) s = 100;
-        else if (nameZh.startsWith(tk) || (nameEnNorm && nameEnNorm.startsWith(tk))) s = 80;
-        else if (kwList.includes(tk)) s = 70;   // 关键词整词命中，优先于名称中段
-        else if (name.includes(tk)) s = 60;
-        else if (kws.includes(tk)) s = 40;
-        else if (modKey.includes(tk)) s = 30;  // 「办公」「网络」「security」这类按模块找
-        else if (desc.includes(tk)) s = 20;
-        /* 拼音首字母（打 yssc 找「压缩」）。
-         * 【为什么排在最后】它是**补充通道**，不是主通道：
-         * 中文用户多数时候直接打汉字，英文/数字关键词也是精确的。
-         * 把拼音放前面会让"打 tp 命中图片压缩"压过真正的精确匹配。
-         * 而且纯字母输入本来就可能撞上英文关键词，放在末位可以
-         * 保证"有更好匹配时优先用更好的"。 */
-        else if (tk.length >= 2 && /^[a-z]+$/.test(tk) && pyOfTool(t).includes(tk)) s = 15;
+        const s = scoreToken(c, tk);
         if (!s) { ok = false; break; }
         total += s;
       }
       if (!ok) continue;
-      /* 【整串连续命中的加成也要按单个名称判】
-       * 原来判的是拼接串 `name.includes(raw)` —— raw 是用户输入的**整条**查询。
-       * 拼接串形如「科学计算器 calculator」，任何跨词的整串（"计算器 calc"）
-       * 或单看英文名的整串（"calculator" 在中文名之后）都不可能命中，
-       * 于是这个加成同样偏向"中文名里恰好含整串"的工具，英文名精确的拿不到。
-       * 拆成两个名称分别判，谁是精确命中谁就该拿到加成。 */
-      if (nameZh.includes(raw) || (nameEnNorm && nameEnNorm.includes(raw))) total += 60;
+      if (c.nameZh.includes(raw) || c.nameEnNorm.includes(raw)) total += 60;
       scored.push({ tool: t, score: total });
     }
     return scored

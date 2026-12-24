@@ -70,6 +70,11 @@ function renderBreadcrumb() {
     return;
   }
 
+  const trail = buildBreadcrumbTrail(v);
+  trail.forEach((node, i) => appendCrumbNode(node, i, trail, v));
+}
+
+function buildBreadcrumbTrail(v) {
   const trail = [];
   trail.push({ text: T('nav.home'), go: () => showView({ type: 'home' }) });
 
@@ -91,29 +96,35 @@ function renderBreadcrumb() {
     trail.push({ text: T('settings.title'), go: () => showView({ type: 'settings' }) });
     trail.push({ text: T('settings.about'), go: null });
   }
+  return trail;
+}
 
-  trail.forEach((node, i) => {
-    const last = i === trail.length - 1;
-    const previous = i > 0 ? trail[i - 1] : null;
-    if (i > 0) getBreadcrumbEl().appendChild(h('span', { class: 'bc-sep' }, '/'));
-    let go = node.go || (last && previous ? previous.go : null);
-    if (go && i === 0 && v.type === 'home') go = null;
+function crumbGoFor(node, i, trail, v) {
+  const last = i === trail.length - 1;
+  const previous = i > 0 ? trail[i - 1] : null;
+  let go = node.go || (last && previous ? previous.go : null);
+  if (go && i === 0 && v.type === 'home') go = null;
+  return { last, previous, go };
+}
 
-    const el = h('span', {
-      class: 'bc-node' + (last ? ' bc-current' : '') + (go ? ' bc-link' : ''),
-      title: go && last && previous ? T('nav.backTo', { name: previous.text }) : null,
-      onclick: go ? (e) => { e.preventDefault(); go(); } : null
-    }, node.text);
-
-    if (go) {
-      el.setAttribute('role', 'link');
-      el.setAttribute('tabindex', '0');
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); go(); }
-      });
-    }
-    getBreadcrumbEl().appendChild(el);
-  });
+function appendCrumbNode(node, i, trail, v) {
+  const { last, previous, go } = crumbGoFor(node, i, trail, v);
+  if (i > 0) getBreadcrumbEl().appendChild(h('span', { class: 'bc-sep' }, '/'));
+  const cls = 'bc-node' + (last ? ' bc-current' : '') + (go ? ' bc-link' : '');
+  const title = go && last && previous ? T('nav.backTo', { name: previous.text }) : null;
+  const el = h('span', {
+    class: cls,
+    title,
+    onclick: go ? (e) => { e.preventDefault(); go(); } : null
+  }, node.text);
+  if (go) {
+    el.setAttribute('role', 'link');
+    el.setAttribute('tabindex', '0');
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+  }
+  getBreadcrumbEl().appendChild(el);
 }
 
 function renderHome(page) {

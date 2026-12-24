@@ -134,7 +134,7 @@
   let toastBox = null;
   /* 非字符串输入（Error / 抛出的字符串 / 普通对象）统一成可读文本；全空时落到 common.opFailed */
   const toastText = (m) => (typeof m === 'string' && m) || (m && m.message) || (m != null && typeof m !== 'object' && String(m)) || TT('common.opFailed', '操作失败');
-  function toast(msg, type = 'info', ms = 2000) {
+  function toast(msg, type, ms) { if (type === undefined) type = 'info'; if (ms === undefined) ms = 2000;
     const text = toastText(msg);
     /* 切语言会 body.innerHTML='' 整壳重建，缓存的 toastBox 成游离节点、提示不显示；每次用前确认仍在文档上 */
     if (!toastBox || !toastBox.isConnected) {
@@ -247,7 +247,7 @@
     if (firstBtn) firstBtn.focus(); else m.focus();
     return { close, el: m, body: bodyEl };
   }
-  function confirmBox({ title, message, danger = false, okText, cancelText }) {
+  function confirmBox({ title, message, danger, okText, cancelText }) { if (danger === undefined) danger = false;
     /* 默认文案必须在此处求值（不能写在参数默认值里）：参数默认值在**定义**
      * 时就绑定了，切语言后不会跟着变。 */
     const ttl = title != null ? title : TT('dialog.confirmTitle', '确认操作');
@@ -265,7 +265,7 @@
       });
     });
   }
-  function alertBox(message, title = TT('dialog.alertTitle', '提示')) {
+  function alertBox(message, title) { if (title === undefined) title = TT('dialog.alertTitle', '提示');
     /* 【兼容误传对象，并且必须吵一声】
      * 真实缺陷：js/tools/file-tools.js 里曾两处把配置对象当第一个实参传进来
      * （形如 alertBox 后面跟一个左花括号，里面是 title 与 message 两个字段）。
@@ -302,7 +302,7 @@
     return box;
   }
   /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
-  function promptBox({ title, label = '', value = '', placeholder = '', okText }) {
+  function promptBox({ title, label, value, placeholder, okText }) { if (label === undefined) label = ''; if (value === undefined) value = ''; if (placeholder === undefined) placeholder = '';
     // 同 confirmBox：默认文案必须运行时取，否则切语言后不跟随
     if (okText == null) okText = TT('dialog.ok', '确定');
     return new Promise((resolve) => {
@@ -536,7 +536,7 @@
     return parts.join('；') + TT('expand.footer', '可在「设置 → 工具默认值」里调大上限。');
   }
 
-  /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any}} opts */ function dropzone({ text = TT('dropzone.default', '点击选择或拖拽文件到此处'), sub = '', multiple = true, accept, onFiles, pickProps, directory = false, filters }) {
+  /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any}} opts */ function dropzone({ text, sub, multiple, accept, onFiles, pickProps, directory, filters }) { if (text === undefined) text = TT('dropzone.default', '点击选择或拖拽文件到此处'); if (sub === undefined) sub = ''; if (multiple === undefined) multiple = true; if (directory === undefined) directory = false;
     const dz = div('dropzone');
     /* 键盘入口：原来只有 click，纯键盘用户无法打开文件对话框。 */
     dz.tabIndex = 0;

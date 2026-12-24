@@ -54,24 +54,30 @@ function keyFromEvent(ev: KeyEventLike): string {
   return '';
 }
 
+function modifierOfToken(p: string): string {
+  const low = p.toLowerCase();
+  if (low === 'ctrl' || low === 'control') return 'Ctrl';
+  if (low === 'alt') return 'Alt';
+  if (low === 'shift') return 'Shift';
+  if (low === 'meta' || low === 'win' || low === 'cmd') return 'Meta';
+  return '';
+}
+function keyNameOfToken(p: string): string {
+  const k = keyFromEvent({ key: p, code: p.length === 1 && /[a-zA-Z]/.test(p) ? 'Key' + p.toUpperCase() : p });
+  if (k) return k;
+  if (/^F(?:[1-9]|1[0-2])$/i.test(p)) return p.toUpperCase();
+  if (NAMED_KEYS.indexOf(p) >= 0) return p;
+  return '';
+}
 export function normalizeString(str: unknown): string {
   const parts = String(str || '').split('+').map((x) => x.trim()).filter(Boolean);
   if (!parts.length) return '';
   const mods: string[] = [];
   let key = '';
   for (const p of parts) {
-    const low = p.toLowerCase();
-    if (low === 'ctrl' || low === 'control') mods.push('Ctrl');
-    else if (low === 'alt') mods.push('Alt');
-    else if (low === 'shift') mods.push('Shift');
-    else if (low === 'meta' || low === 'win' || low === 'cmd') mods.push('Meta');
-    else if (!key) {
-      const k = keyFromEvent({ key: p, code: p.length === 1 && /[a-zA-Z]/.test(p) ? 'Key' + p.toUpperCase() : p });
-      if (k) key = k;
-      else if (/^F(?:[1-9]|1[0-2])$/i.test(p)) key = p.toUpperCase();
-      else if (NAMED_KEYS.indexOf(p) >= 0) key = p;
-      else key = '';
-    }
+    const mod = modifierOfToken(p);
+    if (mod) mods.push(mod);
+    else if (!key) key = keyNameOfToken(p);
   }
   if (!key) return '';
   return order(mods).concat([key]).join('+');

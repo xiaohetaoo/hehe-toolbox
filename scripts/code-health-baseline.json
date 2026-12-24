@@ -10,7 +10,7 @@
     "max": 15
   },
   "ipc/fs-ops.js": {
-    "lines": 1590,
+    "lines": 1534,
     "over": 0,
     "max": 15
   },
@@ -19,30 +19,15 @@
     "over": 0,
     "max": 15
   },
-  "js/app-views.js": {
-    "lines": 289,
-    "over": 1,
-    "max": 16
-  },
   "js/app.js": {
-    "lines": 1429,
-    "over": 1,
-    "max": 28
+    "lines": 1428,
+    "over": 0,
+    "max": 15
   },
   "js/i18n-dict.js": {
     "lines": 1754,
     "over": 0,
     "max": 3
-  },
-  "js/page-hotkeys.js": {
-    "lines": 180,
-    "over": 2,
-    "max": 25
-  },
-  "js/registry.js": {
-    "lines": 378,
-    "over": 1,
-    "max": 30
   },
   "js/super-drop.js": {
     "lines": 1415,
@@ -81,18 +66,8 @@
   },
   "js/ui.js": {
     "lines": 1418,
-    "over": 1,
-    "max": 25
-  },
-  "lib/card-menu.js": {
-    "lines": 441,
-    "over": 3,
-    "max": 19
-  },
-  "lib/hotkey.js": {
-    "lines": 161,
-    "over": 1,
-    "max": 18
+    "over": 0,
+    "max": 14
   },
   "lib/power-gate.js": {
     "lines": 981,
