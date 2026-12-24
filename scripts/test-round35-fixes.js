@@ -2615,14 +2615,14 @@ t('R194-13 增量备份不能顺着目标目录的链接写进用户目录', () 
   assert.ok(/lstat\(destRoot\)[\s\S]{0,160}isSymbolicLink\(\)/.test(src),
     '增量备份没有用 lstat 识别目标目录链接');
   /* 锁的是：目标目录里已有同名链接文件时，不能因为大小/mtime 相同就跳过。 */
-  assert.ok(/lstat\(destPath\); if \(d\.isSymbolicLink\(\)\) return false;/.test(src),
+  assert.ok(/lstat\(destPath\);\s*if \(d\.isSymbolicLink\(\)\)\s*return false;/.test(src),
     '增量备份跳过判断没有拒绝目标链接文件');
   /* 锁的是：全量的临时目录若被旧残留/链接占住，mkdir recursive 会复用
    * 或跟进链接；每个目标目录也必须先 lstat，不能顺着链接写进别处。 */
   assert.ok(/lstat\(tmpDir\)[\s\S]{0,100}?临时备份目录已存在/.test(src),
     'copyTree 没有拒绝已存在的临时备份目录');
   /* 锁的是：每个目标目录也必须先 lstat，不能顺着链接写进别处。 */
-  assert.ok(/lstat\(to\)[\s\S]{0,120}?备份目标路径已被占用/.test(src),
+  assert.ok(/lstat\(to\)[\s\S]{0,260}?备份目标路径已被占用/.test(src),
     'copyTree 没有拦住目标目录里的链接/文件占位');
 });
 
