@@ -727,3 +727,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 ### R423 清理唯一 eslint 警告（2026-12-24）
 
 - `js/tools/sys-extra.js` 删除无效的 `eslint-disable-next-line no-shadow` 指令（该行已无 shadow 告警），`npx eslint .` 达到 0 error / 0 warning；test-tool-loader 6/0、test-tool-i18n 11/0、test-round16-behavior 17/0、test-source-assertions 7/0。
+
+
+### R424 补 7z 压缩与目录行为测试（2026-12-24）
+
+- 新增 `scripts/test-seven-zip.js`（5 条，7Z1–7Z5）：密码参数空值裸 `-p` 与引号双写转义；STATUS 引擎探测；COMPRESS 空列表/非字符串/缺输出/已存在不覆盖/非法分卷拒绝，自动补 `.7z`、加密头 `-mhe=on` 与分卷 `-v10m` 参数，无密码不附加加密开关，非零退出报末两行，异常信息密码脱敏且保留错误码；LIST 解析多行 `-slt`、total、密码透传与非零错误提示。
+- 登记 `scripts/features.json`；test-seven-zip 5/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
