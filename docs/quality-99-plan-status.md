@@ -705,3 +705,8 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - `js/ui-files.js` 的 `expandNotice` 在触顶原因与「可在设置调大上限」指引之间补上「；」分隔（此前三种命中组合会直接拼成「剩余文件未加入可在…」/「更深的内容未加入可在…」）；同步 `test-ui-files-unit.js` 的期望串。
 - 验证：`test-ui-files-unit` 5/0、`test-drop-keepalive` 11/0、`build:renderer` 与 `check-renderer-bundle` 通过。未 push、未打 tag、未上传。
+
+
+### R420 修复新增测试的未使用变量 lint（2026-12-24）
+
+- `scripts/test-file-search-quick.js` 的 FSQ2 不再接收未使用的 done 载荷，`release:verify` lint 全绿；复跑 test-file-search-quick 5/0，代码健康 381 文件 / 92584 行 / 0 高复杂度函数 / 4 个超标文件（基线 4）。

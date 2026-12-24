@@ -76,7 +76,7 @@ t('FSQ1 快速扫描递归匹配文件与目录，并原样回传 clientToken', 
 t('FSQ2 匹配数量达到 limit 立即停止', async () => {
   const { handlers, sent } = setup();
   const r = handlers.get('search:quick')(null, { root: tmpRoot, q: 'needle', limit: 2 });
-  const data = await waitDone(sent, r.id);
+  await waitDone(sent, r.id);
   const rows = [];
   for (const item of sent) if (item.data && item.data.id === r.id) {
     const payload = JSON.parse(item.data.data);
