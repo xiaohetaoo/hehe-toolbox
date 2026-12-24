@@ -38,7 +38,7 @@ t('18 wifi:key：多行 netsh 输出里能取到密码与身份验证', () => {
   /* 用真实格式的输出跑一遍抽出来的取值逻辑 */
   /* 锁的是「键值扫描器必须存在且按行工作」：这是上面两条的实现基础。
    * 拿到它的源码是为了在下一行断言它内部的分支。 */
-  const kvSrc = seg.match(/const kvOf = \(re\) => \{[\s\S]*?\n  \};/);
+  const kvSrc = seg.match(/const kvOf = \(re\) => \{[\s\S]*?\n\s*\};/);
   assert.ok(kvSrc, '找不到 kvOf');
   const out = [
     '接口 WLAN 的配置文件 X:',
