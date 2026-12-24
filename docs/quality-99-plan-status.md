@@ -641,3 +641,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - scripts/test-improvements-a.js 的 A2/B2 原先只遍历顶层 `document.styleSheets` 的 `cssRules`；R400 把样式拆成 `css/app.css` 的 `@import` 分片后，顶层只有 `CSSImportRule`，导致这两条在英文 CI 环境（`test-ci-env`）稳定失败。现改为递归展开 `rule.styleSheet` 并做循环保护。
 - scripts/test-ui-a11y-visual.js 的强调色扫描同样只扫顶层表，拆分后只测到默认主题；改为递归展开后实际覆盖全部强调色并通过。
 - 验证：`test-improvements-a.js` 中英文各 26/0，`test-ci-env.js` 英文环境全部通过，`test-ui-a11y-visual.js` 11/0，`test-keyboard-a11y.js` 24/0。仅测试修复，无产品行为与版本变化；未 push、未打 tag、未上传。
+
+### R410 主进程非首屏模块延迟加载（2026-12-24）
+
+- main.js 新增 lazyModule(loader) 代理，把只在 IPC 处理、托盘创建、空闲清扫或冒烟时才会调用的模块改为首次访问属性时再 `require`：`download`、`archive-guard`、`clip-thumbs`、`target-size`、`super-drop-prefs`、`fs-ops`、`store-migrations`、`tray-actions`、`tray-menu`、`mojibake`、`own-files`、`tool-names`、`regex-worker`、`search-lines`；`smoke-test` 改为仅调用时加载。保留箭头内 `require` 路径写法，代理缓存绑定函数并补齐 ownKeys/descriptor 行为。
+- 3 轮隐藏窗口基准：`deps-loaded` 中位数 57→40 ms、`app-ready` 195→178 ms、`total-to-interactive` 1404→1357 ms；随后 5 轮复测遇到机器负载波动（app-ready P90 331 ms），总时长样本不稳定，因此只把主进程模块加载减少约 17 ms 视为可靠结论。
+- 验证：`test-app-type-ratchet` 0 错误基线、`test-fs-ops` 17/0、`test-main-modules` 4/0、`test-ipc-split` 10/0、`test-smoke-test-module` 34/0、`release:verify` 通过。未 push、未打 tag、未上传。

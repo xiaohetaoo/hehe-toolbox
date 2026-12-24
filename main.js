@@ -22,34 +22,58 @@ const fsp = fs.promises;
 const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const downloadLib = require('./lib/download');
-const archiveGuard = require('./lib/archive-guard');
-const ClipThumbs = require('./lib/clip-thumbs'); // 剪贴板历史缩略图路径/清扫
-const targetSize = require('./lib/target-size');     // 目标体积压缩的多轮逼近算法
-const pathGuard = require('./lib/path-guard');       // 破坏性操作的路径安全网（删/写/覆盖）
+/* 非首屏必需的主进程模块延迟到首次使用时再 require：启动阶段少解析/执行一批
+ * 只在 IPC 处理、托盘创建或空闲清扫时才会调用的模块。保留箭头内的 require 写法，
+ * 便于测试与静态检查仍能定位依赖来源。 */
+function lazyModule(loader) {
+  let cache = null;
+  const bound = new Map();
+  const load = () => cache || (cache = loader());
+  return new Proxy({}, {
+    get(_, key) {
+      const m = load();
+      const v = m[key];
+      if (typeof v !== 'function') return v;
+      let f = bound.get(key);
+      if (!f) { f = v.bind(m); bound.set(key, f); }
+      return f;
+    },
+    has(_, key) { return key in load(); },
+    ownKeys() { return Reflect.ownKeys(load()); },
+    getOwnPropertyDescriptor(_, key) {
+      const d = Object.getOwnPropertyDescriptor(load(), key);
+      return d ? Object.assign({}, d, { configurable: true }) : undefined;
+    },
+  });
+}
+const downloadLib = lazyModule(() => require('./lib/download'));
+const archiveGuard = lazyModule(() => require('./lib/archive-guard'));
+const ClipThumbs = lazyModule(() => require('./lib/clip-thumbs')); // 剪贴板历史缩略图路径/清扫
+const targetSize = lazyModule(() => require('./lib/target-size'));     // 目标体积压缩的多轮逼近算法
+const pathGuard = lazyModule(() => require('./lib/path-guard'));       // 破坏性操作的路径安全网（删/写/覆盖）
 const windowSecurity = require('./lib/window-security');
-const SuperDropPrefs = require('./lib/super-drop-prefs');
-const fsOps = require('./lib/fs-ops');               // 唯一名/临时名等文件命名纯逻辑
-const storeMigrations = require('./lib/store-migrations'); // store 版本号与逐版本迁移（纯函数）
-const TrayActions = require('./lib/tray-actions'); // 托盘快捷项清单（主进程/设置页共用）
-const TrayMenu = require('./lib/tray-menu'); // 托盘菜单创建（Electron 依赖由调用方注入）
+const SuperDropPrefs = lazyModule(() => require('./lib/super-drop-prefs'));
+const fsOps = lazyModule(() => require('./lib/fs-ops'));               // 唯一名/临时名等文件命名纯逻辑
+const storeMigrations = lazyModule(() => require('./lib/store-migrations')); // store 版本号与逐版本迁移（纯函数）
+const TrayActions = lazyModule(() => require('./lib/tray-actions')); // 托盘快捷项清单（主进程/设置页共用）
+const TrayMenu = lazyModule(() => require('./lib/tray-menu')); // 托盘菜单创建（Electron 依赖由调用方注入）
 const bootSnapshot = require('./lib/boot-snapshot'); // 首帧前一次取回设置/数据/高危状态
 const WindowShow = require('./lib/window-show');      // 主窗/启动窗显示顺序与测试隐藏策略
-const mojibake = require('./lib/mojibake');           // 乱码识别与编码探测（纯逻辑）
+const mojibake = lazyModule(() => require('./lib/mojibake'));           // 乱码识别与编码探测（纯逻辑）
 const tempNames = require('./lib/temp-names');
-const jobQueue = require('./lib/job-queue');
+const jobQueue = lazyModule(() => require('./lib/job-queue'));
 const crashLog = require('./lib/crash-log');
-const ownFiles = require('./lib/own-files');   // 「本应用自己产出的文件」登记表
+const ownFiles = lazyModule(() => require('./lib/own-files'));   // 「本应用自己产出的文件」登记表
 const CH = require('./lib/channels').CHANNELS;   // IPC 通道名唯一来源
 const { makeCached, warmUp } = require('./lib/query-cache');
-const { runSmokeTest } = require('./lib/smoke-test');
+const runSmokeTest = (opts) => require('./lib/smoke-test').runSmokeTest(opts);
 const { OwnerJobMap } = require('./lib/job-owner');   // 任务归属（谁发起的、关窗时清账）
 const { createTaskCenter, createProgressCoalescer, reportJobProgress } = require('./lib/task-center'); // 统一任务中心与进度合并
 const JobProgress = require('./lib/job-progress'); // job:progress → 0~100 纯函数
 const { pickSendTarget } = require('./lib/ipc-route'); // 推送发给谁（三档判据，纯函数）
-const toolNames = require('./lib/tool-names');      // 工具 id → 中英文名（独立窗口标题用）
-const RegexWorker = require('./lib/regex-worker');  // 正则放进 worker_threads 跑（可超时 terminate）
-const searchLines = require('./lib/search-lines');   // 匹配偏移 → 行号/行文本（纯函数）
+const toolNames = lazyModule(() => require('./lib/tool-names'));      // 工具 id → 中英文名（独立窗口标题用）
+const RegexWorker = lazyModule(() => require('./lib/regex-worker'));  // 正则放进 worker_threads 跑（可超时 terminate）
+const searchLines = lazyModule(() => require('./lib/search-lines'));   // 匹配偏移 → 行号/行文本（纯函数）
 const createStoreRuntime = require('./main/store-runtime');
 const createIpcRuntime = require('./main/ipc-runtime');
 const createDangerGates = require('./main/danger-gates');
