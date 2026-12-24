@@ -32,7 +32,7 @@ let pass = 0, fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; else pass++; };
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'tools', 'target-size.js'), 'utf8');
-const ui = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8');
+const ui = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, '..', 'js', 'ui-files.js'), 'utf8');
 
 /* ---- 1. 确认 dropzone 的返回形状：返回 DOM 元素，无 .el ---- */
 const dzStart = ui.indexOf('function dropzone(');

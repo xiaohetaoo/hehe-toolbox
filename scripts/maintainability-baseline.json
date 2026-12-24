@@ -10,7 +10,7 @@
     "ipc/fs-ops.js": 1613,
     "js/tools/sys-tools.js": 1471,
     "js/tools/file-tools.js": 1254,
-    "js/ui.js": 1418,
+    "js/ui.js": 700,
     "lib/settings-panel.js": 800
   },
   "complexity": {

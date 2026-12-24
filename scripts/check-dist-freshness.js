@@ -55,6 +55,7 @@ const USE_ZIP = process.argv.includes('--zip');
 const SAMPLES = [
   'main.js',
   'js/app.js',
+  'js/ui-files.js',
   'js/ui.js',
   'css/app.css',
   'css/app/01-tokens.css',

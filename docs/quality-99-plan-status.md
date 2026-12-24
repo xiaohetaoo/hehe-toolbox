@@ -673,3 +673,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `src-node/ipc/dir-acl-links-helpers.ts`（574 行）与生成物 `ipc/dir-acl-links-helpers.js`（720 行）：把目录搬家的复制/链接重建、文件校验、占用查询、ACL 事实读取、链接类型查询与修复辅助从 `ipc/dir-acl-links.ts` 拆出，通过 `createDirAclHelpers({ ps, runCmd, pathExists, shortErr, PS_PATH_BATCH })` 注入平台能力；注册、事务编排、8 个 IPC 入口与 `isRunningAsAdmin` 导出留在原文件。`ipc/dir-acl-links.js` 1390→693 行，代码健康超标文件 6→5，TypeScript 模块 78 个。
 - 同步 `scripts/lib/harness.js` 伴生源映射、`scripts/code-health-baseline.json`、`scripts/maintainability-baseline.json`（dir-acl-links 693）。
 - 验证：`check-ts-build` / `check-ts-hygiene`（78 模块、0 个 any/豁免）通过；`npm run release:verify` 通过；`test-ipc-split` 10/0、`test-dir-move-impl` 35/0、`test-dir-move` 44/0、`test-acl-repair` 51/0、`test-links` 49/0、`test-ipc-send-wiring` 8/0、`test-file-unlock-release` 12/0、`test-round35-fixes` 214/0。未 push、未打 tag、未上传。
+
+
+### R415 拆分拖拽区与文件列表组件（2026-12-24）
+
+- 新增 `js/ui-files.js`（738 行），从 `js/ui.js` 拆出拖拽展开、`dropzone`、`fileList`、`filePicker` 与待处理拖拽消费；组件不持有全局状态，`window.UiFiles.createFiles({ Channels, TT, TV, div, fmtBytes, h, iconLg, invoke, modal, toast })` 注入共享基础能力，返回 `dropzone / fileList / filePicker / expandDroppedPaths / expandNotice`。`js/ui.js` 1418→700 行，代码健康超标文件 5→4。
+- `index.html` 在 `js/ui.js` 前加载 `js/ui-files.js`；`scripts/lib/harness.js` 登记伴生源；`scripts/features.json`、`scripts/check-dist-freshness.js` 加入新文件；`scripts/verify-fixes-in-package.js` 的 F4/P3/P12/D7/R319 检查改查零件文件；`test-dz-el.js` 合并读取两份源码；代码健康与维护性基线收紧（ui.js 700 行）。
+- 验证：`npm run release:verify` 通过（含 bundle B7 预算）；`test-ui-a11y-visual` 11/0、`test-file-list-e2e` 全部通过、`test-keyboard-a11y` 24/0、`test-ui-prefs-e2e` 7/0、`test-dz-el` 20/0、`test-destructive` 56/0、`test-picker-sweep` 24 工具全通过、`test-drop-keepalive` 11/0。未 push、未打 tag、未上传。

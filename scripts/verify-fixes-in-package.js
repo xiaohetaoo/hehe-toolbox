@@ -216,7 +216,7 @@ const CHECKS_BY_VERSION = {
       }],
     ['lib/path-guard.js', 'F5 共用 stringPathOrError 助手',
       (s) => /function stringPathOrError/.test(s)],
-    ['js/ui.js', 'F4 expandNotice 缺省自取上限',
+    ['js/ui-files.js', 'F4 expandNotice 缺省自取上限',
       (s) => /maxFiles\s*>\s*0\s*\)\s*\?\s*maxFiles\s*:\s*expandMaxFiles\(\)/.test(s)],
     ['js/tools/mojibake-fix.js', 'F3 不再引用 --fill-1',
       (s) => !/var\(--fill-1\)/.test(s.replace(/\/\*[\s\S]*?\*\//g, ''))],
@@ -343,7 +343,7 @@ const CHECKS_BY_VERSION = {
       (s2) => /function isVariableHead/.test(s2) && /\\\^\(\[\\s\\S\]\)/.test(s2.replace(/\\\\/g, '\\'))],
     ['lib/power-gate.js', 'P2 延迟展开只在 /v:on 下 fail-closed',
       (s2) => /\\\/v:on/.test(s2) && /!\[\^!\\s\]\+!/.test(s2)],
-    ['js/ui.js', 'P3 消费拖拽支持显式 toolId',
+    ['js/ui-files.js', 'P3 消费拖拽支持显式 toolId',
       (s2) => /function consumePendingDrop\(explicitToolId\)/.test(s2)],
     ['js/app.js', 'P3 保活复用传 v.toolId',
       (s2) => /consumePendingDrop\(v\.toolId\)/.test(s2)],
@@ -371,7 +371,7 @@ const CHECKS_BY_VERSION = {
       }],
     ['js/tools/pdf-pages.js', 'P11 读取失败清空四个状态',
       (s2) => /doc = null; srcB64 = null; pageOrder = \[\]; rotations/.test(s2)],
-    ['js/ui.js', 'P12 dropzone 点击防重入',
+    ['js/ui-files.js', 'P12 dropzone 点击防重入',
       (s2) => /if \(picking\) return/.test(s2) && /finally \{ picking = false; \}/.test(s2)],
     ['main.js', 'P13 update:apply 目标不再由渲染层指定',
       (s2) => {
@@ -967,9 +967,10 @@ const CHECKS_BY_VERSION = {
       (s2) => /const T = \(zh, vars\) => TT\('ffmpegsetup', zh, vars\)/.test(s2)],
     ['js/tools/file-tools.js', 'D6 改名登记表初始化 done 字段（类型与运行时一致）',
       (s2) => /seq: i \+ 1, done: false/.test(s2)],
-    ['js/ui.js', 'D7 弹窗/文件列表/折线图参数有明确类型',
-      (s2) => /function modal\(\{ title, body, foot, width, onClose \}\)/.test(s2)
-        && /function fileList\(\{ onChange, beforeRemove/.test(s2)],
+    ['js/ui.js', 'D7 弹窗参数有明确类型',
+      (s2) => /function modal\(\{ title, body, foot, width, onClose \}\)/.test(s2)],
+    ['js/ui-files.js', 'D7 文件列表参数有明确类型',
+      (s2) => /function fileList\(\{ onChange, beforeRemove/.test(s2)],
   ],
   /* v0.12.3：本轮修的三件事里，最容易在打包时丢掉的两件（另一件「引导不自动
    * 弹」是行为变更，包内只要 onboarding.js 在就够了，由包内资产检查覆盖）。 */
@@ -1175,7 +1176,7 @@ const CHECKS_BY_VERSION = {
       (s2) => /sub:\s*\['guide',\s*'homeGuide'\]/.test(s2)],
     ['index.html', 'R313 首页引导卡脚本随页面加载',
       (s2) => /<script src="lib\/home-guide\.js"><\/script>/.test(s2)],
-    ['js/ui.js', 'R319 分批渲染下按序号取行：rowAt 复用 rows 表并支持 peekRow',
+    ['js/ui-files.js', 'R319 分批渲染下按序号取行：rowAt 复用 rows 表并支持 peekRow',
       (s2) => /function rowAt\(i\) \{ return items\[i\] \? rows\[i\] \|\| \(rows\[i\] = makeRow\(items\[i\], i\)\) : null; \}/.test(s2)
         && /function peekRow\(i\)/.test(s2)],
     ['js/tools/hash.js', 'R319 哈希在飞进度按路径保留，行未建好时由 rowEnd 补画',
