@@ -128,7 +128,7 @@ t('R317-5 getOwnPath 只读自有属性并拒绝 __proto__/constructor/prototype
   /* 锁的是：STORE.GET 经渲染层传 __proto__ 读到原型链；main.js 的 storeGet 必须委托给该实现。 */
   const mainSrc = readProject('main.js');
   const loadSrc = readProject('lib/store-load.js');
-  has(mainSrc, /function storeGet\(key, def\) \{ return storeLoad\.getOwnPath\(storeData, key, def\); \}/,
+  has(mainSrc, /function storeGet\(key, def\) \{\s*return storeLoad\.getOwnPath\(storeData, key, def\);\s*\}/,
     'main.js 的 storeGet 必须走 getOwnPath');
   has(loadSrc, /Object\.prototype\.hasOwnProperty\.call\(cur, p\)/, 'getOwnPath 必须只读自有属性');
 });
