@@ -117,7 +117,7 @@ t('PasteDrop drop 事件阻止冒泡、高亮开关与目录直传', async () =>
 
 t('PasteDrop 13 个目标工具页全部接入', () => {
   const targets = ['text-stats', 'text-batch', 'case-convert', 'csv-json', 'local-notes', 'json-format', 'regex-test', 'html-entity', 'unicode-convert', 'diff-tool', 'markdown-preview', 'diff3', 'img-dedup'];
-  const files = ['js/tools/text-tools.js', 'js/tools/json-regex.js', 'js/tools/text-codec.js', 'js/tools/dev.js', 'js/tools/diff3.js', 'js/tools/media/img-dedup.js'];
+  const files = ['js/tools/text-tools.js', 'js/tools/local-notes.js', 'js/tools/json-regex.js', 'js/tools/text-codec.js', 'js/tools/dev.js', 'js/tools/diff3.js', 'js/tools/media/img-dedup.js'];
   const all = files.map((f) => readProject(f)).join('\n');
   for (const id of targets) {
     /* 锁的是：13 个目标页都必须调用统一 PasteDrop.attach，防止漏接或复制旧实现。

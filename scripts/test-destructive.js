@@ -1,5 +1,5 @@
 'use strict';
-const { t, done, readTree, readMain, srcText } = require('./lib/harness');
+const { t, done, readTree, readMain, srcText, readText } = require('./lib/harness');
 
 /* 【设置页已搬到 lib/settings-panel.js】读「app.js + 设置页」合并源码。
  * 断言含义不变，只是搜索范围跟着代码走。 */
@@ -26,7 +26,7 @@ const { extractFn } = srcScan;
 const stripComments = srcScan.stripComments;
 
 const ROOT = path.resolve(__dirname, '..');
-const read = (p) => p === 'main.js' ? require('./lib/harness').readMain({ raw: true }) : fs.readFileSync(path.join(ROOT, p), 'utf8');
+const read = (p) => p === 'main.js' ? require('./lib/harness').readMain({ raw: true }) : readText(p);
 /* 【主进程侧源码：main.js 加上放 fs:* 域的 ipc/fs-ops.js】
  * 任务 7 把 fs:read-text … zip:extract 共 28 个通道搬到了 ipc/fs-ops.js。
  * 下面几条断言的语义是「主进程里有没有这个实现、是不是这个形态」，

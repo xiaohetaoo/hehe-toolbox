@@ -126,7 +126,7 @@ t('UC5 工具文件显式解构 escapeHtml（错误路径用法不再依赖隐�
     'js/tools/media/av-convert.js', 'js/tools/media/av-info.js',
     'js/tools/media/exif-view.js', 'js/tools/media/ffmpeg-setup.js',
     'js/tools/media/screen-rec.js', 'js/tools/media/screenshot-ocr.js',
-    'js/tools/net-tools.js', 'js/tools/office.js', 'js/tools/text-tools.js',
+    'js/tools/net-tools.js', 'js/tools/office.js', 'js/tools/text-tools.js', 'js/tools/local-notes.js',
   ];
   const missing = [];
   for (const rel of files) {

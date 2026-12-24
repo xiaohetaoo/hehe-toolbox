@@ -81,7 +81,7 @@ function extractFromFile(rel) {
   win.register = capture;
   win.Registry = { register: capture };
   vm.createContext(sandbox);
-  vm.runInContext(readSrc(rel, { raw: true }), sandbox, { filename: abs });
+  vm.runInContext(readSrc(rel, { raw: true, fileOnly: true }), sandbox, { filename: abs });
   return regs.map((o) => {
     const meta = { file: rel };
     for (const k of ['id', 'name', 'nameEn', 'module', 'icon', 'desc', 'descEn', 'keywords']) {

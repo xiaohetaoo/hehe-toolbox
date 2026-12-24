@@ -60,6 +60,7 @@
     'js/tools/target-size.js': 'targetsize',
     'js/tools/text-codec.js': 'codec',
     'js/tools/text-tools.js': 'texttools',
+    'js/tools/local-notes.js': 'texttools',
     'js/tools/win-layout.js': 'winlayout',
   };
 
@@ -86,7 +87,8 @@
     'js/tools/cron-parser.js': ['lib/cron-expr.js'],
     'js/tools/dev.js': ['lib/color-utils.js'],
     'js/tools/diff3.js': ['lib/diff3-align.js'],
-    'js/tools/text-tools.js': ['lib/csv-table.js', 'lib/safe-name.js'],
+    'js/tools/text-tools.js': ['lib/csv-table.js'],
+    'js/tools/local-notes.js': ['lib/safe-name.js'],
     'js/tools/security.js': ['lib/sensitive.js'],
     'js/tools/office.js': ['lib/time-stamp.js', 'lib/pdf-range.js'],
     'js/tools/media/screen-rec.js': ['lib/time-stamp.js'],

@@ -139,15 +139,27 @@ function expandCssImports(absFile, seen) {
   });
 }
 
+/* 拆分模块的伴生源码：测试仍按原入口文件读取时，把纯逻辑/独立工具分片拼回同一逻辑单元。 */
+const COMPANION_FILES = {
+  'lib/power-gate.js': 'lib/power-gate-parse.js',
+  'js/tools/text-tools.js': 'js/tools/local-notes.js',
+};
+function expandCompanionText(abs, text) {
+  const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
+  const extra = COMPANION_FILES[rel];
+  if (!extra) return text;
+  const p = path.join(ROOT, extra);
+  if (!fs.existsSync(p)) return text;
+  return text + '\n/* ---- ' + extra + ' ---- */\n' + fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+}
+
 function readSrc(relPath, opts) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js' && !(opts && opts.fileOnly)) return readMain(opts);
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
   /* 统一成 LF：Windows runner 检出源码时可能把换行转成 CRLF，而测试断言按仓库里的 LF 书写；
    * 不归一化会让同一份代码在本机全绿、在英文/Windows CI 上整批失败（R338 实证 5 个测试）。 */
   const text = /\.css$/i.test(abs) ? expandCssImports(abs) : fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
-  const full = /(^|[\\/])lib[\\/]power-gate\.js$/.test(abs) && fs.existsSync(path.join(ROOT, 'lib', 'power-gate-parse.js'))
-    ? text + '\n/* ---- power-gate-parse ---- */\n' + fs.readFileSync(path.join(ROOT, 'lib', 'power-gate-parse.js'), 'utf8').replace(/\r\n/g, '\n')
-    : text;
+  const full = (opts && opts.fileOnly) ? text : expandCompanionText(abs, text);
   if (opts && opts.raw) return full;
   const clean = srcScan.stripComments(full);
   /* 源码断言按迁移前的字面形态匹配：T('原文') 视为 '原文'（仅测试读取时展开）。 */
@@ -158,10 +170,7 @@ function readSrc(relPath, opts) {
 function readText(relPath) {
   if (String(relPath).replace(/\\/g, '/') === 'main.js') return readMain({ raw: true });
   const abs = path.isAbsolute(relPath) ? relPath : path.join(ROOT, relPath);
-  return /\.css$/i.test(abs) ? expandCssImports(abs)
-    : (/(^|[\\/])lib[\\/]power-gate\.js$/.test(abs) && fs.existsSync(path.join(ROOT, 'lib', 'power-gate-parse.js'))
-      ? fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n') + '\n/* ---- power-gate-parse ---- */\n' + fs.readFileSync(path.join(ROOT, 'lib', 'power-gate-parse.js'), 'utf8').replace(/\r\n/g, '\n')
-      : fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'));
+  return /\.css$/i.test(abs) ? expandCssImports(abs) : expandCompanionText(abs, fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'));
 }
 
 /* 测试源码读取缓存：同一进程里同一文件/同一选项只读盘一次。

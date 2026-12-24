@@ -176,8 +176,15 @@ const PROBE = `(async () => {
      * 报错只显示 "Script failed to execute"，真实原因在渲染进程控制台里看不到。
      * 这是本节第二次踩同一个坑（第一次是正则里的反斜杠）。 */
     const NL = String.fromCharCode(10);
+    const flattenRules = (rules) => [...rules].map(r => {
+      let out = r.cssText || '';
+      try {
+        if (r.styleSheet && r.styleSheet.cssRules) out += NL + flattenRules(r.styleSheet.cssRules);
+      } catch (e) {}
+      return out;
+    }).join(NL);
     const allCss = [...document.styleSheets].map(s => {
-      try { return [...s.cssRules].map(r => r.cssText).join(NL); } catch (e) { return ''; }
+      try { return flattenRules(s.cssRules); } catch (e) { return ''; }
     }).join(NL);
 
     const missingSel = needSel.filter(sel => allCss.indexOf(sel) === -1);
@@ -186,15 +193,23 @@ const PROBE = `(async () => {
     /* 找到那条规则，并取它声明的 box-shadow 实际值。
      * 空声明或颜色写错会让 box-shadow 解析回 none —— 那就是"能按但看不见焦点"。 */
     let ringValue = '';
-    for (const sheet of document.styleSheets) {
-      try {
-        for (const rule of sheet.cssRules) {
-          if (!rule.selectorText) continue;
-          if (rule.selectorText.indexOf('.kb-focusable:focus-visible') === -1) continue;
-          ringValue = (rule.style && rule.style.boxShadow) || '';
-          if (ringValue) break;
+    const findRing = (rules) => {
+      for (const rule of rules) {
+        if (rule.selectorText && rule.selectorText.indexOf('.kb-focusable:focus-visible') !== -1) {
+          const v = (rule.style && rule.style.boxShadow) || '';
+          if (v) return v;
         }
-      } catch (e) {}
+        try {
+          if (rule.styleSheet && rule.styleSheet.cssRules) {
+            const nested = findRing(rule.styleSheet.cssRules);
+            if (nested) return nested;
+          }
+        } catch (e) {}
+      }
+      return '';
+    };
+    for (const sheet of document.styleSheets) {
+      try { ringValue = findRing(sheet.cssRules); } catch (e) {}
       if (ringValue) break;
     }
     chk('焦点环的 box-shadow 有实际值（不是空声明）', !!ringValue && ringValue !== 'none', ringValue);

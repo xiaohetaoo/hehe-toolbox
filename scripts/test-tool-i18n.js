@@ -165,6 +165,7 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/pdf-plus.js',
   'js/tools/security.js',
   'js/tools/text-tools.js',
+  'js/tools/local-notes.js',
   'js/tools/office.js',
   'js/tools/dev.js',
   'js/tools/file-tools.js',

@@ -60,7 +60,7 @@ t('R340-1 首屏核心包不再同步加载仅工具/设置使用的脚本', () 
     ['js/tools/media/video-trim.js', 'lib/ts-sniff.js'],
     ['js/tools/chain.js', 'lib/safe-name.js'],
     ['js/tools/net-tools.js', 'lib/safe-name.js'],
-    ['js/tools/text-tools.js', 'lib/safe-name.js'],
+    ['js/tools/local-notes.js', 'lib/safe-name.js'],
     ['js/tools/media/img-compress.js', 'lib/img-pick.js'],
   ];
   for (const [f, dep] of expects) {

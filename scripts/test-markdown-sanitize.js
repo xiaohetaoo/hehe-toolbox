@@ -1,12 +1,10 @@
 'use strict';
 /* Markdown sanitize 守卫测试：4 处调用必须都有"无 sanitizer 退化"路径 */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const { t, done, ROOT } = require('./lib/harness');
+const { t, done, readText } = require('./lib/harness');
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readText(rel);
 
 /* 在源码里找 marked.parse 的调用，判附近（±6 行）是否有守卫与退化路径 */
 function findMarkedCalls(rel) {

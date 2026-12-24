@@ -580,3 +580,16 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - CSS 分片：`css/app.css` 由 3077 行拆为 7 个按原顺序导入的分片（`css/app/01-tokens.css` 297 行、`02-shell.css` 553、`03-cards-home.css` 415、`04-tools.css` 531、`05-settings-overlays.css` 520、`06-panels-layout.css` 343、`07-super-drop-misc.css` 411），入口保留 `@import` 与原始级联顺序；`scripts/lib/harness.js` 读取 CSS 时递归展开 `@import`，同步更新直接读盘测试、`check-dist-freshness.js`、`verify-fixes-in-package.js` 与 `test-packaged-assets.js`。超标文件降到 15 个；真实 Electron 像素基线 12/13 个视图逐像素一致，`home` 的 8.25% 差异在合并回旧样式后复测同样出现（系既有基线/页面差异，非本次拆分引入）。
 - 验证：`node scripts/build-ts.js`、`typecheck:ts`、`typecheck`、`lint`、`check-code-health`、`npm run release:verify`、`npm run test:quick` 4/4（23.7s）通过；变更相关定向测试（hotkey/card-menu/page-hotkeys/registry/search-exact-match/tool-name-en/module-intro/startup-boot/startup-timing/tool-window-title/r340/r341/sort-tools-wiring/hotkey-wiring/page-hotkeys-wiring/destructive/dz-el/round35-fixes/regressions/app-views/CSS 系列/color-picker/code-health-gate）通过。代码健康 370 文件 / 92,298 行 / 0 个高复杂度函数 / 15 个超标文件（基线 15）。
 - 未完成（如实）：仍余 15 个 >800 行超标文件：`ipc/media-ffmpeg.js`、`ipc/dir-acl-links.js`、`ipc/fs-ops.js`、`js/app.js`、`js/ui.js`、`js/i18n-dict.js`、`js/super-drop.js`、`js/tools/dev.js`、`js/tools/file-tools.js`、`js/tools/net-tools.js`、`js/tools/office.js`、`js/tools/sys-tools.js`、`js/tools/text-tools.js`、`lib/power-gate.js`、`lib/settings-panel.js`；八阶段其余各阶段（测试安全网/覆盖率/变异/模糊、状态机与故障注入、Worker 全量迁移、启动与响应预算达标、UI 全矩阵、PDF.js 升级、真实 8 小时 Electron 浸泡、外部证书/商店/升级回滚、四产物重打与 SBOM/哈希/新鲜度复核）尚未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R401 power-gate 解析工具拆分（2026-12-24）
+
+- 新增 `src-node/lib/power-gate-parse.ts`（编译为 `lib/power-gate-parse.js`），承接括号/花括号提取、条件剥离、未引号比较查找、引号跳过、参数分词与 PowerShell/CMD 起始索引等 10 个纯解析函数；`lib/power-gate.js` 改为 `require('./power-gate-parse')`，行数 981→768，导出接口与行为不变。
+- 测试：`scripts/lib/harness.js` 对 `lib/power-gate.js` 自动拼接伴生解析文件以保持源码断言可读；`test-powergate` 改用 `harness.readText` 并新增 `PG-PARSE` 行为测试（100/0），`test-links` 49/0、`test-round19-fixes` 13/0；代码健康基线移除 `lib/power-gate.js`。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；其余 14 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R402 text-tools 拆分本地笔记工具（2026-12-24）
+
+- 将 `js/tools/text-tools.js` 内“本地笔记”整块工具（`id: local-notes`，约 389 行）抽为独立 `js/tools/local-notes.js`，原入口保留通用文本工具并共享 `window.ui`；`js/tool-loader.js` 新增文件域映射 `texttools` 与依赖 `lib/safe-name.js`，`text-tools.js` 仅依赖 `lib/csv-table.js`；`scripts/gen-tool-manifest.js` 改用 `fileOnly` 读取避免伴生拼接重复 id，重新生成 `js/tool-manifest.js`（120 个工具，local-notes 指向新文件）。
+- 测试适配：`scripts/lib/harness.js` 增加 `js/tools/text-tools.js → js/tools/local-notes.js` 伴生拼接；同步更新 `test-r340-perf`、`test-tool-loader`（55 个文件域映射、local-notes 词典与依赖断言）、`test-paste-drop`、`test-tool-i18n`、`test-ui-consistency`、`test-markdown-sanitize`、`test-destructive`；`test-keyboard-a11y` 焦点环探针改为递归展开 `CSSImportRule.styleSheet.cssRules` 以适配 CSS 分片，真 Electron 复跑 24/0。
+- 验证：`release:verify` 全部通过，`test:quick` 4/4（27.9s）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全部通过（含 `local-notes` 两种分辨率渲染就绪）；`test-powergate`、`test-tool-loader` 6/0、`test-markdown-sanitize` 4/0、`test-destructive` 56/0、`test-keyboard-a11y` 24/0。代码健康 372 文件 / 92,358 行 / 0 个高复杂度函数 / 13 个超标文件（基线 13，移除 `js/tools/text-tools.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 13 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

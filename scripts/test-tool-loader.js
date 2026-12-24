@@ -71,7 +71,9 @@ t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档/正则先 a
   assert.strictEqual(loader.dictFor('js/tools/qr.js'), '', '中文模式不应加载工具词典');
   const en = makeLoader('en');
   assert.strictEqual(en.loader.dictFor('js/tools/qr.js'), 'js/tools/i18n/qr.js');
-  assert.strictEqual(Object.keys(en.loader.DOMAIN_FOR_FILE).length, 54, '工具脚本与词典域映射不完整');
+  assert.strictEqual(Object.keys(en.loader.DOMAIN_FOR_FILE).length, 55, '工具脚本与词典域映射不完整');
+  assert.strictEqual(en.loader.dictFor('js/tools/local-notes.js'), 'js/tools/i18n/texttools.js');
+  assert.deepStrictEqual([...loader.depsFor('js/tools/local-notes.js')], ['lib/safe-name.js']);
 });
 
 t('TL4 按需加载顺序正确，同一脚本并发只注入一次', async () => {
