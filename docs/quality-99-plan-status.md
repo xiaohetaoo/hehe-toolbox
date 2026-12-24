@@ -693,3 +693,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 新增 `scripts/test-ui-files-unit.js`（5 条行为测试）：直接加载 `js/ui-files.js`，覆盖目录递归深度上限（边界层文件保留、深层目录截断）、文件数上限、链接与 stat/list 失败容错、`expandNotice` 自定义/缺省上限与拼接、未配置上限时回落 3000/8 默认值。`js/ui-files.js` 从 13/450 行覆盖提升为首次被行为测试触达。
 - 新增 `scripts/test-file-search-quick.js`（5 条行为测试）：覆盖 `search:quick` 递归匹配文件与目录、clientToken 回传、limit 截断、空查询不建任务、相对路径明确报错、取消令牌生效与 send 抛错后任务清理。`scripts/features.json` 登记两个测试。
 - 验证：两个新测试 5/0；`test-features-map` 9/0、`test-test-map` 6/0、`test-source-assertions` 7/0。未 push、未打 tag、未上传。
+
+
+### R418 补启动清扫行为测试（2026-12-24）
+
+- 新增 `scripts/test-main-sweeps.js`（6 条行为测试）：覆盖 `main/sweeps.js` 临时目录仅清过期 `hehe-` 白名单条目（保留近期与其它程序文件）、读目录失败返回 0、预览临时目录清理、剪贴板清扫在 store 加载失败 / `clipHistory` 非数组 / 全无引用但目录有图时拒绝删除、只删未引用图片（引用大小写不敏感）并联动缩略图清扫、目录缺失与接口完整性。
+- 验证：`test-main-sweeps` 6/0、`test-features-map` 9/0、`test-source-assertions` 7/0。未 push、未打 tag、未上传。
