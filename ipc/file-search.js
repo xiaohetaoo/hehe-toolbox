@@ -1,4 +1,4 @@
-'use strict';
+"use strict";
 /* 全局文件搜索域：NTFS USN 索引 / es.exe（Everything 命令行）/ 快速扫描三引擎。
  *
  * 【为什么要三引擎】NTFS 索引最快但要管理员且只在 NTFS 卷上可用；es.exe 需要用户装过 Everything；快速扫描兜底但慢。三者互补，缺一个就会在某些机器上"搜不到东西"，而用户会以为是坏了。
@@ -7,94 +7,101 @@
  * · 整段照抄，只做机械替换（外部能力通过 ctx 注入）
  * · handle 必须用注入的那个 —— CAP_GATED_CHANNELS 门禁只在 main.js 的包装层里
  */
-
-const fs = require('fs');
-const path = require('path');
-const fsp = require('fs/promises');
+const fs = require("fs");
+const path = require("path");
+const fsp = require("fs/promises");
 const { spawn } = require('child_process');
 const CH = require('../lib/channels').CHANNELS;
 const { makeCached } = require('../lib/query-cache');
 const { psExe } = require('../lib/ps-path');
-
-/**
- * 【JSDoc 的对象类型要写成双花括号】
- * 外层 `{...}` 是 JSDoc 的类型定界，内层 `{...}` 才是 TS 的对象类型字面量。
- * 只写一层时 tsc 会把它当成残缺的类型，报 TS1005（'}' expected），
- * 于是这个文件的类型检查从第一行起就废了 —— 后面真正的类型错误（如
- * 动态补字段导致 TS2339）也就跟着没人看。
- *
- * @param {{handle: any, send: any, runCmd: any, ps: any, spawnDetached: any,
- *   jobs: any, jobSeqRef: any, setLatestCancelable: any}} ctx
- */
 module.exports = function register(ctx) {
-  const {
-    handle, send, runCmd, ps, spawnDetached, jobs, jobSeqRef, setLatestCancelable,
-  } = ctx;
-
-  /* ================= IPC: 全局文件搜索（NTFS USN 索引 / es.exe / 快速扫描） ================= */
-  const searchIndexes = new Map(); // 'C:' -> { map: Map(frn -> [parentFrn, name, isDir]), builtAt, count }
-  function searchResolvePath(drive, frn) {
-    const idx = searchIndexes.get(drive);
-    if (!idx || frn === 5) return drive + '\\';
-    const parts = [];
-    let cur = frn, guard = 0;
-    while (cur !== 5 && guard++ < 256) {
-      const rec = idx.map.get(cur);
-      if (!rec) { parts.push('(已删除)'); break; }
-      parts.push(rec[1]);
-      cur = rec[0];
+    const { handle, send, runCmd, ps, spawnDetached, jobs, jobSeqRef, setLatestCancelable, } = ctx;
+    /* ================= IPC: 全局文件搜索（NTFS USN 索引 / es.exe / 快速扫描） ================= */
+    const searchIndexes = new Map(); // 'C:' -> { map: Map(frn -> [parentFrn, name, isDir]), builtAt, count }
+    function searchResolvePath(drive, frn) {
+        const idx = searchIndexes.get(drive);
+        if (!idx || frn === 5)
+            return drive + '\\';
+        const parts = [];
+        let cur = frn, guard = 0;
+        while (cur !== 5 && guard++ < 256) {
+            const rec = idx.map.get(cur);
+            if (!rec) {
+                parts.push('(已删除)');
+                break;
+            }
+            parts.push(rec[1]);
+            cur = rec[0];
+        }
+        parts.reverse();
+        return drive + '\\' + parts.join('\\');
     }
-    parts.reverse();
-    return drive + '\\' + parts.join('\\');
-  }
-  function findEsExe() {
-    const esDirs = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']];
-    for (const d of esDirs) {
-      if (!d) continue;
-      const c = path.join(d, 'Everything', 'es.exe');
-      try { if (fs.existsSync(c)) return c; } catch (err) {}
+    function findEsExe() {
+        const esDirs = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']];
+        for (const d of esDirs) {
+            if (!d)
+                continue;
+            const c = path.join(d, 'Everything', 'es.exe');
+            try {
+                if (fs.existsSync(c))
+                    return c;
+            }
+            catch (err) { /* 忽略探测失败 */ }
+        }
+        return null;
     }
-    return null;
-  }
-  async function findEsExeAsync() {
-    let p = findEsExe();
-    if (p) return p;
-    try {
-      const r = await runCmd('where', ['es'], { timeout: 5000, allowNonZero: true });
-      const hit = (r.stdout || '').split(/\r?\n/).find(l => l.trim().toLowerCase().endsWith('es.exe'));
-      if (hit) p = hit.trim();
-    } catch (e) {}
-    return p;
-  }
-  /* 【慢查询加缓存】实测单次 search:env 在本机要数秒，
-   * 而它只是只读查询、结果变化慢。缓存 60 秒，
-   * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
-  const cSearchEnv = makeCached(async () => {
-    const admin = await (async () => { try { return (await runCmd('net', ['session'], { timeout: 6000 })).code === 0; } catch (e) { return false; } })();
-    const es = await findEsExeAsync();
-    const volumes = [];
-    try {
-      const r = await ps(`@(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3") | Select-Object DeviceID,VolumeName,Size,FreeSpace | ConvertTo-Json -Compress`, 15000);
-      let arr = JSON.parse(r.stdout || '[]');
-      if (!Array.isArray(arr)) arr = [arr];
-      for (const d of arr) volumes.push({ drive: d.DeviceID, label: d.VolumeName || '', size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
-    } catch (err) {}
-    return { admin, es, volumes };
-  }, { ttlMs: 60000, name: 'search:env' });
-  handle(CH.SEARCH.ENV, (e, p) => cSearchEnv.get(!!(p && p.force)));
-  handle(CH.SEARCH.INDEX_STATUS, () => {
-    const out = {};
-    for (const [drive, idx] of searchIndexes) out[drive] = { count: idx.count, builtAt: idx.builtAt };
-    return out;
-  });
-  handle(CH.SEARCH.FREE, () => { searchIndexes.clear(); return true; });
-  handle(CH.SEARCH.BUILD, async (e, driveLetter) => {
-    const drive = String(driveLetter || '').toUpperCase();
-    if (!/^[A-Z]:$/.test(drive)) throw new Error('无效的盘符');
-    const id = 'usn' + (jobSeqRef.inc());
-    const proc = spawn(psExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
-      `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; ` +
-      `$src = @'
+    async function findEsExeAsync() {
+        let p = findEsExe();
+        if (p)
+            return p;
+        try {
+            const r = await runCmd('where', ['es'], { timeout: 5000, allowNonZero: true });
+            const hit = (r.stdout || '').split(/\r?\n/).find(l => l.trim().toLowerCase().endsWith('es.exe'));
+            if (hit)
+                p = hit.trim();
+        }
+        catch (e) { /* where 不存在时忽略 */ }
+        return p;
+    }
+    /* 【慢查询加缓存】实测单次 search:env 在本机要数秒，
+     * 而它只是只读查询、结果变化慢。缓存 60 秒，
+     * 并发调用会合并成一次。渲染层传 { force: true } 可绕过（刷新按钮）。 */
+    const cSearchEnv = makeCached(async () => {
+        const admin = await (async () => { try {
+            return (await runCmd('net', ['session'], { timeout: 6000 })).code === 0;
+        }
+        catch (e) {
+            return false;
+        } })();
+        const es = await findEsExeAsync();
+        const volumes = [];
+        try {
+            const r = await ps(`@(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3") | Select-Object DeviceID,VolumeName,Size,FreeSpace | ConvertTo-Json -Compress`, 15000);
+            let arr = JSON.parse(r.stdout || '[]');
+            if (!Array.isArray(arr))
+                arr = [arr];
+            for (const d of arr)
+                volumes.push({ drive: d.DeviceID, label: d.VolumeName || '', size: Number(d.Size) || 0, free: Number(d.FreeSpace) || 0 });
+        }
+        catch (err) { /* 卷枚举失败时返回空列表 */ }
+        return { admin, es, volumes };
+    }, { ttlMs: 60000, name: 'search:env' });
+    handle(CH.SEARCH.ENV, (e, p) => cSearchEnv.get(!!(p && p.force)));
+    handle(CH.SEARCH.INDEX_STATUS, () => {
+        const out = {};
+        for (const [drive, idx] of searchIndexes)
+            out[drive] = { count: idx.count, builtAt: idx.builtAt };
+        return out;
+    });
+    handle(CH.SEARCH.FREE, () => { searchIndexes.clear(); return true; });
+    handle(CH.SEARCH.BUILD, async (e, driveLetter) => {
+        const drive = String(driveLetter || '').toUpperCase();
+        if (!/^[A-Z]:$/.test(drive))
+            throw new Error('无效的盘符');
+        const id = 'usn' + (jobSeqRef.inc());
+        const proc = spawn(psExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+            `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; ` +
+                `$src = @'
   using System;
   using System.Runtime.InteropServices;
   using System.Text;
@@ -155,176 +162,248 @@ module.exports = function register(ctx) {
   '@
   Add-Type -TypeDefinition $src
   [HeheUsn.Enumerator]::Run('${drive}')`], { windowsHide: true });
-    /* 【在 spawn 的同一个同步块里就挂上 error 监听】
-     * 下面 Promise 里的 proc.on(error, reject) 才是真正的处理逻辑，
-     * 但它隔了 jobs.set / 索引结构初始化等几行。目前这段是纯同步的，
-     * 所以错误一定发生在监听挂上之后 —— 可这只是当前版面的巧合。
-     * 先把时间窗填掉，避免将来插入一个 await 就把 uncaughtException 放回来。 */
-    proc.on('error', () => {});
-    const kill = () => { try { spawnDetached('taskkill', ['/pid', String(proc.pid), '/t', '/f']); } catch (err) {} };
-    jobs.set(id, { cancel: kill });
-    setLatestCancelable(kill);
-    const map = new Map();
-    let count = 0, errMsg = null, lastEmit = 0;
-    try {
-    await new Promise((resolve, reject) => {
-      let out = '', errOut = '';
-      const handleLine = (line) => {
-        if (!line) return;
-        const tag = line[0];
-        if (tag === 'F') {
-          const i1 = line.indexOf('\t', 2), i2 = line.indexOf('\t', i1 + 1), i3 = line.indexOf('\t', i2 + 1);
-          if (i1 < 0 || i2 < 0 || i3 < 0) return;
-          const frn = Number(line.slice(2, i1)), parent = Number(line.slice(i1 + 1, i2));
-          const attr = Number(line.slice(i2 + 1, i3)), name = line.slice(i3 + 1);
-          if (name && name !== '.' && name !== '..' && Number.isFinite(frn)) { map.set(frn, [parent, name, !!(attr & 0x10)]); count++; }
-        } else if (tag === 'P') {
-          const now = Date.now();
-          if (now - lastEmit > 300) {
-            lastEmit = now;
-            /* 窗口重建/销毁期间 send 可能抛错；它在 stdout 事件回调里，不能让异常冒到事件循环。 */
-            try { send('job:stream', { id, data: JSON.stringify({ buildCount: Number(line.slice(2)) || 0 }) }); } catch (e) {}
-          }
-        } else if (tag === 'E') { errMsg = Number(line.slice(2)); }
-      };
-      const stdoutDec = new TextDecoder('utf-8'); // stream:true 语义由 decode 第二参提供，跨 64KB 块的多字节中文文件名不被截断
-      proc.stdout.on('data', (d) => {
-        out += stdoutDec.decode(d, { stream: true });
-        let i;
-        while ((i = out.indexOf('\n')) >= 0) { const line = out.slice(0, i).replace(/\r$/, ''); out = out.slice(i + 1); handleLine(line); }
-      });
-      proc.stderr.on('data', (d) => { errOut += d.toString('utf8'); if (errOut.length > 8000) errOut = errOut.slice(-4000); });
-      proc.on('error', (err) => reject(err));
-      proc.on('exit', (code) => {
-        out += stdoutDec.decode();
-        if (out.trim()) { for (const l of out.split(/\r?\n/)) if (l.trim()) handleLine(l.trim()); }
-        if (errMsg === 5) return reject(new Error('需要管理员权限：读取 NTFS 索引（USN）要求以管理员身份运行核核工具箱'));
-        if (errMsg != null) return reject(new Error('NTFS 索引失败（Win32 错误 ' + errMsg + '），该分区可能不是 NTFS 格式'));
-        if (code !== 0) return reject(new Error('索引进程退出码 ' + code + (errOut ? '：' + errOut.split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' ') : '')));
-        if (!count) return reject(new Error('未读取到任何文件记录（分区可能不是 NTFS）'));
-        resolve();
-      });
+        /* 【在 spawn 的同一个同步块里就挂上 error 监听】 */
+        proc.on('error', () => { });
+        const kill = () => { try {
+            spawnDetached('taskkill', ['/pid', String(proc.pid), '/t', '/f']);
+        }
+        catch (err) { /* 进程已退出 */ } };
+        jobs.set(id, { cancel: kill });
+        setLatestCancelable(kill);
+        const map = new Map();
+        let count = 0, errMsg = null, lastEmit = 0;
+        try {
+            await new Promise((resolve, reject) => {
+                let out = '', errOut = '';
+                const handleLine = (line) => {
+                    if (!line)
+                        return;
+                    const tag = line[0];
+                    if (tag === 'F') {
+                        const i1 = line.indexOf('\t', 2), i2 = line.indexOf('\t', i1 + 1), i3 = line.indexOf('\t', i2 + 1);
+                        if (i1 < 0 || i2 < 0 || i3 < 0)
+                            return;
+                        const frn = Number(line.slice(2, i1)), parent = Number(line.slice(i1 + 1, i2));
+                        const attr = Number(line.slice(i2 + 1, i3)), name = line.slice(i3 + 1);
+                        if (name && name !== '.' && name !== '..' && Number.isFinite(frn)) {
+                            map.set(frn, [parent, name, !!(attr & 0x10)]);
+                            count++;
+                        }
+                    }
+                    else if (tag === 'P') {
+                        const now = Date.now();
+                        if (now - lastEmit > 300) {
+                            lastEmit = now;
+                            /* 窗口重建/销毁期间 send 可能抛错；它在 stdout 事件回调里，不能让异常冒到事件循环。 */
+                            try {
+                                send('job:stream', { id, data: JSON.stringify({ buildCount: Number(line.slice(2)) || 0 }) });
+                            }
+                            catch (e) { /* 窗口已销毁 */ }
+                        }
+                    }
+                    else if (tag === 'E') {
+                        errMsg = Number(line.slice(2));
+                    }
+                };
+                const stdoutDec = new TextDecoder('utf-8'); // stream:true 语义由 decode 第二参提供，跨 64KB 块的多字节中文文件名不被截断
+                proc.stdout.on('data', (d) => {
+                    out += stdoutDec.decode(d, { stream: true });
+                    let i;
+                    while ((i = out.indexOf('\n')) >= 0) {
+                        const line = out.slice(0, i).replace(/\r$/, '');
+                        out = out.slice(i + 1);
+                        handleLine(line);
+                    }
+                });
+                proc.stderr.on('data', (d) => { errOut += d.toString('utf8'); if (errOut.length > 8000)
+                    errOut = errOut.slice(-4000); });
+                proc.on('error', (err) => reject(err));
+                proc.on('exit', (code) => {
+                    out += stdoutDec.decode();
+                    if (out.trim()) {
+                        for (const l of out.split(/\r?\n/))
+                            if (l.trim())
+                                handleLine(l.trim());
+                    }
+                    if (errMsg === 5)
+                        return reject(new Error('需要管理员权限：读取 NTFS 索引（USN）要求以管理员身份运行核核工具箱'));
+                    if (errMsg != null)
+                        return reject(new Error('NTFS 索引失败（Win32 错误 ' + errMsg + '），该分区可能不是 NTFS 格式'));
+                    if (code !== 0)
+                        return reject(new Error('索引进程退出码 ' + code + (errOut ? '：' + errOut.split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' ') : '')));
+                    if (!count)
+                        return reject(new Error('未读取到任何文件记录（分区可能不是 NTFS）'));
+                    resolve();
+                });
+            });
+            searchIndexes.set(drive, { map, count, builtAt: Date.now() });
+            return { drive, count };
+        }
+        finally {
+            jobs.delete(id);
+        }
     });
-    searchIndexes.set(drive, { map, count, builtAt: Date.now() });
-    return { drive, count };
-    } finally { jobs.delete(id); }
-  });
-  handle(CH.SEARCH.QUERY, async (e, { q, drive, limit, stat }) => {
-    const query = String(q || '').trim().toLowerCase();
-    if (!query) return { rows: [], total: 0, ms: 0 };
-    const t0 = Date.now();
-    const limitRaw = Number(limit);
-    const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2000, Math.floor(limitRaw)) : 300;
-    const rows = [];
-    const scanIdx = (driveLetter, idx) => {
-      for (const [frn, rec] of idx.map) {
-        if (rec[1].toLowerCase().includes(query)) {
-          rows.push({ frn, drive: driveLetter, name: rec[1], dir: rec[2] });
-          if (rows.length >= cap) return true;
+    handle(CH.SEARCH.QUERY, async (e, payload) => {
+        const { q, drive, limit, stat } = payload;
+        const query = String(q || '').trim().toLowerCase();
+        if (!query)
+            return { rows: [], total: 0, ms: 0 };
+        const t0 = Date.now();
+        const limitRaw = Number(limit);
+        const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2000, Math.floor(limitRaw)) : 300;
+        const rows = [];
+        const scanIdx = (driveLetter, idx) => {
+            for (const [frn, rec] of idx.map) {
+                if (rec[1].toLowerCase().includes(query)) {
+                    rows.push({ frn, drive: driveLetter, name: rec[1], dir: rec[2] });
+                    if (rows.length >= cap)
+                        return true;
+                }
+            }
+            return false;
+        };
+        const driveKey = typeof drive === 'string' ? drive.trim().toUpperCase() : '';
+        const wantIdx = driveKey ? searchIndexes.get(driveKey) : undefined;
+        if (driveKey && wantIdx)
+            scanIdx(driveKey, wantIdx);
+        else
+            for (const [driveLetter, idx] of searchIndexes) {
+                if (scanIdx(driveLetter, idx))
+                    break;
+            }
+        for (const r of rows) {
+            r.path = searchResolvePath(r.drive, r.frn);
+            delete r.frn;
         }
-      }
-      return false;
-    };
-    const driveKey = typeof drive === 'string' ? drive.trim().toUpperCase() : '';
-    if (driveKey && searchIndexes.has(driveKey)) scanIdx(driveKey, searchIndexes.get(driveKey));
-    else for (const [driveLetter, idx] of searchIndexes) { if (scanIdx(driveLetter, idx)) break; }
-    for (const r of rows) { r.path = searchResolvePath(r.drive, r.frn); delete r.frn; }
-    if (stat) {
-      await Promise.all(rows.slice(0, 400).map(async (r) => {
-        if (r.dir) return;
-        try { const st = await fsp.stat(r.path); r.size = st.size; r.mtime = st.mtimeMs; } catch (err) {}
-      }));
-    }
-    return { rows, total: rows.length, ms: Date.now() - t0 };
-  });
-  handle(CH.SEARCH.ES, async (e, { q, limit }) => {
-    const es = await findEsExeAsync();
-    if (!es) throw new Error('未找到 es.exe（Everything 命令行工具），请安装 Everything 后重试');
-    const query = String(q || '').trim();
-    if (!query) return { rows: [], total: 0, ms: 0 };
-    const t0 = Date.now();
-    const limitRaw = Number(limit);
-    const esLimit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2000, Math.floor(limitRaw)) : 300;
-    const r = await runCmd(es, ['-n', String(esLimit), query], { timeout: 15000, encoding: 'utf8' });
-    const rows = [];
-    for (const line of (r.stdout || '').split(/\r?\n/)) {
-      const p = line.trim();
-      if (!p) continue;
-      /* 【size/mtime 必须先占位】下面是回调里 post-stat 再补值，若这里不声明，
-       * tsc 会把 row 推成 `{path,name,dir}` 的封闭类型，补字段时一律 TS2339。
-       * 初值 0 同时是"还没 stat 到"的显式标记，界面按 0 显示即可。 */
-      rows.push({ path: p, name: path.basename(p), dir: false, size: 0, mtime: 0 });
-    }
-    await Promise.all(rows.slice(0, 400).map(async (row) => {
-      try { const st = await fsp.stat(row.path); row.dir = st.isDirectory(); if (!row.dir) { row.size = st.size; row.mtime = st.mtimeMs; } } catch (err) {}
-    }));
-    return { rows, total: rows.length, ms: Date.now() - t0 };
-  });
-  handle(CH.SEARCH.QUICK, (e, { root, q, limit, clientToken }) => {
-    const query = String(q || '').trim().toLowerCase();
-    if (!query) return { id: null };
-    const id = 'qs' + (jobSeqRef.inc());
-    /* 渲染层每次请求带一个 clientToken，原样附在 job:stream 上。
-     * 这样同前缀的旧任务（上次扫描/上一个页面实例）的残留事件能被认领前过滤，
-     * 不会先把订阅锁死在旧 id 上、把新任务的进度全丢掉。 */
-    const qsToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
-    /* send 在窗口销毁/重建时可能抛错：扫描是异步自跑的，emit 抛出去会让
-     * jobs.delete(id) 被跳过、任务永久留在 jobs 表里，这里统一吞掉发送失败。 */
-    const emit = (payload) => {
-      try { send('job:stream', qsToken ? { id, qsToken, ...payload } : { id, ...payload }); } catch (e) {}
-    };
-    /* 【root 必须是绝对路径】相对路径会被 fsp.readdir 按**主进程 cwd** 解析 ——
-     * 扫的是应用自己的安装目录，而返回的 path 又是相对的，渲染层拿去
-     * 打开/定位时对不上用户实际选的那棵树。
-     * 不建任务，但照样回一个 done+error：渲染层是「invoke 之后等 job:stream 的
-     * done 才收尾」，直接 return { id: null } 会让界面永远停在「正在扫描…」。 */
-    if (typeof root !== 'string' || !root.trim() || !path.isAbsolute(root)) {
-      emit({ data: JSON.stringify({ done: true, error: '请先选择要搜索的目录' }) });
-      return { id };
-    }
-    const cancelRef = { canceled: false };
-    const kill = () => { cancelRef.canceled = true; };
-    jobs.set(id, { cancel: kill });
-    setLatestCancelable(kill);
-    (async () => {
-      const t0 = Date.now();
-      const limitRaw = Number(limit);
-      const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
-      let matched = 0, scanned = 0, lastSend = 0;
-      let batch = [];
-      const sendBatch = () => { if (batch.length) { emit({ data: JSON.stringify({ rows: batch }) }); batch = []; } };
-      const walk = async (dir, depth) => {
-        if (cancelRef.canceled || matched >= cap || depth > 32) return;
-        let entries;
-        try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch (err) { return; }
-        for (const ent of entries) {
-          if (cancelRef.canceled || matched >= cap) return;
-          const full = dir.replace(/[\\/]+$/, '') + '\\' + ent.name;
-          scanned++;
-          const now = Date.now();
-          if (now - lastSend > 500) { lastSend = now; emit({ data: JSON.stringify({ scanned }) }); }
-          if (ent.name.toLowerCase().includes(query)) {
-            matched++;
-            batch.push({ path: full, name: ent.name, dir: ent.isDirectory() });
-            if (batch.length >= 25) sendBatch();
-          }
-          if (ent.isDirectory() && !ent.isSymbolicLink()) await walk(full, depth + 1);
+        if (stat) {
+            await Promise.all(rows.slice(0, 400).map(async (r) => {
+                if (r.dir)
+                    return;
+                try {
+                    const st = await fsp.stat(r.path);
+                    r.size = st.size;
+                    r.mtime = st.mtimeMs;
+                }
+                catch (err) { /* 文件已删除 */ }
+            }));
         }
-      };
-      try { await walk(root, 0); } catch (err) { sendBatch(); emit({ data: JSON.stringify({ done: true, error: err.message }) }); jobs.delete(id); return; }
-      sendBatch();
-      emit({ data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, canceled: cancelRef.canceled }) });
-      jobs.delete(id);
-    })().catch(() => { /* 最后几行 send 在窗口关闭后会抛；任务已清理，吞掉即可 */ });
-    return { id };
-  });
-
-  /* 【预热入口】search:env 要查卷（PowerShell）+ net session + 找 es.exe，
-   * 实测 2.2 秒。启动后后台跑一遍，用户打开全局搜索时不用等。
-   *
-   * 【为什么不是 return {}】原来这里返回空对象，因为模块内部自己调 handle
-   * 注册、没有返回值可用。现在多了 warm 这个入口，返回值才有意义。 */
-  return {
-    warm: async () => { await cSearchEnv.get().catch(() => {}); },
-  };
+        return { rows, total: rows.length, ms: Date.now() - t0 };
+    });
+    handle(CH.SEARCH.ES, async (e, payload) => {
+        const { q, limit } = payload;
+        const es = await findEsExeAsync();
+        if (!es)
+            throw new Error('未找到 es.exe（Everything 命令行工具），请安装 Everything 后重试');
+        const query = String(q || '').trim();
+        if (!query)
+            return { rows: [], total: 0, ms: 0 };
+        const t0 = Date.now();
+        const limitRaw = Number(limit);
+        const esLimit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(2000, Math.floor(limitRaw)) : 300;
+        const r = await runCmd(es, ['-n', String(esLimit), query], { timeout: 15000, encoding: 'utf8' });
+        const rows = [];
+        for (const line of (r.stdout || '').split(/\r?\n/)) {
+            const p = line.trim();
+            if (!p)
+                continue;
+            rows.push({ path: p, name: path.basename(p), dir: false, size: 0, mtime: 0 });
+        }
+        await Promise.all(rows.slice(0, 400).map(async (row) => {
+            try {
+                const st = await fsp.stat(row.path);
+                row.dir = st.isDirectory();
+                if (!row.dir) {
+                    row.size = st.size;
+                    row.mtime = st.mtimeMs;
+                }
+            }
+            catch (err) { /* 文件已删除 */ }
+        }));
+        return { rows, total: rows.length, ms: Date.now() - t0 };
+    });
+    handle(CH.SEARCH.QUICK, (e, req) => {
+        const { root, q, limit, clientToken } = req;
+        const query = String(q || '').trim().toLowerCase();
+        if (!query)
+            return { id: null };
+        const id = 'qs' + (jobSeqRef.inc());
+        /* 渲染层每次请求带一个 clientToken，原样附在 job:stream 上。 */
+        const qsToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
+        /* send 在窗口销毁/重建时可能抛错：扫描是异步自跑的，emit 抛出去会让
+         * jobs.delete(id) 被跳过、任务永久留在 jobs 表里，这里统一吞掉发送失败。 */
+        const emit = (payload) => {
+            try {
+                send('job:stream', qsToken ? { id, qsToken, ...payload } : { id, ...payload });
+            }
+            catch (e) { /* 窗口已销毁 */ }
+        };
+        /* 【root 必须是绝对路径】 */
+        if (typeof root !== 'string' || !root.trim() || !path.isAbsolute(root)) {
+            emit({ data: JSON.stringify({ done: true, error: '请先选择要搜索的目录' }) });
+            return { id };
+        }
+        const cancelRef = { canceled: false };
+        const kill = () => { cancelRef.canceled = true; };
+        jobs.set(id, { cancel: kill });
+        setLatestCancelable(kill);
+        (async () => {
+            const t0 = Date.now();
+            const limitRaw = Number(limit);
+            const cap = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(3000, Math.floor(limitRaw)) : 500;
+            let matched = 0, scanned = 0, lastSend = 0;
+            let batch = [];
+            const sendBatch = () => { if (batch.length) {
+                emit({ data: JSON.stringify({ rows: batch }) });
+                batch = [];
+            } };
+            const walk = async (dir, depth) => {
+                if (cancelRef.canceled || matched >= cap || depth > 32)
+                    return;
+                let entries;
+                try {
+                    entries = await fsp.readdir(dir, { withFileTypes: true });
+                }
+                catch (err) {
+                    return;
+                }
+                for (const ent of entries) {
+                    if (cancelRef.canceled || matched >= cap)
+                        return;
+                    const full = dir.replace(/[\\/]+$/, '') + '\\' + ent.name;
+                    scanned++;
+                    const now = Date.now();
+                    if (now - lastSend > 500) {
+                        lastSend = now;
+                        emit({ data: JSON.stringify({ scanned }) });
+                    }
+                    if (ent.name.toLowerCase().includes(query)) {
+                        matched++;
+                        batch.push({ path: full, name: ent.name, dir: ent.isDirectory() });
+                        if (batch.length >= 25)
+                            sendBatch();
+                    }
+                    if (ent.isDirectory() && !ent.isSymbolicLink())
+                        await walk(full, depth + 1);
+                }
+            };
+            try {
+                await walk(root, 0);
+            }
+            catch (err) {
+                sendBatch();
+                emit({ data: JSON.stringify({ done: true, error: err.message }) });
+                jobs.delete(id);
+                return;
+            }
+            sendBatch();
+            emit({ data: JSON.stringify({ done: true, matched, scanned, ms: Date.now() - t0, canceled: cancelRef.canceled }) });
+            jobs.delete(id);
+        })().catch(() => { });
+        return { id };
+    });
+    /* 【预热入口】search:env 要查卷（PowerShell）+ net session + 找 es.exe，
+     * 实测 2.2 秒。启动后后台跑一遍，用户打开全局搜索时不用等。 */
+    return {
+        warm: async () => { await cSearchEnv.get().catch(() => { }); },
+    };
 };
