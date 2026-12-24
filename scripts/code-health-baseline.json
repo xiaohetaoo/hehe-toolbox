@@ -64,11 +64,6 @@
     "over": 0,
     "max": 14
   },
-  "lib/power-gate.js": {
-    "lines": 981,
-    "over": 0,
-    "max": 15
-  },
   "lib/settings-panel.js": {
     "lines": 1227,
     "over": 0,

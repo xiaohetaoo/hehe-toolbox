@@ -268,7 +268,7 @@ t('② 换行不能被归一成空格（PowerShell 认换行当分隔符）', ()
 });
 
 t('② 不再对 norm 做「整条都是文本命令」的豁免', () => {
-  const code = stripComments(read('lib/power-gate.js'));
+  const code = stripComments(require('./lib/harness').readText('lib/power-gate.js'));
   /* 锁的是：② 不再对 norm 做「整条都是文本命令」的豁免 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!/allTextSegments\(norm\)/.test(code),
     '仍保留了 allTextSegments(norm) —— 那是一条没有真实语义的放行路径');

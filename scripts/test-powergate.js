@@ -2,7 +2,7 @@ const { handlerIndex } = require('./lib/seg-from-handler');
 'use strict';
 const path = require('path');
 const assert = require('assert');
-const { srcText } = require('./lib/harness');
+const { srcText, readText } = require('./lib/harness');
 /* 电源门禁回归：v0.1.9 修「等价写法绕过」。
  *
  * 旧实现是行首锚定单层正则，以下写法全部穿透（实测）：
@@ -20,10 +20,10 @@ const mainSrc = readMain({ raw: true });
 const PG = require('../lib/power-gate');
 const ROOT = path.join(__dirname, '..');
 /* 读项目内文件（迁移来的用例用）。 */
-const fsx = require('fs');
-function read(rel) { return fsx.readFileSync(require('path').join(__dirname, '..', rel), 'utf8'); }
+function read(rel) { return readText(rel); }
 const stripComments = require('../lib/src-scan').stripComments;
 const gate = require('../lib/power-gate');
+const PGParse = require('../lib/power-gate-parse');
 
 
 const B = String.fromCharCode(92);
@@ -908,6 +908,18 @@ t('27b 拼接出来的命令名 / 查到的对象被 & 调用必须拦（真机�
   const code = read('lib/power-gate.js');
   assert.ok(/-join\\b/.test(code) && /能拼出名字的那几种构造/.test(code),
     '找不到「调用运算符 + 括号表达式」的拼接判据');
+});
+
+t('PG-PARSE 纯解析工具：括号、花括号、条件剥离、引号分段与参数切词', () => {
+  assert.deepStrictEqual(PGParse.extractParens('a (b (c)) d'), ['b (c)']);
+  assert.deepStrictEqual(PGParse.extractBraces('x { a } y {b {c}}'), [' a ', 'b {c}']);
+  assert.strictEqual(PGParse.stripIfCondition('if exist C:\\Windows shutdown /s'), 'shutdown /s');
+  assert.strictEqual(PGParse.stripIfCondition('if not "a"=="a" Stop-Computer'), 'Stop-Computer');
+  assert.deepStrictEqual(PGParse.splitSegments('echo "a & shutdown" & shutdown /s\nnext'),
+    ['echo "a & shutdown"', 'shutdown /s', 'next']);
+  assert.deepStrictEqual(PGParse.tokenizeArgs('"a b" c'), [{ value: 'a b' }, { value: 'c' }]);
+  assert.strictEqual(PGParse.cmdStartInner([{ value: '/c' }, { value: 'shutdown /s' }]), 'shutdown /s');
+  assert.strictEqual(PGParse.psStartInner([{ value: '-FilePath' }, { value: 'cmd.exe' }, { value: '-ArgumentList' }, { value: '/c shutdown /s' }]), 'cmd.exe /c shutdown /s');
 });
 
 /* ==================== 28. expr-eval 取余 vs 百分比 ==================== */
