@@ -14,6 +14,9 @@ const OUT_HTML = path.join(ROOT, 'index.bundled.html');
 const OUT_DIR = path.join(ROOT, 'dist-renderer');
 const OUT_JS = path.join(OUT_DIR, 'core.min.js');
 const OUT_I18N_EN = path.join(OUT_DIR, 'i18n-en.js');
+const OUT_CSS = path.join(OUT_DIR, 'app.min.css');
+const SRC_CSS = path.join(ROOT, 'css', 'app.css');
+const CSS_BUDGET_BYTES = 240 * 1024;
 const SRC_PRELOAD = path.join(ROOT, 'preload.js');
 const OUT_PRELOAD = path.join(ROOT, 'preload.bundle.js');
 const BUDGET_BYTES = 450 * 1024;   // 首屏 JS 预算：450 KiB
@@ -49,6 +52,32 @@ function splitI18nSource(src) {
     + enBody + "\n};\nif (typeof module === 'object' && module.exports) module.exports = DICT;\n"
     + "})(typeof window !== 'undefined' ? window : globalThis);";
   return { zhCode, enCode };
+}
+
+function bundleCss() {
+  const seen = new Set();
+  const walk = (file) => {
+    if (seen.has(file)) throw new Error('CSS @import 循环引用：' + path.relative(ROOT, file));
+    seen.add(file);
+    const src = readLf(file);
+    const dir = path.dirname(file);
+    return src.replace(/@import\s+url\(["']?([^"')]+)["']?\)\s*;/g, (m, rel) => {
+      const target = path.resolve(dir, rel);
+      if (!fs.existsSync(target)) throw new Error('CSS @import 目标不存在：' + rel);
+      return walk(target);
+    });
+  };
+  const raw = walk(SRC_CSS);
+  const out = esbuild.transformSync(raw, {
+    loader: 'css',
+    minify: true,
+    target: 'chrome120',
+    charset: 'utf8',
+    legalComments: 'none',
+  }).code;
+  if (!out) throw new Error('CSS 打包输出为空');
+  fs.writeFileSync(OUT_CSS, lf('/* 自动生成：node scripts/build-renderer.js；源入口 css/app.css，勿手改 */\n' + out + '\n'), 'utf8');
+  return { bytes: Buffer.byteLength(out), rawBytes: Buffer.byteLength(raw) };
 }
 
 function build() {
@@ -89,16 +118,19 @@ function build() {
   }).code;
   if (!enOut) throw new Error('英文词典分片输出为空');
   fs.writeFileSync(OUT_I18N_EN, lf('/* 自动生成：node scripts/build-renderer.js；英文词典按需加载分片，勿手改 */\n' + enOut + '\n'), 'utf8');
+  const cssResult = bundleCss();
 
   /* 生成 index.bundled.html：去掉所有首屏 <script src>，在原第一个脚本位置放 bundle。
    * `defer` 让静态壳先参与首帧绘制，解析完 DOM 后再执行核心脚本。 */
   let inserted = false;
-  const bundled = html.replace(/[ \t]*<script src="[^"]+"><\/script>\r?\n?/g, (m) => {
+  let bundled = html.replace(/[ \t]*<script src="[^"]+"><\/script>\r?\n?/g, (m) => {
     if (inserted) return '';
     inserted = true;
     return '  <script src="dist-renderer/core.min.js" defer></script>\n';
   });
   if (!inserted) throw new Error('生成 index.bundled.html 失败');
+  if (!bundled.includes('<link rel="stylesheet" href="css/app.css">')) throw new Error('index.html 缺少 css/app.css 入口，无法替换样式包');
+  bundled = bundled.replace('<link rel="stylesheet" href="css/app.css">', '<link rel="stylesheet" href="dist-renderer/app.min.css">');
   fs.writeFileSync(OUT_HTML, lf(bundled), 'utf8');
 
   /* 预加载脚本打进单文件：sandbox:true 的 preload 不能 require 本地模块，
@@ -128,6 +160,7 @@ function build() {
   return {
     list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled,
     preloadBytes: Buffer.byteLength(preloadCode), i18nEnBytes: Buffer.byteLength(enOut),
+    cssBytes: cssResult.bytes, cssRawBytes: cssResult.rawBytes,
   };
 }
 
@@ -139,6 +172,8 @@ if (require.main === module) {
     console.log('已生成 index.bundled.html；首屏脚本预算 ' + (BUDGET_BYTES / 1024) + ' KB / '
       + MAX_SCRIPTS + ' 个');
     console.log('已生成 preload.bundle.js（' + (r.preloadBytes / 1024).toFixed(1) + ' KB），供 sandbox:true 窗口加载');
+    console.log('已生成样式包 dist-renderer/app.min.css（' + (r.cssBytes / 1024).toFixed(1) + ' KB，原始 '
+      + (r.cssRawBytes / 1024).toFixed(1) + ' KB）');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(OUT_JS)).digest('hex').slice(0, 12);
     console.log('bundle sha256:' + sha);
   } catch (e) {
@@ -147,4 +182,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, readCoreList, splitI18nSource, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, BUDGET_BYTES, MAX_SCRIPTS };
+module.exports = { build, readCoreList, splitI18nSource, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS };

@@ -628,3 +628,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 加载器新增 `js/tools/sys-extra.js` 的 `systools` 域映射与 `lib/op-journal.js`、`js/op-journal.js` 依赖；`scripts/features.json` 同步归属；清单保持 120 个工具；同步 `test-tool-i18n`、`test-tool-loader`（60 个域映射与词典断言），并将 8 个引用旧源码位置的测试改为合并读取 `sys-tools.js` 与 `sys-extra.js`。
 - 验证：`npm run build:renderer`、`npm run release:verify` 全部通过；定向测试全部通过；全量快速集首跑 355 脚本中仅 `test-archive-guard.js` 的 zip worker 超时回滚断言因时序波动失败一次，单独复跑 42/0 通过，未修改该测试或实现。代码健康 377 文件 / 92,417 行 / 0 个高复杂度函数 / 8 个超标文件（基线 8，移除 `js/tools/sys-tools.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 8 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R408 首屏样式合并为单文件（2026-12-24）
+
+- scripts/build-renderer.js 新增 undleCss()：递归展开 css/app.css 的 7 个 `@import` 分片后用 esbuild 压缩为 dist-renderer/app.min.css（89.6 KB，原始 165.4 KB），并在 index.bundled.html 中把样式入口替换为该单文件；开发态 index.html 与分片源文件保持不变。
+- 效果：生产首屏样式从 1 个入口 + 7 个串行 `@import` 请求合并为 1 个请求，样式字节减少约 46%；隐藏窗口启动基准（3 次）中位数 1418→1404 ms、P90 1430→1420 ms，属于小幅改善，不是决定性提升。
+- 同步更新 check-renderer-bundle.js（新增 B7：与源码同步、无残留 `@import`、预算与引用检查）、perf-budget.json（dist-renderer/app.min.css 100000 B）、check-dist-freshness.js 与 erify-reproducible.js。验证：uild:renderer、check-renderer-bundle 7/0、	est-perf-budget 5/0、erify-reproducible 通过、	est-r341-perf 8/0、	est-tray-i18n 7/0。
+- 未完成（如实）：剩余 8 个超标文件、i18n 拆分、全量测试/覆盖率/浸泡、重新打包等仍未完成；未 push、未打 tag、未上传。

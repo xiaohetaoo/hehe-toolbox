@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
-const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
 const { readText } = require('./lib/harness');
 const ROOT = path.resolve(__dirname, '..');
 let pass = 0, fail = 0;
@@ -68,6 +68,22 @@ t('B6 英文词典分片存在、与源码同步且不进入首屏 bundle', () =
   /* 锁的是：拆分脚本把英文半区切丢了，英文用户看不到任何英文文案。 */
   assert.ok(en.includes('HeHe Toolbox'), '英文分片缺少 app.name 等英文词条');
   assert.ok(Buffer.byteLength(en) <= 64 * 1024, '英文词典分片 ' + Buffer.byteLength(en) + ' 字节超出 64 KiB 预算');
+});
+
+t('B7 样式包存在、与源码同步、无残留 @import 且不超预算', () => {
+  assert.ok(fs.existsSync(OUT_CSS), '缺少 dist-renderer/app.min.css，先运行 npm run build:renderer');
+  const before = readText('dist-renderer/app.min.css');
+  build();
+  const after = readText('dist-renderer/app.min.css');
+  assert.strictEqual(sha(Buffer.from(before)), sha(Buffer.from(after)), 'dist-renderer/app.min.css 已过期：改了 CSS 却没重新 build:renderer');
+  /* 锁的是：合并样式包时残留 @import，会把单次样式请求重新变成串行多次。 */
+  assert.ok(!/@import\b/.test(after), '样式包不应残留 @import（会把一次加载变成串行多次）');
+  assert.ok(Buffer.byteLength(after) <= CSS_BUDGET_BYTES, '样式包 ' + Buffer.byteLength(after) + ' 字节超出预算 ' + CSS_BUDGET_BYTES);
+  const html = readText('index.bundled.html');
+  /* 锁的是：打包后的页面又引用回带 @import 的 css/app.css，样式合并白做。 */
+  assert.ok(html.includes('<link rel="stylesheet" href="dist-renderer/app.min.css">'), 'index.bundled.html 应引用合并后的样式包');
+  /* 锁的是：页面同时保留新旧两个样式入口，导致样式重复加载或新包缺失也不报错。 */
+  assert.ok(!html.includes('<link rel="stylesheet" href="css/app.css">'), 'index.bundled.html 不应继续引用带 @import 的 css/app.css');
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

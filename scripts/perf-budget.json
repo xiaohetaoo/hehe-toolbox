@@ -3,6 +3,7 @@
   "description": "性能与首屏资产预算：tests 强制校验，bench-startup --gate 强制校验冷启动耗时。",
   "staticBytes": {
     "css/app.css": 176000,
+    "dist-renderer/app.min.css": 100000,
     "dist-renderer/core.min.js": 290000,
     "dist-renderer/i18n-en.js": 56000,
     "preload.bundle.js": 20000,

@@ -12,7 +12,7 @@ const { execFileSync } = require('child_process');
 const { buildManifest, diffManifests, manifestEquals, sha256File } = require('./lib/repro-manifest');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUNDLE_FILES = ['index.bundled.html', 'dist-renderer/core.min.js', 'preload.bundle.js'];
+const BUNDLE_FILES = ['index.bundled.html', 'dist-renderer/core.min.js', 'dist-renderer/i18n-en.js', 'dist-renderer/app.min.css', 'preload.bundle.js'];
 const SBOM_EPOCH = '1700000000';
 
 function runBuild() {
