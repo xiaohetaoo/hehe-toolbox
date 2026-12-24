@@ -739,3 +739,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-system-tools.js`（7 条，ST1–ST7）：WiFi 配置中英文输出解析、空列表提示与查看密码参数/字段解析；TTS 音色列表缓存与 force、单对象/坏 JSON 容错；朗读 5000 字上限、引号转义、语速与音量夹取、任务取消与 error/exit 清理通知；WAV 导出路径/字数/受保护目录前置拒绝、临时文件原子替换与失败清理；服务列表状态映射、单对象/坏 JSON；服务启停动作/换行服务名/停止授权/关键服务黑名单拦截及 sc 非零和输出含失败报错；电源计划解析与 `/setactive` 透传。
 - 登记 `scripts/features.json`；test-system-tools 7/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
+
+
+### R426 收尾验证（2026-12-24）
+
+- `npm run release:verify` 通过：lint 0 error / 0 warning，增强门禁与代码健康棘轮通过（381 个 JS/CSS/HTML 文件 / 92583 行 / 0 个复杂度>15 的函数 / 4 个超标文件，基线 4）。
+- 全量快速集最终通过：脚本 364 个，PASS 3957 条，耗时 105.3s，环境跳过 `test-dir-move-e2e.js`。首轮全量中 `test-super-ipc.js` 偶发失败一次，单跑 17/0，第二轮全量全通过；该测试不涉及本轮新增文件，按并发偶发波动如实记录，尚未定位根因。
+- 临时覆盖率产物（reports/coverage-summary.*、.tmp-coverage-raw）与本轮误生成测试文件已清理；工作区仅剩并行会话 WIP/promo 未跟踪文件与 dist-renderer/core.min.js，未暂存、未提交。未 push、未打 tag、未上传。
