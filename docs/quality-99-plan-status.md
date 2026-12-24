@@ -746,3 +746,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - `npm run release:verify` 通过：lint 0 error / 0 warning，增强门禁与代码健康棘轮通过（381 个 JS/CSS/HTML 文件 / 92583 行 / 0 个复杂度>15 的函数 / 4 个超标文件，基线 4）。
 - 全量快速集最终通过：脚本 364 个，PASS 3957 条，耗时 105.3s，环境跳过 `test-dir-move-e2e.js`。首轮全量中 `test-super-ipc.js` 偶发失败一次，单跑 17/0，第二轮全量全通过；该测试不涉及本轮新增文件，按并发偶发波动如实记录，尚未定位根因。
 - 临时覆盖率产物（reports/coverage-summary.*、.tmp-coverage-raw）与本轮误生成测试文件已清理；工作区仅剩并行会话 WIP/promo 未跟踪文件与 dist-renderer/core.min.js，未暂存、未提交。未 push、未打 tag、未上传。
+
+
+### R427 补窗口管理域行为测试（2026-12-25）
+
+- 新增 `scripts/test-window-manager.js`（4 条，WM1–WM4）：WINMGR.LIST 制表符行解析、标题内制表符保留、非法句柄跳过、缓存与 force 刷新；TOP/BOTTOM 句柄安全整数校验与布尔脚本；OPACITY 夹取 20..255 与非法值回落；PLACE 坐标/宽高取整夹取、NaN 默认 0/0/800/600、最小 100×80 与上限 20000。
+- 登记 `scripts/features.json`；test-window-manager 4/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
