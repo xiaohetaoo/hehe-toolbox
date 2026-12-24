@@ -210,7 +210,6 @@
       }
       // 以主进程回写的真实注册表状态为准：不再无条件弹「已切换」，
       // 写失败或被系统拒绝时如实报错，避免又一次假阳性。
-      /* eslint-disable-next-line no-shadow -- 内层变量与外层同名。内层在该作用域内立即被覆盖赋值，不存在"想读外层却读到内层"的路径；改名会让局部代码与上下游脱节。已逐行确认无语义影响。 */
       const apply = (on) => invoke(Channels.CHANNELS.CTXMENU.CLASSIC, on, false).then((r) => {
         const nowOn = !!(r && r.on);
         if (nowOn === !!on) {
