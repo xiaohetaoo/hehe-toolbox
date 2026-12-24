@@ -752,3 +752,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-window-manager.js`（4 条，WM1–WM4）：WINMGR.LIST 制表符行解析、标题内制表符保留、非法句柄跳过、缓存与 force 刷新；TOP/BOTTOM 句柄安全整数校验与布尔脚本；OPACITY 夹取 20..255 与非法值回落；PLACE 坐标/宽高取整夹取、NaN 默认 0/0/800/600、最小 100×80 与上限 20000。
 - 登记 `scripts/features.json`；test-window-manager 4/0、eslint、test-features-map 9/0、test-source-assertions 7/0 通过。
+
+
+### R428 收尾全量验证（2026-12-25）
+
+- `npm run release:verify` 通过（lint 0 error / 0 warning；代码健康 381 文件 / 92583 行 / 0 个复杂度>15 函数 / 4 个超标文件，基线 4）。
+- 全量快速集最终通过：脚本 365 个，PASS 3961 条，耗时 116.6s，环境跳过 `test-dir-move-e2e.js`。期间两次整轮运行分别出现 `test-archive-guard.js` 单文件失败（该文件单独运行 42/0，随后整轮运行 42/0 全通过）；此前还出现过一次 `test-super-ipc.js` 同类偶发失败。失败均不涉及本轮新增逻辑，具体根因尚未定位，按测试稳定性观察项记录，未修改断言或刷新基线来掩盖。
+- 本轮新增测试与文档均已提交；工作区仍仅剩并行会话 WIP/promo 未跟踪文件与 `dist-renderer/core.min.js`，未暂存、未提交。未 push、未打 tag、未上传。
