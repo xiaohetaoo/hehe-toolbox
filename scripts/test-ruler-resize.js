@@ -49,7 +49,7 @@ t('RS3 主进程处理 resize，并支持 start/end 两种锚点', () => {
   /* 锁的是：只有一端能拉。
    * 只锚定左上角的话，用户拖左边缘会看到整个标尺跟着跑（窗口 x 不变、
    * 宽度变小 = 右边缩进来），与直觉相反。 */
-  const h = /handle\(CH\.WIN\.RULER_RESIZE[\s\S]{0,1800}?\n\}\);/.exec(main);
+  const h = /handle\(CH\.WIN\.RULER_RESIZE[\s\S]{0,1800}?\n    \}\);/.exec(main);
   assert.ok(h, '主进程没有处理 RULER_RESIZE');
   const body = h[0];
   /* 锁的是：没有锚点分支 —— 拖左边会整体位移。 */

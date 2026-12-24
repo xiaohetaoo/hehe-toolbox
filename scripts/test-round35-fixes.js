@@ -1343,7 +1343,7 @@ t('R87-01 内容搜索遇到灾难性回溯：首个超时就整趟停，并说�
   /* 锁的是：正则超时只跳过当个文件、继续扫下一个 —— 灾难性回溯是表达式本身
    * 的性质，200 个文本文件的目录要空转 10 分钟（每个 3 秒），进度条一直在动、
    * 命中一直是 0，用户会以为只是"搜得慢"。 */
-  assert.ok(/if \(typeof r\.timedOutAt === 'number'\) \{ slowTimedOut = true; cancelRef\.canceled = true; return; \}/.test(s),
+  assert.ok(/if \(typeof r\.timedOutAt === 'number'\) \{\s*slowTimedOut = true;\s*cancelRef\.canceled = true;\s*return;\s*\}/.test(s),
     '正则超时后没有中止整趟搜索');
   /* 锁的是：中止了却只报「完成：命中 0 行」，用户不知道是正则的问题。 */
   assert.ok(/slowTimedOut\s*\?\s*\('正则在 '/.test(s), '中止后没有给出可操作的说明');

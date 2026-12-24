@@ -21,12 +21,11 @@ module.exports = function register(deps) {
     const { handle, jobs, send, nextJobSeq, setLatestCancelable, walkDir, fsp, RegexWorker, searchLines } = deps;
     /* ================= IPC: 文件内容搜索（流式） ================= */
     handle(CH.CONTENT.SEARCH, (e, req) => {
-        const { root, q, useRegex, ci, exts, limit, clientToken } = req;
+        const { root, q, useRegex, ci: ciRaw, exts, limit, clientToken } = req;
         if (typeof q !== 'string' || !q.trim())
             throw new Error('请输入搜索内容');
-        const query = q;
         const regexMode = Boolean(useRegex);
-        const caseInsensitive = Boolean(ci);
+        const ci = Boolean(ciRaw);
         const id = 'cs' + nextJobSeq();
         /* 同快扫：把请求 token 原样带回 job:stream，供渲染层在认领任务 id 前过滤旧任务残留事件。 */
         const csToken = typeof clientToken === 'string' && clientToken ? clientToken : '';
@@ -50,7 +49,7 @@ module.exports = function register(deps) {
             if (regexMode) {
                 /* 这里的 g 只是语法预校验，与下面的实际执行保持一致（同样要带 g） */
                 try {
-                    new RegExp(query, caseInsensitive ? 'gi' : 'g');
+                    new RegExp(q, ci ? 'gi' : 'g');
                 }
                 catch (err) {
                     emit({ data: JSON.stringify({ done: true, error: '正则无效：' + errorMessage(err) }) });
@@ -59,7 +58,7 @@ module.exports = function register(deps) {
                 }
             }
             else {
-                plainRe = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseInsensitive ? 'i' : '');
+                plainRe = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ci ? 'i' : '');
             }
             const REGEX_TIMEOUT_MS = 3000;
             /* 【扩展名按「文件名结尾」匹配，不比对 path.extname】用户填 tar.gz 时，
@@ -100,7 +99,7 @@ module.exports = function register(deps) {
                 const items = rxPending;
                 rxPending = [];
                 rxBytes = 0;
-                const r = await RegexWorker.runMany(query, caseInsensitive ? 'gi' : 'g', items.map(x => x.text), { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
+                const r = await RegexWorker.runMany(q, ci ? 'gi' : 'g', items.map(x => x.text), { timeoutMs: REGEX_TIMEOUT_MS, max: cap });
                 if (typeof r.timedOutAt === 'number') {
                     slowTimedOut = true;
                     cancelRef.canceled = true;
@@ -236,11 +235,10 @@ module.exports = function register(deps) {
                 sendBatch();
                 /* 【首个超时就把整趟判死】这时若只报「完成：命中 0 行」，用户会以为
                  * 是搜不到，而真相是表达式根本跑不完 —— 必须说出来，并指明下一步。 */
-                const slowHint = slowTimedOut
-                    ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
-                        + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
-                    : null;
-                emit({ data: JSON.stringify({ done: true, matched, scanned, walked, ms: Date.now() - t0, error: slowHint }) });
+                emit({ data: JSON.stringify({ done: true, matched, scanned, walked, ms: Date.now() - t0, error: slowTimedOut
+                            ? ('正则在 ' + (REGEX_TIMEOUT_MS / 1000) + ' 秒内没跑完（已停止搜索），'
+                                + '多半是灾难性回溯：请去掉嵌套量词（如 (a+)+）或改用更简单的表达式')
+                            : null }) });
             }
             catch (err) {
                 /* 【任务必须自己收尾】walkDir 在根目录不存在/无权读取时会抛，

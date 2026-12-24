@@ -94,7 +94,7 @@ async function sweepClipImages(): Promise<number> {
     const used = new Set<string>();
     for (const it of items) {
       const file = historyFile(it);
-      if (file) used.add(path.resolve(file).toLowerCase());
+      if (file) used.add(path.resolve((it as { file: string }).file).toLowerCase());
     }
     let removed = 0;
     for (const n of pngs) {

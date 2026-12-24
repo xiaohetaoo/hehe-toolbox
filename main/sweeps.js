@@ -100,7 +100,7 @@ module.exports = function createSweeps({ app, fsp, path, ClipThumbs, isOwnTempNa
             for (const it of items) {
                 const file = historyFile(it);
                 if (file)
-                    used.add(path.resolve(file).toLowerCase());
+                    used.add(path.resolve(it.file).toLowerCase());
             }
             let removed = 0;
             for (const n of pngs) {
