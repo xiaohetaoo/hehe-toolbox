@@ -109,7 +109,7 @@ t('UF5 未配置上限时使用规格默认值，不会出现 0 或 NaN', async 
   prefs = {};
   const r = await files.expandDroppedPaths([]);
   assert.deepStrictEqual(r.files, []);
-  assert.strictEqual(files.expandNotice({ hitFileCap: true }), '已达到 3000 个文件的上限，剩余文件未加入可在「设置 → 工具默认值」里调大上限。');
+  assert.strictEqual(files.expandNotice({ hitFileCap: true }), '已达到 3000 个文件的上限，剩余文件未加入；可在「设置 → 工具默认值」里调大上限。');
   const depth = files.expandNotice({ hitDepth: true });
   assert.ok(depth.includes('8 层'), depth);
 });

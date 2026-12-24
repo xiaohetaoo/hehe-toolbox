@@ -699,3 +699,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 新增 `scripts/test-main-sweeps.js`（6 条行为测试）：覆盖 `main/sweeps.js` 临时目录仅清过期 `hehe-` 白名单条目（保留近期与其它程序文件）、读目录失败返回 0、预览临时目录清理、剪贴板清扫在 store 加载失败 / `clipHistory` 非数组 / 全无引用但目录有图时拒绝删除、只删未引用图片（引用大小写不敏感）并联动缩略图清扫、目录缺失与接口完整性。
 - 验证：`test-main-sweeps` 6/0、`test-features-map` 9/0、`test-source-assertions` 7/0。未 push、未打 tag、未上传。
+
+
+### R419 修复拖拽触顶提示缺少分隔标点（2026-12-24）
+
+- `js/ui-files.js` 的 `expandNotice` 在触顶原因与「可在设置调大上限」指引之间补上「；」分隔（此前三种命中组合会直接拼成「剩余文件未加入可在…」/「更深的内容未加入可在…」）；同步 `test-ui-files-unit.js` 的期望串。
+- 验证：`test-ui-files-unit` 5/0、`test-drop-keepalive` 11/0、`build:renderer` 与 `check-renderer-bundle` 通过。未 push、未打 tag、未上传。

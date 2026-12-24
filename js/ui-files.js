@@ -141,7 +141,7 @@
       parts.push(TV('expand.depthCap', { n: capDepth }, `目录层级超过 ${capDepth} 层，更深的内容未加入`));
     }
     if (!parts.length) return '';
-    return parts.join('；') + TT('expand.footer', '可在「设置 → 工具默认值」里调大上限。');
+    return parts.join('；') + '；' + TT('expand.footer', '可在「设置 → 工具默认值」里调大上限。');
   }
 
   /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any}} opts */ function dropzone({ text, sub, multiple, accept, onFiles, pickProps, directory, filters }) { if (text === undefined) text = TT('dropzone.default', '点击选择或拖拽文件到此处'); if (sub === undefined) sub = ''; if (multiple === undefined) multiple = true; if (directory === undefined) directory = false;
