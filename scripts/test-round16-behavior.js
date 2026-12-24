@@ -417,7 +417,7 @@ t('C2-3 全部成功时正常显示已取消并清空状态机', async () => {
 
 /* 锁的是 P1：stop 只在 jobId 存在时才 kill —— 取消窗口无效。 */
 t('C3-1 下载：首条流事件先认领 jobId、invoke 后返回、页面已离开 → 必须彻底收尾', async () => {
-  const src = srcText('js/tools/net-tools.js', { raw: true });
+  const src = (srcText('js/tools/net-tools.js', { raw: true }) + '\n' + srcText('js/tools/net-extra.js', { raw: true }));
   /* 【必须定位到**下载页**的 start】net-tools 里 Ping 也有一份
    * `async function start()` 且排在前面的。用下载页独有的状态声明做锚点。 */
   const anchor = src.indexOf('let jobId = null, unsub = null;');
@@ -548,7 +548,7 @@ t('C5-1 lan-scan 离开后必须复位状态行与按钮，返回后不显示"�
 /* 锁的是 P1：`if (jobId) kill` 在 jobId 还是 null 的窗口里完全无效，
  * 而 start 恢复后 token 未变 → 任务照样启动（ping -t 永不退出）。 */
 t('C6-1 Ping：invoke 返回前点停止 → 不得进入运行中，且返回后不得留下任务', async () => {
-  const src = srcText('js/tools/net-tools.js', { raw: true });
+  const src = (srcText('js/tools/net-tools.js', { raw: true }) + '\n' + srcText('js/tools/net-extra.js', { raw: true }));
   /* Ping 页的 start 在文件中第一个（下载页的在后） */
   const startBody = extractFn(src, 'async function start()');
 

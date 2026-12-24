@@ -607,3 +607,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 同步修正迁移遗留的类型与测试适配：`js/registry.js` 为 `SEARCH_TIERS` 补 JSDoc 元组类型、`lib/cmd-sanitize.js` 补全 JSDoc 返回字段，`test-app-type-ratchet` 回到 0 错误；`test-runcmd` 注入编译后的 `child_process_1`、`test-split-stream` 兼容编译换行、`test-i18n-coverage` 兼容 `GATE_TEXT[language()]`；更新 `test-color-picker`、`test-destructive`、`test-markdown-sanitize`、`test-pick-point`、`test-reentry-guard`、`test-regressions`、`test-round12/18/20/22/33/35-fixes`、`test-ui-consistency` 等测试读取拆分后的新文件。
 - 验证：`npm run build:renderer`、`npm run release:verify` 全部通过，`test:quick` 4/4（28.9s）；全量快速集 `node scripts/run-tests.js --fast` 355 脚本 / 3,902 条全部通过（106.5s，环境跳过 1 个）；240 组全工具渲染通过。代码健康 374 文件 / 92,388 行 / 0 个高复杂度函数 / 11 个超标文件（基线 11，移除 `js/tools/dev.js`）。
 - 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 11 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。
+
+### R405 拆分 net-tools 的 Hosts/测速/WiFi/下载工具（2026-12-24）
+
+- 将 `js/tools/net-tools.js` 后半段 `hosts-edit`、`speedtest`、`wifi-password`、`downloader` 四个工具与 `safeNameFromUrl`/`opRecord` 辅助抽到新 `js/tools/net-extra.js`（516 行）；`net-tools.js` 1215→696 行，保留网络信息、Ping、路由追踪、端口占用/测试/扫描工具。
+- 加载器新增 `js/tools/net-extra.js` 的 `nettools` 域映射与 `lib/op-journal.js`、`js/op-journal.js`、`lib/safe-name.js` 依赖；清单保持 120 个工具（四个工具指向新文件）；同步 `test-tool-i18n`、`test-ui-consistency`、`test-tool-loader`（58 个域映射与词典断言），并将 9 个引用旧源码位置的定向测试改为合并读取 `net-tools.js` 与 `net-extra.js`。
+- 验证：`npm run build:renderer`、`npm run release:verify` 全部通过；全量快速集 `node scripts/run-tests.js --fast` 355 脚本 / 3,902 条全部通过（98.1s，环境跳过 1 个）；`test-all-tools-render` 2 视口 × 120 工具 = 240 组全过。代码健康 375 文件 / 92,387 行 / 0 个高复杂度函数 / 10 个超标文件（基线 10，移除 `js/tools/net-tools.js`）。
+- 未完成（如实）：未跑全量 `npm test`/覆盖率/浸泡；剩余 10 个超标文件与八阶段其余事项仍未完成；未重新打包、未 push、未打 tag、未上传。

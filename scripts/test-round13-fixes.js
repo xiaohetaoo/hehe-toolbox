@@ -161,7 +161,7 @@ t('D4-3 下载重试时 stat 失败不得掩盖原始错误', () => {
 
 /* 锁的是 D5：一个页面同时最多一个 job:stream 订阅。 */
 t('D5-1 下载页的订阅必须可退订，且 start 开头先退旧的', () => {
-  const s = srcText('js/tools/net-tools.js');
+  const s = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：没有统一的 unsub 槽位（用局部变量，退订时拿不到引用）。 */
   assert.ok(/let jobId = null, unsub = null;/.test(s), '缺少 unsub 槽位');
   /* 【必须锚到下载页的 start】net-tools.js 里有多个 "async function start()"
@@ -192,7 +192,7 @@ t('D5-1 下载页的订阅必须可退订，且 start 开头先退旧的', () =>
  * token 方案下旧请求返回时序号必然不等 → 无条件 kill 自己拿到的 id。
  * 行为层的完整验证在 test-round14-fixes.js 的 S7-1。 */
 t('D5-2 下载页必须用 per-run token 而不是布尔 pageDead', () => {
-  const s = srcText('js/tools/net-tools.js');
+  const s = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：退回布尔 pageDead 方案（存在"切走后 invoke 才返回"的漏杀窗口）。 */
   assert.ok(!/pageDead = false/.test(s), '仍用布尔 pageDead 复位（会漏杀孤儿下载）');
   /* 锁的是：没有 per-run 序号，旧请求无法判断自己是否过期。 */

@@ -23,7 +23,7 @@
 const assert = require('assert');
 const { t, done, srcText } = require('./lib/harness');
 
-const src = srcText('js/tools/net-tools.js');
+const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
 
 /* 把 start() 函数体抠出来求值。它依赖的外层变量（urlIn/fileIn/prog/status/
  * startBtn/stopBtn/jobId/unsub/pageDead/invoke/toast/JobPrefix/Channels）

@@ -644,7 +644,7 @@ t('P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越）', () => {
    * 所以不再从源码里切函数体（那种断言在搬迁后会直接崩在 [0] 上），
    * 改为直接调用真实实现验证「穿越被挡」这个行为本身 —— 更准也更抗重构。 */
   const { fromUrl } = require('../lib/safe-name');
-  const s = read('js/tools/net-tools.js');
+  const s = (read('js/tools/net-tools.js') + '\n' + read('js/tools/net-extra.js'));
   /* 锁的是：P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('safeNameFromUrl'), '渲染层没有接安全文件名函数');
   /* 锁的是：P0 下载文件名不从 URL 直接取（防 %2F..%2F 穿越） —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */

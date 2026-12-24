@@ -155,6 +155,7 @@ const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-vie
   'js/tools/media/screen-rec.js',
   'js/tools/target-size.js',
   'js/tools/net-tools.js',
+  'js/tools/net-extra.js',
   'js/tools/media/img-compress.js',
   'js/tools/media/video-trim.js',
   'js/tools/media/video-press.js',

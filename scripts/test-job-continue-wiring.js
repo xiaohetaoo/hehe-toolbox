@@ -80,7 +80,7 @@ t('KC5b target-size 离页必须无条件 kill（循环驱动型，留着就是�
 });
 
 t('KC6 net-tools 的多处 kill 都加了判断', () => {  /* 锁的是：只改了第一处，其余（Ping/追踪/下载/测速）仍然无条件杀。 */
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const n = (src.match(/shouldKillJob\(/g) || []).length;
   assert.ok(n >= 4, 'net-tools 只有 ' + n + ' 处用了判据，应 >= 4');
 });
@@ -111,7 +111,7 @@ t('KC7 用户点「停止」的路径不过分级（那是明确意图）', () =
    * `shouldKillJob`（bg 档 → 点取消不停，界面还写"已取消"）。
    * 这里直接按函数名查，不再依赖按钮变量名。 */
   const CANCEL_FNS = [
-    ['js/tools/net-tools.js', 'function doCancel()'],
+    ['js/tools/net-extra.js', 'function doCancel()'],
   ];
   for (const [rel, marker] of CANCEL_FNS) {
     const s3 = srcText(rel);

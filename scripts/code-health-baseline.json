@@ -34,11 +34,6 @@
     "over": 0,
     "max": 15
   },
-  "js/tools/net-tools.js": {
-    "lines": 1215,
-    "over": 0,
-    "max": 15
-  },
   "js/tools/sys-tools.js": {
     "lines": 1470,
     "over": 0,

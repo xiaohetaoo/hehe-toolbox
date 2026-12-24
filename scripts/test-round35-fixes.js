@@ -241,7 +241,7 @@ t('R35-13 全量备份不能"先删旧目录再改名"（失败会两份都没�
 });
 
 t('R35-14 用户点「取消下载」必须无条件 kill（不能套离页分级）', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const i = src.indexOf('function doCancel()');
   assert.ok(i > 0, '找不到下载器的 doCancel');
   const seg = src.slice(i, i + 800);
@@ -1222,7 +1222,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R78-01 破坏性确认必须走 danger（覆盖 hosts / 删快捷项）', () => {
-    const net = srcText('js/tools/net-tools.js');
+    const net = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
     const launch = srcText('js/tools/launch.js');
     /* 锁的是：还原 hosts 是拿备份整体覆盖系统文件，确认框必须 danger: true。 */
     const iHosts = net.indexOf("'还原 Hosts'");
@@ -1235,7 +1235,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R79-01 本机端口扫描要有进度、能停止、防重入', () => {
-    const s = srcText('js/tools/net-tools.js');
+    const s = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
     /* 锁的是：主进程每 100 个端口发一次 kind:'ports' 的进度，界面必须订上并显示 done/total。 */
     assert.ok(/d\.kind !== 'ports'/.test(s), '端口扫描没有订阅 kind:ports 进度');
     /* 锁的是：扫 1-65535 要等一两分钟，必须有能真的杀主进程任务的停止按钮。 */
@@ -1415,7 +1415,7 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
 });
 
 t('R93-01 端口扫描收尾后的「停止」不能把状态卡在正在停止；PNG+指定质量要说明滑杆无效', () => {
-  const net = srcText('js/tools/net-tools.js');
+  const net = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：没有 scanning 标记 —— 对话框在扫描刚结束那一瞬仍是「正在停止…」，
    * JOB.KILL 抛错被吞掉，状态永远停在那一句，结果表却已画出来。 */
   assert.ok(/let scanning = false;/.test(net), '没有扫描中标记');
@@ -1730,7 +1730,7 @@ t('R117-01 工具卡片的收藏星标要能用键盘操作', () => {
 });
 
 t('R118-01 端口扫描的 scanning 标记不能在校验之前置位', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：`scanning = true` 原来写在「端口为空 / 端口过多」两处 return 之前。
    * 用户输错范围点开始 → 立即 return，但 scanning 永远停在 true，
    * 之后点「停止」会一直提示「还没拿到任务号，请稍候」，而实际什么都没在跑。 */
@@ -1869,7 +1869,7 @@ t('R127-04 笔记自动保存要覆盖新笔记并在离页落下最后一笔', 
 
 t('R128-01 端口扫描的进度必须按本轮 token 隔离，离页要停', () => {
   const ipc = srcText('ipc/net-lan.js');
-  const ui = srcText('js/tools/net-tools.js');
+  const ui = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：job:progress 是全局广播。多个窗口同时扫描时，只按 kind:'ports'
    * 过滤会把别的窗口的进度画进本页，并把 curJobId 换成别人的任务号 ——
    * 「停止」随后对非属主任务发 KILL（被拒），本页自己的扫描反而停不掉。

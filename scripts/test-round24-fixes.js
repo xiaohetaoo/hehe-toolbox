@@ -126,7 +126,7 @@ t('R24-29 离页清理会暂停预览视频', () => {
   /* 锁的是：R24-29 离页后 <video> 仍在后台播。cleanup 需要真实页面生命周期。 */
   assert.ok(/video\.pause\(\)/.test(trim));
 });
-const net = js('js/tools/net-tools.js');
+const net = js('js/tools/net-extra.js');
 t('R24-29 测速离页会退订并 KILL 任务', () => {
   /* 锁的是：R24-29 测速页无 cleanup，离页后订阅与任务继续。 */
   assert.ok(/JOB\.KILL/.test(net) && /disposed/.test(net));

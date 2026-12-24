@@ -10,7 +10,7 @@ const assert = require('assert');
 const { t, srcText } = require('./lib/harness');
 
 t('R29-01 测速页切回后恢复 disposed 与按钮可点', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -21,7 +21,7 @@ t('R29-01 测速页切回后恢复 disposed 与按钮可点', () => {
 });
 
 t('R29-02 测速离开时递增轮次，旧 invoke 不能写回新页面', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -34,7 +34,7 @@ t('R29-02 测速离开时递增轮次，旧 invoke 不能写回新页面', () =>
 });
 
 t('R29-03 旧测速的流事件与 finally 不碰当前轮', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);
@@ -47,7 +47,7 @@ t('R29-03 旧测速的流事件与 finally 不碰当前轮', () => {
 });
 
 t('R29-04 旧轮 finally 不重新点亮当前轮的按钮', () => {
-  const src = srcText('js/tools/net-tools.js');
+  const src = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   const start = src.indexOf("id: 'speedtest'");
   const end = src.indexOf("id: 'download'", start);
   const seg = src.slice(start, end === -1 ? src.length : end);

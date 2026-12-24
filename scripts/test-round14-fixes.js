@@ -286,7 +286,7 @@ t('S7-1 下载页必须用 per-run token：旧请求返回时杀掉自己，新�
    * 模拟「invoke 悬而未决 → 页面 cleanup → invoke 返回」的时序，断言：
    *   · 旧的 invoke 返回时发出的 JOB.KILL 命中的是它自己拿到的 id；
    *   · 期间新起的一次下载（新 token）不受旧请求收尾影响。 */
-  const s = srcText('js/tools/net-tools.js');
+  const s = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：退回布尔 pageDead 方案（无法区分新旧请求）。 */
   assert.ok(!/pageDead = false/.test(s), '仍在用布尔 pageDead 复位');
   /* 锁的是：没有 per-run 序号（旧请求无法判断自己是否过期）。 */
@@ -311,7 +311,7 @@ t('S7-1 下载页必须用 per-run token：旧请求返回时杀掉自己，新�
 
 /* 锁的是：Ping/追踪/搜索仍用布尔标记。 */
 t('S7-2 其余长任务是 per-run token，且 cleanup 复位按钮', () => {
-  const ping = srcText('js/tools/net-tools.js');
+  const ping = (srcText('js/tools/net-tools.js') + '\n' + srcText('js/tools/net-extra.js'));
   /* 锁的是：Ping 用布尔标记（无法区分新旧请求）。 */
   assert.ok(/pingRunSeq/.test(ping), 'Ping 缺少 per-run 序号');
   assert.ok(/traceRunSeq/.test(ping), '路由追踪缺少 per-run 序号');
