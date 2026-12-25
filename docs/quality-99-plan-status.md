@@ -794,3 +794,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 重建本地四产物：Portable 101,295,481 B / Setup 102,834,777 B（本机安全软件拦截 electron-builder 中间安装器，改用 `dist:installer:local` 的 makensis 兜底路径）/ zip 147,139,429 B / appx 156,641,203 B；重新生成 SBOM（123 组件）并通过 `verify-reproducible`（渲染层与 SBOM 两次构建一致）。
 - `release:build` 与 `check-dist-freshness` 通过，`release:check` 11/11，`release:verify` 通过。发行说明 v0.14.9 更新为当日验证数据与本地候选产物哈希。
 - 发布口径：用户明确授权 push 与发版；仅提交发行说明与状态文档，推送 main 并打附注/轻量 tag v0.14.9 触发 Release workflow，由 CI 干净环境重新构建并发布 GitHub Release；并行会话的未提交 WIP 不暂存、不提交。质量 99 项计划中未完成项仍按 R432 所列保留。
+
+
+### R434 修复 Release CI 两个懒加载 E2E 等待不足（2026-12-25）
+
+- 首次 tag 触发的 GitHub Release 全量测试失败于 test-app-smoke.js（10/10）与 test-super-drop-e2e.js：CI 慢机在 2.5s 探针启动时尚未完成首帧后的设置组/dropOps 懒加载。test-app-smoke 增加等待 App/LazyLib、显式 `ensureSettings()`、历史按钮/高危侧栏与刷新后状态轮询；test-super-drop-e2e 在探针内等待并调用 `LazyLib.ensure('dropOps')`，设置与依赖页等待上限放宽至 20s。
+- 本地复验：test-app-smoke 20/0；HEHE_TEST_LANG=en 下 test-super-drop-e2e 70/0；release:verify 通过。移动 v0.14.9 tag 到新提交并重新触发 Release workflow。

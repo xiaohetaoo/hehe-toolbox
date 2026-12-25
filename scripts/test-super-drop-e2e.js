@@ -45,6 +45,11 @@ zipFile.writeZip(zip);
 
 const probe = `(async () => {
   const out = {};
+  for (let i = 0; i < 200; i++) { if (window.LazyLib && window.SuperDrop && window.SuperDrop.open) break; await new Promise(r => setTimeout(r, 100)); }
+  if (!(window.SuperDrop && window.SuperDrop.open) && window.LazyLib && typeof window.LazyLib.ensure === 'function') {
+    try { await window.LazyLib.ensure('dropOps'); } catch (e) { out.ensureErr = String((e && e.message) || e); }
+  }
+  for (let i = 0; i < 50; i++) { if (window.SuperDrop && window.SuperDrop.open) break; await new Promise(r => setTimeout(r, 100)); }
   out.hasModule = !!(window.SuperDrop && window.SuperDrop.open);
   out.hasInfo = !!(window.Channels && window.Channels.CHANNELS.SUPER);
   const open = (paths) => window.SuperDrop.open(paths, {
@@ -378,7 +383,7 @@ const probe = `(async () => {
    * 改成「等到 cards > 0 或超时」：快的时候立刻返回，慢的时候等到 8 秒，
    * 两种情况都能过，而且不掩盖真正渲染不出来的情况。 */
   window.App.openSettings('superdrop');
-  const settingsDeadline = Date.now() + 8000;
+  const settingsDeadline = Date.now() + 20000;
   while (Date.now() < settingsDeadline) {
     await new Promise(r => setTimeout(r, 100));
     if (document.querySelectorAll('.sdg-card').length > 0) break;
@@ -508,7 +513,7 @@ const probe = `(async () => {
   /* 设置 → 依赖安装：真实走一次 SUPER.DETECT / FFMPEG.STATUS 后绘制。
    * 只数卡片和按钮，不点安装 —— 那会真的启动 winget 或浏览器。 */
   window.App.openSettings('deps');
-  const depDeadline = Date.now() + 8000;
+  const depDeadline = Date.now() + 20000;
   while (Date.now() < depDeadline) {
     await new Promise(r => setTimeout(r, 100));
     if (document.querySelectorAll('.dep-card').length > 0) break;
