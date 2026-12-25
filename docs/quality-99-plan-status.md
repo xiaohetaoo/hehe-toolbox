@@ -811,3 +811,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 ### R436 修复 test-system-extra 剪贴板临时文件并发竞态（2026-12-25）
 
 - CI 全量复跑剩余唯一失败 test-system-extra.js SE6：SE5/SE6/SE7 并发写同一 tmp `clip-img` 目录，毫秒时间戳+序号文件名可能重合，SE7 清理自己文件时删掉 SE6 正在读取的文件。该套件改为 `createSuite({ order: 'sequential' })`，本地 8/0。
+
+
+### R437 v0.14.9 推送、打 tag 与 GitHub Release 完成（2026-12-25）
+
+- main 已推送至 d08cc28（tag v0.14.9 → b7cb50f）；GitHub Actions Release run 51714620408 全部成功：全量测试 415 脚本（失败 0）、构建并发布 Release。
+- Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.14.9 ，非草稿/非预发布，资产含 Portable 101,128,570 B、Setup 112,567,594 B、zip 146,875,622 B、latest.yml、Setup blockmap、SBOM。
+- 说明：CI 干净构建未签名产物字节数与本地候选产物不同，Release 页资产为最终发布物；appx 作为 Actions artifact 供商店提交流程使用，不挂 Release。并行会话的 docs 与 promo 未提交 WIP 保持原样。
