@@ -2,7 +2,7 @@
 
 > Windows 桌面效率工具箱 · 120 个工具 · 绝大多数工具本地运行
 
-![tech](https://img.shields.io/badge/Electron-43-165DFF)
+![tech](https://img.shields.io/badge/Electron-43-165DFF) ![license](https://img.shields.io/badge/License-MIT-green)
 
 ## 快速开始
 
