@@ -3,7 +3,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { t, done, ROOT } = require('./lib/harness');
+const { createSuite, ROOT } = require('./lib/harness');
+const { t, done } = createSuite({ order: 'sequential' });
 const { CHANNELS: CH } = require('../lib/channels');
 const register = require('../ipc/system-extra');
 

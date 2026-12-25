@@ -806,3 +806,8 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 根因定位：仓库提交的 `dist-renderer/core.min.js` 落后于当前 `js/lazy-libs.js`，本地工作区虽有重新生成版本但未入库；CI 干净检出使用旧包，导致 `settings` 组缺 `lib/settings-sections.js`、`dropOps` 组缺 `js/super-drop-parts.js`，触发 test-app-smoke 与 test-super-drop-e2e 失败。
 - 处理：运行 `build-renderer` 后提交最新 `dist-renderer/core.min.js`（其余渲染层生成物已与源码一致），`verify-reproducible` 与 `check-dist-freshness` 通过；重推 main 并移动 v0.14.9 tag 重新触发 Release。
+
+
+### R436 修复 test-system-extra 剪贴板临时文件并发竞态（2026-12-25）
+
+- CI 全量复跑剩余唯一失败 test-system-extra.js SE6：SE5/SE6/SE7 并发写同一 tmp `clip-img` 目录，毫秒时间戳+序号文件名可能重合，SE7 清理自己文件时删掉 SE6 正在读取的文件。该套件改为 `createSuite({ order: 'sequential' })`，本地 8/0。
