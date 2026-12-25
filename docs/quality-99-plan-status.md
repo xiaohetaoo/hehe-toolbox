@@ -787,3 +787,10 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 快速集 `node scripts/run-tests.js --fast`：365 脚本 / PASS 3961 条 / 109.5s，全部通过（环境跳过 test-dir-move-e2e.js）。`npm run release:verify` 退出码 0，代码健康扫描 381 文件 / 92583 行 / 复杂度超标函数 0 / 超标文件 4（基线 4）。
 - UI 与无障碍抽验：`test-axe-a11y.js` 13 个一级视图 + 120 个工具页 critical/serious/moderate/minor 均为 0；`test-keyboard-a11y.js` 24 通过 / 0 失败；`test-ui-a11y-visual.js` 11 通过 / 0 失败（含 125/150/200% 缩放、深色主题、减少动画与 52 组几何基线 ±2px）。其余缩放/多显示器组合与 8 小时浸泡仍未实测。
 - 覆盖率产物、临时日志与 `.tmp-coverage-raw` 已清理；现有 4 个超标文件、覆盖率 52.7%、Worker 迁移、状态机与发布闭环仍未达标。
+
+
+### R433 v0.14.9 发版收尾与本地四产物重建（2026-12-25）
+
+- 重建本地四产物：Portable 101,295,481 B / Setup 102,834,777 B（本机安全软件拦截 electron-builder 中间安装器，改用 `dist:installer:local` 的 makensis 兜底路径）/ zip 147,139,429 B / appx 156,641,203 B；重新生成 SBOM（123 组件）并通过 `verify-reproducible`（渲染层与 SBOM 两次构建一致）。
+- `release:build` 与 `check-dist-freshness` 通过，`release:check` 11/11，`release:verify` 通过。发行说明 v0.14.9 更新为当日验证数据与本地候选产物哈希。
+- 发布口径：用户明确授权 push 与发版；仅提交发行说明与状态文档，推送 main 并打附注/轻量 tag v0.14.9 触发 Release workflow，由 CI 干净环境重新构建并发布 GitHub Release；并行会话的未提交 WIP 不暂存、不提交。质量 99 项计划中未完成项仍按 R432 所列保留。
