@@ -774,3 +774,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 根因：覆盖率运行继承 `NODE_V8_COVERAGE` 时，`test-ci-env.js` 重跑英文环境 E2E，慢机器上 `test-super-drop-e2e.js` 的探针未等到懒加载模块就调用 `window.SuperDrop.open` 抛错，导致 `unitRunFailed=true`。R429 修复探针等待后重新完整运行 `node scripts/coverage-report.js --top 25`：`unitRunFailed=false`，整体 52.7%（31889/60562 行，338 文件，0% 文件 0 个），覆盖率门禁通过。
 - 依据本次完整通过实测收紧 `coverage-baseline.json`：总体 45.3→52.0；protected 收紧 archive-guard 99.5、csv-table 93.5、ipc-schemas 93.2、ocr-guard 91.5、path-guard 90.0、safe-name 91.2、update-file 98.0，并新增 exec-process 75.0、system-tools 93.0、seven-zip 75.0、main/system-helpers 77.0；`--reuse --gate` 通过。
 - 新增行为测试带来的覆盖率提升示例：exec-process 11.1→75.6、system-tools 7.9→93.9、seven-zip 7.6→75.5、main/system-helpers 10.8→77.7、main/sweeps 4.9→85.4、window-manager 16.9→32.5。
+
+
+### R431 扩展核心模块定向变异测试（2026-12-25）
+
+- `scripts/mutation-test.js` 新增 17 个变异体（M21–M33，连同补充编号共 37 个），覆盖执行域 shellType 门禁、电源门禁、低 PID 进程保护、伪装系统路径拒绝；系统工具域关键服务停止拦截、TTS 单引号转义、5000 字上限、语速/音量夹取；7z 域密码脱敏与已存在输出不覆盖；窗口管理域句柄安全整数与透明度下限；跨盘搬运复制后大小校验。
+- `node scripts/mutation-test.js` 全量运行：killed=37 / survived=0 / error=0，score=100.0%；随后 run-tests 快速集及 release:verify 复验见 R432。
