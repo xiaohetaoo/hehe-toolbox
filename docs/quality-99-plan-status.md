@@ -778,5 +778,12 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 ### R431 扩展核心模块定向变异测试（2026-12-25）
 
-- `scripts/mutation-test.js` 新增 17 个变异体（M21–M33，连同补充编号共 37 个），覆盖执行域 shellType 门禁、电源门禁、低 PID 进程保护、伪装系统路径拒绝；系统工具域关键服务停止拦截、TTS 单引号转义、5000 字上限、语速/音量夹取；7z 域密码脱敏与已存在输出不覆盖；窗口管理域句柄安全整数与透明度下限；跨盘搬运复制后大小校验。
+- `scripts/mutation-test.js` 新增 13 个变异体（编号 M21–M33），变异体总数 24→37，覆盖执行域 shellType 门禁、电源门禁、低 PID 进程保护、伪装系统路径拒绝；系统工具域关键服务停止拦截、TTS 单引号转义、5000 字上限、语速/音量夹取；7z 域密码脱敏与已存在输出不覆盖；窗口管理域句柄安全整数与透明度下限；跨盘搬运复制后大小校验。
 - `node scripts/mutation-test.js` 全量运行：killed=37 / survived=0 / error=0，score=100.0%；随后 run-tests 快速集及 release:verify 复验见 R432。
+
+
+### R432 R431 后全量回归与 UI 无障碍复核（2026-12-25）
+
+- 快速集 `node scripts/run-tests.js --fast`：365 脚本 / PASS 3961 条 / 109.5s，全部通过（环境跳过 test-dir-move-e2e.js）。`npm run release:verify` 退出码 0，代码健康扫描 381 文件 / 92583 行 / 复杂度超标函数 0 / 超标文件 4（基线 4）。
+- UI 与无障碍抽验：`test-axe-a11y.js` 13 个一级视图 + 120 个工具页 critical/serious/moderate/minor 均为 0；`test-keyboard-a11y.js` 24 通过 / 0 失败；`test-ui-a11y-visual.js` 11 通过 / 0 失败（含 125/150/200% 缩放、深色主题、减少动画与 52 组几何基线 ±2px）。其余缩放/多显示器组合与 8 小时浸泡仍未实测。
+- 覆盖率产物、临时日志与 `.tmp-coverage-raw` 已清理；现有 4 个超标文件、覆盖率 52.7%、Worker 迁移、状态机与发布闭环仍未达标。
