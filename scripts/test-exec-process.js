@@ -188,4 +188,83 @@ t('EP8 PROC.KILL 系统进程名与查询失败拒绝，正常进程 5000 放行
   assert.deepStrictEqual(ctxC.calls.runCmd[0].args, ['/pid', '5000', '/f']);
 });
 
+t('EP9 电源判决导出、空参数归一、JOB.KILL 兜底与 JOB.LIST 异常保护', async () => {
+  const { handlers, calls, api } = makeCtx({ dangerousEnabled: (cap) => cap === 'shell-command', als: { getStore: () => null } });
+  assert.strictEqual(api.isPowerCommand('shutdown /s'), true);
+  assert.strictEqual(api.isPowerCommand('whoami'), false);
+  const run = handlers.get(CH.EXEC.RUN);
+  await run(null, { cmd: null, args: null, shellType: 'cmd' });
+  assert.deepStrictEqual(calls.runCmd[0].args, ['/c', '']);
+  let cancelled = 0;
+  const job = { cancel: () => { cancelled++; } };
+  const ctxF = makeCtx({
+    als: { getStore: () => null },
+    jobs: { set() {}, delete() {}, get: (id) => (id === 'x' ? job : undefined), entries() { return [][Symbol.iterator](); } },
+  });
+  assert.deepStrictEqual(ctxF.handlers.get(CH.JOB.KILL)(null, 'x'), { ok: true, cancelled: true });
+  assert.strictEqual(cancelled, 1);
+  assert.deepStrictEqual(ctxF.handlers.get(CH.JOB.KILL)(null, 'missing'), { ok: true, cancelled: false });
+  const ctxBoom = makeCtx({ jobs: { set() {}, delete() {}, get() {}, entries() { throw new Error('bad map'); } } });
+  assert.deepStrictEqual(ctxBoom.handlers.get(CH.JOB.LIST)(), []);
+});
+
+t('EP10 EXEC.STREAM 启动失败、无 PID 取消与运行中取消清理', async () => {
+  const { handlers, calls, jobsMap } = makeCtx({ dangerousEnabled: (cap) => cap === 'shell-command' });
+  const stream = handlers.get(CH.EXEC.STREAM);
+  const badId = stream(null, { command: 'Z:\\definitely-missing-dir\\no-such-exec.exe', args: [] });
+  const badJob = jobsMap.get(badId);
+  if (badJob) badJob.cancel();
+  for (let i = 0; i < 200 && !calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === badId); i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  const badExit = calls.sends.find((x) => x.ev === 'job:exit' && x.data.id === badId);
+  assert.ok(badExit && badExit.data.code === -1, '启动失败必须回传 job:exit(-1)');
+  assert.strictEqual(jobsMap.has(badId), false);
+
+  const runId = stream(null, { command: process.execPath, args: ['-e', 'setTimeout(()=>{}, 4000)'] });
+  await new Promise((r) => setTimeout(r, 120));
+  const job = jobsMap.get(runId);
+  assert.ok(job && typeof job.cancel === 'function');
+  job.cancel();
+  for (let i = 0; i < 200 && !calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === runId); i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.ok(calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === runId), '取消后必须收到 job:exit');
+  assert.strictEqual(jobsMap.has(runId), false);
+});
+
+t('EP11 PROC.LIST 单对象/负增量/时间不前进与 PROC.DETAIL 坏 JSON 回退', async () => {
+  let out = { id: 77, name: 'solo', cpu: 5, ws: 2048 };
+  const { handlers } = makeCtx({ ps: async () => ({ stdout: JSON.stringify(out) }) });
+  const list = handlers.get(CH.PROC.LIST);
+  const first = await list(null);
+  assert.strictEqual(first.length, 1);
+  await new Promise((r) => setTimeout(r, 15));
+  out = { id: 77, name: 'solo', cpu: 3, ws: 2048 };
+  const second = await list(null);
+  assert.strictEqual(second[0].cpuPct, null, 'CPU 负增量按无百分比处理');
+  const { handlers: h2 } = makeCtx({
+    ps: async () => ({ stdout: '{bad-json' }),
+    runCmd: async () => ({ stdout: '' }),
+  });
+  const detail = await h2.get(CH.PROC.DETAIL)(null, 9000);
+  assert.deepStrictEqual({ path: detail.path, cmdline: detail.cmdline, name: detail.name, ppid: detail.ppid }, { path: '', cmdline: '', name: '', ppid: 0 });
+  const { handlers: h3 } = makeCtx({ ps: async () => ({ stdout: '{bad-json', stderr: '' }) });
+  await assert.rejects(() => h3.get(CH.PROC.LIST)(null), /进程查询失败/);
+});
+
+t('EP12 EXEC.STREAM 非数组 args 归一与非 Windows 取消走进程 kill', async () => {
+  const c1 = makeCtx({ dangerousEnabled: () => true });
+  const badId = c1.handlers.get(CH.EXEC.STREAM)(null, { command: 'Z:\\\\no-such-dir\\\\missing.exe', args: null });
+  for (let i = 0; i < 120 && !c1.calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === badId); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(c1.calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === badId));
+  const c2 = makeCtx({ dangerousEnabled: () => true, isWin: false });
+  const id = c2.handlers.get(CH.EXEC.STREAM)(null, { command: process.execPath, args: ['-e', 'setTimeout(()=>{}, 4000)'] });
+  await new Promise((r) => setTimeout(r, 100));
+  const job = c2.jobsMap.get(id);
+  assert.ok(job);
+  job.cancel();
+  for (let i = 0; i < 120 && !c2.calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === id); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(c2.calls.sends.some((x) => x.ev === 'job:exit' && x.data.id === id));
+});
 done();

@@ -164,4 +164,72 @@ t('SE8 ctxmenu 经典菜单开关命令与状态解析', async () => {
   assert.deepStrictEqual(await fail.handlers.get(CH.CTXMENU.CLASSIC_STATUS)(), { on: false });
 });
 
+t('SE9 净化实体绕过、缩略图失败回退与原图删除容错', async () => {
+  const outPath = path.join(tmpRoot, 'entities.pdf');
+  let loadedUrl = '';
+  function winWithExec(exec) {
+    return class BW {
+      constructor() { this.webContents = { executeJavaScript: exec, printToPDF: async () => Buffer.from('%PDF-x') }; }
+      async loadURL(u) { loadedUrl = u; }
+      destroy() {}
+    };
+  }
+  const a = setup({ dialog: { showSaveDialog: async () => ({ canceled: false, filePath: outPath }) }, BrowserWindow: winWithExec(async () => { throw new Error('decode fail'); }) });
+  await a.handlers.get(CH.NOTES.PDF)(null, {
+    title: 'T', html: '<a href="java&#x73;cript:alert(1)">x</a><a href="java&#115;cript:alert(2)">y</a><a href="&#x110000;">bad</a><p>ok</p>',
+  });
+  assert.ok(!/javascript:/i.test(decodeURIComponent(loadedUrl)), '实体绕过必须还原后拦截');
+
+  const badImg = { createFromPath: () => { throw new Error('decode'); } };
+  const s = setup({ nativeImage: badImg });
+  const saved = await s.handlers.get(CH.CLIP.SAVE_IMAGE)(null, 'data:image/png;base64,' + Buffer.from([137, 80, 78, 71]).toString('base64'));
+  assert.ok(fs.existsSync(saved.path), '缩略图失败不能阻断原图保存');
+  const thumb = await s.handlers.get(CH.CLIP.READ_THUMB)(null, saved.path);
+  assert.ok(/^data:image\/png;base64,/.test(thumb), '缩略图失败时回退读原图');
+
+  await assert.rejects(() => s.handlers.get(CH.CLIP.SAVE_IMAGE)(null, 'data:image/png;base64,'), /为空|格式不合法/);
+
+  const origUnlink = fs.promises.unlink;
+  try {
+    const r1 = await s.handlers.get(CH.CLIP.REMOVE_IMAGES)(null, saved.path);
+    assert.deepStrictEqual(r1, { removed: 1, failed: 0 }, '单个字符串入参也必须支持');
+    let call = 0;
+    const fakeFsp = Object.assign({}, fs.promises, {
+      unlink: async () => { call++; if (call === 1) { const e = new Error('missing'); e.code = 'ENOENT'; throw e; } throw new Error('locked'); },
+    });
+    const s2 = setup({ fsp: fakeFsp });
+    const p1 = path.join(tmpRoot, 'clip-img', 'keep-a.png');
+    fs.mkdirSync(path.dirname(p1), { recursive: true }); fs.writeFileSync(p1, 'x');
+    const r2 = await s2.handlers.get(CH.CLIP.REMOVE_IMAGES)(null, [p1, 123, p1 + '.txt']);
+    assert.strictEqual(r2.removed, 0);
+    assert.strictEqual(r2.failed, 2, 'EOF 不计失败，锁定与非法路径计失败');
+  } finally { fs.promises.unlink = origUnlink; }
+});
+
+t('SE10 右键菜单关闭删除失败容错、重启资源管理器与多种状态输出', async () => {
+  const calls = [];
+  const s = setup({
+    runCmd: async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (args.includes('query')) return { code: 1, stdout: '', stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    },
+    spawnDetached: (cmd, args) => calls.push({ cmd, args }),
+  });
+  const classic = s.handlers.get(CH.CTXMENU.CLASSIC);
+  const off = await classic(null, false, true);
+  assert.deepStrictEqual(off, { on: false });
+  assert.ok(calls.some(x => x.cmd === 'taskkill' && x.args.includes('/im')));
+  await new Promise(r => setTimeout(r, 900));
+  assert.ok(calls.some(x => x.cmd === 'explorer.exe'), '重启时应重新拉起 explorer.exe');
+  const noLine = setup({ runCmd: async () => ({ code: 0, stdout: '(默认) REG_SZ\r\n', stderr: '' }) });
+  const rNo = await noLine.handlers.get(CH.CTXMENU.CLASSIC_STATUS)();
+  assert.strictEqual(typeof rNo.on, 'boolean');
+  const rejectDelete = setup({ runCmd: async (cmd, args) => {
+    if (args.includes('delete')) throw new Error('delete failed');
+    return { code: 0, stdout: '    (默认)    REG_SZ    \r\n', stderr: '' };
+  } });
+  assert.deepStrictEqual(await rejectDelete.handlers.get(CH.CTXMENU.CLASSIC)(null, false, false), { on: true });
+});
+
 done();

@@ -34,6 +34,7 @@ let unitRunFailed = false;
 const REPORT = path.join(ROOT, 'reports', 'coverage-summary.txt');
 const JSON_REPORT = path.join(ROOT, 'reports', 'coverage-summary.json');
 const BASELINE = path.join(ROOT, 'scripts', 'coverage-baseline.json');
+const branchCov = require('./lib/coverage-branches');
 
 const args = process.argv.slice(2);
 const argValue = (name, dflt) => {
@@ -80,7 +81,17 @@ function evaluateGate(summary, baseline) {
       errors.push('受保护模块覆盖率回退：' + rel + ' ' + row.pct.toFixed(1) + '% < ' + min + '%');
     }
   }
-  const maxUncovered = baseline.maxUncoveredFiles == null ? null : Number(baseline.maxUncoveredFiles);
+  const branchMap = baseline.branchProtected && typeof baseline.branchProtected === 'object' ? baseline.branchProtected : {};
+  for (const rel of Object.keys(branchMap).sort()) {
+    const min = Number(branchMap[rel]);
+    if (!Number.isFinite(min)) continue;
+    const row = byRel.get(rel);
+    if (!row) errors.push('受保护模块未出现在分支覆盖率报告中：' + rel);
+    else if (!row.branchAll) errors.push('受保护模块没有可度量的分支：' + rel);
+    else if (Number(row.branchPct) + 1e-9 < min) {
+      errors.push('受保护模块分支覆盖率低于阈值：' + rel + ' ' + Number(row.branchPct).toFixed(1) + '% < ' + min + '%');
+    }
+  }  const maxUncovered = baseline.maxUncoveredFiles == null ? null : Number(baseline.maxUncoveredFiles);
   if (maxUncovered != null && Number.isFinite(maxUncovered)) {
     const n = Array.isArray(summary.uncoveredFiles) ? summary.uncoveredFiles.length : 0;
     if (n > maxUncovered) errors.push('零覆盖文件数 ' + n + ' 超过上限 ' + maxUncovered);
@@ -153,6 +164,16 @@ function main() {
     return path.normalize(p);
   };
 
+  const relOf = (abs) => {
+    if (!abs.startsWith(ROOT)) return null;
+    const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
+    if (rel.startsWith('node_modules/') || rel.startsWith('dist/') || rel.startsWith('dist-renderer/') ||
+        rel === 'preload.bundle.js' || rel.startsWith('.tmp-') || rel.startsWith('reports/')) return null;
+    if (!/\.js$/.test(rel)) return null;
+    if (/^scripts\//.test(rel) && !/^scripts\/lib\//.test(rel)) return null;
+    return rel;
+  };
+  const branchByFile = branchCov.analyze(files, urlToPath, relOf);
   for (const f of files) {
     let j;
     try { j = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { continue; }
@@ -201,7 +222,7 @@ function main() {
 
   /* ---- 4. 出报告 ---- */
   const rows = [];
-  let totalAll = 0, totalHit = 0;
+  let totalAll = 0, totalHit = 0, totalBranchAll = 0, totalBranchHit = 0;
   for (const [rel, rec] of byFile) {
     /* 【把空行与纯注释行剔出分母】V8 的区间是字节范围，中间夹着的空行、
      * 块注释行也会落进来。它们不可能被执行，留着只会把覆盖率稀释得像
@@ -217,7 +238,9 @@ function main() {
     }
     if (all === 0) continue;
     totalAll += all; totalHit += hit;
-    rows.push({ rel, all, hit, pct: hit / all });
+    const br = branchByFile.get(rel) || { all: 0, hit: 0, pct: 0 };
+    totalBranchAll += br.all; totalBranchHit += br.hit;
+    rows.push({ rel, all, hit, pct: hit / all, branchAll: br.all, branchHit: br.hit, branchPct: br.pct });
   }
   rows.sort((x, y) => x.pct - y.pct || y.all - x.all);
 
@@ -226,12 +249,13 @@ function main() {
   lines.push('主进程行覆盖率汇总（口径：scripts/run-tests.js --unit，V8 内置 coverage）');
   lines.push('原始数据：' + files.length + ' 个 coverage JSON（' + RAW_DIR + '）');
   lines.push('');
-  lines.push('整体：' + totalHit + ' / ' + totalAll + ' 行 = ' + pct(totalAll ? totalHit / totalAll : 0));
+  lines.push('整体行覆盖：' + totalHit + ' / ' + totalAll + ' 行 = ' + pct(totalAll ? totalHit / totalAll : 0));
+  lines.push('整体分支覆盖（近似口径）：' + totalBranchHit + ' / ' + totalBranchAll + ' 分支 = ' + pct(totalBranchAll ? totalBranchHit / totalBranchAll : 0));
   lines.push('文件数：' + rows.length + '（其中 0% 的 ' + rows.filter((r) => r.pct === 0).length + ' 个）');
   lines.push('');
   lines.push('覆盖率最低的 ' + Math.min(TOP, rows.length) + ' 个文件：');
   for (const r of rows.slice(0, TOP)) {
-    lines.push('  ' + pct(r.pct).padStart(6) + '  ' + String(r.hit).padStart(5) + '/' + String(r.all).padEnd(5) + '  ' + r.rel);
+    lines.push('  ' + pct(r.pct).padStart(6) + ' 行  ' + pct(r.branchPct).padStart(6) + ' 分支  ' + String(r.hit).padStart(5) + '/' + String(r.all).padEnd(5) + '  ' + r.rel);
   }
   lines.push('');
   const uncoveredFiles = rows.filter((r) => r.pct === 0).map((r) => r.rel);
@@ -254,7 +278,10 @@ function main() {
     totalAll,
     files: rows.length,
     uncoveredFiles,
-    byFile: rows.map((r) => ({ rel: r.rel, all: r.all, hit: r.hit, pct: Math.round(r.pct * 10000) / 100 })),
+    branchOverallPct: totalBranchAll ? (totalBranchHit / totalBranchAll) * 100 : 0,
+    branchTotalHit: totalBranchHit,
+    branchTotalAll: totalBranchAll,
+    byFile: rows.map((r) => ({ rel: r.rel, all: r.all, hit: r.hit, pct: Math.round(r.pct * 10000) / 100, branchAll: r.branchAll, branchHit: r.branchHit, branchPct: Math.round(r.branchPct * 10000) / 100 })),
   };
   const jsonPath = path.resolve(ROOT, argString('--json', JSON_REPORT));
   fs.writeFileSync(jsonPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');

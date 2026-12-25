@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "description": "性能与首屏资产预算：tests 强制校验，bench-startup --gate 强制校验冷启动耗时。",
   "staticBytes": {
     "css/app.css": 176000,
@@ -16,14 +16,79 @@
     "chunk-render-first-batch-5000": 250
   },
   "startupMs": {
-    "store-loaded": { "median": 1200, "p90": 1800 },
-    "ready-to-show": { "median": 1500, "p90": 2200 },
-    "renderer-loaded": { "median": 1400, "p90": 2000 },
-    "home-rendered": { "median": 1200, "p90": 1800 },
-    "home-interactive": { "median": 1600, "p90": 2400 },
-    "window-to-ready": { "median": 1000, "p90": 1500 },
-    "ready-to-home": { "median": 300, "p90": 600 },
-    "home-to-interactive": { "median": 400, "p90": 800 },
-    "total-to-interactive": { "median": 1800, "p90": 2600 }
+    "store-loaded": {
+      "median": 1200,
+      "p90": 1800
+    },
+    "ready-to-show": {
+      "median": 1500,
+      "p90": 2200
+    },
+    "renderer-loaded": {
+      "median": 1400,
+      "p90": 2000
+    },
+    "home-rendered": {
+      "median": 1200,
+      "p90": 1800
+    },
+    "home-interactive": {
+      "median": 1600,
+      "p90": 2400
+    },
+    "window-to-ready": {
+      "median": 1000,
+      "p90": 1500
+    },
+    "ready-to-home": {
+      "median": 300,
+      "p90": 600
+    },
+    "home-to-interactive": {
+      "median": 400,
+      "p90": 800
+    },
+    "total-to-interactive": {
+      "median": 1800,
+      "p90": 2600
+    }
+  },
+  "baseline": {
+    "version": "0.14.9",
+    "mode": "hidden",
+    "runs": 10,
+    "measuredAt": "2026-12-25",
+    "host": "XIAOHETAOO Windows",
+    "noiseTolerancePct": 10,
+    "stageTargetP90DropPct": 10,
+    "startupP50Ms": {
+      "electron-loaded": 2,
+      "deps-loaded": 52,
+      "app-ready": 233,
+      "store-loaded": 239,
+      "ready-to-show": 1446,
+      "renderer-loaded": 1448,
+      "home-rendered": 1459,
+      "home-interactive": 1491,
+      "window-to-ready": 1171,
+      "ready-to-home": 14,
+      "home-to-interactive": 32,
+      "total-to-interactive": 1491
+    },
+    "startupP90Ms": {
+      "electron-loaded": 3,
+      "deps-loaded": 54,
+      "app-ready": 239,
+      "store-loaded": 242,
+      "ready-to-show": 1463,
+      "renderer-loaded": 1464,
+      "home-rendered": 1476,
+      "home-interactive": 1508,
+      "window-to-ready": 1186,
+      "ready-to-home": 15,
+      "home-to-interactive": 33,
+      "total-to-interactive": 1508
+    },
+    "note": "2026-12-25 固定本机 10 轮隐藏窗口基线；阶段目标为 total-to-interactive P90 相对 1508ms 降 10% 至 <=1357ms（含 10% 噪声容差判定，即 <=1493ms 才视为未退化），两周复测后再收紧。"
   }
 }

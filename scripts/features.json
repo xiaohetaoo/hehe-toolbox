@@ -200,6 +200,7 @@
       "test-system-helpers.js",
       "test-exec-process.js",
       "test-seven-zip.js",
+      "test-seven-extract-behavior.js",
       "test-system-tools.js",
       "test-window-manager.js",
       "test-factory-reset.js",

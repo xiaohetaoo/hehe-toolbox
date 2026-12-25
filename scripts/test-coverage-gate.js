@@ -46,4 +46,16 @@ t('CG4 单文件下限、零覆盖上限与非法基线均会被拦住', () => {
   assert.strictEqual(evaluateGate(summary(60), { overallMinPct: 'abc' }).ok, false);
 });
 
+t('CG5 受保护模块分支覆盖率低于阈值、缺分支数据或缺失必须失败', () => {
+  const base = { overallMinPct: 50, branchProtected: { 'a.js': 80, 'b.js': 80 } };
+  const ok = evaluateGate({ overallPct: 60, byFile: [{ rel: 'a.js', pct: 95, branchAll: 10, branchHit: 8, branchPct: 80 }, { rel: 'b.js', pct: 92, branchAll: 20, branchHit: 17, branchPct: 85 }] }, base);
+  assert.strictEqual(ok.ok, true, JSON.stringify(ok.errors));
+  const low = evaluateGate({ overallPct: 60, byFile: [{ rel: 'a.js', pct: 95, branchAll: 10, branchHit: 8, branchPct: 80 }, { rel: 'b.js', pct: 92, branchAll: 20, branchHit: 15, branchPct: 75 }] }, base);
+  assert.strictEqual(low.ok, false);
+  assert.ok(low.errors.some((e) => e.includes('b.js') && e.includes('分支覆盖率低于阈值')));
+  const none = evaluateGate({ overallPct: 60, byFile: [{ rel: 'a.js', pct: 95, branchAll: 0, branchHit: 0, branchPct: 0 }, { rel: 'b.js', pct: 92, branchAll: 20, branchHit: 20, branchPct: 100 }] }, base);
+  assert.ok(none.errors.some((e) => e.includes('a.js') && e.includes('没有可度量的分支')));
+  const missing = evaluateGate({ overallPct: 60, byFile: [{ rel: 'a.js', pct: 95, branchAll: 10, branchHit: 8, branchPct: 80 }] }, base);
+  assert.ok(missing.errors.some((e) => e.includes('b.js') && e.includes('分支覆盖率报告')));
+});
 done();

@@ -185,4 +185,32 @@ t('ST7 电源计划解析 GUID/名称/活动星号；切换透传 /setactive 与
   assert.deepStrictEqual(calls.runCmd[1], { cmd: 'powercfg', args: ['/setactive', '381b4222-f694-41f0-9685-ff5bb260df2e'], opts: { timeout: 15000, encoding: 'gbk' } });
 });
 
+t('ST8 空文本/无匹配 WiFi 字段与取消进程异常时的清理兜底', async () => {
+  const base = makeCtx();
+  const r = base.handlers.get(CH.TTS.SPEAK)(null, { text: null, voice: null });
+  assert.ok(/^tts\d+$/.test(r.id));
+  const killFail = makeCtx({ spawnDetached: () => { throw new Error('already dead'); } });
+  const r2 = killFail.handlers.get(CH.TTS.SPEAK)(null, { text: 'x' });
+  killFail.jobsMap.get(r2.id).cancel();
+  const wifi = makeCtx({ runCmd: async () => ({ code: 0, stdout: 'irrelevant lines only', stderr: '' }) });
+  const k = await wifi.handlers.get(CH.WIFI.KEY)(null, 'Net');
+  assert.deepStrictEqual({ key: k.key, auth: k.auth }, { key: '', auth: '' });
+});
+
+t('ST9 WAV 导出：空文本/无 stderr 失败提示与临时文件清理失败不掩盖主流程', async () => {
+  const out = path.join(os.tmpdir(), 'hehe-tts-st6.wav');
+  const fail = makeCtx({ ps: async () => ({ code: 0, stdout: '', stderr: '' }), pathExists: async () => false });
+  await assert.rejects(() => fail.handlers.get(CH.TTS.WAV)(null, { text: null, out }), /导出失败$/);
+  const ok = makeCtx({
+    pathExists: async () => true,
+    writeFileAtomic: async (o, b) => ({ out: o, size: b.length }),
+    fsp: {
+      mkdir: async () => true,
+      readFile: async () => Buffer.from('RIFF'),
+      rm: async () => { throw new Error('cleanup busy'); },
+    },
+  });
+  const r = await ok.handlers.get(CH.TTS.WAV)(null, { text: 'hi', out });
+  assert.deepStrictEqual(r, { out, size: 4 });
+});
 done();

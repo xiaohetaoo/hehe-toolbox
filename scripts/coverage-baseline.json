@@ -6,17 +6,36 @@
   "maxUncoveredFiles": 0,
   "protected": {
     "lib/archive-guard.js": 99.5,
-    "lib/csv-table.js": 93.5,
-    "lib/ipc-schemas.js": 93.2,
+    "lib/csv-table.js": 96,
+    "lib/ipc-schemas.js": 93.4,
     "lib/net-parse.js": 90,
     "lib/ocr-guard.js": 91.5,
-    "lib/path-guard.js": 90,
+    "lib/path-guard.js": 93.4,
     "lib/safe-name.js": 91.2,
     "lib/update-file.js": 98,
-    "ipc/exec-process.js": 75,
-    "ipc/system-tools.js": 93,
-    "ipc/seven-zip.js": 75,
-    "main/system-helpers.js": 77
+    "ipc/exec-process.js": 92.5,
+    "ipc/system-tools.js": 96.5,
+    "ipc/seven-zip.js": 91.8,
+    "main/system-helpers.js": 91.8,
+    "ipc/system-extra.js": 94.8,
+    "lib/fs-tx.js": 93.1,
+    "lib/ipc-arg-guard.js": 92
   },
-  "note": "只降不升：低于基线即失败。2026-12-25 基于完整通过（unitRunFailed=false）的实测收紧总体 45.3→52.0 与受保护模块阈值，并纳入执行/系统工具/7z/系统助手模块。"
+  "note": "2026-12-25 R438 新口径：总体行覆盖下限 52%，核心模块行覆盖与分支覆盖双阈值（行见 protected、分支见 branchProtected，分支为 TypeScript AST + V8 range 近似口径，不含 catch）。未纳入 branchProtected 的核心模块 lib/ocr-guard.js 分支约 75%，留给后续批次补齐后再收紧。",
+  "branchProtected": {
+    "lib/archive-guard.js": 99,
+    "lib/csv-table.js": 95,
+    "lib/ipc-schemas.js": 95,
+    "lib/net-parse.js": 82,
+    "lib/path-guard.js": 85,
+    "lib/safe-name.js": 82,
+    "lib/update-file.js": 99,
+    "lib/ipc-arg-guard.js": 99,
+    "ipc/exec-process.js": 82,
+    "ipc/system-tools.js": 99,
+    "ipc/seven-zip.js": 99,
+    "main/system-helpers.js": 79,
+    "ipc/system-extra.js": 79,
+    "lib/fs-tx.js": 79
+  }
 }

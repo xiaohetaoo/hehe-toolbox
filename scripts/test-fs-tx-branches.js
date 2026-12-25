@@ -487,6 +487,19 @@ function txOf(fsLike, extra) {
     assert.ok(api);
   });
 
+  await t('B16 非 Windows 路径规范化与字符串异常/非对象错误码回退', async () => {
+    const fsA = fakeFs([P('a')]);
+    const txA = txOf(fsA, { isWin: false });
+    const rA = await txA.run([{ from: P('a'), to: P('c') }]);
+    assert.strictEqual(rA.ok, true, JSON.stringify(rA));
+    assert.strictEqual(fsA.map.has(P('c')), true);
+    const txB = txOf(fakeFs([P('a')]), { journal: async () => { throw 'plain-string-failure'; } });
+    const rB = await txB.run([{ from: P('a'), to: P('c') }]);
+    assert.strictEqual(rB.ok, false);
+    assert.ok(rB.failures && rB.failures[0], JSON.stringify(rB));
+    assert.strictEqual(rB.failures[0].code, 'FS_TX_JOURNAL_WRITE');
+    assert.ok(rB.failures[0].err.includes('plain-string-failure'));
+  });
   console.log(out.join('\n'));
   console.log('\n结果: ' + (out.length - failed) + ' 通过 / ' + failed + ' 失败');
   process.exit(failed ? 1 : 0);

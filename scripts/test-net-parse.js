@@ -127,5 +127,9 @@ t('N12 不存在的 pid 返回空结果而不是抛', () => {
   assert.deepStrictEqual(r.outgoing, []);
 });
 
+assert.deepStrictEqual(N.splitAddr('[::]'), { host: '::', port: '' });
+const badConns = N.connectionsOf(null, 1);
+assert.strictEqual(badConns.total, 0);
+assert.deepStrictEqual(badConns.listening, []);
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

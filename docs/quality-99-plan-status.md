@@ -818,3 +818,11 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - main 已推送至 d08cc28（tag v0.14.9 → b7cb50f）；GitHub Actions Release run 51714620408 全部成功：全量测试 415 脚本（失败 0）、构建并发布 Release。
 - Release：https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.14.9 ，非草稿/非预发布，资产含 Portable 101,128,570 B、Setup 112,567,594 B、zip 146,875,622 B、latest.yml、Setup blockmap、SBOM。
 - 说明：CI 干净构建未签名产物字节数与本地候选产物不同，Release 页资产为最终发布物；appx 作为 Actions artifact 供商店提交流程使用，不挂 Release。并行会话的 docs 与 promo 未提交 WIP 保持原样。
+
+### R438 改进方案第一批：基线、分支覆盖率与核心模块补测（2026-12-25）
+
+- 固定本机 10 轮隐藏窗口启动基线写入 `scripts/perf-budget.json` schema v2（baseline + 10% 噪声容差 + P90 降 10% 阶段目标）：`total-to-interactive` P50 1491ms / P90 1508ms，`ready-to-show` 1446/1463ms，`window-to-ready` 1171/1186ms；旧绝对预算保留为兜底。
+- 新增 `scripts/lib/coverage-branches.js`，基于 TypeScript AST + 已落盘 V8 range 计算分支覆盖（显式 if/else 两臂、三元两臂、非空 switch case；不含 catch），并接入 `coverage-report.js` 输出整体与逐文件分支覆盖及 `branchProtected` 门禁。
+- 补测 `main/system-helpers`、`ipc/system-extra`、`ipc/exec-process`、`ipc/seven-zip`（新增真实 staging/合并/回滚行为测试 `test-seven-extract-behavior.js`）、`ipc/system-tools`、`lib/fs-tx`、`lib/path-guard`、`lib/ipc-schemas`、`lib/net-parse`、`lib/csv-table`、`lib/ipc-arg-guard`；`test-system-extra` 修复新增用例与旧用例共享目录竞态。
+- 完整 `--unit` 覆盖运行全部通过（374 脚本 / 4109 条）：整体行覆盖 52.88%（32065/60636）、分支覆盖 36.13%（2073/5738）；`coverage-baseline.json` 收紧并新增 14 个核心模块分支阈值，`--reuse --gate` 通过。实测核心行覆盖：path-guard 93.53%、fs-tx 93.38%、ipc-schemas 94.02%、ipc-arg-guard 92.36%、safe-name 91.49%、update-file 98.28%、exec-process 92.74%、system-tools 96.97%、seven-zip 92.04%、system-helpers 92.09%、system-extra 95.14%、csv-table 98.77%、net-parse 91.25%；分支覆盖：上述模块除 ocr-guard 约 75%（未纳入门禁）外均达到或超过 80%。
+- 明确未完成、留待后续：每核心模块 ≥15 变异体与变异得分门槛、总体覆盖率 60%、超大文件拆分（fs-ops/media-ffmpeg/app/i18n-dict）、启动 P90 实测下降 10%、长任务/TBT/事件循环/点击延迟测量、2 小时负载轮次浸泡、UI 结构断言补全与发布运维外部阻塞项闭环。本次仅本地变更，未 push、未发版。

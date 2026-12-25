@@ -487,4 +487,13 @@ t('25i CRITICAL_DIRS 代理陷阱、空/异常输入与用户目录边界', () =
   }
 });
 
+t('PG-EDGE canonical 抛错时各保护判定保守返回 false；空白/空输入可安全判定', () => {
+  const bad = { toString() { throw new Error('boom'); } };
+  assert.throws(() => guard.canonical(bad));
+  assert.strictEqual(guard.isCriticalPath(bad), false);
+  assert.strictEqual(guard.isCriticalForOverwrite(bad), false);
+  assert.strictEqual(guard.isCriticalDeep(bad), false);
+  assert.strictEqual(typeof guard.isProtectedForModify(null).protected, 'boolean');
+  assert.strictEqual(typeof guard.isProtectedForModify('').protected, 'boolean');
+});
 done();

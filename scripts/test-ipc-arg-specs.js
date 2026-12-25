@@ -56,6 +56,8 @@ ok('D1 显式 schema 仍在形状校验后生效', rejects('proc:kill', [0]) && 
 ok('D2 显式 schema 合法调用仍通过', validateArgs('proc:kill', [1234]).ok === true && validateArgs('proc:kill', ['4321']).ok === true &&
   validateArgs('svc:action', ['spooler', 'start']).ok === true && validateArgs('sys:power', ['lock']).ok === true);
 ok('D3 数组/Buffer 等二进制参数可被通用守卫接受', validateArgSpec('text:detect-encoding', [Buffer.from('abc'), {}]) === null);
+ok('D4 非数组 args 视为空列表，显式 null 必需参数被拒', validateArgSpec('fs:delete', null) !== null && validateArgSpec('fs:delete', [null]) !== null);
+ok('D5 validateArgs 对非数组 args 同样归一为缺失必需参数', rejects('fs:delete', null) && rejects('fs:delete', undefined));
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

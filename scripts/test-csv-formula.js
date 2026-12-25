@@ -46,4 +46,15 @@ t('两个 CSV 导出点都使用 lib/csv-table.js 的 formatRows', () => {
   assert.ok(/公式注入中和/.test(textTools) || /公式注入/.test(textTools), 'csv-json 未说明转义策略');
 });
 
+t('CSV 工具对非数组/空表头/坏行输入的健壮归一', () => {
+  assert.deepStrictEqual(C.headerKeys(null), { keys: [], renamed: [] });
+  assert.deepStrictEqual(C.headerKeys([null, '', 'a', 'a']).keys, ['列1', '列2', 'a', 'a(2)']);
+  assert.deepStrictEqual(C.rowsToObjects(null), []);
+  assert.deepStrictEqual(C.rowsToObjects([['a'], 'bad-row']), [{ a: '' }]);
+  assert.deepStrictEqual(C.rowsToObjectsDetailed(null), { rows: [], renamed: [] });
+  assert.deepStrictEqual(C.rowsToObjectsDetailed(['h', 'bad-row']), { rows: [{}], renamed: [] });
+  assert.strictEqual(C.formatRows(null), '');
+  assert.strictEqual(C.formatRows([null, ['a', 'b']]), '\na,b');
+  assert.strictEqual(C.escapeCell('x', ''), 'x');
+});
 done();
