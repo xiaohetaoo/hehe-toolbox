@@ -16,7 +16,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { t, done } = require('./lib/harness');
+const { createSuite } = require('./lib/harness');
+const { t, done } = createSuite({ order: 'sequential' });
 const CH = require('../lib/channels').CHANNELS;
 const register = require('../ipc/file-actions');
 

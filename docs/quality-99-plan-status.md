@@ -759,3 +759,18 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - `npm run release:verify` 通过（lint 0 error / 0 warning；代码健康 381 文件 / 92583 行 / 0 个复杂度>15 函数 / 4 个超标文件，基线 4）。
 - 全量快速集最终通过：脚本 365 个，PASS 3961 条，耗时 116.6s，环境跳过 `test-dir-move-e2e.js`。期间两次整轮运行分别出现 `test-archive-guard.js` 单文件失败（该文件单独运行 42/0，随后整轮运行 42/0 全通过）；此前还出现过一次 `test-super-ipc.js` 同类偶发失败。失败均不涉及本轮新增逻辑，具体根因尚未定位，按测试稳定性观察项记录，未修改断言或刷新基线来掩盖。
 - 本轮新增测试与文档均已提交；工作区仍仅剩并行会话 WIP/promo 未跟踪文件与 `dist-renderer/core.min.js`，未暂存、未提交。未 push、未打 tag、未上传。
+
+
+### R429 修复整轮测试偶发失败根因（2026-12-25）
+
+- `scripts/test-super-ipc.js` 改用 `createSuite({ order: 'sequential' })`：该文件多个用例共享 `storeData` 并修改自定义打开方式，harness 默认并发会导致 SI8/SI9/SI12 等读到其他用例临时写入的映射；串行后消除竞态，17/0。
+- `scripts/test-archive-guard.js` 用例 45 不再依赖“150MB 解压在 200ms 内做不完”的机器速度假设：改为 3MB（仍高于 worker 阈值）配合 `timeoutMs: 1` 稳定触发 `ZIP_WORKER_TIMEOUT`，并校验回滚与既有文件保留；42/0。
+- `scripts/test-super-drop-e2e.js` 探针先轮询等待懒加载的 `window.SuperDrop.open` 最多 8 秒，未就绪返回 `hasModule:false` 而非抛出 `reading 'open'`，覆盖慢机器/覆盖率插桩/英文环境；单独运行 70/0，`HEHE_TEST_LANG=en` 下 70/0。
+- 全量快速集 365 脚本 / 3961 条通过，耗时 107.0s，环境跳过 `test-dir-move-e2e.js`。
+
+
+### R430 修复覆盖率门禁 unitRunFailed 并收紧基线（2026-12-25）
+
+- 根因：覆盖率运行继承 `NODE_V8_COVERAGE` 时，`test-ci-env.js` 重跑英文环境 E2E，慢机器上 `test-super-drop-e2e.js` 的探针未等到懒加载模块就调用 `window.SuperDrop.open` 抛错，导致 `unitRunFailed=true`。R429 修复探针等待后重新完整运行 `node scripts/coverage-report.js --top 25`：`unitRunFailed=false`，整体 52.7%（31889/60562 行，338 文件，0% 文件 0 个），覆盖率门禁通过。
+- 依据本次完整通过实测收紧 `coverage-baseline.json`：总体 45.3→52.0；protected 收紧 archive-guard 99.5、csv-table 93.5、ipc-schemas 93.2、ocr-guard 91.5、path-guard 90.0、safe-name 91.2、update-file 98.0，并新增 exec-process 75.0、system-tools 93.0、seven-zip 75.0、main/system-helpers 77.0；`--reuse --gate` 通过。
+- 新增行为测试带来的覆盖率提升示例：exec-process 11.1→75.6、system-tools 7.9→93.9、seven-zip 7.6→75.5、main/system-helpers 10.8→77.7、main/sweeps 4.9→85.4、window-manager 16.9→32.5。

@@ -511,7 +511,7 @@ t('45 zip worker 解压超时被强杀后回滚本次写入，保留解压前已
     const zipLarge = require('../lib/zip-large');
     const zp = path.join(dir, 'big.zip');
     const z = new AdmZip();
-    for (let i = 0; i < 300; i++) z.addFile('d' + i + '/f' + i + '.bin', crypto.randomBytes(500000));
+    for (let i = 0; i < 6; i++) z.addFile('d' + i + '/f' + i + '.bin', crypto.randomBytes(500000));
     z.addFile('keep.txt', Buffer.from('IN-ZIP'));
     z.writeZip(zp);
     const outDir = path.join(dir, 'out');
@@ -520,11 +520,11 @@ t('45 zip worker 解压超时被强杀后回滚本次写入，保留解压前已
     fs.writeFileSync(path.join(outDir, 'keep.txt'), 'USER-KEEP');
     let timedOut = false;
     try {
-      await zipLarge.extractInWorker({ zipPath: zp, outDir, force: true, timeoutMs: 200 });
+      await zipLarge.extractInWorker({ zipPath: zp, outDir, force: true, timeoutMs: 1 });
     } catch (e) {
       timedOut = e && e.code === 'ZIP_WORKER_TIMEOUT';
     }
-    assert.ok(timedOut, '200ms 内解压 150MB 应触发超时强杀');
+    assert.ok(timedOut, '极短超时应触发超时强杀');
     const names = fs.readdirSync(outDir).sort();
     assert.deepStrictEqual(names, ['keep.txt', 'pre-existing.txt'], '超时后不得残留半解压的新文件或子目录，实际 ' + JSON.stringify(names));
     assert.strictEqual(await fs.promises.readFile(path.join(outDir, 'pre-existing.txt'), 'utf8'), 'USER-FILE');
