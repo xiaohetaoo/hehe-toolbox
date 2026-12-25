@@ -800,3 +800,9 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 
 - 首次 tag 触发的 GitHub Release 全量测试失败于 test-app-smoke.js（10/10）与 test-super-drop-e2e.js：CI 慢机在 2.5s 探针启动时尚未完成首帧后的设置组/dropOps 懒加载。test-app-smoke 增加等待 App/LazyLib、显式 `ensureSettings()`、历史按钮/高危侧栏与刷新后状态轮询；test-super-drop-e2e 在探针内等待并调用 `LazyLib.ensure('dropOps')`，设置与依赖页等待上限放宽至 20s。
 - 本地复验：test-app-smoke 20/0；HEHE_TEST_LANG=en 下 test-super-drop-e2e 70/0；release:verify 通过。移动 v0.14.9 tag 到新提交并重新触发 Release workflow。
+
+
+### R435 提交最新渲染层核心包，修复 CI 懒加载脚本缺失（2026-12-25）
+
+- 根因定位：仓库提交的 `dist-renderer/core.min.js` 落后于当前 `js/lazy-libs.js`，本地工作区虽有重新生成版本但未入库；CI 干净检出使用旧包，导致 `settings` 组缺 `lib/settings-sections.js`、`dropOps` 组缺 `js/super-drop-parts.js`，触发 test-app-smoke 与 test-super-drop-e2e 失败。
+- 处理：运行 `build-renderer` 后提交最新 `dist-renderer/core.min.js`（其余渲染层生成物已与源码一致），`verify-reproducible` 与 `check-dist-freshness` 通过；重推 main 并移动 v0.14.9 tag 重新触发 Release。
