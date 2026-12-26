@@ -350,7 +350,12 @@ t('DAH9 restoreLinksIntoTarget：目录链接、内链改写、嵌套与已有�
   fs.writeFileSync(path.join(ext, 'x.txt'), 'x');
   const extLink = path.join(src, 'extlink');
   fs.symlinkSync(ext, extLink, 'junction');
-  const r1 = await h.restoreLinksIntoTarget(src, dst, [extLink], new Map([[extLink.toLowerCase(), 'dir']]));
+  const dirLinkTypes = [];
+  const origSymlink = fsp.symlink;
+  const r1 = await withFsp({
+    symlink: async (target, dest, type) => { dirLinkTypes.push(type); return origSymlink(target, dest, type); }
+  }, () => h.restoreLinksIntoTarget(src, dst, [extLink], new Map([[extLink.toLowerCase(), 'dir']])));
+  assert.deepStrictEqual(dirLinkTypes, ['junction']);
   assert.strictEqual(r1.created, 1);
   assert.strictEqual(r1.failed.length, 0);
   assert.strictEqual(r1.fileLinks, 0);
