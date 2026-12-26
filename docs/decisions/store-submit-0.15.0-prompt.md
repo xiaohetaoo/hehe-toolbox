@@ -11,9 +11,9 @@
 |---|---|
 | 上传文件 | `D:\zcode\hehe\dist\核核工具箱 0.15.0.appx` |
 | 注意 | 只上传这一个 `.appx`，**不要**选 `dist` 里的 `.zip`、`.exe` 或 `archive\` 里的旧包 |
-| 字节数 | **156,652,636 字节**（约 149.40 MiB，资源管理器/网页可能显示不同单位） |
-| 本地修改时间 | 2026-12-26 12:19:35（本地时间） |
-| SHA-256 | `3ECDC9FE5D6BCB38BC6B995F6D4F253BEF0370399545151C9BDC34CCD5C871CA` |
+| 字节数 | **156,654,173 字节**（约 149.40 MiB，资源管理器/网页可能显示不同单位） |
+| 本地修改时间 | 2026-12-26 14:16:57（本地时间） |
+| SHA-256 | `477AF7E0D439B53AB32AF8328C0CBDF62AA26EB485D337ABD4FE9F9641A81FF4` |
 | 应用名 / DisplayName | 核核工具箱 |
 | Identity Name | `0E3B96CF.609877AA4824A` |
 | Identity Version | `0.15.0.0` |
@@ -66,13 +66,13 @@
 
 ## 验证结果汇总
 
-- 版本与发布门禁：`version:check` 通过；`release:verify` 全过；`release:check` 11/11；`release:preflight` 全部通过；`check:store`、`verify:appx-icons`、`check-dist-freshness`、`verify-reproducible` 通过。
+- 版本与发布门禁：发版前 `version:check`、`release:verify`、`release:check`（11/11）、`release:preflight` 全过；发布后本地复验 `check-dist-freshness`、`verify-appx-icons`、`verify-reproducible`、docs-only `release:preflight`（4/4）、`test-packaged-assets` 通过，完整 `release:check` 10/11 仅「tag 与 HEAD 一致」因发布后文档提交按预期不满足。
 - 四产物（本地构建、未签名）：
-  - Portable：`hehe-toolbox-Portable-0.15.0.exe`（101,308,501 字节，SHA-256 `29db7e46413f1dd2f16e5830a90c9b64a821b7493fe1fba56852c9df5ade30c4`）
-  - Setup：`hehe-toolbox-Setup-0.15.0.exe`（112,792,180 字节，SHA-256 `22078df8f35e5b0533d8be242047d687c2f0df116641aefeaa7c9ca6c9ea3298`）
-  - zip：`hehe-toolbox-0.15.0-win-x64.zip`（147,147,226 字节，SHA-256 `23208ce5b5de1205be5e74af8aa74ae4733eb8b61a8e001c96912b4e60024755`）
-  - appx：`核核工具箱 0.15.0.appx`（156,652,636 字节，SHA-256 `3ecdc9fe5d6bcb38bc6b995f6d4f253bef0370399545151c9bdc34ccd5c871ca`）
-  - SBOM：`dist/sbom.cdx.json`（94,720 字节，123 个组件，SHA-256 `9a81f129d15e72ea5027b35975ab90ef260340ce41adabea427a7ad2d7d4ddd5`）；`latest.yml` 记录 Setup 的 sha512 与 112,792,180 字节大小。
+  - Portable：`hehe-toolbox-Portable-0.15.0.exe`（101,312,089 字节，SHA-256 `43d0befc0a9f3855c4ab677bf715de516e4f1add233821154a2079e5efcbd335`）
+  - Setup：`hehe-toolbox-Setup-0.15.0.exe`（112,792,675 字节，SHA-256 `3c2b47fa41818d84069ec2b6d0bfe61a822b20be7e4ae7e6199f9f26920a87b8`）
+  - zip：`hehe-toolbox-0.15.0-win-x64.zip`（147,147,611 字节，SHA-256 `02441891d08c09ed285bca2cecff3cd166ecf24dec5b1f37761b3c341c1c3ab0`）
+  - appx：`核核工具箱 0.15.0.appx`（156,654,173 字节，SHA-256 `477af7e0d439b53ab32af8328c0cbdf62aa26eb485d337abd4fe9f9641a81ff4`）
+  - SBOM：`dist/sbom.cdx.json`（94,720 字节，123 个组件，SHA-256 `9a81f129d15e72ea5027b35975ab90ef260340ce41adabea427a7ad2d7d4ddd5`）；`latest.yml` 记录 Setup 的 sha512 与 112,792,675 字节大小。
 - 本地哈希对应本地预构建产物；推送 tag 后由 GitHub Actions Release workflow 在干净环境重新构建并上传 Portable、zip、Setup、latest.yml 与 SBOM，发布资产以 Release 页面为准。
 
 ## 已知边界
