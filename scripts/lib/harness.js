@@ -146,14 +146,25 @@ const COMPANION_FILES = {
   'js/super-drop.js': 'js/super-drop-parts.js',
   'ipc/dir-acl-links.js': 'ipc/dir-acl-links-helpers.js',
   'js/ui.js': 'js/ui-files.js',
+  'ipc/fs-ops.js': ['ipc/fs-ops-junk.js', 'ipc/fs-ops-crypt.js', 'ipc/fs-ops-split.js', 'ipc/fs-ops-dedupe.js'],
 };
+const COMPANION_MARKER = '/* @@companion */';
+function readCompanion(rel) {
+  const p = path.join(ROOT, rel);
+  if (!fs.existsSync(p)) return '';
+  return '/* ---- ' + rel + ' ---- */\n' + fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+}
 function expandCompanionText(abs, text) {
   const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
   const extra = COMPANION_FILES[rel];
   if (!extra) return text;
-  const p = path.join(ROOT, extra);
+  const extras = Array.isArray(extra) ? extra : [extra];
+  if (text.includes(COMPANION_MARKER)) {
+    return text.replace(COMPANION_MARKER, extras.map(readCompanion).filter(Boolean).join('\n'));
+  }
+  const p = path.join(ROOT, extras[0]);
   if (!fs.existsSync(p)) return text;
-  return text + '\n/* ---- ' + extra + ' ---- */\n' + fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+  return text + '\n/* ---- ' + extras[0] + ' ---- */\n' + fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 }
 
 function readSrc(relPath, opts) {

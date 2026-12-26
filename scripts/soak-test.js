@@ -15,6 +15,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('events');
 const guard = require('../lib/archive-guard');
 const pathGuard = require('../lib/path-guard');
 const safeName = require('../lib/safe-name');
@@ -49,6 +50,41 @@ function activeHandleCount() {
     const handles = typeof process._getActiveHandles === 'function' ? process._getActiveHandles() : [];
     return Array.isArray(handles) ? handles.length : 0;
   } catch (e) { return 0; }
+}
+
+function activeResourceCounts() {
+  try {
+    const list = typeof process.getActiveResourcesInfo === 'function' ? process.getActiveResourcesInfo() : null;
+    if (Array.isArray(list)) {
+      const counts = {};
+      for (const name of list) counts[name] = (counts[name] || 0) + 1;
+      return counts;
+    }
+  } catch (e) { /* 旧 Node 无此接口 */ }
+  return {};
+}
+
+function activeResourceTotal(counts) {
+  let n = 0;
+  for (const k of Object.keys(counts || {})) n += counts[k];
+  return n;
+}
+
+/** 用最小二乘计算每 100 轮的斜率，忽略前 10% 预热样本。 */
+function slopePer100(samples, field) {
+  if (!Array.isArray(samples) || samples.length < 4) return 0;
+  const skip = Math.floor(samples.length * 0.1);
+  const pts = samples.slice(skip).filter((s) => typeof s[field] === 'number' && Number.isFinite(s[field]));
+  if (pts.length < 3) return 0;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (const p of pts) {
+    sx += p.tick; sy += p[field]; sxx += p.tick * p.tick; sxy += p.tick * p[field];
+  }
+  const n = pts.length;
+  const den = n * sxx - sx * sx;
+  if (!den) return 0;
+  const slope = (n * sxy - sx * sy) / den;
+  return Math.round(slope * 100 * 100) / 100;
 }
 
 function expectThrow(fn, label) {
@@ -90,14 +126,28 @@ async function defaultWorkload(tick, ctx) {
   const st = await fsp.stat(tmpFile);
   if (st.size !== 1024) throw new Error('临时文件写入大小异常');
   await fsp.rm(tmpFile, { force: true });
+
+  /* 每轮显式挂/卸监听器与定时器，若清理回归会累积到下一轮并触发失败。 */
+  const emitter = ctx.emitter || (ctx.emitter = new EventEmitter());
+  if (emitter.listenerCount('soak-probe') !== 0) throw new Error('监听器未释放：' + emitter.listenerCount('soak-probe'));
+  const probe = () => 1;
+  emitter.on('soak-probe', probe);
+  emitter.emit('soak-probe');
+  emitter.removeListener('soak-probe', probe);
+  if (emitter.listenerCount('soak-probe') !== 0) throw new Error('监听器移除失败');
+  const timer = setInterval(() => {}, 60000);
+  clearInterval(timer);
 }
 
 function parseArgs(argv) {
   const out = {
-    minutes: 480,
+    minutes: 120,
     seconds: null,
     intervalMs: DEFAULT_INTERVAL_MS,
     maxTicks: Infinity,
+    rounds: 0,
+    maxMinutes: 120,
+    sampleEvery: 0,
     maxHeapGrowthMb: DEFAULT_MAX_HEAP_GROWTH_MB,
     outPath: '',
     quiet: false,
@@ -111,17 +161,23 @@ function parseArgs(argv) {
     else if (a === '--seconds' && next()) out.seconds = Number(argv[i]);
     else if (a === '--interval' && next()) out.intervalMs = Number(argv[i]);
     else if (a === '--max-ticks' && next()) out.maxTicks = Number(argv[i]);
+    else if (a === '--rounds' && next()) out.rounds = Number(argv[i]);
+    else if (a === '--max-minutes' && next()) out.maxMinutes = Number(argv[i]);
+    else if (a === '--sample-every' && next()) out.sampleEvery = Number(argv[i]);
     else if (a === '--max-heap-growth-mb' && next()) out.maxHeapGrowthMb = Number(argv[i]);
     else if (a === '--out' && next()) out.outPath = path.resolve(argv[i]);
     else if (a === '--seed' && next()) out.seed = Number(argv[i]);
     else if (a === '--heartbeat-ms' && next()) out.heartbeatMs = Number(argv[i]);
     else if (a === '--quiet') out.quiet = true;
   }
-  if (!Number.isFinite(out.minutes) || out.minutes < 0) out.minutes = 480;
+  if (!Number.isFinite(out.minutes) || out.minutes < 0) out.minutes = 120;
   if (out.seconds != null && (!Number.isFinite(out.seconds) || out.seconds < 0)) out.seconds = null;
   if (!Number.isFinite(out.intervalMs) || out.intervalMs < 0) out.intervalMs = DEFAULT_INTERVAL_MS;
   if (!Number.isFinite(out.maxHeapGrowthMb) || out.maxHeapGrowthMb <= 0) out.maxHeapGrowthMb = DEFAULT_MAX_HEAP_GROWTH_MB;
   if (!Number.isFinite(out.maxTicks) || out.maxTicks <= 0) out.maxTicks = Infinity;
+  if (!Number.isFinite(out.rounds) || out.rounds < 0) out.rounds = 0;
+  if (!Number.isFinite(out.maxMinutes) || out.maxMinutes <= 0) out.maxMinutes = 120;
+  if (!Number.isFinite(out.sampleEvery) || out.sampleEvery < 1) out.sampleEvery = 0;
   return out;
 }
 
@@ -138,6 +194,10 @@ async function runSoak(options) {
     durationMs: 1000,
     intervalMs: DEFAULT_INTERVAL_MS,
     maxTicks: Infinity,
+    rounds: 0,
+    sampleEvery: 0,
+    maxHeapSlopeMbPer100: 1,
+    maxHandleSlopePer100: 0.25,
     maxHeapGrowthMb: DEFAULT_MAX_HEAP_GROWTH_MB,
     seed: 20261221,
     quiet: true,
@@ -145,6 +205,7 @@ async function runSoak(options) {
     workload: defaultWorkload,
     now: () => Date.now(),
   }, options || {});
+  const targetTicks = Number(opt.rounds) > 0 ? Number(opt.rounds) : opt.maxTicks;
   const startedAt = new Date(opt.now()).toISOString();
   const started = opt.now();
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'hehe-soak-'));
@@ -158,8 +219,14 @@ async function runSoak(options) {
   let ticks = 0;
   let lastHeartbeat = started;
   const handlesBefore = activeHandleCount();
+  const resourcesBefore = activeResourceCounts();
+  const resourceTotalBefore = activeResourceTotal(resourcesBefore);
+  const samples = [];
+  const sampleEvery = opt.sampleEvery > 0
+    ? opt.sampleEvery
+    : Math.max(1, Math.ceil((Number.isFinite(targetTicks) ? targetTicks : 1000) / 20));
   try {
-    while (ticks < opt.maxTicks) {
+    while (ticks < targetTicks) {
       const tickStarted = opt.now();
       if (tickStarted - started >= opt.durationMs) break;
       try {
@@ -175,11 +242,23 @@ async function runSoak(options) {
       if (ticks <= 5) earlyHeap.push(mem.heap);
       recentHeap.push(mem.heap);
       if (recentHeap.length > 20) recentHeap.shift();
+      if (ticks === 1 || ticks % sampleEvery === 0 || ticks >= targetTicks) {
+        const res = activeResourceCounts();
+        if (samples.length < 200) {
+          samples.push({
+            tick: ticks,
+            heap: mem.heap,
+            rss: mem.rss,
+            handles: activeHandleCount(),
+            resources: activeResourceTotal(res),
+          });
+        }
+      }
       if (!opt.quiet && opt.heartbeatMs > 0 && opt.now() - lastHeartbeat >= opt.heartbeatMs) {
         lastHeartbeat = opt.now();
         console.log('[soak] ticks=' + ticks + ' heap=' + mem.heap + 'MB rss=' + mem.rss + 'MB errors=' + errors.length);
       }
-      if (ticks >= opt.maxTicks) break;
+      if (ticks >= targetTicks) break;
       const remaining = opt.durationMs - (opt.now() - started);
       if (remaining <= 0) break;
       await sleep(Math.min(Math.max(0, opt.intervalMs), remaining));
@@ -194,16 +273,34 @@ async function runSoak(options) {
   const heapGrowthMb = Math.round((endMem.heap - avg(earlyHeap.length ? earlyHeap : [endMem.heap])) * 100) / 100;
   const handlesAfter = activeHandleCount();
   const handleGrowth = handlesAfter - handlesBefore;
+  const resourcesAfter = activeResourceCounts();
+  const resourceTotalAfter = activeResourceTotal(resourcesAfter);
+  const resourceGrowth = resourceTotalAfter - resourceTotalBefore;
+  const listenerLeaks = ctx.emitter ? ctx.emitter.listenerCount('soak-probe') : 0;
+  const heapSlopeMbPer100 = slopePer100(samples, 'heap');
+  const handleSlopePer100 = slopePer100(samples, 'handles');
+  const resourceSlopePer100 = slopePer100(samples, 'resources');
+  const slopeGateActive = samples.length >= 8 && ticks >= 50;
   const reasons = [];
   if (errors.length) reasons.push('运行期出现 ' + errorCount + ' 条错误');
+  if (Number.isFinite(targetTicks) && ticks < targetTicks) reasons.push('未完成目标轮次 ' + ticks + '/' + targetTicks);
   if (heapGrowthMb > opt.maxHeapGrowthMb) reasons.push('堆增长 ' + heapGrowthMb + 'MB 超过上限 ' + opt.maxHeapGrowthMb + 'MB');
   if (handleGrowth > 2) reasons.push('活动句柄增长 ' + handleGrowth + ' 超过上限 2');
+  if (listenerLeaks > 0) reasons.push('探针监听器残留 ' + listenerLeaks + ' 个');
+  if (slopeGateActive && heapSlopeMbPer100 > opt.maxHeapSlopeMbPer100) {
+    reasons.push('堆斜率 ' + heapSlopeMbPer100 + 'MB/100轮 超过上限 ' + opt.maxHeapSlopeMbPer100);
+  }
+  if (slopeGateActive && handleSlopePer100 > opt.maxHandleSlopePer100) {
+    reasons.push('句柄斜率 ' + handleSlopePer100 + '/100轮 超过上限 ' + opt.maxHandleSlopePer100);
+  }
   const summary = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     startedAt,
     endedAt: new Date(opt.now()).toISOString(),
     durationMs: opt.now() - started,
     ticks,
+    rounds: ticks,
+    roundsTarget: Number.isFinite(targetTicks) ? targetTicks : null,
     intervalMs: opt.intervalMs,
     errors: errorCount,
     errorSamples: errors,
@@ -211,10 +308,22 @@ async function runSoak(options) {
     heapEndMb: endMem.heap,
     heapGrowthMb,
     maxHeapGrowthMb: opt.maxHeapGrowthMb,
+    heapSlopeMbPer100,
+    handleSlopePer100,
+    resourceSlopePer100,
+    maxHeapSlopeMbPer100: opt.maxHeapSlopeMbPer100,
+    maxHandleSlopePer100: opt.maxHandleSlopePer100,
+    slopeGateActive,
+    sampleEvery,
+    samples,
     rssMaxMb: rssMax,
     handlesBefore,
     handlesAfter,
     handleGrowth,
+    resourcesBefore,
+    resourcesAfter,
+    resourceGrowth,
+    listenerLeaks,
     pass: reasons.length === 0,
     reasons,
   };
@@ -228,18 +337,23 @@ function cliDurationMs(args) {
 
 if (require.main === module) {
   const args = parseArgs(process.argv.slice(2));
-  const durationMs = cliDurationMs(args);
+  const capMs = args.maxMinutes * 60 * 1000;
+  const durationMs = Math.min(cliDurationMs(args), capMs);
   const startedWall = Date.now();
   runSoak({
     durationMs,
     intervalMs: args.intervalMs,
-    maxTicks: args.maxTicks,
+    maxTicks: args.rounds > 0 ? Infinity : args.maxTicks,
+    rounds: args.rounds,
+    sampleEvery: args.sampleEvery,
     maxHeapGrowthMb: args.maxHeapGrowthMb,
     seed: args.seed,
     quiet: args.quiet,
     heartbeatMs: args.heartbeatMs,
   }).then((summary) => {
     summary.wallMs = Date.now() - startedWall;
+    summary.timeCapMs = capMs;
+    summary.withinTimeCap = summary.wallMs <= capMs;
     if (args.outPath) {
       fs.mkdirSync(path.dirname(args.outPath), { recursive: true });
       fs.writeFileSync(args.outPath, JSON.stringify(summary, null, 2) + '\n', 'utf8');

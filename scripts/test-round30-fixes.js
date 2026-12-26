@@ -141,7 +141,7 @@ t('R30-14 图片拼接离页后解除占用并作废旧解码', () => {
 
 t('R30-15 FFmpeg 下载在点击时就定下可 kill 的 job id', () => {
   const view = srcText('js/tools/media/ffmpeg-setup.js');
-  const main = srcText('ipc/media-ffmpeg.js');
+  const main = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：dlJobId 原来只在首个 job:stream 事件里赋值；点击后立刻切页时
    * cleanup 还没有 id 可杀，下载会继续在后台装完。 */
   assert.ok(/const reqId = String\(Date\.now\(\)\)[\s\S]{0,220}?dlJobId = 'dl' \+ reqId;/.test(view), '点击时没有预先生成 dl job id');
@@ -290,7 +290,7 @@ t('R30-25 PDF 页面处理离页后状态行不再停在“生成中”', () => 
 
 t('R30-26 跨窗口同毫秒下载时 job id 不会撞（撞了先到的任务杀不掉）', () => {
   const view = srcText('js/tools/media/ffmpeg-setup.js');
-  const main = srcText('ipc/media-ffmpeg.js');
+  const main = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：渲染层 id 的随机后缀范围太窄。两个窗口同一毫秒点击时
    * Date.now 相同、dlReqSeq 各自从 01 开始也相同，只剩随机数能区分；
    * 只有 100 种取值时撞的概率 1/100，而主进程 jobs.set 是覆盖语义。 */

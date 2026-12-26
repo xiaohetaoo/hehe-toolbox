@@ -120,7 +120,7 @@ t('S1-2 视频压制与转码的 scale 参数结构必须与测试一致', () =>
    * 【为什么这条是参数级而不是行为级】它验的是"生成的命令行里那一段长什么样"；
    * 行为本身已由 S1-1 用真实 ffmpeg 验证。两条一起才能保证
    * 「实现生成的表达式」= 「S1-1 验证过的表达式」。 */
-  const s = srcText('ipc/media-ffmpeg.js');
+  const s = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   const want = "scale=w='min(${target},iw)':h='min(${target},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
   /* 压制分支用的是变量名 target，转码分支用的是 t —— 两种都要在 */
   /* 锁的是：压制分支的 scale 表达式与 S1-1 验证过的不一致（竖屏/放大复发）。 */

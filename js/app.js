@@ -144,8 +144,9 @@
     } catch (e) { toolOrder = {}; }
     applyUserData(fav, rec, hotkeys, toolOrder);
   }
+  let bootSnapshotMeta = null;
   function applyBootSnapshot(snap) {
-    return window.BootApply.snapshot(snap, {
+    const ok = window.BootApply.snapshot(snap, {
       keepAlive: applyKeepAliveLimit,
       user: (u) => {
         state.favorites = u.favorites; state.recents = u.recents;
@@ -155,6 +156,13 @@
         dangerousCaps = d.enabled; dangerousCapInfo = d.info; toolDanger = d.toolCaps;
       },
     });
+    if (ok) {
+      bootSnapshotMeta = {
+        lang: (snap && typeof snap.lang === 'string' && snap.lang) ? snap.lang : null,
+        health: (snap && snap.health && typeof snap.health === 'object' && !Array.isArray(snap.health)) ? snap.health : null,
+      };
+    }
+    return ok;
   }
   async function toggleFavorite(toolId) {
     if (!Array.isArray(state.favorites)) state.favorites = [];
@@ -1387,41 +1395,33 @@ function renderModulePage(page, moduleId) {
     if (!ok) await loadBootFallback();
     return ok;
   }
-  async function reportStoreHealth() {
-    try {
-      const health = await invoke(Channels.CHANNELS.STORE.HEALTH);
-      if (health && health.ok === false) {
-        if (health.reason === 'future') toast(T('app.storeFuture', { version: health.futureVersion || '?' }), 'error', 120000);
-        else toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 120000);
-        console.error('[store] 数据文件异常。原因：', health.reason || 'corrupt', '原文件副本：', health.corruptCopy || '(无)', '当前数据文件：', health.file);
-      }
-    } catch (e) { /* 老版本主进程没有这条通道，忽略 */ }
+  async function reportStoreHealth() { try { applyStoreHealth(await invoke(Channels.CHANNELS.STORE.HEALTH)); } catch (e) { /* 老版本无此通道 */ } }
+  function applyStoreHealth(health) {
+    if (health && health.ok === false) {
+      if (health.reason === 'future') toast(T('app.storeFuture', { version: health.futureVersion || '?' }), 'error', 120000);
+      else toast(T('app.storeCorrupt', { name: health.corruptCopy ? health.corruptCopy.split(/[\\/]/).pop() : '同目录备份' }), 'error', 120000);
+      console.error('[store] 数据文件异常。原因：', health.reason || 'corrupt', '原文件副本：', health.corruptCopy || '(无)', '当前数据文件：', health.file);
+    }
+  }
+  async function applySavedLanguage(savedLang) {
+    if (!savedLang || savedLang === lang || !(window.i18n ? window.i18n.normalize(savedLang) : savedLang)) return;
+    if (window.AppExtras) await window.AppExtras.ensureLangReady(savedLang); applyLang(savedLang); applyLangLabels();
   }
   async function completeBoot() {
-    if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels });
-    render(); markBoot('home-rendered');
-    window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
-    await reportStoreHealth();
-    await syncSavedLanguage();
+    if (window.AppExtras) window.AppExtras.init({ Prefs, invoke, Channels }); render(); markBoot('home-rendered'); window.LazyLib.scheduleIdleFor(IS_STANDALONE, state.favorites, state.recents, R);
+    /* health 与语言随 boot:snapshot 带回，省两次串行 IPC；旧主进程缺字段时走原通道。 */
+    const meta = bootSnapshotMeta; bootSnapshotMeta = null;
+    if (meta && meta.health) applyStoreHealth(meta.health); else await reportStoreHealth();
+    if (meta && meta.lang !== null) await applySavedLanguage(meta.lang); else await syncSavedLanguage();
     markBoot('home-interactive'); postBoot.schedule();
   }
   document.addEventListener('DOMContentLoaded', async () => {
     const bootLang = readLangSync();
-    /* 打包版中文词典在核心包里，英文词典按需分片；英文用户等分片就绪再建壳，首帧不闪中文。 */
     if (bootLang === 'en' && window.AppExtras) await window.AppExtras.ensureLangReady('en');
     applyLang(bootLang); buildShell(); applyTheme(); bindUiPrefs(); bindStartupSubsystems();
     await resolveInitialBootData();
     if (IS_STANDALONE) { state.view = { type: 'tool', toolId: bootParams.tool }; state.tabs = [bootParams.tool]; setDocTitle(); }
     await completeBoot();
   });
-  async function syncSavedLanguage() {
-    try {
-      const savedLang = await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null);
-      if (savedLang && savedLang !== lang && (window.i18n ? window.i18n.normalize(savedLang) : savedLang)) {
-        if (window.AppExtras) await window.AppExtras.ensureLangReady(savedLang);
-        applyLang(savedLang);
-        applyLangLabels();
-      }
-    } catch (e) { /* 老版本主进程没有这条通道，忽略 */ }
-  }
+  async function syncSavedLanguage() { try { await applySavedLanguage(await invoke(Channels.CHANNELS.STORE.GET, 'settings.lang', null)); } catch (e) { /* 旧主进程无此通道 */ } }
 })();

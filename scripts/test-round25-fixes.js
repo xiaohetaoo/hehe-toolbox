@@ -165,7 +165,7 @@ t('R25-13 walkDir 的 maxDepth 先转有限非负整数', () => {
 });
 
 t('R25-14 音频剪辑/截帧/录制/转换的 ffmpeg 数值参数先归一', () => {
-  const media = srcText('ipc/media-ffmpeg.js');
+  const media = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   for (const needle of [
     'const ssNum = parseTimeSpec(ss',
     'const fadeInNum = (fadeIn == null',
@@ -273,7 +273,7 @@ t('R25-22 局域网 IP 解析拒绝空段，查重模式/HTTP 读取有上限', 
 });
 
 t('R25-23 媒体批处理先校验输出目录，再登记可取消任务', () => {
-  const media = srcText('ipc/media-ffmpeg.js');
+  const media = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   for (const marker of ['CH.TARGET.COMPRESS_AV', 'CH.FFMPEG.CONVERT', 'CH.FFMPEG.PRESS', 'CH.FFMPEG.DOWNLOAD']) {
     const seg = media.slice(media.indexOf(marker), media.indexOf(marker) + 2400);
     const guardAt = seg.indexOf('assertOutDir') >= 0 ? seg.indexOf('assertOutDir') : seg.indexOf('fsp.mkdir');

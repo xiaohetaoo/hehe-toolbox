@@ -37,6 +37,7 @@ const archiveProcess = require('../lib/archive-process') as {
 };
 const fsOps = require('../lib/fs-ops') as { placeUnique(src: string, parentAbs: string, name: string): Promise<string> };
 const tempNames = require('../lib/temp-names') as { sevenStagingDir(outDir: string): string };
+const { withFlow } = require('../lib/flow-state') as { withFlow: (name: string, fn: (flow: { dispatch: (event: string) => { ok: boolean }; can: (event: string) => boolean }) => Promise<{ outDir: string; entries: number }>) => Promise<{ outDir: string; entries: number }> };
 const archiveGuard = require('../lib/archive-guard') as {
   inspectEntries(entries: GuardEntry[]): Verdict;
   inspectSevenListing(stdout: string, archiveSize: number): Listed;
@@ -231,13 +232,13 @@ export = function register(ctx: SevenDeps) {
     return compressResult(out, split);
   });
   handle(CH.SEVEN.EXTRACT, async (e, opts: { archive?: string; password?: unknown; outDir?: string; uniqueOutDir?: boolean } | undefined) => {
+    return withFlow('archive-extract', async (flow) => {
+    flow.dispatch('validate');
     const { archive, password } = opts || {};
     let outDir = resolveOutDir(opts && opts.outDir);
     if (typeof outDir !== 'string' || !outDir.trim()) throw new Error('解压目标目录不能为空');
     const outProtected = pathGuard.isProtectedForModify(outDir);
-    if (outProtected.protected) {
-      throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
-    }
+    if (outProtected.protected) throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
     /* 以下辅助都定义在本 handler 内部：测试会把本段源码单独抽出来执行，
      * 所以不能引用 register 作用域里的函数（scanDirForGuard 由测试注入）。 */
     function resolveOutDir(raw: string | undefined): string | undefined {
@@ -319,12 +320,11 @@ export = function register(ctx: SevenDeps) {
         try { await fsp.rmdir(createdDirs[i]); } catch (e) {}
       }
     }
-    const bin = findSevenFull() || sevenZa;
-    if (!bin) throw new Error('未找到 7z 引擎');
+    const bin = findSevenFull() || sevenZa || (() => { throw new Error('未找到 7z 引擎'); })();
     const archivePath = archive as string;
     const listing = await runSeven(bin, ['l', '-slt', '-ba', '-sccUTF-8', '--', archivePath], { password });
     if (listing.code !== 0) throw new Error('无法读取压缩包目录：' + (listing.stderr || listing.stdout));
-    const declared = archiveGuard.inspectSevenListing(listing.stdout, (await fsp.stat(archivePath)).size);
+    const declared = archiveGuard.inspectSevenListing(listing.stdout as string, (await fsp.stat(archivePath)).size);
     const outDirExisted = fs.existsSync(outDir);
     await fsp.mkdir(outDir, { recursive: true });
 
@@ -337,16 +337,19 @@ export = function register(ctx: SevenDeps) {
        而用户常把压缩包解到 D:/E: 盘，此时 fsp.rename 会抛 EXDEV（跨设备链接不允许），
        等于「解压到非 C 盘」100% 失败。放在 outDir 下的隐藏目录即可同卷。 */
     const staging = tempNames.sevenStagingDir(outDir);
-    await fsp.mkdir(staging, { recursive: true });
     const movedTo: string[] = [];   // 已搬到 outDir 的目标路径，用于失败回滚
     const createdDirs: string[] = []; // 本次为合并新建的目录（catch 里要访问，必须声明在 try 外）
     try {
+      await fsp.mkdir(staging, { recursive: true });
+      flow.dispatch('extract');
       const args = ['x', '-y', '-bd', '-o' + staging, archivePath];
       const r = await runSeven(bin, args, { password, outputDir: staging });
       if (r.code !== 0) throw new Error('解压失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
+      flow.dispatch('verify');
       const verdict = await verifyExtracted(staging, declared);
       if (!outDirExisted) createdDirs.push(path.resolve(outDir));
       const moved = await placeExtractEntries(verdict.entries, staging, outDir, createdDirs, movedTo);
+      flow.dispatch('complete');
       return { outDir, entries: moved };
     } catch (err) {
       await rollbackExtract(staging, movedTo, createdDirs);
@@ -354,6 +357,7 @@ export = function register(ctx: SevenDeps) {
     } finally {
       try { await fsp.rm(staging, { recursive: true, force: true }); } catch (err) {}
     }
+    });
   });
 
   /* 【反向导出】被其他域共用的实现。复制一份会让两处实现分叉，

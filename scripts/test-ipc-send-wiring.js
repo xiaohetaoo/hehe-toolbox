@@ -34,7 +34,7 @@ const { t, done, assert, srcText } = require('./lib/harness');
 
 t('W1 media-ffmpeg 不再从 ctx 取 send', () => {
   /* 锁的是：进度事件全发主窗口、独立窗进度条不动那条回归。 */
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 只查解构语句里有没有 send —— 注释里提到 send 是正常的（本文件就有
    * 大段解释），剥注释后不会误伤。 */
   /* 锁的是：模块从 ctx 取 send —— 那是不看 ALS 的旧实现，进度只会发主窗。 */

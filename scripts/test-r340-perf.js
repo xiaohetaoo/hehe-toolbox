@@ -205,11 +205,13 @@ t('R340-5 启动基准：细分阶段差值、预算门禁与可见模式接线'
   assert.ok(bench.METRICS.some((m) => m[0] === 'home-interactive'));
   assert.ok(bench.DERIVED.some((m) => m[0] === 'total-to-interactive'));
   const budget = require('./perf-budget.json');
+  const base = budget.baseline;
   const passSummary = {};
-  for (const [name, rule] of Object.entries(budget.startupMs)) passSummary[name] = { median: rule.median, p90: rule.median };
-  assert.deepStrictEqual(bench.checkGate(passSummary), []);
-  const over = Object.assign({}, passSummary, { 'ready-to-show': { median: budget.startupMs['ready-to-show'].median + 1, p90: 1 } });
-  assert.ok(bench.checkGate(over).some((x) => x.includes('ready-to-show')));
+  for (const name of Object.keys(base.startupP50Ms)) passSummary[name] = { median: base.startupP50Ms[name], p90: base.startupP90Ms[name] };
+  assert.deepStrictEqual(bench.checkGate(passSummary), [], '基线内样本应通过门禁');
+  const limit = Math.ceil(base.startupP50Ms['ready-to-show'] * (1 + base.noiseTolerancePct / 100));
+  const over = Object.assign({}, passSummary, { 'ready-to-show': { median: limit + 1, p90: base.startupP90Ms['ready-to-show'] } });
+  assert.ok(bench.checkGate(over).some((x) => x.includes('ready-to-show')), '超过基线+噪声容差应被拦截');
   const src = readRaw('scripts/bench-startup.js');
   /* 锁的是：基准退回全量冒烟/只测隐藏窗，测不到真实启动与可见首帧。 */
   assert.ok(src.includes('HEHE_BENCH'), '基准应使用轻量 HEHE_BENCH 模式');

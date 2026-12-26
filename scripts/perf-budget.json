@@ -15,30 +15,43 @@
     "hash-text-2mb": 2500,
     "chunk-render-first-batch-5000": 250
   },
+  "responsiveness": {
+    "observeMs": 5000,
+    "maxLongTaskMs": 100,
+    "tbtP90Ms": 200,
+    "idleEventLoopMaxMs": 80,
+    "backgroundEventLoopP99Ms": 50,
+    "clickP75Ms": 100,
+    "clickP95Ms": 250,
+    "cancelConfirmP95Ms": 100,
+    "cooperativeStopMaxMs": 500,
+    "externalProcessKillMaxMs": 2000,
+    "note": "正常态：scripts/bench-responsiveness.js 默认可见窗口（--hidden 仅观测长任务并跳过点击预算），首屏可交互后观测 5 秒；事件循环延迟按单次 tick 超出 interval 的部分统计，避免计时器相位漂移误报；预热进程延后至 6 秒避开观测窗口。压力态与取消/停止/外部进程终止：scripts/test-responsiveness-budget.js 实测（20 次取消、abort 清理、真实子进程 taskkill、2 个并行后台重任务下事件循环 P99<=50ms）。"
+  },
   "startupMs": {
     "store-loaded": {
       "median": 1200,
       "p90": 1800
     },
     "ready-to-show": {
-      "median": 1500,
-      "p90": 2200
+      "median": 1450,
+      "p90": 1600
     },
     "renderer-loaded": {
-      "median": 1400,
-      "p90": 2000
+      "median": 1450,
+      "p90": 1600
     },
     "home-rendered": {
-      "median": 1200,
-      "p90": 1800
+      "median": 1450,
+      "p90": 1600
     },
     "home-interactive": {
-      "median": 1600,
-      "p90": 2400
+      "median": 1500,
+      "p90": 1650
     },
     "window-to-ready": {
-      "median": 1000,
-      "p90": 1500
+      "median": 1250,
+      "p90": 1400
     },
     "ready-to-home": {
       "median": 300,
@@ -49,8 +62,8 @@
       "p90": 800
     },
     "total-to-interactive": {
-      "median": 1800,
-      "p90": 2600
+      "median": 1500,
+      "p90": 1650
     }
   },
   "baseline": {
@@ -63,32 +76,64 @@
     "stageTargetP90DropPct": 10,
     "startupP50Ms": {
       "electron-loaded": 2,
-      "deps-loaded": 52,
-      "app-ready": 233,
-      "store-loaded": 239,
-      "ready-to-show": 1446,
-      "renderer-loaded": 1448,
-      "home-rendered": 1459,
-      "home-interactive": 1491,
-      "window-to-ready": 1171,
-      "ready-to-home": 14,
-      "home-to-interactive": 32,
-      "total-to-interactive": 1491
+      "deps-loaded": 44,
+      "app-ready": 107,
+      "store-loaded": 109,
+      "ready-to-show": 1246,
+      "renderer-loaded": 1248,
+      "home-rendered": 1259,
+      "home-interactive": 1281,
+      "window-to-ready": 1104,
+      "ready-to-home": 12,
+      "home-to-interactive": 22,
+      "total-to-interactive": 1281
     },
     "startupP90Ms": {
-      "electron-loaded": 3,
-      "deps-loaded": 54,
-      "app-ready": 239,
-      "store-loaded": 242,
-      "ready-to-show": 1463,
-      "renderer-loaded": 1464,
-      "home-rendered": 1476,
-      "home-interactive": 1508,
-      "window-to-ready": 1186,
-      "ready-to-home": 15,
-      "home-to-interactive": 33,
-      "total-to-interactive": 1508
+      "electron-loaded": 2,
+      "deps-loaded": 48,
+      "app-ready": 115,
+      "store-loaded": 119,
+      "ready-to-show": 1319,
+      "renderer-loaded": 1321,
+      "home-rendered": 1331,
+      "home-interactive": 1353,
+      "window-to-ready": 1162,
+      "ready-to-home": 13,
+      "home-to-interactive": 22,
+      "total-to-interactive": 1353
     },
-    "note": "2026-12-25 固定本机 10 轮隐藏窗口基线；阶段目标为 total-to-interactive P90 相对 1508ms 降 10% 至 <=1357ms（含 10% 噪声容差判定，即 <=1493ms 才视为未退化），两周复测后再收紧。"
-  }
+    "note": "R439 启动优化后复测（注册 IPC 移到建窗后并行 + 首屏 health/lang 随 boot:snapshot 返回）：total-to-interactive P50 1491->1281ms（-14.1%）、P90 1508->1353ms（-10.3%），达到 <=1357ms 阶段目标；基线按新实测收紧，原基线保存在 previousBaseline 供审计。",
+    "previousBaseline": {
+      "startupP50Ms": {
+        "electron-loaded": 2,
+        "deps-loaded": 52,
+        "app-ready": 233,
+        "store-loaded": 239,
+        "ready-to-show": 1446,
+        "renderer-loaded": 1448,
+        "home-rendered": 1459,
+        "home-interactive": 1491,
+        "window-to-ready": 1171,
+        "ready-to-home": 14,
+        "home-to-interactive": 32,
+        "total-to-interactive": 1491
+      },
+      "startupP90Ms": {
+        "electron-loaded": 3,
+        "deps-loaded": 54,
+        "app-ready": 239,
+        "store-loaded": 242,
+        "ready-to-show": 1463,
+        "renderer-loaded": 1464,
+        "home-rendered": 1476,
+        "home-interactive": 1508,
+        "window-to-ready": 1186,
+        "ready-to-home": 15,
+        "home-to-interactive": 33,
+        "total-to-interactive": 1508
+      },
+      "note": "2026-12-25 固定本机 10 轮隐藏窗口基线；阶段目标为 total-to-interactive P90 相对 1508ms 降 10% 至 <=1357ms（含 10% 噪声容差判定，即 <=1493ms 才视为未退化），两周复测后再收紧。"
+    }
+  },
+  "startupMsNote": "正常态启动门禁优先使用 baseline.startupP50Ms/P90Ms + noiseTolerancePct（默认 10%）；startupMs 仅作为无基线环境的绝对兜底预算，数值按 R439 实测上调。"
 }

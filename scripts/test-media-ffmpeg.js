@@ -19,13 +19,16 @@ const fs = require('fs');
 
 const assert = require('assert');
 
-const { t, done, readMain, readTree } = require('./lib/harness');
+const { t, done, readMain, readTree, srcText } = require('./lib/harness');
 /* segFromHandler 统一到 scripts/lib/seg-from-handler.js —— 见那里的文件头说明。 */
 const { segFromHandler, handlerIndex, invokeIndex } = require('./lib/seg-from-handler');
 const ROOT = path.join(__dirname, '..');
 const stripComments = require('../lib/src-scan').stripComments;
 
 const mainSrc = readMain({ raw: true });
+/* 媒体域拆成主文件与两个按需注册子模块后，handler 的书写顺序需按主文件→编码工具→录制拼接，避免全局按文件名排序把 ffmpeg:frames 排到 ffmpeg:convert 之前。 */
+const mediaSrc = ['ipc/media-ffmpeg.js', 'ipc/media-encode-tools.js', 'ipc/media-rec.js']
+  .map((f) => srcText(f, { raw: true })).join('\n');
 
 /* ---------------- 以下助手随 round13 的用例一起迁来 ----------------
  * extractGifTarget：从 rec:stop 的实现里抽出 GIF 目标名计算那一段，
@@ -89,7 +92,7 @@ t('9c target:compress-av 与 office:convert 都不再用裸 fsp.rename 提交结
 /* ==================== 10. WAV / FLAC 不能再把视频流塞进去 ==================== */
 
 t('10 音视频转换：所有纯音频容器都必须加 -vn（判据只能有一份）', () => {
-  const seg = mainSrc.slice(handlerIndex(mainSrc, 'ffmpeg:convert'), handlerIndex(mainSrc, 'ffmpeg:frames'));
+  const seg = mediaSrc.slice(handlerIndex(mediaSrc, 'ffmpeg:convert'), handlerIndex(mediaSrc, 'ffmpeg:frames'));
   /* 取值：把 -vn 的判定条件与 isAudioOut 的定义都抓出来比对 */
   /* 锁的是：「10 音视频转换：所有纯音频容器都必须加 -vn（判据只能有一份）」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），

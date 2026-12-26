@@ -26,7 +26,7 @@ const imgPick = require('../lib/img-pick');
  * 这里只保留一条"实现没退回旧写法"的守卫 —— 旧写法 `scale=N:-2` 会
  * 放大竖屏（实测输出 1920×3414），是这条回归的原始形态。 */
 t('D1-1 视频压制不得退回会放大的旧 scale 写法', () => {
-  const s = srcText('ipc/media-ffmpeg.js');
+  const s = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：退回 `scale=${opts.scale}:-2`（竖屏被拉宽、小源被放大）。 */
   assert.ok(!/scale=\$\{opts\.scale\}:-2/.test(s),
     '仍存在会放大的旧写法 scale=${opts.scale}:-2');

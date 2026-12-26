@@ -89,4 +89,15 @@ t('PERF-BUDGET-5 启动耗时预算表与基准指标一致', () => {
   assert.ok(bench.includes('--gate'), 'bench-startup 缺少 --gate 预算强制入口');
 });
 
+t('PERF-BUDGET-6 启动门禁按基线+噪声容差判定，无基线时才退回绝对预算', () => {
+  const { checkGate } = require('./bench-startup.js');
+  const withBase = { baseline: { noiseTolerancePct: 10, startupP50Ms: { 'home-rendered': 1000 }, startupP90Ms: { 'home-rendered': 1100 } } };
+  assert.strictEqual(checkGate({ 'home-rendered': { median: 1100, p90: 1210 } }, withBase).length, 0, '基线 110% 以内应放行');
+  assert.ok(checkGate({ 'home-rendered': { median: 1101, p90: 1210 } }, withBase).length === 1, 'P50 超过基线+10% 应拦截');
+  assert.ok(checkGate({ 'home-rendered': { median: 1000, p90: 1211 } }, withBase).length === 1, 'P90 超过基线+10% 应拦截');
+  const fallback = { startupMs: { x: { median: 100, p90: 200 } } };
+  assert.strictEqual(checkGate({ x: { median: 100, p90: 200 } }, fallback).length, 0);
+  assert.ok(checkGate({ x: { median: 101, p90: 200 } }, fallback).length === 1, '无基线时退回绝对值预算');
+});
+
 done();

@@ -128,6 +128,28 @@ t('R349-3 首屏可交互后监测事件循环延迟并写入启动报告', asyn
   SP.resetStartupProfilerState();
 });
 
+t('R349-3b 事件循环延迟按单次间隔超出量统计，不累积正常计时器相位漂移', () => {
+  let clock = 0;
+  const intervals = [];
+  const setTimer = (fn, ms) => { const h = { fn, ms, cleared: false }; intervals.push(h); return h; };
+  let result = null;
+  SP.createPostInteractiveMonitor({
+    durationMs: 2000, intervalMs: 500, now: () => clock, setTimer, clearTimer: (h) => { h.cleared = true; },
+    onDone: (s) => { result = s; },
+  });
+  const fn = intervals[0].fn;
+  /* 每轮稳定晚 10ms：真实单次延迟是 10ms；旧的累计口径会得到 10/20/30/40。 */
+  clock = 510; fn();
+  clock = 1020; fn();
+  clock = 1530; fn();
+  clock = 2040; fn();
+  assert.ok(result);
+  assert.strictEqual(result.ticks, 4);
+  assert.strictEqual(result.maxDelayMs, 10);
+  assert.strictEqual(result.avgLagMs, 10);
+  SP.resetStartupProfilerState();
+});
+
 t('R349-4 任务中心并发上限、取消令牌与取消立即生效', async () => {
   const fake = fakeClock();
   const events = [];

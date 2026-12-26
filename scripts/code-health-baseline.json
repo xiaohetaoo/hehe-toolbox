@@ -1,11 +1,11 @@
 {
   "ipc/fs-ops.js": {
-    "lines": 1534,
+    "lines": 633,
     "over": 0,
     "max": 15
   },
   "ipc/media-ffmpeg.js": {
-    "lines": 1566,
+    "lines": 776,
     "over": 0,
     "max": 15
   },
@@ -13,10 +13,5 @@
     "lines": 1428,
     "over": 0,
     "max": 15
-  },
-  "js/i18n-dict.js": {
-    "lines": 1754,
-    "over": 0,
-    "max": 3
   }
 }

@@ -92,10 +92,45 @@ async function captureAll(w) {
   const views = [{ key: 'home', expr: "App.showView({type:'home'})" }, { key: 'fav', expr: "App.showView({type:'fav'})" },
     { key: 'settings', expr: "App.showView({type:'settings'})" }];
   for (const id of mods) views.push({ key: 'module-' + id, expr: "App.showView({type:'module',moduleId:" + JSON.stringify(id) + "})" });
+  /* 固定 100% 缩放、浅色 13 视图之外，核心 3 个视图再拍深色基线；
+   * 其他缩放/高 DPI 由 test-ui-a11y-visual 的结构断言覆盖，不做像素基线。 */
+  const darkId = mods[0] || 'file-tools';
+  const darkViews = [
+    { key: 'dark-home', readyKey: 'home', theme: 'dark', expr: "App.showView({type:'home'})" },
+    { key: 'dark-settings', readyKey: 'settings', theme: 'dark', expr: "App.showView({type:'settings'})" },
+    { key: 'dark-module-' + darkId, readyKey: 'ANY', theme: 'dark', expr: "App.showView({type:'module',moduleId:" + JSON.stringify(darkId) + "})" },
+  ];
+  async function stableCapture() {
+    const frameDiff = (a, b) => {
+      const x = a.toBitmap(), y = b.toBitmap();
+      if (x.length !== y.length) return 1;
+      let changed = 0, n = 0;
+      for (let i = 0; i + 3 < x.length; i += 4 * 53) {
+        n++;
+        if (Math.abs(x[i] - y[i]) > 16 || Math.abs(x[i + 1] - y[i + 1]) > 16 || Math.abs(x[i + 2] - y[i + 2]) > 16) changed++;
+      }
+      return changed / Math.max(1, n);
+    };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    /* 隐藏窗口的 capturePage 偶发拿到上一帧/未合成帧（实测 home 8.44% 差异，全量并发跑时更明显）；
+     * 连续两帧采样差 <1.5% 才交出，否则重试到 6 次，避免用不稳定的帧误报产品回归。 */
+    let prev = await w.webContents.capturePage();
+    for (let k = 0; k < 6; k++) {
+      await sleep(140);
+      try { w.webContents.invalidate(); } catch (e) {}
+      await sleep(140);
+      const cur = await w.webContents.capturePage();
+      if (frameDiff(prev, cur) < 0.015) return cur;
+      prev = cur;
+    }
+    return prev;
+  }
+  await stableCapture();
   const shots = [];
-  for (const v of views) {
+  for (const v of views.concat(darkViews)) {
+    if (v.theme === 'dark') await w.webContents.executeJavaScript("document.documentElement.setAttribute('data-theme','dark');true", true);
     await w.webContents.executeJavaScript('Promise.resolve(' + v.expr + ').then(function(){return true})', true);
-    const ready = READY[v.key] || ANY_MODULE;
+    const ready = v.readyKey === 'ANY' ? ANY_MODULE : (READY[v.readyKey || v.key] || ANY_MODULE);
     const sigExpr = "(function(){var r=(" + ready + ");var p=" + ACTIVE + ";return String(r)+'|'+(p?p.querySelectorAll('*').length:0)+'|'+(p?(p.textContent||'').length:0)})()";
     let lastSig = '', same = 0, isReady = false;
     for (let i = 0; i < 80; i++) {
@@ -109,9 +144,7 @@ async function captureAll(w) {
     await new Promise((r) => setTimeout(r, 300));
     /* 等真正出帧再截图：隐藏窗口的 capturePage 有时拿到上一页/空白合成帧（实测 home 偶发 2.69%~8.06% 差异且整页内容缺失）。与工具页基线相同的做法：两次 rAF + invalidate + 短等待。 */
     try { await w.webContents.executeJavaScript("new Promise(function(r){var done=false;function fin(){if(!done){done=true;r(true)}}requestAnimationFrame(function(){requestAnimationFrame(fin)});setTimeout(fin,500)})", true); } catch (e) {}
-    try { w.webContents.invalidate(); } catch (e) {}
-    await new Promise((r) => setTimeout(r, 200));
-    const img = await w.webContents.capturePage();
+    const img = await stableCapture();
     const png = img.toPNG();
     const file = path.join(OUT_DIR, v.key + '.png');
     fs.writeFileSync(file, png);
@@ -225,12 +258,16 @@ for (const shot of shots) {
     blank.push(shot.key + ' ' + png.width + 'x' + png.height + ' range=' + st.range + ' mean=' + Math.round(st.mean));
   }
 }
-chk('P1 13 个视图像素截图尺寸一致且非空白（' + shots.length + ' 张）', shots.length === 13 && blank.length === 0,
+chk('P1 16 个视图像素截图尺寸一致且非空白（13 浅色 + 3 深色，' + shots.length + ' 张）', shots.length === 16 && blank.length === 0,
   'shots=' + shots.length + ' ' + blank.slice(0, 5).join('；'));
 
 if (UPDATE) {
-  fs.rmSync(BASELINE_DIR, { recursive: true, force: true });
+  /* 保留目录里的 说明.md 等非图片文档，只替换/清理 PNG 基线。 */
   fs.mkdirSync(BASELINE_DIR, { recursive: true });
+  const keepKeys = new Set(shots.map((s) => s.key + '.png'));
+  for (const name of fs.readdirSync(BASELINE_DIR)) {
+    if (name.endsWith('.png') && !keepKeys.has(name)) fs.rmSync(path.join(BASELINE_DIR, name), { force: true });
+  }
   for (const shot of shots) fs.copyFileSync(shot.file, path.join(BASELINE_DIR, shot.key + '.png'));
   const manifest = { schemaVersion: 1, size: SIZE, diffLimit: DIFF_LIMIT, shots: shots.map((s) => s.key) };
   fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
@@ -246,7 +283,7 @@ if (UPDATE) {
     const actual = shots.map((s) => s.key);
     const missing = expected.filter((k) => !actual.includes(k));
     const extra = actual.filter((k) => !expected.includes(k));
-    chk('P2 像素截图基线清单一致（13 个视图）', missing.length === 0 && extra.length === 0,
+    chk('P2 像素截图基线清单一致（16 个视图：13 浅色 + 3 深色）', missing.length === 0 && extra.length === 0,
       '缺少=' + missing.join(',') + ' 多出=' + extra.join(','));
     const diffs = [];
     for (const shot of shots) {
@@ -258,7 +295,7 @@ if (UPDATE) {
       const cmp = comparePng(a, b);
       if (!cmp.ok) diffs.push(shot.key + ' ' + (cmp.reason || ((cmp.ratio * 100).toFixed(2) + '%')) );
     }
-    chk('P3 13 个视图逐像素与基线一致（容差 0.5%）', diffs.length === 0, diffs.slice(0, 6).join('；'));
+    chk('P3 16 个视图逐像素与基线一致（容差 0.5%，含 100% 缩放深色核心页）', diffs.length === 0, diffs.slice(0, 6).join('；'));
   }
 }
 

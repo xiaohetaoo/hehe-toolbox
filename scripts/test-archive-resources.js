@@ -27,11 +27,11 @@ function extractor(runSeven) {
     extractFn(source, 'async function uniqueTarget(') + ';return uniqueTarget;')(
     path, pathGuard, async p => fs.existsSync(p));
   new Function('handle', 'CH', 'findSevenFull', 'sevenZa', 'fsp', 'tempNames', 'runSeven',
-    'archiveGuard', 'pathGuard', 'path', 'uniqueTarget', 'fsOps', 'fs',
+    'archiveGuard', 'pathGuard', 'path', 'uniqueTarget', 'fsOps', 'fs', 'withFlow',
     extractFn(source, 'async function scanDirForGuard(') + '\n' + segFromHandler(source, 'seven:extract') + ');')(
     (ch, fn) => { extract = fn; }, CH, () => require('7zip-bin').path7za, null, fs.promises,
     require('../lib/temp-names'), runSeven, guard, pathGuard, path, uniqueTarget,
-    require('../lib/fs-ops'), fs);
+    require('../lib/fs-ops'), fs, require('../lib/flow-state').withFlow);
   return extract;
 }
 function zipExtractor() {
@@ -236,6 +236,19 @@ t('AP-B1 extractLimited 伪子进程：synch spawn 失败、stderr 累积、erro
   } finally {
     rmDir(root);
   }
+});
+
+t('zip 条目重名编号：目录冲突编号、文件冲突保留扩展名并对大小写去重', () => {
+  const { makeUniqueZipEntryName } = require('../lib/zip-entry-names');
+  const names = makeUniqueZipEntryName();
+  assert.strictEqual(names.uniqEntryDir('Dir'), 'Dir');
+  assert.strictEqual(names.uniqEntryDir('dir'), 'dir(1)');
+  assert.strictEqual(names.uniqueFileName('a.txt'), 'a.txt');
+  assert.strictEqual(names.uniqueFileName('A.TXT'), 'A(1).TXT');
+  assert.strictEqual(names.uniqueFileName('.env'), '.env');
+  assert.strictEqual(names.uniqueFileName('.env'), '.env(1)');
+  assert.strictEqual(names.uniqueFileName('noext'), 'noext');
+  assert.strictEqual(names.uniqueFileName('noext'), 'noext(1)');
 });
 
 done();

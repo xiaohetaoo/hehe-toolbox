@@ -123,7 +123,7 @@ export function createDirAclHelpers(deps: HelperDeps) {
 
     async function cleanGoneDir(dstDir: string, entName: string): Promise<void> {
       const dstDirGone = path.join(dstDir, entName);
-      try { const left = await fsp.readdir(dstDirGone); if (left.length === 0) await fsp.rm(dstDirGone, { force: true }); } catch (e2) { /* 已经不在/没权限：不影响搬运，忽略即可 */ }
+      try { const left = await fsp.readdir(dstDirGone); if (left.length === 0) await fsp.rm(dstDirGone, { recursive: true, force: true }); } catch (e2) { /* 已经不在/没权限：不影响搬运，忽略即可 */ }
     }
     async function copyOneFile(srcChild: string, dstChild: string, childRel: string): Promise<void> {
       try { await fsp.copyFile(srcChild, dstChild); stats.files++; } catch (err) {

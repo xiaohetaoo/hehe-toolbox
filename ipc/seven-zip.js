@@ -23,6 +23,7 @@ const pathGuard = require('../lib/path-guard');
 const archiveProcess = require('../lib/archive-process');
 const fsOps = require('../lib/fs-ops');
 const tempNames = require('../lib/temp-names');
+const { withFlow } = require('../lib/flow-state');
 const archiveGuard = require('../lib/archive-guard');
 module.exports = function register(ctx) {
     const { handle, runCmd, } = ctx;
@@ -233,151 +234,154 @@ module.exports = function register(ctx) {
         return compressResult(out, split);
     });
     handle(CH.SEVEN.EXTRACT, async (e, opts) => {
-        const { archive, password } = opts || {};
-        let outDir = resolveOutDir(opts && opts.outDir);
-        if (typeof outDir !== 'string' || !outDir.trim())
-            throw new Error('解压目标目录不能为空');
-        const outProtected = pathGuard.isProtectedForModify(outDir);
-        if (outProtected.protected) {
-            throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
-        }
-        /* 以下辅助都定义在本 handler 内部：测试会把本段源码单独抽出来执行，
-         * 所以不能引用 register 作用域里的函数（scanDirForGuard 由测试注入）。 */
-        function resolveOutDir(raw) {
-            if (!(opts && opts.uniqueOutDir))
-                return raw;
-            /* 超级拖拽的「解压到旁边文件夹」默认不覆盖、也不把新内容混进
-             * 用户已有的同名目录：存在就依次找 name (1)、name (2)。旧调用方
-             * 不传这个标志，行为保持不变。 */
-            const base = raw;
-            let cur = base;
-            let found = !fs.existsSync(cur);
-            for (let i = 1; i <= 100 && !found; i++) {
-                cur = base + ' (' + i + ')';
-                found = !fs.existsSync(cur);
-            }
-            if (!found)
-                throw new Error('无法为解压目录找到不重名的位置：' + base);
-            return cur;
-        }
-        async function verifyExtracted(staging, declared) {
-            // 预检：解出来的条目也要过一遍安全判定（防 7z 里藏的穿越/设备名条目）
-            const scanned = await scanDirForGuard(staging);
-            const verdict = archiveGuard.inspectEntries(scanned);
-            const declaredFiles = new Map(declared.entries.filter(entry => !entry.isDir).map(entry => [entry.name.replace(/\\/g, '/'), entry.size]));
-            const actualFiles = verdict.entries.filter(entry => !entry.isDir);
-            if (actualFiles.length !== declaredFiles.size || actualFiles.some(entry => declaredFiles.get(entry.name) !== entry.size)) {
-                throw new Error('解压后的文件清单或大小与预检不一致，已拒绝提交');
-            }
-            // 同 1314 行：inspectEntries 只 return ok:true 或 throw，此处为防御性死代码
-            if (!verdict.ok)
-                throw new Error('解压内容预检未通过');
-            return verdict;
-        }
-        async function placeExtractEntries(entries, staging, targetDir, createdDirs, movedTo) {
-            /* 目录条目与文件条目必须路由到同一个父目录：
-               若目录 sub/ 因冲突改名为 sub(1)/，而文件 sub/b.txt 仍写进原来的 sub/，
-               归档内容就会混进用户已有目录（zip:extract 那边踩过同样的坑）。
-               所以：目录条目一律不改名（已存在就复用），只有文件冲突才编号。 */
-            const dirFor = async (rel) => {
-                return pathGuard.ensureDirectoryInsideTracked(targetDir, rel, createdDirs);
-            };
-            let moved = 0;
-            for (const ent of entries) {
-                const src = archiveGuard.resolveTarget(staging, ent.name);
-                if (ent.isDir) {
-                    await dirFor(ent.name);
-                    continue;
+        return withFlow('archive-extract', async (flow) => {
+            flow.dispatch('validate');
+            const { archive, password } = opts || {};
+            let outDir = resolveOutDir(opts && opts.outDir);
+            if (typeof outDir !== 'string' || !outDir.trim())
+                throw new Error('解压目标目录不能为空');
+            const outProtected = pathGuard.isProtectedForModify(outDir);
+            if (outProtected.protected)
+                throw pathGuard.err('PROTECTED_TARGET', '拒绝解压到受保护位置：' + outProtected.reason);
+            /* 以下辅助都定义在本 handler 内部：测试会把本段源码单独抽出来执行，
+             * 所以不能引用 register 作用域里的函数（scanDirForGuard 由测试注入）。 */
+            function resolveOutDir(raw) {
+                if (!(opts && opts.uniqueOutDir))
+                    return raw;
+                /* 超级拖拽的「解压到旁边文件夹」默认不覆盖、也不把新内容混进
+                 * 用户已有的同名目录：存在就依次找 name (1)、name (2)。旧调用方
+                 * 不传这个标志，行为保持不变。 */
+                const base = raw;
+                let cur = base;
+                let found = !fs.existsSync(cur);
+                for (let i = 1; i <= 100 && !found; i++) {
+                    cur = base + ' (' + i + ')';
+                    found = !fs.existsSync(cur);
                 }
-                const parentRel = path.dirname(ent.name);
-                const parentAbs = await dirFor(parentRel || '.');
-                /* 只有文件需要唯一化；目录层已确定，文件落进对应目录。
-                 * 【必须走排他占位】原来的 uniqueTarget + fsp.rename 是
-                 * 「先查存在、再改名」，而 Windows 的 rename 会覆盖已存在的目标：
-                 * 两步之间出现的同名文件被静默覆盖，回滚还会把覆盖后的内容搬走。
-                 * fsOps.placeUnique 用 open('wx') 先占名字，只可能覆盖自己刚建的空文件。 */
-                const dst = await fsOps.placeUnique(src, parentAbs, path.basename(ent.name));
-                movedTo.push(dst);
-                moved++;
+                if (!found)
+                    throw new Error('无法为解压目录找到不重名的位置：' + base);
+                return cur;
             }
-            return moved;
-        }
-        async function rollbackExtract(staging, movedTo, createdDirs) {
-            /* 合并阶段失败：把已经搬出去的条目**搬回 staging**，让 outDir 不留半成品。
-             * 【为什么是「搬回」而不是「删掉」】
-             * 原实现直接 fsp.rm(dst)。dst 是 uniqueTarget 生成的新名字，正常情况下
-             * 删掉它就是删掉我们刚解出来的那份，没问题。但「正常情况下」这个前提
-             * 一旦不成立（uniqueTarget 的存在性判断因权限/瞬时错误返回了「不存在」，
-             * 而文件其实在），rm 删掉的就是**用户原有的文件** —— 解压失败不但没保护
-             * 现场，反而毁数据。搬回 staging 则两种情形都安全：是我们的就还给 staging
-             * 由 finally 清掉，是用户的就物归原位（改名回去，内容不动）。
-             * 失败也只影响这一次清理，不影响已经抛出去的原始错误。 */
-            for (const dst of movedTo.reverse()) {
+            async function verifyExtracted(staging, declared) {
+                // 预检：解出来的条目也要过一遍安全判定（防 7z 里藏的穿越/设备名条目）
+                const scanned = await scanDirForGuard(staging);
+                const verdict = archiveGuard.inspectEntries(scanned);
+                const declaredFiles = new Map(declared.entries.filter(entry => !entry.isDir).map(entry => [entry.name.replace(/\\/g, '/'), entry.size]));
+                const actualFiles = verdict.entries.filter(entry => !entry.isDir);
+                if (actualFiles.length !== declaredFiles.size || actualFiles.some(entry => declaredFiles.get(entry.name) !== entry.size)) {
+                    throw new Error('解压后的文件清单或大小与预检不一致，已拒绝提交');
+                }
+                // 同 1314 行：inspectEntries 只 return ok:true 或 throw，此处为防御性死代码
+                if (!verdict.ok)
+                    throw new Error('解压内容预检未通过');
+                return verdict;
+            }
+            async function placeExtractEntries(entries, staging, targetDir, createdDirs, movedTo) {
+                /* 目录条目与文件条目必须路由到同一个父目录：
+                   若目录 sub/ 因冲突改名为 sub(1)/，而文件 sub/b.txt 仍写进原来的 sub/，
+                   归档内容就会混进用户已有目录（zip:extract 那边踩过同样的坑）。
+                   所以：目录条目一律不改名（已存在就复用），只有文件冲突才编号。 */
+                const dirFor = async (rel) => {
+                    return pathGuard.ensureDirectoryInsideTracked(targetDir, rel, createdDirs);
+                };
+                let moved = 0;
+                for (const ent of entries) {
+                    const src = archiveGuard.resolveTarget(staging, ent.name);
+                    if (ent.isDir) {
+                        await dirFor(ent.name);
+                        continue;
+                    }
+                    const parentRel = path.dirname(ent.name);
+                    const parentAbs = await dirFor(parentRel || '.');
+                    /* 只有文件需要唯一化；目录层已确定，文件落进对应目录。
+                     * 【必须走排他占位】原来的 uniqueTarget + fsp.rename 是
+                     * 「先查存在、再改名」，而 Windows 的 rename 会覆盖已存在的目标：
+                     * 两步之间出现的同名文件被静默覆盖，回滚还会把覆盖后的内容搬走。
+                     * fsOps.placeUnique 用 open('wx') 先占名字，只可能覆盖自己刚建的空文件。 */
+                    const dst = await fsOps.placeUnique(src, parentAbs, path.basename(ent.name));
+                    movedTo.push(dst);
+                    moved++;
+                }
+                return moved;
+            }
+            async function rollbackExtract(staging, movedTo, createdDirs) {
+                /* 合并阶段失败：把已经搬出去的条目**搬回 staging**，让 outDir 不留半成品。
+                 * 【为什么是「搬回」而不是「删掉」】
+                 * 原实现直接 fsp.rm(dst)。dst 是 uniqueTarget 生成的新名字，正常情况下
+                 * 删掉它就是删掉我们刚解出来的那份，没问题。但「正常情况下」这个前提
+                 * 一旦不成立（uniqueTarget 的存在性判断因权限/瞬时错误返回了「不存在」，
+                 * 而文件其实在），rm 删掉的就是**用户原有的文件** —— 解压失败不但没保护
+                 * 现场，反而毁数据。搬回 staging 则两种情形都安全：是我们的就还给 staging
+                 * 由 finally 清掉，是用户的就物归原位（改名回去，内容不动）。
+                 * 失败也只影响这一次清理，不影响已经抛出去的原始错误。 */
+                for (const dst of movedTo.reverse()) {
+                    try {
+                        const back = path.join(staging, path.basename(dst));
+                        await fsp.rename(dst, back);
+                    }
+                    catch (e) {
+                        /* 搬不回去（被占用）就保持原样：宁可多留一份，也不误删。 */
+                    }
+                }
+                /* 本次为合并新建的空目录（含 outDir 本身如果原本不存在）也要回收；
+                 * 只 rmdir 空目录，非空说明有并发写入/搬回失败的内容，保留。
+                 * 先清 staging，否则 outDir 里还压着 staging，rmdir(outDir) 必然 ENOTEMPTY。 */
                 try {
-                    const back = path.join(staging, path.basename(dst));
-                    await fsp.rename(dst, back);
-                }
-                catch (e) {
-                    /* 搬不回去（被占用）就保持原样：宁可多留一份，也不误删。 */
-                }
-            }
-            /* 本次为合并新建的空目录（含 outDir 本身如果原本不存在）也要回收；
-             * 只 rmdir 空目录，非空说明有并发写入/搬回失败的内容，保留。
-             * 先清 staging，否则 outDir 里还压着 staging，rmdir(outDir) 必然 ENOTEMPTY。 */
-            try {
-                await fsp.rm(staging, { recursive: true, force: true });
-            }
-            catch (e) { }
-            for (let i = createdDirs.length - 1; i >= 0; i--) {
-                try {
-                    await fsp.rmdir(createdDirs[i]);
+                    await fsp.rm(staging, { recursive: true, force: true });
                 }
                 catch (e) { }
+                for (let i = createdDirs.length - 1; i >= 0; i--) {
+                    try {
+                        await fsp.rmdir(createdDirs[i]);
+                    }
+                    catch (e) { }
+                }
             }
-        }
-        const bin = findSevenFull() || sevenZa;
-        if (!bin)
-            throw new Error('未找到 7z 引擎');
-        const archivePath = archive;
-        const listing = await runSeven(bin, ['l', '-slt', '-ba', '-sccUTF-8', '--', archivePath], { password });
-        if (listing.code !== 0)
-            throw new Error('无法读取压缩包目录：' + (listing.stderr || listing.stdout));
-        const declared = archiveGuard.inspectSevenListing(listing.stdout, (await fsp.stat(archivePath)).size);
-        const outDirExisted = fs.existsSync(outDir);
-        await fsp.mkdir(outDir, { recursive: true });
-        /* 先解到任务专属临时目录，全部成功后再合并到 outDir。
-           原实现直接 -o<outDir>：中途出错（缺卷、CRC 错、磁盘满）会在目标目录
-           留下半截文件，用户无法分辨哪些是完整的。
-           这样失败时只需删掉自己的临时目录，目标目录一个字节都不会被污染。
-    
-           重要：staging 必须与 outDir **同卷**。原先放在 %TEMP%（通常 C:），
-           而用户常把压缩包解到 D:/E: 盘，此时 fsp.rename 会抛 EXDEV（跨设备链接不允许），
-           等于「解压到非 C 盘」100% 失败。放在 outDir 下的隐藏目录即可同卷。 */
-        const staging = tempNames.sevenStagingDir(outDir);
-        await fsp.mkdir(staging, { recursive: true });
-        const movedTo = []; // 已搬到 outDir 的目标路径，用于失败回滚
-        const createdDirs = []; // 本次为合并新建的目录（catch 里要访问，必须声明在 try 外）
-        try {
-            const args = ['x', '-y', '-bd', '-o' + staging, archivePath];
-            const r = await runSeven(bin, args, { password, outputDir: staging });
-            if (r.code !== 0)
-                throw new Error('解压失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
-            const verdict = await verifyExtracted(staging, declared);
-            if (!outDirExisted)
-                createdDirs.push(path.resolve(outDir));
-            const moved = await placeExtractEntries(verdict.entries, staging, outDir, createdDirs, movedTo);
-            return { outDir, entries: moved };
-        }
-        catch (err) {
-            await rollbackExtract(staging, movedTo, createdDirs);
-            throw err;
-        }
-        finally {
+            const bin = findSevenFull() || sevenZa || (() => { throw new Error('未找到 7z 引擎'); })();
+            const archivePath = archive;
+            const listing = await runSeven(bin, ['l', '-slt', '-ba', '-sccUTF-8', '--', archivePath], { password });
+            if (listing.code !== 0)
+                throw new Error('无法读取压缩包目录：' + (listing.stderr || listing.stdout));
+            const declared = archiveGuard.inspectSevenListing(listing.stdout, (await fsp.stat(archivePath)).size);
+            const outDirExisted = fs.existsSync(outDir);
+            await fsp.mkdir(outDir, { recursive: true });
+            /* 先解到任务专属临时目录，全部成功后再合并到 outDir。
+               原实现直接 -o<outDir>：中途出错（缺卷、CRC 错、磁盘满）会在目标目录
+               留下半截文件，用户无法分辨哪些是完整的。
+               这样失败时只需删掉自己的临时目录，目标目录一个字节都不会被污染。
+        
+               重要：staging 必须与 outDir **同卷**。原先放在 %TEMP%（通常 C:），
+               而用户常把压缩包解到 D:/E: 盘，此时 fsp.rename 会抛 EXDEV（跨设备链接不允许），
+               等于「解压到非 C 盘」100% 失败。放在 outDir 下的隐藏目录即可同卷。 */
+            const staging = tempNames.sevenStagingDir(outDir);
+            const movedTo = []; // 已搬到 outDir 的目标路径，用于失败回滚
+            const createdDirs = []; // 本次为合并新建的目录（catch 里要访问，必须声明在 try 外）
             try {
-                await fsp.rm(staging, { recursive: true, force: true });
+                await fsp.mkdir(staging, { recursive: true });
+                flow.dispatch('extract');
+                const args = ['x', '-y', '-bd', '-o' + staging, archivePath];
+                const r = await runSeven(bin, args, { password, outputDir: staging });
+                if (r.code !== 0)
+                    throw new Error('解压失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
+                flow.dispatch('verify');
+                const verdict = await verifyExtracted(staging, declared);
+                if (!outDirExisted)
+                    createdDirs.push(path.resolve(outDir));
+                const moved = await placeExtractEntries(verdict.entries, staging, outDir, createdDirs, movedTo);
+                flow.dispatch('complete');
+                return { outDir, entries: moved };
             }
-            catch (err) { }
-        }
+            catch (err) {
+                await rollbackExtract(staging, movedTo, createdDirs);
+                throw err;
+            }
+            finally {
+                try {
+                    await fsp.rm(staging, { recursive: true, force: true });
+                }
+                catch (err) { }
+            }
+        });
     });
     /* 【反向导出】被其他域共用的实现。复制一份会让两处实现分叉，
      * 所以由本模块导出、main.js 解构取用 —— 与 fs-ops 导出 writeFileAtomic 同理。 */

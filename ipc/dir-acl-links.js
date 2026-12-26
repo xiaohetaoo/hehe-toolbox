@@ -4,6 +4,7 @@ const dir_acl_links_helpers_1 = require("./dir-acl-links-helpers");
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
+const { withFlow } = require('../lib/flow-state');
 const links = require('../lib/links');
 const dirMove = require('../lib/dir-move');
 const aclRepair = require('../lib/acl-repair');
@@ -241,22 +242,25 @@ module.exports = function register(ctx, deps) {
                     '：' + err.message);
             }
         }
-        await runPrecheck();
-        const moveCtx = { srcPath: srcAbs, dstPath: dstAbs, bakPath, linkPath: srcAbs };
-        void moveCtx;
-        emit('check', { ok: true });
-        const cpStats = await copyToTarget();
-        await verifyCopied(cpStats);
-        await renameSourceToBak();
-        await createJunction();
-        await checkMoveLinks();
-        emit('dropbak', { ok: true, retained: true, bakPath });
-        emit('done', { ok: true });
-        return {
-            ok: true, src: srcAbs, dst: dstAbs, bakRemoved: false, bakRetained: true, bakPath,
-            advice: '搬家完成：原路径现在是指向新位置的目录联接，打开它看到的就是新位置的内容。' +
-                '源备份已保留在 ' + bakPath + '，用于保护搬家期间的修改。请关闭相关程序并核对数据，确认无误后手动删除备份以释放源盘空间。',
-        };
+        return withFlow('dir-move', async (flow) => {
+            flow.dispatch('plan');
+            await runPrecheck();
+            emit('check', { ok: true });
+            flow.dispatch('move');
+            const cpStats = await copyToTarget();
+            await verifyCopied(cpStats);
+            await renameSourceToBak();
+            await createJunction();
+            await checkMoveLinks();
+            flow.dispatch('complete');
+            emit('dropbak', { ok: true, retained: true, bakPath });
+            emit('done', { ok: true });
+            return {
+                ok: true, src: srcAbs, dst: dstAbs, bakRemoved: false, bakRetained: true, bakPath,
+                advice: '搬家完成：原路径现在是指向新位置的目录联接，打开它看到的就是新位置的内容。' +
+                    '源备份已保留在 ' + bakPath + '，用于保护搬家期间的修改。请关闭相关程序并核对数据，确认无误后手动删除备份以释放源盘空间。',
+            };
+        });
     }
     async function isRunningAsAdmin() {
         if (_isAdminCache != null)
@@ -301,7 +305,6 @@ module.exports = function register(ctx, deps) {
             for (const ent of raw) {
                 if (files.length >= 200)
                     break;
-                /* 用 Dirent 判断：不额外 stat，也不会跟随链接 */
                 if (!ent.isFile()) {
                     skipped++;
                     continue;
@@ -396,7 +399,6 @@ module.exports = function register(ctx, deps) {
             }
             return { remaining, stillLocked, recheckFailed };
         }
-        /* 重新查一遍占用：不接受渲染层"我查过了"的结论 */
         const cur = await rmQueryLockers(paths);
         const present = new Map();
         for (const l of (cur.lockers || []))
@@ -605,7 +607,6 @@ module.exports = function register(ctx, deps) {
             return await dirMoveRun({ src, dst, jobId: clientJob });
         }
         finally {
-            /* 必须无条件复位：失败、成功、抛异常都要能再次搬家 */
             dirMoveBusy = false;
         }
     });
@@ -684,7 +685,6 @@ module.exports = function register(ctx, deps) {
         if (run.failure)
             return run.failure;
         const log = run.log;
-        /* 复核：修完再读一遍 ACL，确认真的拿到了完全控制 */
         const after = await readAclFacts(target).catch(() => null);
         return buildRepairResult(after, me, recursive, log);
     });

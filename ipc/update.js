@@ -216,7 +216,11 @@ module.exports = function register(ctx) {
          * 同状态允许原地刷新 info。 */
         if (!autoUpdate.shouldApplyUpdateState(autoUpdateState, next)) {
             /* 非法转移直接忽略：状态机乱序比"少显示一帧"更糟 —— 用户会看到
-             * 进度条从 100% 跳回 30%，以为下载重来了。 */
+             * 进度条从 100% 跳回 30%，以为下载重来了。记录一条拒绝日志便于定位乱序来源。 */
+            try {
+                console.warn('[flow:auto-update] 拒绝非法状态转移：' + autoUpdateState + ' --' + next + '--> (该事件在当前状态不可用)');
+            }
+            catch (e) { }
             return false;
         }
         autoUpdateState = next;

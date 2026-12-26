@@ -287,7 +287,10 @@ export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}):
   const setTimer = typeof opts.setTimer === 'function' ? opts.setTimer : (fn: () => void, ms: number) => setInterval(fn, ms);
   const clearTimer = typeof opts.clearTimer === 'function' ? opts.clearTimer : (h: unknown) => clearInterval(h as NodeJS.Timeout);
   const startedAt = now();
-  let expected = 0;
+  /* 按“本次 tick 与上次 tick 的实际间隔超出 intervalMs 的部分”计延迟；
+   * 旧实现用 elapsed - (tick 序号 * intervalMs) 会累积计时器相位漂移（每 500ms 慢 10ms，
+   * 十秒后会被误报成 200ms 卡顿），把正常调度漂移当成长任务阻塞。 */
+  let lastTickAt = startedAt;
   let ticks = 0;
   let maxDelayMs = 0;
   let totalLagMs = 0;
@@ -333,13 +336,13 @@ export function createPostInteractiveMonitor(opts: PostInteractiveOptions = {}):
   }
 
   handle = setTimer(() => {
-    expected += intervalMs;
-    const elapsed = now() - startedAt;
-    const lag = Math.max(0, elapsed - expected);
+    const nowMs = now();
+    const lag = Math.max(0, (nowMs - lastTickAt) - intervalMs);
+    lastTickAt = nowMs;
     ticks += 1;
     if (lag > maxDelayMs) maxDelayMs = lag;
     totalLagMs += lag;
-    if (elapsed >= durationMs) finish();
+    if (nowMs - startedAt >= durationMs) finish();
   }, intervalMs);
   const h = handle as { unref?: () => void } | null;
   if (h && typeof h.unref === 'function') h.unref();

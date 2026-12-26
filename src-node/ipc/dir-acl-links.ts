@@ -1,7 +1,5 @@
 /* 设计说明与历史注记见 docs/dev-notes/ipc-dir-acl-links.md */
-
 import { createDirAclHelpers } from './dir-acl-links-helpers';
-
 type Rec = Record<string, unknown>;
 type Group = Record<string, string>;
 interface ChannelsLike { ACL_LINKS: Group; DIR_MOVE: Group }
@@ -54,18 +52,16 @@ interface CreatedState { count: number; failed: Array<{ link: string; error: str
 interface VerifyState { files: number; bytes: number; toHash: Array<{ sp: string; dp: string }> }
 interface AclFacts { owner: string | null; ownerIsMe: boolean | null; acl: AclSummary | null; aclRaw: string | null; me: string | null }
 interface LinkItem { path: string; kind: string; reason?: string; target: string | null; linkType: string | null; notLink: boolean; crossVolume: boolean }
-
 const path = require('path') as typeof import('path');
 const fs = require('fs') as typeof import('fs');
 const fsp = fs.promises;
-
+const { withFlow } = require('../lib/flow-state') as { withFlow: (name: string, fn: (flow: { dispatch: (event: string) => { ok: boolean }; can: (event: string) => boolean; current: () => string; violations: () => unknown[] }) => Promise<Rec>) => Promise<Rec> };
 const links = require('../lib/links') as LinksLike;
 const dirMove = require('../lib/dir-move') as DirMoveLike;
 const aclRepair = require('../lib/acl-repair') as AclRepairLike;
 const pathGuard = require('../lib/path-guard') as PathGuardLike;
 const tempNames = require('../lib/temp-names') as TempNamesLike;
 const dirMoveCh = require('../lib/channels').CHANNELS as ChannelsLike;
-
 /**
  * 注册这两个域的 IPC handler。
  * @param {object} ctx 闭包状态，见 ipc/ctx.js
@@ -318,22 +314,21 @@ async function dirMoveRun(opts: Rec | null | undefined): Promise<Rec> {
     }
   }
 
-  await runPrecheck();
-  const moveCtx = { srcPath: srcAbs, dstPath: dstAbs, bakPath, linkPath: srcAbs };
-  void moveCtx;
-  emit('check', { ok: true });
-  const cpStats = await copyToTarget();
-  await verifyCopied(cpStats);
-  await renameSourceToBak();
-  await createJunction();
-  await checkMoveLinks();
-  emit('dropbak', { ok: true, retained: true, bakPath });
-  emit('done', { ok: true });
-  return {
-    ok: true, src: srcAbs, dst: dstAbs, bakRemoved: false, bakRetained: true, bakPath,
-    advice: '搬家完成：原路径现在是指向新位置的目录联接，打开它看到的就是新位置的内容。' +
-      '源备份已保留在 ' + bakPath + '，用于保护搬家期间的修改。请关闭相关程序并核对数据，确认无误后手动删除备份以释放源盘空间。',
-  };
+  return withFlow('dir-move', async (flow) => { flow.dispatch('plan'); await runPrecheck();
+    emit('check', { ok: true }); flow.dispatch('move');
+    const cpStats = await copyToTarget();
+    await verifyCopied(cpStats);
+    await renameSourceToBak();
+    await createJunction();
+    await checkMoveLinks();
+    flow.dispatch('complete'); emit('dropbak', { ok: true, retained: true, bakPath });
+    emit('done', { ok: true });
+    return {
+      ok: true, src: srcAbs, dst: dstAbs, bakRemoved: false, bakRetained: true, bakPath,
+      advice: '搬家完成：原路径现在是指向新位置的目录联接，打开它看到的就是新位置的内容。' +
+        '源备份已保留在 ' + bakPath + '，用于保护搬家期间的修改。请关闭相关程序并核对数据，确认无误后手动删除备份以释放源盘空间。',
+    };
+  });
 }
 
 async function isRunningAsAdmin(): Promise<boolean | null> {
@@ -385,7 +380,7 @@ handle(dirMoveCh.ACL_LINKS.WHO_LOCKS_DIR, async (e: unknown, dir: string) => {
     total = raw.length;
     for (const ent of raw) {
       if (files.length >= 200) break;
-      /* 用 Dirent 判断：不额外 stat，也不会跟随链接 */
+      
       if (!ent.isFile()) { skipped++; continue; }
       files.push(path.join(dir, ent.name));
     }
@@ -462,7 +457,7 @@ handle(dirMoveCh.ACL_LINKS.UNLOCK, async (e: unknown, payload: unknown) => {
     }
     return { remaining, stillLocked, recheckFailed };
   }
-  /* 重新查一遍占用：不接受渲染层"我查过了"的结论 */
+  
   const cur = await rmQueryLockers(paths);
   const present = new Map<number, Locker>();
   for (const l of (cur.lockers || [])) present.set(Number(l.pid), l);
@@ -651,7 +646,7 @@ handle(dirMoveCh.DIR_MOVE.MOVE, async (e: unknown, opts: unknown) => {
   try {
     return await dirMoveRun({ src, dst, jobId: clientJob });
   } finally {
-    /* 必须无条件复位：失败、成功、抛异常都要能再次搬家 */
+    
     dirMoveBusy = false;
   }
 })
@@ -716,7 +711,7 @@ handle(dirMoveCh.ACL_LINKS.ACL_REPAIR, async (e: unknown, opts: Rec = {}) => {
   const run = await runRepairPlan(plan.steps, me);
   if (run.failure) return run.failure;
   const log = run.log;
-  /* 复核：修完再读一遍 ACL，确认真的拿到了完全控制 */
+  
   const after = await readAclFacts(target).catch(() => null);
   return buildRepairResult(after, me, recursive, log);
 })

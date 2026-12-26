@@ -36,6 +36,43 @@
   const DRAG_THRESHOLD = 4;      // 移动超过 4px 才算拖拽（区分点击）
   const LIFT_SCALE = 1.03;       // 拿起时放大
   const RETURN_MS = 180;         // 取消时回弹
+  /* 卡片拖拽显式状态机：与 lib/flow-state.js 的 card-drag 规格保持一致，
+   * 重复 press / 未拿起就 drop 等乱序事件会在这里被拒绝并记录。 */
+  const DRAG_FLOW = {
+    states: ['idle', 'pressing', 'dragging', 'dropped', 'cancelled'],
+    initial: 'idle',
+    transitions: {
+      idle: { press: 'pressing' },
+      pressing: { start: 'dragging', release: 'idle', cancel: 'idle' },
+      dragging: { drop: 'dropped', cancel: 'cancelled' },
+      dropped: { settle: 'idle' },
+      cancelled: { settle: 'idle' },
+    },
+  };
+  function createDragFlow(opts) {
+    const o = opts || {};
+    let state = DRAG_FLOW.initial;
+    const violations = [];
+    function dispatch(event) {
+      const to = (DRAG_FLOW.transitions[state] || {})[event];
+      if (!to) {
+        violations.push({ from: state, event, code: 'ILLEGAL_TRANSITION' });
+        const line = '[flow:card-drag] 拒绝非法状态转移：' + state + ' --' + event + '--> (该事件在当前状态不可用)';
+        if (typeof o.logger === 'function') o.logger(line);
+        else if (!o.quiet) console.warn(line);
+        return { ok: false, from: state, event, code: 'ILLEGAL_TRANSITION' };
+      }
+      const from = state;
+      state = to;
+      return { ok: true, from, to, event };
+    }
+    return {
+      current: () => state,
+      dispatch,
+      reset: () => { state = DRAG_FLOW.initial; },
+      violations: () => violations.slice(),
+    };
+  }
 
   /**
    * 读一个元素的「视觉位置」（含 FLIP transform），用于拖拽让位动画的起点。
@@ -120,7 +157,7 @@
    * 让一个网格支持拖拽排序。
    *
    * @param {HTMLElement} gridEl 容器（.tool-grid）
-   * @param {{idOf?: Function, onReorder?: Function, getOrder?: Function}} [opts]
+   * @param {{idOf?: Function, onReorder?: Function, getOrder?: Function, flowOpts?: Object}} [opts]
    * @returns {{destroy:Function}}
    */
   function attach(gridEl, opts) {
@@ -132,6 +169,7 @@
      * 共用模块级 session/dragging 时两个网格会互相覆盖状态。 */
     let session = null;
     let dragging = null;
+    const flow = createDragFlow(o.flowOpts || {});
     /* 只有真正挂了拖拽的网格才显示抓取光标；快捷启动等复用 .tool-card
      * 但没有拖拽的卡片不能暗示“可拖”，否则用户按下发现拖不动。 */
     if (gridEl.classList) gridEl.classList.add('card-drag-enabled');
@@ -201,6 +239,8 @@
         started: false,
         originRect: rectOf(el),
       };
+      flow.reset();
+      flow.dispatch('press');
     }
 
     /* ---- 移动：超过阈值才真正开始拖 ---- */
@@ -235,7 +275,7 @@
      * session 会一直留着；下一次鼠标只是划过网格，onPointerMove 就会拿这个
      * 陈旧 session 去比阈值 —— 没按鼠标卡片却被"拿起"跟着指针跑。 */
     function onPointerEndIdle(e) {
-      if (session && !session.started && e.pointerId === session.pointerId) session = null;
+      if (session && !session.started && e.pointerId === session.pointerId) { session = null; flow.dispatch('release'); }
     }
 
     function onWindowBlur() {
@@ -255,6 +295,7 @@
 
     function beginDrag() {
       const el = session.el;
+      flow.dispatch('start');
       dragging = el;
       session.started = true;
       session.placeholder = document.createElement('div');
@@ -475,6 +516,8 @@
     }
 
     function finishDrag(s, cancelX, cancelY, swallow) {
+      flow.dispatch(swallow ? 'drop' : 'cancel');
+      flow.dispatch('settle');
       detachActiveDrag(s);
       /* 与 beginDrag 成对：漏掉这一句会让全站从此不能选中任何文字 */
       document.body.classList.remove('card-dragging-active');
@@ -641,5 +684,5 @@
 
   /** @type {any} */
   const g = root;
-  g.CardDrag = { attach, attachFavorites, rectOf, flip, DRAG_THRESHOLD, RETURN_MS };
+  g.CardDrag = { attach, attachFavorites, rectOf, flip, createDragFlow, DRAG_FLOW, DRAG_THRESHOLD, RETURN_MS };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

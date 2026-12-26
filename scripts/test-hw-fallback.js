@@ -21,7 +21,7 @@
 const assert = require('assert');
 const { t, done, srcText } = require('./lib/harness');
 
-const SRC = srcText('ipc/media-ffmpeg.js');
+const SRC = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
 
 /* 锁的是回归「硬件失败直接放弃」。回退逻辑必须真实存在且被 PRESS 用上。 */
 t('R1 PRESS 必须通过 runEncodeWithFallback 跑，而不是裸 spawn', () => {

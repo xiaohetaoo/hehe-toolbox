@@ -219,7 +219,7 @@ handle(CH.WIN.THUMBNAIL, async (e: unknown, rect: unknown) => {
     return null;
   }
 });
-handle(CH.STORE.HEALTH, () => ({
+const storeHealthReport = () => ({
   ok: !getStoreDiagnostics().loadFailed,
   corruptCopy: getStoreDiagnostics().corruptCopy,
   file: storeFile(),
@@ -228,10 +228,11 @@ handle(CH.STORE.HEALTH, () => ({
   reason: getStoreDiagnostics().loadFailed ? (getStoreDiagnostics().futureVersion ? 'future' : 'corrupt') : '',
   futureVersion: getStoreDiagnostics().futureVersion || 0,
   schemaVersion: storeMigrations.CURRENT_SCHEMA_VERSION,
-}));
+});
+handle(CH.STORE.HEALTH, storeHealthReport);
 require('../ipc/app-health')({ handle, app, bootMarks: () => bootMarks.list(), os, screen });
 handle(CH.STORE.GET, (e: unknown, key: unknown, def: unknown) => storeGet(key, def));
-handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: DANGEROUS_CAPS, isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS }));
+handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: DANGEROUS_CAPS, isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport }));
 handle(CH.STORE.SET, (e: unknown, key: unknown, rawVal: unknown) => {
   assertWritable(); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
   StoreSchema.writableKeyParts(key);

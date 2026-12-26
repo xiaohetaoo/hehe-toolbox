@@ -10,8 +10,12 @@ const startupProfiler = require('./lib/startup-profiler');
 startupProfiler.installLoadProfiler({ root: __dirname });
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, nativeImage, Tray, Menu, screen, globalShortcut, nativeTheme, desktopCapturer, session } = require('electron');
 bootMark('electron-loaded');
-/* 冒烟/隐藏窗口模式禁用 Chromium 后台节流，避免逐工具页的 setTimeout(0) 被拉到 1s 级导致冒烟超时。 */
-if (process.env.HEHE_SMOKE) {
+/* 尽早切换 userData：等到 app ready 前后再改路径会触发 Chromium profile 重新初始化，
+ * 实测额外拖慢 whenReady 约 50–60ms；测试/基准用 HEHE_TEST_DATA 隔离数据目录。 */
+if (process.env.HEHE_TEST_DATA) app.setPath('userData', process.env.HEHE_TEST_DATA);
+/* 冒烟/隐藏窗口基准禁用 Chromium 后台节流：冒烟按 setTimeout(0) 巡检页面，
+ * 隐藏窗口基准需要可测的 rAF 点击反馈；否则可见窗口的 16ms 反馈在隐藏窗口会被拉到 ~1s。 */
+if (process.env.HEHE_SMOKE || process.env.HEHE_BENCH) {
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -79,7 +83,9 @@ const createIpcRuntime = require('./main/ipc-runtime');
 const createDangerGates = require('./main/danger-gates');
 const createWindowShell = require('./main/window-shell');
 const createDesktop = require('./main/desktop');
-const registerIpc = require('./main/ipc-register');
+/* 200+ 个 IPC 通道的装配约 110ms：只在创建主窗后调用，主进程先建窗，
+ * 让渲染进程启动与 IPC 注册并行，不必等全部 handler 注册完才建窗。 */
+let registerIpc = null;
 const createSweeps = require('./main/sweeps');
 const startLifecycle = require('./main/lifecycle');
 const { runCmd, ps, psSoft, pathExists, uniqueTarget, moveFile, isOwnTempName, PS_PATH_BATCH } = require('./main/system-helpers');
@@ -178,6 +184,7 @@ ipcRuntime = createIpcRuntime({
   dangerousDeniedAdvice: (c) => dangerGates.dangerousDeniedAdvice(c),
   getCapGatedChannels: () => dangerGates.CAP_GATED_CHANNELS,
 });
+bootMark('ipc-runtime-ready');
 currentSenderFn = ipcRuntime.currentSender;
 const { handle, als, currentSender, ipcCtx, fmtErr, broadcastUiPrefs } = ipcRuntime;
 
@@ -190,6 +197,7 @@ const {
   TOOL_DANGEROUS_CAPS, GATE_TEXT, dangerousEnabled, dangerousDenied, capText,
 } = dangerGates;
 
+bootMark('danger-gates-ready');
 let homeInteractiveSeen = false;
 const homeInteractiveWaiters = [];
 const notifyHomeInteractive = () => {
@@ -218,6 +226,7 @@ windowShell = createWindowShell({
 });
 const { createSplash, destroySplash, splashSend, hardenWindow, createWindow, showMainWindow, getWin } = windowShell;
 
+bootMark('window-shell-ready');
 desktop = createDesktop({
   app, Tray, Menu, globalShortcut, clipboard, os, path, appDir, CH, TrayActions, TrayMenu, handle, fsp,
   storeGet, storeSet, send, broadcastUiPrefs, showMainWindow,
@@ -227,56 +236,70 @@ desktop = createDesktop({
   getWin,
 });
 
-ipcReg = registerIpc({
-  app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session,
-  path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender,
-  jobs, nextJobSeq: () => ++jobSeq,
-  jobSeqRef: { get: () => jobSeq, inc: () => ++jobSeq },
-  jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget,
-  isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema,
-  assertWritable: () => storeRuntime.assertWritable(),
-  storeFile, storeMigrations, flushStore, beginReset: beginFactoryReset, endReset: endFactoryReset,
-  getStoreDiagnostics: () => storeRuntime.diagnostics(), getStoreData: () => storeRuntime.getStoreData(),
-  getWin, getUiLang: () => desktop.getUiLang(), getLastSessionCrashed: () => lastSessionCrashed,
-  lastProcSnapRef: { get: () => lastProcSnap, set: (v) => { lastProcSnap = v; } },
-  isQuittingRef: { get: () => desktop.getQuitting(), set: (v) => desktop.setQuitting(v) },
-  hardenWindow, broadcastUiPrefs, WindowShow,
-  applyHotkey: (acc) => desktop.applyHotkey(acc), isWin, isMac, cpuCoreCount: desktop.cpuCoreCount,
-  capText, ownFiles, crashLog, crashLogDir, makeCached, downloadLib, bootMarks, bootSnapshot,
-  windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH,
-  DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS, TOOL_DANGEROUS_CAPS,
-  dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached: require('./lib/spawn-detached').spawnDetached,
-  appDir, PS_PATH_BATCH, psSoft,
-});
-
-/* 系统主题变化时广播到渲染端（跟随系统模式下同步深浅色） */
-nativeTheme.on('updated', () => {
-  send('settings.theme-changed', nativeTheme.shouldUseDarkColors);
-});
-
-const sweeps = createSweeps({
-  app, fsp, path, ClipThumbs, isOwnTempName, storeGet,
-  isStoreLoadFailed: () => storeRuntime.diagnostics().loadFailed,
-});
-warmUpRun = require('./lib/warmup')({
-  storeGet, warmUp,
-  sysInfoIpc: ipcReg.sysInfoIpc, fileSearchIpc: ipcReg.fileSearchIpc,
-  windowManagerIpc: ipcReg.windowManagerIpc, systemToolsIpc: ipcReg.systemToolsIpc,
-  fileActionsIpc: ipcReg.fileActionsIpc,
-});
+bootMark('desktop-ready');
+let sweeps = null;
+let mainSetupDone = false;
+/* 主窗创建后立刻调用：此时渲染进程已在独立进程里启动，这里同步注册剩余 IPC 与清扫/预热，
+ * 与渲染进程启动并行，避免把 100ms+ 的装配挡在 whenReady→建窗之前。 */
+function finishMainSetup() {
+  if (mainSetupDone) return;
+  mainSetupDone = true;
+  registerIpc = require('./main/ipc-register');
+  /* 系统主题变化时广播到渲染端（跟随系统模式下同步深浅色） */
+  nativeTheme.on('updated', () => {
+    send('settings.theme-changed', nativeTheme.shouldUseDarkColors);
+  });
+  ipcReg = registerIpc({
+    app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session,
+    path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender,
+    jobs, nextJobSeq: () => ++jobSeq,
+    jobSeqRef: { get: () => jobSeq, inc: () => ++jobSeq },
+    jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget,
+    isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema,
+    assertWritable: () => storeRuntime.assertWritable(),
+    storeFile, storeMigrations, flushStore, beginReset: beginFactoryReset, endReset: endFactoryReset,
+    getStoreDiagnostics: () => storeRuntime.diagnostics(), getStoreData: () => storeRuntime.getStoreData(),
+    getWin, getUiLang: () => desktop.getUiLang(), getLastSessionCrashed: () => lastSessionCrashed,
+    lastProcSnapRef: { get: () => lastProcSnap, set: (v) => { lastProcSnap = v; } },
+    isQuittingRef: { get: () => desktop.getQuitting(), set: (v) => desktop.setQuitting(v) },
+    hardenWindow, broadcastUiPrefs, WindowShow,
+    applyHotkey: (acc) => desktop.applyHotkey(acc), isWin, isMac, cpuCoreCount: desktop.cpuCoreCount,
+    capText, ownFiles, crashLog, crashLogDir, makeCached, downloadLib, bootMarks, bootSnapshot,
+    windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH,
+    DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS, TOOL_DANGEROUS_CAPS,
+    dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached: require('./lib/spawn-detached').spawnDetached,
+    appDir, PS_PATH_BATCH, psSoft,
+  });
+  sweeps = createSweeps({
+    app, fsp, path, ClipThumbs, isOwnTempName, storeGet,
+    isStoreLoadFailed: () => storeRuntime.diagnostics().loadFailed,
+  });
+  sweeps.scheduleStartupSweeps();
+  warmUpRun = require('./lib/warmup')({
+    storeGet, warmUp,
+    sysInfoIpc: ipcReg.sysInfoIpc, fileSearchIpc: ipcReg.fileSearchIpc,
+    windowManagerIpc: ipcReg.windowManagerIpc, systemToolsIpc: ipcReg.systemToolsIpc,
+    fileActionsIpc: ipcReg.fileActionsIpc,
+  });
+  bootMark('ipc-registered');
+}
 
 startLifecycle({
   app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut,
   crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark,
   loadStore, storeGet, storeSet, flushStore, prefsGet,
   createSplash, splashSend, createWindow, destroySplash, hardenWindow,
-  scheduleStartupSweeps: sweeps.scheduleStartupSweeps,
+  scheduleStartupSweeps: () => { if (sweeps) sweeps.scheduleStartupSweeps(); },
   createTray: desktop.createTray, applyHotkey: desktop.applyHotkey,
-  armAllSchedules: ipcReg.armAllSchedules, armOnceAll: ipcReg.armOnceAll,
-  recoverPendingTx: ipcReg.recoverPendingTx,
-  updateCheckImpl: ipcReg.updateCheckImpl, autoUpdateMaybeDownload: ipcReg.autoUpdateMaybeDownload,
+  armAllSchedules: () => { if (ipcReg) ipcReg.armAllSchedules(); },
+  armOnceAll: () => { if (ipcReg) ipcReg.armOnceAll(); },
+  recoverPendingTx: () => (ipcReg ? ipcReg.recoverPendingTx() : Promise.resolve({ ok: true, restored: 0 })),
+  updateCheckImpl: (...a) => (ipcReg ? ipcReg.updateCheckImpl(...a) : Promise.resolve(null)),
+  autoUpdateMaybeDownload: (...a) => (ipcReg ? ipcReg.autoUpdateMaybeDownload(...a) : Promise.resolve(null)),
+  afterWindowCreated: finishMainSetup,
   jobs, showMainWindow, send, getWin,
   setLastSessionCrashed: (v) => { lastSessionCrashed = v; },
   setQuitting: desktop.setQuitting, fmtErr,
   onHomeInteractiveReady,
 });
+bootMark('lifecycle-registered');

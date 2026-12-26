@@ -5,10 +5,10 @@ function isPromiseLike(v) {
     return !!v && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
 }
 module.exports = function startLifecycle(ctx) {
-    const { app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut, crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark, loadStore, storeGet, storeSet, flushStore, prefsGet, createSplash, splashSend, createWindow, destroySplash, hardenWindow, scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, recoverPendingTx, updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin, setLastSessionCrashed, setQuitting, fmtErr, } = ctx;
-    if (process.env.HEHE_TEST_DATA)
-        app.setPath('userData', process.env.HEHE_TEST_DATA);
+    const { app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut, crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark, loadStore, storeGet, storeSet, flushStore, prefsGet, createSplash, splashSend, createWindow, afterWindowCreated, destroySplash, hardenWindow, scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, recoverPendingTx, updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin, setLastSessionCrashed, setQuitting, fmtErr, } = ctx;
+    /* HEHE_TEST_DATA 的 userData 切换已在 main.js 引入 electron 后立即完成（避免 ready 前换路径重初始化 profile）。 */
     const gotLock = app.requestSingleInstanceLock();
+    bootMark('lock-done');
     if (!gotLock) {
         app.quit();
     }
@@ -95,6 +95,7 @@ module.exports = function startLifecycle(ctx) {
             }, 8000);
         }
         app.whenReady().then(() => {
+            bootMark('when-ready-fired');
             bootMark('app-ready');
             markCrashSession();
             loadStore();
@@ -104,6 +105,10 @@ module.exports = function startLifecycle(ctx) {
             createSplash();
             splashSend('splash:step', { pct: 62, label: '读取配置…' });
             createWindow();
+            /* 让 loadFile 先在同一轮事件循环里发起导航，再执行剩余的 IPC 装配；
+             * 装配与渲染进程启动并行，不能挡在建窗/导航之前。 */
+            if (typeof afterWindowCreated === 'function')
+                setTimeout(afterWindowCreated, 0);
             splashSend('splash:step', { pct: 70, label: '加载界面…' });
             scheduleStartupSweeps();
             const bootWin = getWin();
@@ -159,10 +164,71 @@ module.exports = function startLifecycle(ctx) {
             });
             scheduleStartupUpdateCheck();
             if (process.env.HEHE_BENCH) {
-                afterPageLoad(() => setTimeout(() => { try {
-                    app.quit();
+                const observeMs = Number(process.env.HEHE_BENCH_OBSERVE_MS || 0);
+                if (observeMs > 0) {
+                    const startObserve = () => {
+                        const observeStarted = Date.now();
+                        setTimeout(() => {
+                            const finish = (renderer, clicks, error) => {
+                                const reportPath = process.env.HEHE_BENCH_REPORT;
+                                if (reportPath) {
+                                    const payload = {
+                                        observeMs,
+                                        wallMs: Date.now() - observeStarted,
+                                        diagnostics: (0, startup_profiler_1.getStartupDiagnostics)(),
+                                        renderer,
+                                        clicks,
+                                        error: error || null,
+                                    };
+                                    try {
+                                        const fsMod = fs;
+                                        fsMod.writeFileSync(reportPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+                                    }
+                                    catch (e) {
+                                        console.warn('[bench] 写观测报告失败：', fmtErr(e));
+                                    }
+                                }
+                                try {
+                                    app.quit();
+                                }
+                                catch (e) { }
+                            };
+                            const w = getWin();
+                            const wc = w && w.webContents;
+                            if (!wc || typeof wc.executeJavaScript !== 'function') {
+                                finish(null, null, 'no-webcontents');
+                                return;
+                            }
+                            Promise.resolve().then(async () => {
+                                const renderer = await wc.executeJavaScript('window.PerfMetrics && window.PerfMetrics.snapshot()');
+                                const clicks = await wc.executeJavaScript(`(async function () {
+                  const ms = [];
+                  const candidates = Array.from(document.querySelectorAll('.sidebar .nav-item, .sidebar button, button'));
+                  const target = candidates.find(function (el) { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+                  for (let i = 0; i < 6; i++) {
+                    const t0 = performance.now();
+                    if (target) { try { target.click(); } catch (e) {} }
+                    await new Promise(function (r) { requestAnimationFrame(function () { r(); }); });
+                    ms.push(Math.round((performance.now() - t0) * 10) / 10);
+                    await new Promise(function (r) { setTimeout(r, 30); });
+                  }
+                  return ms;
+                })()`);
+                                finish(renderer, clicks);
+                            }).catch((e) => finish(null, null, fmtErr(e)));
+                        }, observeMs);
+                    };
+                    if (typeof ctx.onHomeInteractiveReady === 'function')
+                        ctx.onHomeInteractiveReady(startObserve);
+                    else
+                        afterPageLoad(startObserve);
                 }
-                catch (e) { } }, 1500));
+                else {
+                    afterPageLoad(() => setTimeout(() => { try {
+                        app.quit();
+                    }
+                    catch (e) { } }, 1500));
+                }
             }
             else if (process.env.HEHE_SMOKE) {
                 runSmokeTest({ win: getWin(), app, BrowserWindow, hardenWindow });

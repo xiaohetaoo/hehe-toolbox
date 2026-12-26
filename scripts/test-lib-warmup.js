@@ -33,7 +33,7 @@ t('W2 只收集提供 warm 的域并按固定顺序传给 warmUp', () => {
   fn();
   assert.strictEqual(calls.warm.length, 1);
   assert.deepStrictEqual(calls.warm[0].tasks.map((x) => x.name), ['sys-info', 'file-search', 'winmgr']);
-  assert.strictEqual(calls.warm[0].opts.startDelayMs, 3000);
+  assert.strictEqual(calls.warm[0].opts.startDelayMs, 6000);
   assert.strictEqual(calls.warm[0].opts.gapMs, 400);
   assert.strictEqual(typeof calls.warm[0].opts.onDone, 'function');
 });

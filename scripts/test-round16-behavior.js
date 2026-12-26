@@ -190,8 +190,10 @@ t('C1-5 按退出码分支的 runCmd 调用点必须声明 allowNonZero', () => 
   const env = srcText('ipc/env-manager.js', { raw: true });
   /* 锁的是：环境管理里解压 ×3、PowerShell 读/写用户变量 ×2、命令探测 safeCmd，共 ≥6 处按 code 分支。 */
   assert.ok((env.match(/allowNonZero: true/g) || []).length >= 6, 'env-manager 的按 code 分支调用点少于 6 处');
-  const ff = srcText('ipc/media-ffmpeg.js', { raw: true });
-  /* 锁的是：截帧 / 剪辑 / 分段拼接 / GIF 四处按 code 拼 ffmpeg 原话。 */
+  const ff = srcText('ipc/media-ffmpeg.js', { raw: true }) + '\n'
+    + srcText('ipc/media-encode-tools.js', { raw: true }) + '\n'
+    + srcText('ipc/media-rec.js', { raw: true });
+  /* 锁的是：截帧 / 剪辑 / 音频剪辑 / 分段拼接 / GIF 五处按 code 拼 ffmpeg 原话。 */
   assert.ok((ff.match(/allowNonZero: true/g) || []).length >= 4, 'media-ffmpeg 的按 code 分支调用点少于 4 处');
 });
 

@@ -222,4 +222,99 @@ t('OCR5 withTimeout 与 failReason：超时码、正常/异常透传、非法时
   assert.strictEqual(failReason('raw-string'), 'raw-string');
 });
 
+t('OCR6 超时后迟到的成功/失败被忽略，非法时长全部回退默认', async () => {
+  const { withTimeout } = require('../lib/ocr-guard');
+  let lateResolve; let lateReject;
+  const ok = withTimeout(new Promise((r) => { lateResolve = r; }), 5);
+  const bad = withTimeout(new Promise((_, j) => { lateReject = j; }), 5);
+  await assert.rejects(() => ok, (e) => e && e.code === 'OCR_TIMEOUT');
+  await assert.rejects(() => bad, (e) => e && e.code === 'OCR_TIMEOUT');
+  lateResolve('late-ok');
+  lateReject(new Error('late-bad'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(await withTimeout(Promise.resolve('z'), 0), 'z');
+  assert.strictEqual(await withTimeout(Promise.resolve('n'), -5), 'n');
+  assert.strictEqual(await withTimeout(Promise.resolve('big'), 0x80000000), 'big');
+});
+
+t('OCR7 释放空路径、invoke 拒绝、默认延迟、空定时器与离页放回', async () => {
+  const { createPending } = require('../lib/ocr-guard');
+  const g = globalThis;
+  g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+  const deleted = []; const opened = []; const errs = [];
+  let gone = false; let connected = true; let seq = 0; let mode = '';
+  const ctl = createPending({
+    invoke: (ch, p) => {
+      deleted.push(p);
+      if (mode === 'rejectInvoke') return Promise.reject(new Error('del-fail'));
+      return Promise.resolve(true);
+    },
+    deleteChannel: 'del',
+    isPageGone: () => gone, isConnected: () => connected,
+    nextSeq: () => ++seq, currentSeq: () => seq,
+    open: (p) => {
+      opened.push(p);
+      if (mode === 'goneInOpen') gone = true;
+      if (mode === 'failDisconnected') connected = false;
+      if (mode === 'failGone') gone = true;
+      if (mode === 'failDisconnected' || mode === 'failGone' || mode === 'failOpen') return Promise.reject(new Error('open-fail'));
+      return Promise.resolve();
+    },
+    onError: (e) => errs.push(e.message),
+  });
+  ctl.release(null);
+  ctl.drop(true);
+  mode = 'rejectInvoke';
+  ctl.release('rej');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepStrictEqual(deleted, ['rej']);
+  mode = '';
+  g.__ocrPendingPath = 'def';
+  ctl.consume();
+  ctl.drop(false);
+  ctl.drop(false);
+  assert.deepStrictEqual(opened, []);
+  deleted.length = 0; opened.length = 0; errs.length = 0;
+  gone = false; connected = true; seq = 0;
+  g.__ocrPendingPath = 'gone-delay';
+  ctl.consume(10);
+  await new Promise((r) => setTimeout(r, 5));
+  gone = true;
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(g.__ocrPendingPath, 'gone-delay');
+  assert.deepStrictEqual(opened, []);
+  gone = false; connected = true; deleted.length = 0;
+  g.__ocrPendingPath = 'disc-delay';
+  ctl.consume(10);
+  await new Promise((r) => setTimeout(r, 5));
+  connected = false;
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(g.__ocrPendingPath, 'disc-delay');
+  connected = true; deleted.length = 0; opened.length = 0;
+  g.__ocrPendingPath = 'gone-open'; mode = 'goneInOpen';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(g.__ocrPendingPath, 'gone-open');
+  assert.deepStrictEqual(deleted, []);
+  gone = false; connected = true; deleted.length = 0; opened.length = 0; errs.length = 0;
+  g.__ocrPendingPath = 'fail-disc'; mode = 'failDisconnected';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepStrictEqual(errs, []);
+  assert.deepStrictEqual(deleted, ['fail-disc']);
+  connected = true; gone = false; deleted.length = 0; errs.length = 0;
+  g.__ocrPendingPath = 'fail-gone'; mode = 'failGone';
+  ctl.consume(0);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepStrictEqual(errs, []);
+  assert.deepStrictEqual(deleted, ['fail-gone']);
+  gone = false; connected = true; deleted.length = 0;
+  g.__ocrPendingPath = 'no-owner';
+  ctl.consume(30);
+  g.__ocrPendingOwner = null;
+  ctl.drop(true);
+  assert.strictEqual(g.__ocrPendingPath, 'no-owner');
+  g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
+});
+
 done();

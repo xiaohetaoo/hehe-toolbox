@@ -121,6 +121,7 @@
       "test-ipc-*",
       "test-lib-globals.js",
       "test-once-schedule.js",
+      "test-scheduler-module.js",
       "test-round20-fixes.js",
       "test-round22-fixes.js",
       "test-round23-fixes.js",
@@ -179,8 +180,11 @@
       "test-r317-fixes.js",
       "test-r318-perf.js",
       "test-perf-budget.js",
+      "test-responsiveness-budget.js",
       "test-auto-update.js",
       "test-auto-update-wiring.js",
+      "test-update-module.js",
+      "test-net-lan-module.js",
       "test-ci-env.js",
       "test-store-config.js",
       "test-sort-tools.js",
@@ -231,7 +235,10 @@
       "test-harness.js",
       "test-lazy-require.js",
       "test-main-modules.js",
-      "test-repro-build.js"
+      "test-repro-build.js",
+      "test-sys-info-module.js",
+      "test-dir-acl-links-module.js",
+      "test-dir-acl-links-helpers-module.js"
     ]
   },
   "ui-shell": {
@@ -275,6 +282,7 @@
       "test-tool-help.js",
       "test-card-menu.js",
       "test-all-tools-render.js",
+      "test-tools-render-unit.js",
       "test-onboarding-state.js"
     ]
   },
@@ -295,6 +303,10 @@
     "label": "文件操作（哈希/重命名/加密/分割/查重）",
     "src": [
       "ipc/fs-ops.js",
+      "ipc/fs-ops-junk.js",
+      "ipc/fs-ops-crypt.js",
+      "ipc/fs-ops-split.js",
+      "ipc/fs-ops-dedupe.js",
       "ipc/fs-backup.js",
       "lib/atomic-write.js",
       "lib/fs-tx.js",
@@ -323,7 +335,8 @@
       "test-fs-exists.js",
       "test-atomic-write.js",
       "test-fs-tx.js",
-      "test-fs-tx-branches.js"
+      "test-fs-tx-branches.js",
+      "test-fs-tx-fault-matrix.js"
     ]
   },
   "acl": {
@@ -350,6 +363,8 @@
     "label": "音视频与图片（ffmpeg/压缩/水印/拼接）",
     "src": [
       "ipc/media-ffmpeg.js",
+      "ipc/media-encode-tools.js",
+      "ipc/media-rec.js",
       "lib/target-size.js",
       "lib/hw-encode.js",
       "js/tools/media/*",
@@ -568,6 +583,7 @@
       "test-env-detect.js",
       "test-env-manager-impl.js",
       "test-env-manager-state.js",
+      "test-env-manager-module.js",
       "test-env-userenv-read.js"
     ]
   },
@@ -757,6 +773,7 @@
       "test-suite-runner.js",
       "test-hash-worker.js",
       "test-state-machine.js",
+      "test-flow-state-machines.js",
       "test-vtable-e2e.js"
     ]
   }

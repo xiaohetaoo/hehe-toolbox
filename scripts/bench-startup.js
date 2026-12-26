@@ -37,10 +37,29 @@ function loadBudget() {
   return require(file);
 }
 
-function checkGate(summary) {
-  const budget = loadBudget();
+function checkGate(summary, budgetOverride) {
+  const budget = budgetOverride || loadBudget();
   const startup = (budget && budget.startupMs) || {};
   const violations = [];
+  /* 优先按「基线 + 噪声容差」判定（正常态）；全新环境尚无基线时退回绝对预算兜底。 */
+  const b = budget && budget.baseline;
+  if (b && b.startupP50Ms && typeof b.startupP50Ms === 'object') {
+    const tol = Number(b.noiseTolerancePct);
+    const noise = (Number.isFinite(tol) && tol >= 0) ? tol : 10;
+    const p90Base = b.startupP90Ms || {};
+    for (const [name, base] of Object.entries(b.startupP50Ms)) {
+      if (typeof base !== 'number') continue;
+      const s = summary[name];
+      if (!s || s.median == null) { violations.push(name + ' 缺少有效样本'); continue; }
+      const limit = Math.ceil(base * (1 + noise / 100));
+      if (s.median > limit) violations.push(name + ' median=' + s.median + 'ms 超过基线+噪声上限 ' + limit + 'ms（基线 ' + base + 'ms，容差 ' + noise + '%）');
+      if (typeof p90Base[name] === 'number' && s.p90 != null) {
+        const p90Limit = Math.ceil(p90Base[name] * (1 + noise / 100));
+        if (s.p90 > p90Limit) violations.push(name + ' p90=' + s.p90 + 'ms 超过基线+噪声上限 ' + p90Limit + 'ms（基线 ' + p90Base[name] + 'ms，容差 ' + noise + '%）');
+      }
+    }
+    return violations;
+  }
   for (const [name, rule] of Object.entries(startup)) {
     const s = summary[name];
     if (!s || s.median == null) {

@@ -126,7 +126,7 @@ t('R26-06 辅助窗首次打开就带主窗语言，英文界面不再先闪中�
 });
 
 t('R26-09 视频裁剪在编码器探测后、spawn 前再次检查取消', () => {
-  const h = handlerSlice(srcText('ipc/media-ffmpeg.js'), 'FFMPEG.TRIM');
+  const h = handlerSlice((srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js')), 'FFMPEG.TRIM');
   /* 锁的是：jobs.set 后隔着一个异步 videoEncodeArgs（硬件探测可能数秒），
    * 用户在这段窗口点取消，原实现仍会 spawn 完整跑一遍再删成品。 */
   assert.ok(/if \(state\.cancel\) \{\s*jobs\.delete\(id\);\s*throw new Error\('已取消'\);\s*\}/.test(h), 'spawn 前没有取消检查');

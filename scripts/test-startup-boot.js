@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { t, done, readMain } = require('./lib/harness');
-const { buildSnapshot } = require('../lib/boot-snapshot.js');
+const { buildSnapshot, handler } = require('../lib/boot-snapshot.js');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -170,6 +170,28 @@ t('BS6 首屏不再同步加载 PDF 库，快照通道与旧回退都在', () =>
   const main = readMain();
   assert.ok(/handle\(CH\.BOOT\.SNAPSHOT/.test(main), '主进程没有注册 boot:snapshot');
   assert.ok(/bootSnapshot\.handler\(/.test(main), '主进程没有用快照处理器');
+});
+
+t('BS7 快照携带语言与存储健康摘要，并清洗非法形状', () => {
+  const base = { settings: { lang: 'en-US', keepAlive: 6, prefs: {}, hotkeys: {} } };
+  const snap = buildSnapshot({
+    get: (k, def) => (Object.prototype.hasOwnProperty.call(base.settings, k.slice(9)) ? base.settings[k.slice(9)] : def),
+    health: { ok: true, dataPath: 'D:/data' },
+  });
+  assert.strictEqual(snap.lang, 'en-US');
+  assert.deepStrictEqual(snap.health, { ok: true, dataPath: 'D:/data' });
+
+  const empty = buildSnapshot({ get: () => null });
+  assert.strictEqual(empty.lang, null, '非字符串语言应归一为 null');
+  assert.strictEqual(empty.health, null, '缺健康摘要应为 null');
+
+  const bad = buildSnapshot({ get: (_k, def) => def, health: ['not', 'object'] });
+  assert.strictEqual(bad.health, null, '数组不能冒充健康摘要');
+
+  const fnHandler = handler({ get: (_k, def) => def, health: () => ({ ok: false, error: 'locked' }) });
+  assert.deepStrictEqual(fnHandler().health, { ok: false, error: 'locked' }, 'health 函数应被调用');
+  const objHandler = handler({ get: (_k, def) => def, health: { ok: true } });
+  assert.deepStrictEqual(objHandler().health, { ok: true }, 'health 对象应原样带出');
 });
 
 done();

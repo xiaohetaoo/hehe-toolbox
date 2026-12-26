@@ -18,6 +18,9 @@
     "module-office",
     "module-security",
     "module-life",
-    "module-launch"
+    "module-launch",
+    "dark-home",
+    "dark-settings",
+    "dark-module-system"
   ]
 }

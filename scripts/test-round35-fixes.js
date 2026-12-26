@@ -310,7 +310,7 @@ t('R35-20 剪贴板历史缩略图缓存 + 删除时失效', () => {
 });
 
 t('R35-22 录屏强杀 ffmpeg 必须标降级（否则坏文件报成功）', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：recStopSeg 必须把"是否强杀"带回来 —— ffmpeg 不响应 q 时会被
    * taskkill /f 打死，moov 从未写出（体积非 0、播放器打不开），而它属于
    * "我们让它停的"，exit 监听不会记 recDeath。细节见 ipc 里的长注释。 */
@@ -338,7 +338,7 @@ t('R35-23 录屏「停止并保存」返回时若已离页，不许重开摄像�
 });
 
 t('R36-01 截帧间隔小于 1 秒要真的生效（不能被静默抬到 1 秒）', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：旧写法 `1 / Math.max(1, everyRaw)` 把 every 夹到 ≥1，
    * 「每 0.5 秒一帧」被当成「每 1 秒一帧」—— 帧数少一半且不报错。 */
   assert.ok(!/Math\.max\(1,\s*everyRaw\)/.test(src), '截帧间隔仍被 Math.max(1, ·) 抬高');
@@ -350,7 +350,7 @@ t('R36-01 截帧间隔小于 1 秒要真的生效（不能被静默抬到 1 秒�
 });
 
 t('R36-02 重复截帧：本次帧数按 mtime 判，上次的旧帧要清掉', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：只数「集合差」会得到 count=0 而目录里仍有 20 张旧图，
    * 界面数字与真实产物对不上（详见 handler 里的长注释）。 */
   assert.ok(/const startedAt = Date\.now\(\) - 2000/.test(src), '没有记录截帧开始时间');
@@ -360,7 +360,7 @@ t('R36-02 重复截帧：本次帧数按 mtime 判，上次的旧帧要清掉', 
 });
 
 t('R36-03 音频剪辑失败必须清掉半成品（与 TRIM / CONVERT 同口径）', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   const at = src.indexOf('AUDIO_CUT');
   assert.ok(at > 0, '找不到 AUDIO_CUT');
   const seg = src.slice(at);
@@ -1191,7 +1191,7 @@ t('R42-02 图片水印页必须真正接进双语，不能只打标记', () => {
   });
 
   t('R75-01 ffprobe 输出解析失败要给中文原因', () => {
-    const s = srcText('ipc/media-ffmpeg.js');
+    const s = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
     /* 锁的是：JSON.parse(ffprobe.stdout) 必须包 try —— 损坏文件会抛
      * 「Unexpected end of JSON input」，用户看不出是文件问题。 */
     assert.ok(/无法解析该文件的音视频信息/.test(s), 'ffprobe 解析失败没有中文提示');
@@ -1994,7 +1994,7 @@ t('R140-01 随机数字的上限 0 不能被 || 100 吃掉', () => {
 });
 
 t('R141-01 音视频转换的时间输入要接受界面占位符的 mm:ss', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：输入框占位符是 00:00，旧实现 Number('00:30') 会直接报「必须是非负数字」。 */
   assert.ok(/function parseTimeSpec/.test(src), '没有统一的时间格式解析');
   /* 锁的是：CONVERT 分支仍用 Number(opts.ss) 就会把 00:30 判成非法。 */
@@ -2170,7 +2170,7 @@ t('R159-01 屏幕录制开始后按钮要立即变灰，没开成要恢复', () 
 });
 
 t('R160-01 录屏会话结束后不能留下上一条 recOut', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：START 回滚、STOP 无分段早退、STOP 正常收尾三处都必须清 recOut，
    * 否则下一次无分段的 STOP 会把上一条录像路径当成“已保存”。 */
   const hits = (src.match(/recOpts = null;\s*recSegs = \[\];\s*recSegDir = null;(?:\s*recProc = null;)?\s*recOwner = null;\s*recDeath = null;\s*recOut = null;/g) || []).length;
@@ -2214,7 +2214,7 @@ t('R163-01 音频剪辑的淡入淡出/增益写错不能静默变 0', () => {
 });
 
 t('R164-01 主进程 CPU 编码也不能把 CRF 0 吞成 23', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：CPU 路径必须走 crfOrDefault，显式 0 要保留，空值才回退 23。 */
   assert.ok(/crfOrDefault\(o\.crf, 23\)/.test(src), 'CPU 编码路径没有保留 CRF 0');
   /* 锁的是：VP9 的 CRF 0 同样合法，webm 分支不能 `|| 34`。 */
@@ -2224,7 +2224,7 @@ t('R164-01 主进程 CPU 编码也不能把 CRF 0 吞成 23', () => {
 });
 
 t('R165-01 录屏勾了 GIF 但转码失败，界面不能只报"已保存"', () => {
-  const main = srcText('ipc/media-ffmpeg.js');
+  const main = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   const ui = srcText('js/tools/media/screen-rec.js');
   /* 锁的是：GIF 失败原因要从主进程带出来。 */
   assert.ok(/gifError = err\.message \|\| 'GIF 转码失败'/.test(main), '主进程没有把 GIF 失败原因写进返回值');
@@ -2239,7 +2239,7 @@ t('R166-01 纯音频容器下「移除音频」必须被禁用并取消', () => 
   /* 锁的是：仅禁用不够，已勾选的「移除音频」必须一并取消。 */
   assert.ok(/if \(isAudio\) \{ try \{ muteChk\.checked = false;/.test(src), '音频格式没有取消已勾选的移除音频');
   /* 锁的是：主进程也要兜底，纯音频容器不能再被 -an 清成空文件。 */
-  assert.ok(/if \(opts\.mute && !isAudioOut\)/.test(srcText('ipc/media-ffmpeg.js')), '主进程仍可能对纯音频输出加 -an');
+  assert.ok(/if \(opts\.mute && !isAudioOut\)/.test((srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'))), '主进程仍可能对纯音频输出加 -an');
 });
 
 t('R167-01 无扩展名/隐藏图片的输出名不能拼出非法路径', () => {

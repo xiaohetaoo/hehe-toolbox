@@ -4,6 +4,8 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
+> 说明（2026-12-25 R440）：以下 R334 及更早条目保留当时审查数字，不逐条改写；最新门禁、覆盖率与发布口径以 `docs/release-verification-status.md`、`docs/quality-99-plan-status.md` 与 `scripts/coverage-baseline.json` 为准（当前 0 个复杂度超标、3 个超 800 行装配入口在类型限额内、覆盖率 61.9%/43.1%）。
+
 ## R334 三个超标文件复杂度收敛（0.14.5 周期，无应用版本变化）
 
 - 已落地：`lib/hash-text.js`、`lib/cmd-sanitize.js`、`lib/net-diagnose.js` 拆分小函数并移出代码健康基线；扫描降为 350 文件 / 86,590 行 / 242 个高复杂度函数 / 125 个超标文件（基线 125）。`npm run release:verify` 与 5 个相关定向测试全过。

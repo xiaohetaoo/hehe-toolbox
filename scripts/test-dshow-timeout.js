@@ -38,7 +38,7 @@ const path = require('path');
 
 const { t, done, srcText, extractFn } = require('./lib/harness');
 const ROOT = path.join(__dirname, '..');
-const SRC = path.join(ROOT, 'ipc', 'media-ffmpeg.js');
+const SRC = path.join(ROOT, 'ipc', 'media-rec.js');
 
 /* 把源码里 listDshowDevices 的实现抠出来，装进一个可注入 spawn/kill 的沙箱里跑。
  * 这样既测的是**真实源码**（不是复制品），又不用起真进程。

@@ -1,6 +1,6 @@
 /* 主进程生命周期：测试数据隔离、单实例锁、启动编排、退出清理与崩溃记录入口。 */
 
-import { createIdleScheduler, notePostInteractiveTask } from '../lib/startup-profiler';
+import { createIdleScheduler, notePostInteractiveTask, getStartupDiagnostics } from '../lib/startup-profiler';
 
 interface AppLike {
   setPath(name: string, value: string): void;
@@ -15,6 +15,7 @@ interface AppLike {
 interface WebContentsLike {
   isLoading(): boolean;
   once(event: string, listener: () => void): void;
+  executeJavaScript?: (code: string) => Promise<unknown>;
 }
 interface WinLike { webContents: WebContentsLike }
 interface CrashMarker { startedAt?: string }
@@ -45,6 +46,7 @@ interface LifecycleCtx {
   createSplash: () => void;
   splashSend: (channel: string, payload: unknown) => void;
   createWindow: () => void;
+  afterWindowCreated?: () => void;
   destroySplash: () => void;
   hardenWindow: (...args: unknown[]) => unknown;
   scheduleStartupSweeps: () => void;
@@ -74,14 +76,14 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
     app, process, BrowserWindow, path, fs, appDir, nativeTheme, globalShortcut,
     crashLog, crashLogDir, recordCrash, runSmokeTest, bootMark,
     loadStore, storeGet, storeSet, flushStore, prefsGet,
-    createSplash, splashSend, createWindow, destroySplash, hardenWindow,
+    createSplash, splashSend, createWindow, afterWindowCreated, destroySplash, hardenWindow,
     scheduleStartupSweeps, createTray, applyHotkey, armAllSchedules, armOnceAll, recoverPendingTx,
     updateCheckImpl, autoUpdateMaybeDownload, jobs, showMainWindow, send, getWin,
     setLastSessionCrashed, setQuitting, fmtErr,
   } = ctx;
-  if (process.env.HEHE_TEST_DATA) app.setPath('userData', process.env.HEHE_TEST_DATA);
-
+  /* HEHE_TEST_DATA 的 userData 切换已在 main.js 引入 electron 后立即完成（避免 ready 前换路径重初始化 profile）。 */
   const gotLock = app.requestSingleInstanceLock();
+  bootMark('lock-done');
   if (!gotLock) {
     app.quit();
   } else {
@@ -149,6 +151,7 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
     }
 
     app.whenReady().then(() => {
+      bootMark('when-ready-fired');
       bootMark('app-ready');
       markCrashSession();
       loadStore();
@@ -158,6 +161,9 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
       createSplash();
       splashSend('splash:step', { pct: 62, label: '读取配置…' });
       createWindow();
+      /* 让 loadFile 先在同一轮事件循环里发起导航，再执行剩余的 IPC 装配；
+       * 装配与渲染进程启动并行，不能挡在建窗/导航之前。 */
+      if (typeof afterWindowCreated === 'function') setTimeout(afterWindowCreated, 0);
       splashSend('splash:step', { pct: 70, label: '加载界面…' });
       scheduleStartupSweeps();
       const bootWin = getWin();
@@ -204,7 +210,56 @@ export = function startLifecycle(ctx: LifecycleCtx): { gotLock: boolean } {
       });
       scheduleStartupUpdateCheck();
       if (process.env.HEHE_BENCH) {
-        afterPageLoad(() => setTimeout(() => { try { app.quit(); } catch (e) {} }, 1500));
+        const observeMs = Number(process.env.HEHE_BENCH_OBSERVE_MS || 0);
+        if (observeMs > 0) {
+          const startObserve = (): void => {
+            const observeStarted = Date.now();
+            setTimeout(() => {
+              const finish = (renderer: unknown, clicks: unknown, error?: string): void => {
+                const reportPath = process.env.HEHE_BENCH_REPORT;
+                if (reportPath) {
+                  const payload = {
+                    observeMs,
+                    wallMs: Date.now() - observeStarted,
+                    diagnostics: getStartupDiagnostics(),
+                    renderer,
+                    clicks,
+                    error: error || null,
+                  };
+                  try {
+                    const fsMod = fs as { writeFileSync: (p: string, s: string, enc: string) => void };
+                    fsMod.writeFileSync(reportPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+                  } catch (e) { console.warn('[bench] 写观测报告失败：', fmtErr(e)); }
+                }
+                try { app.quit(); } catch (e) {}
+              };
+              const w = getWin();
+              const wc = w && w.webContents;
+              if (!wc || typeof wc.executeJavaScript !== 'function') { finish(null, null, 'no-webcontents'); return; }
+              Promise.resolve().then(async () => {
+                const renderer = await wc.executeJavaScript!('window.PerfMetrics && window.PerfMetrics.snapshot()');
+                const clicks = await wc.executeJavaScript!(`(async function () {
+                  const ms = [];
+                  const candidates = Array.from(document.querySelectorAll('.sidebar .nav-item, .sidebar button, button'));
+                  const target = candidates.find(function (el) { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+                  for (let i = 0; i < 6; i++) {
+                    const t0 = performance.now();
+                    if (target) { try { target.click(); } catch (e) {} }
+                    await new Promise(function (r) { requestAnimationFrame(function () { r(); }); });
+                    ms.push(Math.round((performance.now() - t0) * 10) / 10);
+                    await new Promise(function (r) { setTimeout(r, 30); });
+                  }
+                  return ms;
+                })()`);
+                finish(renderer, clicks);
+              }).catch((e: unknown) => finish(null, null, fmtErr(e)));
+            }, observeMs);
+          };
+          if (typeof ctx.onHomeInteractiveReady === 'function') ctx.onHomeInteractiveReady(startObserve);
+          else afterPageLoad(startObserve);
+        } else {
+          afterPageLoad(() => setTimeout(() => { try { app.quit(); } catch (e) {} }, 1500));
+        }
       } else if (process.env.HEHE_SMOKE) {
         runSmokeTest({ win: getWin(), app, BrowserWindow, hardenWindow });
       }

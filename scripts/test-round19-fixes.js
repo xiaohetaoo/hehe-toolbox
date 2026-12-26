@@ -71,7 +71,7 @@ t('S3 fs-ops：分片换片判据必须是 partBytes，不能是 ws.bytesWritten
  * ================================================================== */
 
 t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   const blk = seg(src, 'if (!recSegs.length)', 'let degraded = null;');
   /* 锁的是：早退分支直接 return，recOpts 留着 → 下次开始录制被
    * 「已有录制会话进行中」挡住，只能重启应用。 */
@@ -80,7 +80,7 @@ t('S4 media-ffmpeg：REC.STOP 无分段时复位 recOpts 并清理空目录', ()
 });
 
 t('S5 media-ffmpeg：下载/挑选的 ffmpeg 必须"先临时名再改名"', () => {
-  const src = srcText('ipc/media-ffmpeg.js');
+  const src = (srcText('ipc/media-ffmpeg.js') + '\n' + srcText('ipc/media-encode-tools.js') + '\n' + srcText('ipc/media-rec.js'));
   /* 锁的是：直接 writeFileSync/copyFile 到 bin/ffmpeg.exe，写到一半失败
    * 会留下半截 exe，而检测只看"文件存在"→ 之后所有转码都失败。 */
   has(src, /tempNames\.writeTmp\(dest, 'ffdl'/, 'gz 解压产物又直接覆盖 bin/ffmpeg.exe');

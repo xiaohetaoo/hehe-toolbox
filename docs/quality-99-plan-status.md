@@ -826,3 +826,137 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 补测 `main/system-helpers`、`ipc/system-extra`、`ipc/exec-process`、`ipc/seven-zip`（新增真实 staging/合并/回滚行为测试 `test-seven-extract-behavior.js`）、`ipc/system-tools`、`lib/fs-tx`、`lib/path-guard`、`lib/ipc-schemas`、`lib/net-parse`、`lib/csv-table`、`lib/ipc-arg-guard`；`test-system-extra` 修复新增用例与旧用例共享目录竞态。
 - 完整 `--unit` 覆盖运行全部通过（374 脚本 / 4109 条）：整体行覆盖 52.88%（32065/60636）、分支覆盖 36.13%（2073/5738）；`coverage-baseline.json` 收紧并新增 14 个核心模块分支阈值，`--reuse --gate` 通过。实测核心行覆盖：path-guard 93.53%、fs-tx 93.38%、ipc-schemas 94.02%、ipc-arg-guard 92.36%、safe-name 91.49%、update-file 98.28%、exec-process 92.74%、system-tools 96.97%、seven-zip 92.04%、system-helpers 92.09%、system-extra 95.14%、csv-table 98.77%、net-parse 91.25%；分支覆盖：上述模块除 ocr-guard 约 75%（未纳入门禁）外均达到或超过 80%。
 - 明确未完成、留待后续：每核心模块 ≥15 变异体与变异得分门槛、总体覆盖率 60%、超大文件拆分（fs-ops/media-ffmpeg/app/i18n-dict）、启动 P90 实测下降 10%、长任务/TBT/事件循环/点击延迟测量、2 小时负载轮次浸泡、UI 结构断言补全与发布运维外部阻塞项闭环。本次仅本地变更，未 push、未发版。
+
+### R439 改进方案第二批：量化验证、响应性、状态机与类型化限额（2026-12-25）
+
+- 覆盖率：新增伪 DOM 工具渲染单测 `scripts/test-tools-render-unit.js`（120 个工具全部 render 并点击页面按钮，收集 PageLifecycle 入口），`--unit` 全量干净重跑 379 脚本通过；最终整体行覆盖 61.8%（37998/61523）、分支 43.1%（2499/5797），`coverage-baseline.json` 整体下限 52%→61.7%。核心 16 模块行覆盖均 ≥90%（分支除 ocr-guard 约 75% 未纳入门禁外 ≥80%）。
+- 变异：新增 `scripts/test-update-scripts-unit.js` 与 18 个更新脚本变异体；`scripts/mutation-test.js` 扩至 245 个变异体并加入 16 个核心模块每模块 ≥15 个、击杀率 ≥70% 门禁；完整重跑 245 killed / 0 survived / 0 error，门禁通过。新增 `scripts/test-mutation-harness.js` MH5 校验门禁函数。
+- 浸泡：`scripts/soak-test.js` 增加 `--rounds/--max-minutes/--sample-every` 与堆/句柄/资源斜率统计；1500 轮 23.2 秒通过（heapGrowth 0.55MB、heapSlope -0.01MB/100、handleSlope 0、resourceSlope 0、listenerLeaks 0），`test-soak-harness.js` 5/5。
+- 启动与响应：`main.js` 提前设置 `HEHE_TEST_DATA`，把 `ipc-register` 注册与 sweeps/warmup 延后到窗口创建后 `setTimeout(0)`；`boot:snapshot` 合并语言与存储健康摘要，省去首屏两次串行 IPC 并保留旧主进程回退；`lib/warmup.js` 预热由 3s 延后至 6s 避开 5 秒观测窗；`startup-profiler.ts` 事件循环延迟改为单次 tick 超出 interval 统计，消除计时器相位漂移误报并补 R349-3b 回归。实测启动 10 轮 home-interactive P50/P90 1281/1353ms（旧 1491/1508，P90 -10.3%）；可见窗口响应性 3 轮通过（最近复验 click P75 7.1ms / P95 10ms、TBT 0、长任务 0、idle max 15ms）；新增 `bench-responsiveness.js` 与 `test-responsiveness-budget.js` 实测取消/协作停止/外部进程终止与压力态事件循环 P99，全部通过。
+- 状态机与事务：新增 `lib/flow-state.js` 统一登记五条链路规格并提供 `withFlow` 自动 fail 转换；`js/card-drag.js`、`ipc/dir-acl-links.ts`（目录搬家）、`ipc/fs-ops.ts`/`ipc/seven-zip.ts`（ZIP/7z 解压）实际运行路径均已接入，非法事件拒绝并记录，自动更新非法状态转移补输出拒绝日志；新增 `test-flow-state-machines.js`（6 项）核对 fs-tx/auto-update 运行表防漂移；新增 `test-fs-tx-fault-matrix.js`（3 项）覆盖 4 个 rename 调用点 + 6 次日志写入点故障注入、原文件不丢与崩溃恢复幂等。
+- 维护性：`code-health-scan.js` 改为按模块类型限额（逻辑 800 / IPC 入口 1600 / 渲染入口 1500 / i18n 数据词典豁免），3 个接近上限的装配入口纳入只降不升基线，0 个复杂度超 15。把 zip 压缩条目重名编号抽到 `lib/zip-entry-names.js` 后，`ipc/fs-ops.js` 从 1534 降到 1516 行；`ipc/media-ffmpeg.js`（1566）、`js/app.js`（1428）仍高于 800 但在模块类型限额（1600/1500）内；`js/app.js` 的启动快照改动压缩后行数未增长。
+- UI：`test-ui-pixel-baseline.js` 扩为 16 视图（浅色 13 + 深色 home/settings/首模块 3）严格像素基线并更新 `scripts/ui-pixel-baseline/` 与 manifest，P1–P3 通过；其他缩放/高 DPI 维持既有结构断言口径。
+- 验证收尾：干净全量 `npm test` 422 脚本 4963 条通过、7 项环境跳过、全部通过（1070.9 秒）；`coverage-report.js --gate`（61.7% 下限）通过；`npm run lint`、`npm run typecheck`、`release:verify`、`check-code-health.js` 均通过。
+- 文档：新增 `docs/release-verification-status.md`，取消单一 100 分口径，按安全正确性/可维护性/性能响应/UI 无障碍/发布运维五维记录，并区分自动验证项与外部阻塞项。本轮未提交、未 push、未发版/上传。
+
+### R440 覆盖率门禁补齐：ocr-guard 分支与状态机引擎行为测试（2026-12-25）
+
+- 新增 `test-temp-and-ocr.js` OCR6/OCR7 与 `test-flow-state-machines.js` FSM7/FSM8 纯行为测试：覆盖 ocr-guard 迟到 settle 忽略、非法时长回退、release 空路径/invoke 拒绝、默认延迟、空定时器、离页/失联归还与失败归因；覆盖 flow-state 未登记链路、未知运行表、默认/静默日志、withFlow 自动 fail 与无法 fail 分支，以及 state-machine 非法规格、监听器抛错隔离、reset/history 副本。
+- 干净 `coverage-report.js --gate` 通过：行 38066/61523 = 61.9%、分支 2500/5797 = 43.1%、344 文件 0 个未覆盖；`coverage-baseline.json` 将 ocr-guard 行保护 91.5→96、新增分支保护 85（实测 97%/87.5%），新增 flow-state（99/99）与 state-machine（98 行）保护，核心保护 16→17 模块、分支保护 14→16 项。
+- 干净全量 `npm test` 422 脚本 4967 条通过、7 项环境跳过、全部通过（1059.8 秒）；`npm run lint`、`npm run typecheck`、`npm run release:verify` 与 `check-code-health.js` 复验通过。
+- 仅测试、覆盖率基线与文档变更，未改运行时源码；未提交、未 push、未发版。`ipc/media-ffmpeg.js`（1566）、`js/app.js`（1428）仍在类型限额内，源码断言按既定决策冻结不批量改写；测试契约层方案 C 经复核触发条件未出现，保持方案 A 并记录于 `docs/todo-test-architecture.md`。
+
+### R441 media-ffmpeg 拆分与编码工具行为测试（2026-12-25）
+
+- 把 `src-node/ipc/media-ffmpeg.ts`（1566 行）按处理器拆为三个 TypeScript 模块：`media-encode-tools.ts`（PRESS/FRAMES/TRIM/AUDIO_CUT 及归一化/参数构建，生成 428 行）与 `media-rec.ts`（REC 全部处理器、分段拼接、GIF、降级与强杀提示，生成 383 行），主文件保留共享工具、转换及两个子模块注册，生成 `ipc/media-ffmpeg.js` 775 行（代码健康计数 776）。`scripts/features.json` 的 `media.src` 已纳入两个新模块，`code-health-baseline.json` 将 media-ffmpeg 基线由 1566 降至 776（只降不升）。
+- 新增 `scripts/test-media-encode-tools.js`（MET1–MET7，7/0）：用假 ffmpeg 验证 FRAMES 单帧/多帧清旧帧、TRIM 复制模式、AUDIO_CUT 成功滤镜与校验失败清理、PRESS 成功回退/进度/体积统计与取消清半成品；不启动真实进程。受拆分影响但直接读旧文件源码的 13 个测试脚本改为按主文件→编码工具→录制三文件顺序拼接读取（`test-media-ffmpeg.js` 另增媒体域顺序拼接避免 `ffmpeg:frames` 被全局排序排到 `ffmpeg:convert` 之前），行为断言保持不变。
+- 干净 `coverage-report.js --gate` 通过：380 个 unit 脚本 4143 条通过、3 项环境跳过；行覆盖 38498/61544 = 62.6%、分支 2541/5797 = 43.8%、346 文件 0 个未覆盖；media-encode-tools 行 82.1%/分支 70.8%，media-rec 行 48.0%/分支 42.3%；`coverage-baseline.json` 总体下限由 61.7% 收紧到 62.4%。
+- 干净全量 `npm test` 423 脚本 4974 条通过、7 项环境跳过（1089.4 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js` 复验通过。`ipc/fs-ops.js`（1516）与 `js/app.js`（1428）仍在类型限额（1600/1500）内未拆到 800 以下；本轮仅本地变更，未提交、未 push、未发版。
+
+### R442 fs-ops 按子系统拆分与垃圾/分片行为测试（2026-12-25）
+
+- 把 `src-node/ipc/fs-ops.ts`（1200 行 TS，生成 1515 行 JS）按内聚子系统拆为四个按依赖注入注册的 TypeScript 子模块：`fs-ops-junk.ts`（垃圾扫描/清理，生成 218 行）、`fs-ops-crypt.ts`（哈希与加解密，生成 161 行）、`fs-ops-split.ts`（分片与合并，生成 381 行）、`fs-ops-dedupe.ts`（查重，生成 155 行）；主文件保留其余 fs/zip 处理器、共享类型与末尾注册，生成 `ipc/fs-ops.js` 632 行（代码健康计数 633），五个模块全部低于 800 行，处理器实现与依赖注入保持原行为不变。`scripts/features.json` 的 `fs.src` 增补四个模块，`code-health-baseline.json` 将 fs-ops 由 1516 降到 633（只降不升）。
+- `scripts/lib/harness.js` 的伴生源码机制支持单文件数组与 `/* @@companion */` 占位符原位展开，`ipc/fs-ops.js` 映射四个子模块并按 junk→crypt→split→dedupe 原顺序展开，使依赖 `srcText('ipc/fs-ops.js')` 的存量源码断言仍按原实现顺序看到完整代码；无新增或改写存量源码断言。
+- 新增两个纯行为测试套件：`scripts/test-file-junk.js`（JUNK1–JUNK4，4/0）注入临时目录、假 os 与假路径闸门，验证白名单扫描、未扫描/非法参数/扫描外路径拒绝、24 小时保护与路径闸门拒绝、keepRoot 对目录与文件的差异化处理和体积统计；`scripts/test-file-split-module.js`（SPLIT1–SPLIT3，3/0）用真实临时目录验证排他分片、清单内容、合并还原、缺片/损坏清单/非法数量拒绝与输出名冲突编号。
+- 干净 `coverage-report.js --gate` 通过：382 个 unit 脚本 4150 条通过、3 项环境跳过；行覆盖 38849/61587 = 63.1%、分支 2562/5799 = 44.2%、350 文件 0 个未覆盖；fs-ops-junk 行 77.5%/分支 57.1%、fs-ops-split 行 75.6%/分支 50%、fs-ops-dedupe 行 77.1%/分支 50%、fs-ops-crypt 行 81.8%/分支 90%、fs-ops 主文件行 51.4%；`coverage-baseline.json` 总体下限由 62.4% 收紧到 62.9%。
+- 干净全量 `npm test` 425 脚本 4981 条通过、7 项环境跳过（1053.8 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js` 复验通过。`js/app.js`（1428 行）仍在渲染装配入口类型限额 1500 内、是唯一高于 800 行但未超类型限额的入口；本轮仅本地变更，未提交、未 push、未发版。
+
+### R443 新拆分模块变异门禁与分片边界测试（2026-12-25）
+
+- 为 R442 新拆出的 `ipc/fs-ops-junk.js` 与 `ipc/fs-ops-split.js` 各新增 15 个行为变异体（`FSJ1–FSJ15`、`FSP1–FSP15`），覆盖白名单过滤、扫描体积统计、缓存有效性、路径闸门、24 小时保护与 keepRoot 拒绝，以及空路径/非法分片大小、向上取整、排他创建、EEXIST 提示、失败清理、清单缺片/损坏/非法数量/非法 tool、输出名冲突编号等判定；`scripts/mutation-test.js` 的 `CORE_MODULES` 由 16 个扩到 18 个，总变异体 245→275，全量重跑 275 killed / 0 survived / 0 error（100%），18 个核心模块门禁通过。
+- 扩展 `scripts/test-file-split-module.js`：新增 SPLIT4 验证 10 片时补零宽度随分片数增长（`part01…part10`、无 `part1` 残留）且可从末片参考清单合并还原；新增 SPLIT5 注入清单写入失败，验证本次全部已写分片被清理、输出目录不残留孤儿分片或半截清单。两处补测直接击杀初跑存活的分片补零宽度与失败清理变异体，`test-file-split-module.js` 5/0、`test-file-junk.js` 4/0。
+- 干净 `coverage-report.js --gate` 通过：382 个 unit 脚本 4152 条通过、3 项环境跳过；行覆盖 38863/61587 = 63.1%、分支 2562/5799 = 44.2%、350 文件 0 个未覆盖；fs-ops-split 行覆盖由 75.6% 升至 78.1%、分支 50%，其余分解指标与 R442 持平；`coverage-baseline.json` 总体下限由 62.9% 收紧到 63% 并写入 R443 说明。
+- 干净全量 `npm test` 425 脚本 4983 条通过、7 项环境跳过（1048.6 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-mutation-harness.js` 复验通过。本轮仅测试、变异脚本与基线/文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R444 加密/查重子模块专属行为测试与变异门禁（2026-12-26）
+
+- 为 R442 拆出的 `ipc/fs-ops-crypt.js` 新增 `scripts/test-file-crypt-module.js`（CRYPT1–CRYPT5，5/0）：真实临时目录验证 GCM 加密解密往返与头部/体积/进度/任务清理、空密码/同路径/同源 canonical/输出闸门拒绝、过短文件/错误魔数/截断文件头/缺失认证标签拒绝、篡改与错误密码映射为解密失败且不破坏已有输出、旧版 CBC 兼容与安全告警、取消中止并清理临时文件。
+- 为 `ipc/fs-ops-dedupe.js` 新增 `scripts/test-file-dedupe.js`（DEDUPE1–DEDUPE4，4/0）：真实验证内容模式分组（忽略空文件、快筛同头尾但中段不同不误判、体积与浪费统计）、名称模式大小写不敏感与按可省空间降序、大小模式含空文件且忽略目录项、非法模式拒绝与默认模式、扫描后/快筛/全量读取消，以及全量读失败文件跳过不形成误报组。
+- `scripts/mutation-test.js` 为两个模块新增 `FSC1–FSC15` 与 `FSD1–FSD16` 共 31 个行为变异体并纳入核心模块门禁（核心 18→20 模块、变异体 275→306），全量重跑 306 killed / 0 survived / 0 error（100%），20 个核心模块门禁通过；初跑存活的 FSC5 由「同一路径但 canonical 抛错仍须拒绝」的补测击杀。
+- 干净 `coverage-report.js --gate` 通过：384 个 unit 脚本 4161 条通过、3 项环境跳过；行覆盖 38849/61587 = 63.1%、分支 2565/5799 = 44.2%、350 文件 0 个未覆盖；fs-ops-crypt 行 81.8%→94.8%/分支 90%、fs-ops-dedupe 行 77.1%→90.2%/分支 87.5%，两者新纳入核心行保护（94/89）与分支保护（85/80），核心保护 17→19 模块、分支保护 16→18 项，总体下限保持 63%。
+- 干净全量 `npm test` 427 脚本 4992 条通过、7 项环境跳过（1046.4 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-mutation-harness.js` 复验通过。本轮仅测试、变异脚本与基线/文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R445 scheduler 专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-scheduler-module.js`（SCHED1–SCHED8，8/0）：用假 electron `app.getPath('temp')` 与真实临时目录验证周期任务参数校验/归一化/增删与损坏 store 容错、备份路径安全（同目录/源内/受保护目录/相对路径）、自动清理只清本应用 24 小时外产物且保留新产物与外部文件、部分失败与读目录失败通知、并发触发跳过、定时备份时间戳子目录与摘要/失败通知、启动恢复坏 store/非法类型/危险备份写回错误与成功项清错误、一次性任务增删预览/过期补执行与坏时间丢弃。
+- `scripts/mutation-test.js` 为 `ipc/scheduler.js` 新增 `SCHED1–SCHED17` 共 17 个行为变异体并纳入核心模块门禁（核心 20→21 模块、总变异体 306→323），全量重跑 323 killed / 0 survived / 0 error（100%），21 个核心模块门禁通过；`scripts/features.json` 的 core 测试映射加入 `test-scheduler-module.js`。
+- 干净 `coverage-report.js --gate` 通过：385 个 unit 脚本 4169 条通过、3 项环境跳过；行覆盖 39220/61587 = 63.7%、分支 2606/5799 = 44.9%、350 文件 0 个未覆盖；`ipc/scheduler.js` 行覆盖 7.6%→83.8%、分支 75.0%，新增核心行保护 82 与分支保护 73（核心保护 19→20 模块、分支保护 18→19 项），总体下限由 63% 收紧到 63.5%。
+- 干净全量 `npm test` 428 脚本 5000 条通过、7 项环境跳过（1042.7 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-mutation-harness.js` 复验通过。本轮仅测试、变异脚本、特性映射、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R446 snip 截图域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-snip-main.js`（SNIPM1–SNIPM8，8/0）：用假 electron 注入 `BrowserWindow`/`desktopCapturer`/`screen`/`clipboard`/`nativeImage`/`dialog` 与真实临时目录，覆盖截图启动窗口安全选项/边界/query 映射/关闭清理、启动并发闸与旧窗关闭、加载失败销毁窗口并清临时图、显示器源匹配主屏兜底/多源无匹配重试两次/空画面重试/首次异常重试、FINISH 取消/区域/复制/非 PNG 归一化转 PNG/PNG 魔数校验/贴图/OCR/另存为/未知动作清理，以及剪贴板贴图成功与失败清理。
+- `scripts/mutation-test.js` 为 `ipc/snip.js` 新增 `SNIP1–SNIP18` 共 18 个行为变异体并纳入核心模块门禁（核心 21→22 模块、总变异体 323→341），全量重跑 341 killed / 0 survived / 0 error（100%），22 个核心模块门禁通过；初跑时并发闸变异体因第二次启动未完成导致测试挂起被误判存活，改为 200ms 竞速超时断言后击杀。
+- 干净 `coverage-report.js --gate` 通过：386 个 unit 脚本 4177 条通过、3 项环境跳过；行覆盖 39471/61587 = 64.1%、分支 2615/5799 = 45.1%、350 文件 0 个未覆盖；`ipc/snip.js` 行覆盖 5.4%→94.6%、分支 80.0%，新增核心行保护 93 与分支保护 78（核心保护 20→21 模块、分支保护 19→20 项），总体下限由 63.5% 收紧到 64%。
+- 干净全量 `npm test` 429 脚本 5008 条通过、7 项环境跳过（1039.7 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-mutation-harness.js` 复验通过。本轮仅测试、变异脚本、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R447 全局文件搜索域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-file-search-module.js`（FSRCH1–FSRCH6，6/0）：真实临时目录配合假子进程/假命令/假 PowerShell 覆盖 `SEARCH.ENV` 卷信息、管理员与 es 探测、60 秒缓存与 force 刷新、失败降级和 warm；`SEARCH.ES` 未安装拒绝、空查询、输出解析与 stat 补齐；`SEARCH.BUILD` USN 协议 F/P/D/E 行解析、跨 chunk 中文流式解码、点条目忽略、取消 taskkill 与错误码映射；`SEARCH.QUERY` 路径解析、真实文件 stat、目录跳过、盘符过滤与回退、limit 截断、空查询与 FREE；`SEARCH.QUICK` 递归扫描、25 条批次、clientToken、limit 截断、立即取消、不存在目录与发送抛错清理。
+- `scripts/mutation-test.js` 为 `ipc/file-search.js` 新增 `FSRCH1–FSRCH25` 共 25 个行为变异体并纳入核心模块门禁（核心 22→23 模块、总变异体 341→366），全量重跑 366 killed / 0 survived / 0 error（100%），23 个核心模块门禁通过。
+- 干净 `coverage-report.js --gate` 通过：387 个 unit 脚本 4183 条通过、3 项环境跳过；行覆盖 39719/61587 = 64.5%、分支 2631/5799 = 45.4%、350 文件 0 个未覆盖；`ipc/file-search.js` 行覆盖 20.4%→93.0%、分支 95.5%，新增核心行保护 92 与分支保护 94（核心保护 21→22 模块、分支保护 20→21 项），总体下限由 64% 收紧到 64.4%。
+- 干净全量 `npm test` 430 脚本 5014 条通过、7 项环境跳过（1043.5 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-mutation-harness.js`、`test-source-assertions.js` 复验通过。本轮仅测试、变异脚本、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R448 更新域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-update-module.js`（UPD1–UPD9，9/0）：`UPDATE_HISTORY` 列表/读取/未知版本；GitHub 检查结果解析、4000 字截断、摘要提取、TTL 缓存、ETag 304、失败降级、force 节流与无缓存报错、TTL=0 绕过；electron-updater 优先、旧版/异常回退及商店/便携版排除；自动更新空结果/旧版回到 idle、状态序列 checking→available→downloading、同状态进度刷新、重复下载闸、忙碌拒绝安装、安装参数与错误状态；便携版替换的文件名/目录/目标扩展名/同路径/摘要校验、并发单飞、失败可重试、dryRun 与 BOM 脚本、spawn 失败/错误/成功与退出；旧包清理的待安装豁免/新版本/不可解析版本保留、.bak 保留最近 3 份与自定义 keep；通用下载的 URL 与覆盖校验、自有更新包替换、成功/失败/取消事件与任务清理。
+- `scripts/mutation-test.js` 为 `ipc/update.js` 新增 `UPD1–UPD34` 共 34 个行为变异体并纳入核心模块门禁（核心 23→24 模块、总变异体 366→400），全量重跑 400 killed / 0 survived / 0 error（100%）；`scripts/features.json` core 测试列表加入 `test-update-module.js`。
+- 干净 `coverage-report.js --gate` 通过：388 个 unit 脚本 4192 条通过、3 项环境跳过；行 40048/61587 = 65.0%、分支 2653/5799 = 45.7%、350 文件 0 个未覆盖；`ipc/update.js` 行 18.8%→91.3%、分支 66.7%，新增核心行保护 90 与分支保护 64（核心保护 23 模块、分支保护 22 项），总体下限 64.4%→64.9%。
+- 干净全量 `npm test` 431 脚本 5023 条通过、7 项环境跳过（1049.1 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 均通过。本轮仅测试、变异脚本、特性映射、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内，未提交、未 push、未发版。
+
+### R449 网络运维域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-net-lan-module.js`（NETL1–NETL9，9/0）：用假 `net.Socket`（仅在单次 `call` 期间注入并在 finally 恢复，避免覆盖 `net.Socket` 导出破坏管道下的 console 输出）、假 fetch 与假 ipconfig/ARP/PowerShell 配合真实临时目录，覆盖 `NET.INTERFACES` 中文解析/失败降级、`FLUSH_DNS`/`PUBLIC_IP`、`TCP_TEST` 校验与超时夹取/单次结算、`LAN.SCAN` 网段/网卡名选择/批量探测/ARP 合并/反查过滤/进度/统计/取消、`NET.SCAN` 校验/去重排序/超时/token/100 进度/取消、`NET.HTTP` URL 与方法校验/GET/POST/流式与 arrayBuffer/64MB 上限/512KB 截断替换字符清理、`NET.SPEEDTEST` 下行采样/取消/硬超时文案/上行载荷与方法/默认地址/错误响应。
+- `scripts/mutation-test.js` 为 `ipc/net-lan.js` 新增 `NETL1–NETL40` 共 40 个行为变异体并纳入核心模块门禁（核心 24→25 模块、总变异体 400→440），全量重跑 440 killed / 0 survived / 0 error（100%），25 个核心模块门禁通过；初跑 3 个存活项分别以端口校验/端口列表校验竞速超时断言、加入 65536 越界端口、收紧下行速率断言容差后击杀。
+- 干净 `coverage-report.js --gate` 通过：389 个 unit 脚本 4201 条通过、3 项环境跳过；行覆盖 40410/61587 = 65.6%、分支 2683/5799 = 46.3%、350 文件 0 个未覆盖；`ipc/net-lan.js` 行覆盖 25.5%→93.9%、分支 100%，纳入核心行保护 92 与分支保护 98（核心保护 24 模块、分支保护 23 项），总体下限由 64.9% 收紧到 65.5%；`scripts/features.json` core 测试列表加入 `test-net-lan-module.js`。
+- 干净全量 `npm test` 432 脚本 5032 条通过、7 项环境跳过（1039.3 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过。本轮仅测试、变异脚本、特性映射、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R450 系统信息域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-sys-info-module.js`（SYSI1–SYSI11，11/0）：以假 electron、假 PowerShell/命令与真实临时目录覆盖 `DISK_HEALTH` 单盘/数组/空串归一/缓存/管理员限制/采集失败降级、`HW_INFO` 多 CPU 合并/日期归一/温度过滤与换算/网卡过滤/逻辑盘/缓存/坏 JSON/空白输出、`POWER` 高危门禁与各动作参数及未知操作、`RESTORE_LIST/STORAGE/CREATE/ENABLE/DELETE` 排序缓存/参数净化/失败文案/非法模式 fail-closed、`RECYCLE_EMPTY` 中英文空回收站与失败原因、`AUTOSTART.LIST/INVENTORY/DISABLED_LIST/DELETE/ENABLE` 注册表解析/启动文件夹过滤/白名单/永久删除/备份去重/失败回滚/坏 store 容错、`HOSTS.READ/BACKUP/BACKUPS/WRITE/RESTORE` 路径与内容校验/备份顺序/目录归属/普通文件校验/原子替换失败恢复与不可恢复提示/还原前备份/刷新 DNS 失败忽略/`warm()`，末尾清理环境变量、electron 缓存与临时目录。
+- `scripts/mutation-test.js` 为 `ipc/sys-info.js` 新增 68 个行为变异体（`SYSINF1`、`SYSINF3–SYSINF69`）并纳入核心模块门禁（核心 25→26 模块、总变异体 440→508），全量重跑 508 killed / 0 survived / 0 error（100%），26 个核心模块门禁通过；初跑 69 个中 `SYSINF2` 为等价变异体（`lib/disk-health.js` 的 `shape()` 已把空字符串归一为 null），移除后全量复跑通过。
+- 干净 `coverage-report.js --gate` 通过：390 个 unit 脚本 4212 条通过、3 项环境跳过（355.1 秒）；行覆盖 40847/61587 = 66.3%、分支 2718/5799 = 46.9%、350 文件 0 个未覆盖；`ipc/sys-info.js` 行覆盖 17.2%→91.2%（541/593）、分支 76.0%，纳入核心行保护 90 与分支保护 74（核心保护 24→25 模块、分支保护 23→24 项），总体下限由 65.5% 收紧到 66.2%；`scripts/features.json` core 测试列表加入 `test-sys-info-module.js`。
+- 干净全量 `npm test` 433 脚本 5043 条通过、7 项环境跳过（1053.0 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过（首次 quick gate 发现测试文件中未使用的 `startupAll` 变量，移除后 lint 与 release:verify 通过，`test-sys-info-module.js` 独立复跑 11/0）。本轮仅测试、变异脚本、特性映射、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R451 目录搬家/权限/链接域专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-dir-acl-links-module.js`（DACL1–DACL19，19/0）：通过 `require.cache` 注入假助手/假规则库、假 flow-state 与真实临时目录，覆盖 WHO_LOCKS/WHO_LOCKS_DIR、UNLOCK 参数校验与父子进程/复核失败分支、LINK_SCAN、LINK_REMOVE、DIR_MOVE.PRECHECK、MOVE 成功全流程与复制/校验/改名/建链接/链接检查各失败回滚、并发闸、ACL_DIAGNOSE、ACL_REPAIR 以及管理员探测缓存与错误处理。
+- `scripts/mutation-test.js` 为 `ipc/dir-acl-links.js` 新增 `DIRACL1–DIRACL138` 共 138 个行为变异体并纳入核心模块门禁（核心 26→27 模块、总变异体 508→646），全量重跑 646 killed / 0 survived / 0 error（100%），27 个核心模块门禁通过；初跑 137/138，仅 DIRACL14（MOVE 预检把链接源按真实目录）存活，在 DACL15 补链接源预检断言（不调用 dirSize/锁探测，needBytes=0、srcIsLink=true）后击杀；同时修正 `scripts/test-mutation-harness.js` 的检查只读实际目标文件，不再拼接伴生助手文件；`scripts/features.json` 的 core 测试映射加入 `test-dir-acl-links-module.js`。
+- 干净 `coverage-report.js --gate` 通过：391 个 unit 脚本 4231 条通过、3 项环境跳过（351.8 秒）；行覆盖 41338/61587 = 67.1%、分支 2768/5799 = 47.7%、350 文件 0 个未覆盖；`ipc/dir-acl-links.js` 行覆盖 25.2%→96.1%（664/691）、分支 3.6%→92.9%，新增核心行保护 95 与分支保护 90（核心保护 25→26 模块、分支保护 24→25 项），总体下限由 66.2% 收紧到 67.0%。
+- 干净全量 `npm test` 434 脚本 5062 条通过、7 项环境跳过（1043.1 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过。本轮仅测试、变异脚本、特性映射、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R452 目录搬家/权限/链接底层助手行为测试、变异门禁与空目录残留修复（2026-12-26）
+
+- 新增 `scripts/test-dir-acl-links-helpers-module.js`（DAH1–DAH24，24/0）：注入假 ps/runCmd/pathExists/shortErr 与真实临时目录，覆盖占用锁查询、分批错误聚合、进程补全与去重、目录复制/跳过链接/消失项与错误映射、链接重建/内链改写/目录与文件链接及失败分支、链接路径与树内判定、ACL 事实读取、`verifyCopy`/`hashFile`/`readHeadBytes`、内链与链接可读性校验、`queryLinkTypes`、保护目录提示与修复计划执行、`collectLinks` 包装；读取临时产物改用 `fsp.readFile` 避免 SA-3 判为裸读源码。
+- 修复实测发现的一处运行时缺陷：`src-node/ipc/dir-acl-links-helpers.ts` 及编译产物 `ipc/dir-acl-links-helpers.js` 中 `cleanGoneDir` 删除空目录时只传 `{ force: true }` 未传 `recursive: true`，导致复制阶段消失目录在目标侧残留空目录；补齐 `recursive: true` 后由 DAH8 断言目标目录确实被清理，`npm run typecheck:ts` 与 `npm run check:ts-build` 校验 TS 源码与产物一致。
+- `scripts/mutation-test.js` 为 `ipc/dir-acl-links-helpers.js` 新增 `DIRH1–DIRH164` 共 164 个行为变异体并纳入核心模块门禁（核心 27→28 模块、总变异体 646→810），全量重跑 810 killed / 0 survived / 0 error（100%），28 个核心模块门禁通过；初跑 159/164，5 个存活项（DIRH32 汇总漏计目录、DIRH67/68 相对路径解析与父目录兜底、DIRH88 空所有者写入、DIRH131 子目录误入链接抽样）分别通过补 `skippedDisappeared` 断言、不存在父目录的相对路径断言、空所有者返回断言、单文件加子目录采样上限断言后全部击杀；`scripts/features.json` 的 core 测试映射加入 `test-dir-acl-links-helpers-module.js`。
+- 干净 `coverage-report.js --gate` 通过：392 个 unit 脚本 4255 条通过、3 项环境跳过（354.3 秒）；行覆盖 41820/61587 = 67.9%、分支 2815/5799 = 48.5%、350 文件 0 个未覆盖；`ipc/dir-acl-links-helpers.js` 基线行覆盖 30.58%（218/713）、分支 11.11%（6/54）→ 行 97.76%（697/713）、分支 98.15%（53/54），新增核心行保护 97 与分支保护 96（核心保护 26→27 模块、分支保护 25→26 项），总体下限由 67.0% 收紧到 67.8%。
+- 干净全量 `npm test` 435 脚本 5086 条通过、7 项环境跳过（1053.0 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run check:ts-build`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过。本轮除测试、变异脚本、特性映射、覆盖率基线与文档外，包含 1 处运行时空目录清理修复（TS 源码与编译产物同步）；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R453 媒体转码/下载/硬件探测主模块专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-media-ffmpeg-module.js`（MFM1–MFM31，31/0）：通过 `Module._load` 为 `ipc/media-ffmpeg.js` 注入假 electron（dialog）、`child_process`（spawn/spawnSync）、`spawn-detached`、`ffmpeg-integrity` 与 `hw-encode`（仅 detectEncoder 可配置，pickVideoEncoder/hwQualityArgs/listCandidates 用真实实现），不启动真实 ffmpeg，覆盖 STATUS 缓存与版本错误行、HW_PROBE 无 ffmpeg/无候选/探测抛错与缓存、REMOVE、PROBE 坏输出、TARGET.PLAN_IMAGE/EVAL_IMAGE、PICK 取消/命名 exe/自定义 fallback/覆盖与跳过/无效源/原子复制失败清理、DOWNLOAD gz-pair 与 zip 成功失败/校验/取消/请求 id 避让/临时文件清理、CONVERT 校验/受保护目录/CPU copy 与缩放/帧率/时间轴/音频格式与静音/纯音频/GIF/webm 默认/硬件开关与 HEVC/失败摘要/多文件继续/取消 taskkill/输出扩展名与命名冲突、TARGET.COMPRESS_AV 两遍与单遍/ratio/多轮逼近/八轮失败/探测回退/取消清理、PRESS 经 `runEncodeWithFallback` 的硬件回退与取消早退、parseTimeSpec 小数与时分秒。
+- `scripts/mutation-test.js` 为 `ipc/media-ffmpeg.js` 新增 `MEDF1–MEDF102` 共 102 个行为变异体并纳入核心模块门禁（核心 28→29 模块、总变异体 810→912），全量重跑 912 killed / 0 survived / 0 error（100%），29 个核心模块门禁通过；初跑 97/102，5 个存活项中 MEDF15（显式关闭仍触发硬件探测）、MEDF27（taskkill 缺少 `/t` `/f`）、MEDF79（输出扩展名映射丢失）分别通过补“未执行 `-encoders` 命令”、taskkill 精确参数断言、各格式输出后缀断言后击杀；MEDF21（`videoEncodeArgs` 默认 preset 回退在所有调用方都显式传 preset 时不可达）与 MEDF69（多轮循环上限被 `evaluateRound` 终轮判定遮蔽）属于不可达等价变异，替换为可触达的“CONVERT preset 写死 fast”与“usedRounds 少计一轮”后击杀。
+- 干净 `coverage-report.js --gate` 通过：393 个 unit 脚本 4286 条通过、3 项环境跳过（360.6 秒）；行覆盖 42451/61587 = 68.9%、分支 2879/5799 = 49.6%、350 文件 0 个未覆盖；`ipc/media-ffmpeg.js` 行覆盖 94.67%（728/769）、分支 96.55%（56/58），新增核心行保护 93 与分支保护 95（核心保护 27→28 模块、分支保护 26→27 项），总体下限由 67.8% 收紧到 68.8%。
+- 干净全量 `npm test` 436 脚本 5117 条通过、7 项环境跳过（1053.6 秒）；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run check:ts-build`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过。本轮仅测试、变异脚本、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R454 窗口管理主模块专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-window-manager-module.js`（WM1–WM18，18/0）：注入假 PowerShell、假 BrowserWindow、假屏幕/图片/临时文件与真实 `makeCached`，覆盖 `hwndNum` 非正/非安全整数/字符串句柄校验，TOPMOST/BOTTOM/OPACITY/PLACE 参数取整夹取与默认值回退，LIST 字段解析/无效行过滤/30 秒缓存/并发合并/force 刷新/warm 成功与吞错，标尺窗口横竖创建/旧窗替换/迟到 closed 不清新窗/getBounds 与平台限制抛错回退/关闭/移动工作区边界夹取/缩放上下限与 cur 回退/偏好非法回落 160/start 锚点/销毁与无窗返回 false，贴图窗口按主屏 50%×70% 缩放与最小 80×60/宽高约束/读图失败/loadFile 失败销毁与临时图清理/关闭清理幂等与 rm 抛错吞掉/仅删自有临时图/移动缩放取整夹取/id 字符串归一/已销毁视作不存在。
+- `scripts/mutation-test.js` 为 `ipc/window-manager.js` 新增 `WMAN1–WMAN101` 共 101 个行为变异体并纳入核心模块门禁（核心 29→30 模块、总变异体 912→1013），全量重跑 1013 killed / 0 survived / 0 error（100%），30 个核心模块门禁通过；该模块定向 103 个变异体（含 2 个原有通用窗口变异体 M31/M32）初跑 102/103，唯一存活 WMAN82（像素缩放上限 1→2）因为 20×20 小图被最小 80×60 夹取后结果相同而未被区分，补 100×50 中图用例后全部 103 个击杀。
+- 干净 `coverage-report.js --gate` 通过：394 个 unit 脚本 4304 条通过、3 项环境跳过（378.5 秒）；行覆盖 42607/61587 = 69.2%、分支 2904/5799 = 50.1%、350 文件 0 个未覆盖；`ipc/window-manager.js` 行覆盖 99.16%（235/237）、分支 96.43%（27/28），新增核心行保护 98 与分支保护 94（核心保护 28→29 模块、分支保护 27→28 项），总体下限由 68.8% 收紧到 69.1%。
+- 干净全量 `npm test` 437 脚本 5135 条通过、7 项环境跳过（1063.6 秒），全部通过；`npm run lint`、`npm run typecheck`、`npm run typecheck:ts`、`npm run check:ts-build`、`npm run release:verify`、`check-code-health.js`、`test-source-assertions.js`、`test-mutation-harness.js`、`test-features-map.js` 复验通过。本轮仅测试、变异脚本、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。
+
+### R455 开发环境便携运行时主模块专属行为测试与变异门禁（2026-12-26）
+
+- 新增 `scripts/test-env-manager-module.js`（ENV1–ENV15，15/0）：以真实临时目录、内存 store/handlers/jobs、注入 `envCatalog.findRuntime`/`child_process.spawn`/`7zip-bin`/`AdmZip`/`fsp` 故障缝覆盖 CATALOG 合法目录归属与三类伪造 applied 条目、损坏 store 容错，APPLY 备份类型/旧形状/变量补齐/去重/长 PATH 警告/锁失败恢复/无变量运行时也建立空备份，UNAPPLY 无状态/部分撤销/用户改变量不回滚/旧平铺备份还原/无 manifest 伪目录不移除 PATH，用户环境 PowerShell 读写 BOM/超时/错误摘要/临时文件清理，zip/7z/tar.gz 安全条目与绝对路径/越界/超量条目拒绝，安装校验/取消/并发活动缓存保护/落盘替换回滚/残留清扫，四类运行时探测 60 秒缓存与降级，OPEN_TERMINAL 脚本标签净化/PATH/定时清理；串行锁测试改为读前快照并并发 APPLY，确保无锁时会暴露丢更新。
+- `scripts/mutation-test.js` 为 `ipc/env-manager.js` 新增 `ENVM1–ENVM196` 共 196 个行为变异体并纳入核心模块门禁（核心 30→31 模块、总变异体 1013→1209），全量重跑 1209 killed / 0 survived / 0 error（100%），31 个核心模块门禁通过。初跑暴露 6 个存活项：ENVM8/ENVM9 通过串行锁读前快照断言击杀；ENVM18/ENVM19 原变异条件与逐段文件名校验重复属等价变异，替换为“不拦截 / 开头绝对路径条目”与“条目上限放宽到 50 万”后击杀；ENVM58 通过 ghost applied 场景把伪目录放入 PATH 击杀；ENVM63 通过无备份时应用无变量运行时断言建立空备份击杀，定向复核 196/196 全部击杀。
+- 干净 `coverage-report.js --gate` 通过（`HEHE_CI_ENV_JOBS=1` 规避 Electron 偶发权限抖动）：395 个 unit 脚本 4319 条通过、3 项环境跳过（469.0 秒）；行覆盖 43035/61587 = 69.9%、分支 2932/5799 = 50.6%、350 文件 0 个未覆盖；`ipc/env-manager.js` 行覆盖 98.81%（664/672）/分支 98.15%（53/54），新增核心行保护 97 与分支保护 96（核心保护 29→30 模块、分支保护 28→29 项），总体下限由 69.1% 收紧到 69.7%。
+- 干净全量 `npm test` 438 脚本 5150 条通过、7 项环境跳过（1166.1 秒），全部通过；`npm run release:verify`（含 check:boundaries、check:bundle、lint、typecheck、typecheck:ts、ts-hygiene、ts-build、源码断言、维护性棘轮、特性映射、测试映射、全局变量、代码健康）复验通过。本轮仅测试、变异脚本、覆盖率基线与文档变更，未改运行时源码；`js/app.js`（1428 行）仍在渲染入口限额 1500 内；未提交、未 push、未发版。同步更新外部阻塞口径：微软商店分发由商店重新签名并发放代码签名证书（用户确认），不再列为外部阻塞项。
+
+### R456 v0.15.0 打包发版与发布门禁收口（2026-12-26）
+
+- 版本号由 0.14.9 按满 10 进位升至 0.15.0，`package.json` 与 `package-lock.json` 同步；新增 `docs/release-notes/v0.15.0.md`（启动/状态机/模块拆分/测试门禁/实测数据/本地产物 SHA-256 与外部边界），`scripts/verify-fixes-in-package.js` 新增 0.15.0 组 10 项包内断言（最终 10/0）。
+- 修正 R441/R442 拆分后失效的产物校验：`scripts/verify-dist-round3.js` 增读 media-rec/media-encode-tools/fs-ops-junk/fs-ops-split/fs-ops-crypt/fs-ops-dedupe/zip-entry-names 并把断言改到真实模块（35 通过 / 0 失败）；`scripts/verify-dist-round4.js` 合并统计拆分模块 IPC 通道（main 0 + media 19 + fs 31，19 通过 / 0 失败）。
+- 本地构建四产物：Portable 101,308,501 B、Setup 112,792,180 B（`electron-builder --win nsis` 正常产出 `app-update.yml` 与 `latest.yml`）、zip 147,147,226 B、appx 156,652,636 B；SBOM 123 组件；0.14.9 四产物归档 `dist/archive/0.14.9/`。验证通过：`release:verify`、`release:check`（11/11）、`release:preflight`、`verify-appx-icons`、`check:store`、`check-dist-freshness`、`verify-reproducible`、`verify-fixes-in-package`（10/0）、`test-packaged-assets`。
+- 本轮未改运行时源码；`promo/` 与旧商店 WIP（store-submission.md、store-submit-0.12.9-prompt.md、v0.12.9.md）保持未暂存；提交 main 并推送 tag `v0.15.0` 走 GitHub Release CI，后续商店上传仍需用户在 Partner Center 另行操作。

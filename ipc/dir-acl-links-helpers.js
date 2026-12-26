@@ -141,7 +141,7 @@ function createDirAclHelpers(deps) {
             try {
                 const left = await fsp.readdir(dstDirGone);
                 if (left.length === 0)
-                    await fsp.rm(dstDirGone, { force: true });
+                    await fsp.rm(dstDirGone, { recursive: true, force: true });
             }
             catch (e2) { /* 已经不在/没权限：不影响搬运，忽略即可 */ }
         }
