@@ -198,7 +198,14 @@ const probe = `(async () => {
   };
   if (primary()) {
     primary().click();
-    await new Promise(r => setTimeout(r, 3000));
+    /* 解压真正完成后按钮才切换为「打开解压后的文件夹」；CI 慢时 3 秒固定等待会撞上时序，
+     * 改为轮询目标文案（最多 15 秒），既验证状态已切换又不依赖机器速度。 */
+    const afterDeadline = Date.now() + 15000;
+    while (Date.now() < afterDeadline) {
+      await new Promise(r => setTimeout(r, 150));
+      const btnNow = primary();
+      if (btnNow && (btnNow.textContent || '').trim() === out.labels.openExtractDir) break;
+    }
     out.archive.after = primary() ? (primary().textContent || '').trim() : '';
   }
   /* 同一个压缩包连续解压两次不能把内容混进第一次的目录。 */
