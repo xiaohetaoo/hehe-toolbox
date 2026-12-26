@@ -44,6 +44,36 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.15.0：主窗先建再并行装配 IPC、首屏快照合并语言与健康检查、五条高风险链路
+   * 统一状态机接入运行路径、fs-ops/media-ffmpeg 按子系统拆分、目录搬家空目录清理修复。 */
+  '0.15.0': [
+    ['main.js', '主窗创建后并行装配 IPC 与提前切换 userData',
+      (s2) => /function finishMainSetup/.test(s2) && /afterWindowCreated:\s*finishMainSetup/.test(s2)
+        && /app\.setPath\('userData',\s*process\.env\.HEHE_TEST_DATA\)/.test(s2)],
+    ['lib/boot-snapshot.js', '首屏快照携带语言与存储健康状态，省两次串行 IPC',
+      (s2) => /const rawLang = get\('settings\.lang', null\)/.test(s2) && /const health =/.test(s2)
+        && /\blang,/.test(s2) && /\bhealth,/.test(s2)],
+    ['lib/flow-state.js', '五条高风险链路统一状态机模块随包携带',
+      (s2) => /async function withFlow/.test(s2) && /FLOW_SPECS/.test(s2)
+        && /card-drag/.test(s2) && /archive-extract/.test(s2) && /auto-update/.test(s2)],
+    ['js/card-drag.js', '卡片拖拽接入显式状态机并记录非法转移',
+      (s2) => /DRAG_FLOW/.test(s2) && /function createDragFlow/.test(s2)
+        && /flow\.dispatch\('start'\)/.test(s2)],
+    ['ipc/seven-zip.js', '7z 解压在运行路径接入 archive-extract 状态机',
+      (s2) => /withFlow\('archive-extract'/.test(s2) && /flow\.dispatch\('verify'\)/.test(s2)],
+    ['ipc/dir-acl-links.js', '目录搬家在运行路径接入 dir-move 状态机',
+      (s2) => /withFlow\('dir-move'/.test(s2) && /flow\.dispatch\('complete'\)/.test(s2)],
+    ['ipc/dir-acl-links-helpers.js', 'R452 搬家后清理消失文件遗留空目录使用递归删除',
+      (s2) => /function cleanGoneDir/.test(s2) && /recursive:\s*true,\s*force:\s*true/.test(s2)],
+    ['ipc/fs-ops.js', 'R442 fs-ops 拆分出的加密/分片/垃圾/查重子模块已接线',
+      (s2) => /require\('\.\/fs-ops-crypt'\)/.test(s2) && /require\('\.\/fs-ops-split'\)/.test(s2)
+        && /require\('\.\/fs-ops-junk'\)/.test(s2) && /require\('\.\/fs-ops-dedupe'\)/.test(s2)
+        && /require\('\.\.\/lib\/zip-entry-names'\)/.test(s2)],
+    ['ipc/media-ffmpeg.js', 'R441 media-ffmpeg 拆分出的编码工具与录制子模块已接线',
+      (s2) => /require\('\.\/media-encode-tools'\)/.test(s2) && /require\('\.\/media-rec'\)/.test(s2)],
+    ['ipc/media-rec.js', '媒体录制与 GIF 子模块随包携带',
+      (s2) => /registerRec/.test(s2) && s2.length > 1000],
+  ],
   /* v0.14.9：事务 blocked 回滚持久化与互斥恢复、任务中心 finish 不丢末笔进度、
    * ZIP worker 超时回滚与启动失败回退、实测行高虚拟滚动、工具卡焦点环、TS 迁移产物。 */
   '0.14.9': [

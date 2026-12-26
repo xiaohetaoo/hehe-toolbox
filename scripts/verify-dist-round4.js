@@ -62,6 +62,14 @@ chk(!!main, 'main.js 可读');
 const mediaSrc = read('ipc/media-ffmpeg.js') || read('ipc\\media-ffmpeg.js') || '';
 /* fs:* / zip:* 域（任务 7）也搬到了 ipc/fs-ops.js，通道计数要一起算 */
 const fsOpsSrc = read('ipc/fs-ops.js') || read('ipc\\fs-ops.js') || '';
+/* R441/R442 把 media-ffmpeg 与 fs-ops 拆成子模块；产物通道计数与校验必须把
+ * 这些子模块一起读，否则只数主文件会漏掉拆分出去的 handler。 */
+const mediaAll = [mediaSrc,
+  read('ipc/media-encode-tools.js') || '', read('ipc/media-rec.js') || ''].join('\n');
+const fsAll = [fsOpsSrc,
+  read('ipc/fs-ops-junk.js') || '', read('ipc/fs-ops-split.js') || '',
+  read('ipc/fs-ops-crypt.js') || '', read('ipc/fs-ops-dedupe.js') || '',
+  read('lib/zip-entry-names.js') || ''].join('\n');
 chk(!!fsOpsSrc, 'ipc/fs-ops.js 可读（fs/zip 域的实际位置）');
 chk(!!mediaSrc, 'ipc/media-ffmpeg.js 可读（ffmpeg/target 域的实际位置）');
 chk(mediaSrc.includes('passlogFile'), '两遍法使用 passlogfile（ipc/media-ffmpeg.js）');
@@ -110,11 +118,11 @@ const IPC_MODULES = [
   'dir-acl-links.js', 'acl-repair.js',
 ];
 const ipcAll = IPC_MODULES.map((n) => read('ipc/' + n) || '').join('\n');
-const handles = collectHandles(main).concat(collectHandles(mediaSrc))
-  .concat(collectHandles(fsOpsSrc)).concat(collectHandles(ipcAll));
+const handles = collectHandles(main).concat(collectHandles(mediaAll))
+  .concat(collectHandles(fsAll)).concat(collectHandles(ipcAll));
 chk(handles.length >= 150, 'IPC 通道数正常（main ' + collectHandles(main).length
-  + ' + media ' + collectHandles(mediaSrc).length
-  + ' + fs ' + collectHandles(fsOpsSrc).length + '）');
+  + ' + media ' + collectHandles(mediaAll).length
+  + ' + fs ' + collectHandles(fsAll).length + '）');
 /* 重复判定只看字面量那些（常量键每处文本都不同，比进来没意义） */
 const names = collectHandles(main).filter((n) => !/\bdirl?MoveCh|CH\./.test(n));
 chk(new Set(names).size === names.length, 'main.js 里没有重复注册的字面量通道（' + names.length + ' 个）');

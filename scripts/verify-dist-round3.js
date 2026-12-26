@@ -50,9 +50,16 @@ const main = read('main.js') || '';
 /* 【搬走的模块要单独读】rec:* / ffmpeg:* 域在任务 6 搬到了 ipc/media-ffmpeg.js。
  * 校验脚本必须跟着读那里，否则断言永远是假红 —— 而假红到最后就是整段被忽略。 */
 const mediaSrc = read('ipc/media-ffmpeg.js') || read('ipc\\media-ffmpeg.js') || '';
+const mediaRecSrc = read('ipc/media-rec.js') || read('ipc\\media-rec.js') || '';
+const mediaEncSrc = read('ipc/media-encode-tools.js') || read('ipc\\media-encode-tools.js') || '';
 const tempNamesSrc = read('lib/temp-names.js') || read('lib\\temp-names.js') || '';
 chk(!!mediaSrc, 'ipc/media-ffmpeg.js 可读（rec/ffmpeg 域的实际位置）');
 const fsOpsSrc = read('ipc/fs-ops.js') || read('ipc\\fs-ops.js') || '';
+const fsJunkSrc = read('ipc/fs-ops-junk.js') || read('ipc\\fs-ops-junk.js') || '';
+const fsSplitSrc = read('ipc/fs-ops-split.js') || read('ipc\\fs-ops-split.js') || '';
+const fsCryptSrc = read('ipc/fs-ops-crypt.js') || read('ipc\\fs-ops-crypt.js') || '';
+const fsDedupeSrc = read('ipc/fs-ops-dedupe.js') || read('ipc\\fs-ops-dedupe.js') || '';
+const zipEntrySrc = read('lib/zip-entry-names.js') || read('lib\\zip-entry-names.js') || '';
 chk(!!tempNamesSrc, 'lib/temp-names.js 可读（暂存目录构造的实际位置）');
 chk(!!fsOpsSrc, 'ipc/fs-ops.js 可读（fs:* / zip:* 域的实际位置）');
 chk(!!main, 'main.js 可读');
@@ -77,7 +84,7 @@ const atomicSrc = read('lib/atomic-write.js') || read('lib\\atomic-write.js') ||
  * 备份名 `.hehe-bak-` 前缀在 lib/temp-names.js 的 writeBak 里定义。不带上这两个文件，
  * 「writeFileAtomic 有备份中转」「升级脚本启动失败时保留包」会变成假红。 */
 const updateScriptsSrc = read('lib/update-scripts.js') || read('lib\\update-scripts.js') || '';
-const mainAll = [main, mediaSrc, fsOpsSrc, sysInfoSrc, updateSrc, updateScriptsSrc, sevenSrc, atomicSrc, tempNamesSrc].join(String.fromCharCode(10));
+const mainAll = [main, mediaSrc, mediaRecSrc, mediaEncSrc, fsOpsSrc, fsJunkSrc, fsSplitSrc, fsCryptSrc, fsDedupeSrc, zipEntrySrc, sysInfoSrc, updateSrc, updateScriptsSrc, sevenSrc, atomicSrc, tempNamesSrc].join(String.fromCharCode(10));
 
 /* --- 本轮核心修复 --- */
 chk(main.includes('lib/path-guard'), '已引入 path-guard 模块');
@@ -93,11 +100,11 @@ chk(mainAll.includes('.hehe-bak-'), 'writeFileAtomic 有备份中转');
  * 任务 6 搬走后这条原来永远假红 —— 而「反正一直红」的校验等于没有校验。
  * 改成查真正位置，同时断言它确实搬走了（否则哪天搬回来会变成永真）。 */
 /* 锁的是「降级时删掉分段目录」—— 只保住第一段时删掉，等于销毁剩下的录像。 */
-chk(/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(mediaSrc.replace(/\r/g, '')),
-  'rec:stop 降级时保留分段（实现在 ipc/media-ffmpeg.js）');
+chk(/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(mediaRecSrc.replace(/\r/g, '')),
+  'rec:stop 降级时保留分段（实现在 ipc/media-rec.js）');
 /* 同时确认它确实搬走了：两个都查，防止「两处都有」或「两处都没有」 */
 chk(!/if \(!degraded\) \{\s*\n\s*await fsp\.rm\(recSegDir/.test(main.replace(/\r/g, '')),
-  'rec:stop 已整体搬到 ipc/media-ffmpeg.js（不应在 main.js 里再留一份）');
+  'rec:stop 已整体搬到 ipc/media-rec.js（不应在 main.js 里再留一份）');
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
 chk(mainAll.includes('copyFile(tmp, HOSTS_PATH)'), 'hosts 兜底会先用 tmp 补回（ipc/sys-info.js）');
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
@@ -111,10 +118,10 @@ chk(hostsCopyAt >= 0 && hostsRmAt > hostsCopyAt,
   'hosts 兜底顺序正确（先补再删）');
   /* 锁的是「垃圾扫描列出别人的文件」—— ownOnly 是唯一那道闸门。
    * 真跑要往 %TEMP% 里放别人的文件，会污染真实环境。 */
-chk(mainAll.includes('ownOnly: true'), '垃圾扫描只列本应用产物');
+chk(fsJunkSrc.includes('ownOnly: true'), '垃圾扫描只列本应用产物（ipc/fs-ops-junk.js）');
   /* 锁的是「clean-junk 缺 %TEMP% 闸门」—— 没有它就会删到全盘临时文件。
    * 真跑是不可逆的数据销毁，只能用源码断言。 */
-chk(mainAll.includes('isOwnTempName') && mainAll.includes('tmpRoot'), 'clean-junk 有 %TEMP% 闸门');
+chk(fsJunkSrc.includes('isOwnTempName') && fsJunkSrc.includes('tmpRoot'), 'clean-junk 有 %TEMP% 闸门（ipc/fs-ops-junk.js）');
 chk(mainAll.includes('$launched'), '升级脚本启动失败时保留包（ipc/update.js）');
 /* 锁的是：这段实现缺失会让对应的安全动作失效（见消息文案）；只能源码断言，真跑要动系统 hosts 或构造升级失败场景。 */
 chk(mainAll.includes('$srcLen'), '升级脚本校验替换后大小（ipc/update.js）');
@@ -141,15 +148,15 @@ chk(/function sevenStagingDir\s*\(outDir/.test(tempNamesSrc) &&
 chk(mainAll.includes('BOMB_RATIO') || mainAll.includes('compressedSize'), 'zip 解压传入压缩比信息');
   /* 锁的是「merge-parts 不校验 parts 清单」—— 缺了它会把残缺的合并结果
    * 当成完整文件写出去。真跑要伪造一份损坏的清单。 */
-chk(mainAll.includes('清单文件损坏：分片数量非法'), 'merge-parts 校验 parts');
+chk(fsSplitSrc.includes('清单文件损坏：分片数量非法'), 'merge-parts 校验 parts（ipc/fs-ops-split.js）');
   /* 锁的是「split 不校验源文件未变」—— 分割期间源被改动会得到无法还原的
    * 分片。真跑要制造竞态。 */
-chk(mainAll.includes('源文件在分割期间发生变化'), 'split 校验源文件未变');
+chk(fsSplitSrc.includes('源文件在分割期间发生变化'), 'split 校验源文件未变（ipc/fs-ops-split.js）');
   /* 锁的是「zip:compress 静默覆盖已有文件」—— 用户原有压缩包会被毁。 */
-chk(mainAll.includes('if (fs.existsSync(outZip))'), 'zip:compress 拒绝覆盖');
+chk(fsOpsSrc.includes('if (fs.existsSync(outZip))'), 'zip:compress 拒绝覆盖');
   /* 锁的是「zip:compress 同名条目丢失」—— 大小写不同的同名文件会被合并成一个。
    * 真跑要造一个含 A.txt 与 a.txt 的目录树。 */
-chk(mainAll.includes('used.has(entryName.toLowerCase())'), 'zip:compress 同名不丢');
+chk(zipEntrySrc.includes('used.has(entryName.toLowerCase())'), 'zip:compress 同名不丢（lib/zip-entry-names.js）');
 
 const guardFile = read('lib/path-guard.js') || '';
 chk(!!guardFile, 'lib/path-guard.js 已打包');
