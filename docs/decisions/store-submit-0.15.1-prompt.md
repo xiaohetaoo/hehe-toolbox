@@ -1,7 +1,7 @@
 # 给 AI 的任务：把 0.15.1 提交到微软商店
 
 > 生成于 2026-12-27 · 第一节包信息以本机实测的 `dist` 现包为准（与 `npm run release:preflight -- --write-store-prompt` 的自动刷新规则一致），第二节为 `docs/release-notes/v0.15.1.md` 原文；其余章节整理为可直接交给另一个 AI 执行的完整版。
-> **整篇复制给能操作浏览器的另一个 AI。** 本轮发版版本 **0.15.1**；公开商店接口 2026-12-27 查询显示线上仍是 **0.14.9.0**（2026-12-23 更新，0.15.0 尚未上架）、工具数 **120**。线上版本、提交号与文案一律以 Partner Center 页面为准，对不上先停下报告。
+> **整篇复制给能操作浏览器的另一个 AI。** 本轮发版版本 **0.15.1**（GitHub Release v0.15.1 已于 2026-12-27 发布）；公开商店接口 2026-12-27 查询显示线上仍是 **0.14.9.0**（2026-12-23 更新，0.15.0 尚未上架）、工具数 **120**。线上版本、提交号与文案一律以 Partner Center 页面为准，对不上先停下报告。
 
 ---
 
@@ -39,7 +39,7 @@
 
 以上字节数、修改时间与 SHA-256 已于 2026-12-27 晚在开发者本机用 `Get-FileHash -Algorithm SHA256` 对 `dist\核核工具箱 0.15.1.appx` 实测复核；Identity、Publisher、Version、架构、语言、MinVersion 与 `runFullTrust` 已从包内 `AppxManifest.xml` 解包核对。**上传并解析后，只要版本号、Identity、包族名称、架构、MinVersion 任何一项与此处不符，立刻停止并报告开发者**，不要继续保存或提交。本次版本 `0.15.1.0` 高于线上 `0.14.9.0`；如果 Partner Center 实际显示线上已经是 0.15.1 或更高版本，先停下报告实际值（若显示 0.15.0 已发布，是另一个未包含在本提示词里的提交，也先停下报告，不要覆盖）。若你发现本地 `dist` 里该文件的大小或 SHA-256 与上表不符，同样停下报告，不要用其他包替代上传。
 
-> 关于 GitHub Actions 工件：推送 tag `v0.15.1` 后 Release 工作流会产出 `appx-for-store` 工件（在 CI 干净环境重新构建，SHA-256 以实际下载到的文件为准，不保证与本地 `dist` 包相同）。**本任务默认只上传上表的本地 `dist` 包**；只有开发者当轮明确要求改用 CI 工件时，才去 Actions 下载解压后上传，并在报告里写明「上传的是 CI 工件」及解析后的实际版本与大小，绝不要把两个包混用或先后重复上传。
+> 关于 GitHub Actions 工件：tag `v0.15.1` 已触发 Release 工作流并产出 `appx-for-store` 工件（run `52119567158`，工件 id `17979639006`，zip 工件 156,185,200 B，摘要 `sha256:700886e11bf6d04918c6acb710947e32af464f6c332446310ece68655ee15e52`，创建于 2026-12-27T14:08:27Z，保留至 2027-01-26；解压后是 `核核工具箱 0.15.1.appx`，它是 CI 在干净环境重新构建的包，**其 SHA-256 以实际下载到的文件为准，不保证与本地 `dist` 包相同**）。**本任务默认只上传上表的本地 `dist` 包**；只有开发者当轮明确要求改用 CI 工件时，才去 Actions 下载解压后上传，并在报告里写明「上传的是 CI 工件」及解析后的实际版本、大小与哈希，绝不要把两个包混用或先后重复上传。
 
 ---
 
@@ -82,13 +82,26 @@
 
 ## 验证结果汇总
 
-- 本地全量测试（`node scripts/run-tests.js`）与静态门禁实测结果见下方「构建与验证」；本版未在本地改版本号之前运行任何对外上传动作。
-- 版本与发布门禁：`version:check` 通过；`release:verify` 全过；`release:check`、`release:preflight`、`check:store`、`verify:appx-icons`、`check-dist-freshness`、`verify-reproducible`、`verify-fixes-in-package` 以实际执行结果为准并记录在项目记录中。
-- 四产物（本地构建、未签名）：见 `dist/` 下的 `hehe-toolbox-Portable-0.15.1.exe`、`hehe-toolbox-Setup-0.15.1.exe`、`hehe-toolbox-0.15.1-win-x64.zip`、`核核工具箱 0.15.1.appx`；0.15.0 四产物归档在 `dist/archive/0.15.0-final/`。
+- 产物与包内校验（已实测）：`verify-appx-icons` 通过；`check-dist-freshness` 通过（产物与当前代码一致）；`verify-fixes-in-package` **0.15.1 共 14 项 14/0**（R457 四个新模块随包携带、文件工具结果条真实接线、哈希期望值比对、R459 时间戳/温度修复、R458 nextDays 与 festival 接线、R459 文本工具、R460 首页最近使用非嵌套按钮与样式、启动快照 recentsPinned、任务栏反馈通道已注册）；`verify-dist-round3` 35/0、`verify-dist-round4` 19/0；`test-packaged-assets` 全部通过（重打 zip 消除 mtime 误判后不再 SKIP）；`check:store` 0 失败 0 警告。
+- 版本与发布门禁：`version:check` 通过；`release:verify`、`release:check`、`release:preflight` 以提交前的实际输出为准；可复现构建 `verify-reproducible` 通过（渲染层 `e8e92effcd53`，SBOM `06aa27b3f57f`）。
+- 四产物（本地构建、未签名）：
+  - Portable：`hehe-toolbox-Portable-0.15.1.exe`（**101,329,755** 字节，SHA-256 `a07f16bbf0b4b7cefa06905aa2a844836429d80156b61163df0c350fa6a719b7`）
+  - Setup：`hehe-toolbox-Setup-0.15.1.exe`（**102,863,057** 字节，SHA-256 `4e856d618eecf73d9f4f6bba3f77980faec3e0d66a7276e2973a887a28b29228`）——本机 `electron-builder --win nsis` 在执行中间安装器时 exit 2（`dist:installer:local` 文档记录过的本机限制），改用项目自带的 `scripts/build-nsis-local.js`（makensis 编译 `installer/installer.nsi`）产出；`dist/win-unpacked/resources/app-update.yml` 由 nsis 步骤生成。
+  - zip：`hehe-toolbox-0.15.1-win-x64.zip`（**147,122,270** 字节，SHA-256 `a812d10cc5f8e14a71f1967e509cd74075c3ea94e6cbb9b290fdfa68e357e3fb`）——appx 构建后 `build:renderer` 刷新了 `preload.bundle.js` 的 mtime，按项目惯例重打一次 zip 使 `test-packaged-assets` 不再误判过期。
+  - appx：`核核工具箱 0.15.1.appx`（**156,697,893** 字节，约 149.44 MiB，SHA-256 `e447efe5bb91cce01b903d585c3fca86f3001afdcf9ba20a545007b03a585d62`，Identity `0E3B96CF.609877AA4824A`，Version `0.15.1.0`，x64，Windows.Desktop MinVersion 10.0.17763.0，zh-Hans + en-US，runFullTrust）
+  - SBOM：`dist/sbom.cdx.json`（94,720 字节，123 个生产组件，SHA-256 `d0b42812ab13fda623957ecc8a8650a0b7b9793d9f8252289504f64c09a517c6`）；`dist/latest.yml` 记录 Setup 的 sha512 与 102,863,057 字节。
+- 全量测试：见下方「构建与验证」。
+- 0.15.0 四产物与 `latest.yml`、SBOM 已归档到 `dist/archive/0.15.0-final/`。
+
+- **线上发布（2026-12-27）**：main 提交 `006fa07` 已推送到 GitHub；CI run [52116482387](https://github.com/xiaohetaoo/hehe-toolbox/actions/runs/52116482387) 全绿。带注释 tag `v0.15.1` 指向 `006fa07`，Release 工作流 run [52119567158](https://github.com/xiaohetaoo/hehe-toolbox/actions/runs/52119567158) 成功；GitHub Release [核核工具箱 v0.15.1](https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.15.1)（id 499618412）于 2026-12-27T14:08:46Z 发布、非草稿非预发布、已为 Latest。线上附件（CI 从 tag 在干净环境重建，哈希与本地预构建不同）：zip 146,919,233 B（sha256 `eb565170…facf`）、Portable 101,153,864 B（sha256 `4bce03f9…db44`）、Setup 112,598,432 B（sha256 `29a3c796…bd1c`）、blockmap 117,930 B（sha256 `c2d6e748…3047`）、latest.yml 356 B（sha256 `b0e1508e…4390`）、sbom.cdx.json 94,720 B（sha256 `211840e1…6c81`）。商店提交包不在 Release 附件中，而在 Actions 工件 `appx-for-store`（id 17979639006，zip 工件 156,185,200 B，内部 appx 的 SHA-256 以实际下载解压为准；创建于 2026-12-27T14:08:27Z，保留至 2027-01-26）——供另一个 AI 上传 Partner Center 时备注：可选用线上 CI 工件，也可用本地 `dist\核核工具箱 0.15.1.appx`（sha256 `e447efe5…5d62`），二者都是 0.15.1 代码，但不要混用。
 
 ## 构建与验证
 
-（待全量测试与门禁完成后填写真实数据。）
+- **全量测试**（`node scripts/run-tests.js`，独立复跑）：**442 个脚本、5205 条 PASS、0 失败**，6 项环境跳过（test-dir-move-e2e / test-dir-move-impl / test-acl-diagnose-e2e / test-aux-csp / test-file-unlock-e2e / test-ui-dpi-fixes），耗时 971.3 s；`test-packaged-assets` 本次不再跳过，全部通过。日志：`reports/test-output-r461-0.15.1.log`。
+- 断言总数守卫：`scripts/assertions-baseline.json` 已刷新为 **total 5205 / 442 文件**（`check-assertion-count.js --no-run --write`），`--no-run` 复查「没有文件比基线少」。
+- 静态发布门禁：`npm run release:verify` 全过（边界、bundle、ESLint、JS typecheck、TS typecheck、ts-hygiene、ts-build、源码断言、可维护性棘轮、特性映射、测试映射、lib 全局、代码健康；代码健康扫描 394 个文件、0 个复杂度>15、1 个超标文件基线持平）；`version:check` 通过。
+- 增补的无障碍门禁：`scripts/test-axe-a11y.js` 现审计 13 个一级视图 + 带最近记录的首页 + 120 个工具页，critical/serious/moderate/minor 均为 0；`scripts/test-keyboard-a11y.js` 24/0。
+- 说明：上一轮工作区阶段曾见 `test-ui-tool-pixel-baseline.js` 的 `global-search` 在并发负载下单次 0.57% 偏差（阈值 0.5%），单独重跑全过；本次 0.15.1 全量运行 442 脚本全部通过。
 
 ## 已知边界
 
@@ -108,7 +121,7 @@
   - 线上工具数 **120**：中文简短描述「120 个常用小工具收进一个窗口，全部本地运行，不联网也能用。」、中文长描述开头「核核工具箱把 120 个常用小工具收进一个窗口…」、产品功能第 4 条「120 个工具，按 10 个模块组织，搜索直达」均为 120；英文长描述开头 `HeHe Toolbox packs 120 everyday utilities into a single window.`。本版 **不新增工具**，工具数仍是 120，**这些字段本轮一个字都不用改**。
   - 线上「此版本的新增功能」当前是 0.14.9 的文案：中文以「文件操作更安全：批量重命名时…」开头（391 字符）；英文以 `Safer file operations: batch rename no longer loses…` 开头（1376 字符）。它只在本轮被替换为第六节的新文案。
   - 线上媒体：预告片 1 条（标题含旧数字，属素材自带文字，**不要改媒体**）、图像 12 项（徽标 1 + 截图 10 + 16:9 主视觉 1）。**本次不换、不重传、不删除任何媒体**。
-- 本地记录说明：`docs/store-submission.md` 只写到 Submission 8，`更新历史.md` 最近一条商店提交记录是 0.14.5 的 Submission 11；0.14.9 及之后都没有写入本地记录，但公开接口已显示 0.14.9 发布。本轮提交号以页面实际显示为准并回报，**不要照抄「Submission 11/12」等旧号**。
+- 本地记录说明：`docs/store-submission.md` 只写到 Submission 8，`更新历史.md` 最近一条商店提交记录是 0.14.5 的 Submission 11；0.14.9 及之后都没有写入本地记录，但公开接口已显示 0.14.9 发布。本轮提交号以页面实际显示为准并回报，**不要照抄「Submission 11/12」等旧号**。GitHub Release v0.15.1 已于 2026-12-27T14:08:46Z 上线（https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.15.1），但它不影响商店侧基线——Partner Center 仍是 0.14.9。
 - **以 Partner Center 页面为准**：如果你打开后发现线上版本不是 0.14.9、工具数不是 120，或某个字段原文与上述不同，**先不要改**，把实际版本、语言、字段原文与截图回报开发者，等进一步指示；不要靠猜改数字。
 
 ---
