@@ -442,6 +442,10 @@ register({ i18n: true,
           S.clear(status);
         }
         toast(T('压缩完成（{v0} 成功 / {v1} 失败{v2}）', { v0: ok, v1: fail, v2: missedNote }), fail || missCount ? 'warn' : 'success');
+        if (window.ResultActions) {
+          if (ok > 0) window.ResultActions.success(page, { outputDir: outDir, outputs: [], onAgain: () => picker.clear() });
+          else if (fail > 0) window.ResultActions.failure(page, { error: T('压缩完成（{v0} 成功 / {v1} 失败{v2}）', { v0: ok, v1: fail, v2: missedNote }), outputDir: outDir, onRetry: () => startBtn.click() });
+        }
       }
       async function run() {
         if (!picker.count) return toast(T('请先选择图片'), 'warn');

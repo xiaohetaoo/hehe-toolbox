@@ -331,6 +331,10 @@ register({ i18n: true,
           } else {
             S.set(status, okN === total ? 'done' : 'error', T('完成：成功 {v0} / {v1}{v2}，共节省 {v3}，输出目录 {v4}', { v0: okN, v1: total, v2: hwInfo, v3: fmtBytes(saveB), v4: outDir }));
             if (onScreen) toast(T('压制完成（{v0}/{v1}）', { v0: okN, v1: total }), okN === total ? 'success' : (okN ? 'warn' : 'error'));
+            if (onScreen && window.ResultActions) {
+              if (okN > 0) window.ResultActions.success(page, { outputDir: outDir, outputs: [], onAgain: () => picker.clear() });
+              else window.ResultActions.failure(page, { error: (r.results.find(x => !x.ok && !x.canceled && x.err) || {}).err || T('压制完成（{v0}/{v1}）', { v0: okN, v1: total }), outputDir: outDir });
+            }
           }
         }
         function showPressError(e) {

@@ -53,7 +53,7 @@ t('R269-02 批量重命名预览按轮次作废旧结果并补 CSV 导出离页�
     '批量重命名预览缺少轮次序号或离页守卫');
   /* 锁的是：预览失败提示与导出 CSV 的保存框返回/写盘/失败提示都按页面存活守卫。 */
   assert.ok(/if \(page\.isConnected !== false\) toast\('预览失败：'/.test(TOOLS) &&
-    /if \(!out \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, out, csv\);\s+if \(page\.isConnected !== false\) toast\('已导出：' \+ out, 'success'\);/.test(TOOLS),
+    /if \(!out \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, out, csv\);\s+if \(page\.isConnected !== false\) \{\s+toast\('已导出：' \+ out, 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[out\] \}\);\s+\}/.test(TOOLS),
     '批量重命名预览/导出缺少离页守卫');
 });
 

@@ -179,6 +179,10 @@ register({ i18n: true,
         } else {
           S.set(status, 'done', T('完成：成功 {v0}，失败 {v1}，输出目录 {v2}', { v0: ok, v1: fail, v2: outDir }));
           toast(T('处理完成（{v0} 成功 / {v1} 失败）', { v0: ok, v1: fail }), fail ? 'warn' : 'success');
+          if (window.ResultActions) {
+            if (ok > 0) window.ResultActions.success(page, { outputDir: outDir, outputs: [], onAgain: () => picker.clear() });
+            else window.ResultActions.failure(page, { error: T('处理完成（{v0} 成功 / {v1} 失败）', { v0: ok, v1: fail }), outputDir: outDir, onRetry: () => startBtn.click() });
+          }
         }
       }
       async function runBatchLoop(paths, opts, outDir, batchToken) {

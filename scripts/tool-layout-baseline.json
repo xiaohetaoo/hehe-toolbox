@@ -14,7 +14,7 @@
       },
       "url-codec": {
         "card": 0,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -44,7 +44,7 @@
       },
       "hex-ascii": {
         "card": 0,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -64,7 +64,7 @@
       },
       "text-batch": {
         "card": 3,
-        "btn": 14,
+        "btn": 15,
         "primary": 0,
         "input": 3,
         "select": 0,
@@ -95,7 +95,7 @@
       "zh-convert": {
         "card": 0,
         "btn": 5,
-        "primary": 0,
+        "primary": 1,
         "input": 0,
         "select": 0,
         "textarea": 2,
@@ -104,7 +104,7 @@
       },
       "csv-json": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 0,
         "select": 1,
@@ -112,19 +112,9 @@
         "img": 0,
         "table": 0
       },
-      "local-notes": {
-        "card": 1,
-        "btn": 5,
-        "primary": 1,
-        "input": 3,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
       "tts": {
         "card": 1,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 2,
         "select": 1,
@@ -132,9 +122,19 @@
         "img": 0,
         "table": 0
       },
+      "local-notes": {
+        "card": 1,
+        "btn": 6,
+        "primary": 1,
+        "input": 3,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
       "radix": {
         "card": 2,
-        "btn": 1,
+        "btn": 2,
         "primary": 0,
         "input": 1,
         "select": 1,
@@ -144,7 +144,7 @@
       },
       "timestamp": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 4,
         "select": 1,
@@ -154,7 +154,7 @@
       },
       "unit-convert": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 0,
         "input": 1,
         "select": 3,
@@ -164,7 +164,7 @@
       },
       "calculator": {
         "card": 4,
-        "btn": 15,
+        "btn": 16,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -174,7 +174,7 @@
       },
       "json-format": {
         "card": 4,
-        "btn": 6,
+        "btn": 7,
         "primary": 1,
         "input": 2,
         "select": 3,
@@ -184,7 +184,7 @@
       },
       "regex-test": {
         "card": 4,
-        "btn": 10,
+        "btn": 11,
         "primary": 0,
         "input": 3,
         "select": 0,
@@ -193,10 +193,10 @@
         "table": 0
       },
       "hash-tool": {
-        "card": 3,
+        "card": 4,
         "btn": 3,
         "primary": 1,
-        "input": 0,
+        "input": 1,
         "select": 0,
         "textarea": 1,
         "img": 0,
@@ -204,7 +204,7 @@
       },
       "batch-rename": {
         "card": 3,
-        "btn": 6,
+        "btn": 7,
         "primary": 1,
         "input": 9,
         "select": 1,
@@ -214,7 +214,7 @@
       },
       "batch-ext": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 4,
         "select": 0,
@@ -234,50 +234,20 @@
       },
       "file-split": {
         "card": 3,
-        "btn": 5,
+        "btn": 11,
         "primary": 3,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "dedupe": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
         "input": 1,
         "select": 1,
         "textarea": 0,
         "img": 0,
         "table": 0
       },
-      "global-search": {
-        "card": 2,
-        "btn": 3,
-        "primary": 0,
-        "input": 1,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "content-search": {
+      "dedupe": {
         "card": 1,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
-        "input": 4,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "archive-7z": {
-        "card": 4,
-        "btn": 4,
-        "primary": 2,
-        "input": 5,
-        "select": 0,
+        "input": 1,
+        "select": 1,
         "textarea": 0,
         "img": 0,
         "table": 0
@@ -294,7 +264,7 @@
       },
       "zip-tool": {
         "card": 2,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -314,7 +284,7 @@
       },
       "acl-repair": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -324,7 +294,7 @@
       },
       "link-doctor": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -334,7 +304,7 @@
       },
       "dir-move": {
         "card": 2,
-        "btn": 5,
+        "btn": 6,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -344,7 +314,7 @@
       },
       "password-gen": {
         "card": 2,
-        "btn": 7,
+        "btn": 8,
         "primary": 1,
         "input": 7,
         "select": 0,
@@ -354,7 +324,7 @@
       },
       "password-strength": {
         "card": 1,
-        "btn": 1,
+        "btn": 2,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -374,19 +344,9 @@
       },
       "color-convert": {
         "card": 4,
-        "btn": 7,
+        "btn": 8,
         "primary": 0,
         "input": 6,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "color-picker": {
-        "card": 3,
-        "btn": 9,
-        "primary": 1,
-        "input": 0,
         "select": 0,
         "textarea": 0,
         "img": 0,
@@ -404,7 +364,7 @@
       },
       "random-gen": {
         "card": 3,
-        "btn": 7,
+        "btn": 8,
         "primary": 0,
         "input": 4,
         "select": 0,
@@ -414,7 +374,7 @@
       },
       "http-client": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 1,
@@ -424,7 +384,7 @@
       },
       "static-server": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -464,7 +424,7 @@
       },
       "cron-parser": {
         "card": 3,
-        "btn": 4,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 1,
@@ -474,7 +434,7 @@
       },
       "env-manager": {
         "card": 2,
-        "btn": 6,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -514,7 +474,7 @@
       },
       "ping-test": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -524,7 +484,7 @@
       },
       "tracert": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -534,7 +494,7 @@
       },
       "port-occupy": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -544,7 +504,7 @@
       },
       "port-test": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -554,7 +514,7 @@
       },
       "port-scan": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 2,
         "select": 1,
@@ -562,49 +522,9 @@
         "img": 0,
         "table": 0
       },
-      "hosts-edit": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "speedtest": {
-        "card": 1,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "wifi-password": {
-        "card": 1,
-        "btn": 2,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "downloader": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 2,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
       "subnet-calc": {
         "card": 2,
-        "btn": 5,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -614,7 +534,7 @@
       },
       "lan-scan": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 0,
         "select": 1,
@@ -664,7 +584,7 @@
       },
       "disk-analyze": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -684,7 +604,7 @@
       },
       "restore-points": {
         "card": 1,
-        "btn": 7,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -692,9 +612,529 @@
         "img": 0,
         "table": 0
       },
-      "empty-dir-clean": {
+      "app-library": {
+        "card": 7,
+        "btn": 38,
+        "primary": 0,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "feedback": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "scheduled-backup": {
+        "card": 4,
+        "btn": 7,
+        "primary": 2,
+        "input": 2,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "win-layout": {
+        "card": 3,
+        "btn": 6,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "disk-health": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "qr-generate": {
+        "card": 2,
+        "btn": 3,
+        "primary": 0,
+        "input": 0,
+        "select": 2,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "qr-scan": {
+        "card": 2,
+        "btn": 4,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "img-batch": {
+        "card": 3,
+        "btn": 5,
+        "primary": 1,
+        "input": 5,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-watermark": {
+        "card": 3,
+        "btn": 4,
+        "primary": 1,
+        "input": 3,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-stitch": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-compress": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-dedup": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-scramble": {
+        "card": 3,
+        "btn": 4,
+        "primary": 1,
+        "input": 1,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "exif-view": {
+        "card": 1,
+        "btn": 1,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screenshot-ocr": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "batch-ocr": {
+        "card": 2,
+        "btn": 6,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "snip-tool": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screen-rec": {
+        "card": 1,
+        "btn": 8,
+        "primary": 1,
+        "input": 1,
+        "select": 5,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "ffmpeg-setup": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "av-info": {
+        "card": 1,
+        "btn": 1,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "av-convert": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 7,
+        "select": 3,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-press": {
+        "card": 3,
+        "btn": 8,
+        "primary": 2,
+        "input": 5,
+        "select": 6,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-trim": {
+        "card": 4,
+        "btn": 7,
+        "primary": 1,
+        "input": 2,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-frames": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 4,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "audio-cut": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 5,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "target-size": {
+        "card": 4,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-tools": {
+        "card": 2,
+        "btn": 6,
+        "primary": 1,
+        "input": 2,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img2pdf": {
+        "card": 1,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf2img": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "doc-preview": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-watermark": {
+        "card": 4,
+        "btn": 3,
+        "primary": 1,
+        "input": 10,
+        "select": 3,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-extract-text": {
+        "card": 3,
+        "btn": 6,
+        "primary": 2,
+        "input": 2,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-slim": {
+        "card": 3,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-pages": {
+        "card": 4,
+        "btn": 6,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "quick-launch": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "command-collection": {
+        "card": 3,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pomodoro": {
+        "card": 2,
+        "btn": 8,
+        "primary": 1,
+        "input": 3,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "calendar-lunar": {
+        "card": 2,
+        "btn": 7,
+        "primary": 1,
+        "input": 5,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 1
+      },
+      "notes": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screen-ruler": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "festival": {
+        "card": 4,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "op-history": {
+        "card": 2,
+        "btn": 3,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "translate": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 2,
+        "textarea": 2,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-office-convert": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 1,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "color-picker": {
+        "card": 3,
+        "btn": 9,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "hosts-edit": {
         "card": 1,
         "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "speedtest": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "wifi-password": {
+        "card": 1,
+        "btn": 2,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "downloader": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 2,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "global-search": {
+        "card": 2,
+        "btn": 4,
+        "primary": 0,
+        "input": 1,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "content-search": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "archive-7z": {
+        "card": 4,
+        "btn": 5,
+        "primary": 2,
+        "input": 5,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "empty-dir-clean": {
+        "card": 1,
+        "btn": 5,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -744,7 +1184,7 @@
       },
       "services-power": {
         "card": 2,
-        "btn": 2,
+        "btn": 3,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -754,450 +1194,10 @@
       },
       "scheduler": {
         "card": 2,
-        "btn": 4,
-        "primary": 2,
-        "input": 5,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "app-library": {
-        "card": 7,
-        "btn": 38,
-        "primary": 0,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "feedback": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "scheduled-backup": {
-        "card": 4,
-        "btn": 6,
-        "primary": 2,
-        "input": 2,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "win-layout": {
-        "card": 3,
-        "btn": 5,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "disk-health": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "qr-generate": {
-        "card": 2,
-        "btn": 2,
-        "primary": 0,
-        "input": 0,
-        "select": 2,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "qr-scan": {
-        "card": 2,
-        "btn": 4,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "img-batch": {
-        "card": 3,
-        "btn": 4,
-        "primary": 1,
-        "input": 5,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-watermark": {
-        "card": 3,
-        "btn": 3,
-        "primary": 1,
-        "input": 3,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-stitch": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-compress": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 4,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-dedup": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-scramble": {
-        "card": 3,
-        "btn": 3,
-        "primary": 1,
-        "input": 1,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "exif-view": {
-        "card": 1,
-        "btn": 1,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screenshot-ocr": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "batch-ocr": {
-        "card": 2,
-        "btn": 5,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "snip-tool": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screen-rec": {
-        "card": 1,
-        "btn": 7,
-        "primary": 1,
-        "input": 1,
-        "select": 5,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "ffmpeg-setup": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "av-info": {
-        "card": 1,
-        "btn": 1,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "av-convert": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 7,
-        "select": 3,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-press": {
-        "card": 3,
-        "btn": 7,
-        "primary": 2,
-        "input": 5,
-        "select": 6,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-trim": {
-        "card": 4,
-        "btn": 6,
-        "primary": 1,
-        "input": 2,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-frames": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 4,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "audio-cut": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 5,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "target-size": {
-        "card": 4,
-        "btn": 4,
-        "primary": 1,
-        "input": 4,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-tools": {
-        "card": 2,
-        "btn": 5,
-        "primary": 1,
-        "input": 2,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img2pdf": {
-        "card": 1,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf2img": {
-        "card": 1,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "doc-preview": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "translate": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 2,
-        "textarea": 2,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-office-convert": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 1,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-watermark": {
-        "card": 4,
-        "btn": 2,
-        "primary": 1,
-        "input": 10,
-        "select": 3,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-extract-text": {
-        "card": 3,
         "btn": 5,
         "primary": 2,
-        "input": 2,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-slim": {
-        "card": 3,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-pages": {
-        "card": 4,
-        "btn": 5,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "quick-launch": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "command-collection": {
-        "card": 3,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pomodoro": {
-        "card": 2,
-        "btn": 7,
-        "primary": 1,
-        "input": 3,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "calendar-lunar": {
-        "card": 2,
-        "btn": 6,
-        "primary": 1,
         "input": 5,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 1
-      },
-      "notes": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screen-ruler": {
-        "card": 1,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "festival": {
-        "card": 4,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
         "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "op-history": {
-        "card": 2,
-        "btn": 3,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
         "textarea": 0,
         "img": 0,
         "table": 0
@@ -1216,7 +1216,7 @@
       },
       "url-codec": {
         "card": 0,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -1246,7 +1246,7 @@
       },
       "hex-ascii": {
         "card": 0,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -1266,7 +1266,7 @@
       },
       "text-batch": {
         "card": 3,
-        "btn": 14,
+        "btn": 15,
         "primary": 0,
         "input": 3,
         "select": 0,
@@ -1297,7 +1297,7 @@
       "zh-convert": {
         "card": 0,
         "btn": 5,
-        "primary": 0,
+        "primary": 1,
         "input": 0,
         "select": 0,
         "textarea": 2,
@@ -1306,7 +1306,7 @@
       },
       "csv-json": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 0,
         "select": 1,
@@ -1314,19 +1314,9 @@
         "img": 0,
         "table": 0
       },
-      "local-notes": {
-        "card": 1,
-        "btn": 5,
-        "primary": 1,
-        "input": 3,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
       "tts": {
         "card": 1,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 2,
         "select": 1,
@@ -1334,9 +1324,19 @@
         "img": 0,
         "table": 0
       },
+      "local-notes": {
+        "card": 1,
+        "btn": 6,
+        "primary": 1,
+        "input": 3,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
       "radix": {
         "card": 2,
-        "btn": 1,
+        "btn": 2,
         "primary": 0,
         "input": 1,
         "select": 1,
@@ -1346,7 +1346,7 @@
       },
       "timestamp": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 0,
         "input": 4,
         "select": 1,
@@ -1356,7 +1356,7 @@
       },
       "unit-convert": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 0,
         "input": 1,
         "select": 3,
@@ -1366,7 +1366,7 @@
       },
       "calculator": {
         "card": 4,
-        "btn": 15,
+        "btn": 16,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1376,7 +1376,7 @@
       },
       "json-format": {
         "card": 4,
-        "btn": 6,
+        "btn": 7,
         "primary": 1,
         "input": 2,
         "select": 3,
@@ -1386,7 +1386,7 @@
       },
       "regex-test": {
         "card": 4,
-        "btn": 10,
+        "btn": 11,
         "primary": 0,
         "input": 3,
         "select": 0,
@@ -1395,10 +1395,10 @@
         "table": 0
       },
       "hash-tool": {
-        "card": 3,
+        "card": 4,
         "btn": 3,
         "primary": 1,
-        "input": 0,
+        "input": 1,
         "select": 0,
         "textarea": 1,
         "img": 0,
@@ -1406,7 +1406,7 @@
       },
       "batch-rename": {
         "card": 3,
-        "btn": 6,
+        "btn": 7,
         "primary": 1,
         "input": 9,
         "select": 1,
@@ -1416,7 +1416,7 @@
       },
       "batch-ext": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 4,
         "select": 0,
@@ -1436,50 +1436,20 @@
       },
       "file-split": {
         "card": 3,
-        "btn": 5,
+        "btn": 11,
         "primary": 3,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "dedupe": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
         "input": 1,
         "select": 1,
         "textarea": 0,
         "img": 0,
         "table": 0
       },
-      "global-search": {
-        "card": 2,
-        "btn": 3,
-        "primary": 0,
-        "input": 1,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "content-search": {
+      "dedupe": {
         "card": 1,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
-        "input": 4,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "archive-7z": {
-        "card": 4,
-        "btn": 4,
-        "primary": 2,
-        "input": 5,
-        "select": 0,
+        "input": 1,
+        "select": 1,
         "textarea": 0,
         "img": 0,
         "table": 0
@@ -1496,7 +1466,7 @@
       },
       "zip-tool": {
         "card": 2,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1516,7 +1486,7 @@
       },
       "acl-repair": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1526,7 +1496,7 @@
       },
       "link-doctor": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1536,7 +1506,7 @@
       },
       "dir-move": {
         "card": 2,
-        "btn": 5,
+        "btn": 6,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -1546,7 +1516,7 @@
       },
       "password-gen": {
         "card": 2,
-        "btn": 7,
+        "btn": 8,
         "primary": 1,
         "input": 7,
         "select": 0,
@@ -1556,7 +1526,7 @@
       },
       "password-strength": {
         "card": 1,
-        "btn": 1,
+        "btn": 2,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -1576,19 +1546,9 @@
       },
       "color-convert": {
         "card": 4,
-        "btn": 7,
+        "btn": 8,
         "primary": 0,
         "input": 6,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "color-picker": {
-        "card": 3,
-        "btn": 9,
-        "primary": 1,
-        "input": 0,
         "select": 0,
         "textarea": 0,
         "img": 0,
@@ -1606,7 +1566,7 @@
       },
       "random-gen": {
         "card": 3,
-        "btn": 7,
+        "btn": 8,
         "primary": 0,
         "input": 4,
         "select": 0,
@@ -1616,7 +1576,7 @@
       },
       "http-client": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 1,
@@ -1626,7 +1586,7 @@
       },
       "static-server": {
         "card": 2,
-        "btn": 4,
+        "btn": 5,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -1666,7 +1626,7 @@
       },
       "cron-parser": {
         "card": 3,
-        "btn": 4,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 1,
@@ -1676,7 +1636,7 @@
       },
       "env-manager": {
         "card": 2,
-        "btn": 6,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -1716,7 +1676,7 @@
       },
       "ping-test": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1726,7 +1686,7 @@
       },
       "tracert": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -1736,7 +1696,7 @@
       },
       "port-occupy": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1746,7 +1706,7 @@
       },
       "port-test": {
         "card": 1,
-        "btn": 2,
+        "btn": 3,
         "primary": 1,
         "input": 2,
         "select": 0,
@@ -1756,7 +1716,7 @@
       },
       "port-scan": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 2,
         "select": 1,
@@ -1764,49 +1724,9 @@
         "img": 0,
         "table": 0
       },
-      "hosts-edit": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "speedtest": {
-        "card": 1,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "wifi-password": {
-        "card": 1,
-        "btn": 2,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "downloader": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 2,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
       "subnet-calc": {
         "card": 2,
-        "btn": 5,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1816,7 +1736,7 @@
       },
       "lan-scan": {
         "card": 2,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 0,
         "select": 1,
@@ -1866,7 +1786,7 @@
       },
       "disk-analyze": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1886,7 +1806,7 @@
       },
       "restore-points": {
         "card": 1,
-        "btn": 7,
+        "btn": 8,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1894,9 +1814,529 @@
         "img": 0,
         "table": 0
       },
-      "empty-dir-clean": {
+      "app-library": {
+        "card": 7,
+        "btn": 38,
+        "primary": 0,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "feedback": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "scheduled-backup": {
+        "card": 4,
+        "btn": 7,
+        "primary": 2,
+        "input": 2,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "win-layout": {
+        "card": 3,
+        "btn": 6,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "disk-health": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "qr-generate": {
+        "card": 2,
+        "btn": 3,
+        "primary": 0,
+        "input": 0,
+        "select": 2,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "qr-scan": {
+        "card": 2,
+        "btn": 4,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "img-batch": {
+        "card": 3,
+        "btn": 5,
+        "primary": 1,
+        "input": 5,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-watermark": {
+        "card": 3,
+        "btn": 4,
+        "primary": 1,
+        "input": 3,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-stitch": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-compress": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-dedup": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img-scramble": {
+        "card": 3,
+        "btn": 4,
+        "primary": 1,
+        "input": 1,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "exif-view": {
+        "card": 1,
+        "btn": 1,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screenshot-ocr": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "batch-ocr": {
+        "card": 2,
+        "btn": 6,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "snip-tool": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screen-rec": {
+        "card": 1,
+        "btn": 8,
+        "primary": 1,
+        "input": 1,
+        "select": 5,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "ffmpeg-setup": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "av-info": {
+        "card": 1,
+        "btn": 1,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "av-convert": {
+        "card": 2,
+        "btn": 5,
+        "primary": 1,
+        "input": 7,
+        "select": 3,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-press": {
+        "card": 3,
+        "btn": 8,
+        "primary": 2,
+        "input": 5,
+        "select": 6,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-trim": {
+        "card": 4,
+        "btn": 7,
+        "primary": 1,
+        "input": 2,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "video-frames": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 4,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "audio-cut": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 5,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "target-size": {
+        "card": 4,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-tools": {
+        "card": 2,
+        "btn": 6,
+        "primary": 1,
+        "input": 2,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "img2pdf": {
+        "card": 1,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf2img": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "doc-preview": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-watermark": {
+        "card": 4,
+        "btn": 3,
+        "primary": 1,
+        "input": 10,
+        "select": 3,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-extract-text": {
+        "card": 3,
+        "btn": 6,
+        "primary": 2,
+        "input": 2,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-slim": {
+        "card": 3,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-pages": {
+        "card": 4,
+        "btn": 6,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "quick-launch": {
+        "card": 2,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "command-collection": {
+        "card": 3,
+        "btn": 2,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "pomodoro": {
+        "card": 2,
+        "btn": 8,
+        "primary": 1,
+        "input": 3,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "calendar-lunar": {
+        "card": 2,
+        "btn": 7,
+        "primary": 1,
+        "input": 5,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 1
+      },
+      "notes": {
+        "card": 2,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "screen-ruler": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "festival": {
+        "card": 4,
+        "btn": 3,
+        "primary": 1,
+        "input": 1,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "op-history": {
+        "card": 2,
+        "btn": 3,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "translate": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 2,
+        "textarea": 2,
+        "img": 0,
+        "table": 0
+      },
+      "pdf-office-convert": {
+        "card": 2,
+        "btn": 4,
+        "primary": 1,
+        "input": 1,
+        "select": 1,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "color-picker": {
+        "card": 3,
+        "btn": 9,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "hosts-edit": {
         "card": 1,
         "btn": 4,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 1,
+        "img": 0,
+        "table": 0
+      },
+      "speedtest": {
+        "card": 1,
+        "btn": 3,
+        "primary": 1,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "wifi-password": {
+        "card": 1,
+        "btn": 2,
+        "primary": 0,
+        "input": 0,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "downloader": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 2,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "global-search": {
+        "card": 2,
+        "btn": 4,
+        "primary": 0,
+        "input": 1,
+        "select": 2,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "content-search": {
+        "card": 1,
+        "btn": 5,
+        "primary": 1,
+        "input": 4,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "archive-7z": {
+        "card": 4,
+        "btn": 5,
+        "primary": 2,
+        "input": 5,
+        "select": 0,
+        "textarea": 0,
+        "img": 0,
+        "table": 0
+      },
+      "empty-dir-clean": {
+        "card": 1,
+        "btn": 5,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1946,7 +2386,7 @@
       },
       "services-power": {
         "card": 2,
-        "btn": 2,
+        "btn": 3,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -1956,450 +2396,10 @@
       },
       "scheduler": {
         "card": 2,
-        "btn": 4,
-        "primary": 2,
-        "input": 5,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "app-library": {
-        "card": 7,
-        "btn": 38,
-        "primary": 0,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "feedback": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "scheduled-backup": {
-        "card": 4,
-        "btn": 6,
-        "primary": 2,
-        "input": 2,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "win-layout": {
-        "card": 3,
-        "btn": 5,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "disk-health": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "qr-generate": {
-        "card": 2,
-        "btn": 2,
-        "primary": 0,
-        "input": 0,
-        "select": 2,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "qr-scan": {
-        "card": 2,
-        "btn": 4,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "img-batch": {
-        "card": 3,
-        "btn": 4,
-        "primary": 1,
-        "input": 5,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-watermark": {
-        "card": 3,
-        "btn": 3,
-        "primary": 1,
-        "input": 3,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-stitch": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-compress": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 4,
-        "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-dedup": {
-        "card": 1,
-        "btn": 4,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img-scramble": {
-        "card": 3,
-        "btn": 3,
-        "primary": 1,
-        "input": 1,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "exif-view": {
-        "card": 1,
-        "btn": 1,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screenshot-ocr": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "batch-ocr": {
-        "card": 2,
-        "btn": 5,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "snip-tool": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screen-rec": {
-        "card": 1,
-        "btn": 7,
-        "primary": 1,
-        "input": 1,
-        "select": 5,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "ffmpeg-setup": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "av-info": {
-        "card": 1,
-        "btn": 1,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "av-convert": {
-        "card": 2,
-        "btn": 4,
-        "primary": 1,
-        "input": 7,
-        "select": 3,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-press": {
-        "card": 3,
-        "btn": 7,
-        "primary": 2,
-        "input": 5,
-        "select": 6,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-trim": {
-        "card": 4,
-        "btn": 6,
-        "primary": 1,
-        "input": 2,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "video-frames": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 4,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "audio-cut": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 5,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "target-size": {
-        "card": 4,
-        "btn": 4,
-        "primary": 1,
-        "input": 4,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-tools": {
-        "card": 2,
-        "btn": 5,
-        "primary": 1,
-        "input": 2,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "img2pdf": {
-        "card": 1,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf2img": {
-        "card": 1,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "doc-preview": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "translate": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 2,
-        "textarea": 2,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-office-convert": {
-        "card": 2,
-        "btn": 3,
-        "primary": 1,
-        "input": 1,
-        "select": 1,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-watermark": {
-        "card": 4,
-        "btn": 2,
-        "primary": 1,
-        "input": 10,
-        "select": 3,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-extract-text": {
-        "card": 3,
         "btn": 5,
         "primary": 2,
-        "input": 2,
-        "select": 0,
-        "textarea": 1,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-slim": {
-        "card": 3,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pdf-pages": {
-        "card": 4,
-        "btn": 5,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "quick-launch": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "command-collection": {
-        "card": 3,
-        "btn": 2,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "pomodoro": {
-        "card": 2,
-        "btn": 7,
-        "primary": 1,
-        "input": 3,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "calendar-lunar": {
-        "card": 2,
-        "btn": 6,
-        "primary": 1,
         "input": 5,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 1
-      },
-      "notes": {
-        "card": 2,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "screen-ruler": {
-        "card": 1,
-        "btn": 3,
-        "primary": 1,
-        "input": 0,
-        "select": 0,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "festival": {
-        "card": 4,
-        "btn": 2,
-        "primary": 1,
-        "input": 1,
         "select": 2,
-        "textarea": 0,
-        "img": 0,
-        "table": 0
-      },
-      "op-history": {
-        "card": 2,
-        "btn": 3,
-        "primary": 0,
-        "input": 0,
-        "select": 0,
         "textarea": 0,
         "img": 0,
         "table": 0

@@ -136,6 +136,10 @@ register({
          * 已经完成的「已导出」结果改写成「已离开页面，结果不再写回」。 */
         S.set(outLabel, 'done');
         toast(T('截帧完成'), 'success');
+        if (window.ResultActions) {
+          if (r.first) window.ResultActions.success(page, { outputs: [r.first] });
+          else if (r.outDir) window.ResultActions.success(page, { outputDir: r.outDir, outputs: [] });
+        }
       }
       async function run() {
         if (running) return; // 防重入：双击会起两个 ffmpeg 抢同一输出

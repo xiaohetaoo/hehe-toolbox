@@ -492,6 +492,11 @@
         if (canceled) toast(T('已停止：已完成 {v0} 个文件仍保留', { v0: okCount }), 'warn');
         else if (failCount === 0) toast(okCount ? T('全部完成，共 {v0} 个', { v0: okCount }) : T('没有可处理的文件'), 'success');
         else if (failures.length) window.ui.alertBox(failures.join('\n'), T('部分文件未能压到目标体积'));
+        window.ResultActions?.batch(page, {
+          skip: canceled, done: okCount,
+          error: failures.join('\n') || T('没有可处理的文件'),
+          outputDir: outDirBase, onAgain: () => picker.clear(),
+        });
       }
       async function run() {
         if (running) return;

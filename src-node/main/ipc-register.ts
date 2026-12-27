@@ -22,6 +22,9 @@ interface ToolWin {
   close(): void;
   hide(): void;
   show(): void;
+  setProgressBar?(value: number, opts?: { mode?: string }): void;
+  flashFrame?(flag: boolean): void;
+  isFocused?(): boolean;
   loadFile(file: string, opts?: { query?: Record<string, string> }): void;
   on(event: string, listener: (...args: never[]) => void): void;
   once(event: string, listener: (...args: never[]) => void): void;
@@ -172,6 +175,31 @@ interface IpcRegisterCtx {
   psSoft: unknown;
 }
 
+function applyTaskProgress(w: ToolWin, d: Record<string, unknown>): boolean {
+  if (typeof d.progress !== 'number' || !Number.isFinite(d.progress) || typeof w.setProgressBar !== 'function') return false;
+  try {
+    if (d.progress < 0) w.setProgressBar(-1);
+    else if (d.mode === 'indeterminate') w.setProgressBar(2, { mode: 'indeterminate' });
+    else w.setProgressBar(Math.max(0, Math.min(1, d.progress)), { mode: 'normal' });
+    return true;
+  } catch (err) { return false; /* 某些 Linux 桌面不支持任务栏进度 */ }
+}
+function applyTaskFlash(w: ToolWin, d: Record<string, unknown>): boolean {
+  if (d.flash !== true || typeof w.flashFrame !== 'function') return false;
+  let focused = false;
+  try { focused = typeof w.isFocused === 'function' ? w.isFocused() : false; } catch (err) { focused = false; }
+  if (focused) return false;
+  try { w.flashFrame(true); return true; } catch (err) { return false; }
+}
+/* 后台任务系统级反馈：任务栏进度 + 窗口不在前台时闪烁。 */
+function applyTaskFeedback(w: ToolWin | null, opts: unknown): boolean {
+  if (!w) return false;
+  const d = (opts && typeof opts === 'object') ? (opts as Record<string, unknown>) : {};
+  const a = applyTaskProgress(w, d);
+  const b = applyTaskFlash(w, d);
+  return a || b;
+}
+
 export = function registerIpc(ctx: IpcRegisterCtx) {
   const toolWindows: ToolWin[] = [];
   const {
@@ -293,6 +321,7 @@ handle(CH.APP.SET_AUTOSTART, (e: unknown, enable: unknown) => {
 });
 handle(CH.APP.GET_AUTOSTART, () => (isWin || isMac) ? app.getLoginItemSettings().openAtLogin : false);
 handle(CH.APP.SET_HOTKEY, (e: unknown, acc: unknown) => applyHotkey(acc));
+handle(CH.APP.TASK_FEEDBACK, (e: unknown, opts: unknown) => applyTaskFeedback(senderWindow(), opts));
 
 /* 只写不读：各 ipc 模块通过 setLatestCancelable 回调写入，注册编排层只负责持有引用。 */
 let latestCancelable: unknown = null;

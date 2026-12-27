@@ -1,16 +1,6 @@
 {
-  "ipc/fs-ops.js": {
-    "lines": 633,
-    "over": 0,
-    "max": 15
-  },
-  "ipc/media-ffmpeg.js": {
-    "lines": 776,
-    "over": 0,
-    "max": 15
-  },
   "js/app.js": {
-    "lines": 1428,
+    "lines": 1334,
     "over": 0,
     "max": 15
   }

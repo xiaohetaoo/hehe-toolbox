@@ -1,5 +1,50 @@
 "use strict";
 /* 主进程 IPC 注册编排：app/window/store、文件、执行、网络、媒体、系统工具等域。 */
+function applyTaskProgress(w, d) {
+    if (typeof d.progress !== 'number' || !Number.isFinite(d.progress) || typeof w.setProgressBar !== 'function')
+        return false;
+    try {
+        if (d.progress < 0)
+            w.setProgressBar(-1);
+        else if (d.mode === 'indeterminate')
+            w.setProgressBar(2, { mode: 'indeterminate' });
+        else
+            w.setProgressBar(Math.max(0, Math.min(1, d.progress)), { mode: 'normal' });
+        return true;
+    }
+    catch (err) {
+        return false; /* 某些 Linux 桌面不支持任务栏进度 */
+    }
+}
+function applyTaskFlash(w, d) {
+    if (d.flash !== true || typeof w.flashFrame !== 'function')
+        return false;
+    let focused = false;
+    try {
+        focused = typeof w.isFocused === 'function' ? w.isFocused() : false;
+    }
+    catch (err) {
+        focused = false;
+    }
+    if (focused)
+        return false;
+    try {
+        w.flashFrame(true);
+        return true;
+    }
+    catch (err) {
+        return false;
+    }
+}
+/* 后台任务系统级反馈：任务栏进度 + 窗口不在前台时闪烁。 */
+function applyTaskFeedback(w, opts) {
+    if (!w)
+        return false;
+    const d = (opts && typeof opts === 'object') ? opts : {};
+    const a = applyTaskProgress(w, d);
+    const b = applyTaskFlash(w, d);
+    return a || b;
+}
 module.exports = function registerIpc(ctx) {
     const toolWindows = [];
     const { app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session, path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender, jobs, nextJobSeq, jobSeqRef, jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget, isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema, assertWritable, storeFile, storeMigrations, flushStore, beginReset, endReset, getStoreDiagnostics, getStoreData, getWin, getUiLang, getLastSessionCrashed, lastProcSnapRef, isQuittingRef, hardenWindow, broadcastUiPrefs, WindowShow, applyHotkey, isWin, isMac, cpuCoreCount, capText, ownFiles, crashLog, crashLogDir, makeCached, downloadLib, bootMarks, bootSnapshot, windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH, DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS, TOOL_DANGEROUS_CAPS, dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached, appDir, PS_PATH_BATCH, psSoft, } = ctx;
@@ -136,6 +181,7 @@ module.exports = function registerIpc(ctx) {
     });
     handle(CH.APP.GET_AUTOSTART, () => (isWin || isMac) ? app.getLoginItemSettings().openAtLogin : false);
     handle(CH.APP.SET_HOTKEY, (e, acc) => applyHotkey(acc));
+    handle(CH.APP.TASK_FEEDBACK, (e, opts) => applyTaskFeedback(senderWindow(), opts));
     /* 只写不读：各 ipc 模块通过 setLatestCancelable 回调写入，注册编排层只负责持有引用。 */
     let latestCancelable = null;
     void latestCancelable;

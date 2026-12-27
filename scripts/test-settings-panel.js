@@ -143,7 +143,7 @@ t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
     ['lib/file-kind.js', 'lib/app-catalog.js', 'lib/super-drop-prefs.js',
       'lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/dependency-catalog.js',
       'lib/settings-spec.js', 'lib/tray-actions.js', 'lib/settings-format.js', 'lib/onboarding-state.js',
-      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-sections.js', 'lib/settings-panel.js', 'js/onboarding.js']);
+      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-feedback.js', 'lib/settings-sections.js', 'lib/settings-panel.js', 'js/onboarding.js']);
   for (const f of ['settings-spec.js', 'tray-actions.js', 'settings-format.js', 'dependency-catalog.js']) {
     /* 锁的是：设置页专用库被重新放回首屏，拖慢冷启动。 */
     assert.ok(!html.includes('<script src="lib/' + f + '">'), f + ' 应延迟到首次打开设置时加载');
@@ -256,15 +256,18 @@ t('SP17 保活上限保存失败时回滚到上一次成功值', () => {
 
 t('SP18 全局快捷键写盘失败时回滚主进程与输入框', () => {
   /* 锁的是：主进程已注册新快捷键、但 store 写盘失败时，只弹错误而不回滚，
-   * 用户会以为保存失败却仍能用新键，重启后又悄悄回到旧键。 */
-  assert.ok(/const previous = hotkey/.test(stripped)
-    && /APP\.SET_HOTKEY, previous/.test(stripped)
-    && /hkInput\.value = previous/.test(stripped)
-    && /settings\.hotkeySaveFail/.test(stripped),
+   * 用户会以为保存失败却仍能用新键，重启后又悄悄回到旧键。
+   * R456 把校验/回滚抽到 lib/settings-feedback.js，断言跟着实现走。 */
+  const fbStripped = harness.stripComments(harness.readText('lib/settings-feedback.js'));
+  assert.ok(/const previous = getPrev\(\)/.test(fbStripped)
+    && /APP\.SET_HOTKEY, v\)/.test(fbStripped)
+    && /APP\.SET_HOTKEY, previous/.test(fbStripped)
+    && /hkInput\.value = previous/.test(fbStripped)
+    && /settings\.hotkeySaveFail/.test(fbStripped),
     '快捷键写盘失败后没有同时回滚主进程、输入框并提示');
   /* 锁的是：主进程返回 ok=false 或 IPC 直接抛错时，输入框还停在未生效的
    * 新组合键上，用户会以为已经换键。两条失败路径都要回滚。 */
-  assert.ok((stripped.match(/hkInput\.value = previous/g) || []).length >= 2,
+  assert.ok((fbStripped.match(/hkInput\.value = previous/g) || []).length >= 2,
     '快捷键注册失败时输入框没有回滚');
   /* 锁的是：校验时必须把所有动作按“自定义值或默认值”补全，漏掉默认项
    * 会把“另一个动作占用默认键”的冲突放过去。 */

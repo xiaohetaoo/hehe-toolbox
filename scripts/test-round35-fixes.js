@@ -267,7 +267,7 @@ t('R35-16 笔记自动保存不弹「是否覆盖」确认框', () => {
 });
 
 t('R35-17 工具参数记忆只写用户改过的键', () => {
-  const src = srcText('js/app.js');
+  const src = srcText('js/tool-params.js');
   const i = src.indexOf('toolParams.');
   assert.ok(i > 0, '找不到参数记忆');
   const seg = src.slice(i, i + 3200);
@@ -1411,7 +1411,7 @@ t('R92-01 PDF 操作的状态行要真的写、分片大小不能被 `|| 10` 悄
   /* 锁的是：`parseInt(0.5) || 10` —— 想要 0.5MB 分片，得到 10MB，粗了 20 倍。 */
   assert.ok(!/parseInt\(sizeIn\.value\) \|\| 10/.test(ft), '分片大小还在用 `|| 10` 兜底');
   /* 锁的是：非法输入仍然被静默替换成默认值，用户以为按自己的值分了。 */
-  assert.ok(/分片大小必须是大于 0 的数字/.test(ft), '非法分片大小没有提示');
+  assert.ok(/请输入大于 0 的分片大小/.test(ft), '非法分片大小没有提示');
 });
 
 t('R93-01 端口扫描收尾后的「停止」不能把状态卡在正在停止；PNG+指定质量要说明滑杆无效', () => {
@@ -1552,7 +1552,7 @@ t('R102-01 便签勾选写盘失败后界面要退回真实状态', () => {
 });
 
 t('R103-01 工具参数自动保存失败要说一次原因', () => {
-  const src = srcText('js/app.js');
+  const src = srcText('js/tool-params.js');
   const dict = readI18n();
   /* 锁的是：STORE.SET 的 rejection 被 `.catch(() => {})` 吞掉，
    * 参数只在内存里生效，重启后静默回默认值。 */
@@ -1760,7 +1760,7 @@ t('R120-01 时间戳工具：切秒/毫秒要同步刷新「日期→时间戳�
   /* 锁的是：切换单位必须两个方向都重算。 */
   assert.ok(/unit = unitSel\.value; fireTs\(\); fireDate\(\);/.test(src), '切换单位没有重算日期→时间戳');
   /* 锁的是：清空日期输入要把结果一起清掉，不能留着上一次的值让人复制。 */
-  assert.ok(/if \(!dateIn\.value\) \{\s*\n\s*tsOut\.value = '';/.test(src), '清空日期后仍留下旧时间戳');
+  assert.ok(/tsEcho\.textContent = '';[\s\S]{0,120}if \(!dateIn\.value\) return;/.test(src), '清空日期后仍留下旧时间戳');
 });
 
 t('R123-01 乱码修复：「用这个结果重新分析」不能被防重入挡掉', () => {

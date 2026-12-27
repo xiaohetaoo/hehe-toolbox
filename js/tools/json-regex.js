@@ -162,7 +162,16 @@
               const min = JSON.stringify(obj);
               if (min === undefined) throw new Error(T('该值无法压缩为 JSON'));
               out.value = min;
-            } catch (e) { out.value = ''; toast(T('解析有误：') + window.api.errText(e), 'error'); }
+              /* 压缩按钮把输出格式切成了 JSON，状态行必须跟着更新；否则上面还写着
+               * 「JSON → YAML」之类的转换结果，和下面实际的压缩 JSON 自相矛盾。 */
+              status.textContent = T('✓ 已压缩为 JSON');
+              status.style.color = 'var(--success-text)';
+            } catch (e) {
+              out.value = '';
+              status.textContent = '✗ ' + window.api.errText(e);
+              status.style.color = 'var(--danger-text)';
+              toast(T('解析有误：') + window.api.errText(e), 'error');
+            }
           }),
           btn(T('示例'), 'btn-sm btn-text', () => {
             inFmtSel.value = 'json'; outFmtSel.value = 'json';
@@ -228,6 +237,25 @@
       const replaceIn = h('input', { class: 'input mono', placeholder: T('替换为（支持 $1 $2 分组引用），留空则仅测试'), style: { flex: '1' } });
       const replOut = h('textarea', { class: 'pane-ta readonly', readonly: true, placeholder: T('替换结果…'), style: { minHeight: '80px' } });
       const status = h('span', { class: 'field-hint' }, '');
+      const syntaxHint = div('field-hint regex-syntax');
+      function checkSyntax() {
+        const p = patternIn.value;
+        const f = flagsIn.value;
+        syntaxHint.className = 'field-hint regex-syntax';
+        if (!p) { syntaxHint.textContent = T('输入表达式后会即时预检语法；点下方模板可快速填入'); return; }
+        if (!/^[dgimsuvy]*$/.test(f) || new Set(f).size !== f.length) {
+          syntaxHint.textContent = T('标志位只能包含 g i m s u y d v，且不能重复'); syntaxHint.classList.add('err'); return;
+        }
+        try {
+          new RegExp(p, f);
+          const warns = (window.RegexWorker && window.RegexWorker.audit) ? window.RegexWorker.audit(p) : [];
+          if (warns.length) { syntaxHint.textContent = T('语法有效，但检测到回溯风险'); syntaxHint.classList.add('warn'); }
+          else { syntaxHint.textContent = T('✓ 语法有效'); syntaxHint.classList.add('ok'); }
+        } catch (e) {
+          syntaxHint.textContent = T('语法错误：{err}。请检查括号/方括号是否配对、反斜杠转义是否完整', { err: String(e.message || e) });
+          syntaxHint.classList.add('err');
+        }
+      }
       const TEMPLATES = {
         '邮箱': '[\\w.-]+@[\\w-]+(\\.[\\w-]+)+',
         '手机号': '1[3-9]\\d{9}',
@@ -297,6 +325,7 @@
       }
 
       function fire() {
+        checkSyntax();
         const token = ++runSeq;
         status.textContent = '';
         status.style.color = '';
@@ -376,6 +405,7 @@
         ...Object.entries(TEMPLATES).map(([n, p]) => btn(TEMPLATE_LABELS[n] || n, 'btn-sm btn-secondary', () => { patternIn.value = p; fire(); })));
       page.appendChild(div('card', div('card-title', T('表达式'), status),
         div('form-row', patternIn, h('span', { class: 'form-label', style: { minWidth: 'auto' } }, '/'), flagsIn),
+        syntaxHint,
         tplRow));
       page.appendChild(div('card', div('card-title', T('测试文本')), testTa));
       page.appendChild(div('card', div('card-title', T('匹配结果')),
@@ -386,7 +416,10 @@
         toolId: 'regex-test', accept: ['txt', 'log', 'json', 'csv', 'md', 'html', 'js', 'ts', 'css', 'xml', 'yaml', 'yml', 'ini', 'conf'], single: true,
         onFiles(entries) { testTa.value = entries[0].text; fire(); }
       });
+      /* 语法预检在每次输入时立即给出，不用等 300ms 的匹配 Worker */
+      [patternIn, flagsIn].forEach(el => el.addEventListener('input', checkSyntax));
       [patternIn, flagsIn, testTa, replaceIn].forEach(el => el.addEventListener('input', window.ui.debounce(fire, 300)));
+      checkSyntax();
       fire();
     }
   });

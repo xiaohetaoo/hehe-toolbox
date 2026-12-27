@@ -44,9 +44,21 @@
     }
   }
 
+  /* 对话框调用的最近目录折叠：无 defaultPath 时补上，成功后回写。 */
+  function dialogDirMeta(ch, args) {
+    const Ch = w.Channels && w.Channels.CHANNELS;
+    const RD = w.RecentDirs;
+    if (!RD || !Ch || !Ch.DIALOG) return null;
+    if (ch === Ch.DIALOG.OPEN) return RD.prepareOpen(args[0]);
+    if (ch === Ch.DIALOG.SAVE) return RD.prepareSave(args[0]);
+    return null;
+  }
+
   async function invoke(ch, ...args) {
     if (!isDesktop) return browserFallback(ch, args);
-    const r = await native.invoke(ch, ...args);
+    const dirMeta = dialogDirMeta(ch, args);
+    const callArgs = dirMeta ? [dirMeta.opts, ...args.slice(1)] : args;
+    const r = await native.invoke(ch, ...callArgs);
     if (!r || r.ok !== true) {
       // 主进程现在会附带稳定错误码与建议操作。把它们挂到 Error 上，
       // 现有代码 catch(e){ toast(e.message) } 完全不用改；
@@ -55,6 +67,9 @@
       if (r && r.code) err.code = r.code;
       if (r && r.advice) err.advice = r.advice;
       throw err;
+    }
+    if (dirMeta) {
+      try { w.RecentDirs.rememberResult(dirMeta.kind, r.data, dirMeta.toolId); } catch (e) { /* 记忆失败不影响主流程 */ }
     }
     return r.data;
   }

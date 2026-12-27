@@ -144,7 +144,24 @@
     return parts.join('；') + '；' + TT('expand.footer', '可在「设置 → 工具默认值」里调大上限。');
   }
 
-  /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any}} opts */ function dropzone({ text, sub, multiple, accept, onFiles, pickProps, directory, filters }) { if (text === undefined) text = TT('dropzone.default', '点击选择或拖拽文件到此处'); if (sub === undefined) sub = ''; if (multiple === undefined) multiple = true; if (directory === undefined) directory = false;
+  function resolveStartDir(startDir, defaultDir) {
+    if (startDir) return startDir;
+    if (typeof defaultDir !== 'function') return '';
+    try { return defaultDir() || ''; } catch (e) { return ''; }
+  }
+  function openDialogOpts(props, filters, dirStart) {
+    const opts = { properties: props };
+    if (filters) opts.filters = filters;
+    if (dirStart) opts.defaultPath = dirStart;
+    return opts;
+  }
+  function notifyPicked(paths, onFiles, onPicked) {
+    if (!paths || !paths.length) return;
+    onFiles(paths);
+    if (typeof onPicked === 'function') { try { onPicked(paths); } catch (e) { /* 增强回调失败不影响导入 */ } }
+  }
+
+  /** @param {{text?: string, sub?: string, multiple?: boolean, accept?: any, onFiles?: Function, pickProps?: any, directory?: boolean, filters?: any, onPicked?: Function, defaultDir?: Function}} opts */ function dropzone({ text, sub, multiple, accept, onFiles, pickProps, directory, filters, onPicked, defaultDir }) { if (text === undefined) text = TT('dropzone.default', '点击选择或拖拽文件到此处'); if (sub === undefined) sub = ''; if (multiple === undefined) multiple = true; if (directory === undefined) directory = false;
     const dz = div('dropzone');
     /* 键盘入口：原来只有 click，纯键盘用户无法打开文件对话框。 */
     dz.tabIndex = 0;
@@ -178,7 +195,7 @@
      * 「点了没反应 / 两个框叠着」。项目已有 ui.guard() 做同一件事，
      * 这里用局部标志即可（guard 的 finally 会复位，语义相同）。 */
     let picking = false;
-    const getFiles = async () => {
+    const getFiles = async (startDir) => {
       if (picking) return;
       picking = true;
       try {
@@ -207,12 +224,13 @@
           if (!pick) return;                       // 用户取消：什么都不做
           props = pick;
         }
-        const paths = await invoke(Channels.CHANNELS.DIALOG.OPEN, filters ? { properties: props, filters } : { properties: props });
-        if (paths && paths.length) onFiles(paths);
+        const dirStart = resolveStartDir(startDir, defaultDir);
+        const paths = await invoke(Channels.CHANNELS.DIALOG.OPEN, openDialogOpts(props, filters, dirStart));
+        notifyPicked(paths, onFiles, onPicked);
       } catch (e) { toast(window.api.errText(e), 'error'); }
       finally { picking = false; }
     };
-    dz.addEventListener('click', getFiles);
+    dz.addEventListener('click', () => getFiles());
     dz.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -305,6 +323,7 @@
       if (notice) toast(notice, 'warn', 6000);
       onFiles(expanded.files);
     });
+    dz.pickFrom = (dir) => getFiles(dir);
     return dz;
   }
 
@@ -629,10 +648,49 @@
         if (onChange) onChange(items);
       }
     });
+    const ownerTool = opts.toolId || window.__renderingTool || 'global';
+    function defaultStartDir() {
+      const RD = window.RecentDirs;
+      if (!RD) return '';
+      if (fl.items.length) return RD.dirname(fl.items[fl.items.length - 1].path);
+      const root = (dz && dz.closest && dz.closest('.page')) || document;
+      const inputs = root.querySelectorAll('input[type="text"], input:not([type])');
+      for (let i = inputs.length - 1; i >= 0; i--) {
+        const v = String(inputs[i].value || '').trim();
+        if (!v || !RD.isAbs(v)) continue;
+        const last = v.split(/[\\/]/).filter(Boolean).pop() || '';
+        if (/[\\/]$/.test(v) || !/\.[a-z0-9]{1,8}$/i.test(last)) return v;
+        return RD.dirname(v);
+      }
+      return '';
+    }
+    const recentRow = div('recent-dirs');
+    function renderRecentDirs() {
+      const RD = window.RecentDirs;
+      recentRow.innerHTML = '';
+      if (!RD) { recentRow.style.display = 'none'; return; }
+      const dirs = RD.listForPicker(directory, pickProps, ownerTool);
+      if (!dirs.length) { recentRow.style.display = 'none'; return; }
+      recentRow.style.display = '';
+      recentRow.appendChild(h('span', { class: 'recent-dirs-label' }, TT('recentDirs.label', '最近目录')));
+      for (const d of dirs) {
+        const label = RD.baseName(d) || d;
+        const chip = h('button', { class: 'btn btn-sm btn-text recent-dir-btn', title: d,
+          onclick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (dz && typeof dz.pickFrom === 'function') dz.pickFrom(d); }
+        }, label);
+        chip.setAttribute('data-dir', d);
+        chip.setAttribute('aria-label', TT('recentDirs.openIn', '从该目录选择：') + d);
+        recentRow.appendChild(chip);
+      }
+    }
     const dz = dropzone({
       /* pickProps 必须在这一行传下去，否则调用方写的它会被静默丢弃 ——
        * 见 filePicker 解构处那段说明（zip-tool / archive-7z 因此选不到文件夹）。 */
-      text, sub, multiple: multiple && !single, directory, filters, pickProps,
+      text, sub, multiple: multiple && !single, directory, filters, pickProps, defaultDir: defaultStartDir,
+      onPicked: () => {
+        renderRecentDirs();
+        /* 目录选择器本身不弹文件列表，选完可以直接看到快捷入口更新 */
+      },
       onFiles: (paths, files) => {
         const list = (paths || []).filter((p) => typeof p === 'string' && p);
         // 拖拽时拿不到真实路径（如从浏览器拖来的图片）：交给调用方走 blob 分支
@@ -651,7 +709,8 @@
       }
     });
     const el = h('div', { class: 'picker' });
-    el.appendChild(dz); el.appendChild(fl.el);
+    el.appendChild(dz); el.appendChild(recentRow); el.appendChild(fl.el);
+    renderRecentDirs();
     const api = {
       el, dz, list: fl,
       get paths() { return fl.items.map((x) => x.path); },

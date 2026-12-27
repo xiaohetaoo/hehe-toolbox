@@ -319,6 +319,10 @@ register({ i18n: true,
           } else {
             S.set(status, failN ? 'error' : 'done', T('完成：成功 {v0} / 失败 {v1}，输出目录 {v2}', { v0: okN, v1: failN, v2: outDir }));
             if (onScreen) toast(T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), okN === r.results.length ? 'success' : (okN ? 'warn' : 'error'));
+            if (onScreen && window.ResultActions) {
+              if (okN > 0) window.ResultActions.success(page, { outputDir: outDir, outputs: [], onAgain: () => picker.clear() });
+              else window.ResultActions.failure(page, { error: (r.results.find(x => !x.ok && !x.canceled && x.err) || {}).err || T('转换完成（{v0}/{v1}）', { v0: okN, v1: r.results.length }), outputDir: outDir });
+            }
           }
         }
         function finishConvRun(token, unsubFn) {

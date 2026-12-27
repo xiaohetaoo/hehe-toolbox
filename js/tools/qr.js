@@ -9,7 +9,7 @@
 (function () {
   const Channels = window.Channels;   // IPC 通道名常量（见 lib/channels.js）
   const { register } = window.Registry;
-  const { escapeHtml, div, btn, h, toast, copyText, filePicker } = window.ui;
+  const { div, btn, h, toast, copyText, filePicker } = window.ui;
   const { invoke } = window.api;
   const Vendor = /** @type {any} */ (window).Vendor;
   const MOD = 'dev';
@@ -45,7 +45,7 @@
           lastB64 = r && typeof r.b64 === 'string' && r.b64 ? r.b64 : null; if (!lastB64) throw new Error(T('生成失败：返回数据无效'));
           imgBox.innerHTML = '';
           imgBox.appendChild(h('img', { src: 'data:image/png;base64,' + r.b64, alt: T('生成的二维码'), style: { maxWidth: '320px', borderRadius: '8px', border: '1px solid var(--border)' } }));
-        } catch (e) { if (t === genSeq) { imgBox.innerHTML = ''; imgBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); } }
+        } catch (e) { if (t === genSeq) { imgBox.innerHTML = ''; imgBox.appendChild(div('field-err', '✗ ' + window.api.errText(e))); } }
       }
       const saveBtn = btn(T('保存 PNG'), 'btn-secondary btn-sm', async () => {
         if (!lastB64) return toast(T('请先生成二维码'), 'warn');
@@ -54,8 +54,16 @@
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'qrcode.png', filters: [{ name: 'PNG', extensions: ['png'] }] });
           if (!p || page.isConnected === false) return;
           await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, snap);
-          if (page.isConnected !== false) toast(T('已保存：{p}', { p }), 'success');
-        } catch (e) { if (page.isConnected !== false) toast(window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) {
+            toast(T('已保存：{p}', { p }), 'success');
+            if (window.ResultActions) window.ResultActions.success(page, { outputs: [p] });
+          }
+        } catch (e) {
+          if (page.isConnected !== false) {
+            toast(window.api.errText(e), 'error');
+            if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
+          }
+        }
       });
       ta.addEventListener('input', window.ui.debounce(gen, 400));
       [sizeSel, levelSel].forEach(el => el.addEventListener('change', gen));

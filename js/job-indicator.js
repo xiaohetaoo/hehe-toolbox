@@ -39,6 +39,45 @@
   /* 用户主动点了「取消」的任务 id：任务从列表消失后 rememberCompleted
    * 会把它当作「已完成」写进历史，这里做个标记，历史行改显示「已取消」。 */
   let cancelledIds = new Set();
+  /* 系统级反馈：任务栏进度 + 窗口不在前台时完成闪烁（由主进程按当前焦点决定）。 */
+  let taskbarTimer = null;
+  let taskbarLastKey = '';
+
+  function sendTaskFeedback(data) {
+    const ch = Channels.CHANNELS.APP && Channels.CHANNELS.APP.TASK_FEEDBACK;
+    if (!ch) return;
+    try { Promise.resolve(invoke(ch, data)).catch(() => {}); } catch (e) { /* 系统不支持时静默降级 */ }
+  }
+
+  function pushTaskbar() {
+    const items = lastItems || [];
+    if (!items.length) {
+      if (taskbarLastKey !== 'none') { taskbarLastKey = 'none'; sendTaskFeedback({ progress: -1 }); }
+      return;
+    }
+    const vals = [];
+    for (const it of items) {
+      const p = progressById.has(it.id) ? progressById.get(it.id) : it.progress;
+      if (typeof p === 'number' && Number.isFinite(p)) vals.push(Math.max(0, Math.min(100, p)));
+    }
+    let key, payload;
+    if (!vals.length) {
+      key = 'ind';
+      payload = { progress: 0, mode: 'indeterminate' };
+    } else {
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length / 100;
+      key = 'p' + Math.round(avg * 100);
+      payload = { progress: avg, mode: 'normal' };
+    }
+    if (key === taskbarLastKey) return;
+    taskbarLastKey = key;
+    sendTaskFeedback(payload);
+  }
+
+  function scheduleTaskbar() {
+    if (taskbarTimer) return;
+    taskbarTimer = setTimeout(() => { taskbarTimer = null; pushTaskbar(); }, 180);
+  }
 
   function fmtElapsed(sec) {
     const lang = window.i18n && window.i18n.lang;
@@ -66,19 +105,22 @@
   function rememberCompleted(prev, next) {
     const alive = new Set((next || []).map((x) => x.id));
     let changed = false;
+    const finished = [];
     for (const it of (prev || [])) {
       if (!it || !it.id || alive.has(it.id)) continue;
       const pct = progressById.get(it.id);
       const wasCancelled = cancelledIds.has(it.id);
       if (wasCancelled) cancelledIds.delete(it.id);
-      completed.unshift({
+      const entry = {
         id: it.id,
         label: it.label || it.id,
         endedAt: Date.now(),
         elapsedSec: Number(it.elapsedSec) || 0,
         progress: typeof pct === 'number' ? pct : null,
         cancelled: wasCancelled ? true : undefined,
-      });
+      };
+      completed.unshift(entry);
+      finished.push(entry);
       progressById.delete(it.id);
       changed = true;
     }
@@ -86,6 +128,7 @@
       completed = completed.slice(0, HISTORY_MAX);
       saveHistory();
     }
+    return finished;
   }
 
   function summaryOf(items) {
@@ -117,7 +160,7 @@
        * 从 startedAt 现算：主进程给的是毫秒时间戳。 */
       elapsedSec: it.startedAt > 0 ? Math.max(0, Math.round((Date.now() - it.startedAt) / 1000)) : (Number(it.elapsedSec) || 0),
     }));
-    rememberCompleted(lastItems, next);
+    const finished = rememberCompleted(lastItems, next);
     /* 【快速结束的任务会让进度表无限增长】任务可能在两次轮询之间完成/取消，
      * rememberCompleted 只清上一轮列表里出现过的 id；从未进入 lastItems 的
      * 进度 id 若不清掉，长会话里会一直留在 Map 中。这里按最新活动列表回收，
@@ -126,6 +169,11 @@
     for (const id of [...progressById.keys()]) if (!liveIds.has(id)) progressById.delete(id);
     lastItems = next;
     render();
+    scheduleTaskbar();
+    if (finished.some((x) => !x.cancelled)) {
+      const notify = !window.Prefs || window.Prefs.get('jobDoneNotify') !== false;
+      if (notify) sendTaskFeedback({ flash: true });
+    }
     schedule();
   }
 
@@ -133,7 +181,9 @@
     if (timer) { clearTimeout(timer); timer = null; }
     const ms = lastItems.length ? POLL_BUSY_MS : POLL_IDLE_MS;
     timer = setTimeout(() => {
-      if (document.hidden) { schedule(); return; }
+      /* 窗口隐藏时仍需跟踪进行中的任务：否则任务栏进度不会更新，
+       * 完成后的系统提醒也永远不会触发；空闲时保持低耗跳过。 */
+      if (document.hidden && !lastItems.length) { schedule(); return; }
       refresh();
     }, ms);
   }
@@ -364,6 +414,7 @@
         if (!id || pct == null) return;
         progressById.set(id, pct);
         paintProgressSoon();
+        scheduleTaskbar();
       });
     }
     refresh();

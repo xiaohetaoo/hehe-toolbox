@@ -80,6 +80,8 @@ export const CHANNELS = {
     CRASH_REVEAL: 'app:crash-reveal',
     GET_AUTOSTART: 'app:get-autostart',
     GET_INFO: 'app:get-info',
+    /* 任务栏进度 / 完成时闪烁任务栏（后台任务系统级反馈，仅主窗生效）。 */
+    TASK_FEEDBACK: 'app:task-feedback',
     /* 启动阶段耗时（bootMark 收集的内存记录），设置页「启动性能」用。 */
     STARTUP_REPORT: 'app:startup-report',
     /* 环境体检：PATH 条目与是否存在（只在设置页打开时调用）。 */
@@ -596,13 +598,13 @@ export const MIGRATION = {
    */
   /* 【217 → 218（2026-12-18）】加了一条 FS.READ_RANGE：大 PDF 分片读取预览。 */
   /* 【218 → 219（2026-12-19）】加了一条 NET.FLUSH_DNS：网络体检后刷新 DNS 缓存。 */
-  /* 【219 → 220（2026-12-22）】加了一条 FS.TX_RENAME：批量重命名事务（传 null 恢复未完成事务）。 */
-  TOTAL: 220,
+  /* 【220 → 221（2026-12-26）】加了一条 APP.TASK_FEEDBACK：后台任务进度与完成闪烁。 */
+  TOTAL: 221,
   /* 已经换成常量引用的通道数 = flatten(CHANNELS) 的条目数。
    * 这里写死而不是用 Object.keys(flatten()).length 动态算，
    * 是为了让「加了常量但没在主进程用上」这种情况也能被发现：
    * 动态算的话，往表里加一条就自动算"已迁移"，而主进程可能还在用字面量。 */
-  MIGRATED: 220,
+  MIGRATED: 221,
 };
 
 /* ============================================================

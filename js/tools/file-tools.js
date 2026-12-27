@@ -184,8 +184,16 @@
           });
           if (!out || page.isConnected === false) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, out, csv);
-          if (page.isConnected !== false) toast(T('已导出：') + out, 'success');
-        } catch (e) { if (page.isConnected !== false) toast(T('导出失败：') + window.api.errText(e), 'error'); }
+          if (page.isConnected !== false) {
+            toast(T('已导出：') + out, 'success');
+            window.ResultActions?.success(page, { outputs: [out] });
+          }
+        } catch (e) {
+          if (page.isConnected !== false) {
+            toast(T('导出失败：') + window.api.errText(e), 'error');
+            window.ResultActions?.failure(page, { error: window.api.errText(e) });
+          }
+        }
       }
 
       async function detectConflicts(list) {
@@ -443,10 +451,16 @@
           const r = await invoke(ch, srcPath, out, pwd);
           status.innerHTML = T('<span class="status-ok">✓ 完成</span> 输出：{v0}（{v1}）', { v0: escapeHtml(r.outPath), v1: fmtBytes(r.size) });
           S.set(status, 'done'); if (r.legacy) status.appendChild(div('field-hint', T('旧版文件未提供完整性认证，请核对解密结果；重新加密可升级为认证加密格式。')));
-          if (page.isConnected !== false) toast(mode === 'encrypt' ? T('加密完成') : T('解密完成'), 'success');
+          if (page.isConnected !== false) {
+            toast(mode === 'encrypt' ? T('加密完成') : T('解密完成'), 'success');
+            window.ResultActions?.success(page, { outputs: [r.outPath], onAgain: () => { picker.clear(); } });
+          }
         } catch (e) {
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; S.set(status, 'error');
-          if (page.isConnected !== false) toast(window.api.errText(e), 'error');
+          if (page.isConnected !== false) {
+            toast(window.api.errText(e), 'error');
+            window.ResultActions?.failure(page, { error: window.api.errText(e), onRetry: () => mainBtn.click() });
+          }
         } finally { prog.hide(); unsub(); }
       }
       const runGuarded = guard(run);
@@ -501,30 +515,83 @@
         emptyText: T('还没有选择文件'),
         onChange: (items) => { spFile = items.length ? items[0].path : null; }
       });
-      const sizeIn = h('input', { class: 'input input-sm', type: 'number', value: '10', style: { width: '90px' } });
+      const sizeIn = h('input', { class: 'input input-sm', type: 'number', value: '10', min: '0', step: 'any', style: { width: '90px' } });
+      const unitSel = h('select', { class: 'select input-sm', 'aria-label': T('分片单位') },
+        h('option', { value: 'KB' }, 'KB'), h('option', { value: 'MB' }, 'MB'), h('option', { value: 'GB' }, 'GB'));
+      unitSel.value = 'MB';
+      const splitHint = div('field-hint split-hint');
+      const SPLIT_FACTOR = { KB: 1 / 1024, MB: 1, GB: 1024 };
+      let splitUnit = 'MB';
+      function splitChunkMB() {
+        const raw = parseFloat(sizeIn.value);
+        if (!Number.isFinite(raw) || raw <= 0) return null;
+        const mb = raw * SPLIT_FACTOR[splitUnit];
+        return { raw, mb, chunk: Math.max(1, Math.floor(mb + 1e-9)) };
+      }
+      function updateSplitHint() {
+        splitHint.className = 'field-hint split-hint';
+        const info = splitChunkMB();
+        if (!info) { splitHint.textContent = T('请输入大于 0 的分片大小'); splitHint.classList.add('err'); return; }
+        if (info.mb < 1) {
+          splitHint.textContent = T('最小分片为 1 MB，将按 1 MB 分割（当前约 {v} MB）', { v: (Math.round(info.mb * 1000) / 1000) });
+          splitHint.classList.add('warn');
+          return;
+        }
+        splitHint.textContent = T('每片 {n} MB（当前 {raw} {unit}）', { n: info.chunk, raw: info.raw, unit: splitUnit });
+        splitHint.classList.add('ok');
+      }
+      sizeIn.addEventListener('input', updateSplitHint);
+      unitSel.addEventListener('change', () => {
+        const raw = parseFloat(sizeIn.value);
+        const nextUnit = unitSel.value;
+        if (Number.isFinite(raw) && raw > 0) {
+          const mb = raw * SPLIT_FACTOR[splitUnit];
+          sizeIn.value = String(Math.round((mb / SPLIT_FACTOR[nextUnit]) * 1000) / 1000);
+        }
+        splitUnit = nextUnit;
+        updateSplitHint();
+      });
+      const splitPresets = [['1024', 'KB'], ['10', 'MB'], ['100', 'MB'], ['700', 'MB'], ['1', 'GB']];
+      const splitPresetRow = div('preset-row');
+      splitPresetRow.appendChild(h('span', { class: 'preset-label' }, T('常用预设')));
+      for (const [v, u] of splitPresets) {
+        splitPresetRow.appendChild(btn(v + ' ' + u, 'btn-sm btn-text', () => {
+          sizeIn.value = v; unitSel.value = u; splitUnit = u; updateSplitHint();
+        }));
+      }
       const spProg = progressEl(); spProg.hide();
       const spStatus = div('field-hint', '');
       page.appendChild(div('card', div('card-title', T('模式'), tabBtn1, ' ', tabBtn2)));
       sp.appendChild(div('card', div('card-title', T('分割')), spPicker.el,
-        div('form-row', h('span', { class: 'form-label' }, T('每片大小')), sizeIn, h('span', { class: 'field-hint' }, 'MB'),
+        div('form-row', h('span', { class: 'form-label' }, T('每片大小')), sizeIn, unitSel,
           btn(T('开始分割'), 'btn-primary', window.ui.guard(async () => {
             if (!spFile) return toast(T('请先选择文件'), 'warn');
-            const mbRaw = parseFloat(sizeIn.value);
-            if (!Number.isFinite(mbRaw) || mbRaw <= 0) {
-              return toast(T('分片大小必须是大于 0 的数字（单位 MB）'), 'warn');
+            const info = splitChunkMB();
+            if (!info) {
+              updateSplitHint();
+              return toast(T('请输入大于 0 的分片大小'), 'warn');
             }
-            const chunkMB = Math.max(1, Math.floor(mbRaw));
+            const chunkMB = info.chunk;
+            if (info.mb < 1) toast(T('最小分片为 1 MB，已按 1 MB 分割'), 'info', 2400);
             const outDir = spFile + '.parts';
             spProg.show(); spStatus.textContent = '';
             const unsub = window.api.on('job:progress', (d) => { if (d.kind === 'split' && d.file === spFile) spProg.set(d.total > 0 ? d.done / d.total * 100 : 0); });
             try {
               const r = await invoke(Channels.CHANNELS.FS.SPLIT_FILE, spFile, chunkMB, outDir);
               spStatus.innerHTML = T('<span class="status-ok">✓ 分割完成</span>：{v0} 个分片（每片 {v1} MB），输出目录 {v2}', { v0: r.parts, v1: chunkMB, v2: escapeHtml(r.outDir) });
-              if (page.isConnected !== false) toast(T('分割完成'), 'success');
-            } catch (e) { spStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
+              if (page.isConnected !== false) {
+                toast(T('分割完成'), 'success');
+                window.ResultActions?.success(page, { outputs: [r.outDir], outputIsDir: true, onAgain: () => { spPicker.clear(); } });
+              }
+            } catch (e) {
+              spStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+              window.ResultActions?.failure(page, { error: window.api.errText(e), outputDir: outDir });
+            }
             finally { spProg.hide(); unsub(); }
           }))),
+        splitPresetRow, splitHint,
         spProg.el, spStatus));
+      updateSplitHint();
       page.appendChild(sp);
 
       /* merge */
@@ -552,8 +619,14 @@
           try {
             const r = await invoke(Channels.CHANNELS.FS.MERGE_PARTS, mgFile);
             mgStatus.innerHTML = T('<span class="status-ok">✓ 合并完成</span>：{v0}（{v1}，{v2} 片）', { v0: escapeHtml(r.outPath), v1: fmtBytes(r.size), v2: r.parts });
-            if (page.isConnected !== false) toast(T('合并完成'), 'success');
-          } catch (e) { mgStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`; }
+            if (page.isConnected !== false) {
+              toast(T('合并完成'), 'success');
+              window.ResultActions?.success(page, { outputs: [r.outPath], onAgain: () => { mgPicker.clear(); } });
+            }
+          } catch (e) {
+            mgStatus.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
+            window.ResultActions?.failure(page, { error: window.api.errText(e) });
+          }
           finally { mgProg.hide(); unsub(); }
         }))),
         mgProg.el, mgStatus));

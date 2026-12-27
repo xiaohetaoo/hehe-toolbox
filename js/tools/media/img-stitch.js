@@ -170,8 +170,16 @@ register({
             const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: outDefault });
             if (!p || !alive()) return;
             await invoke(Channels.CHANNELS.FS.WRITE_FILE_B64, p, b64);
-            if (alive()) toast(T('已保存：') + p, 'success');
-          } catch (e) { if (alive()) toast(window.api.errText(e), 'error'); }
+            if (alive()) {
+              toast(T('已保存：') + p, 'success');
+              if (window.ResultActions) window.ResultActions.success(page, { outputs: [p] });
+            }
+          } catch (e) {
+            if (alive()) {
+              toast(window.api.errText(e), 'error');
+              if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
+            }
+          }
         }, 'save');
         canvasBox.appendChild(div('form-row', saveBtn, h('span', { class: 'field-hint' }, `${canvas.width}×${canvas.height}px`)));
       }

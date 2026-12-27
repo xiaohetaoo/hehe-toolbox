@@ -472,7 +472,10 @@
               + Math.abs(drift).toFixed(2) + T(' 秒，快速模式会把起点吸附到最近的关键帧）');
             status.style.color = 'var(--warning-text)';
           }
-          if (onScreen) toast(T('裁剪完成'), 'success');
+          if (onScreen) {
+            toast(T('裁剪完成'), 'success');
+            if (window.ResultActions) window.ResultActions.success(page, { outputs: [r.out] });
+          }
         }
         function handleTrimFailure(e, token) {
           /* 取消/离页导致的「已取消」不是失败，不许写回复用页面。 */

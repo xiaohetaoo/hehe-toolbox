@@ -85,6 +85,14 @@
         toolId: 'text-batch', accept: TEXT_EXTS, single: true,
         onFiles(entries) { ta.value = entries[0].text; hasResult = false; out.value = ''; updateCount(); }
       });
+      /* 手动修改输入框说明用户要处理新文本：保留旧结果会让下一次操作悄悄作用在
+       * 上一次的输出上（输入框里明明已经是新内容）。清掉旧结果，回到从输入开始。 */
+      ta.addEventListener('input', () => {
+        if (!hasResult) return;
+        hasResult = false;
+        out.value = '';
+        updateCount();
+      });
     }
   });
 
@@ -192,7 +200,7 @@
     render(page) {
       const box = convertLayout({
         inputLabel: T('原文'), outputLabel: T('转换结果'), realtime: true, height: 180,
-        onConvert: (t) => convert(t)
+        onConvert: (t) => (t ? convert(t) : '')
       });
       page.appendChild(box.el);
       let converter = null, mode = 's2t';
@@ -217,9 +225,24 @@
           return converter(text);
         } catch (e) { return '⚠ ' + window.api.errText(e); }
       }
-      const b1 = btn(T('简 → 繁'), 'btn-secondary btn-sm', () => { mode = 's2t'; fire(); }, null);
-      const b2 = btn(T('繁 → 简'), 'btn-secondary btn-sm', () => { mode = 't2s'; fire(); }, null);
+      const b1 = btn(T('简 → 繁'), 'btn-secondary btn-sm', () => { setMode('s2t'); }, null);
+      const b2 = btn(T('繁 → 简'), 'btn-secondary btn-sm', () => { setMode('t2s'); }, null);
+      /* 两个方向按钮原来都是灰色，当前选中的方向没有任何视觉标记，用户不知道
+       * 自己正处于「简→繁」还是「繁→简」；切换时也只重算不更新按钮状态。 */
+      function paintMode() {
+        b1.className = 'btn btn-sm ' + (mode === 's2t' ? 'btn-primary' : 'btn-secondary');
+        b2.className = 'btn btn-sm ' + (mode === 't2s' ? 'btn-primary' : 'btn-secondary');
+        b1.setAttribute('aria-pressed', mode === 's2t' ? 'true' : 'false');
+        b2.setAttribute('aria-pressed', mode === 't2s' ? 'true' : 'false');
+      }
+      function setMode(m) {
+        if (mode === m) return;
+        mode = m;
+        paintMode();
+        fire();
+      }
       page.insertBefore(div('form-row', h('span', { class: 'field-hint' }, T('选择方向：')), b1, b2), box.el);
+      paintMode();
       const ta = box.input, out = box.output;
       function fire() {
         out.value = ta.value ? convert(ta.value) : '';

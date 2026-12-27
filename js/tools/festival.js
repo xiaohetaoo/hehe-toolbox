@@ -225,14 +225,12 @@
         const my = ++upcomingSeq;
         upBody.innerHTML = '';
         const rows = [];
-        const startIdx = Date.UTC(date.y, date.m - 1, date.d) / 86400000;
-        for (let i = 0; i <= 30; i++) {
-          const d0 = new Date(startIdx + i);
-          const y = d0.getUTCFullYear(), m = d0.getUTCMonth() + 1, dd = d0.getUTCDate();
+        for (const day of Holidays.nextDays(date, 30)) {
+          const { y, m, d: dd } = day;
           const lunar = await lunarOf(y, m, dd);
           if (my !== upcomingSeq) return;
           const fest = Holidays.detect({ y: y, m: m, d: dd }, lunar);
-          if (fest) rows.push({ y: y, m: m, d: dd, fest: fest, days: i });
+          if (fest) rows.push({ y: y, m: m, d: dd, fest: fest, days: day.days });
         }
         /* 纪念日混排进来：用户真正在意的是「接下来哪个先到」，
          * 分成两张表会让他自己去比日期。 */

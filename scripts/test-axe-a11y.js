@@ -1,5 +1,5 @@
 'use strict';
-/* axe-core 无障碍审计：13 个一级视图（首页/收藏/设置 + 全部模块页）+ 全部工具页。
+/* axe-core 无障碍审计：14 个一级视图（首页/收藏/设置 + 全部模块页 + 带最近记录的首页）+ 全部工具页。
  * 严重（critical）与致命（serious）问题必须为 0。
  * 用法：node scripts/test-axe-a11y.js [--json out.json] */
 const fs = require('fs');
@@ -82,6 +82,12 @@ app.whenReady().then(async () => {
       rows.push({ page: key, violations: v });
     };
     for (const k of views) await runView(k);
+    /* 首页的「最近使用」胶囊只在有历史记录时渲染；默认桩数据里 recents 为空，
+     * 上面那次 home 扫描永远看不到它（R459 新增的 ⋯ 菜单按钮嵌在 role=button
+     * 的胶囊里，nested-interactive 就这样漏过了门禁）。这里带上记录再扫一次。 */
+    await w.webContents.executeJavaScript("(function(){var a=window.App; if(!a||!a.state) return false; a.state.recents=['hash-tool','pdf-pages','cron-parser']; a.state.recentsPinned=['hash-tool']; a.showView({type:'home'}); return true;})()", true);
+    await wait(200);
+    rows.push({ page: 'home:recents', violations: await scan() });
     for (const id of tools) {
       await w.webContents.executeJavaScript('window.App.openTool(' + JSON.stringify(id) + ')', true);
       await wait(160);
@@ -126,7 +132,7 @@ for (const row of result.rows) {
 }
 const jsonIdx = process.argv.indexOf('--json');
 if (jsonIdx >= 0 && process.argv[jsonIdx + 1]) fs.writeFileSync(path.resolve(process.argv[jsonIdx + 1]), JSON.stringify(result, null, 2) + '\n');
-console.log('axe 审计：' + result.views + ' 个一级视图 + ' + result.tools + ' 个工具页');
+console.log('axe 审计：' + result.views + ' 个一级视图（另含带最近记录的首页）+ ' + result.tools + ' 个工具页');
 console.log('critical=' + critical + ' serious=' + serious + ' moderate=' + moderate + ' minor=' + minor);
 if (bad.length) {
   for (const b of bad.slice(0, 40)) console.log('  ' + b);

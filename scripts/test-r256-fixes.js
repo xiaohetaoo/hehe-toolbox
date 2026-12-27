@@ -65,7 +65,7 @@ t('R256-04 PDF 另存/水印/瘦身/提取文字写盘返回后补离页守卫',
     'PDF 水印/瘦身写盘后缺少离页守卫');
   /* 锁的是：提取文字另存为在保存框/写文本返回后离页仍弹 toast。 */
   assert.ok(/if \(!p \|\| page\.isConnected === false\) return;[\s\S]{0,120}if \(page\.isConnected === false\) return;/.test(TOOLS) &&
-    TOOLS.includes("catch (e) { if (page.isConnected !== false) toast('保存失败：' + window.api.errText(e), 'error'); }"),
+    /if \(page\.isConnected !== false\) \{\s+toast\('保存失败：' \+ window\.api\.errText\(e\), 'error'\);\s+window\.ResultActions\?\.failure\(page, \{ error: window\.api\.errText\(e\) \}\);\s+\}/.test(TOOLS),
     'PDF 提取文字另存缺少页面存活守卫');
 });
 

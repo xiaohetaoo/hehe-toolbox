@@ -99,6 +99,7 @@ t('SS5 分组顺序符合设置页的预期', () => {
     'settings.prefGroup.home',
     'settings.prefGroup.toolDefaults',
     'settings.prefGroup.update',
+    'settings.prefGroup.notify',
     'settings.prefGroup.advanced',
   ]);
 });

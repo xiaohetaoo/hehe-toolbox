@@ -91,9 +91,10 @@
       tzChk.querySelector('input').addEventListener('change', (e) => { useUTC = /** @type {HTMLInputElement} */ (e.target).checked; fireTs(); fireDate(); });
 
       const outGrid = div('');
-      const tsOut = h('input', { class: 'input mono', readonly: true, style: { flex: '1' } });
-      let tsEcho = null; // 「日期→时间戳」卡片中的回显 span，随 fireDate 同步更新
-      const tsOutBtn = btn(T('复制'), 'btn-sm btn-text', () => copyText(tsOut.value));
+      /* 两张卡片各管各的结果：dateOut 只由 fireTs 写入日期，tsEcho 只由 fireDate 写入时间戳。 */
+      const dateOut = h('input', { class: 'input mono', readonly: true, style: { flex: '1' } });
+      const tsEcho = h('span', { class: 'mono', style: { userSelect: 'text' } }, '');
+      const dateOutBtn = btn(T('复制'), 'btn-sm btn-text', () => copyText(dateOut.value));
 
       function fmtD(date) {
         if (useUTC) return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}`;
@@ -104,7 +105,7 @@
         outGrid.innerHTML = '';
         /* 结果框先清空：输入变成非法值时如果只往 outGrid 里加错误，
          * 「复制」按钮仍会复制上一次的旧时间戳，界面看起来像新结果。 */
-        tsOut.value = '';
+        dateOut.value = '';
         if (!v) return;
         if (!/^-?\d+$/.test(v)) { outGrid.appendChild(div('field-err', T('⚠ 时间戳必须是整数'))); return; }
         let ms = parseInt(v, 10);
@@ -135,26 +136,16 @@
           [T('UTC 时间'), d.toISOString().replace('T', ' ').replace('Z', '')],
           [T('相对时间'), relText]
         ];
-        tsOut.value = fmtD(d);
+        dateOut.value = fmtD(d);
         for (const [k, val] of rows) outGrid.appendChild(div('form-row', h('span', { class: 'form-label' }, k), h('span', { class: 'mono', style: { userSelect: 'text' } }, val)));
       }
       function fireDate() {
-        /* 【清空日期要把结果一起清掉】原来直接 return，回显与复制按钮
-         * 还留着上一次的时间戳 —— 用户以为「空着也能复制」，复制到的是旧值。 */
-        if (!dateIn.value) {
-          tsOut.value = '';
-          if (tsEcho) tsEcho.textContent = '';
-          return;
-        }
+        /* 只更新自己卡片的时间戳回显，不能覆盖另一张卡片的日期结果。 */
+        tsEcho.textContent = '';
+        if (!dateIn.value) return;
         const d = new Date(dateIn.value + (useUTC ? 'Z' : ''));
-        if (isNaN(d.getTime())) {
-          /* 与时间戳方向一致：日期非法时清空结果，别让复制按钮留着旧值。 */
-          tsOut.value = '';
-          if (tsEcho) tsEcho.textContent = '';
-          return;
-        }
-        tsOut.value = unit === 's' ? String(Math.floor(d.getTime() / 1000)) : String(d.getTime());
-        if (tsEcho) tsEcho.textContent = tsOut.value;
+        if (isNaN(d.getTime())) return;
+        tsEcho.textContent = unit === 's' ? String(Math.floor(d.getTime() / 1000)) : String(d.getTime());
       }
       tsInput.addEventListener('input', fireTs);
       dateIn.addEventListener('input', () => { fireDate(); });
@@ -165,11 +156,11 @@
 
       page.appendChild(div('card', div('card-title', T('时间戳 → 日期')),
         div('form-row', tsInput, unitSel, nowBtn), outGrid,
-        div('form-row', h('span', { class: 'form-label' }, T('结果')), tsOut, tsOutBtn)));
+        div('form-row', h('span', { class: 'form-label' }, T('结果')), dateOut, dateOutBtn)));
       page.appendChild(div('card', div('card-title', T('日期 → 时间戳')),
         div('form-row', dateIn, tzChk),
-        div('form-row', h('span', { class: 'form-label' }, T('时间戳')), tsEcho = h('span', { class: 'mono', style: { userSelect: 'text' } }, tsOut.value || '')),
-        div('form-row', btn(T('复制上方时间戳'), 'btn-sm btn-text', () => copyText(tsOut.value)))));
+        div('form-row', h('span', { class: 'form-label' }, T('时间戳')), tsEcho),
+        div('form-row', btn(T('复制上方时间戳'), 'btn-sm btn-text', () => copyText(tsEcho.textContent)))));
     }
   });
 
@@ -208,8 +199,8 @@
         fromSel.innerHTML = ''; toSel.innerHTML = '';
         for (const u of Object.keys(cat.units)) { fromSel.appendChild(h('option', { value: u }, UNIT_TEXT[u] || u)); toSel.appendChild(h('option', { value: u }, UNIT_TEXT[u] || u)); }
         const keys = Object.keys(cat.units);
-        fromSel.value = keys[2] || keys[0];
-        toSel.value = keys[3] || keys[1] || keys[0];
+        if (cat.special) { fromSel.value = '°C'; toSel.value = '°F'; }
+        else { fromSel.value = keys[2] || keys[0]; toSel.value = keys[3] || keys[1] || keys[0]; }
         fire();
       }
       function tempConvert(v, from, to) {
@@ -295,10 +286,19 @@
         if (!t) { result.textContent = ''; return; }
         try {
           const v = evaluate(t);
-          result.textContent = '= ' + fmt(v);
-          history.unshift({ expr: t, val: '= ' + fmt(v) });
-          if (history.length > 30) history.pop();
-          renderHistory();
+          const valText = '= ' + fmt(v);
+          result.textContent = valText;
+          /* 【回车/点「计算」后再失焦会重复记账】输入框同时监听 keydown 回车、change 与
+           * 「计算」按钮：回车算一次，失焦再触发 change 算一次，点按钮则是 change + click
+           * 各算一次 —— 同一条表达式在历史里连着出现 2~3 遍。已存在的相同记录直接移到
+           * 顶部（重算旧记录也有同样效果），不再新增重复行。 */
+          const oldIdx = history.findIndex((h) => h.expr === t && h.val === valText);
+          if (oldIdx !== 0) {
+            if (oldIdx > 0) history.splice(oldIdx, 1);
+            history.unshift({ expr: t, val: valText });
+            if (history.length > 30) history.pop();
+            renderHistory();
+          }
         } catch (err) {
           result.textContent = '';
           result.style.color = 'var(--danger-text)';

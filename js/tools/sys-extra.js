@@ -4,7 +4,7 @@
   const Channels = window.Channels;
   const { register } = window.Registry;
   /* eslint-disable-next-line no-unused-vars -- 解构里引入了但没用到的工具函数。它们来自共享模块，整组解构是既有写法；只删某个名字会让这一行与上下游不一致，而 eslint 的 --fix 不处理这种"部分未使用"的解构。留着不影响行为。 */
-  const { escapeHtml, div, btn, icon, toast, copyText, confirmBox, renderTable, fmtBytes, fmtNum, fmtDate, progressEl } = window.ui;
+  const { div, btn, icon, toast, copyText, confirmBox, renderTable, fmtBytes, fmtNum, fmtDate, progressEl } = window.ui;
   const { invoke } = window.api;
   const S = window.Status;
   const MOD = 'system';
@@ -322,7 +322,7 @@
           allSvc = await invoke(Channels.CHANNELS.SVC.LIST);
           S.set(svcStatus, 'done', T('{v0} 个服务', { v0: allSvc.length }));
           renderSvc();
-        } catch (e) { S.set(svcStatus, 'error', T('读取失败')); svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
+        } catch (e) { S.set(svcStatus, 'error', T('读取失败')); svcBox.innerHTML = ''; svcBox.appendChild(div('field-err', '✗ ' + window.api.errText(e))); }
       }
       function renderSvc() {
         const q = svcFilter.value.trim().toLowerCase();
@@ -379,7 +379,7 @@
             }));
             powerBox.appendChild(row);
           }
-        } catch (e) { powerBox.innerHTML = ''; powerBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e)))); }
+        } catch (e) { powerBox.innerHTML = ''; powerBox.appendChild(div('field-err', '✗ ' + window.api.errText(e))); }
       }
       page.appendChild(div('card', div('card-title', T('Windows 服务')),
         div('form-row', btn(T('刷新'), 'btn-sm btn-secondary', loadSvc, 'refresh'), svcFilter, svcStatus),

@@ -51,8 +51,7 @@
       '分割文件': 'Split file',
       '分卷MB': 'Part MB',
       '分卷大小（MB，留空不分卷）': 'Part size (MB; blank = no split)',
-      '分片大小必须是大于 0 的数字（单位 MB）': 'Part size must be a number greater than 0 (MB)',
-      '列出内容': 'List contents',
+            '列出内容': 'List contents',
       '删除': 'Delete',
       '删除勾选文件': 'Delete selected files',
       '删除重复文件': 'Delete duplicate files',
@@ -247,5 +246,11 @@
       '预览（不解压）': 'Preview (no extraction)',
       '（已停止）': ' (stopped)',
       '，显示前 300': ', showing first 300',
+      '分片单位': 'Chunk unit',
+      '请输入大于 0 的分片大小': 'Enter a chunk size greater than 0',
+      '最小分片为 1 MB，将按 1 MB 分割（当前约 {v} MB）': 'Minimum chunk is 1 MB; will split into 1 MB parts (currently about {v} MB)',
+      '每片 {n} MB（当前 {raw} {unit}）': '{n} MB per part (currently {raw} {unit})',
+      '常用预设': 'Common presets',
+      '最小分片为 1 MB，已按 1 MB 分割': 'Minimum chunk is 1 MB; split into 1 MB parts',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

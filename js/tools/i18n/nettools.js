@@ -147,5 +147,15 @@
       '已保存 Hosts 并刷新 DNS 缓存': 'Saved hosts and flushed DNS cache',
       '修改前的 hosts 已自动备份，可一键还原': 'The previous hosts file was backed up and can be restored in one click',
       '网络体检与修复': 'Network check & repair',
+      'Web 常用 (80,443,8080,8443)': 'Common web (80,443,8080,8443)',
+      '数据库 (MySQL/PostgreSQL/Redis/MongoDB)': 'Databases (MySQL/PostgreSQL/Redis/MongoDB)',
+      '远程管理 (SSH/RDP/VNC)': 'Remote admin (SSH/RDP/VNC)',
+      '主机留空时默认扫描本机 127.0.0.1': 'Leave host empty to scan this machine (127.0.0.1)',
+      '主机只填 IP 或域名，不要带 http://、端口或路径': 'Enter only an IP or hostname, without http://, ports or paths',
+      '目标主机：{host}': 'Target host: {host}',
+      '默认扫描 {n} 个常见端口（有效范围 1–65535）': 'Scans {n} common ports by default (valid range 1–65535)',
+      '无效端口：{bad}；端口须在 1–65535，如 80,443,8000-8100': 'Invalid ports: {bad}; ports must be 1–65535, e.g. 80,443,8000-8100',
+      '没有解析到有效端口，请填写如 80,443,8000-8100': 'No valid ports parsed; enter something like 80,443,8000-8100',
+      '将扫描 {n} 个端口（有效范围 1–65535）': 'Will scan {n} ports (valid range 1–65535)',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -97,6 +97,7 @@
        返回的控制器**始终可用**（模块缺失时是空壳，且 onLeave/onEnter 仍会执行），
        调用点不必再写 if 分支。 -->
   <script src="js/page-lifecycle-boot.js"></script>
+  <script src="js/recent-dirs.js"></script>
   <script src="js/api.js"></script>
   <script src="js/job-prefixes.js"></script>
   <!-- lib/fail-text.js（失败明细文案）由 ToolLoader 在打开文件工具页前按需加载。 -->
@@ -160,6 +161,7 @@
   <!-- 长列表分批渲染（首屏同步首批，其余每帧追加），服务于文件清单与剪贴板历史。 -->
   <script src="lib/chunk-render.js"></script>
   <script src="js/ui-files.js"></script>
+  <script src="js/result-actions.js"></script>
   <script src="js/ui.js"></script>
 <script src="js/a11y.js"></script>
   <!-- 状态行语义状态（window.Status）：工具页用它判断「在跑 / 已完成 / 已离开」，
@@ -236,6 +238,7 @@
   <!-- 渲染层性能观测：导航关键时间、longtask、慢交互；控制台 PerfMetrics.snapshot() 查看。 -->
   <script src="js/perf-metrics.js"></script>
   <script src="js/app-views.js"></script>
+  <script src="js/tool-params.js"></script>
   <script src="js/app.js"></script>
 
   <!-- 首次使用引导（js/onboarding.js，设置与命令面板按需加载）与全局命令面板

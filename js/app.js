@@ -21,7 +21,7 @@
   const TD = (t) => (R.toolDesc ? R.toolDesc(t) : (t && t.desc) || '');
   let lang = 'zh';
   const state = {
-    favorites: [], recents: [],
+    favorites: [], recents: [], recentsPinned: [],
     tabs: [],            // 打开的工具 id 列表
     view: { type: 'home' },
     collapsed: false,
@@ -143,6 +143,7 @@
       toolOrder = (to && typeof to === 'object' && !Array.isArray(to)) ? to : {};
     } catch (e) { toolOrder = {}; }
     applyUserData(fav, rec, hotkeys, toolOrder);
+    try { const pin = await invoke(Channels.CHANNELS.STORE.GET, 'recentsPinned', []); state.recentsPinned = Array.isArray(pin) ? pin.filter((x) => typeof x === 'string') : []; } catch (e) { state.recentsPinned = []; }
   }
   let bootSnapshotMeta = null;
   function applyBootSnapshot(snap) {
@@ -152,6 +153,7 @@
         state.favorites = u.favorites; state.recents = u.recents;
         state.hotkeys = u.hotkeys; state.toolOrder = u.toolOrder;
       },
+      recentsPinned: (list) => { state.recentsPinned = list; },
       danger: (d) => {
         dangerousCaps = d.enabled; dangerousCapInfo = d.info; toolDanger = d.toolCaps;
       },
@@ -1048,7 +1050,7 @@ function renderModulePage(page, moduleId) {
       return;
     }
     // 渲染成功后恢复上次用过的参数（见 rememberToolParams 的说明）
-    rememberToolParams(toolId, page); try { const a = /** @type {any} */ (window).A11yEnhance; if (a) a(page); } catch (e) { console.warn('a11y enhance', e); }
+    window.ToolParams?.remember(toolId, page); try { const a = /** @type {any} */ (window).A11yEnhance; if (a) a(page); } catch (e) { console.warn('a11y enhance', e); }
     setTimeout(() => { try { consumePendingClip(page, toolId); } catch (e) {} }, 0);
   }
 
@@ -1091,102 +1093,6 @@ function renderModulePage(page, moduleId) {
     } catch (e) { /* 交接失败不影响工具主功能 */ }
   }
 
-  const PARAM_SKIP_TYPES = new Set(['file', 'password', 'search', 'hidden']);
-  const PARAM_MAX_LEN = 512;
-  let paramSaveWarned = false;
-  const PARAM_SKIP_PLACEHOLDER = /搜索|search|输入文本|粘贴|请输入内容|要处理|关键词/i;
-
-  function paramKeyFor(el, indexMap) {
-    const tag = el.tagName.toLowerCase();
-    const type = tag === 'input' ? (el.type || 'text') : tag;
-    const slot = indexMap.get(tag + ':' + type) || 0;
-    // placeholder 取前 12 字：既是特征，又不会因为文案微调就整条失效
-    const hint = String(el.getAttribute('placeholder') || '').slice(0, 12);
-    return type + '#' + slot + '#' + hint;
-  }
-
-  function rememberToolParams(toolId, page) {
-    if (!isDesktop) return;
-    const controls = [...page.querySelectorAll('input, select, textarea')]
-      .filter((el) => el.tagName.toLowerCase() !== 'textarea')
-      .filter((el) => !PARAM_SKIP_TYPES.has(el.type) && el.type !== 'checkbox' && el.type !== 'radio');
-    if (!controls.length) return;
-
-    // 只记"有 placeholder 或不是搜索性质"的控件，避免把临时输入框也写进 store
-    const indexMap = new Map();
-    const picked = [];
-    for (const el of controls) {
-      const ph = el.getAttribute('placeholder') || '';
-      if (PARAM_SKIP_PLACEHOLDER.test(ph)) continue;
-      const tag = el.tagName.toLowerCase();
-      const type = tag === 'input' ? (el.type || 'text') : tag;
-      const k = tag + ':' + type;
-      indexMap.set(k, (indexMap.get(k) || 0) + 1);
-      picked.push({ el, key: paramKeyFor(el, indexMap) });
-    }
-    if (!picked.length) return;
-
-    const storeKey = 'toolParams.' + toolId;
-    let savedState = {};
-    let ready = false;
-    let filling = false;
-    const dirty = new Set();
-    invoke(Channels.CHANNELS.STORE.GET, storeKey, {}).then((saved) => {
-      savedState = (saved && typeof saved === 'object') ? saved : {};
-      ready = true;
-      filling = true;
-      for (const { el, key } of picked) {
-        if (!(key in savedState)) continue;
-        // 页面可能已被切走
-        if (!el.isConnected) continue;
-        el.value = savedState[key];
-        // 有些工具靠 input 事件联动（例如滑块旁的数值标签），回填后补发一次
-        try { el.dispatchEvent(new Event('input', { bubbles: false })); } catch (e) {}
-      }
-      filling = false;
-    }).catch(() => {});
-
-    // 再监听变化
-    let saveTimer = null;
-    const flush = () => {
-      if (!ready) return;
-      if (!dirty.size) return;
-      const data = Object.assign({}, savedState);
-      for (const { el, key } of picked) {
-        if (!dirty.has(key)) continue;
-        if (!el.isConnected) continue;
-        const v = String(el.value == null ? '' : el.value);
-        data[key] = v.length > PARAM_MAX_LEN ? '' : v;
-      }
-      savedState = data;
-      dirty.clear();
-      invoke(Channels.CHANNELS.STORE.SET, storeKey, data).catch((e) => {
-        if (paramSaveWarned) return;
-        paramSaveWarned = true;
-        try {
-          const msg = window.api.errText ? window.api.errText(e) : String((e && e.message) || e);
-          toast(T('app.paramSaveFail', { err: msg }), 'error', 6000);
-        } catch (e2) {}
-      });
-    };
-    /* onChange 要带上是哪个键：dirty 决定"记哪些"，见上面 flush 的说明。 */
-    const onChange = (key) => () => {
-      if (filling) return;
-      dirty.add(key);
-      // 防抖：滑块拖动时 input 事件很密集，每帧写一次 store 会卡
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(flush, 600);
-    };
-    for (const { el, key } of picked) {
-      const fn = onChange(key);
-      el.addEventListener('change', fn);
-      el.addEventListener('input', fn);
-    }
-    // 页面切走时把未落盘的改动刷一次
-    window.App.onCleanup(() => {
-      if (saveTimer) { clearTimeout(saveTimer); flush(); }
-    });
-  }
   function dangerCapRow(capId, info) {
     const row = div('set-row', { style: { padding: '8px 0', borderTop: '1px solid var(--border)' } });
     const left = div('');

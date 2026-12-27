@@ -309,10 +309,12 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           const before = srcB64.length * 0.75;
           S.set(status, 'done', T('已保存：') + outPath + '（' + fmtBytes(before) + ' → ' + fmtBytes(bytes.length) + '）');
           toast(T('已保存：') + outPath, 'success', 4000);
+          if (window.ResultActions) window.ResultActions.success(page, { outputs: [outPath] });
         } catch (e) {
           if (runToken !== pagesRunSeq) return;   // 过期的失败不弹错
           S.clear(status);
           toast(window.api.errText(e), 'error');
+          if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
         }
       }
 

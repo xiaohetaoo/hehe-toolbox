@@ -105,6 +105,11 @@ interface Window {
   PerfMetrics: { mark(name: string): void; snapshot(): any };
   TabDrag: any;
   AppViews: any;
+  /* 参数记忆、统一结果操作条与最近目录记忆（js/tool-params.js / result-actions.js / recent-dirs.js）。 */
+  ToolParams: any;
+  ResultActions: any;
+  RecentDirs: any;
+  SettingsFeedback: any;
   /* 剪贴板隐私暂停的全局标记：设置页写，剪贴板历史页读。 */
   __clipPaused?: boolean;
   /* 截图 OCR 的跨窗口临时状态（js/tools/media/screenshot-ocr.js）：

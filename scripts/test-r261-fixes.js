@@ -39,7 +39,7 @@ t('R261-03 FFmpeg 环境手动导入与图片拼接保存提示按存活收口',
   /* 锁的是：图片拼接保存框/写盘返回时已离页，仍写盘或把成功/失败提示弹到别的页面。 */
   assert.ok(MEDIA.includes('function addSaveButton(canvas, loaded, isV, runToken, alive)')
     && /const alive = \(\) => runToken === stitchSeq && canvasBox\.isConnected;/.test(MEDIA)
-    && /DIALOG\.SAVE[\s\S]{0,160}if \(!p \|\| !alive\(\)\) return;[\s\S]{0,240}if \(alive\(\)\) toast\(/.test(MEDIA),
+    && /DIALOG\.SAVE[\s\S]{0,160}if \(!p \|\| !alive\(\)\) return;[\s\S]{0,240}if \(alive\(\)\) \{\s+toast\('已保存：' \+ p, 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[p\] \}\);/.test(MEDIA),
     '图片拼接保存缺少轮次/离页守卫');
 });
 

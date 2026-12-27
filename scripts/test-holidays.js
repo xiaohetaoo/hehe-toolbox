@@ -125,4 +125,21 @@ t('HL11 节气日恰好也是农历节日时，后者不能被吞掉', () => {
   assert.strictEqual(leap, null, '闰五月初五不是端午');
 });
 
+t('HL12 nextDays：从今天起逐日递增，跨年真实推进而不是把天序号当毫秒', () => {
+  const days = H.nextDays({ y: 2026, m: 12, d: 27 }, 30);
+  assert.strictEqual(days.length, 31);
+  assert.deepStrictEqual(days[0], { y: 2026, m: 12, d: 27, days: 0 });
+  assert.deepStrictEqual(days[5], { y: 2027, m: 1, d: 1, days: 5 }, '第 5 天应是 2027 年元旦');
+  assert.deepStrictEqual(days[30], { y: 2027, m: 1, d: 26, days: 30 });
+  const fests = days.map((x) => H.detect(x, null)).filter(Boolean).map((f) => f.id);
+  assert.deepStrictEqual(fests, ['new-year'], '未来 30 天只应命中一次元旦，不能每天都是元旦');
+  const leap = H.nextDays({ y: 2028, m: 2, d: 28 }, 2);
+  assert.deepStrictEqual(leap.map((x) => x.m + '-' + x.d), ['2-28', '2-29', '3-1'], '闰年 2 月 29 日应正常跨到 3 月 1 日');
+  assert.deepStrictEqual(H.nextDays(null, 3), [], '无效日期返回空数组');
+  assert.deepStrictEqual(H.nextDays({ y: 2026, m: 2, d: 29 }, 1), [], '平年 2 月 29 日不是合法日期');
+  assert.deepStrictEqual(H.nextDays({ y: 2026, m: 2, d: 28.5 }, 1), [], '小数日期应被拒绝');
+  const ad = H.nextDays({ y: 50, m: 12, d: 31 }, 1);
+  assert.deepStrictEqual(ad, [{ y: 50, m: 12, d: 31, days: 0 }, { y: 51, m: 1, d: 1, days: 1 }], '100 年以前不能因 Date.UTC 被映射成 19xx 年');
+});
+
 done();

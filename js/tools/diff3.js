@@ -367,7 +367,13 @@
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
               if (!alive()) return;
               toast(T('已保存：{p}', { p }), 'success');
-            } catch (e) { if (alive()) toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error'); }
+              if (window.ResultActions) window.ResultActions.success(page, { outputs: [p] });
+            } catch (e) {
+              if (alive()) {
+                toast(T('保存失败：{e}', { e: window.api.errText(e) }), 'error');
+                if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
+              }
+            }
           }, 'save')));
         wrap.appendChild(out);
 

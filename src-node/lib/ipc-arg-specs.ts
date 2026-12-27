@@ -1,4 +1,4 @@
-/* 全通道 IPC 参数契约（215 个 handle 通道，推送类 5 个通道除外）。
+/* 全通道 IPC 参数契约（216 个 handle 通道，推送类 5 个通道除外）。
  *
  * ============ 为什么要有这张表 ============
  * 原来 lib/ipc-schemas.js 只给 20 个高危通道写了显式校验，其它通道
@@ -53,6 +53,7 @@ export const ARG_SPECS = {
   'APP.SET_ACCENT': 's',
   'APP.SET_AUTOSTART': 'b',
   'APP.SET_HOTKEY': 's',
+  'APP.TASK_FEEDBACK': 'o',
   'APP.SET_LANG': 's',
   'APP.SET_THEME': 's',
   'APP.SET_TRAY_ACTIONS': 'a',

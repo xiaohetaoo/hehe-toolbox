@@ -127,6 +127,36 @@ function appendCrumbNode(node, i, trail, v) {
   getBreadcrumbEl().appendChild(el);
 }
 
+/* 搜索无结果时的“最接近工具”：按双字片段 + 单字重合做轻量相似度，不改动检索核心。
+ * 不足 3 个时用常用工具补齐，保证用户总能看到 3–5 个可点入口而不是死胡同。 */
+function nearbyTools(raw, limit) {
+  const q = String(raw || '').toLowerCase().replace(/\s+/g, '');
+  const max = Math.max(3, Math.min(limit || 5, 5));
+  const all = (R.all || []).filter(toolVisible);
+  if (!q) return all.slice(0, max);
+  const bigrams = [];
+  for (let i = 0; i < q.length - 1; i++) bigrams.push(q.slice(i, i + 2));
+  const scored = [];
+  all.forEach((t) => {
+    const hay = [t.name, t.nameEn, t.desc, t.descEn, t.id, Array.isArray(t.keywords) ? t.keywords.join(' ') : ''].join(' ').toLowerCase().replace(/\s+/g, '');
+    let score = 0;
+    if (hay.includes(q)) score += 30;
+    for (const b of bigrams) if (hay.includes(b)) score += 6;
+    const seen = new Set();
+    for (const c of q) { if (!seen.has(c) && hay.includes(c)) { score += 2; seen.add(c); } }
+    if (score > 0) scored.push({ t, score });
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const out = scored.slice(0, max).map(x => x.t);
+  if (out.length < 3) {
+    for (const t of all) {
+      if (out.length >= 3) break;
+      if (!out.includes(t)) out.push(t);
+    }
+  }
+  return out.slice(0, max);
+}
+
 function renderHome(page) {
   if (window.HolidayBanner) window.HolidayBanner.mount(page);
   else if (window.LazyLib) window.LazyLib.ensure('holidayBanner').then(() => {
@@ -197,11 +227,27 @@ function renderHome(page) {
     browse.classList.add('hidden');
 
     if (!current.length) {
+      const near = nearbyTools(q.trim(), 5);
+      const emptyBody = div('');
+      emptyBody.appendChild(div('hs-empty-title', T('search.empty', { q: q.trim() })));
+      emptyBody.appendChild(div('hs-empty-tip', T('search.emptyTip')));
+      if (near.length) {
+        const nearWrap = div('hs-near');
+        nearWrap.appendChild(div('hs-near-title', T('search.nearTitle')));
+        const nearList = div('hs-near-list');
+        near.forEach((t) => {
+          const row = div('near-tool', icon(t.icon), h('span', null, TN(t)));
+          makeButtonLike(row, TN(t));
+          row.addEventListener('click', () => openTool(t.id));
+          nearList.appendChild(row);
+        });
+        nearWrap.appendChild(nearList);
+        emptyBody.appendChild(nearWrap);
+      }
+      emptyBody.appendChild(div('hs-keyhint', T('search.keyHint')));
       results.appendChild(div('hs-empty',
         h('span', { class: 'hs-empty-icon' }, iconLg('search')),
-        div('',
-          div('hs-empty-title', T('search.empty', { q: q.trim() })),
-          div('hs-empty-tip', T('search.emptyTip')))));
+        emptyBody));
       return;
     }
     const head = div('hs-head',
@@ -251,20 +297,97 @@ function renderHome(page) {
   });
 
   /* ---- 浏览区（无搜索时显示）：最近使用 + 分类 ---- */
-  const recentCap = Prefs.get('recentLimit');
-  const recents = (recentCap > 0 ? state.recents.slice(0, recentCap) : [])
-    .map(id => R.get(id)).filter(toolVisible);
-  if (recents.length) {
+  let recentCardEl = null;
+  function saveRecentChange(prevRec, prevPin) {
+    state.recents = Array.isArray(state.recents) ? state.recents : [];
+    state.recentsPinned = Array.isArray(state.recentsPinned) ? state.recentsPinned : [];
+    Promise.all([
+      invoke(Channels.CHANNELS.STORE.SET, 'recents', state.recents.slice()),
+      invoke(Channels.CHANNELS.STORE.SET, 'recentsPinned', state.recentsPinned.slice()),
+    ]).catch((e) => {
+      state.recents = prevRec;
+      state.recentsPinned = prevPin;
+      renderRecentCard();
+      toast(T('home.recentSaveFail', { err: window.api.errText(e) }), 'error');
+    });
+  }
+  function setRecentPinned(id, pin) {
+    const prevRec = (state.recents || []).slice();
+    const prevPin = (state.recentsPinned || []).slice();
+    if (!Array.isArray(state.recents)) state.recents = [];
+    if (!Array.isArray(state.recentsPinned)) state.recentsPinned = [];
+    if (pin) {
+      if (!state.recents.includes(id)) state.recents.unshift(id);
+      state.recentsPinned = [id, ...state.recentsPinned.filter((x) => x !== id)];
+    } else {
+      state.recentsPinned = state.recentsPinned.filter((x) => x !== id);
+    }
+    renderRecentCard();
+    saveRecentChange(prevRec, prevPin);
+  }
+  function removeRecent(id) {
+    const prevRec = (state.recents || []).slice();
+    const prevPin = (state.recentsPinned || []).slice();
+    state.recents = (state.recents || []).filter((x) => x !== id);
+    state.recentsPinned = (state.recentsPinned || []).filter((x) => x !== id);
+    renderRecentCard();
+    saveRecentChange(prevRec, prevPin);
+  }
+  function openRecentMenu(t, x, y) {
+    const pinned = Array.isArray(state.recentsPinned) && state.recentsPinned.includes(t.id);
+    const items = [
+      { label: T(pinned ? 'home.unpin' : 'home.pin'), run: () => setRecentPinned(t.id, !pinned) },
+      { label: T('home.removeRecent'), danger: true, run: () => removeRecent(t.id) },
+    ];
+    if (window.CardMenu && typeof window.CardMenu.openMenu === 'function') window.CardMenu.openMenu(x, y, items);
+  }
+  function renderRecentCard() {
+    if (recentCardEl && recentCardEl.parentNode) recentCardEl.parentNode.removeChild(recentCardEl);
+    recentCardEl = null;
+    const recentCap = Prefs.get('recentLimit');
+    if (!Array.isArray(state.recents)) state.recents = [];
+    const baseRecent = state.recents.slice(0, recentCap);
+    const recList = state.recents;
+    const pinList = Array.isArray(state.recentsPinned) ? state.recentsPinned : [];
+    const inRecent = new Set(recList);
+    const ordered = [...pinList.filter((id) => inRecent.has(id)), ...baseRecent.filter((id) => !pinList.includes(id))];
+    const recents = (recentCap > 0 ? ordered.slice(0, recentCap) : []).map((id) => R.get(id)).filter(toolVisible);
+    if (!recents.length) return;
     const card = div('card home-recent');
     card.appendChild(div('card-title', icon('clock'), T('home.recent')));
-    card.appendChild(div('recent-row', ...recents.map(t => {
-      const chip = div('recent-chip', icon(t.icon), h('span', null, TN(t)));
-      makeButtonLike(chip, TN(t));
-      chip.addEventListener('click', () => openTool(t.id));
-      return chip;
-    })));
-    browse.appendChild(card);
+    const row = div('recent-row');
+    recents.forEach((t) => {
+      const pinned = pinList.includes(t.id);
+      /* 胶囊本身不再是 role=button：打开与菜单是两颗**同级**的原生 button。
+       * 嵌套交互元素（role=button 里再放 role=button）会被读屏与 axe 判为
+       * nested-interactive，键盘 Tab 也会在同一个胶囊里停两次。 */
+      const chip = div('recent-chip' + (pinned ? ' pinned' : ''));
+      const openBtn = h('button', { type: 'button', class: 'recent-open', onclick: () => openTool(t.id) },
+        icon(t.icon), h('span', null, TN(t)));
+      openBtn.title = T('home.recentChipTip', { name: TN(t) });
+      const more = h('button', { type: 'button', class: 'recent-more', 'aria-label': T('home.recentMenu', { name: TN(t) }) }, '⋯');
+      more.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = more.getBoundingClientRect();
+        openRecentMenu(t, r.left, r.bottom + 2);
+      });
+      chip.addEventListener('contextmenu', (e) => { e.preventDefault(); openRecentMenu(t, e.clientX, e.clientY); });
+      chip.addEventListener('keydown', (e) => {
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const r = chip.getBoundingClientRect();
+          openRecentMenu(t, r.left, r.bottom);
+        }
+      });
+      chip.appendChild(openBtn);
+      chip.appendChild(more);
+      row.appendChild(chip);
+    });
+    card.appendChild(row);
+    recentCardEl = card;
+    browse.insertBefore(card, guideSlot.nextSibling);
   }
+  renderRecentCard();
 
   // 分类卡片：保留，但改成紧凑条 —— 每行四列、只显示名称与数量，
   // 说明文字进 title，把纵向空间让给搜索。

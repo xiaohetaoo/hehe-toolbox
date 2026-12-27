@@ -47,6 +47,44 @@
        *     直接跳过 → 永远不会重算，只能把文件删掉重加。
        * 现在：结果存 results（path → {hex} 或 {err}），用 filePicker 的 rowEnd
        * 回调在**每次建行**时按路径重画。hashed 只负责「别重复算」，不负责回填。 */
+      const expectedIn = h('input', { class: 'input mono', placeholder: T('粘贴期望的校验值（MD5/SHA1/SHA256/SHA512，可选）'), style: { flex: '1' } });
+      const expHint = div('field-hint hash-exp-hint');
+      function readExpected() {
+        let s = String(expectedIn.value || '').trim().toLowerCase();
+        if (!s) return { empty: true };
+        let algo = '';
+        const m = s.match(/^(md5|sha1|sha256|sha512)\s*[:=]\s*(.+)$/);
+        if (m) { algo = m[1]; s = m[2].trim(); }
+        s = s.replace(/[\s-]/g, '');
+        if (!s) return { empty: true };
+        if (!/^[0-9a-f]+$/.test(s)) return { error: T('校验值只能包含十六进制字符 0-9、a-f') };
+        const LEN = { 32: 'md5', 40: 'sha1', 64: 'sha256', 128: 'sha512' };
+        const byLen = LEN[s.length];
+        if (!byLen) return { error: T('长度应为 32（MD5）/40（SHA1）/64（SHA256）/128（SHA512）位十六进制（当前 {n} 位）', { n: s.length }) };
+        if (algo && algo !== byLen) return { error: T('前缀标注为 {a}，但长度对应 {b}', { a: algo.toUpperCase(), b: byLen.toUpperCase() }) };
+        return { hex: s, algo: algo || byLen };
+      }
+      function updateExpHint() {
+        const e = readExpected();
+        expHint.className = 'field-hint hash-exp-hint';
+        if (e.empty) { expHint.textContent = T('可选：粘贴官方校验值（32/40/64/128 位十六进制），算完自动比对'); return; }
+        if (e.error) { expHint.textContent = e.error; expHint.classList.add('err'); return; }
+        expHint.textContent = T('已识别 {algo}（{n} 位十六进制）', { algo: e.algo.toUpperCase(), n: e.hex.length });
+        expHint.classList.add('ok');
+      }
+      function renderMatch(hexMap) {
+        const e = readExpected();
+        if (e.empty || e.error || !hexMap) return null;
+        const got = hexMap[e.algo];
+        if (!got) {
+          if (e.algo === 'sha512' && hexMap.sha256) return div('hash-match err', T('文本模式不计算 SHA512，请切到文件校验'));
+          return null;
+        }
+        const ok = String(got).toLowerCase() === e.hex;
+        return div('hash-match ' + (ok ? 'ok' : 'err'), ok
+          ? T('✓ 校验一致（{algo}）', { algo: e.algo.toUpperCase() })
+          : T('✗ 与期望值不一致（{algo}）', { algo: e.algo.toUpperCase() }));
+      }
       const hashed = new Set();
       const results = new Map();   // path → { hex: {md5,sha1,…} } 或 { err: '…' }
       /* 在飞进度按路径记（0..1），独立于 DOM 行：分批渲染时行可能尚未追加。 */
@@ -101,6 +139,8 @@
               h('span', { class: 'mono', style: { flex: '1', userSelect: 'text', wordBreak: 'break-all', fontSize: '12px' } }, hex),
               btn(T('复制'), 'btn-sm btn-text', () => copyText(hex))));
           }
+          const matchEl = renderMatch(r.hex);
+          if (matchEl) box.appendChild(matchEl);
         }
         row.appendChild(box);
       }
@@ -187,14 +227,27 @@
             h('span', { class: 'mono', style: { flex: '1', userSelect: 'text', wordBreak: 'break-all', fontSize: '12px' } }, hex),
             btn(T('复制'), 'btn-sm btn-text', () => copyText(hex))));
         }
+        const tm = renderMatch(res);
+        if (tm) textOut.appendChild(tm);
       }
       const textCard = div('card', div('card-title', T('文本校验')), ta, textOut);
       textCard.style.display = 'none';
       ta.addEventListener('input', window.ui.debounce(hashText, 400));
 
+      const expCard = div('card', div('card-title', T('期望校验值（可选）')), div('form-row', expectedIn), expHint);
+      expectedIn.addEventListener('input', window.ui.debounce(() => {
+        updateExpHint();
+        for (let i = 0; i < picker.paths.length; i++) {
+          const row = picker.list.rowAt(i);
+          if (row) paintResult(row, picker.paths[i]);
+        }
+        if (tab === 'text' && ta.value) hashText();
+      }, 150));
       page.appendChild(div('card', div('card-title', T('模式'), tabFile, ' ', tabText)));
+      page.appendChild(expCard);
       page.appendChild(fileCard);
       page.appendChild(textCard);
+      updateExpHint();
     }
   });
 })();

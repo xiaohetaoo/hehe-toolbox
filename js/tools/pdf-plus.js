@@ -231,6 +231,7 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
           const before = r.b64.length * 0.75, after = bytes.length;
           S.set(status, 'done', T('完成：') + outPath);
           toast(T('已生成（') + fmtDelta(before, after) + '）：' + outPath, 'success', 4000);
+          window.ResultActions?.success(page, { outputs: [outPath] });
         } catch (e) {
           handleWmError(e, runToken, wmRunSeq, status);
         } finally {
@@ -621,7 +622,13 @@ const S = window.Status;   // 状态行语义状态（js/status.js）
               await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, out.value);
               if (page.isConnected === false) return;
               toast(T('已保存：') + p, 'success');
-            } catch (e) { if (page.isConnected !== false) toast(T('保存失败：') + window.api.errText(e), 'error'); }
+              window.ResultActions?.success(page, { outputs: [p] });
+            } catch (e) {
+              if (page.isConnected !== false) {
+                toast(T('保存失败：') + window.api.errText(e), 'error');
+                window.ResultActions?.failure(page, { error: window.api.errText(e) });
+              }
+            }
           }, 'save'),
           btn(T('去用 OCR'), 'btn-sm btn-primary', () => { window.App.openTool(OCR_TOOL); }, 'type')),
         out));

@@ -173,11 +173,13 @@ register({
           status.textContent = T('✓ 已输出：{p}（{s}）', { p: out, s: fmtBytes(r.size) });
           statusPhase = 'done';
           toast(T('剪辑完成'), 'success');
+          if (window.ResultActions) window.ResultActions.success(page, { outputs: [out] });
         } catch (e) {
           if (runToken !== cutRunSeq) return;   // 过期的失败不弹错
           status.textContent = '✗ ' + window.api.errText(e);
           statusPhase = 'done';
           toast(window.api.errText(e), 'error');
+          if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
         } finally {
           /* 【过期那趟不能解开新一趟的按钮】离开页面后 onLeave 已复位；
            * 用户回来又点了开始，旧 IPC 这时才返回。无条件复位会把新一轮

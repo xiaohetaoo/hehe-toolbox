@@ -2,7 +2,7 @@
 (function () {
   const Channels = window.Channels;
   const { register } = window.Registry;
-  const { escapeHtml, div, btn, guard, toast, copyText, renderTable, fmtBytes, filePicker } = window.ui;
+  const { div, btn, guard, toast, copyText, renderTable, fmtBytes, filePicker } = window.ui;
   const { invoke } = window.api;
   const S = window.Status;
   const MOD = 'file';
@@ -112,7 +112,7 @@
         } catch (e) {
           if (mySeq !== seq) return;
           engTag.textContent = T('出错'); engTag.className = 'tag tag-red';
-          listBox.appendChild(div('field-err', '✗ ' + escapeHtml(window.api.errText(e))));
+          listBox.appendChild(div('field-err', '✗ ' + window.api.errText(e)));
         }
       }
       // 持久单表：流式批次只追加行，不重复表头

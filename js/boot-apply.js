@@ -78,6 +78,7 @@
     if (typeof h.user === 'function') {
       h.user(userData(snap.favorites, snap.recents, settings.hotkeys, snap.toolOrder));
     }
+    if (typeof h.recentsPinned === 'function') h.recentsPinned(stringList(snap.recentsPinned));
     if (typeof h.danger === 'function') h.danger(danger(snap.danger));
     if (window.CardMenu && typeof window.CardMenu.setHiddenList === 'function') {
       window.CardMenu.setHiddenList(snap.hiddenTools);

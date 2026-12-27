@@ -535,14 +535,20 @@
       const hostIn = h('input', { class: 'input mono', value: '127.0.0.1', style: { width: '180px' } });
       const rangeIn = h('input', { class: 'input mono input-sm', value: '', style: { flex: '1' }, placeholder: T('如 80,443,8000-8100') });
       const preset = h('select', { class: 'select input-sm' },
-        h('option', { value: '' }, T('常见端口')), h('option', { value: '1-1024' }, '1-1024'), h('option', { value: '1-65535' }, T('1-65535（较慢）')));
+        h('option', { value: '' }, T('常见端口')),
+        h('option', { value: '80,443,8080,8443' }, T('Web 常用 (80,443,8080,8443)')),
+        h('option', { value: '3306,5432,6379,27017' }, T('数据库 (MySQL/PostgreSQL/Redis/MongoDB)')),
+        h('option', { value: '22,3389,5900' }, T('远程管理 (SSH/RDP/VNC)')),
+        h('option', { value: '1-1024' }, '1-1024'), h('option', { value: '1-65535' }, T('1-65535（较慢）')));
       // 预设下拉默认是「常见端口」（value=''），但输入框默认 '1-1024'，
       // 而实际扫描范围只看 rangeIn —— 界面说扫常见端口，实际扫 1024 个。
       // 选择预设时把值同步进输入框，让两者始终一致。
       preset.value = '';
-      preset.addEventListener('change', () => { rangeIn.value = preset.value; });
+      preset.addEventListener('change', () => { rangeIn.value = preset.value; updateHints(); });
       const result = div('card-slot');
       const status = h('span', { class: 'field-hint' }, '');
+      const hostHint = div('field-hint port-hint');
+      const portHint = div('field-hint port-hint');
       const COMMON = [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 873, 993, 995, 1433, 1521, 2375, 3306, 3389, 5432, 5900, 6379, 8080, 8443, 8888, 9090, 9200, 27017, 28017];
       const SERVICES = { 21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'SMTP', 53: 'DNS', 80: 'HTTP', 110: 'POP3', 135: 'RPC', 139: 'NetBIOS', 143: 'IMAP', 443: 'HTTPS', 445: 'SMB', 1433: 'SQL Server', 3306: 'MySQL', 3389: T('远程桌面'), 5432: 'PostgreSQL', 6379: 'Redis', 8080: 'HTTP-Alt', 8443: 'HTTPS-Alt', 9090: T('管理面板'), 9200: 'Elasticsearch', 27017: 'MongoDB' };
       function parsePorts() {
@@ -566,6 +572,41 @@
         }
         return [...set].filter(p => p > 0 && p < 65536);
       }
+      function badPortParts(raw) {
+        const bad = [];
+        for (const part of String(raw || '').split(/[,，]/)) {
+          const s = part.trim();
+          if (!s) continue;
+          const m = s.match(/^(\d+)-(\d+)$/);
+          if (m) { const a = +m[1], b = +m[2]; if (a < 1 || b > 65535 || a > b) bad.push(s); }
+          else if (!/^\d+$/.test(s) || +s < 1 || +s > 65535) bad.push(s);
+        }
+        return bad;
+      }
+      function updateHints() {
+        const host = hostIn.value.trim();
+        hostHint.className = 'field-hint port-hint';
+        if (!host) { hostHint.textContent = T('主机留空时默认扫描本机 127.0.0.1'); }
+        else if (/[\s/\\]|^https?:/i.test(host)) { hostHint.textContent = T('主机只填 IP 或域名，不要带 http://、端口或路径'); hostHint.classList.add('err'); }
+        else { hostHint.textContent = T('目标主机：{host}', { host }); hostHint.classList.add('ok'); }
+        const raw = rangeIn.value.trim();
+        portHint.className = 'field-hint port-hint';
+        if (!raw) {
+          portHint.textContent = T('默认扫描 {n} 个常见端口（有效范围 1–65535）', { n: COMMON.length });
+          return;
+        }
+        const bad = badPortParts(raw);
+        if (bad.length) {
+          portHint.textContent = T('无效端口：{bad}；端口须在 1–65535，如 80,443,8000-8100', { bad: bad.slice(0, 3).join('、') });
+          portHint.classList.add('err');
+          return;
+        }
+        const n = parsePorts().length;
+        if (!n) { portHint.textContent = T('没有解析到有效端口，请填写如 80,443,8000-8100'); portHint.classList.add('err'); return; }
+        portHint.textContent = T('将扫描 {n} 个端口（有效范围 1–65535）', { n }); portHint.classList.add('ok');
+      }
+      hostIn.addEventListener('input', updateHints);
+      rangeIn.addEventListener('input', updateHints);
       /* 【端口扫描必须有进度、能停止、防重入】
        * 扫 1-65535 时并发 400、每个超时 600ms，最坏要等一两分钟；
        * 主进程 NET.SCAN 其实每 100 个端口就 send 一次 job:progress
@@ -593,6 +634,11 @@
         stopRequested = false;
         curJobId = null;
         const ports = parsePorts();
+        const badPorts = badPortParts(rangeIn.value);
+        if (badPorts.length) {
+          updateHints();
+          return toast(T('无效端口：{bad}；端口须在 1–65535，如 80,443,8000-8100', { bad: badPorts.slice(0, 3).join('、') }), 'warn');
+        }
         /* 【先校验再置 scanning】原来 `scanning = true` 写在两处校验之前，
          * 输入为空或端口过多时直接 return，scanning 永远是 true：之后的
          * 「停止」按钮会一直以为有任务在跑（curJobId 为 null），提示
@@ -688,7 +734,10 @@
       if (!lcPorts) window.App.onCleanup(leavePorts);
       page.appendChild(div('card', div('card-title', T('扫描目标')),
         div('form-row', h('span', { class: 'form-label' }, T('主机')), hostIn, ' ', preset),
-        div('form-row', h('span', { class: 'form-label' }, T('范围')), rangeIn, scanBtn, ' ', stopBtn), status, result));
+        hostHint,
+        div('form-row', h('span', { class: 'form-label' }, T('范围')), rangeIn, scanBtn, ' ', stopBtn),
+        portHint, status, result));
+      updateHints();
     }
   });
 

@@ -28,14 +28,14 @@ t('R255-01 PDF 工具长任务离页后不写旧状态、不弹跨页 toast', ()
   /* 锁的是：PDF 合并/提取/拆分/旋转仍无条件 toast/写状态，离页后会弹到新页面。 */
   assert.ok(TOOLS.includes('const alive = () => page.isConnected !== false;'),
     'PDF 工具页缺少 page 存活判断');
-  /* 锁的是：五个 PDF 操作的完成/失败提示仍缺少 alive 守卫。 */
-  assert.ok((TOOLS.match(/if \(alive\(\)\) toast\(/g) || []).length >= 10,
-    'PDF 长任务的 toast 存活守卫数量不足');
-  /* 锁的是：合并失败分支仍会直接弹全局错误 toast。 */
-  assert.ok(TOOLS.includes("if (alive()) toast('合并失败：' + window.api.errText(e), 'error');"),
+  /* 锁的是：五个 PDF 操作的完成/失败提示仍缺少 alive 守卫（结果条与 toast 同块）。 */
+  assert.ok((TOOLS.match(/if \(alive\(\)\) \{/g) || []).length >= 10,
+    'PDF 长任务的存活守卫数量不足');
+  /* 锁的是：合并失败分支仍会直接弹全局错误 toast / 结果条。 */
+  assert.ok(TOOLS.includes("if (alive()) {\n            toast('合并失败：' + window.api.errText(e), 'error');\n            window.ResultActions?.failure(page, { error: window.api.errText(e) });\n          }"),
     '合并失败分支缺少存活守卫');
-  /* 锁的是：图片转 PDF 失败分支仍会直接弹全局错误 toast。 */
-  assert.ok(TOOLS.includes("if (alive()) toast('转换失败：' + window.api.errText(e), 'error');"),
+  /* 锁的是：图片转 PDF 失败分支仍会直接弹全局错误 toast / 结果条。 */
+  assert.ok(TOOLS.includes("if (alive()) {\n            toast('转换失败：' + window.api.errText(e), 'error');\n            window.ResultActions?.failure(page, { error: window.api.errText(e) });\n          }"),
     '图片转 PDF 失败分支缺少存活守卫');
 });
 
@@ -53,14 +53,14 @@ t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或
   /* 锁的是：改后缀预扫描离页后仍遍历目录并写旧预览（R265 起改为 alive() 同时校验离页与轮次，遍历与计划生成都接收 alive）。 */
   assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,500}await collectFiles\(dir, rec, alive\);[\s\S]{0,300}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\) return;/.test(TOOLS),
     '改后缀目录遍历缺少离页中止');
-  /* 锁的是：加解密、分割、合并、7z 压缩解压完成/失败提示仍会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast(mode === 'encrypt' ? '加密完成' : '解密完成', 'success');"),
+  /* 锁的是：加解密、分割、合并完成/失败提示与结果条仍会弹到新页面。 */
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\(mode === 'encrypt' \? '加密完成' : '解密完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
     '加解密完成提示缺少离页守卫');
-  /* 锁的是：分割完成提示离页后仍会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('分割完成', 'success');"),
+  /* 锁的是：分割完成提示/结果条离页后仍会弹到新页面。 */
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('分割完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outDir\], outputIsDir: true/.test(TOOLS),
     '分割完成提示缺少离页守卫');
-  /* 锁的是：合并完成提示离页后仍会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('合并完成', 'success');"),
+  /* 锁的是：合并完成提示/结果条离页后仍会弹到新页面。 */
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('合并完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
     '合并完成提示缺少离页守卫');
   /* 锁的是：7z 解压完成提示离页后仍会弹到新页面。 */
   assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('已解压到：' + r.outDir, 'success');"),
@@ -73,9 +73,9 @@ t('R255-03 ZIP 压缩解压离页后不弹跨页 toast', () => {
   assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');"),
     'ZIP 压缩完成提示缺少离页守卫');
   /* 锁的是：ZIP 解压完成/失败仍无条件 toast，离页后会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('解压完成：' + dir, 'success');"),
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('解压完成：' \+ dir, 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[dir\], outputIsDir: true, onAgain: \(\) => \{ zipUnPicker\.clear\(\); \} \}\);\s+\}/.test(TOOLS),
     'ZIP 解压完成提示缺少离页守卫');
-  assert.ok(/catch \(e\) \{ if \(page\.isConnected !== false\) toast\(window\.api\.errText\(e\), 'error'\); \}\s+finally \{ unzipDirs\.delete\(dir\); \}/.test(TOOLS),
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\(window\.api\.errText\(e\), 'error'\);\s+if \(window\.ResultActions\) window\.ResultActions\.failure\(page, \{ error: window\.api\.errText\(e\), outputDir: dir \}\);\s+\}\s+\}\s+finally \{ unzipDirs\.delete\(dir\); \}/.test(TOOLS),
     'ZIP 解压失败分支缺少离页守卫');
 });
 

@@ -21,9 +21,9 @@ t('R257-01 三栏对比读文件/保存文件离页后不写旧文本框、不�
   assert.ok(/if \(!p \|\| !p\[0\] \|\| !alive\(\)\) return;[\s\S]{0,160}if \(!alive\(\)\) return;\s+ta\.value = r\.content;/.test(TOOLS) &&
     TOOLS.includes("catch (e) { if (alive()) toast('读取失败：{e}', 'error'); }"),
     '三栏对比读文件缺少离页守卫');
-  /* 锁的是：保存框/写文本返回后仍弹已保存或保存失败 toast。 */
-  assert.ok(/if \(!p \|\| !alive\(\)\) return;[\s\S]{0,120}if \(!alive\(\)\) return;\s+toast\('已保存/.test(TOOLS) &&
-    TOOLS.includes("catch (e) { if (alive()) toast('保存失败：{e}', 'error'); }"),
+  /* 锁的是：保存框/写文本返回后仍弹已保存或保存失败 toast（含统一结果条）。 */
+  assert.ok(/if \(!p \|\| !alive\(\)\) return;[\s\S]{0,120}if \(!alive\(\)\) return;\s+toast\('已保存：\{p\}', 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[p\] \}\)/.test(TOOLS) &&
+    /if \(alive\(\)\) \{\s+toast\('保存失败：\{e\}', 'error'\);\s+if \(window\.ResultActions\) window\.ResultActions\.failure\(page, \{ error: window\.api\.errText\(e\) \}\);\s+\}/.test(TOOLS),
     '三栏对比保存文件缺少离页守卫');
 });
 

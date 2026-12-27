@@ -51,6 +51,7 @@
       CRASH_REVEAL: 'app:crash-reveal',
       GET_AUTOSTART: 'app:get-autostart',
       GET_INFO: 'app:get-info',
+      TASK_FEEDBACK: 'app:task-feedback',
       /* 启动阶段耗时（设置 → 启动性能） */
       STARTUP_REPORT: 'app:startup-report',
       /* 环境体检：PATH 条目与是否存在 */

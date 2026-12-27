@@ -607,9 +607,15 @@
           const p = await invoke(Channels.CHANNELS.DIALOG.SAVE, { defaultPath: 'document.html' });
           if (!p || !alive()) return;
           await invoke(Channels.CHANNELS.FS.WRITE_TEXT, p, html);
-          if (alive()) toast(T('已导出：') + p, 'success');
+          if (alive()) {
+            toast(T('已导出：') + p, 'success');
+            if (window.ResultActions) window.ResultActions.success(page, { outputs: [p] });
+          }
         } catch (e) {
-          if (alive()) toast(T('导出失败：') + window.api.errText(e), 'error');
+          if (alive()) {
+            toast(T('导出失败：') + window.api.errText(e), 'error');
+            if (window.ResultActions) window.ResultActions.failure(page, { error: window.api.errText(e) });
+          }
         }
       }
       async function openFile() {

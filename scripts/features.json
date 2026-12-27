@@ -238,7 +238,8 @@
       "test-repro-build.js",
       "test-sys-info-module.js",
       "test-dir-acl-links-module.js",
-      "test-dir-acl-links-helpers-module.js"
+      "test-dir-acl-links-helpers-module.js",
+      "test-ux-polish.js"
     ]
   },
   "ui-shell": {
@@ -510,7 +511,9 @@
       "test-hex-*",
       "test-diff*",
       "test-mojibake*",
-      "test-structured-*"
+      "test-structured-*",
+      "test-convert-tools.js",
+      "test-text-tools-behavior.js"
     ]
   },
   "clip": {
@@ -598,7 +601,8 @@
     "tests": [
       "test-pomodoro*",
       "test-stopwatch-resume.js",
-      "test-holidays.js"
+      "test-holidays.js",
+      "test-festival-upcoming.js"
     ]
   },
   "chain": {

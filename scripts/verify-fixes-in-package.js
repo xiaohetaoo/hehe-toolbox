@@ -44,6 +44,39 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.15.1：R457 七项体验优化（参数记忆/最近目录/统一结果条/任务栏反馈/首页置顶/设置恢复默认/输入预检）、
+   * R458 节日未来 30 天逐日推进修复、R459 转换/文本/错误提示缺陷修复、R460 首页最近使用胶囊改为
+   * 打开与菜单两颗同级原生按钮消除 nested-interactive 并补 axe 门禁。 */
+  '0.15.1': [
+    ['js/tool-params.js', 'R457 工具参数记忆独立模块随包携带',
+      (s2) => /w\.ToolParams = \{ remember \}/.test(s2) && /app\.paramsRestored/.test(s2)],
+    ['js/recent-dirs.js', 'R457 文件选择器最近目录记忆模块随包携带',
+      (s2) => /w\.RecentDirs = \{/.test(s2) && /prepareOpen/.test(s2) && /rememberResult/.test(s2)],
+    ['js/result-actions.js', 'R457 统一结果操作条模块随包携带',
+      (s2) => /w\.ResultActions = \{/.test(s2) && /success\(page, opts\)/.test(s2) && /failure\(page, opts\)/.test(s2)],
+    ['lib/settings-feedback.js', 'R457 设置行内保存反馈与热键回滚助手随包携带',
+      (s2) => /function createFeedback/.test(s2) && /function createHotkeyApplier/.test(s2)],
+    ['js/tools/file-tools.js', 'R457 文件工具完成/失败结果条已接线（结果条调用为真实参数形态）',
+      (s2) => /window\.ResultActions\?\.success\(page, \{ outputs: \[out\] \}\)/.test(s2) && /window\.ResultActions\?\.failure\(page, \{ error: window\.api\.errText\(e\) \}\)/.test(s2)],
+    ['js/tools/hash.js', 'R457 哈希工具期望校验值自动比对',
+      (s2) => /function readExpected/.test(s2) && /function renderMatch/.test(s2) && /✓ 校验一致/.test(s2)],
+    ['js/tools/convert.js', 'R459 时间戳两张卡片结果隔离、温度默认 °C → °F',
+      (s2) => /const dateOut = h\('input'/.test(s2) && /const tsEcho = h\('span'/.test(s2) && /fromSel\.value = '°C'; toSel\.value = '°F'/.test(s2)],
+    ['lib/holidays.js', 'R458 未来 30 天逐日推进 nextDays 按真实公历进位',
+      (s2) => /function nextDays\(base, horizon\)/.test(s2) && /t\.setUTCFullYear\(y, m - 1, d \+ i\)/.test(s2)],
+    ['js/tools/festival.js', 'R458 节日与纪念日列表改用 Holidays.nextDays(date, 30)',
+      (s2) => /Holidays\.nextDays\(date, 30\)/.test(s2) && !/new Date\(startIdx \+ i\)/.test(s2)],
+    ['js/tools/text-tools.js', 'R459 文本批量处理编辑输入后清旧结果，简繁方向按钮有选中态',
+      (s2) => /paintMode\(\)/.test(s2) && /aria-pressed/.test(s2) && /hasResult = false;/.test(s2)],
+    ['js/app-views.js', 'R460 首页最近使用胶囊改为两颗同级原生按钮（无嵌套交互）',
+      (s2) => /class: 'recent-open'/.test(s2) && /class: 'recent-more'/.test(s2) && !/makeButtonLike\(chip/.test(s2)],
+    ['css/app/03-cards-home.css', 'R460 最近使用胶囊与原生按钮样式（recent-open / recent-more）',
+      (s2) => /\.recent-open\s*\{/.test(s2) && /\.recent-more\s*\{/.test(s2) && /\.recent-chip\.pinned/.test(s2)],
+    ['lib/boot-snapshot.js', 'R457 启动快照携带置顶最近列表 recentsPinned',
+      (s2) => /recentsPinned: arrayOr/.test(s2) && /recents: arrayOr/.test(s2)],
+    ['main/ipc-register.js', 'R457 任务栏反馈通道 app:task-feedback 已注册',
+      (s2) => /applyTaskFeedback/.test(s2) && /APP\.TASK_FEEDBACK/.test(s2)],
+  ],
   /* v0.15.0：主窗先建再并行装配 IPC、首屏快照合并语言与健康检查、五条高风险链路
    * 统一状态机接入运行路径、fs-ops/media-ffmpeg 按子系统拆分、目录搬家空目录清理修复。 */
   '0.15.0': [

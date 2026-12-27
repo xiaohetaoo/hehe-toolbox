@@ -20,6 +20,7 @@
       '{"name":"核核工具箱","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}': '{"name":"Hehe Toolbox","version":"1.0.0","tools":["base64","json"],"config":{"theme":"blue","count":66}}',
       '✓ 命中 ': '✓ Matches ',
       '✓ 校验通过 · ': '✓ Valid · ',
+      '✓ 已压缩为 JSON': '✓ Minified as JSON',
       '✓ 解析通过，但无法转为 ': '✓ Parsed, but cannot convert to ',
       '　注意：这个形态有回溯风险': '  Note: this pattern risks catastrophic backtracking',
       '例如 $.tools[*] 或 $..name': 'e.g. $.tools[*] or $..name',
@@ -82,5 +83,10 @@
       '中文': 'Chinese',
       'HTML 标签': 'HTML tag',
       '空白行': 'Blank line',
+      '输入表达式后会即时预检语法；点下方模板可快速填入': 'Syntax is checked as you type; click a template below to fill one in',
+      '标志位只能包含 g i m s u y d v，且不能重复': 'Flags may only contain g i m s u y d v, each at most once',
+      '语法有效，但检测到回溯风险': 'Syntax is valid, but backtracking risk was detected',
+      '✓ 语法有效': '✓ Syntax is valid',
+      '语法错误：{err}。请检查括号/方括号是否配对、反斜杠转义是否完整': 'Syntax error: {err}. Check that brackets/parentheses are balanced and backslash escapes are complete',
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -401,11 +401,14 @@
 
 .recent-row { display: flex; gap: 10px; flex-wrap: wrap; padding-bottom: 4px; }
 .recent-chip {
-  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent;
-  border-radius: 19px; cursor: pointer; white-space: nowrap; font-size: 13px; color: var(--text-2);
+  display: flex; align-items: center; padding: 0 14px 0 0; border: 1px solid transparent;
+  border-radius: 19px; white-space: nowrap; font-size: 13px; color: var(--text-2);
   background: var(--card-bg); box-shadow: var(--shadow-card); transition: border-color 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; flex: none;
 }
 .recent-chip:hover { border-color: var(--primary); color: var(--primary-text); background: var(--hover-fill); }
+/* 打开与 ⋯ 菜单是两颗同级原生 button（role=button 里不能再嵌 role=button，
+ * 否则读屏报 nested-interactive，Tab 也会在同一个胶囊里停两次）。清掉原生按钮外观。 */
+.recent-open { display: inline-flex; align-items: center; gap: 8px; padding: 8px 0 8px 14px; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; border-radius: 19px 0 0 19px; }
 /* 【空态提示用 --text-2】empty-tip 承载的是「还没有收藏工具，在工具页面点击☆添加」
  * 这类**下一步指引** —— 用户必须读懂才知道该做什么，不是装饰。
  * 13px 正文尺寸配 --text-3（3.24~4.05:1）低于 AA 标准。 */
@@ -413,3 +416,16 @@
 .card > .empty-tip { padding: 10px 0 4px; }
 .card-slot > .form-row + .form-row { padding-top: 12px; border-top: 1px solid var(--border-light); }
 .card-slot > .form-row:last-child { margin-bottom: 0; }
+
+/* ---- 最近使用：置顶与菜单 ---- */
+.recent-chip.pinned { border-color: var(--primary); color: var(--primary-text); }
+.recent-more { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 2px; padding: 0; border: 0; border-radius: 50%; background: transparent; font-family: inherit; font-size: 14px; line-height: 1; color: var(--text-3); cursor: pointer; flex: none; }
+.recent-more:hover { background: var(--hover-fill); color: var(--text-1); }
+
+/* ---- 搜索无结果：接近工具与快捷键提示 ---- */
+.hs-near { margin-top: 12px; }
+.hs-near-title { font-size: 12px; color: var(--text-3); margin-bottom: 6px; }
+.hs-near-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.near-tool { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 16px; font-size: 13px; color: var(--text-2); background: var(--card-bg); cursor: pointer; }
+.near-tool:hover, .near-tool:focus-visible { border-color: var(--primary); color: var(--primary-text); background: var(--hover-fill); }
+.hs-keyhint { margin-top: 12px; font-size: 12px; color: var(--text-3); }

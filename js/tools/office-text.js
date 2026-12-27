@@ -158,11 +158,17 @@
           S.set(status, 'done', officeResultSummary(r));
           appendOfficeResults(listBox, r.results);
           toast(T('转换完成'), r.results.some(x => x.ok) ? 'success' : 'error');
+          window.ResultActions?.outcome(page, {
+            outputs: r.results.filter(x => x.ok && x.out).map(x => x.out),
+            error: (r.results.find(x => !x.ok && x.err) || {}).err || T('转换完成'),
+            outputDir: outDir,
+          });
         } catch (e) {
           if (runToken !== officeRunSeq) return;
           status.innerHTML = `<span class="status-err">✗ ${escapeHtml(window.api.errText(e))}</span>`;
           S.set(status, 'error');
           toast(window.api.errText(e), 'error');
+          window.ResultActions?.failure(page, { error: window.api.errText(e), outputDir: outDir });
         } finally {
           startBtn.disabled = false;
           running = false;

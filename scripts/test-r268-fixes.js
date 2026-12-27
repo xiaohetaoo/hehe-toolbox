@@ -62,12 +62,12 @@ t('R268-03 笔记导出与朗读导出 WAV 防重入并离页守卫', () => {
 t('R268-04 其余迟到回调的离页守卫与保存快照', () => {
   /* 锁的是：Markdown 预览导出/打开在保存框、文件框、读盘返回后按页面存活守卫。 */
   assert.ok(/const alive = \(\) => page\.isConnected !== false;\s+const ta = h\('textarea', \{ class: 'pane-ta', placeholder: '在这里输入 Markdown/.test(TOOLS) &&
-    /const p = await invoke\(Channels\.CHANNELS\.DIALOG\.SAVE, \{ defaultPath: 'document\.html' \}\);\s+if \(!p \|\| !alive\(\)\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, p, html\);\s+if \(alive\(\)\) toast\('已导出：'/.test(TOOLS) &&
+    /const p = await invoke\(Channels\.CHANNELS\.DIALOG\.SAVE, \{ defaultPath: 'document\.html' \}\);\s+if \(!p \|\| !alive\(\)\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, p, html\);\s+if \(alive\(\)\) \{\s+toast\('已导出：' \+ p, 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[p\] \}\);\s+\}/.test(TOOLS) &&
     /if \(!p \|\| !p\[0\] \|\| !alive\(\)\) return;\s+const r = await invoke\(Channels\.CHANNELS\.FS\.READ_TEXT, p\[0\]\);\s+if \(!alive\(\)\) return;/.test(TOOLS),
     'Markdown 预览页导出/打开缺少离页守卫');
   /* 锁的是：二维码生成保存先快照当前二维码，保存框返回后按存活决定写盘，写盘后不再跨页提示。 */
   assert.ok(/const snap = lastB64;\s+try \{\s+const p = await invoke\(Channels\.CHANNELS\.DIALOG\.SAVE, \{ defaultPath: 'qrcode\.png'/.test(TOOLS) &&
-    /if \(!p \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64, p, snap\);\s+if \(page\.isConnected !== false\) toast\('已保存：\{p\}'/.test(TOOLS),
+    /if \(!p \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_FILE_B64, p, snap\);\s+if \(page\.isConnected !== false\) \{\s+toast\('已保存：\{p\}', 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[p\] \}\);\s+\}/.test(TOOLS),
     '二维码生成保存缺少快照或离页守卫');
   /* 锁的是：定时备份选择源/目标目录返回时页面已离开，不再写输入区或触发历史读取。 */
   assert.ok((TOOLS.match(/const r = await invoke\(Channels\.CHANNELS\.DIALOG\.OPEN, \{ properties: \['openDirectory'\] \}\);\s+if \(disposed\) return;/g) || []).length >= 2,
