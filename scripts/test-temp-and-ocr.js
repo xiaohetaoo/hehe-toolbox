@@ -104,6 +104,8 @@ t('MB1 目标体积界面标明了 1 MB = 10^6 字节', () => {
 
 t('OCR3 createPending 消费成功删临时图，重截删旧图，离页放回槽位', async () => {
   const { createPending } = require('../lib/ocr-guard');
+  assert.strictEqual(globalThis.OcrGuard, require('../lib/ocr-guard'),
+    'UMD 包装在 globalThis 存在时必须把 OcrGuard 挂到 globalThis（渲染层 OCR 工具依赖该全局）');
   const g = globalThis;
   g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
   const deleted = []; const opened = [];
