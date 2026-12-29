@@ -86,7 +86,15 @@
 - 辅助产物：`dist/latest.yml`（356 字节，SHA-256 `045b90c25672682d99d8d42531e8c6a3f449c4acd61e66a77eddd02c7e6e265e`，记录 Setup 的 sha512 与 102,770,620 字节）；`dist/sbom.cdx.json`（94,720 字节，123 个生产组件，SHA-256 `52b01a1c886fa97ddd0711f3129778471faaf84dd385bf69ac89cdcd4596a7d1`）；`reproducible-build.json` 通过 `verify-reproducible`（渲染层 `a727b35fb1ce`，SBOM `ef7aa46b2886`）。
 - 本地校验：`verify-appx-icons`、`check-store-ready`、`check-dist-freshness`、`verify-dist-round3`（35/0）、`verify-dist-round4`（19/0）、`verify-fixes-in-package`（0.15.2 共 9 项 9/0）、`test-packaged-assets` 全部通过；`npm run release:preflight -- --write-store-prompt` 8/8 通过，商店提交提示词 `docs/decisions/store-submit-0.15.2-prompt.md` 已按现包哈希生成。
 - 0.15.1 四产物与 `latest.yml`、`sbom.cdx.json`、`reproducible-build.json` 已归档到 `dist/archive/0.15.1-final/`；`dist` 根目录已清理旧版本残留。
-- 线上发布信息（GitHub Actions 从 tag 在干净环境重建，哈希与本地不同）：在 main 推送、CI 通过、打 tag `v0.15.2` 并完成 Release 工作流后补记于下方与 `docs/release-verification-status.md`。
+- 发布前 CI 与发布校验：GitHub Actions CI run `52487228494`（commit `7f42dd7`）全绿，含覆盖率门禁（TS 展开后行覆盖 50,526/74,967=67.4%，基线校准为 67.3%；`lib/ocr-guard.js` 98.5%）、变异冒烟（1,209/1,209 击杀，修复 G200 后通过）、可复现构建、断言计数守卫与 Electron 启动冒烟；Release 工作流 run `52492385260` 在 tag `v0.15.2` 上成功重建并发布。
+- 线上发布信息（GitHub Actions 从 tag 在干净环境重建，哈希与本地不同）：GitHub Release id `502161277`，URL `https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.15.2`，非草稿、非预发布、已设为 Latest：
+  - `hehe-toolbox-Portable-0.15.2.exe`：101,059,406 字节，SHA-256 `a7d2eadd08aa8286daef39dbc16c4b6f41a9cce025d9fdc6cd2a840f2ab34b55`
+  - `hehe-toolbox-Setup-0.15.2.exe`：112,488,582 字节，SHA-256 `7a60564a873db71594e251cf420f7e219dbf7bb3988311cbcf2d0609badf3df8`
+  - `hehe-toolbox-Setup-0.15.2.exe.blockmap`：117,990 字节，SHA-256 `ed41e2d26e4b7256351d5a5fa79a9a5c9a40a70fa2ffcee7ba3bb5c4a20d7a60`
+  - `hehe-toolbox-0.15.2-win-x64.zip`：146,789,112 字节，SHA-256 `85cc2b02dec88e5677223edbc2c40beda4a4d18995ec6f6cad525f88c66098bb`
+  - `latest.yml`：356 字节，SHA-256 `48ede205124a6e2a79f1d56cddeaee4fd5d6538339eaa942c245f69891e56170`
+  - `sbom.cdx.json`：94,720 字节，SHA-256 `edf3f4154e7de5af9510d59a63966709c1c1af7e764c27575ef54ffe5138a0ff`
+  - Actions 工件 `appx-for-store`（id `18132523847`）：156,033,113 字节，sha256 `3607d7eb51bfeb3f24a46395b82314aaae5dc3499b65b9a024261c1185cddebd`，未过期，到期时间 2027-01-28 09:42:17 UTC，保留 30 天供商店上传。
 
 ---
 
