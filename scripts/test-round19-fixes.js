@@ -136,7 +136,7 @@ t('S8 power-gate：schtasks/at/WMI 三种"参数里关机"的形态必须命中'
    * 这些首词都无害，旧实现整条放行。行为用例：test-powergate 的 mustBlock。 */
   has(src, /const SCHEDULER_HEADS = new Set\(/, '计划任务入口判定丢失');
   has(src, /const WMI_METHOD_HEADS = new Set\(/, 'WMI 入口判定丢失');
-  has(src, /if \(head === 'at'\) return POWER_VERB_RE\.test\(seg\);/, 'at + 关机动词的判定丢失');
+  has(src, /if \(head === 'at'\)\s*\{?\s*return POWER_VERB_RE\.test\(seg\);?/, 'at + 关机动词的判定丢失');
   has(src, /new-scheduledtaskaction\/i\.test\(seg\) \|\| head === 'new-scheduledtaskaction'/, 'schtasks /tr + 关机动词的判定丢失');
   has(src, /\.win32shutdown\\s\*\\\(/, 'PowerShell 直接调 Win32Shutdown 的判定丢失');
   has(src, /'psshutdown'/, 'psshutdown 未登记为危险工具');

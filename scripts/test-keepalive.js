@@ -99,7 +99,7 @@ t('KA-5 保活必须有上限并做 LRU 淘汰', () => {
    * 具体区间与可调性由 KA-8 单独锁。 */
   assert.ok(/let KEEPALIVE_MAX = \d+;/.test(SRC), '没有 KEEPALIVE_MAX 上限变量');
   /* 锁的是：淘汰逻辑被删（保活表无限增长，内存一路涨）。 */
-  assert.ok(/while \(keepAlive\.size > KEEPALIVE_MAX\) evictOne\(\)/.test(SRC),
+  assert.ok(/while \(keepAlive\.size > KEEPALIVE_MAX\)\s*evictOne\(\)/.test(SRC),
     '超出上限时没有淘汰 —— 保活表会无限增长');
   /* 锁的是：evictOne 实现被删掉（上面的 while 会抛 ReferenceError）。 */
   assert.ok(/function evictOne\(\)/.test(SRC), '没有 evictOne 实现');
@@ -183,7 +183,7 @@ t('KA-8 保活上限必须可在 1~10 之间调整，且能立刻生效', () => 
    * 这里只锁 App 真的调了那份共用策略，不再复制区间判断。 */
   assert.ok(/KeepAlivePolicy\.clampLimit\(/.test(seg), '没有调用 KeepAlivePolicy.clampLimit');
   /* 锁的是：改小后不立刻淘汰 —— 用户会以为设置没生效。 */
-  assert.ok(/while \(keepAlive\.size > KEEPALIVE_MAX\) evictOne\(\)/.test(seg),
+  assert.ok(/while \(keepAlive\.size > KEEPALIVE_MAX\)\s*evictOne\(\)/.test(seg),
     'applyKeepAliveLimit 里没有立刻淘汰，调小上限要等下次切页才生效');
 });
 

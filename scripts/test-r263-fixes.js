@@ -16,14 +16,14 @@ t('R263-01 音频剪辑预检过期不再复位新一轮状态', () => {
   assert.ok(!/if \(runToken !== cutRunSeq\) \{ running = false; goBtn\.disabled = false; return; \}/.test(MEDIA),
     '音频剪辑过期轮次仍在复位新一轮状态');
   /* 锁的是：预检过期分支应直接返回且不碰按钮。 */
-  assert.ok(/FFMPEG\.STATUS\)[\s\S]{0,220}if \(runToken !== cutRunSeq\) return;/.test(MEDIA),
+  assert.ok(/FFMPEG\.STATUS\)[\s\S]{0,220}if \(runToken !== cutRunSeq\)\s*return;/.test(MEDIA),
     '音频剪辑预检过期分支缺少直接返回');
 });
 
 t('R263-02 网络下载旧请求不再离页后新建订阅或复位新一轮进度', () => {
   /* 锁的是：GET_INFO 之后先建订阅/show 进度，再在最后判 token —— 离页后仍残留永不退订的监听器、按钮停在连接中，还会隐藏新一轮进度。 */
   assert.ok(/async function resolveDownloadOutput\(\)[\s\S]{0,400}if \(!out\) \{[\s\S]{0,250}APP\.GET_INFO/.test(TOOLS)
-    && /const out = await resolveDownloadOutput\(\);[\s\S]{0,500}if \(runToken !== downloadRunSeq\) return;\s+prog\.show\(\);/.test(TOOLS),
+    && /const out = await resolveDownloadOutput\(\);[\s\S]{0,500}if \(runToken !== downloadRunSeq\)\s+return;\s+prog\.show\(\);/.test(TOOLS),
     '网络下载首个 token 检查未提前到订阅/显示进度之前');
   /* 锁的是：旧的「建完订阅后再判过期并 prog.hide()」分支仍在，会隐藏新一轮进度条。 */
   assert.ok(!/if \(runToken !== downloadRunSeq\) \{ prog\.hide\(\); return; \}/.test(TOOLS),

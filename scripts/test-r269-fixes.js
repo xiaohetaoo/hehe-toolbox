@@ -47,13 +47,13 @@ t('R269-01 自动更新按合法状态机推进并按 checking 单飞', () => {
 t('R269-02 批量重命名预览按轮次作废旧结果并补 CSV 导出离页守卫', () => {
   /* 锁的是：预览有独立轮次序号，入口先领号；EXIF 与冲突检测返回后按序号/存活丢弃旧结果。 */
   assert.ok(/let conflictIdx = new Set\(\), previewSeq = 0;/.test(TOOLS) &&
-    /const myPrev = \+\+previewSeq; previewBox\.innerHTML = '';/.test(TOOLS) &&
-    /await ensureExifTimes\(\);\s+if \(myPrev !== previewSeq \|\| page\.isConnected === false\) return; previewBox\.innerHTML = '';/.test(TOOLS) &&
-    /const nextConflict = await detectConflicts\(files\); if \(myPrev !== previewSeq \|\| page\.isConnected === false\) return; conflictIdx = nextConflict;/.test(TOOLS),
+    /const myPrev = \+\+previewSeq;\s+previewBox\.innerHTML = '';/.test(TOOLS) &&
+    /await ensureExifTimes\(\);\s+if \(myPrev !== previewSeq \|\| (?:pageGone\(page\)|page\.isConnected === false)\)\s+return;\s+previewBox\.innerHTML = '';/.test(TOOLS) &&
+    /const nextConflict = await detectConflicts\(files\);\s+if \(myPrev !== previewSeq \|\| (?:pageGone\(page\)|page\.isConnected === false)\)\s+return;\s+conflictIdx = nextConflict;/.test(TOOLS),
     '批量重命名预览缺少轮次序号或离页守卫');
   /* 锁的是：预览失败提示与导出 CSV 的保存框返回/写盘/失败提示都按页面存活守卫。 */
-  assert.ok(/if \(page\.isConnected !== false\) toast\('预览失败：'/.test(TOOLS) &&
-    /if \(!out \|\| page\.isConnected === false\) return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, out, csv\);\s+if \(page\.isConnected !== false\) \{\s+toast\('已导出：' \+ out, 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[out\] \}\);\s+\}/.test(TOOLS),
+  assert.ok(/if \(pageAlive\(page\)\)\s+toast\('预览失败：'/.test(TOOLS) &&
+    /if \(!out \|\| (?:pageGone\(page\)|page\.isConnected === false)\)\s+return;\s+await invoke\(Channels\.CHANNELS\.FS\.WRITE_TEXT, out, csv\);\s+if \(pageAlive\(page\)\) \{\s+toast\('已导出：' \+ out, 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[out\] \}\);\s+\}/.test(TOOLS),
     '批量重命名预览/导出缺少离页守卫');
 });
 
@@ -62,34 +62,34 @@ t('R269-03 快捷启动与命令收藏的迟到回调守卫并补命令删除确
   assert.ok((TOOLS.match(/const alive = \(\) => page\.isConnected !== false;/g) || []).length >= 2,
     '快捷启动/命令收藏缺少页面存活判据');
   /* 锁的是：快捷启动添加流程每个弹窗/读 store 返回后都判空或判存活，离页后不再写 store。 */
-  assert.ok(TOOLS.includes('if (!type || !alive()) return;')
-    && /const name = await promptBox\(\{ title: '命名'[\s\S]{0,180}?if \(!name \|\| !alive\(\)\) return;[\s\S]{0,120}?if \(!\(await persistLaunchItem\(name, target, type\)\)\) return;/.test(TOOLS)
-    && /async function persistLaunchItem\(name, target, type\) \{\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'quicklaunch', \[\]\);\s+if \(!alive\(\)\) return false;/.test(TOOLS),
+  assert.ok(/if \(!type \|\| !alive\(\)\)\s+return;/.test(TOOLS)
+    && /const name = await promptBox\(\{ title: '命名'[\s\S]{0,180}?if \(!name \|\| !alive\(\)\)\s+return;[\s\S]{0,120}?if \(!\(await persistLaunchItem\(name, target, type\)\)\)\s+return;/.test(TOOLS)
+    && /async function persistLaunchItem\(name, target, type\) \{\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'quicklaunch', \[\]\);\s+if \(!alive\(\)\)\s+return false;/.test(TOOLS),
     '快捷启动添加流程缺少离页守卫');
   /* 锁的是：快捷启动打开与添加的提示只在页面仍在时弹出。 */
-  assert.ok(/if \(alive\(\)\) toast\('已打开：'/.test(TOOLS) &&
-    /if \(alive\(\)\) toast\('添加失败：'/.test(TOOLS),
+  assert.ok(/if \(alive\(\)\)\s+toast\('已打开：'/.test(TOOLS) &&
+    /if \(alive\(\)\)\s+toast\('添加失败：'/.test(TOOLS),
     '快捷启动提示缺少离页守卫');
   /* 锁的是：快捷项删除的 STORE.SET 失败被静默吞掉（未处理 rejection），
    * 用户点删除看起来毫无反应，重启后条目又回来。 */
   assert.ok(/toast\('删除失败：' \+ window\.api\.errText\(e\), 'error'\)/.test(TOOLS),
     '快捷启动删除缺少失败提示');
   /* 锁的是：命令收藏添加流程每个弹窗返回后都判存活，读 store 后再判一次再写。 */
-  assert.ok(/if \(!shell\) return;[\s\S]{0,90}?if \(!alive\(\)\) return;\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'commands', \[\]\);\s+if \(!alive\(\)\) return;/.test(TOOLS) &&
-    /if \(alive\(\)\) toast\('收藏失败：'/.test(TOOLS),
+  assert.ok(/if \(!shell\)\s+return;[\s\S]{0,90}?if \(!alive\(\)\)\s+return;\s+const rawItems = await invoke\(Channels\.CHANNELS\.STORE\.GET, 'commands', \[\]\);\s+if \(!alive\(\)\)\s+return;/.test(TOOLS) &&
+    /if \(alive\(\)\)\s+toast\('收藏失败：'/.test(TOOLS),
     '命令收藏添加流程缺少离页守卫');
   /* 锁的是：命令删除补确认框（danger）与失败兜底提示，和快捷项删除一致。 */
   assert.ok(/title: '删除命令', message: '删除「\{v0\}」？', danger: true, okText: '删除'/.test(TOOLS) &&
-    /if \(alive\(\)\) toast\('删除命令失败：'/.test(TOOLS),
+    /if \(alive\(\)\)\s+toast\('删除命令失败：'/.test(TOOLS),
     '命令删除缺少确认框或失败提示');
 });
 
 t('R269-04 定时备份历史列表读取返回后按 disposed 守卫', () => {
   /* 锁的是：历史目录读取返回时页面已释放则丢弃，不写旧 DOM。 */
-  assert.ok(/await invoke\(Channels\.CHANNELS\.FS\.LIST, dest\);\s+if \(seq !== histSeq\) return;[^\n]*\n\s+if \(disposed\) return;\s+histBox\.innerHTML = '';/.test(TOOLS),
+  assert.ok(/await invoke\(Channels\.CHANNELS\.FS\.LIST, dest\);\s+if \(seq !== histSeq\)\s+return;[^\n]*\n\s+if \(disposed\)\s+return;\s+histBox\.innerHTML = '';/.test(TOOLS),
     '定时备份历史读取返回缺少 disposed 守卫');
   /* 锁的是：历史目录读取失败时页面已释放也不再写错误块。 */
-  assert.ok(/catch \(e\) \{\s+if \(seq !== histSeq\) return;\s+if \(disposed\) return;\s+histBox\.innerHTML = '';\s+histBox\.appendChild\(div\('field-err'/.test(TOOLS),
+  assert.ok(/catch \(e\) \{\s+if \(seq !== histSeq\)\s+return;\s+if \(disposed\)\s+return;\s+histBox\.innerHTML = '';\s+histBox\.appendChild\(div\('field-err'/.test(TOOLS),
     '定时备份历史读取失败分支缺少 disposed 守卫');
 });
 

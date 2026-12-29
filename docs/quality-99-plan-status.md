@@ -992,3 +992,152 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - `docs/release-verification-status.md` 与 `hehe-toolbox.md`、`更新历史.md` 同步记录本版实测数据；`promo/` 与既有未提交商店旧文档保持不纳入本次发版提交。
 
 - R461 发布完成（2026-12-27）：main 提交 `006fa07` 已 push；CI run [52116482387](https://github.com/xiaohetaoo/hehe-toolbox/actions/runs/52116482387) 全绿（check success）；tag `v0.15.1` 指向 `006fa07`，Release 工作流 run [52119567158](https://github.com/xiaohetaoo/hehe-toolbox/actions/runs/52119567158) success；GitHub Release id 499618412 于 2026-12-27T14:08:46Z 发布（非 draft、非 prerelease、已 Latest）https://github.com/xiaohetaoo/hehe-toolbox/releases/tag/v0.15.1 。线上附件：zip 146,919,233 B（sha256 eb565170…facf）、Portable 101,153,864 B（sha256 4bce03f9…db44）、Setup 112,598,432 B（sha256 29a3c796…bd1c）、blockmap 117,930 B（sha256 c2d6e748…3047）、latest.yml 356 B（sha256 b0e1508e…4390）、sbom.cdx.json 94,720 B（sha256 211840e1…6c81）；按项目历史，CI 在干净环境重建的附件哈希与本机预构建产物不同，以 Release 页面为准。商店工件 `appx-for-store` id 17979639006（156,185,200 B，digest sha256:700886e1…5e52，创建 2026-12-27 14:08:27Z，到期 2027-01-26），供人工下载后提交 Partner Center；本轮未执行商店上传。
+
+### R462 体验细节收口（2026-12-28）
+
+- 公共双栏布局升级：`convertLayout` 增加示例、粘贴（光标/选区插入）、清空并聚焦、输入/输出字符数、空结果禁用复制、非空显示另存为（取消/成功/失败提示）与 `Ctrl/Meta+Enter` 提交，非实时模式手动编辑立即清空旧结果；Base64、URL 编解码、Unicode、HTML 实体、Hex/ASCII 全部统一到 `onConvert` 单一路径，简繁与大小写转换同步收口；打开 18 个纯文本安全工具后自动聚焦首个可编辑输入，跳过只读、禁用、`data-no-autofocus` 与危险区域。
+- 转换工具增强：计算器历史落盘 `calcHistory`（过滤坏数据、去重、最多 30 条、并发加载合并、加载前清空不回灌、保存失败只提示一次），新增清空历史、复制结果与按光标/选区插入键盘按钮；单位换算支持复制完整公式；时间戳新增「现在」按钮并在本地时间行标注 `UTC±HH:MM` 偏移；中英文补充 `pane.*`、`现在`、`复制结果`、`清空历史` 等词条并删除旧孤儿条目。
+- 结构与基线：`convertLayout`/`focusToolInput` 从 `js/ui.js` 拆至 `js/ui-pane.js`（158 行），`js/ui.js` 783→655 行且维护性基线 700→655；`calcHistory` 纳入 `lib/store-schema.js` 与 `lib/store-defaults.js`；静态资产预算 `core.min.js` 290000→293000 B（实测 292683 B）；更新 18 张工具页像素基线与 9 个工具结构基线，同步测试用过期源码断言与单元渲染测试加载顺序。
+- 验证：新增 `scripts/test-text-codec-behavior.js`（5/0）与 `scripts/test-convert-layout-behavior.js`（22/0，真实 Electron + 真 index.html，中英文环境通过），扩展 `test-convert-tools.js`（16/0）、`test-text-tools-behavior.js`（3/0）和 `test-hex-ascii-encoding.js`（11/0）；全量 `npm test` 444 脚本 5207 条通过、7 项环境跳过、耗时 1343.7 秒；`npm run release:verify`、`node scripts/check-assertion-count.js --no-run`（基线 5241 条/444 脚本）、`node scripts/test-ci-env.js` 英文环境 17 项与 120 工具页像素基线 P1–P3 全部通过；未提交、未 push、未改版本号。
+
+### R463 测试补齐、首屏回血与隐藏窗口缺陷修复（2026-12-28）
+
+- 行为测试与登记：新增 `test-main-lifecycle-module.js`（7/0）、`test-main-desktop-module.js`（5/0）、`test-zip-worker-run.js`（6/0）、`test-main-store-runtime-module.js`（5/0）、`test-ipc-media-rec-module.js`（5/0）、`test-main-window-shell-module.js`（6/0）共 34 条，覆盖主进程生命周期、桌面托盘/快捷键、ZIP Worker、存储运行时、录屏 IPC 与窗口壳；`scripts/features.json` store/misc 域已登记，源码断言总数基线不变（2,834 条，154 脚本），追加 3 条 exact 豁免说明。
+- 首屏与缺陷：`lib/ui-table.js` 从 `index.html` 移出首屏（49 个核心脚本），`js/ui.js` 的 `renderTable` 运行时取 `window.UiTable` 并回退提示，`js/tool-loader.js` 先懒加载 ui-table；`js/app.js` 的 `focusToolInput` 改可选调用并为 convert/cron-parser/json-regex/jwt-debug 增加 `js/ui-pane.js` 依赖，修复 password-gen 等工具页 `window.ui.focusToolInput is not a function`；`lib/ui-table.js` 的 `nextFrame` 增加 50ms 定时器兜底，修复隐藏窗口 rAF 节流下虚拟表格 scrollHeight 只按 34px 估算的间歇失败。
+- 静态与动态验证：`core.min.js` 280,678 B（预算 290,000 B，余量 3.2%；≤285,000 B 目标达成），bundle sha256 前缀 `e355897bc4e6`；`test-ui-display-matrix.js`（dark/dpi/en，33/0）与 `test-ci-env.js` 英文环境全过；全量 `npm test` 451 脚本 5,274 条通过、0 失败、7 项环境跳过、耗时 1,164.9 秒；`assertions-baseline.json` 刷新为 5,274 条/451 脚本；`npm run release:verify` 退出码 0。
+- 计划口径未达成项：覆盖率阈值仍为基线 69.7%（最近一次干净全量口径行 70.4%、分支 50.3%），未达行 85%/分支 80%/高危 90%；变异门禁仍为 31 个核心模块/1,209 个变异体，未达 50 模块/1,800 变异体/100% 击杀；源码断言减半与 `js/app.js` ≤900 行未做；`pdfjs-dist` 6.5.438 经评估为仅 ESM、Node ≥22.13、可选 `@napi-rs/canvas`，与当前 UMD `build/pdf.min.js` 加载及 7 项豁免不兼容，本轮保留 3.11.174，删豁免未做。
+### R464 启动分段度量、首屏再减包与预加载提前取快照（2026-12-28）
+
+- 阶段0 已落地：渲染层四个阶段打点、主进程白名单采集、`bench-startup` 分段指标与 `perf-budget.json` 可见/隐藏基线，`core.min.js` 静态预算收紧到 268,000 B；`shell-to-snapshot` 中位约 1 ms（原 35 ms）。
+- 阶段1 部分落地：核心脚本 49→46，`ui-files`/`result-actions`/`a11y` 移出首屏并按工具/拖放懒加载，主窗预加载提前拉取启动快照；`core.min.js` 280,678→262,502 B（-6.5%）；i18n 词典拆包、CSS 拆包与首屏更细粒度入口拆分未做。
+- 阶段2 部分落地：`lib/ui-table.js`（R463）、`lib/chunk-render.js`、`js/app-extras.js` 的 rAF 兜底补齐；统一任务调度器与 CPU 限速场景基准未做。
+- 阶段3/4 未完成：`js/app.js`（1334 行）/`js/ui.js`/`lib/settings-panel.js` 拆分、源码断言减债、TS 边界迁移、覆盖率 85%/80%/90%、变异门禁 50 模块/1800 变异体与 pdfjs-dist 6.x 升级均保持待办；当前验证以 `release:verify`、针对性测试与显示/渲染回归为准。
+
+### R465 中文词典拆包、任务指示器/参数记忆懒加载与独立窗补挂修复（2026-12-28）
+
+- 阶段1 再推进：`scripts/build-renderer.js` 把 876 个中文键拆为首屏核心 159 键 + `dist-renderer/i18n-zh-extra.js` 717 键（42,157 B），`js/i18n.js` 新增 `ensureZh()` 并让 `ensureLang('zh')`/`isReady('zh')` 等待分片，`js/lazy-libs.js`/`js/tool-loader.js` 仅在中文模式加载中文分片，英文启动跳过 42 KB 中文补充分片；`index.html` 追加移出 `lib/job-progress.js`、`js/job-indicator.js`、`js/tool-params.js`（核心脚本 46→43），`core.min.js` 262,502→209,430 B（-20.2%，sha `40ee1fa9d7f2`），预算 `core.min.js` 268,000→232,000 B、新增 `i18n-zh-extra.js` 48,000 B。首屏 i18n 拆包已落地，CSS 拆包与更细粒度入口拆分仍未做。
+- 阶段2 补充：任务指示器移入 `jobIndicator` 懒加载组（`job-progress` 先于 `job-indicator`），`js/tool-params.js` 并入 `toolUiSupport`，`js/app-extras.js` 首帧后调度同时加载任务指示器并支持独立窗宿主重挂；修复本轮引入的独立窗切语言后指示器消失问题（`mountJobIndicatorHost` 已加载时立即 mount，JQ6 增加回归断言）。统一任务调度器与 CPU 限速场景基准仍未做。
+- 验证与遗留：最终全量 451 脚本 5,282 条通过、7 项环境跳过、1,134.2 秒，`assertions-baseline.json` 刷新为 5,282/451；`release:verify` 0，`test-ci-env.js` 英文环境 17 项通过，冒烟中英文 27/0；3 轮隐藏启动测量 1,420–1,560 ms 波动，不宣称耗时下降。阶段3/4 仍未完成：`js/app.js`（1334 行）/`js/ui.js`/`lib/settings-panel.js` 拆分、源码断言减债、渲染层 TS 收口、覆盖率 85%/80%/90%（当前下限约 69.7%）、变异门禁 50 模块/1,800 变异体（当前 31 模块/1,209 变异体）、`pdfjs-dist` 6.x 升级、微软商店上传、旧版覆盖升级回滚演练、多显示器/高 DPI/macOS/Linux 真机验证均保持待办；本轮未提交、未 push、未改版本号、未重建 `dist`。
+
+
+### R466 下一阶段 TypeScript 迁移三批落地与渲染层严格 TS 链路（2026-12-28）
+
+- 计划三批全部收口：第一批 12 个任务/存储/日期模块（flow-state、job-queue、job-id、job-owner、job-progress、store-schema/defaults/load/persist/migrations、holidays、time-stamp）；第二批 12 个安全门禁/文件边界/配置模块（power-gate + power-gate-parse、safe-name、file-kind、unlock-safety、collect-links、links、dir-move、config-bundle、settings-spec、prefs-spec、settings-extra-pure）；第三批纯逻辑抽取 convert-pure、text-codec-pure、text-tools-pure（UMD 映射 25 条），js/tools/convert.js、text-codec.js、text-tools.js 改委托 __root 全局，js/tool-loader.js EXTRA_DEPS 与测试加载同步；渲染层新增 src-renderer 严格 TS 链路（globals.d.ts、tool-params.ts、result-actions.ts、job-indicator.ts、tsconfig.renderer.json），build-ts 同时编译 Node 111 + Renderer 3 模块，卫生检查覆盖 115 源文件、0 个 any/豁免。
+- 维护性收益：历史高频 bug 的任务队列/存储/日期/安全门禁/文件边界/配置校验与文本转换纯逻辑获得静态类型和运行时边界守卫；power-gate 与 config-bundle 拆分消除新增超标/复杂度；import = require 避免 TS helper 污染 app 类型棘轮；渲染层 3 个全局注入模块保留原 API 与行为并有严格 DOM 类型检查；新增 test-pure-ts-batch3.js（7/0）。
+- 验证与遗留：release:verify 退出码 0（core.min.js 204.5 KB，sha 前缀 7ef02dd3d3c3，check:bundle 8/0）；全量 452 脚本 5,289 条通过、0 失败、7 项环境跳过、1033.4 秒；assertions-baseline.json 5,289/452；test-ci-env.js 英文环境全过；TS 占比 33.02%（114 文件 29,483 行 / 89,288 行，较迁移前约 27.00% +6.0pp）；未提交、未 push、未改版本号、未重建 dist。阶段3/4 其余项（app.js/ui.js/settings-panel.js 拆分、源码断言减债、覆盖率与变异门禁扩容、pdfjs-dist 6.x、CSS 拆包、统一任务调度器、商店上传与真机验证）仍未完成。
+
+### R467 高价值 Node 模块与渲染层交互模块 TS 迁移（2026-12-28）
+
+- TS 迁移收口：23 个高价值 Node/UMD 模块（cmd-sanitize、ffmpeg-integrity、archive-process、dedupe-delete、restore-point、exif、net-parse、open-check、drop-route、target-size、disk-health、window-security、err-human、hw-encode、lan-scan、clip-analyze、acl-repair、download、factory-reset、crash-log、zip-large、mojibake、regex-worker）与渲染层 5 个高风险交互模块（registry、channels、drop-open、input-hub、card-drag）完成严格 TS 迁移；build-ts 输出 134 Node + 8 Renderer 模块，ts-umd.json 33 条，卫生检查 143 源文件/0 any/豁免。
+- 维护性收益与回归：抽取 safeLstat/readEntrySize/reportDeleteProgress 解决 archive-process、dedupe-delete 新增复杂度超标，保留 cmd-sanitize/crash-log 编译产物 JSDoc 及渲染层小助手 JSDoc 返回类型，test-app-type-ratchet 保持 0/0；同步 test-module-intro 缩进与 6 个旧源码断言（test-r250/r259/r260/r271/round14、mutation-harness）适配 TS 编译排版，首次全量 6 个失败修复后复跑全过。
+- 验证与未完成：全量 452 脚本 5,289 条通过、0 失败、7 项环境跳过、1,036.8 秒；assertions-baseline.json 保持 5,289/452 且 check-assertion-count --no-run 通过；test-ci-env 英文全过；release:verify 退出 0（core.min.js 205.1 KB、sha256 前缀 a0bdd2021836），代码健康 398 文件/93,235 行/0 个复杂度>15/1 个超标文件。TS 占比 41.30%（142 文件 36,806 行 / 89,119 行，较 R466 +8.28pp）；渲染层 super-drop、super-drop-parts、snip-2、chain、tools/media/video-trim、video-press、img-compress、screen-rec 未迁移；阶段 3/4 其余项（app.js/ui.js/settings-panel.js 拆分、源码断言减债、覆盖率/变异门禁扩容、pdfjs-dist 6.x、CSS 拆包、统一任务调度器、商店上传与真机验证）仍未完成；未提交、未 push、未改版本号、未重建 dist。
+
+### R468 超级拖拽可识别格式大扩展（2026-12-28）
+
+- 功能扩展：`src-node/lib/file-kind.ts` 类型 19→32 类、扩展名 276→868 个（+592），覆盖 QQ 音乐/网易云/酷狗/酷我加密音频、版权保护音频、加密视频、播放列表、字幕、设计源文件、图表、数据科研、BT 种子及原有各类别的大批补充；加密格式只识别、说明与引导官方客户端，不做解密；`lib/app-catalog.js` 增加四家音乐客户端，`lib/app-groups.js` 增加 audio 组，`lib/settings-deps.js` 增加卡片排序，`src-node/lib/drop-route.ts` 扩展安全路由并保持加密音频零候选。
+- 验证与基线：`test-super-drop` 20/0、`test-drop-route` 9/0、`test-app-groups` 4/0、`test-super-drop-e2e` 70/0；`npm run release:verify` 退出 0；全量 `node scripts/check-assertion-count.js --write` 452 脚本 5,293 条通过、0 失败、7 项环境跳过、1,092.3 秒，`assertions-baseline.json` 更新为 5,293 条/452 脚本，app-library 结构基线同步为 card 8/btn 42；reports/ 仅保留 说明.md，未提交、未 push、未改版本号、未重建 dist。
+
+### R469 超级拖拽格式缺口补齐（2026-12-28）
+
+- 缺口落地：`src-node/lib/file-kind.ts` 类型 32→41（含 unknown）、扩展名 868→916，新增 OFD（`.ofd/.uof`，推荐 WPS）、CAJ/PDG 文献（`.caj/.nh/.kdh/.pdg/.uvz`）、OneNote（`.one/.onepkg`）、Outlook 邮件（`.pst/.ost/.msg`）、Flash（`.swf/.fla`）、G-code（`.gcode`，记事本/VS Code 文本预览）、备份（`.bak`）、旧帮助（`.hlp`）、证书密钥（`.cer/.crt/.pem/.pfx/.p12/.der/.csr/.p7b/.p7c`，谨慎提示）9 类；补齐 `.et/.ett`、`.wpt`、`.ris`、`.m4r`、`.xm`、`.pub`、`.prt/.drw`、`.z01–.z09`、`.unitypackage`、`.ova/.ovf/.vbox`；`lib/settings-deps.js` ORDER 增至 39 张格式卡；`src-node/lib/drop-route.ts` 仅让 `.m4r` 走音频、`.ris`/`.gcode` 走文本工具，其余新类型零候选，避免误改写。
+- 测试与验证：`test-super-drop` 新增 SD21 覆盖 31 个补齐扩展名及预览/推荐/字段/证书提示，21/0；`test-drop-route` 新增 DR10 校验首候选与不兼容零候选，10/0；定向 `test-app-groups` 4/0、`test-super-drop-e2e` 70/0、`test-settings-panel` 23/0、`test-i18n-coverage` 17/0、`test-icon-consistency` 3/0、`test-dependency-catalog` 5/0；`node scripts/build-ts.js`、`npm run release:verify` 退出 0（398 文件/93,672 行/0 个复杂度>15/1 个超标文件与基线一致）；全量复跑 452 脚本 5,295 条通过、0 失败、7 项环境跳过，`assertions-baseline.json` 更新为 5,295 条/452 脚本；未在真实 Windows 桌面安装 OFD/WPS、CAJViewer、Outlook、OneNote、Flash 等软件逐一点开验证；未提交、未 push、未改版本号、未重建 dist。
+
+### R470 需求词推荐外部软件与安装闭环（2026-12-28）
+
+- 需求词推荐与软件目录：`src-node/lib/intent-catalog.ts` 新增 14 个需求意图、2 个家族（人声分离→UVR；文字转语音→Balabolka；AI 配音/语音合成与声音克隆→GPT-SoVITS/CosyVoice/IndexTTS 指南；语音转文字/字幕→Buzz+剪映指南；视频剪辑→剪映指南；直播录屏→OBS；U 盘启动盘→Rufus；PDF 编辑/OCR→PDF24；图片超分→Upscayl；电子书→Calibre；虚拟机→VirtualBox；同步备份→FreeFileSync；误删恢复→Recuva）；`lib/app-catalog.js` 增至 37 个软件条目；`js/intent-ui.js` 支持推荐卡、纯指南与歧义提示。
+- 安装闭环与界面：`src-node/lib/app-installer.ts` 实现 winget 优先、官方直下兜底（HTTPS 443、域名白名单、.exe/.msi、固定版本、≤4 GB、SHA-256、重定向校验、取消/并发占用/24 小时临时目录清理）；`src-node/ipc/file-actions.ts` 新增 `SUPER.INSTALL_APP`/`SUPER.INSTALL_CANCEL`/`SUPER.OPEN_APP` 与直下可安装判定；`lib/catalog-install-flow.js` 从 `settings-panel.js` 拆出安装流程（736 行）；`js/tools/app-library.js` 增加快捷需求 chips 与完整详情弹窗并修复插值字段漏传 value；`js/tools/i18n/applib.js` 双语覆盖。
+- 验证与遗留：新增 5 个测试脚本并全部通过（test-intent-catalog 6/0、test-app-installer 10/0、test-catalog-install-flow 5/0、test-intent-ui 6/0、test-app-library-e2e 20/0，中英文真实 Electron 均通过）；全量回归修复 SA-3、孤立词典键、英文环境 e2e 兼容、`.lib-quick-title` 对比度与 120 张工具页像素基线后，`npm run release:verify` 退出 0，全量 `npm test` 457 脚本 5,346 条通过、0 失败、7 项环境跳过、耗时 1,094.7 秒，`assertions-baseline.json` 刷新为 5,346 条/457 脚本；11 个新增软件未真实安装、官方直下未实际联网下载、winget 安装与安装后路径探测未实测；未提交、未 push、未改版本号、未重建 dist，`reports/` 仅保留 说明.md。
+
+### R471 TypeScript 迁移阶段八与测试轻量化（2026-12-28）
+
+- 本轮迁移：新增 12 个 TypeScript 源文件并登记 UMD 映射：`fav-batch.ts`、`img-pick.ts`、`card-layout.ts`、`env-path.ts`、`dependency-catalog.ts`、`sensitive.ts`、`boot-snapshot.ts`、`file-tools-util.ts`、`presets.ts`、`release-notes.ts`、`clip-thumbs.ts`、`home-guide.ts`；`check:ts-hygiene` 为 180 个源文件、0 个豁免、62 条 UMD 映射，遗留 JS 基线收紧到 205 个文件 / 42222 行。
+- 测试流程：`run-test-suite.js` 新增 `lite` 模式（`npm run test:lite`，只跑改动命中的 fast unit）；`full` 默认不再启动 8 小时浸泡，浸泡改走 `npm run test:soak` 或 `--soak-minutes`；`features.js` 增加 `src-node`/`src-renderer` TypeScript 源到编译产物功能域的映射；修复 5 个因 TS 编译空白变化误报的源码断言；README 同步测试说明。
+- 验证：`npm run test:lite` 13.3 秒全通过；`npm run test:quick` 4 项全通过（约 40 秒）；相关定向测试 `test-fav-batch` 32/0、`test-env-path` 8/0、`test-dependency-catalog` 5/0、`test-sensitive` 8/0、`test-presets` 23/0、`test-release-notes` 9/0、`test-startup-boot` 7/0、`test-home-guide` 9/0、`test-clip-thumbs` 5/0、`test-r255-fixes` 10/0、`test-r271-fixes` 6/0；`npm run release:verify` 退出 0。未运行完整全量回归，阶段二剩余 UI 库与阶段三至七大型模块未迁移；未提交、未改版本号。
+
+### R472 剩余纯逻辑与渲染层基础模块 TypeScript 收口（2026-12-28）
+
+- 本轮迁移：新增 59 个 TypeScript 源文件（Node lib 49 个纯逻辑/格式/设置交互/UI 库模块，渲染层基础 10 个模块：`status`、`perf-metrics`、`a11y`、`boot-apply`、`tab-keys`、`vendor-loader`、`card-grid`、`op-journal`、`page-lifecycle-boot`、`recent-dirs`），`lib/` 下仅剩 `dev-shot.js`、`smoke-test.js` 两个开发期脚本；`check:ts-hygiene` 通过（239 个 TS 源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线由 205 文件 / 42,222 行收紧到 147 文件 / 36,995 行。
+- 维护性与回归修复：拆分 `startup-advice` 与 `startup-inventory` 的高复杂度函数（`pickService` 等），代码健康扫描无新增超标；修正渲染层编译产物在应用层类型棘轮下的 3 处类型噪音（`page-lifecycle-boot`、`perf-metrics`、`img-compress`）；适配 9 个因 TS 编译排版/包装形态变化的源码断言与 `mutation-test.js` 中 `lib/update-file.js`、`lib/ocr-guard.js` 的变异锚点；更新 `test-job-continue-wiring.js` 与 `test-fav-batch-wiring.js` 的空白/UMD 包装匹配。
+- 验证：`npm run release:verify` 退出码 0（`core.min.js` 与渲染层 bundle 同步，bundle sha256 前缀 `4e489cb19707`，代码健康 402 文件 / 94,390 行 / 4 个复杂度>15 / 5 个超标文件与基线一致）；全量测试 457 脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,053.5 秒，`assertions-baseline.json` 刷新为 5,348 条/457 脚本；`test-app-type-ratchet` 保持 0/0。未迁移的是 `js/app.js`、`js/ui.js`、`js/ui-files.js`、`js/super-drop*.js`、`js/tools/*` 等大型 DOM 耦合工具页与外壳脚本，以及两个开发期脚本；这些需先拆模块再迁移，本轮未声称完成；未提交、未 push、未改版本号、未重建 dist。
+
+### R473 渲染层中小型模块与 UI 组件库 TypeScript 迁移（2026-12-28）
+
+- 本轮迁移：新增 18 个渲染层 TypeScript 源文件（`icons`、`splash`、`page-hotkeys`、`api`、`i18n`、`job-prefixes`、`holiday-banner`、`onboarding`、`app-extras`、`ui-pane`、`tool-loader`、`lazy-libs`、`paste-drop`、`tab-drag`、`cmdk`、`clip-actions`、`app-views`、`ui`），由 `node scripts/build-ts.js` 编译回 `js/` 原路径；`check:ts-hygiene` 通过（257 个源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线由 147 文件 / 36,995 行收紧到 130 文件 / 32,765 行。
+- 维护性与回归修复：`ui.ts` 完整承接原 `ui.js` 的组件与全局导出，修复 `appendHChildren`/`toastText` 类型问题，并通过前置或带括号 JSDoc 类型断言保留 `opener`/`firstBtn` 在编译产物中的应用层类型信息；`api.ts` 保留 `w.Channels.CHANNELS.APP.SET_HOTKEY` 引用形态以通过 IPC 通道审计；`i18n.ts` 改用 `globalThis.I18N_DICT` 避免 ESLint 未定义全局；`clip-actions.ts` 抽取 `appendTextPreview` 将 `appendClipPreview` 复杂度降至 15 以下；`tab-drag.ts` 修正原 `captureContentThumb()` 定义在 `createTabDrag` 外引用不到 `invoke/Channels` 的潜在问题；为 TS 编译排版适配 `test-job-prefix-sync`、`test-cmdk`、`test-drop-keepalive`、`test-round35-fixes`（含 R37-02 回车断言与源码缩进）、`test-r260-fixes`、`test-r317-fixes` 的源码正则断言。
+- 验证：`npm run release:verify` 退出码 0；`npm run test:quick` 4 项全通过（约 38 秒）；全量 `npm test` 457 脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,053.6 秒；`test-app-type-ratchet` 0/0，`test-ipc-channels`、`test-r260-fixes`、`test-r317-fixes`、`test-round35-fixes` 等定向回归全部通过；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-*` 测试目录已清理；未提交、未 push、未改版本号、未重建 dist。
+
+### R474 超级拖拽、工具链与视频媒体高风险模块 TypeScript 迁移（2026-12-29）
+
+- 本轮迁移：新增 5 个渲染层 TypeScript 源文件并编译回原路径：`super-drop-parts.ts`（超级拖拽卡片零件）、`super-drop.ts`（超级拖拽主流程）、`tools/chain.ts`（工具链流水线）、`tools/media/video-trim.ts`（视频裁剪）、`tools/media/video-press.ts`（视频压制，含参数方案与压制动线）。为渲染层补齐 `UiFactory.kvGrid`、`UiEl.min/max`、`SuperDropLike.close`、`TsSniff`、`JobPrefix`、`registerPageLifecycle`、`shouldKillJob`、`Presets` 及状态行 `isFinished` 等类型声明；`check:ts-hygiene` 通过（262 个源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线由 130 文件 / 32,765 行收紧到 125 文件 / 29,509 行。
+- 维护性与回归修复：将超级拖拽重检逻辑拆出 `detectForRecheck` 降低回调复杂度，视频裁剪保留 `window.ui.fmtTime` 原调用形态，代码健康扫描 402 文件 / 94,568 行 / 4 个复杂度>15 的函数 / 5 个超标文件与基线一致；保留视频压制、视频裁剪开发态测试钩子的原赋值语义及其 JSDoc 类型；适配 TS 编译排版引起的 `test-super-drop`、`test-chain`、`test-round29-fixes`、`test-round30-fixes`、`test-round35-fixes`、`test-r250-fixes`、`test-r261-fixes`、`test-r270-fixes`、`test-r277-fixes` 的源码正则断言；`test-app-type-ratchet` 保持 0/0；新增的 `T()` 调用均复用既有词条，无需扩词典。
+- 验证：`npm run release:verify` 退出码 0；`npm run test:quick` 4 项全通过；全量 `npm test` 457 脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,054.2 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-*` 测试目录已清理；未提交、未 push、未改版本号、未重建 dist。剩余 `js/app.js`、`js/ui-files.js`、`js/auxwin/snip-2.js`、`js/tools/media/screen-rec.js` 及大型 DOM 工具页、`main.js`、`preload.js`、`lib/dev-shot.js`、`lib/smoke-test.js` 与 `js/tools/i18n/*` 词典数据尚未迁移；其中开发期脚本和词典数据不属于业务逻辑迁移范围，大型页面与外壳模块需先拆模块再逐块严格 TS 化。
+
+
+### R475 小型工具模块 TypeScript 迁移（2026-12-29）
+
+- 本轮迁移：新增 6 个渲染层 TypeScript 源文件并由 `node scripts/build-ts.js` 编译回原路径：`tools/op-history.ts`（操作记录与撤销，补 `OpEntry`/`OpJournalLike`/`OpJournalCoreLike` 接口）、`tools/cron-parser.ts`（Cron 表达式解析与预览）、`tools/subnet-calc.ts`（子网计算器与输入提示）、`tools/archive-tools.ts`（压缩包拖拽分流）、`tools/media/shared.ts`（媒体工具共享助手）、`tools/media/snip-tool.ts`（截图标注入口）。`check:ts-hygiene` 通过（268 个源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线由 125 文件 / 29,509 行收紧到 119 文件 / 28,969 行。
+- 类型与兼容处理：`src-renderer/globals.d.ts` 补充 `UiFactory.debounce`/`loadingBlock`、`MediaSharedLike` 完整形状及 `CronExpr`/`SubnetCalc`/`ArchiveTools`/`OpJournal`/`OpJournalCore` 全局声明；`js/window-globals.d.ts` 为应用层类型检查补 `OpJournal`/`OpJournalCore`，使 `test-app-type-ratchet` 保持 0/0；`media/shared.ts` 删除原 eslint-disable 注释并将 `samePath`/`pickPaths` 纳入 `window.MediaShared` 导出，消除未使用函数 lint 报错且保持既有导出键与 `window.MediaShared = {...}` 形态。
+- 回归适配与验证：`test-r257-fixes.js` 放宽 TS 编译换行排版后的源码断言（保持离页守卫语义）；定向回归 `test-media-split`、`test-r250-fixes`、`test-subnet-cron`、`test-r257-fixes`、`test-destructive`、`test-app-type-ratchet` 等全部通过；`npm run release:verify`、`npm run lint`、`npm run typecheck:ts`、`check:ts-hygiene`、`check-ts-build` 与代码健康棘轮通过；全量 `npm test` 457 脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,057.3 秒。未提交、未 push、未改版本号、未重建 dist，`reports/` 仅保留 `说明.md`。
+
+### R476 渲染层工具页 TypeScript 迁移（九页）（2026-12-29）
+
+- 本轮迁移：新增 9 个渲染层工具页 TypeScript 源文件并由 `node scripts/build-ts.js` 编译回原路径；`check:ts-hygiene` 通过，遗留 JS 基线收紧到 110 个文件 / 27,394 行。
+- 回归：相关 42 项定向测试通过；TS 编译排版导致的源码断言差异按实际产物同步适配，未改变运行时语义。
+
+### R477 渲染层工具页 TypeScript 迁移（八页）（2026-12-29）
+
+- 本轮迁移：新增 `tools/text-codec.ts`、`tools/mojibake-fix.ts`、`tools/link-doctor.ts`、`tools/hash.ts`、`tools/qr.ts`、`tools/open-check.ts`、`tools/media/img-dedup.ts`、`tools/media/img-stitch.ts` 8 个渲染层 TypeScript 源文件；补齐 `globals.d.ts` 中 `ApiLike.on<T>`、`FileListHandle.peekRow`、`FilePickerHandle.sortBy/move`、`UiFactory.alertBox` 及 `Window.Vendor/jsQR/SuperDropPrefs/FileKind/OpenCheck` 等类型；`check:ts-hygiene` 通过（285 个源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线收紧到 102 个文件 / 25,443 行。
+- 回归与遗留：首次全量回归发现 8 个历史源码断言脚本因 TS 编译排版（单行 if/块展开）失配，逐条放宽空白匹配保持原有守卫语义；`test-app-type-ratchet` 保持 0/0；未迁移的剩余页面留待后续批次。
+
+### R478 辅助窗口与工具页 TypeScript 迁移（十三文件）（2026-12-29）
+
+- 本轮迁移：新增 13 个渲染层 TypeScript 源文件并编译回原路径，包括 `auxwin/pin-1.ts`、`auxwin/ruler-1.ts`、`auxwin/snip-1.ts`、`auxwin/pin-2.ts`、`auxwin/ruler-2.ts` 5 个辅助窗口脚本，以及 `tools/festival.ts`、`tools/acl-repair.ts`、`tools/win-layout.ts`、`tools/convert.ts`、`tools/pdf-pages.ts`、`tools/launch.ts`、`tools/lan-scan.ts`、`tools/diff3.ts` 8 个工具页；为 `globals.d.ts` 补充 `LayoutCalc`/`__drawn`、`UiFactory.promptBox`/`nextId`/`fmtNum`/`pad2`/`fieldRow`/`copyText`、`UiEl.selectionStart`/`selectionEnd`/`setSelectionRange`/`select`、`ApiLike.evalExpr`、`iconSvgLg`、`StatusLike.isRunning` 与 `PdfPages.parseRange` 等类型；`check:ts-hygiene` 通过（298 个源文件、0 个 any/豁免、85 条 UMD 映射），遗留 JS 基线收紧到 89 个文件 / 22,197 行。
+- 兼容与回归：修正辅助窗口与转换页在应用层类型棘轮下的 JSDoc 断言，保持 `test-app-type-ratchet` 0/0；为 TS 编译排版（单行 if/块展开）适配 `test-acl-repair`、`test-diff-merge`、`test-pdf-pages`、`test-win-layout`、`test-modal-close`、`test-round22/23/26/27/28/30/35`、`test-r250/r256/r257/r267/r269/r270/r272` 等源码断言，未改变运行时语义；定向测试全部通过。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check:ts-hygiene`、`check-ts-build`、`check-js-legacy-ratchet`、`check-code-health`、`npm run release:verify` 全部通过；全量 `npm test` 457 脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,055.2 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-*` 目录已清理；未提交、未 push、未改版本号、未重建 dist。遗留 89 个文件 / 22,197 行，其中 55 个为词典数据；其余 34 个非词典文件包括仍需先拆模块的 app.js、ui-files.js、main.js、preload.js、auxwin/snip-2.js 5 个大型文件，27 个中型工具/媒体页，以及 lib/dev-shot.js、lib/smoke-test.js 2 个开发期脚本，迁移尚未收口。
+
+### R479 渲染层工具与媒体页 TypeScript 迁移（十页）（2026-12-29）
+
+- 本轮迁移：新增 10 个渲染层 TypeScript 源文件并编译回原路径：`tools/dev-color.ts`、`tools/local-notes.ts`、`tools/json-regex.ts`、`tools/text-tools.ts`、`tools/media/img-watermark.ts`、`tools/media/batch-ocr.ts`、`tools/media/screenshot-ocr.ts`、`tools/media/img-batch.ts`、`tools/media/img-scramble.ts`、`tools/media/av-convert.ts`；为 `globals.d.ts` 补充 OCR 结果/worker/守卫、Tesseract/marked/DOMPurify、YAML/TOML/JSONPath、正则 Worker、文本工具纯逻辑、CSV 表格、OpenCC 与 `FileListHandle.refresh` 等接口声明，保持严格 TS、零 `any` 与零豁免。`check:ts-hygiene` 通过（308 个源文件、0 个 any/豁免、85 条 UMD 映射），`check-ts-build` 通过（216 个 Node 模块 + 90 个渲染层模块），遗留 JS 基线更新为 79 个文件 / 18,631 行。
+- 兼容与回归：修正 `json-regex.ts` 误删 `copyText` 解构造成的应用层类型错误并恢复 `test-app-type-ratchet` 0/0；清理无用变量与 `eslint-disable` 后 lint/卫生检查通过；为 TS 编译排版（单行 if/块展开、无参 catch 空格与 `T()` 包装）适配 `test-color-picker`、`test-temp-and-ocr`、`test-round20/32/35-fixes`、`test-r250/r259/r260/r266/r268/r270/r271-fixes`、`test-round18/30/33-fixes` 共 15 个源码断言脚本，均只放宽空白/形态匹配，不改变运行时语义。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check:ts-hygiene`、`check-ts-build`、`check-js-legacy-ratchet`、`check-code-health`（402 文件 / 95,865 行 / 4 个复杂度>15 / 5 个超标文件与基线一致）与 `npm run release:verify` 全部通过；全量 `npm test` 457 脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,066.8 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-*` 目录已清理；未提交、未 push、未改版本号、未重建 dist。遗留仍为 79 个文件 / 18,631 行（55 个词典 + 17 个中型工具/媒体页 + 5 个大型外壳 + 2 个开发期脚本），其中 17 个中型工具页仍属可迁移范围，迁移尚未收口。
+
+### R480 渲染层工具与媒体页 TypeScript 迁移（十页）（2026-12-29）
+
+- 本轮迁移：新增 10 个渲染层 TypeScript 源文件并由 `node scripts/build-ts.js` 编译回原路径：`tools/media/screen-rec.ts`（屏幕录制）、`tools/dir-move.ts`（目录搬家）、`tools/env-manager.ts`（环境管理）、`tools/file-search.ts`（文件搜索）、`tools/net-extra.ts`（网络扩展）、`tools/life.ts`（生活工具）、`tools/file-unlock.ts`（文件占用解除）、`tools/target-size.ts`（目标体积压缩）、`tools/scheduled-backup.ts`（定时备份）、`tools/security.ts`（安全与密码）；为 `globals.d.ts` 补充屏幕录制/网络/文件占用/目标体积/定时备份/环境管理等共享类型，保持严格 TS、零 `any` 与零豁免。`check:ts-hygiene` 通过（318 个源文件、0 个 any/豁免、85 条 UMD 映射），`check-ts-build` 通过（216 个 Node 模块 + 100 个渲染层模块），遗留 JS 基线更新为 69 个文件 / 12,950 行。
+- 回归与兼容：修正 `net-extra.ts` 下载订阅回调中 `if (!jobId) jobId = d.id || null; if (jobId && d.id !== jobId) return;` 的类型收窄导致订阅事件无法按 jobId 过滤的真实回归，改为赋值后按 jobId 过滤，`test-download-finish.js` 恢复通过；保持 `scheduled-backup.ts`/`target-size.ts` 中 `d.id as string` 原有运行时语义；为 TS 编译排版（单行 if/块展开、空块空格、try/catch 换行与 T 包装）适配 `test-r258/r261/r262/r263/r267/r268/r269/r270/r271/r272/r274-fixes.js`、`test-source-assertions.js` 与 `scripts/test-targetsize-cancel.js`（补“锁的是”注释），均不改变运行时语义。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`、`check-ts-build`、`test-app-type-ratchet`（0/0）、`check-js-legacy-ratchet`、`check-code-health`（402 文件 / 97,070 行 / 5 个复杂度>15 的函数 / 7 个超标文件与基线一致）与 `npm run release:verify` 全部通过；全量 `npm test` 457 脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,064.6 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-*` 目录已清理；未提交、未 push、未改版本号、未重建 dist。遗留仍为 69 个文件 / 12,950 行（55 个词典 + 7 个中型工具页 `dev/sys-extra/net-tools/sys-tools/pdf-plus/office/file-tools` + 5 个大型外壳 + 2 个开发期脚本），其中 7 个中型工具页仍属可迁移范围，迁移尚未收口。
+
+## R481：渲染层中型工具页 TS 迁移（第二批）
+
+- 新增 `src-renderer/tools/pdf-plus.ts`、`dev.ts`、`sys-extra.ts`、`net-tools.ts`，均通过严格 TS 检查并编译回 `js/tools/` 原路径；`build-ts` 共生成 216 个 Node 模块与 104 个渲染层模块。
+- 迁移中修复 `pdf-plus` 页码绘制漏传字体/尺寸参数的问题，并补齐 `globals.d.ts` 共享声明。
+- 遗留手写 JS 基线更新为 65 文件 / 9,982 行；`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`、`check-ts-build`、`test-app-type-ratchet`、`check-js-legacy-ratchet`、`check-code-health` 均通过；定向测试 `test-net-tools`、`test-pdf-plus`、`test-system-extra`、`test-source-assertions`、`test-misc-dev-shot` 全部通过。
+- 剩余 `sys-tools.ts`、`office.ts`、`file-tools.ts` 三页尚未迁移，源码仍为 JS。
+
+## R482：渲染层中型工具页 TS 迁移（收尾）
+
+- 新增 `src-renderer/tools/sys-tools.ts`、`office.ts`、`file-tools.ts` 三个严格 TS 工具页并编译回 `js/tools/` 原路径，至此全部可迁移工具页清零；`build-ts` 共生成 216 个 Node 模块与 107 个渲染层模块，遗留手写 JS 基线更新为 62 个文件 / 7,656 行，剩余 55 个词典/词典加载文件、5 个大型外壳（`app.js`、`ui-files.js`、`auxwin/snip-2.js`、`main.js`、`preload.js`）与 2 个开发期脚本（`lib/dev-shot.js`、`lib/smoke-test.js`）。
+- 类型与兼容处理：`globals.d.ts` 补充 `StatusLike.is`、`fmtDate(number | string)`、`TimeStamp.localStampCompact`、`SysFormat`、`CsvTableLike` 完整声明、`lineChart` 可选参数等；`sys-extra.ts` 把 `asErr` 的逻辑内联到提取函数中，使 `test-round16-behavior.js` 的 `extractFn` 片段可独立运行；`file-tools.ts` 恢复 `window.CsvTable.formatRows` 直接调用，`net-tools.ts` 保留 4 处 `shouldKillJob` 调用；`maintainability-baseline.json` 只更新了 TS 编译排版导致行数增长的两个巨型文件条目（`sys-tools.js` 912 行、`file-tools.js` 1,062 行）；其余历史源码断言只按 TS 编译换行/`pageAlive`/`pageGone`/`alive()` 形态放宽匹配，未改变运行时语义。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`（325 个源文件、0 个 `any`/豁免、85 条 UMD 映射）、`check-ts-build`、`test-app-type-ratchet`（0/0）、`check-js-legacy-ratchet`、`check-code-health`、`test-maintainability-ratchets`（5/5）、`test-source-assertions`（7/7）与 `npm run release:verify` 全部通过；全量 `npm test` 457 个脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,092.7 秒；`reports/` 仅保留 `说明.md`；未提交、未 push、未改版本号、未重建 dist。
+
+### R483 剩余大型外壳与最后遗留 JS 的 TypeScript 迁移（收口）（2026-12-29）
+
+- 本轮迁移：新增 `src-renderer/auxwin/snip-2.ts`、`src-renderer/ui-files.ts`、`src-renderer/tools/i18n.ts`、`src-node/lib/dev-shot.ts`、`src-node/lib/smoke-test.ts`、`src-node/preload.ts`、`src-node/main.ts`、`src-renderer/app.ts` 8 个严格 TS 源文件并编译回原路径，全部可执行遗留 JS 清零；`scripts/js-legacy-baseline.json` 收紧为 54 个词典数据文件 / 3,814 行。`check:ts-hygiene` 通过（333 个源文件、0 个 `any`/豁免、85 条 UMD 映射），`check-ts-build` 通过，`test-app-type-ratchet` 保持 0/0。
+- 类型与兼容处理：为 `snip-2.ts` 补齐 Canvas/DOM/桥接接口与测试钩子类型，为 `ui-files.ts` 补 JSDoc 参数类型，为 `main.ts`/`preload.ts` 保留 `storeMigrations`、`AUX_ONLY` 等 JSDoc 以维持应用层 checkJs 零错误；`app.ts` 保持浏览器 IIFE 脚本形态，补齐 `globals.d.ts` 的全局接口与 Window 字段，删去未使用的 `dangerousCaps` 并把与解构 `on` 同名的变量改为 `favOn`；`scripts/check-js-legacy-ratchet.js` 跳过已有 TS 编译产物的根 `main.js`/`preload.js`；`maintainability-baseline.json`、`code-health-baseline.json` 同步收紧，代码健康扫描 402 个文件 / 98,993 行 / 16 个超标文件与基线一致。
+- 回归适配与验证：仅对 TS 编译排版导致的源码断言差异放宽匹配（`test-picker-contract.js`、`test-r250-fixes.js`、`test-round35-fixes.js` 的换行/变量名匹配，不改变运行时语义）；`npm run release:verify` 退出码 0；全量 `npm test` 457 个脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,071.3 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-testrun-*` 目录已清理；未提交、未 push、未改版本号（0.15.1）、未重建 dist。
+
+### R484 CLI 命令行入口 TypeScript 迁移（收尾补漏）（2026-12-29）
+
+- 补漏发现随应用打包的 `cli/hehe-cli.js` 仍是手写运行时 JS，且此前遗留 JS 棘轮未扫描 `cli/` 目录；新增严格 TS 源 `src-node/cli/hehe-cli.ts`（`cmdMojibake`/`cmdExpr`/`cmdHash`/`cmdBase64`/`cmdCsv`/`cmdJob`/`main` 及 `COMMANDS` 全部补齐参数、返回值、模块与错误接口类型，零 `any`、零豁免），由 `node scripts/build-ts.js` 编译回 `cli/hehe-cli.js`，shebang 保留，CLI 行为与退出码语义不变；`scripts/check-js-legacy-ratchet.js` 扫描目录补入 `cli`，防止 CLI 再出现未迁移 JS。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`（334 个源文件、0 个 `any`/豁免、85 条 UMD 映射）、`check-ts-build`（221 个 Node 模块 + 111 个渲染层模块）、`check-js-legacy-ratchet`（54 个文件 / 3,814 行，仅剩词典数据）、`test-app-type-ratchet`（0/0）、`test-source-assertions`、`test-maintainability-ratchets`、`test-features-map` 与 `npm run release:verify` 全部通过；`test-cli.js` 18 条、`test-round35-fixes.js` 214 条通过；仅将 `test-round35-fixes.js` 中 R119-01 的源码断言按 TS 编译换行排版放宽空白匹配，未改变运行时语义；全量 `npm test` 457 个脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,070.9 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-testrun-*` 目录已清理；未提交、未 push、未改版本号（0.15.1）、未重建 dist。剩余非 TS 文件仅为 54 个翻译词典数据、自动生成的 `js/tool-manifest.js` / `js/i18n-dict.js`、`preload.bundle.js`、`eslint.config.js` 与开发测试用 `scripts/`，无可继续迁移的运行时逻辑。
+
+### R485 工具页词典数据 TypeScript 收口（遗留运行时 JS 归零）（2026-12-29）
+
+- 本轮迁移：将 54 个 `js/tools/i18n/*.js` 工具页翻译词典全部迁入 `src-renderer/tools/i18n/*.ts`（保留原词典键值、注释与单引号字面量，统一补上 `ToolI18nChunkRoot` 类型约束），由 `node scripts/build-ts.js` 编译回 `js/tools/i18n/*.js`；`scripts/js-legacy-baseline.json` 更新为 **0 个文件 / 0 行**，全部运行时代码均有 TypeScript 源。`src-renderer/globals.d.ts` 增加 `ToolI18nChunkRoot` 接口；`scripts/check-ts-hygiene.js` 改用 TypeScript AST 判断 `any` 关键字，避免把英文翻译文案里的单词 any 误判为类型。
+- 验证：`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`（388 个源文件、0 个 `any`/豁免、85 条 UMD 映射）、`check-ts-build`（221 个 Node 模块 + 165 个渲染层模块）、`check-js-legacy-ratchet`（0 个文件 / 0 行）、`test-app-type-ratchet`（0/0）、`check-code-health`（402 文件 / 98,997 行 / 16 个超标文件与基线一致）、`test-tool-i18n`（11 条）、`test-i18n-coverage-media`（7 条）、`test-i18n-coverage`（17 条）、`test-tool-loader`（6 条）、`test-ux-polish`（9 条）、`test-round35-fixes`（214 条）与 `npm run release:verify` 全部通过；全量 `npm test` 457 个脚本、5,348 条断言通过、0 失败、7 项环境跳过、耗时 1,065.9 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-testrun-*` 目录已清理；未提交、未 push、未改版本号（0.15.1）、未重建 dist。剩余非 TS 文件仅为 `js/i18n-dict.js`、`js/tool-manifest.js` 等数据/生成文件、`preload.bundle.js` 构建产物、`eslint.config.js` 开发配置与 `scripts/` 开发测试脚本，运行时业务逻辑已无适合继续迁移项。
+
+### R486 词典数据与工具清单 TypeScript 迁移（运行时 JS 全链路收口）（2026-12-29）
+
+- 本轮迁移：新增 `src-renderer/i18n-dict.ts`（保留原 `js/i18n-dict.js` 的中英词条、注释与打包拆分标记，补 `I18nDictRoot` 接口与 `as unknown as` 根对象收窄）与 `src-renderer/tool-manifest.ts`（由 `scripts/gen-tool-manifest.js` 自动生成，含 `satisfies ToolManifestEntry[]` 类型校验），两者均由 `node scripts/build-ts.js` 编译回原路径；`src-renderer/globals.d.ts` 补充共享的 `declare const module` 声明并从 `src-renderer/card-grid.ts` 去重，保持 `test-app-type-ratchet` 0/0。`check:ts-hygiene` 通过（390 个源文件、0 个 `any`/豁免、85 条 UMD 映射），`check-ts-build` 通过（221 个 Node 模块 + 167 个渲染层模块）。
+- 构建与生成链适配：`scripts/build-renderer.js` 的 `splitI18nSource` 改为空白容忍匹配，兼容 TS 编译后的四空格缩进，重新生成 `dist-renderer/core.min.js`、英文/中文词典分片与 `index.bundled.html`，bundle sha256 保持 `120ace919780`；`scripts/gen-tool-manifest.js` 改为同时生成 `src-renderer/tool-manifest.ts`、调用 `build-ts.buildOne` 编译 `js/tool-manifest.js` 并维护 `types/tool-ids.d.ts`，`--check` 同步校验 TS 源、编译产物与类型清单；`scripts/build-ts.js` 对 `tool-manifest.ts` 输出执行 `compactJsonObjectLines`，保持每行一个紧凑 JSON 对象，清单体积 44,347 B 低于 46,000 B 性能预算（避免 TS 打印器补空格撑大到 47,618 B 触发 `test-perf-budget` 失败）。
+- 门禁与验证：`scripts/check-js-legacy-ratchet.js` 移除 `DATA_FILES` 豁免，改为所有 `js`/`lib`/`ipc`/`main`/`cli` 下的运行时 JS 都必须有对应 TS 编译源，基线保持 0 个文件 / 0 行；`npm run typecheck:ts`、`npm run lint`、`check-ts-hygiene`、`check-ts-build`、`check-js-legacy-ratchet`、`test-app-type-ratchet`（0/0）、`check-code-health`（402 个文件 / 98,968 行 / 6 个复杂度>15 的函数 / 16 个超标文件与基线一致）与 `npm run release:verify` 全部通过；全量 `npm test` 457 个脚本、5,348 条通过、0 失败、7 项环境跳过、耗时 1,068.3 秒；`reports/` 仅保留 `说明.md`，临时日志与 `.tmp-testrun-*` 已清理；未提交、未 push、未改版本号（0.15.1）、未重建 dist。剩余非 TS 文件仅 `preload.bundle.js`（构建产物）、`eslint.config.js`（开发配置）与 `scripts/`（开发测试脚本），运行时与数据文件已全部具备 TypeScript 源，无继续适合迁移项。

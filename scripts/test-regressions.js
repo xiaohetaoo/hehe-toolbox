@@ -144,7 +144,7 @@ t('P2 关于页下载进度按 job id 过滤', () => {
   const s = read('js/app.js') + String.fromCharCode(10) + panel;
   const seg = s.slice(s.indexOf("const out = info.userData + '/update/'"), s.indexOf('finally {', s.indexOf("const out = info.userData + '/update/'")));
   /* 锁的是：P2 关于页下载进度按 job id 过滤 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/d\.id\s*!==\s*dlId/.test(seg), '进度回调没有比对 dl.id');
+  assert.ok(/(?:String\(d\.id \|\| ''\)|d\.id)\s*!==\s*dlId/.test(seg), '进度回调没有比对 dl.id');
   /* 锁的是：P2 关于页下载进度按 job id 过滤 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(seg.includes('pendingEvents'), '没有缓冲 dl.id 到达前的事件');
 });
@@ -167,13 +167,14 @@ t('P2 摄像头预览按 label 解析出真实 deviceId', () => {
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes('resolveDeviceId'), '没有 label -> deviceId 的解析函数');
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  const rfn = s.match(/async function resolveDeviceId[\s\S]*?\n      \}/)[0];
+  const extractFn = (src, name) => { const st = src.indexOf('async function ' + name + '('); if (st < 0) return ''; let d = 0; for (let k = src.indexOf('{', st); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(st, k + 1); } } return ''; };
+  const rfn = extractFn(s, 'resolveDeviceId');
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(rfn.includes('enumerateDevices'), '没有枚举设备');
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(rfn.includes('label'), '没有按 label 匹配');
   // exact 约束在调用处（startPreview），不在解析函数里
-  const pfn = s.match(/async function startPreview[\s\S]*?\n      \}/)[0];
+  const pfn = extractFn(s, 'startPreview');
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(pfn.includes('exact: realId'), 'getUserMedia 仍用 ideal（会静默回落默认设备）');
   /* 锁的是：P2 摄像头预览按 label 解析出真实 deviceId —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */

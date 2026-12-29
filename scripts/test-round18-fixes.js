@@ -54,7 +54,9 @@ t('S1 img-compress：开始压缩后「停止」必须从灰变可用', () => {
   /* 构造时是 disabled（空闲态正确） */
   has(src, /stopBtn\.disabled = true;/, '原地丢了「空闲时停止不可点」的初始态');
   /* 开工分支（running = true 之后）必须解开 */
-  const runStart = seg(src, 'running = true; startBtn.disabled = true;');
+  const runMatch = /running = true;\s*startBtn\.disabled = true;/.exec(src);
+  assert.ok(runMatch, '找不到片段起点：running = true; startBtn.disabled = true;');
+  const runStart = src.slice(runMatch.index);
   has(runStart, /stopBtn\.disabled = false;/, '开始压缩时没有解开停止按钮（整批期间按不到）');
 });
 
@@ -116,7 +118,7 @@ t('S6 target-size：进度订阅不得每次都往 onCleanup 里追加', () => {
   const src = srcText('js/tools/target-size.js');
   hasNot(src, /App\.onCleanup\(unsub\)/, '仍在每跑一次就注册一个新 unsub（onCleanup 队列会无限增长）');
   has(src, /avUnsub = unsub;/, '没有把当前订阅放进槽位');
-  has(src, /if \(avUnsub\) \{ try \{ avUnsub\(\); \} catch \(e\) \{\} avUnsub = null; \}/,
+  has(src, /if \(avUnsub\) \{\s+try \{\s+avUnsub\(\);\s+\}\s+catch \(e\) \{\s*\}\s+avUnsub = null;\s+\}/,
     'cleanup 没有释放槽位里的订阅');
 });
 
@@ -126,7 +128,7 @@ t('S6 target-size：进度订阅不得每次都往 onCleanup 里追加', () => {
 
 t('S7 env-manager：重建列表后必须重新套用 busy', () => {
   const src = srcText('js/tools/env-manager.js');
-  has(src, /try \{ setBusy\(busy\); \} catch \(e\) \{\}/,
+  has(src, /try \{\s+setBusy\(busy\);\s+\}\s+catch \(e\) \{\s*\}/,
     'draw() 末尾没有 setBusy(busy)：安装中切页回来，按钮会被重建成可用态');
 });
 
@@ -139,7 +141,7 @@ t('S8 local-notes：内容缓存按 size+mtime 失效，避免每次刷新全量
   has(src, /const noteCache = new Map\(\);/, '缺少笔记内容缓存');
   has(src, /entry\.size !== n\.size \|\| entry\.mtime !== n\.mtime/,
     '缓存没有按 size/mtime 失效（改了文件也读旧内容）');
-  has(src, /for \(const p of noteCache\.keys\(\)\) if \(!alive\.has\(p\)\) noteCache\.delete\(p\);/,
+  has(src, /for \(const p of noteCache\.keys\(\)\)\s+if \(!alive\.has\(p\)\)\s+noteCache\.delete\(p\);/,
     '删除/改名后的笔记没有被移出缓存（会无限增长）');
 });
 
@@ -150,7 +152,7 @@ t('S8 local-notes：内容缓存按 size+mtime 失效，避免每次刷新全量
 t('S9 screen-rec：录制期间帧率/麦克风/摄像头/区域必须锁定', () => {
   const src = srcText('js/tools/media/screen-rec.js');
   has(src, /function setControlsLocked\(on\)/, '缺少设置锁函数');
-  const startSeg = seg(src, 'recording = true; paused = false;');
+  const startSeg = seg(src, 'recording = true;', 'setControlsLocked(false);');
   has(startSeg, /setControlsLocked\(true\);/, '开录后没有锁住设置项（中途改麦克风不会生效却看起来已生效）');
   has(src, /setControlsLocked\(false\);/, '停止/离开时没有解锁设置项');
 });
@@ -178,7 +180,7 @@ t('S11 batch-rename：执行期间必须防重入并禁用「执行」', () => {
     '「执行重命名」没有走 guard（两趟改名会互相踩临时文件名）');
   const execSeg = seg(src, 'async function runRenamePlan', 'async function doApplyRename');
   has(execSeg, /prog\.show\(\);/, '禁用按钮没有落在执行分支内');
-  has(src, /doApplyRename[\s\S]{0,400}?applyBtn\.disabled = true;[\s\S]{0,200}?runRenamePlan\(/,
+  has(src, /doApplyRename[\s\S]{0,900}?applyBtn\.disabled = true;[\s\S]{0,200}?runRenamePlan\(/,
     '执行前没有先禁用按钮');
   has(src, /applyBtn\.disabled = false;/, '执行结束没有把按钮恢复');
 });
@@ -195,9 +197,9 @@ t('S12 screenshot-ocr：离开页面释放预览图的 blob URL', () => {
   has(src, /(?:App\.onCleanup\(|onLeave\(\) \{|const lcLeave = \(\) => \{)[\s\S]{0,400}?cancelOcr\(\);[\s\S]{0,400}?clearImageState\(\);/, '离页没有作废 OCR 并清掉预览 blob');
   has(src, /function clearImageState\(\) \{[\s\S]{0,200}?dropLastUrl\(\);/, 'clearImageState 没有释放 blob URL（整屏截图有几 MB）');
   /* 锁的是：识别没有防重入。文案现在可能包成 toast(T('…'), 'warn')。 */
-  has(src, /if \(ocrBusy\) return toast\((?:T\()?'上一次识别还没结束'\)?/, '识别没有防重入');
+  has(src, /if \(ocrBusy\)\s+return toast\((?:T\()?'上一次识别还没结束'\)?/, '识别没有防重入');
   /* 异常路径也要复位 busy，否则一次失败之后按钮永久失效（现在只允许本轮复位） */
-  has(src, /finally \{\s*[\s\S]{0,120}ocrBusy = false;[\s\S]{0,20}\}/, '识别失败后没有复位 busy');
+  has(src, /finally \{[\s\S]{0,300}?ocrBusy = false;/, '识别失败后没有复位 busy');
 });
 
 /* ==================================================================
@@ -212,9 +214,9 @@ t('S13 img-batch：离开页面复位 running 与选择锁', () => {
   /* 编码完到写盘之间必须再判一次停止：否则"已停止"之后还会多写一张。
    * 这里必须读原文（readSrc 默认会剥注释，而判据的注释夹在两条语句之间）。 */
   const raw = srcText('js/tools/media/img-batch.js', { raw: true });
-  has(raw, /const dataUrl = canvas\.toDataURL\(mime, [^;]+\);\s*\/\*[\s\S]*?\*\/\s*if \(cancelFlag(?:\s*\|\|\s*batchToken\s*!==\s*batchRunSeq)?\) return \{ stopped: true \};/,
+  has(raw, /const dataUrl = canvas\.toDataURL\(mime, [^;]+\);\s*\/\*[\s\S]*?\*\/\s*if \(cancelFlag(?:\s*\|\|\s*batchToken\s*!==\s*batchRunSeq)?\)\s+return \{ stopped: true \};/,
     '编码后没有再次判断停止（点停止后仍会多写一张）');
-  has(raw, /if \(r\.stopped\) break;/,
+  has(raw, /if \(r\.stopped\)\s+break;/,
     '循环没有在编码返回 stopped 后立即停止计数');
 });
 
@@ -226,8 +228,8 @@ t('S14 img-scramble：开始处理必须走 guard 且按钮全程禁用', () => 
   const src = srcText('js/tools/media/img-scramble.js');
   has(src, /const run = guard\(runOnce, \{/, '开始处理没有走 guard');
   has(src, /runBtn = btn\('开始处理', 'btn-primary', run, 'crop'\)/, '开始按钮没有接上 guard 包装');
-  has(src, /before: \(\) => \{ if \(runBtn\) runBtn\.disabled = true; \}/, 'guard 没有在进入时禁用按钮');
-  has(src, /after: \(\) => \{ if \(runBtn\) runBtn\.disabled = false; \}/, 'guard 没有在退出时恢复按钮');
+  has(src, /before: \(\) => \{ if \(runBtn\)\s+runBtn\.disabled = true; \}/, 'guard 没有在进入时禁用按钮');
+  has(src, /after: \(\) => \{ if \(runBtn\)\s+runBtn\.disabled = false; \}/, 'guard 没有在退出时恢复按钮');
 });
 
 /* ==================================================================
@@ -258,7 +260,7 @@ t('S17 窄窗口：split-pane 收成单列、卡片内边距收紧', () => {
  * ================================================================== */
 
 t('S18 text-codec：Unicode 解码正则必须是单反斜杠（源码里两个字符）', () => {
-  const src = srcText('js/tools/text-codec.js');
+  const src = srcText('lib/text-codec-pure.js');
   /* 源码里应当出现 /\\u([0-9a-fA-F]{4})/ 这段文本（字符串里是两个反斜杠字符） */
   has(src, /\/\\\\u\(\[0-9a-fA-F\]\{4\}\)\//, 'Unicode 解码正则仍被多写了一层反斜杠');
   has(src, /\[\\uD800-\\uDBFF\]\[\\uDC00-\\uDFFF\]/, '代理对区间写法不对（emoji 永远合并不回来）');

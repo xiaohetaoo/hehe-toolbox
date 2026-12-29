@@ -69,9 +69,9 @@ t('FM1-3 app.js 有降级：模块缺失时给空态而不是白屏', () => {
    * app.js 自身也保留 LazyLib 缺失或无 FavBatchUI 时的空态降级。 */
   assert.ok(/LazyLib\.renderFavPage\(page/.test(APP), 'app.js 没有把收藏页委托给 LazyLib');
   /* 锁的是：LazyLib 缺失时没有恢复到旧的 FavBatchUI 直调路径。 */
-  assert.ok(/if \(U\) U\.renderFavPage\(page/.test(APP), 'app.js 缺少直接委托 FavBatchUI 的路径');
+  assert.ok(/if \(U\)\s*U\.renderFavPage\(page/.test(APP), 'app.js 缺少直接委托 FavBatchUI 的路径');
   /* 锁的是：FavBatchUI 也不存在时收藏页空白（降级必须画空态卡而不是抛错）。 */
-  assert.ok(/else page\.appendChild\(div\('card'/.test(APP),
+  assert.ok(/else\s*page\.appendChild\(div\('card'/.test(APP),
     'app.js 没有 FavBatchUI 缺失时的降级');
 });
 
@@ -96,9 +96,9 @@ t('FM1-5 两个 lib 都包在 IIFE 里（2026-12-10 实测的 SyntaxError）', (
    * 与 card-menu / sort-tools / settings-panel / tab-order 一致。 */
   for (const [name, src] of [['lib/fav-batch.js', LOGIC], ['lib/fav-batch-ui.js', LIB]]) {
     /* 锁的是：整份文件被包进 IIFE，导出只走 module.exports / root.X。 */
-    assert.ok(/^\s*'use strict';\s*\(function \(root\) \{/.test(src), name + ' 没有包 IIFE');
+    assert.ok(/^\s*'use strict';\s*\(function \(root[,)]/.test(src), name + ' 没有包 IIFE');
     /* 锁的是：IIFE 忘了闭合或忘了把 root 传进去 —— 挂不上全局。 */
-    assert.ok(/\}\)\(typeof globalThis !== 'undefined' \? globalThis : this\);\s*$/.test(src),
+    assert.ok(/\}\)\(typeof globalThis !== 'undefined' \? globalThis : this(?:\)|, function \([^)]*\) \{[\s\S]*\}\);)\s*$/.test(src.trim()),
       name + ' 的 IIFE 没有正确闭合');
   }
 });
@@ -111,7 +111,7 @@ t('FM2-1 renderFavPage 委托给 lib/fav-batch-ui.js', () => {
    * 不再放在 App.state 里：它是纯页面级 UI 状态，放进全局 state
    * 会让「谁负责重置」变成隐患。 */
   /* 锁的是：app.js 里连 window.FavBatchUI 都不取 —— 渲染层永远缺席。 */
-  assert.ok(/window\)\.FavBatchUI/.test(APP), 'app.js 没有引用 FavBatchUI');
+  assert.ok(/window\.FavBatchUI/.test(APP), 'app.js 没有引用 FavBatchUI');
   /* 锁的是：只引用了名字却没调用 —— 收藏页仍然是旧渲染。 */
   assert.ok(/U\.renderFavPage\(page/.test(APP), 'renderFavPage 没有委托给 lib');
   /* 锁的是：批量态被搬回 app.js —— 切页后 selected 里留着上次的 id。 */
@@ -161,7 +161,7 @@ t('FM2-7 收藏页拖拽在非管理态仍然挂着', () => {
   /* 锁的是：收藏页的拖拽排序在搬进 lib 后静默失效（界面正常、拖不动）。 */
   assert.ok(/CD\.attachFavorites\(grid\)/.test(LIB), 'lib 里没有挂 attachFavorites');
   /* 锁的是：管理态下还挂着拖拽 —— 勾选时卡片会被拖走。 */
-  assert.ok(/!batchOf\(\)\.on\) CD\.attachFavorites/.test(LIB), '没有在管理态跳过拖拽');
+  assert.ok(/!batchOf\(\)\.on\)\s+CD\.attachFavorites/.test(LIB), '没有在管理态跳过拖拽');
 });
 
 console.log('\n=== FM3 卡片选择态 ===\n');
@@ -184,9 +184,9 @@ t('FM3-2 选择态下点击是切换选中而不是打开工具', () => {
   /* 锁的是：点卡片还是打开工具 —— 那就没法多选了。
    * app.js 里 selectMode 走**早返回**，所以后面的
    * card.addEventListener('click', openTool) 不会被挂上。 */
-  const start = APP.indexOf('if (selectMode) return');
-  assert.ok(start > 0, 'app.js 里没有 selectMode 早返回');
-  const line = APP.slice(start, APP.indexOf('\n', start));
+  const m = APP.match(/if \(selectMode\)\s*return[^\n]*/);
+  assert.ok(m, 'app.js 里没有 selectMode 早返回');
+  const line = m[0];
   assert.ok(line.indexOf('decorateCard') > 0, '早返回没有调用 decorateCard');
 
   /* 锁的是：早返回了但没挂 onToggle —— 管理态下卡片点了没反应。 */

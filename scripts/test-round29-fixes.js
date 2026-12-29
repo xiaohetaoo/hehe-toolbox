@@ -30,7 +30,7 @@ t('R29-02 测速离开时递增轮次，旧 invoke 不能写回新页面', () =>
   assert.ok(/App\.onCleanup\(\(\) => \{[\s\S]{0,220}speedRunSeq\+\+/.test(seg), 'cleanup 没有作废在飞测速');
   assert.ok(/const myRun = \+\+speedRunSeq;/.test(seg), 'run 没有领本轮序号');
   /* 锁的是：旧 await 返回后不判序号，会把上一轮测速结果写进新页面。 */
-  assert.ok(/if \(disposed \|\| myRun !== speedRunSeq\) return;/.test(seg), '旧测速返回后没有判废');
+  assert.ok(/if \(disposed \|\| myRun !== speedRunSeq\)\s+return;/.test(seg), '旧测速返回后没有判废');
 });
 
 t('R29-03 旧测速的流事件与 finally 不碰当前轮', () => {
@@ -53,7 +53,7 @@ t('R29-04 旧轮 finally 不重新点亮当前轮的按钮', () => {
   const seg = src.slice(start, end === -1 ? src.length : end);
   /* 锁的是：切页/重新发起后旧轮才 finally，若无条件复位 disabled=false，
    * 会在新测速进行中把按钮点亮，用户可再次并发。 */
-  assert.ok(/if \(myRun === speedRunSeq && !disposed\) \{ downBtn\.disabled = upBtn\.disabled = false; \}/.test(seg),
+  assert.ok(/if \(myRun === speedRunSeq && !disposed\) \{\s+downBtn\.disabled = upBtn\.disabled = false;\s+\}/.test(seg),
     '旧轮 finally 会无条件恢复按钮');
 });
 
@@ -64,7 +64,7 @@ t('R29-05 工具链离开页面后不再启动下一步', () => {
   assert.ok(/async function runChain\(chain, files, onProgress, shouldStop\)/.test(src),
     'runChain 没有接收停止判据');
   /* 锁的是：判据命中时要立刻返回部分报告并标 canceled，不能继续下一步。 */
-  assert.ok(/if \(shouldStop && shouldStop\(\)\)[^\n]*canceled: true/.test(src),
+  assert.ok(/if \(shouldStop && shouldStop\(\)\)[\s\S]{0,160}canceled: true/.test(src),
     'runChain 没有在步骤边界停止');
 });
 
@@ -79,7 +79,7 @@ t('R29-07 旧轮进度回调不再写回复用页面', () => {
   const src = srcText('js/tools/chain.js');
   /* 锁的是：cleanup 清掉进度行后，仍在飞的当前步骤会继续 onProgress；
    * 回调不判序号的话，切回来的页面会停在一句过期的“第 X 步”上。 */
-  assert.ok(/if \(isRunStale\(\)\) return;[\s\S]{0,120}progressLine\.textContent/.test(src),
+  assert.ok(/if \(isRunStale\(\)\)\s*return;[\s\S]{0,160}progressLine\.textContent/.test(src),
     '旧进度回调仍会写进度行');
 });
 

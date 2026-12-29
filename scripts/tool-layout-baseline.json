@@ -4,7 +4,7 @@
     "1280x860": {
       "base64": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -14,7 +14,7 @@
       },
       "url-codec": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -24,7 +24,7 @@
       },
       "unicode-convert": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -34,7 +34,7 @@
       },
       "html-entity": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -44,7 +44,7 @@
       },
       "hex-ascii": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -94,7 +94,7 @@
       },
       "zh-convert": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 1,
         "input": 0,
         "select": 0,
@@ -144,7 +144,7 @@
       },
       "timestamp": {
         "card": 2,
-        "btn": 5,
+        "btn": 6,
         "primary": 0,
         "input": 4,
         "select": 1,
@@ -154,7 +154,7 @@
       },
       "unit-convert": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 0,
         "input": 1,
         "select": 3,
@@ -164,7 +164,7 @@
       },
       "calculator": {
         "card": 4,
-        "btn": 16,
+        "btn": 17,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -613,8 +613,8 @@
         "table": 0
       },
       "app-library": {
-        "card": 7,
-        "btn": 38,
+        "card": 10,
+        "btn": 70,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -1206,7 +1206,7 @@
     "1024x768": {
       "base64": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -1216,7 +1216,7 @@
       },
       "url-codec": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 0,
         "input": 1,
         "select": 0,
@@ -1226,7 +1226,7 @@
       },
       "unicode-convert": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -1236,7 +1236,7 @@
       },
       "html-entity": {
         "card": 0,
-        "btn": 4,
+        "btn": 7,
         "primary": 0,
         "input": 0,
         "select": 0,
@@ -1246,7 +1246,7 @@
       },
       "hex-ascii": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 0,
         "input": 0,
         "select": 1,
@@ -1296,7 +1296,7 @@
       },
       "zh-convert": {
         "card": 0,
-        "btn": 5,
+        "btn": 8,
         "primary": 1,
         "input": 0,
         "select": 0,
@@ -1346,7 +1346,7 @@
       },
       "timestamp": {
         "card": 2,
-        "btn": 5,
+        "btn": 6,
         "primary": 0,
         "input": 4,
         "select": 1,
@@ -1356,7 +1356,7 @@
       },
       "unit-convert": {
         "card": 1,
-        "btn": 3,
+        "btn": 4,
         "primary": 0,
         "input": 1,
         "select": 3,
@@ -1366,7 +1366,7 @@
       },
       "calculator": {
         "card": 4,
-        "btn": 16,
+        "btn": 17,
         "primary": 1,
         "input": 1,
         "select": 0,
@@ -1815,8 +1815,8 @@
         "table": 0
       },
       "app-library": {
-        "card": 7,
-        "btn": 38,
+        "card": 10,
+        "btn": 70,
         "primary": 0,
         "input": 1,
         "select": 0,

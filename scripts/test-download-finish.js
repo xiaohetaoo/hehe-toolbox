@@ -170,11 +170,13 @@ t('D6 job:stream 先到的事件会认领 jobId，让取消按钮立刻可用', 
    * 那段时间点「取消」因为 jobId 为 null 而完全无效。
    * 【为什么用源码断言】认领发生在 subscribe 回调里，要触发它得跑完整的
    * JobPrefix 前缀匹配与 JSON 解析；这里锁的是「认领这一行在不在」。 */
-  const i = src.indexOf("if (!jobId) jobId = d.id;");
+  const mClaim = /if \(!jobId\)\s+jobId = d\.id;/.exec(src);
+  const i = mClaim ? mClaim.index : -1;
   /* 锁的是：认领逻辑被删 —— 取消按钮回到「点了没反应」。 */
   assert.ok(i > 0, 'subscribe 回调里没有 `if (!jobId) jobId = d.id;`');
   /* 认领必须排在「id 不匹配就 return」之前，否则永远走不到 */
-  const j = src.indexOf('if (jobId && d.id !== jobId) return;', i - 400);
+  const mCheck = /if \(jobId && d\.id !== jobId\)\s+return;/.exec(src.slice(Math.max(0, i - 400)));
+  const j = mCheck ? Math.max(0, i - 400) + mCheck.index : -1;
   /* 锁的是：两句顺序写反 —— 认领被 return 挡在前面，等于没有。 */
   assert.ok(j > i, '认领语句必须排在 id 比对之前');
 });

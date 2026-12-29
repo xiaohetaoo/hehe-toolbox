@@ -33,7 +33,8 @@ function extractFn(name) {
   assert.ok(start >= 0, '找不到 ' + name + ' 定义（函数被改名或移走了？）');
   /* 锁的是：函数体行数下限 —— 抽取规则一旦只截到函数头（或提前截断），
    * 下面的用例会在空实现上"通过"。 */
-  const end = SRC_LINES.findIndex((l, i) => i > start && l === '      }');
+  const indent = SRC_LINES[start].match(/^(\s*)/)[1];
+  const end = SRC_LINES.findIndex((l, i) => i > start && l === indent + '}');
   assert.ok(end > start, '找不到 ' + name + ' 的收尾大括号');
   assert.ok((end - start) > 2, name + ' 抽出来的函数体只有 ' + (end - start) + ' 行，抽取规则失效');
   return SRC_LINES.slice(start, end + 1).join('\n');

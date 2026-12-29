@@ -169,9 +169,9 @@ t('dropzone 点击入口必须防重入（双击不叠两个对话框）', () =>
   const seg = s.slice(Math.max(0, at - 400), at + 1200);
   /* 锁的是：入口没有 picking 标志 —— 双击并发弹框复发。 */
   assert.ok(/let picking = false;/.test(seg), 'getFiles 前应有 picking 重入标志');
-  assert.ok(/if \(picking\) return;/.test(seg), '入口必须先判 picking');
+  assert.ok(/if \(picking\)\s*return;/.test(seg), '入口必须先判 picking');
   /* 锁的是：标志没有在 finally 里复位 —— 点一次之后整个 picker 永久点不动。 */
-  assert.ok(/finally \{ picking = false; \}/.test(seg), 'picking 必须在 finally 里复位');
+  assert.ok(/finally \{\s*picking = false;\s*\}/.test(seg), 'picking 必须在 finally 里复位');
 });
 
 done();

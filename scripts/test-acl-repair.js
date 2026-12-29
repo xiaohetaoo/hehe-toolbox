@@ -256,7 +256,7 @@ t('权限修复把结果存进 state，重查后能复现', () => {
   /* 锁的是：权限修复把结果存进 state，重查后能复现 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/state\.repair\s*=\s*r/.test(tool), '拿到结果后应存进 state.repair');
   /* 锁的是：权限修复把结果存进 state，重查后能复现 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/if \(state\.repair\) renderRepairResult/.test(tool),
+  assert.ok(/if \(state\.repair\)\s+renderRepairResult/.test(tool),
     'render() 末尾应按 state.repair 重画修复结果');
 });
 

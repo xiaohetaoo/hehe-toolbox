@@ -409,3 +409,56 @@
 .tool-card, .search-result { content-visibility: auto; contain-intrinsic-size: auto 92px; }
 /* 虚拟滚动表格的上下占位行不画边框、不接收内边距。 */
 .table .vt-spacer td { padding: 0; border: 0; }
+
+/* ---- R470 需求词推荐与外部软件安装确认（js/intent-ui.js / js/tools/app-library.js） ---- */
+.intent-section { margin-top: 8px; }
+.intent-section.compact { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-light); }
+.intent-section-title { font-size: 12px; color: var(--text-3); line-height: 1.6; margin-bottom: 8px; }
+.intent-list { display: flex; flex-direction: column; gap: 10px; }
+.intent-card {
+  border: 1px solid var(--border-light); border-radius: 10px;
+  background: var(--card-bg); padding: 12px 14px;
+}
+.intent-card.compact { padding: 10px 12px; }
+.intent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.intent-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.intent-entry { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.intent-entry + .intent-entry { border-top: 1px solid var(--border-light); }
+.intent-entry.alt { align-items: center; }
+.intent-entry-main { min-width: 0; flex: 1; }
+.intent-app-name { font-size: 13px; font-weight: 500; color: var(--text-1); }
+.intent-reason { font-size: 12px; color: var(--text-2); line-height: 1.55; margin-top: 3px; overflow-wrap: anywhere; }
+.intent-meta { font-size: 11px; color: var(--text-3); line-height: 1.55; margin-top: 4px; overflow-wrap: anywhere; }
+.intent-warning {
+  margin-top: 8px; padding: 8px 10px; border-radius: 7px;
+  background: var(--bg-2); color: var(--text-2); font-size: 12px; line-height: 1.6;
+  border-left: 3px solid var(--primary);
+}
+.intent-main-btn, .intent-alt-btn { flex: none; white-space: nowrap; }
+.intent-entry.alt .intent-alt-btn { font-weight: 500; color: var(--primary-text); }
+.lib-quick-intents { margin: 2px 2px 14px; }
+.lib-quick-title { font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+.lib-quick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.lib-quick-chip { cursor: pointer; }
+.lib-intent-box { margin: 0 0 14px; }
+.lib-intent-box .intent-section { margin-top: 0; }
+.lib-card-risk { font-size: 12px; color: var(--text-2); line-height: 1.55; margin-top: 6px; }
+.lib-cancel-btn { margin-left: 8px; padding: 2px 8px; font-size: 12px; }
+.app-detail { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.6; }
+.app-detail-note { color: var(--text-2); }
+.app-detail-row { display: flex; gap: 10px; align-items: baseline; }
+.app-detail-k { flex: none; width: 92px; color: var(--text-3); font-size: 12px; }
+.app-detail-v { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.app-detail-hash {
+  font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--text-2);
+  background: var(--bg-2); border-radius: 6px; padding: 7px 9px; overflow-wrap: anywhere;
+}
+.app-detail-warn { font-size: 12px; color: var(--text-2); line-height: 1.6; }
+.app-detail-state { min-height: 1.4em; font-size: 12px; color: var(--text-2); }
+.app-detail-state .lib-cancel-btn { margin-left: 8px; }
+@media (max-width: 560px) {
+  .intent-entry { flex-direction: column; align-items: stretch; }
+  .intent-entry .intent-main-btn, .intent-entry .intent-alt-btn { align-self: flex-start; }
+  .app-detail-row { flex-direction: column; gap: 2px; }
+  .app-detail-k { width: auto; }
+}

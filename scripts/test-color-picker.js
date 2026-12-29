@@ -137,7 +137,7 @@ t('CP8 取色覆盖层的页面级清理只登记一次（第四轮审查）', (
   /* 锁的是：pick() 用完不更新槽位 —— 切页时清不掉正在显示的覆盖层。 */
   assert.ok(/pickCleanup = cleanup;/.test(s), 'pick() 必须把最新的 cleanup 放进槽位');
   /* 锁的是：cleanup 执行后不清槽位 —— 切页时会对已摘除的节点二次 remove。 */
-  assert.ok(/if \(pickCleanup === cleanup\) pickCleanup = null;/.test(s),
+  assert.ok(/if \(pickCleanup === cleanup\)\s*pickCleanup = null;/.test(s),
     'cleanup 执行后必须清空槽位');
 });
 

@@ -13,16 +13,16 @@ const TOOLS = readTree('js/tools');
 
 t('R265-01 批量改后缀扫描防重入并禁用两按钮', () => {
   /* 锁的是：扫描入口先判 scanBusy，开始后同时禁用 scanBtn/applyBtn，finally 复位。 */
-  assert.ok(/let plan = \[\], scanBusy = false[\s\S]{0,500}if \(scanBusy\) return;[\s\S]{0,1400}scanBusy = true; scanBtn\.disabled = true; applyBtn\.disabled = true;/.test(TOOLS),
+  assert.ok(/let plan = \[\], scanBusy = false[\s\S]{0,500}if \(scanBusy\)\s+return;[\s\S]{0,1400}scanBusy = true;\s*scanBtn\.disabled = true;\s*applyBtn\.disabled = true;/.test(TOOLS),
     '批量改后缀扫描缺少防重入锁或未禁用执行按钮');
 });
 
 t('R265-02 批量改后缀扫描用局部计划且离页清空未完成计划', () => {
   /* 锁的是：扫描结果先收在局部 nextPlan（buildRenamePlan 遇离页返回 null），全部完成且仍存活才赋给 plan。 */
-  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,400}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\) return;\s+plan = nextPlan;/.test(TOOLS),
+  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,400}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\)\s+return;\s+plan = nextPlan;/.test(TOOLS),
     '批量改后缀仍在扫描中途直接写全局 plan');
   /* 锁的是：离页终止后 finally 清空 plan/scanSnap/previewBox，返回页面看不到半份计划。 */
-  assert.ok(/if \(runToken === scanSeq\) \{ scanBusy = false; scanBtn\.disabled = false; applyBtn\.disabled = false; if \(page\.isConnected === false\) \{ plan = \[\]; scanSnap = null; previewBox\.innerHTML = ''; \} \}/.test(TOOLS),
+  assert.ok(/if \(runToken === scanSeq\) \{\s*scanBusy = false;\s*scanBtn\.disabled = false;\s*applyBtn\.disabled = false;\s*if \((?:pageGone\(page\)|page\.isConnected === false)\) \{\s*plan = \[\];\s*scanSnap = null;\s*previewBox\.innerHTML = '';\s*\}\s*\}/.test(TOOLS),
     '批量改后缀离页终止后未清空半份计划与预览');
 });
 

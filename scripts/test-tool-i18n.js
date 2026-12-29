@@ -117,7 +117,7 @@ t('中英文占位符集合一致', () => {
  * 它拿 MIGRATED 与自动扫描结果比对，漏登记会直接红。 */
 /* R300 从工具页拆出的 lib 助手：它们不自己声明域，而是使用调用方传进来的 T；
  * 这里登记 (文件, 域) 供「调用点齐全」与「无孤儿词条」检查使用。 */
-const MIGRATED_LIB = [{ rel: 'lib/file-tools-util.js', domain: 'filetools' }, { rel: 'lib/autostart-extra.js', domain: 'systools' }];
+const MIGRATED_LIB = [{ rel: 'lib/file-tools-util.js', domain: 'filetools' }, { rel: 'lib/autostart-extra.js', domain: 'systools' }, { rel: 'lib/text-codec-pure.js', domain: 'codec' }, { rel: 'lib/convert-pure.js', domain: 'convert' }];
 const MIGRATED = ['js/tools/qr.js', 'js/tools/hash.js', 'js/tools/media/exif-view.js', 'js/tools/media/snip-tool.js', 'js/tools/text-codec.js', 'js/tools/diff3.js', 'js/tools/env-manager.js',
   'js/tools/media/av-info.js',
   'js/tools/media/audio-cut.js',
@@ -396,9 +396,9 @@ t('目标体积取消判定走 T()，音视频取消结果标 canceled 且不记
   /* 锁的是：同一处旧硬编码比较，必须完全消失。 */
   assert.ok(!ts.includes(rawCall), 'no hardcoded Chinese comparison');
   /* 锁的是：音视频取消条目不得被计入失败，且未完成行要标已停止。 */
-  assert.ok(ts.includes("if (item.canceled) { setTargetRowStopped(idx); return { state: 'cancelled' }; }"),
+  assert.ok(/if \(item\.canceled\) \{\s+setTargetRowStopped\(idx\);\s+return \{ state: 'cancelled' \};\s+\}/.test(ts),
     'canceled AV items must mark the row stopped and return cancelled');
-  assert.ok(/if \(res\.state === 'ok'\) okCount\+\+;\s*else if \(res\.state === 'failed'\) \{ failCount\+\+/.test(ts),
+  assert.ok(/if \(res\.state === 'ok'\)\s+okCount\+\+;\s*else if \(res\.state === 'failed'\) \{\s+failCount\+\+/.test(ts),
     'cancelled AV items must not be counted as failures');
   /* 锁的是：已停止状态标签仍需走翻译表，不能硬编码。 */
   assert.ok(ts.includes(STOP), 'stopped state label must stay translated');

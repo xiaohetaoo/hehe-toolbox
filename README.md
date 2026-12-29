@@ -80,10 +80,14 @@ ipc/
 ## 开发与质量
 
 ```bash
-npm test           # 全部测试（297 个脚本 / 3702 条断言，实测约 9–10 分钟）
-npm run test:fast  # 日常快速反馈（251 个脚本 / 3015 条断言，实测约 1–2 分钟）
-npm run test:unit  # 纯 node 组（259 个脚本）
-npm run test:ui    # Electron / 外部命令组（37 个脚本）
+npm run test:lite  # 日常轻量反馈：只跑改动命中的 fast unit，不跑静态门禁（实测约 14 秒）
+npm run test:quick # 提交前快速集：静态门禁 + IPC 契约 + 改动 fast unit + 启动定向测试（实测约 38 秒）
+npm test           # 全部测试（当前 457 个脚本，不含覆盖率/性能预算/浸泡）
+npm run test:fast  # 纯逻辑快速组（排除最慢的一批 unit）
+npm run test:unit  # 纯 node 组（当前 411 个脚本）
+npm run test:ui    # Electron / 外部命令组（当前 46 个脚本）
+npm run test:full  # 完整集：全量回归 + 覆盖率 + 性能预算 + R341；默认不再附带 8 小时浸泡
+npm run test:soak  # 需要发版浸泡时单独执行 8 小时；也可加 -- --soak-minutes <分钟> 自定义
 npm run test:ci-env # 本地强制英文界面，模拟英文 Windows CI（14 个 UI 测试，默认 2 路并发；HEHE_CI_ENV_JOBS=1 退回串行）
 npm run lint       # ESLint 静态检查（退出码 0 = 通过）
 npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0 = 通过）

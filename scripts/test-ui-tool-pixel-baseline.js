@@ -230,8 +230,12 @@ chk('P1 工具页像素截图尺寸一致且非空白（' + shots.length + ' 个
   'count=' + shots.length + ' ' + bad.slice(0, 6).join('；'));
 
 if (UPDATE) {
+  const notePath = path.join(BASELINE_DIR, '说明.md');
+  let note = '';
+  try { note = readArtifact(notePath, 'utf8'); } catch (e) { /* 首次生成没有说明文件 */ }
   fs.rmSync(BASELINE_DIR, { recursive: true, force: true });
   fs.mkdirSync(BASELINE_DIR, { recursive: true });
+  if (note) fs.writeFileSync(notePath, note, 'utf8');
   for (const shot of shots) if (shot.file) fs.copyFileSync(shot.file, path.join(BASELINE_DIR, shot.key + '.png'));
   const manifest = { schemaVersion: 1, size: SIZE, diffLimit: DIFF_LIMIT, shots: shots.map((s) => s.key) };
   fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n', 'utf8');

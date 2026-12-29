@@ -239,4 +239,21 @@ t('SI17 脚本的默认打开不能落到 shell 执行', async () => {
 process.on('exit', () => {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* ignore */ }
 });
+t('SI18 INSTALL_CANCEL 没在下载时如实返回未取消', async () => {
+  const r = await invoke(CH.SUPER.INSTALL_CANCEL, 'uvr');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.cancelled, false);
+});
+
+t('SI19 OPEN_APP 只认目录里的 appId，未检测到路径时不启动任何程序', async () => {
+  await assert.rejects(() => invoke(CH.SUPER.OPEN_APP, 'not-in-catalog'), /推荐软件目录/);
+  await assert.rejects(() => invoke(CH.SUPER.OPEN_APP, 'C:\\Windows\\System32\\calc.exe'), /推荐软件目录/);
+  const d = await invoke(CH.SUPER.DETECT);
+  const notInstalled = Object.keys(d.detected).find((id) => !d.detected[id]);
+  assert.ok(notInstalled, '本机至少应有一个未安装的推荐软件可供测试');
+  const r = await invoke(CH.SUPER.OPEN_APP, notInstalled);
+  assert.strictEqual(r.ok, false);
+  assert.ok(/没有检测到|安装/.test(r.error), r.error);
+});
+
 done();

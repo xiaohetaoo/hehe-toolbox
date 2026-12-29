@@ -52,12 +52,26 @@ function loadSpec() {
 /* 把 git 路径统一成正斜杠（Windows 的 git 输出可能是反斜杠） */
 const norm = (p) => String(p).replace(/\\/g, '/').replace(/^\.?\//, '');
 
+/* TypeScript 源文件在功能域表里仍按运行产物路径登记（lib/foo.js、js/foo.js），
+ * 这里把 ts 源路径映射回编译后的运行路径，避免改 src-node/src-renderer 时
+ * 因为“不在任何域”被保守升级成全量。.d.ts 只影响类型，不映射到运行产物。 */
+function runtimeAliases(file) {
+  const f = norm(file);
+  const out = [f];
+  if (f.endsWith('.d.ts')) return out;
+  let m = /^src-node\/(.+)\.ts$/.exec(f);
+  if (m) out.push(m[1] + '.js');
+  m = /^src-renderer\/(.+)\.ts$/.exec(f);
+  if (m) out.push('js/' + m[1] + '.js');
+  return out;
+}
+
 /* 这个文件属于哪些功能域 */
 function featuresOfFile(spec, file) {
-  const f = norm(file);
+  const candidates = runtimeAliases(file);
   const hits = [];
   for (const def of spec.values()) {
-    if (def.srcRes.some((re) => re.test(f))) hits.push(def.id);
+    if (def.srcRes.some((re) => candidates.some((f) => re.test(f)))) hits.push(def.id);
   }
   return hits;
 }

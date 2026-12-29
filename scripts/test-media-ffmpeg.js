@@ -426,8 +426,8 @@ t('11a 清理回调的注册不在 rec:audio-devices 的 then 里', () => {
   const i = invokeIndex(code, 'rec:audio-devices');
   assert.ok(i > 0, "找不到 invoke('rec:audio-devices')");
   /* 取这段 then 链的结束：从上往下找第一个 "}).catch(() => {});" */
-  const endMark = '}).catch(() => {});';
-  const end = code.indexOf(endMark, i);
+  const mEnd = /\}\)\s*\.catch\(\(\) => \{\s*\}\);/.exec(code.slice(i));
+  const end = mEnd ? i + mEnd.index : -1;
   assert.ok(end > i, '找不到 rec:audio-devices 的 catch 结尾');
   const chain = code.slice(i, end);
   /* 锁的是：「11a 清理回调的注册不在 rec:audio-devices 的 then 里」这一组回归。

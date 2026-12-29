@@ -118,7 +118,7 @@ t('CM10 命令失败先关面板再报错', () => {
   const s = read('js/cmdk.js');
   /* 锁的是：run() 先 close() 再执行/捕错。
    * 顺序反了的话，命令抛错时面板还盖在界面上，用户以为卡死。 */
-  const m = s.match(/function run\(cmd\)\s*\{[\s\S]{0,260}?\n  \}/);
+  const m = s.match(/function run\(cmd\)\s*\{[\s\S]{0,600}?\n\s{2,6}\}/);
   assert.ok(m, '应存在 run(cmd)');
   const body = m[0];
   const iClose = body.indexOf('close()');
@@ -172,6 +172,38 @@ t('CM14 软件库条目不能遮住 en() 判定函数（真实事故）', () => 
   /* 锁的是：软件库条目确实进了面板（否则这条断言会在功能被删掉时仍绿）。 */
   assert.ok(/function\s+appCommands\s*\(/.test(s) && /@app:/.test(s),
     '软件库条目（@app:）必须由 appCommands 生成');
+});
+
+t('CM15 需求词推荐进入命令面板但不直接安装', () => {
+  const s = read('js/cmdk.js');
+  const lazy = read('js/lazy-libs.js');
+  /* 锁的是：需求推荐从命令面板漏接（搜不到、点了没反应）。 */
+  assert.ok(/function\s+intentCommands\s*\(/.test(s), '需要有 intentCommands 生成需求推荐条目');
+  /* 锁的是：条目 id 前缀漂移导致路由分支失效。 */
+  assert.ok(/@intent:/.test(s), '需求推荐命令 id 应以 @intent: 开头');
+  /* 锁的是：命令面板另起一套搜索词表，与软件库/首页结果不一致。 */
+  assert.ok(/(?:IntentCatalog|IC)\.search/.test(s), '需求推荐必须复用意图目录的 search');
+  /* 锁的是：点击推荐后不跳转软件库，用户以为没反应。 */
+  assert.ok(/IntentUI\.(openApp|openSearch)/.test(s), '需求推荐应跳转到软件库详情或搜索结果');
+  /* 锁的是：命令面板绕过「先看详情再确认」直接调安装 IPC。 */
+  assert.ok(!/SUPER\.INSTALL/.test(s), '命令面板不能直接调安装通道');
+  /* 锁的是：懒加载组漏了意图目录或跳转模块，打开面板时 IntentUI 未定义。 */
+  assert.ok(/intentSearch:\s*\[[^\]]*intent-catalog\.js[^\]]*intent-ui\.js/.test(lazy), '首页搜索应通过 intentSearch 懒加载意图目录与卡片');
+  /* 锁的是：命令面板懒加载组漏配意图模块，点击条目静默失败。 */
+  assert.ok(/cmdk:\s*\[[^\]]*intent-catalog\.js[^\]]*intent-ui\.js/.test(lazy), '命令面板懒加载组需要意图目录与跳转模块');
+});
+
+t('CM16 首页搜索无工具命中时升级为外部软件推荐', () => {
+  const views = read('js/app-views.js');
+  /* 锁的是：首页搜索没有懒加载意图推荐组，JS 未加载时永远找不到外部软件。 */
+  assert.ok(/ensureIntentSearch/.test(views), '首页搜索需懒加载 intentSearch 组');
+  /* 锁的是：首页搜索接了渲染却忘了查意图目录，推荐区永远为空。 */
+  assert.ok(/IntentCatalog\.search/.test(views), '首页搜索需查询意图目录');
+  /* 锁的是：首页搜索查询了意图却不展示推荐卡片。 */
+  assert.ok(/IntentUI\.renderMatches/.test(views), '首页搜索需渲染外部软件推荐卡片');
+  /* 锁的是：无内置工具命中时落回空态，把用户挡在外面（应先展示外部推荐）。 */
+  assert.ok(/if\s*\(intentMatches\.length\)\s*\{[\s\S]{0,180}appendIntentSection/.test(views),
+    '没有内置工具命中但有外部推荐时，应先展示推荐而不是只显示空态');
 });
 
 done();

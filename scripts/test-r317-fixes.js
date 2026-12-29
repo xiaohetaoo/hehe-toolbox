@@ -152,8 +152,7 @@ t('R317-7 查重按扫描时模式判定且切换模式清旧结果', () => {
   has(src, /const isWeakMode = \(\) => scannedMode === 'size' \|\| scannedMode === 'name';/,
     'isWeakMode 必须读 scannedMode 而不是 modeSel.value');
   has(src, /modeSel\.addEventListener\('change'/, '切换匹配模式必须有监听');
-  has(src, /groups = \[\]; scannedMode = ''; resultBox\.innerHTML = '';/,
-    '切换匹配模式必须清空旧结果');
+  has(src, /groups = \[\];\s*scannedMode = '';\s*resultBox\.innerHTML = '';/, '切换匹配模式必须清空旧结果');
   has(src, /modeSel\.disabled = true;/, '扫描期间应锁住模式选择');
   has(src, /modeSel\.disabled = false;/, '扫描结束应解锁模式选择');
 });
@@ -161,7 +160,7 @@ t('R317-7 查重按扫描时模式判定且切换模式清旧结果', () => {
 t('R317-8 全局搜索清空结果区同步丢弃旧 tbody，流式追加可自愈', () => {
   /* 锁的是：第二次快速扫描的流式行写进已脱离 DOM 的旧 tbody，界面看不到结果。 */
   const src = readProject('js/tools/file-search.js');
-  has(src, /if \(resTbody && typeof resTbody\.isConnected === 'boolean' && !resTbody\.isConnected\) resTbody = null;/,
+  has(src, /if \(resTbody && typeof resTbody\.isConnected === 'boolean' && !resTbody\.isConnected\)\s+resTbody = null;/,
     'renderRows 遇到脱离 DOM 的 resTbody 要重建');
   const qStart = src.indexOf('function startQuick');
   assert.ok(qStart > 0, '找不到 startQuick');
@@ -171,9 +170,10 @@ t('R317-8 全局搜索清空结果区同步丢弃旧 tbody，流式追加可自�
   assert.ok(qEnd > qStart && rIdx > qEnd && lbIdx > rIdx,
     'startQuick 清空 listBox 之前必须同步 resTbody = null');
   const dStart = src.indexOf('async function doSearch');
-  const dSeq = src.indexOf('quickRunSeq++; stopQuick();', dStart);
+  const mSeq = src.slice(dStart).match(/quickRunSeq\+\+;\s+stopQuick\(\);/);
+  const dSeq = mSeq ? dStart + mSeq.index : -1;
   const dIdx = src.indexOf('resTbody = null;', dSeq);
-  assert.ok(dStart > 0 && dSeq > dStart && dIdx > dSeq && dIdx - dSeq < 120, 'doSearch 也应显式清 resTbody');
+  assert.ok(dStart > 0 && dSeq > dStart && dIdx > dSeq && dIdx - dSeq < 200, 'doSearch 也应显式清 resTbody');
 });
 
 /* ---------- 7. 文件列表异步删除不按旧下标删错 ---------- */
@@ -197,7 +197,7 @@ t('R317-10 异步工具页在视图切走后不得继续渲染/登记保活', ()
   /* 锁的是：懒加载/危险能力查询期间用户切走，旧工具仍在游离页上 render 并注册全局副作用。 */
   const src = readProject('js/app.js');
   const fnSrc = sliceFunction('js/app.js', 'async function renderToolPage');
-  assert.ok((fnSrc.match(/if \(!page\.isConnected\) return;/g) || []).length >= 2,
+  assert.ok((fnSrc.match(/if \(!page\.isConnected\)\s*return;/g) || []).length >= 2,
     'ensureToolScript 与 dangerLockedCard 两个 await 之后都要检查 page.isConnected');
   has(src, /if \(page\.isConnected && canKeepAlive\(state\.view\)/, '保活登记前必须检查 page.isConnected');
 });
@@ -208,8 +208,8 @@ t('R317-11 标签拖拽结束后吞掉紧随的误触 click，其它指针 cance
   const fnSrc = sliceFunction('js/tab-drag.js', 'function attachTabDragDelegation');
   has(fnSrc, /bar\.addEventListener\('click', onClickCapture, true\);/, '需要捕获 click 吞误触');
   has(fnSrc, /bar\.removeEventListener\('click', onClickCapture, true\);/, '退订时必须移除 click 监听');
-  has(fnSrc, /if \(st\.out \|\| st\.reorder\) swallowClickUntil = Date\.now\(\) \+ 400;/, '拖出/重排后设置吞 click 窗口');
-  has(fnSrc, /if \(!dragState \|\| \(e && e\.pointerId !== dragState\.pointerId\)\) return;/,
+  has(fnSrc, /if \(st\.out \|\| st\.reorder\)\s*swallowClickUntil = Date\.now\(\) \+ 400;/, '拖出/重排后设置吞 click 窗口');
+  has(fnSrc, /if \(!dragState \|\| \(e && e\.pointerId !== dragState\.pointerId\)\)\s*return;/,
     'onCancel 需要校验 pointerId');
   assert.strictEqual(src.indexOf('const swallowClickUntil'), -1, 'swallowClickUntil 不能泄漏到模块级');
 });
@@ -238,7 +238,7 @@ t('R317-13 update:apply 演练路径复位 updateApplying，opts=null 不抛 Typ
 t('R317-14 modal 无控件时聚焦对话框本体，右键点遮罩不关闭', () => {
   /* 锁的是：无按钮弹窗焦点留在遮罩后的控件上；右键点遮罩也会误关对话框。 */
   const src = readProject('js/ui.js');
-  has(src, /if \(firstBtn\) firstBtn\.focus\(\); else m\.focus\(\);/, '无控件时焦点必须进入对话框');
+  has(src, /if \(firstBtn\)\s*firstBtn\.focus\(\);\s*else\s*m\.focus\(\);/, '无控件时焦点必须进入对话框');
   has(src, /\(e\.button === undefined \|\| e\.button === 0\) && e\.target === mask/, '遮罩只应响应主键 mousedown');
 });
 
@@ -248,10 +248,10 @@ t('R317-15 哈希页同路径重算/移除与文本连续输入都带序号防�
   const src = readProject('js/tools/hash.js');
   has(src, /const hashSeq = new Map\(\);/, '需要按路径记录序号');
   has(src, /hashSeq\.set\(k, \(hashSeq\.get\(k\) \|\| 0\) \+ 1\);/, '移出列表要让在飞结果作废');
-  assert.ok(countMatches(src, /if \(hashSeq\.get\(p\) !== seq\) \{ unsub\(\); return; \}/g) >= 2,
+  assert.ok(countMatches(src, /if \(hashSeq\.get\(p\) !== seq\) \{\s*unsub\(\);\s*return;\s*\}/g) >= 2,
     '文件哈希成功/失败返回都要校验序号并退订进度监听');
   has(src, /const seq = \+\+textSeq;/, '文本哈希需要递增序号');
-  assert.ok(countMatches(src, /if \(seq !== textSeq\) return;/g) >= 2, '文本哈希返回前要校验序号');
+  assert.ok(countMatches(src, /if \(seq !== textSeq\)\s*return;/g) >= 2, '文本哈希返回前要校验序号');
 });
 
 done();

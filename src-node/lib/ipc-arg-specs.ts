@@ -111,6 +111,8 @@ export const ARG_SPECS = {
   'SUPER.OPEN': 's s? s?',
   'SUPER.OPEN_WITH_DIALOG': 's',
   'SUPER.INSTALL': 's',
+  'SUPER.INSTALL_CANCEL': 's',
+  'SUPER.OPEN_APP': 's',
 
   /* ---- 文件搜索 ---- */
   'SEARCH.ENV': 's',

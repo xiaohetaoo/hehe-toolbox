@@ -81,13 +81,13 @@ t('OCR2 批量 OCR 仍保留超时归因与 finally 复位', () => {
    * 按钮（取消后按钮可回用）。复位丢了表现为「第二次点开始没反应」。 */
   /* 锁的是：v0.9 后期给批量识别加了批次序号，finally 只在当前批复位；
    * 旧批不能把新批的按钮/进度关掉。复位本身仍必须存在。 */
-  assert.ok(/if \(myRun === ocrSeq\) \{ running = false; prog\.hide\(\); ocrStopBtn\.disabled = true;(?: ocrRunBtn\.disabled = false;)?/.test(src)
-    && /finally \{[\s\S]{0,400}?terminateWorker\(w\);/.test(src),
+  assert.ok(/if \(myRun === ocrSeq\) \{\s*running = false;\s*prog\.hide\(\);\s*ocrStopBtn\.disabled = true;(?:\s*ocrRunBtn\.disabled = false;)?/.test(src)
+    && /finally \{[\s\S]{0,600}?terminateWorker\(w\);/.test(src),
     'finally 复位不见了（应同时复位 running / prog / 停止按钮，并终止本轮 worker）');
   /* 锁的是：改为显式持有 worker 后，停止/离页必须真的 terminate，
    * 否则「可取消」只是不再开始下一张，当前页仍会跑完。 */
   assert.ok(/async function startWorker\([\s\S]{0,260}?createWorker\(runLang, 1, TESS_OPTS\)/.test(src)
-    && /function cancelWork\(\) \{[\s\S]{0,280}?terminateWorker\(w\);/.test(src),
+    && /function cancelWork\(\) \{[\s\S]{0,600}?terminateWorker\(w\);/.test(src),
     '没有显式创建并持有可终止的 OCR worker');
 });
 

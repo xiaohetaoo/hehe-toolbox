@@ -46,10 +46,10 @@ t('R247-03 收取剪贴板图片能暂存为图片结果并渲染缩略图', () 
 t('R247-04 任务中心换宿主或面板脱离文档时不会卡死开关', () => {
   /* 锁的是：切语言整壳重建后旧 panelEl 仍非空且脱离文档，
    * 第一次点图标只执行 closePanel、什么都不显示。 */
-  assert.ok(/closePanel\(\);\s*\n\s*if \(wrapEl && wrapEl\.parentElement\) wrapEl\.remove\(\)/.test(JS),
+  assert.ok(/closePanel\(\);\s*\n\s*if \(wrapEl && wrapEl\.parentElement\)\s*\{?\s*wrapEl\.remove\(\);?/.test(JS),
     'mount 换宿主前没有关闭旧面板');
   /* 锁的是：render 没有丢弃已脱离文档的面板。 */
-  assert.ok(/if \(panelEl && !panelEl\.isConnected\) closePanel\(\)/.test(JS),
+  assert.ok(/if \(panelEl && !panelEl\.isConnected\)\s*\{?\s*closePanel\(\);?/.test(JS),
     'render 没有丢弃已脱离文档的面板');
 });
 
@@ -85,7 +85,7 @@ t('R247-08 设置页数据区：阶段名本地化、导出文案与空包导入
   /* 锁的是：启动报告直接显示 main-start / dom-content-loaded 等英文阶段名。 */
   assert.ok(/STAGE_KEYS\[r\.name\]/.test(LIB), '阶段名没有走词条映射');
   /* 锁的是：启动报告分母不能用最后一行（可能为 0）。 */
-  assert.ok(/SR\.totalMs\(marks\)/.test(LIB), '启动报告分母没有改用 totalMs');
+  assert.ok(/SR\.totalMs\(marks(?:\s*\|\|\s*\[\])?\)/.test(LIB), '启动报告分母没有改用 totalMs');
   /* 锁的是：导出超限仍复用「拒绝导入」文案。 */
   assert.ok(/migrate\.errExportLarge/.test(LIB) && !/toast\(T\('migrate\.errLarge'\), 'warn'/.test(LIB),
     '导出超限仍复用「拒绝导入」文案');

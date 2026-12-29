@@ -26,13 +26,13 @@ t('KC2 shouldKillJob 在判据缺失时返回 true（保守杀掉）', () => {
   /* 锁的是：没判据时返回 false —— 任务留在后台但没人能停。
    * 只能源码断言：这是防御性分支，要构造 JobQueue 不存在的浏览器环境。 */
   const seg = boot.slice(boot.indexOf('function shouldKillJob'), boot.indexOf('function shouldKillJob') + 700);
-  assert.ok(/if \(!Q \|\| typeof Q\.continuesOnLeave !== 'function'\) return true/.test(seg),
+  assert.ok(/if \(!Q \|\| typeof Q\.continuesOnLeave !== 'function'\)\s*return true/.test(seg),
     '判据缺失时没有保守返回 true');
 });
 
 t('KC3 shouldKillJob 对空 id 返回 false', () => {
   /* 锁的是：jobId 为 null 时也去杀 —— 会向主进程发一个无意义的 kill。 */
-  assert.ok(/if \(!jobId\) return false/.test(boot), '空 id 没短路');
+  assert.ok(/if \(!jobId\)\s*return false/.test(boot), '空 id 没短路');
 });
 
 t('KC4 bootstrapPageLifecycle 自动注入分级判据', () => {

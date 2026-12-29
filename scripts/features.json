@@ -249,6 +249,7 @@
       "js/app.js",
       "js/tab-keys.js",
       "js/ui.js",
+      "js/ui-pane.js",
       "js/ui-files.js",
       "js/registry.js",
       "js/cmdk.js",
@@ -284,7 +285,8 @@
       "test-card-menu.js",
       "test-all-tools-render.js",
       "test-tools-render-unit.js",
-      "test-onboarding-state.js"
+      "test-onboarding-state.js",
+      "test-convert-layout-behavior.js"
     ]
   },
   "i18n": {
@@ -466,6 +468,8 @@
       "ipc/ctx.js",
       "js/tools/win-layout.js",
       "lib/app-groups.js",
+      "lib/intent-catalog.js",
+      "js/intent-ui.js",
       "lib/diag-report.js",
       "js/tools/app-library.js",
       "js/tools/feedback.js",
@@ -486,6 +490,10 @@
       "test-startup-inventory.js",
       "test-restore-point.js",
       "test-app-groups.js",
+      "test-catalog-install-flow.js",
+      "test-intent-catalog.js",
+      "test-intent-ui.js",
+      "test-app-library-e2e.js",
       "test-diag-report.js",
       "test-newcomer-tools.js"
     ]
@@ -513,7 +521,10 @@
       "test-mojibake*",
       "test-structured-*",
       "test-convert-tools.js",
-      "test-text-tools-behavior.js"
+      "test-text-tools-behavior.js",
+      "test-text-codec-behavior.js",
+      "test-text-codec-unicode.js",
+      "test-pure-ts-batch3.js"
     ]
   },
   "clip": {
@@ -625,6 +636,7 @@
       "lib/drop-route.js",
       "lib/file-kind.js",
       "lib/app-catalog.js",
+      "lib/app-installer.js",
       "lib/dependency-catalog.js",
       "lib/open-check.js",
       "ipc/file-actions.js"
@@ -641,7 +653,8 @@
       "test-super-ipc.js",
       "test-fs-open-path.js",
       "test-open-check.js",
-      "test-dependency-catalog.js"
+      "test-dependency-catalog.js",
+      "test-app-installer.js"
     ]
   },
   "paths": {
@@ -677,7 +690,11 @@
       "test-store-*",
       "test-single-instance.js",
       "test-crash-log*",
-      "test-update-*"
+      "test-update-*",
+      "test-main-lifecycle-module.js",
+      "test-main-desktop-module.js",
+      "test-main-store-runtime-module.js",
+      "test-main-window-shell-module.js"
     ]
   },
   "schedule": {
@@ -738,6 +755,7 @@
       "lib/lan-scan.js",
       "lib/sensitive.js",
       "js/ui.js",
+      "js/ui-pane.js",
       "js/ui-files.js",
       "js/tools/office.js",
       "js/tools/media/audio-cut.js",
@@ -778,6 +796,7 @@
       "test-hash-worker.js",
       "test-state-machine.js",
       "test-flow-state-machines.js",
+      "test-ui-display-matrix.js",
       "test-vtable-e2e.js"
     ]
   }

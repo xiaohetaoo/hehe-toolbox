@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
-const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
+const { build, readCoreList, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_I18N_ZH, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS } = require('./build-renderer');
 const { readText } = require('./lib/harness');
 const ROOT = path.resolve(__dirname, '..');
 let pass = 0, fail = 0;
@@ -68,6 +68,21 @@ t('B6 英文词典分片存在、与源码同步且不进入首屏 bundle', () =
   /* 锁的是：拆分脚本把英文半区切丢了，英文用户看不到任何英文文案。 */
   assert.ok(en.includes('HeHe Toolbox'), '英文分片缺少 app.name 等英文词条');
   assert.ok(Buffer.byteLength(en) <= 64 * 1024, '英文词典分片 ' + Buffer.byteLength(en) + ' 字节超出 64 KiB 预算');
+});
+
+t('B8 中文词典按首屏拆分：核心包只留核心词条，补充分片与源码同步', () => {
+  assert.ok(fs.existsSync(OUT_I18N_ZH), '缺少 dist-renderer/i18n-zh-extra.js，先运行 npm run build:renderer');
+  const before = readText('dist-renderer/i18n-zh-extra.js');
+  const r = build();
+  const after = readText('dist-renderer/i18n-zh-extra.js');
+  assert.strictEqual(sha(Buffer.from(before)), sha(Buffer.from(after)), 'dist-renderer/i18n-zh-extra.js 已过期：改了词典却没重新 build:renderer');
+  const core = readText('dist-renderer/core.min.js');
+  /* 锁的是：中文词典整份又打回首屏核心包，拆包白做。 */
+  assert.ok(core.includes('zhSplit'), '核心包缺少中文词典拆分标记');
+  assert.ok(after.includes('zhComplete') && after.includes('I18N_DICT'), '中文补充分片缺少词典合并逻辑');
+  assert.ok(r.i18nZhCoreKeys >= 120, '首屏中文核心词条数异常偏少：' + r.i18nZhCoreKeys);
+  assert.ok(r.i18nZhExtraKeys >= 400, '中文补充分片词条数异常偏少：' + r.i18nZhExtraKeys);
+  assert.ok(Buffer.byteLength(after) <= 48 * 1024, '中文词典分片 ' + Buffer.byteLength(after) + ' 字节超出 48 KiB 预算');
 });
 
 t('B7 样式包存在、与源码同步、无残留 @import 且不超预算', () => {

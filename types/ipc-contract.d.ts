@@ -47,6 +47,7 @@ export interface IpcEventMap {
 export interface IpcBridge {
   invoke<C extends keyof IpcInvokeMap>(channel: C, ...args: IpcInvokeMap[C]['args']): Promise<IpcResult<IpcInvokeMap[C]['result']>>;
   invoke(channel: string, ...args: unknown[]): Promise<IpcResult<unknown>>;
+  bootSnapshot(): Promise<unknown>;
   on<E extends keyof IpcEventMap>(event: E, cb: (payload: IpcEventMap[E]) => void): () => void;
   on(event: string, cb: (payload: unknown) => void): () => void;
   getPathForFile(file: File): string;

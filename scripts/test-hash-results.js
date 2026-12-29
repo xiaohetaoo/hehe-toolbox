@@ -33,7 +33,8 @@ t('3a hash 用 Map 存结果，并通过 rowEnd 回填', () => {
    * 缺陷形态是**算完之后**把结果块 append 到一开始抓住的那个 row 变量 ——
    * 所以只检查收尾那几句（progress.remove() 之后）。 */
   const i = code.indexOf('async function hashFile');
-  const seg = code.slice(i, i + 2400);
+  const end = code.indexOf('const fileCard', i);
+  const seg = code.slice(i, end > i ? end : i + 6000);
   const tail = seg.slice(seg.indexOf('progress.remove()'));
   /* 锁的是：「3a hash 用 Map 存结果，并通过 rowEnd 回填」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），

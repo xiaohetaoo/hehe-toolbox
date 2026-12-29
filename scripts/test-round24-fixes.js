@@ -135,7 +135,7 @@ const envm = js('js/tools/env-manager.js');
 t('R24-31 确认框返回后二次判 busy', () => {
   /* 锁的是：R24-31 两次安装都在 confirmBox 前通过 busy 检查。 */
   const after = envm.split('confirmBox').slice(1).join('confirmBox');
-  assert.ok(after.includes('if (busy) return'));
+  assert.ok(/if \(busy\)\s+return/.test(after));
 });
 const imgc = js('js/tools/media/img-compress.js');
 t('R24-32 MKDIR 失败会中止并提示', () => {

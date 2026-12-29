@@ -14,6 +14,7 @@ const OUT_HTML = path.join(ROOT, 'index.bundled.html');
 const OUT_DIR = path.join(ROOT, 'dist-renderer');
 const OUT_JS = path.join(OUT_DIR, 'core.min.js');
 const OUT_I18N_EN = path.join(OUT_DIR, 'i18n-en.js');
+const OUT_I18N_ZH = path.join(OUT_DIR, 'i18n-zh-extra.js');
 const OUT_CSS = path.join(OUT_DIR, 'app.min.css');
 const SRC_CSS = path.join(ROOT, 'css', 'app.css');
 const CSS_BUDGET_BYTES = 240 * 1024;
@@ -37,14 +38,17 @@ function readCoreList(html) {
  * 打包时把 en 半区抽到 dist-renderer/i18n-en.js，首屏 bundle 只带 zh。
  * 英文界面在启动读取/切换语言前 await i18n.ensureLang('en') 再执行。 */
 function splitI18nSource(src) {
-  const enMark = '\n  en: {\n';
-  const tailMark = '\n  }\n};\n';
-  const i = src.indexOf(enMark);
-  const j = src.lastIndexOf(tailMark);
   const start = src.indexOf('const DICT = {');
-  if (i < 0 || j < i || start < 0) throw new Error('i18n-dict.js 结构变化，无法拆分中英词典');
-  const zh = src.slice(start, i) + '\n};';
-  const enBody = src.slice(i + enMark.length, j);
+  if (start < 0) throw new Error('i18n-dict.js 结构变化，无法拆分中英词典');
+  const enMatch = /\n[ \t]*en:[ \t]*\{\r?\n/.exec(src.slice(start));
+  if (!enMatch) throw new Error('i18n-dict.js 结构变化，无法拆分中英词典');
+  const enStart = start + enMatch.index;
+  const enBodyStart = enStart + enMatch[0].length;
+  const rest = src.slice(enBodyStart);
+  const tailMatch = /\n[ \t]*\}[ \t]*\r?\n[ \t]*\};/.exec(rest);
+  if (!tailMatch) throw new Error('i18n-dict.js 结构变化，无法拆分中英词典');
+  const enBody = rest.slice(0, tailMatch.index);
+  const zh = src.slice(start, enStart) + '\n};';
   const zhCode = "(function(root){\n'use strict';\n" + zh
     + "\nroot.I18N_DICT = DICT;\nif (typeof module === 'object' && module.exports) module.exports = DICT;\n"
     + "})(typeof window !== 'undefined' ? window : globalThis);";
@@ -52,6 +56,56 @@ function splitI18nSource(src) {
     + enBody + "\n};\nif (typeof module === 'object' && module.exports) module.exports = DICT;\n"
     + "})(typeof window !== 'undefined' ? window : globalThis);";
   return { zhCode, enCode };
+}
+
+/* R465：中文词典也按首屏需要拆分。运行时动态拼键的前缀（accent.*）与
+ * 少量映射表集中读取的前缀（jobs.*）整体留在首屏，其余核心脚本里出现过的
+ * 字面量键逐条保留；设置、超管、剪贴板等懒加载页面专用的中文词条移到
+ * dist-renderer/i18n-zh-extra.js，在首帧后预取且任何懒脚本执行前保证就绪。 */
+function loadI18nDict() {
+  const dictPath = path.join(ROOT, 'js', 'i18n-dict.js');
+  delete require.cache[require.resolve(dictPath)];
+  const dict = require(dictPath);
+  if (!dict || !dict.zh || !dict.en) throw new Error('i18n-dict.js 结构异常，缺少 zh/en');
+  return dict;
+}
+
+function collectCoreZhKeys(dictZh, sources) {
+  const keys = new Set();
+  const re = /(['"])([A-Za-z][\w-]*(?:\.[\w-]+)+)\1/g;
+  for (const src of sources) {
+    let m;
+    while ((m = re.exec(src))) {
+      if (Object.prototype.hasOwnProperty.call(dictZh, m[2])) keys.add(m[2]);
+    }
+  }
+  for (const key of Object.keys(dictZh)) {
+    if (key.startsWith('accent.') || key.startsWith('jobs.')) keys.add(key);
+  }
+  return keys;
+}
+
+function buildZhSplit(dictZh, coreKeys) {
+  const core = {};
+  const extra = {};
+  for (const key of Object.keys(dictZh)) {
+    if (coreKeys.has(key)) core[key] = dictZh[key];
+    else extra[key] = dictZh[key];
+  }
+  const zhCode = "(function(root){\n'use strict';\nconst DICT = { zh: "
+    + JSON.stringify(core)
+    + ", zhSplit: true, zhComplete: false };\nroot.I18N_DICT = DICT;\n"
+    + "if (typeof module === 'object' && module.exports) module.exports = DICT;\n"
+    + "})(typeof window !== 'undefined' ? window : globalThis);";
+  const extraCode = "(function(root){\n'use strict';\n"
+    + "const D = root.I18N_DICT || (root.I18N_DICT = { zh: {} });\n"
+    + "if (!D.zh) D.zh = {};\n"
+    + "const E = " + JSON.stringify(extra) + ";\n"
+    + "for (const k in E) { if (!Object.prototype.hasOwnProperty.call(D.zh, k)) D.zh[k] = E[k]; }\n"
+    + "D.zhComplete = true;\n"
+    + "if (typeof module === 'object' && module.exports) module.exports = D;\n"
+    + "})(typeof window !== 'undefined' ? window : globalThis);";
+  return { zhCode, extraCode, core, extra };
 }
 
 function bundleCss() {
@@ -88,16 +142,20 @@ function build() {
     if (!fs.existsSync(path.join(ROOT, rel))) throw new Error('核心脚本不存在：' + rel);
   }
   let enCode = '';
-  const parts = list.map((rel) => {
-    const src = readLf(path.join(ROOT, rel));
+  let zhSplit = null;
+  const dict = loadI18nDict();
+  const sources = list.map((rel) => ({ rel, src: readLf(path.join(ROOT, rel)) }));
+  const coreTexts = sources.filter((item) => item.rel !== 'js/i18n-dict.js').map((item) => item.src);
+  const parts = sources.map(({ rel, src }) => {
     if (rel === 'js/i18n-dict.js') {
       const split = splitI18nSource(src);
       enCode = split.enCode;
-      return split.zhCode;
+      zhSplit = buildZhSplit(dict.zh, collectCoreZhKeys(dict.zh, coreTexts));
+      return zhSplit.zhCode;
     }
     return src;
   });
-  if (!enCode) throw new Error('首屏清单缺少 js/i18n-dict.js，无法生成英文词典分片');
+  if (!enCode || !zhSplit) throw new Error('首屏清单缺少 js/i18n-dict.js，无法生成词典分片');
   const raw = parts.join('\n;\n');
   const out = esbuild.transformSync(raw, {
     minify: true,
@@ -118,6 +176,14 @@ function build() {
   }).code;
   if (!enOut) throw new Error('英文词典分片输出为空');
   fs.writeFileSync(OUT_I18N_EN, lf('/* 自动生成：node scripts/build-renderer.js；英文词典按需加载分片，勿手改 */\n' + enOut + '\n'), 'utf8');
+  const zhExtraOut = esbuild.transformSync(zhSplit.extraCode, {
+    minify: true,
+    target: 'es2022',
+    charset: 'utf8',
+    legalComments: 'none',
+  }).code;
+  if (!zhExtraOut) throw new Error('中文词典补充分片输出为空');
+  fs.writeFileSync(OUT_I18N_ZH, lf('/* 自动生成：node scripts/build-renderer.js；中文词典按需补充分片，勿手改 */\n' + zhExtraOut + '\n'), 'utf8');
   const cssResult = bundleCss();
 
   /* 生成 index.bundled.html：去掉所有首屏 <script src>，在原第一个脚本位置放 bundle。
@@ -160,6 +226,8 @@ function build() {
   return {
     list, bytes: Buffer.byteLength(content), rawBytes: Buffer.byteLength(raw), html: bundled,
     preloadBytes: Buffer.byteLength(preloadCode), i18nEnBytes: Buffer.byteLength(enOut),
+    i18nZhBytes: Buffer.byteLength(zhExtraOut), i18nZhCoreKeys: Object.keys(zhSplit.core).length,
+    i18nZhExtraKeys: Object.keys(zhSplit.extra).length,
     cssBytes: cssResult.bytes, cssRawBytes: cssResult.rawBytes,
   };
 }
@@ -174,6 +242,9 @@ if (require.main === module) {
     console.log('已生成 preload.bundle.js（' + (r.preloadBytes / 1024).toFixed(1) + ' KB），供 sandbox:true 窗口加载');
     console.log('已生成样式包 dist-renderer/app.min.css（' + (r.cssBytes / 1024).toFixed(1) + ' KB，原始 '
       + (r.cssRawBytes / 1024).toFixed(1) + ' KB）');
+    console.log('词典分片：英文 ' + (r.i18nEnBytes / 1024).toFixed(1) + ' KB；中文补充 '
+      + (r.i18nZhBytes / 1024).toFixed(1) + ' KB（首屏保留 ' + r.i18nZhCoreKeys + ' 键，拆分 '
+      + r.i18nZhExtraKeys + ' 键）');
     const sha = crypto.createHash('sha256').update(fs.readFileSync(OUT_JS)).digest('hex').slice(0, 12);
     console.log('bundle sha256:' + sha);
   } catch (e) {
@@ -182,4 +253,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, readCoreList, splitI18nSource, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS };
+module.exports = { build, readCoreList, splitI18nSource, OUT_JS, OUT_HTML, OUT_PRELOAD, OUT_I18N_EN, OUT_I18N_ZH, OUT_CSS, BUDGET_BYTES, CSS_BUDGET_BYTES, MAX_SCRIPTS };

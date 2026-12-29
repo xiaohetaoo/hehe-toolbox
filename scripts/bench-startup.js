@@ -83,6 +83,10 @@ const METRICS = [
   ['store-loaded', '配置读取完成'],
   ['ready-to-show', '主窗首帧就绪'],
   ['renderer-loaded', '渲染层 did-finish-load'],
+  ['core-eval-end', '渲染层核心脚本执行完成'],
+  ['dom-content-loaded', '渲染层 DOMContentLoaded 开始处理'],
+  ['shell-built', '应用外壳构建完成'],
+  ['snapshot-resolved', '启动快照解析完成'],
   ['home-rendered', '首页首次渲染'],
   ['home-interactive', '首页异步收尾完成'],
 ];
@@ -90,6 +94,11 @@ const METRICS = [
 /* 由打点差值得到的细分阶段耗时，便于定位启动瓶颈；不写入原始打点文件。 */
 const DERIVED = [
   ['window-to-ready', 'window-created', 'ready-to-show', '建窗到首帧就绪'],
+  ['window-to-core', 'window-created', 'core-eval-end', '建窗到核心脚本执行完成'],
+  ['core-to-dcl', 'core-eval-end', 'dom-content-loaded', '核心脚本到 DOM 就绪'],
+  ['dcl-to-shell', 'dom-content-loaded', 'shell-built', 'DOM 就绪到外壳构建完成'],
+  ['shell-to-snapshot', 'shell-built', 'snapshot-resolved', '外壳到启动快照落地'],
+  ['snapshot-to-rendered', 'snapshot-resolved', 'home-rendered', '快照落地到首页渲染'],
   ['ready-to-home', 'ready-to-show', 'home-rendered', '首帧到首页渲染'],
   ['home-to-interactive', 'home-rendered', 'home-interactive', '渲染到可交互收尾'],
   ['total-to-interactive', 'main-start', 'home-interactive', '主进程起到首页可交互'],

@@ -29,6 +29,7 @@ const harness = require('./lib/harness');
 const SRC = harness.readText('lib/settings-sections.js') + '\n' + fs.readFileSync(path.join(ROOT, 'lib', 'settings-panel.js'), 'utf8');
 const stripped = harness.stripComments(SRC);
 const depsStripped = harness.stripComments(harness.readText('lib/settings-deps.js'));
+const catalogFlowStripped = harness.stripComments(harness.readText('lib/catalog-install-flow.js'));
 
 /* ---- 加载模块到受控环境 ---- */
 function load() {
@@ -143,7 +144,7 @@ t('SP10 index.html 引入了 settings-panel.js 且在 app.js 之前', () => {
     ['lib/file-kind.js', 'lib/app-catalog.js', 'lib/super-drop-prefs.js',
       'lib/config-bundle.js', 'lib/env-health.js', 'lib/startup-report.js', 'lib/dependency-catalog.js',
       'lib/settings-spec.js', 'lib/tray-actions.js', 'lib/settings-format.js', 'lib/onboarding-state.js',
-      'lib/onboarding-entry.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-feedback.js', 'lib/settings-sections.js', 'lib/settings-panel.js', 'js/onboarding.js']);
+      'lib/onboarding-entry.js', 'lib/settings-extra-pure.js', 'lib/settings-extra.js', 'lib/settings-deps.js', 'lib/settings-feedback.js', 'lib/catalog-install-flow.js', 'lib/settings-sections.js', 'lib/settings-panel.js', 'js/onboarding.js']);
   for (const f of ['settings-spec.js', 'tray-actions.js', 'settings-format.js', 'dependency-catalog.js']) {
     /* 锁的是：设置页专用库被重新放回首屏，拖慢冷启动。 */
     assert.ok(!html.includes('<script src="lib/' + f + '">'), f + ' 应延迟到首次打开设置时加载');
@@ -189,7 +190,7 @@ t('SP14 依赖安装页复用既有检测/安装通道，并为压缩包列出�
   /* 锁的是：依赖页另写一套 FFmpeg 下载参数，与工具页版本/源漂移。 */
   assert.ok(/FFMPEG\.DOWNLOAD/.test(depsStripped), '依赖页没有复用 FFmpeg 下载通道');
   /* 锁的是：依赖页另写一套 winget 安装器，与超级拖拽的安装结果分叉。 */
-  assert.ok(/SUPER\.INSTALL/.test(stripped), '依赖页没有复用软件安装通道');
+  assert.ok(/SUPER\.INSTALL/.test(catalogFlowStripped), '依赖页没有复用软件安装通道');
   /* 锁的是：压缩包卡退回只显示 7-Zip，Bandizip/360压缩 用户看不到。 */
   assert.ok(/sdg-app-row/.test(depsStripped), '压缩包卡没有渲染可选软件行');
   /* 锁的是：压缩包备选只是文字，没有接入安装按钮，未安装时用户无补救入口。 */
@@ -302,7 +303,7 @@ t('SP21 超级拖拽设置页可重新检测，偏好读取失败时不开放重
   assert.ok(/const refreshBtn = btn\((?:T\()?'settings\.depsRefresh'\)?/.test(depsStripped),
     '超级拖拽设置页缺少重新检测按钮');
   /* 锁的是：偏好读取失败时仍允许恢复默认，会把读不到的原偏好清空。 */
-  assert.ok(/if \(!prefReadOk\) resetBtn\.disabled = true/.test(depsStripped),
+  assert.ok(/if \(!prefReadOk\)\s*resetBtn\.disabled = true/.test(depsStripped),
     '偏好读取失败时仍允许恢复默认，可能覆盖原设置');
   /* 锁的是：恢复默认是破坏性操作，没有二次确认容易被误点。 */
   assert.ok(/confirmBox\(\{[\s\S]*?settings\.superDropReset/.test(depsStripped),

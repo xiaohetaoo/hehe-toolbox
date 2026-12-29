@@ -88,10 +88,10 @@ t('DM6 真实实现里必须有对应的三条判据（防复刻分叉）', () =
   /* 锁的是：真实实现的拼装逻辑被改（删了 null 判断、或改成 push(v || '')），
    * 而这里复刻没跟上 —— 那样本文件的用例就成了测一份过时的副本，
    * 永远绿但毫无意义。 */
-  assert.ok(src.includes('if (v == null) continue;'),
+  assert.ok(/if \(v == null\)\s+continue;/.test(src),
     '真实实现里缺少 null 跳过判断');
   /* 锁的是：删除判据被删 —— 用户选了「删除」但结果里还留着那一行。 */
-  assert.ok(src.includes("if (c === 'none') continue;"),
+  assert.ok(/if \(c === 'none'\)\s+continue;/.test(src),
     '真实实现里缺少删除判断');
   /* 锁的是：null 被兜底成空串 —— 会凭空产生原文没有的空行。 */
   assert.ok(!/push\(v \|\| ''\)/.test(src),
@@ -105,12 +105,12 @@ t('DM7 默认选择策略：只有一方改才自动采信，冲突一律留给�
   const seg = src.slice(src.indexOf('function enterMerge('), src.indexOf('function enterMerge(') + 2200);
   /* 锁的是："冲突行"被自动选成某一侧 —— 那是替用户做决定，
    * 合并结果可能悄悄丢了一方的改动。 */
-  assert.ok(/r\.kind === 'both'[\s\S]{0,80}'base'/.test(seg) || /else choice\.set\(r\.i, 'base'\)/.test(seg),
+  assert.ok(/r\.kind === 'both'[\s\S]{0,80}'base'/.test(seg) || /else\s+choice\.set\(r\.i, 'base'\)/.test(seg),
     '冲突行的默认选择应回落到基准（不自动采信任何一方）');
   /* 锁的是："只有 A 改"这类无争议行没被自动采信（用户得逐行点，体验差且易漏） */
-  assert.ok(/r\.kind === 'a'\) choice\.set\(r\.i, 'a'\)/.test(seg),
+  assert.ok(/r\.kind === 'a'\)\s+choice\.set\(r\.i, 'a'\)/.test(seg),
     '「仅 A 改」的行应自动选 A');
-  assert.ok(/r\.kind === 'b'\) choice\.set\(r\.i, 'b'\)/.test(seg),
+  assert.ok(/r\.kind === 'b'\)\s+choice\.set\(r\.i, 'b'\)/.test(seg),
     '「仅 B 改」的行应自动选 B');
 });
 

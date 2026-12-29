@@ -31,9 +31,12 @@ t('TS1 订阅回调里认领 runJobId（排在 id 比对之前）', () => {
   assert.ok(i > 0, '找不到 tgt 的订阅');
   const seg = src.slice(i, i + 1600);
   /* 锁的是：认领语句被删 —— 停止与切页取消双双失效。 */
-  const iClaim = seg.indexOf('if (!runJobId) runJobId = d.id;');
+  const mClaim = seg.match(/if \(!runJobId\)\s+runJobId = d\.id;/);
+  const iClaim = mClaim ? mClaim.index : -1;
   assert.ok(iClaim > 0, '订阅回调里没有认领 runJobId');
-  const iGuard = seg.indexOf('if (runJobId && d.id !== runJobId) return;');
+  /* 锁的是：目标体积后台任务事件必须先按本轮 runJobId 过滤，避免上一单的进度/完成事件写到新一轮。 */
+  const mGuard = seg.match(/if \(runJobId && d\.id !== runJobId\)\s+return;/);
+  const iGuard = mGuard ? mGuard.index : -1;
   /* 锁的是：两句顺序写反 —— 认领被 return 挡在后面，等于没写。 */
   assert.ok(iGuard > iClaim, '认领必须排在 id 比对之前');
 });

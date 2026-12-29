@@ -52,7 +52,7 @@ t('S4 文件列表：链接必须标出来，批量改名不能改链接本身',
   /* 锁的是：S4 文件列表：链接必须标出来，批量改名不能改链接本身 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(/!x\.isDir\s*&&\s*!x\.isLink/.test(ft), '批量重命名目录加载没有排除链接');
   /* 锁的是：批量改后缀若改了链接入口会改到链接目标本身。R30x 把目录遍历与计划生成抽到 lib/file-tools-util.js：collectFiles 跳链接，buildRenamePlan 算路径。 */
-  assert.ok(/if \(item\.isLink\) continue;/.test(readTree('lib')), '批量改后缀没有跳过链接');
+  assert.ok(/if \(item\.isLink\)\s*continue;/.test(readTree('lib')), '批量改后缀没有跳过链接');
   const ui = srcText('js/ui.js');
   assert.ok(/!it\.path \|\| it\.isLink/.test(ui), '拖拽展开没有跳过链接');
 });

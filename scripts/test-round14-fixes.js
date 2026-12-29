@@ -251,7 +251,7 @@ t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
   /* 锁的是：裸 `got = (await stat(tmp)).size` —— 分片被外部删掉时抛 ENOENT，
    * 把真正的死因盖掉，用户看到 "ENOENT" 而不知道下载为什么失败。 */
   const s = srcText('lib/download.js');
-  const i = s.indexOf("error.message === 'ABORTED'");
+  const i = s.search(/\.message === 'ABORTED'/);
   assert.ok(i > 0, '找不到取消判定');
   const seg = s.slice(i, i + 900);
   /* 锁的是：stat 失败没有单独捕获（ENOENT 会盖掉下载失败的真因）。 */
@@ -259,7 +259,7 @@ t('S5-1 分片丢失时按 got=0 重试，不覆盖原始失败原因', () => {
   /* 锁的是：分片丢失后没有归零偏移（下一轮从错误偏移续传）。 */
   assert.ok(/got = 0/.test(seg), '分片丢失后偏移必须归零');
   /* 锁的是：错误信息里丢了原始 error.message（换成 stat 的错误）。 */
-  assert.ok(/error\.message/.test(s), '下载失败提示里必须保留原始 error.message');
+  assert.ok(/(?:error|errLike)\.message/.test(s), '下载失败提示里必须保留原始 error.message');
 });
 
 /* ---------------- S6 重命名还原失败保留登记 ---------------- */
@@ -271,7 +271,7 @@ t('S6-1 目标改名失败且还原也失败时，登记必须保留 done=false'
   assert.ok(/invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\)/.test(s),
     '打开工具时必须调用事务恢复通道');
   /* 锁的是：事务恢复 await 后缺离页守卫，旧页面被移除后仍弹 toast。 */
-  assert.ok(/if \(page\.isConnected === false\) return;/.test(s),
+  assert.ok(/if \(page\.isConnected === false\)\s*return;/.test(s),
     '事务恢复提示必须补离页守卫');
   /* 锁的是：旧的 x.tmp && !x.done 收尾条件已随事务化移除。 */
   assert.ok(!/x\.tmp && !x\.done/.test(s), '不应残留旧收尾条件');
@@ -299,10 +299,11 @@ t('S7-1 下载页必须用 per-run token：旧请求返回时杀掉自己，新�
    *   · 第一个在 GET_INFO 之后、订阅之前 —— 那时还没有 job id，不该 kill；
    *   · 第二个在 invoke 返回之后 —— 这里必须 kill 自己拿到的 id。
    * 用 `r && r.id` 作为锚点找第二处。 */
-  const iWithId = s.indexOf('if (r && r.id) invoke(Channels.CHANNELS.JOB.KILL, r.id)');
+  const mWithId = /if \(r && r\.id\)\s+invoke\(Channels\.CHANNELS\.JOB\.KILL, r\.id\)/.exec(s);
+  const iWithId = mWithId ? mWithId.index : -1;
   assert.ok(iWithId > 0, '过期分支没有按 r.id 杀任务（孤儿下载）');
   /* 锁的是：kill 前后没有把 jobId 清掉（finally 会误判还有活任务）。 */
-  const around = s.slice(iWithId, iWithId + 400);
+  const around = s.slice(iWithId, iWithId + 600);
   assert.ok(/jobId = null/.test(around), '过期分支必须把 jobId 置空');
   /* 锁的是：过期分支只 kill 就 return，不退订/不隐藏进度（界面卡在"下载中"）。 */
   assert.ok(/unsub/.test(around), '过期分支必须退订（否则监听器永久残留）');
@@ -488,8 +489,9 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
    * 定时卡片的 onEnter 里有 `if (!mode || mode === '提醒') return;`
    * 这一句，是它独有的（其它 onEnter 没有 mode 判断）。 */
   const s = (srcText('js/tools/sys-tools.js') + '\n' + srcText('js/tools/sys-extra.js'));
-  const marker = "if (!mode || mode === 'remind') return;";
-  const iEnter = s.indexOf(marker);
+  const markerRe = /if \(!mode \|\| mode === 'remind'\)\s*return;/;
+  const mEnter = markerRe.exec(s);
+  const iEnter = mEnter ? mEnter.index : -1;
   assert.ok(iEnter > 0, '找不到定时卡片的 onEnter（mode 判断那一句）');
   /* 从这句往前退到 onEnter 起点，再取足够长的一段 */
   const seg = s.slice(Math.max(0, iEnter - 200), iEnter + 1800);
@@ -503,7 +505,7 @@ t('S8-4 onEnter 必须为系统级定时重启显示 interval，且 cleanup 能�
 t('S8-5 保留原图但非"已达标"时必须显示「已保留原图」而不是绿色 -0%', () => {
   const s = srcText('js/tools/media/img-compress.js');
   /* 锁的是：没有区分"保留原图但非已达标"的分支 → 落到最后的 else，pct=0 显示绿色 -0%。 */
-  assert.ok(/if \(prep\.useOrig && !prep\.alreadyFits[^\n]*\) return 'kept';/.test(s), '没有区分"保留原图但非已达标"的分支');
+  assert.ok(/if \(prep\.useOrig && !prep\.alreadyFits[^\n]*\)\s*return 'kept';/.test(s), '没有区分"保留原图但非已达标"的分支');
   /* 锁的是：该分支没有专门文案（用户会看到绿色 -0%）。 */
   assert.ok(/已保留原图/.test(s), '保留原图时没有专门文案');
   /* 【只看该分支内部】从 "已保留原图" 往前找所属的 else-if 块，

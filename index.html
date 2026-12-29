@@ -89,7 +89,7 @@
        把 R16~R31 里反复出现的手写模式（runSeq/disposed/jobId 三件套）收成对象。
        必须早于所有工具脚本 —— 它们 render 时就要 create()。 -->
   <!-- lib/job-queue.js：任务分级（kill/bg/long）与指示器摘要（UMD，挂 window.JobQueue）。
-       js/job-indicator.js 依赖它把「这个任务离页后会继续吗」说清楚；
+       懒加载的 js/job-indicator.js 依赖它把「这个任务离页后会继续吗」说清楚；
        主进程的 JOB.LIST handler 也 require 同一份实现，两边判据不会分叉。 -->
   <script src="lib/job-queue.js"></script>
   <script src="lib/page-lifecycle.js"></script>
@@ -156,14 +156,10 @@
        而且 ui.js 的 expandDroppedPaths 会在拖拽时按它取上限。 -->
   <script src="lib/prefs-spec.js"></script>
   <script src="lib/ui-format.js"></script>
-  <script src="lib/ui-table.js"></script>
-  <script src="lib/search-highlight.js"></script>
+    <script src="lib/search-highlight.js"></script>
   <!-- 长列表分批渲染（首屏同步首批，其余每帧追加），服务于文件清单与剪贴板历史。 -->
   <script src="lib/chunk-render.js"></script>
-  <script src="js/ui-files.js"></script>
-  <script src="js/result-actions.js"></script>
   <script src="js/ui.js"></script>
-<script src="js/a11y.js"></script>
   <!-- 状态行语义状态（window.Status）：工具页用它判断「在跑 / 已完成 / 已离开」，
        不再拿中文文案做正则匹配。必须排在所有 js/tools/*.js 之前。 -->
   <script src="js/status.js"></script>
@@ -213,12 +209,9 @@
   <script src="lib/card-menu.js"></script>
   <!-- 配置迁移包（lib/config-bundle.js）随设置面板一起按需加载。 -->
   <!-- 环境体检、启动阶段报告随设置面板一起按需加载（见 js/lazy-libs.js 的 settings 组）。 -->
-  <!-- 任务进度归一（纯逻辑，UMD）：把各任务不同的 done/total、pct 字段
-       统一成 0~100，任务中心据此画进度条。 -->
-  <script src="lib/job-progress.js"></script>
-  <!-- 任务指示器：顶栏显示「N 个任务进行中」，可查看与取消。
-       长任务切页后仍在后台跑，用户需要知道它们的状态。 -->
-  <script src="js/job-indicator.js"></script>
+  <!-- R465：任务进度归一（lib/job-progress.js）与顶栏任务指示器（js/job-indicator.js）
+       移出首屏，进入 LazyLib 的 jobIndicator 组，首帧后加载并补挂到标题栏；
+       任务仍在后台继续跑，指示器挂载后照常显示进度与取消入口。 -->
   <!-- R341：卡片拖拽与标签拖拽（card-drag.js / tab-drag.js）移到 dragSort 组，
        首帧后按需加载；模块页渲染和收藏页会在需要时先 ensure，行为保持一致。 -->
   <!-- 模块页卡片网格接线：拖拽手感在 card-drag.js，顺序模型在 lib/card-layout.js，
@@ -238,7 +231,7 @@
   <!-- 渲染层性能观测：导航关键时间、longtask、慢交互；控制台 PerfMetrics.snapshot() 查看。 -->
   <script src="js/perf-metrics.js"></script>
   <script src="js/app-views.js"></script>
-  <script src="js/tool-params.js"></script>
+  <!-- R465：工具参数记忆（js/tool-params.js）随 toolUiSupport 组在首次打开工具前懒加载。 -->
   <script src="js/app.js"></script>
 
   <!-- 首次使用引导（js/onboarding.js，设置与命令面板按需加载）与全局命令面板

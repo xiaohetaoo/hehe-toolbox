@@ -1,10 +1,11 @@
 'use strict';
-/* Node 侧 TypeScript 源（src-node/）编译到原来的运行路径。
+/* Node 侧 TypeScript 源（src-node/）与渲染层 TypeScript 源（src-renderer/）编译到原来的运行路径。
  *
  * 约定：
  *   src-node/lib/foo.ts  -> lib/foo.js
  *   src-node/ipc/foo.ts  -> ipc/foo.js
  *   src-node/main/foo.ts -> main/foo.js
+ *   src-renderer/foo.ts   -> js/foo.js（IIFE 浏览器脚本，不包 UMD）
  * 双用模块（浏览器 <script> 与 Node require 共用）在 scripts/ts-umd.json 登记全局名，
  * 产物外层补 UMD 壳；其余模块直接输出 CommonJS。
  * 类型检查由 tsc -p tsconfig.node.json 负责（本脚本只做转译，不替代类型检查）。
@@ -15,6 +16,8 @@ const ts = require('typescript');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src-node');
+const RENDERER_SRC = path.join(ROOT, 'src-renderer');
+const RENDERER_OUT = path.join(ROOT, 'js');
 const UMD_FILE = path.join(__dirname, 'ts-umd.json');
 
 function readUmdMap() {
@@ -50,10 +53,26 @@ function wrapUmd(code, globalName) {
     '});\n';
 }
 
-function buildOne(file, umdMap, write) {
-  const relSrc = toPosix(path.relative(SRC, file));
-  const relOut = relSrc.replace(/\.ts$/, '.js');
-  const outFile = path.join(ROOT, relOut);
+/* 工具清单由生成器按“每行一个 JSON 对象”输出，TS 打印器会给对象补空格导致体积膨胀；
+ * 这里把纯 JSON 对象行重新压紧，保持运行时清单体积与生成器约定一致。 */
+function compactJsonObjectLines(code) {
+  return code.split('\n').map((line) => {
+    const m = /^\s*(\{.*\})(,?)$/.exec(line);
+    if (!m) return line;
+    try {
+      return '  ' + JSON.stringify(JSON.parse(m[1])) + m[2];
+    } catch (e) {
+      return line;
+    }
+  }).join('\n');
+}
+
+function buildOne(file, umdMap, write, opts) {
+  const renderer = !!(opts && opts.renderer);
+  const baseSrc = renderer ? RENDERER_SRC : SRC;
+  const relSrc = toPosix(path.relative(baseSrc, file));
+  const relOut = renderer ? 'js/' + relSrc.replace(/\.ts$/, '.js') : relSrc.replace(/\.ts$/, '.js');
+  const outFile = renderer ? path.join(RENDERER_OUT, relSrc.replace(/\.ts$/, '.js')) : path.join(ROOT, relOut);
   const src = fs.readFileSync(file, 'utf8');
   const out = ts.transpileModule(src, {
     fileName: file,
@@ -71,7 +90,8 @@ function buildOne(file, umdMap, write) {
     throw new Error('转译失败 ' + relSrc + ':\n' + msgs);
   }
   let code = normalizeNewlines(out.outputText);
-  const globalName = umdMap[relSrc];
+  if (renderer && relSrc === 'tool-manifest.ts') code = compactJsonObjectLines(code);
+  const globalName = renderer ? null : umdMap[relSrc];
   if (globalName) code = wrapUmd(code, globalName);
   code = normalizeNewlines(code);
   if (write) {
@@ -85,13 +105,15 @@ function main() {
   const check = process.argv.includes('--check');
   const umdMap = readUmdMap();
   const files = listTs(SRC).sort();
+  const rendererFiles = listTs(RENDERER_SRC).sort();
   if (!files.length) {
     console.error('没有找到 src-node/**/*.ts');
     process.exit(1);
   }
   const stale = [];
-  for (const f of files) {
-    const r = buildOne(f, umdMap, !check);
+  const jobs = files.map((f) => ({ f, renderer: false })).concat(rendererFiles.map((f) => ({ f, renderer: true })));
+  for (const job of jobs) {
+    const r = buildOne(job.f, umdMap, !check, { renderer: job.renderer });
     if (check) {
       let cur = '';
       try { cur = normalizeNewlines(fs.readFileSync(r.outFile, 'utf8')); } catch (e) {}
@@ -104,14 +126,17 @@ function main() {
       for (const s of stale) console.error('  · ' + s);
       process.exit(1);
     }
-    console.log('PASS  TypeScript 产物与源码一致（' + files.length + ' 个模块）');
+    console.log('PASS  TypeScript 产物与源码一致（' + files.length + ' 个 Node 模块 + ' + rendererFiles.length + ' 个渲染层模块）');
     return;
   }
-  console.log('已编译 ' + files.length + ' 个 TypeScript 模块到运行路径');
+  console.log('已编译 ' + files.length + ' 个 Node TypeScript 模块与 ' + rendererFiles.length + ' 个渲染层模块到运行路径');
   for (const f of files) {
     const relSrc = toPosix(path.relative(SRC, f));
     const globalName = umdMap[relSrc];
     console.log('  ' + relSrc.replace(/\.ts$/, '.js') + (globalName ? '  (UMD ' + globalName + ')' : '  (CJS)'));
+  }
+  for (const f of rendererFiles) {
+    console.log('  js/' + toPosix(path.relative(RENDERER_SRC, f)).replace(/\.ts$/, '.js') + '  (Renderer)');
   }
 }
 

@@ -108,10 +108,10 @@ t('D3-1 重命名失败且还原也失败时，登记必须保留 done=false', (
   /* 锁的是：崩溃恢复改走事务日志通道（自动还原并清日志），不再维护旧登记表。 */
   assert.ok(/invoke\(Channels\.CHANNELS\.FS\.TX_RENAME, null\)/.test(s),
     '批量重命名打开时必须调用事务恢复通道');
-  assert.ok(/if \(r && r\.restored\) toast\(/.test(s),
+  assert.ok(/if \(r && r\.restored\)\s*toast\(/.test(s),
     '恢复成功提示必须依据恢复数量给出');
   /* 锁的是：恢复失败提示条件写错或被删，用户看不到失败文件。 */
-  assert.ok(/r\.failed && r\.failed\.length\) toast\(/.test(s),
+  assert.ok(/r\.failed && r\.failed\.length\)\s*toast\(/.test(s),
     '恢复失败提示必须提醒用户检查占用或移动');
 });
 
@@ -175,7 +175,7 @@ t('D5-1 下载页的订阅必须可退订，且 start 开头先退旧的', () =>
   /* 锁的是：start 开头没有退旧订阅 —— 同一页面会有两个监听器同时认领事件。
    * 实现用的是内联 `if (unsub) { ... unsub = null; }`（不用 dropSub，
    * 因为 start 会被测试单独抠出来求值，必须自包含）。 */
-  assert.ok(/if \(unsub\) \{ try \{ unsub\(\); \} catch \(e\) \{\} unsub = null; \}/.test(seg),
+  assert.ok(/if \(unsub\) \{\s+try \{\s+unsub\(\);\s+\}\s+catch \(e\) \{\s*\}\s+unsub = null;\s+\}/.test(seg),
     'start 开头必须先退旧订阅，否则订阅叠加');
   /* 锁的是：done 分支不退订（任务结束后监听器一直挂着）。 */
   assert.ok(/if \(j\.done\)/.test(s), '找不到 j.done 分支');

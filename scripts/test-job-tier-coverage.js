@@ -36,7 +36,7 @@ const t = (name, fn) => {
 const SRC = srcText('lib/job-id.js');
 const body = SRC.match(/JOB_PREFIXES\s*=\s*\{([\s\S]*?)\n\};/);
 assert.ok(body, 'job-id.js 里找不到 JOB_PREFIXES 定义');
-const prefixes = [...body[1].matchAll(/^\s{2}([a-z0-9]+):/gm)].map((m) => m[1]);
+const prefixes = [...body[1].matchAll(/^\s+([a-z0-9]+):/gm)].map((m) => m[1]);
 
 /* ---- 1. 覆盖：登记过的前缀一个都不能漏 ---- */
 t('T1 job-id 登记的每个前缀都在 PREFIX_TIER 里', () => {

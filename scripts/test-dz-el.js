@@ -27,6 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 const { invokeIndex } = require('./lib/seg-from-handler');
+const { scanBrace } = require('../lib/src-scan');
 
 let pass = 0, fail = 0;
 const chk = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; else pass++; };
@@ -36,8 +37,9 @@ const ui = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8') + 
 
 /* ---- 1. 确认 dropzone 的返回形状：返回 DOM 元素，无 .el ---- */
 const dzStart = ui.indexOf('function dropzone(');
-const dzEnd = ui.indexOf('\n  }', dzStart);
-const dzFn = ui.slice(dzStart, dzEnd > 0 ? dzEnd : dzStart + 2000);
+const dzOpen = ui.indexOf(') {', dzStart);
+const dzEnd = dzOpen > 0 ? scanBrace(ui, dzOpen) : -1;
+const dzFn = dzStart >= 0 && dzEnd > dzStart ? ui.slice(dzStart, dzEnd) : '';
 /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */
 chk(/return dz;/.test(dzFn), 'dropzone 直接 return dz（DOM 元素）');
 /* 锁的是：存量源码断言，验证实现形态契约，迁行为测试前保留。 */

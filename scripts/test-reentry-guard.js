@@ -153,7 +153,7 @@ t('工具页里没有「running = true 后、finally 之前」的裸 return', ()
         const l = lines[j];
         if (/catch\s*\(/.test(l)) break;
         if (!/\breturn\b/.test(l)) continue;
-        if (/running\s*=\s*false/.test(l)) continue;
+        if (/running\s*=\s*false/.test(lines.slice(Math.max(i + 1, j - 3), j + 1).join(' '))) continue;
 
         // 向上找最近的函数边界
         let boundary = null;
@@ -179,7 +179,7 @@ t('两个未装 FFmpeg 的早退都会复位', () => {
    * 那种形态下引号位置不同，写死 '未安装 FFmpeg' 会漏数。
    * 要锁的是「两处早退都复位了 running 并提示未安装」，不是引号的确切位置。 */
   /* 锁的是：两处早退都复位了 running 并提示未安装；音频剪辑还会同时恢复主按钮。 */
-  const hits = (src.match(/if \(!st\.ffmpeg\) \{ running = false;(?: goBtn\.disabled = false;)? toast\((?:T\()?'未安装 FFmpeg'\)?/g) || []).length;
+  const hits = (src.match(/if \(!st\.ffmpeg\) \{\s+running = false;\s+(?:goBtn\.disabled = false;\s+)?toast\((?:T\()?'未安装 FFmpeg'\)?/g) || []).length;
   assert.ok(hits >= 2, '应有两处（视频截帧 + 音频剪辑），实际 ' + hits);
 });
 
@@ -187,14 +187,14 @@ t('图片查重「没选文件夹」会复位', () => {
   const src = readTree('js/tools/media');
   /* 锁的是：没选目录且没有拖入图片的早退必须复位 running 与按钮，防止卡死。
    * 支持拖放后条件多了 droppedFiles，但复位顺序不能变。 */
-  assert.ok(/if \(!dir && !droppedFiles\.length\) \{ running = false; startBtn\.disabled = false; return toast\('请先选择文件夹/.test(src),
+  assert.ok(/if \(!dir && !droppedFiles\.length\) \{\s*running = false;\s*startBtn\.disabled = false;\s*return toast\('请先选择文件夹/.test(src),
     '图片查重的早退没复位');
 });
 
 t('办公转换「非 PDF 转 DOCX」会复位', () => {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'tools', 'office-text.js'), 'utf8');
   /* 锁的是：办公转换「非 PDF 转 DOCX」会复位 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{ running = false; return toast\(T\('转 DOCX/.test(src),
+  assert.ok(/picker\.paths\.some\(f => !f\.toLowerCase\(\)\.endsWith\('\.pdf'\)\)\) \{\s+running = false;\s+return toast\(T\('转 DOCX/.test(src),
     '办公转换的早退没复位');
 });
 

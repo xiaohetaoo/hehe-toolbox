@@ -26,6 +26,8 @@ class FakeEl {
   setAttribute(k, v) { this._attrs[k] = String(v); }
   getAttribute(k) { return k in this._attrs ? this._attrs[k] : null; }
   addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
+  focus() { this.focused = true; }
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   querySelectorAll(sel) {
     const out = [];
@@ -63,9 +65,11 @@ function textOf(el) {
   return s;
 }
 
-function loadConvert() {
+function loadConvert(opts) {
+  const o = opts || {};
   const registered = [];
   const copied = [];
+  const toasts = [];
   const ui = {
     div(cls, ...kids) {
       const el = new FakeEl('div', { class: cls });
@@ -77,7 +81,7 @@ function loadConvert() {
     },
     h: makeEl,
     btn(label, cls, fn) { const b = new FakeEl('button', { class: cls }); b.textContent = label; b.onclick = fn; return b; },
-    toast() {},
+    toast(...args) { toasts.push(args); },
     copyText(s) { copied.push(s); },
     fmtNum: (n) => Number(n || 0).toLocaleString('en-US'),
     pad2: (n) => String(n).padStart(2, '0'),
@@ -103,10 +107,16 @@ function loadConvert() {
       },
     },
   };
+  if (o.invoke) {
+    sb.Channels = { CHANNELS: { STORE: { GET: 'store:get', SET: 'store:set' } } };
+    sb.api.invoke = o.invoke;
+  }
   sb.window = sb;
+  vm.runInNewContext(readText('lib/convert-pure.js'), sb, { filename: 'lib/convert-pure.js' });
   vm.runInNewContext(readText('js/tools/convert.js'), sb, { filename: 'js/tools/convert.js' });
-  return { def: registered.find((r) => r.id === 'timestamp'), defs: registered, copied };
+  return { def: registered.find((r) => r.id === 'timestamp'), defs: registered, copied, toasts };
 }
+function flush() { return new Promise((r) => setTimeout(r, 0)); }
 
 function fire(el, type, extra) {
   for (const fn of (el._listeners[type] || [])) fn(extra || { target: el });
@@ -295,6 +305,262 @@ t('UNIT1 温度默认选择 °C → °F，并正确换算', async () => {
   inp.value = '32';
   fire(inp, 'input');
   assert.ok(textOf(page).includes('32 °F = 0 °C'), '32 °F 应等于 0 °C，实际：' + textOf(page));
+});
+
+function renderCalc(opts) {
+  const loaded = loadConvert(opts || {});
+  const def = loaded.defs.find((r) => r.id === 'calculator');
+  const page = new FakeEl('div', { class: 'page' });
+  def.render(page);
+  const input = page.querySelector('input');
+  const resultCard = page.children[2];
+  const historyCard = page.children[3];
+  return Object.assign(loaded, {
+    page, input, resultCard, historyCard,
+    calcBtn: findByText(page.children[0], 'button', '计算'),
+    copyBtn: findByText(resultCard, 'button', '复制结果')
+  });
+}
+function makeHistoryStore(initial, opts) {
+  const o = opts || {};
+  let current = initial;
+  const sets = [];
+  return {
+    sets,
+    invoke(ch, key, val) {
+      if (o.delayGet) return o.delayGet(ch, key, val, (v) => { current = v; });
+      if (ch === 'store:get') return Promise.resolve(JSON.parse(JSON.stringify(current)));
+      if (ch === 'store:set') { const snap = JSON.parse(JSON.stringify(val)); sets.push(snap); current = snap; return Promise.resolve(true); }
+      return Promise.resolve();
+    }
+  };
+}
+
+t('TS7 本地时间行标明时区偏移，切到 UTC 后本地行仍显示本地时间', async () => {
+  const s = setup();
+  s.tsInput.value = '0';
+  fire(s.tsInput, 'input');
+  const d0 = new Date(0);
+  const off = -d0.getTimezoneOffset();
+  const p = (n) => String(n).padStart(2, '0');
+  const tz = 'UTC' + (off >= 0 ? '+' : '-') + p(Math.floor(Math.abs(off) / 60)) + ':' + p(Math.abs(off) % 60);
+  const localExpected = `${d0.getFullYear()}-${p(d0.getMonth() + 1)}-${p(d0.getDate())} ${p(d0.getHours())}:${p(d0.getMinutes())}:${p(d0.getSeconds())}`;
+  let rows = textOf(s.outGrid);
+  assert.ok(rows.includes('本地时间（' + tz + '）'), '本地时间行应带时区偏移 ' + tz + '，实际：' + rows);
+  assert.ok(rows.includes(localExpected), '本地行应显示本地日期 ' + localExpected);
+  s.tzBox.checked = true;
+  fire(s.tzBox, 'change', { target: s.tzBox });
+  rows = textOf(s.outGrid);
+  assert.strictEqual(s.dateOut.value, '1970-01-01 00:00:00');
+  assert.ok(rows.includes('本地时间（' + tz + '）'), '勾选 UTC 后本地行标签不能消失偏移');
+  assert.ok(rows.includes(localExpected), '勾选 UTC 后本地行仍显示本地时间');
+});
+
+t('TS8 「现在」按钮在 UTC 与本地模式下都填入当前时间并刷新时间戳', async () => {
+  const s = setup();
+  const nowDateBtn = findByText(s.page.children[1], 'button', '现在');
+  assert.ok(nowDateBtn, '日期卡片应有「现在」按钮');
+  s.tzBox.checked = true;
+  fire(s.tzBox, 'change', { target: s.tzBox });
+  nowDateBtn.onclick();
+  assert.ok(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(s.dateIn.value), 'UTC 下应填入 datetime-local 格式，实际：' + s.dateIn.value);
+  assert.ok(Math.abs(parseInt(s.tsEcho.textContent, 10) - Math.floor(Date.now() / 1000)) <= 5, 'UTC 回显应接近当前秒级时间戳');
+  assert.ok(Math.abs(new Date(s.dateIn.value + 'Z').getTime() - parseInt(s.tsEcho.textContent, 10) * 1000) <= 1000, 'UTC 输入框与回显应一致');
+  s.tzBox.checked = false;
+  fire(s.tzBox, 'change', { target: s.tzBox });
+  nowDateBtn.onclick();
+  assert.ok(Math.abs(new Date(s.dateIn.value).getTime() - parseInt(s.tsEcho.textContent, 10) * 1000) <= 1000, '本地模式下输入框与回显应一致');
+});
+
+t('UNIT2 单位换算复制结果：空/非法输入禁用，合法时复制完整公式文本', async () => {
+  const { defs, copied } = loadConvert();
+  const def = defs.find((r) => r.id === 'unit-convert');
+  const page = new FakeEl('div', { class: 'page' });
+  def.render(page);
+  const copyBtn = findByText(page, 'button', '复制结果');
+  assert.ok(copyBtn, '应有复制结果按钮');
+  assert.strictEqual(copyBtn.disabled, true, '初始空输入时复制结果应禁用');
+  copyBtn.onclick();
+  assert.strictEqual(copied.length, 0, '空输入时不应复制旧内容');
+  const inp = page.querySelector('input');
+  inp.value = 'abc';
+  fire(inp, 'input');
+  assert.strictEqual(copyBtn.disabled, true, '非法输入时复制结果应禁用');
+  const sels = page.querySelectorAll('select');
+  sels[0].value = 'temp';
+  fire(sels[0], 'change');
+  inp.value = '100';
+  fire(inp, 'input');
+  assert.strictEqual(copyBtn.disabled, false, '合法换算后应启用复制结果');
+  copyBtn.onclick();
+  assert.strictEqual(copied[copied.length - 1], '100 °C = 212 °F', '应复制完整换算公式');
+  inp.value = '';
+  fire(inp, 'input');
+  assert.strictEqual(copyBtn.disabled, true, '清空输入后应重新禁用复制');
+  copyBtn.onclick();
+  assert.strictEqual(copied[copied.length - 1], '100 °C = 212 °F', '清空后点击禁用按钮不应复制旧结果');
+});
+
+t('CALC2 历史记录从 store 恢复：过滤坏数据、去重、最多 30 条', async () => {
+  const store = makeHistoryStore([
+    { expr: '1+1', val: '= 2' }, { expr: '  ', val: '= 3' }, { expr: '2+2', val: '= 4' },
+    { expr: '1+1', val: '= 2' }, null, { expr: 123, val: '= 5' }, { expr: 'x', val: '' }
+  ]);
+  const r = renderCalc({ invoke: store.invoke });
+  assert.strictEqual(r.historyCard.style.display, 'none', '加载前历史卡应隐藏');
+  await flush();
+  assert.strictEqual(r.historyCard.style.display, '', '加载到有效历史后应显示历史卡');
+  const txt = textOf(r.historyCard);
+  assert.strictEqual((txt.match(/1\+1 = 2/g) || []).length, 1, '重复记录应去重');
+  assert.ok(txt.includes('2+2 = 4'), '合法记录应恢复');
+  assert.ok(!txt.includes('123 = 5') && !txt.includes('x '), '坏数据应被过滤');
+
+  const many = Array.from({ length: 35 }, (_, i) => ({ expr: 'n' + i, val: '= ' + i }));
+  const store2 = makeHistoryStore(many);
+  const r2 = renderCalc({ invoke: store2.invoke });
+  await flush();
+  r2.input.value = '9*9';
+  fire(r2.input, 'change', { target: r2.input });
+  assert.ok(textOf(r2.resultCard).includes('= 81'));
+  await flush();
+  assert.strictEqual(store2.sets.length, 1, '新增结果后应持久化一次');
+  assert.strictEqual(store2.sets[0].length, 30, '持久化最多保留 30 条');
+  assert.deepStrictEqual(store2.sets[0][0], { expr: '9*9', val: '= 81' }, '新记录应在最前');
+  assert.deepStrictEqual(store2.sets[0][29], { expr: 'n28', val: '= 28' }, '超出上限的最旧记录应被裁掉');
+});
+
+t('CALC3 「清空历史」清空界面并写入空数组', async () => {
+  let current = [{ expr: '1+1', val: '= 2' }];
+  const sets = [];
+  const invoke = (ch, key, val) => {
+    if (ch === 'store:get') return Promise.resolve(JSON.parse(JSON.stringify(current)));
+    if (ch === 'store:set') { sets.push(JSON.parse(JSON.stringify(val))); current = JSON.parse(JSON.stringify(val)); return Promise.resolve(true); }
+    return Promise.resolve();
+  };
+  const r = renderCalc({ invoke });
+  await flush();
+  assert.strictEqual(r.historyCard.style.display, '');
+  const clearBtn = findByText(r.historyCard, 'button', '清空历史');
+  assert.ok(clearBtn, '历史标题行应有清空历史按钮');
+  clearBtn.onclick();
+  assert.strictEqual(r.historyCard.style.display, 'none', '清空后历史卡应立即隐藏');
+  await flush();
+  assert.strictEqual(sets.length, 1, '清空应写回一次');
+  assert.deepStrictEqual(sets[0], [], '清空应持久化空数组');
+  assert.deepStrictEqual(current, [], 'store 内容应同步清空');
+});
+
+t('CALC4 加载未完成时新增记录合并且不丢旧数据；加载前清空不被旧数据回灌', async () => {
+  let resolveGet;
+  const getP = new Promise((res) => { resolveGet = res; });
+  const sets = [];
+  const invoke = (ch, key, val) => {
+    if (ch === 'store:get') return getP;
+    if (ch === 'store:set') { sets.push(JSON.parse(JSON.stringify(val))); return Promise.resolve(true); }
+    return Promise.resolve();
+  };
+  const r = renderCalc({ invoke });
+  r.input.value = '3+3';
+  fire(r.input, 'change', { target: r.input });
+  resolveGet([{ expr: '1+1', val: '= 2' }, { expr: '3+3', val: '= 6' }]);
+  await flush();
+  assert.strictEqual(sets.length, 1, '合并完成后应写回一次');
+  assert.deepStrictEqual(sets[0], [{ expr: '3+3', val: '= 6' }, { expr: '1+1', val: '= 2' }], '新记录在前、旧记录保留且去重');
+  const txt = textOf(r.historyCard);
+  assert.strictEqual((txt.match(/3\+3 = 6/g) || []).length, 1, '合并后不应出现重复记录');
+  assert.ok(txt.includes('1+1 = 2'), '旧记录应补回历史');
+
+  let resolveGet2;
+  const getP2 = new Promise((res) => { resolveGet2 = res; });
+  const sets2 = [];
+  const invoke2 = (ch, key, val) => {
+    if (ch === 'store:get') return getP2;
+    if (ch === 'store:set') { sets2.push(JSON.parse(JSON.stringify(val))); return Promise.resolve(true); }
+    return Promise.resolve();
+  };
+  const r2 = renderCalc({ invoke: invoke2 });
+  r2.input.value = '1+1';
+  fire(r2.input, 'change', { target: r2.input });
+  const clearBtn = findByText(r2.historyCard, 'button', '清空历史');
+  assert.ok(clearBtn, '加载前先算一条后应能点清空');
+  clearBtn.onclick();
+  assert.strictEqual(r2.historyCard.style.display, 'none');
+  resolveGet2([{ expr: '5+5', val: '= 10' }]);
+  await flush();
+  assert.strictEqual(r2.historyCard.style.display, 'none', '清空后旧数据不能回灌显示');
+  assert.ok(!textOf(r2.historyCard).includes('5+5'), '清空后旧记录不应恢复');
+  assert.deepStrictEqual(sets2[sets2.length - 1], [], '最终持久化应为空数组');
+});
+
+t('CALC5 历史保存失败只提示一次；加载失败静默不崩', async () => {
+  let setCalls = 0;
+  const invokeFail = (ch) => {
+    if (ch === 'store:get') return Promise.resolve([]);
+    if (ch === 'store:set') { setCalls++; return Promise.reject(new Error('disk full')); }
+    return Promise.resolve();
+  };
+  const r = renderCalc({ invoke: invokeFail });
+  await flush();
+  r.input.value = '1+1';
+  fire(r.input, 'change', { target: r.input });
+  await flush();
+  r.input.value = '2+2';
+  fire(r.input, 'change', { target: r.input });
+  await flush();
+  assert.strictEqual(setCalls, 2, '两次结果都应尝试保存');
+  assert.strictEqual(r.toasts.length, 1, '保存失败提示一次即可，不能每次输入都弹');
+  assert.ok(String(r.toasts[0][0]).includes('历史记录保存失败：') && String(r.toasts[0][0]).includes('disk full'), '提示应包含前缀与错误信息');
+  assert.strictEqual(r.toasts[0][1], 'error');
+
+  const invokeGetFail = (ch) => {
+    if (ch === 'store:get') return Promise.reject(new Error('read fail'));
+    if (ch === 'store:set') return Promise.resolve(true);
+    return Promise.resolve();
+  };
+  const r2 = renderCalc({ invoke: invokeGetFail });
+  await flush();
+  r2.input.value = '4+4';
+  fire(r2.input, 'change', { target: r2.input });
+  await flush();
+  assert.ok(textOf(r2.resultCard).includes('= 8'), '加载失败不应影响计算');
+  assert.strictEqual(r2.toasts.length, 0, '读取历史失败应静默，不弹错误');
+});
+
+t('CALC6 复制结果与键盘按钮按光标位置插入', async () => {
+  const r = renderCalc();
+  assert.strictEqual(r.copyBtn.disabled, true, '初始无结果时复制结果应禁用');
+  r.copyBtn.onclick();
+  assert.strictEqual(r.copied.length, 0, '禁用时点击不应复制');
+  r.input.value = '1+1';
+  fire(r.input, 'change', { target: r.input });
+  assert.ok(textOf(r.resultCard).includes('= 2'));
+  assert.strictEqual(r.copyBtn.disabled, false, '算出结果后应启用复制');
+  r.copyBtn.onclick();
+  assert.strictEqual(r.copied[r.copied.length - 1], '2', '应复制数值本身，不带等号');
+  r.input.value = '1/0';
+  fire(r.input, 'change', { target: r.input });
+  assert.strictEqual(r.copyBtn.disabled, true, '计算失败后应禁用复制并清掉旧结果');
+  r.copyBtn.onclick();
+  assert.strictEqual(r.copied[r.copied.length - 1], '2', '失败后不能复制上一次的结果');
+  r.input.value = '';
+  fire(r.input, 'change', { target: r.input });
+  assert.strictEqual(r.copyBtn.disabled, true);
+
+  const keys = r.page.children[1];
+  const sinBtn = findByText(keys, 'button', 'sin');
+  r.input.value = '12';
+  r.input.selectionStart = 1;
+  r.input.selectionEnd = 1;
+  sinBtn.onclick();
+  assert.strictEqual(r.input.value, '1sin(2', '函数按钮应在光标处插入而不是追加到末尾');
+  assert.strictEqual(r.input.selectionStart, 5, '插入后光标应停在插入文本之后');
+  assert.strictEqual(r.input.focused, true, '插入后应保持焦点');
+  r.input.value = 'ab';
+  r.input.selectionStart = 0;
+  r.input.selectionEnd = 2;
+  findByText(keys, 'button', ')').onclick();
+  assert.strictEqual(r.input.value, ')', '有选区时插入应替换选中的内容');
+  assert.strictEqual(r.input.selectionStart, 1);
 });
 
 done();

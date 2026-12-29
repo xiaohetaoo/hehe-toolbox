@@ -44,6 +44,28 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.15.2：R462–R486 体验细节、超级拖拽 41 类 916 扩展名、需求词推荐与安装闭环、运行时 TS 全链路收口。 */
+  '0.15.2': [
+    ['js/tool-manifest.js', 'R486 工具清单 120 项由 TS 源编译且保持紧凑格式',
+      (s2) => s2.includes('window.TOOL_MANIFEST = [') && (s2.match(/"file":"js\/tools\//g) || []).length === 120 && /"id":"app-library"/.test(s2)],
+    ['js/i18n-dict.js', 'R486 中英词典由 TS 源编译且包含双栏转换新增词条',
+      (s2) => /'pane\.sample':/.test(s2) && /'pane\.save':/.test(s2) && /'pane\.chars':/.test(s2)],
+    ['lib/intent-catalog.js', 'R470 需求词目录随包携带（人声分离→UVR 等 14 类）',
+      (s2) => /exports\.INTENTS = \[/.test(s2) && /人声分离/.test(s2) && /appId: 'uvr'/.test(s2) && /exports\.search = search/.test(s2)],
+    ['lib/app-installer.js', 'R470 官方直下安装器随包携带（域名白名单与 SHA-256 校验）',
+      (s2) => /exports\.installFromOfficial = installFromOfficial/.test(s2) && /'github\.com'/.test(s2) && /sha256/.test(s2)],
+    ['lib/file-kind.js', 'R468/R469 超级拖拽扩展到 41 类（QQ 音乐加密音频、OFD/CAJ 文献等）',
+      (s2) => /qmcflac/.test(s2) && /ofd: \{/.test(s2) && /CAJViewer/.test(s2)],
+    ['ipc/file-actions.js', 'R470 超级拖拽安装 IPC 已接入目录安装器与 winget 判定',
+      (s2) => /require\("\.\.\/lib\/app-installer"\)/.test(s2) && /wingetId/.test(s2) && /installFromOfficial|installFromWinget/.test(s2)],
+    ['js/ui-pane.js', 'R462 公共双栏布局与自动聚焦拆分为独立模块随包携带',
+      (s2) => /function convertLayout\(/.test(s2) && /function focusToolInput\(/.test(s2) && /ui\.convertLayout = convertLayout/.test(s2)],
+    ['js/tools/convert.js', 'R462 科学计算器历史清洗与并发合并已接线',
+      (s2) => /function sanitizeCalcHistory\(/.test(s2) && /sanitizeCalcHistory\(\[\.\.\.history/.test(s2)],
+    ['js/intent-ui.js', 'R470 需求词推荐卡与安装/指南按钮渲染随包携带',
+      (s2) => /window\.IntentUI = \{/.test(s2) && /function buildIntentCard\(/.test(s2)],
+  ],
+
   /* v0.15.1：R457 七项体验优化（参数记忆/最近目录/统一结果条/任务栏反馈/首页置顶/设置恢复默认/输入预检）、
    * R458 节日未来 30 天逐日推进修复、R459 转换/文本/错误提示缺陷修复、R460 首页最近使用胶囊改为
    * 打开与菜单两颗同级原生按钮消除 nested-interactive 并补 axe 门禁。 */
@@ -76,6 +98,12 @@ const CHECKS_BY_VERSION = {
       (s2) => /recentsPinned: arrayOr/.test(s2) && /recents: arrayOr/.test(s2)],
     ['main/ipc-register.js', 'R457 任务栏反馈通道 app:task-feedback 已注册',
       (s2) => /applyTaskFeedback/.test(s2) && /APP\.TASK_FEEDBACK/.test(s2)],
+    ['dist-renderer/core.min.js', 'R465 核心包携带中文词典拆分标记且不含英文全量词典',
+      (s2) => s2.includes('zhSplit') && !s2.includes('HeHe Toolbox')],
+    ['dist-renderer/i18n-zh-extra.js', 'R465 中文词典按需补充分片随包携带',
+      (s2) => s2.includes('zhComplete') && /I18N_DICT/.test(s2)],
+    ['js/lazy-libs.js', 'R465 懒加载器在懒脚本执行前等待中文词典补全',
+      (s2) => /ensureZh\(\)/.test(s2)],
   ],
   /* v0.15.0：主窗先建再并行装配 IPC、首屏快照合并语言与健康检查、五条高风险链路
    * 统一状态机接入运行路径、fs-ops/media-ffmpeg 按子系统拆分、目录搬家空目录清理修复。 */

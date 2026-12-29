@@ -71,11 +71,11 @@ t('S1 笔记：openNote / createNew 前先确认未保存修改', () => {
   /* 锁的是：openNote 直接把 ta.value 换成磁盘内容；自动保存 30 秒且只对已存在
    * 笔记生效，用户输入后立刻点另一篇就是无提示丢稿。行为上无法在没有 DOM 的
    * Node 测试里复现真实点击，只能锁"先 confirmDiscard 再 READ_TEXT"的顺序。 */
-  has(open, /if \(!\(await confirmDiscard\(\)\)\) return;/,
+  has(open, /if \(!\(await confirmDiscard\(\)\)\)\s*return;/,
     'openNote 没有先确认未保存修改（切笔记会静默丢稿）');
   has(open, /savedSnapshot = snapshot\(\);/, 'openNote 载入后没有重设已保存快照');
   const create = seg(src, 'async function createNew', 'searchIn.addEventListener');
-  has(create, /if \(!\(await confirmDiscard\(\)\)\) return;/,
+  has(create, /if \(!\(await confirmDiscard\(\)\)\)\s*return;/,
     'createNew 没有先确认未保存修改（新建会静默丢稿）');
 });
 

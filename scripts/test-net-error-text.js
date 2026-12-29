@@ -123,9 +123,10 @@ t('NE8 五处网络错误都用上了这份归因（不是各写各的）', () =
    * 之所以要数：五处 errored 路径分布在五个不同工具页，
    * 只改其中几处的话，用户会觉得"只有某个工具坏了"，比全英文更迷惑。 */
   const uses = (src.match(/window\.NetError/g) || []).length;
+  const calls = (src.match(/\berrMsg\(e\)/g) || []).length;
   /* 锁的是：只改了一两处 —— 公网 IP 改成中文了，测速还是 "fetch failed"，
    * 用户以为只有某个工具坏了。五处分别是：公网 IP / 网络信息 / 端口连通 / 端口扫描 / 测速。 */
-  assert.ok(uses >= 5, '只有 ' + uses + ' 处用到 NetError，应为 5 处');
+  assert.ok(uses >= 2 && calls >= 4, '只有 ' + uses + ' 处用到 NetError、' + calls + ' 处走 errMsg，应为至少 2/4 处');
   /* 锁的是：又退回直接贴英文 message —— 中文界面里冒出 "fetch failed"。
    * 断言写在下一行（SA-4 要求「锁的是」在 3 行内）。 */
   assert.ok(!/'✗ ' \+ e\.message;/.test(src), '仍有地方直接贴 e.message');

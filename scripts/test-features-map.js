@@ -98,4 +98,13 @@ t('FM9 改动多域时取并集', () => {
     '应同时命中 clip 与 pdf，实际：' + r.features.join(','));
 });
 
+t('FM10 TS 源文件按编译后的运行路径归属功能域', () => {
+  /* 锁的是：迁移后的 src-node / src-renderer 源文件在 --changed 时不能退化成“未知文件→全量”。 */
+  const spec = F.loadSpec();
+  assert.ok(F.featuresOfFile(spec, 'src-renderer/tools/media/img-compress.ts').includes('media'),
+    '渲染层 TS 源应映射到 js/tools/media/img-compress.js 所属 media 域');
+  assert.ok(F.featuresOfFile(spec, 'src-node/lib/fav-batch.ts').includes('core'),
+    'Node 侧 TS 源应映射到 lib/fav-batch.js 所属 core 域');
+});
+
 done();

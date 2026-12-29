@@ -269,7 +269,7 @@ t('搬完之后作废预检、按钮保持禁用，改路径才恢复', () => {
   assert.ok(/goBtn\.disabled = done \? true : false/.test(code),
     '成功后不能无条件恢复按钮（失败才恢复）');
   /* 锁的是：搬完之后作废预检、按钮保持禁用，改路径才恢复 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(/if \(!state\.precheck && !state\.moved && !wasBusy\) return/.test(code),
+  assert.ok(/if \(!state\.precheck && !state\.moved && !wasBusy\)\s*return/.test(code),
     'invalidate 必须同时处理「已搬完」与在飞校验状态，否则改路径后那张卡永远不消失');
   assert.ok(/已搬完/.test(src), '应换成「已搬完」的说明卡');
 });

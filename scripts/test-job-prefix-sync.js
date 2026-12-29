@@ -35,7 +35,7 @@ const libJobId = require('../lib/job-id');
  * 现在收集 `键 -> 描述`，并新增一条比对值的断言。 */
 function readRendererPrefixes(withValues) {
   const src = fs.readFileSync(path.join(ROOT, 'js', 'job-prefixes.js'), 'utf8');
-  const m = src.match(/const JOB_PREFIXES = \{([\s\S]*?)\n  \};/);
+  const m = src.match(/const JOB_PREFIXES = \{([\s\S]*?)\n\s{2,8}\};/);
   assert.ok(m, '无法从 job-prefixes.js 解析出 JOB_PREFIXES');
   const out = {};
   for (const line of m[1].split('\n')) {

@@ -15,20 +15,29 @@ t('TS1 快速集包含静态门禁、IPC 契约、改动单元测试与定向测
   assert.ok(plan.serial.every((x) => x.cmd && Array.isArray(x.args) && x.args.length > 0));
 });
 
-t('TS2 完整集并行跑全量回归、覆盖率、性能预算、R341 性能与浸泡，打包一致性放到并行组之后', () => {
+t('TS2 完整集默认不附带长时间浸泡，显式传 --soak-minutes 才启动', () => {
   const plan = tasksFor('full');
   const pids = plan.parallel.map((x) => x.id).sort();
-  assert.deepStrictEqual(pids, ['all-regression', 'coverage', 'perf-budget', 'r341-perf', 'soak']);
+  assert.deepStrictEqual(pids, ['all-regression', 'coverage', 'perf-budget', 'r341-perf'], '默认完整集不应再附带 8 小时浸泡');
   assert.strictEqual(plan.serial.length, 0);
   assert.deepStrictEqual(plan.post.map((x) => x.id), ['package-consistency']);
-  const soak = plan.parallel.find((x) => x.id === 'soak');
-  assert.ok(soak.args.includes('--minutes'));
-  assert.strictEqual(soak.args[soak.args.indexOf('--minutes') + 1], '480', '默认浸泡时长应为 8 小时');
   const custom = tasksFor('full', { soakMinutes: 5 });
-  const soak2 = custom.parallel.find((x) => x.id === 'soak');
-  assert.strictEqual(soak2.args[soak2.args.indexOf('--minutes') + 1], '5', '应支持覆盖浸泡时长');
+  const soak = custom.parallel.find((x) => x.id === 'soak');
+  assert.ok(soak, '显式指定浸泡时长后应加入浸泡任务');
+  assert.ok(soak.args.includes('--minutes'));
+  assert.strictEqual(soak.args[soak.args.indexOf('--minutes') + 1], '5', '应支持显式指定浸泡时长');
   const coverage = plan.parallel.find((x) => x.id === 'coverage');
   assert.ok(coverage.args.some((a) => /coverage-report\.js$/.test(a)));
+});
+
+t('TS4 轻量集只跑改动模块 fast unit，不跑静态门禁也不启动 Electron', () => {
+  const plan = tasksFor('lite');
+  assert.strictEqual(plan.parallel.length, 0);
+  assert.deepStrictEqual(plan.serial.map((x) => x.id), ['changed-unit']);
+  assert.deepStrictEqual(plan.post, []);
+  const args = plan.serial[0].args;
+  assert.ok(args.includes('--changed') && args.includes('--unit') && args.includes('--fast') && args.includes('--quick-core'));
+  assert.ok(!args.includes('electron'));
 });
 
 t('TS3 未知测试集被明确拒绝；runTask 能识别子进程成功与失败退出码', async () => {

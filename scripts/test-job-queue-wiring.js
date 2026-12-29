@@ -73,18 +73,28 @@ t('JQ4 任务登记时自动打 startedAt（不靠调用方记得传）', () => 
   assert.ok(/'startedAt' in job/.test(jo), '没有防覆盖判断');
 });
 
-t('JQ5 指示器在 index.html 里加载且早于 app.js', () => {
-  /* 锁的是：app.js 挂载时 window.JobIndicator 还没定义 —— 指示器静默不出现。 */
-  const iInd = html.indexOf('<script src="js/job-indicator.js">');
-  const iApp = html.indexOf('<script src="js/app.js">');
-  assert.ok(iInd > 0, '没有引入 job-indicator.js');
-  assert.ok(iInd < iApp, 'job-indicator.js 必须早于 app.js');
+t('JQ5 指示器移出首屏进入 jobIndicator 懒加载组，进度归一先于指示器', () => {
+  /* 锁的是：非首屏必需的任务指示器又回到 index.html 同步解析，首屏体积反弹。 */
+  assert.ok(!html.includes('<script src="js/job-indicator.js">'), 'job-indicator.js 不应再占首屏同步脚本');
+  assert.ok(!html.includes('<script src="lib/job-progress.js">'), 'job-progress.js 不应再占首屏同步脚本');
+  const lazy = srcText('js/lazy-libs.js');
+  const m = /jobIndicator:\s*\[([^\]]+)\]/.exec(lazy);
+  assert.ok(m, 'LazyLib 缺少 jobIndicator 组');
+  /* 锁的是：jobIndicator 懒加载组漏放进度归一或顺序颠倒，指示器绘制进度条时拿不到 JobProgress。 */
+  assert.ok(/lib\/job-progress\.js/.test(m[1]) && /js\/job-indicator\.js/.test(m[1]), 'jobIndicator 组缺少脚本');
+  assert.ok(m[1].indexOf('lib/job-progress.js') < m[1].indexOf('js/job-indicator.js'), 'job-progress 必须先于 job-indicator');
 });
 
-t('JQ6 app.js 真的把它挂到顶栏了', () => {
-  /* 锁的是：组件写好了但没人挂 —— 用户永远看不到。 */
-/* 锁的是：组件写好了但没人挂载 —— 用户永远看不到入口。 */
-  assert.ok(/JobIndicator\.mount/.test(app), 'app.js 没有 mount');
+t('JQ6 首帧后加载指示器并挂到顶栏宿主', () => {
+  /* 锁的是：组件拆到懒加载组却没人补挂 —— 用户永远看不到任务入口。 */
+  const extras = srcText('js/app-extras.js');
+  assert.ok(/ensure\('jobIndicator'\)/.test(extras), 'app-extras 没有加载 jobIndicator 组');
+  assert.ok(/JobIndicator\.mount/.test(extras), 'app-extras 没有挂载任务指示器');
+  const mountHost = extras.slice(extras.indexOf('function mountJobIndicatorHost'), extras.indexOf('function mountJobIndicatorHost') + 220);
+  /* 锁的是：已加载后独立窗因语言切换重建外壳，新宿主只登记不补挂，指示器从顶栏消失。 */
+  assert.ok(/window\.JobIndicator\)\s*window\.JobIndicator\.mount\(host\)/.test(mountHost), '已加载的指示器未在宿主重建时立即挂载');
+  /* 锁的是：独立工具窗没有登记任务指示器宿主，懒加载完成后无处可挂。 */
+  assert.ok(/mountJobIndicatorHost/.test(app), 'app.js 没有登记独立工具窗宿主');
 });
 
 t('JQ7 轮询在无任务时放慢（不空转占资源）', () => {

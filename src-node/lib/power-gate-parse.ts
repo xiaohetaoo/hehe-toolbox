@@ -190,3 +190,20 @@ export function psStartInner(toks: LauncherToken[]): string | null {
   }
   return (program + ' ' + payload).trim();
 }
+
+/* 首词是不是「一个变量」。cmd 有四种变量形态，都会被展开成程序名：
+ *   %i / %%i        for 循环变量（不带闭合 %）
+ *   %FOO%           环境变量（hasUnknownVar 已单独兜住，这里也认）
+ *   !FOO!           延迟展开（/v:on 下才生效）
+ *   %~dp0xxx        批处理参数修饰符（形如 %~i）；保守起见一并视作变量。
+ * 判据只作用于「整个首词」，所以 `%PATH%;x` 之类的参数位不会命中。
+ * 复现见 scripts/test-powergate.js 的 36a/36b。 */
+export function isVariableHead(head: unknown): boolean {
+  const h = String(head || '');
+  if (!h) return false;
+  if (/^%+[A-Za-z0-9_]+$/.test(h)) return true;      // %i / %%i
+  if (/^%[^%\s]+%$/.test(h)) return true;             // %FOO%
+  if (/^![^!\s]+!$/.test(h)) return true;             // !FOO!
+  if (/^%~?[A-Za-z0-9_]+$/.test(h)) return true;      // %~i / %i~ 之类
+  return false;
+}

@@ -12,7 +12,8 @@
  * ============ 安全边界 ============
  *   · SUPER.OPEN 的 appId 必须是 APPS 里的键；exe 路径只从检测结果里取，
  *     不接受渲染层传路径（自定义程序例外：路径必须已在设置里保存）。
- *   · SUPER.INSTALL 的 appId 同上；没有 wingetId 的软件只回官网地址。
+ *   · SUPER.INSTALL 的 appId 同上；winget 优先，没装 winget 时只下载目录里
+ *     登记过固定版本与 SHA-256 的官方安装包，其余回退官网。
  *   · 检测只查目录登记的固定路径与 App Paths 注册表键，不扫全盘。
  *   · SUPER.OPEN_WITH_DIALOG 只打开 Windows 的「打开方式」对话框，不直接执行。
  *   · 不自动运行 exe/msi/bat/ps1；界面层负责二次确认。
@@ -20,6 +21,7 @@
 const child_process_1 = require("child_process");
 const url_1 = require("url");
 const super_drop_prefs_1 = require("../lib/super-drop-prefs");
+const app_installer_1 = require("../lib/app-installer");
 const CH = require('../lib/channels').CHANNELS;
 const FileKind = require('../lib/file-kind');
 const AppCatalog = require('../lib/app-catalog');
@@ -325,7 +327,7 @@ module.exports = function register(deps) {
             sizeEn: a.sizeEn,
             officialUrl: a.officialUrl,
             wingetId: a.wingetId || null,
-            canInstall: !!a.wingetId,
+            canInstall: !!(a.wingetId || a.direct),
             builtin: !!a.builtin,
             /* 没有固定 exe、但系统一定可用的项目（目前是 Windows 照片）。
              * 渲染层用它决定“能打开”而不是“建议安装”；它不会被写进 detected，
@@ -578,43 +580,22 @@ module.exports = function register(deps) {
     function stripAnsi(s) {
         return String(s || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
     }
-    /* 安装推荐软件。只接受目录里的 appId；没有 wingetId 的软件回退官网。
-     *
-     * 进度：winget 的输出不稳定（有时有百分比，有时只有转圈），所以
-     *   · 能解析到百分比就发 percent；
-     *   · 否则只发阶段文案，界面显示不确定进度。
-     * 不用 `--silent` 的安装器可能弹自己的窗口；nullsoft 的 /S 足够安静。
-     */
-    handle(CH.SUPER.INSTALL, async (e, appId) => {
-        const app = AppCatalog.get(appId);
-        if (!app)
-            throw new Error('不在推荐软件目录里的应用：' + appId);
-        if (!app.wingetId) {
-            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这个软件需要从官网下载' };
+    function emitInstall(appId, data) {
+        try {
+            send(CH.SUPER.INSTALL_PROGRESS, Object.assign({ appId }, data));
         }
-        if (detectAll(false)[appId])
-            return { ok: true, installed: true, already: true };
-        if (installing.has(appId))
-            return { ok: false, busy: true, error: '这个软件正在安装，请稍候' };
-        const winget = await findWinget();
-        if (!winget) {
-            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这台电脑没有可用的 winget，请从官网下载' };
-        }
-        installing.add(appId);
-        const emit = (data) => {
-            try {
-                send(CH.SUPER.INSTALL_PROGRESS, Object.assign({ appId }, data));
-            }
-            catch (err) { /* 窗口关了就不推 */ }
-        };
-        emit({ phase: 'starting', message: '正在准备安装…' });
+        catch (err) { /* 窗口关了就不推 */ }
+    }
+    /* winget 输出不稳定（有时有百分比，有时只有转圈），能解析到百分比就发
+     * percent，否则只发阶段文案。安装可能弹 UAC，所以有 10 分钟超时。 */
+    function runWingetInstall(appId, winget, wingetId, emit) {
         const args = [
-            'install', '--id', app.wingetId, '--exact',
+            'install', '--id', wingetId, '--exact',
             '--silent', '--accept-package-agreements', '--accept-source-agreements',
             '--disable-interactivity',
         ];
-        let tail = '';
-        const result = await new Promise((resolve) => {
+        return new Promise((resolve) => {
+            let tail = '';
             let settled = false;
             let timer = null;
             const done = (r) => {
@@ -623,7 +604,7 @@ module.exports = function register(deps) {
                 settled = true;
                 if (timer)
                     clearTimeout(timer);
-                resolve(r);
+                resolve({ code: r.code, tail, error: r.error });
             };
             let child;
             try {
@@ -660,7 +641,8 @@ module.exports = function register(deps) {
             child.on('error', (err) => done({ code: -1, error: errText(err) }));
             child.on('close', (code) => done({ code }));
         });
-        installing.delete(appId);
+    }
+    async function finalizeWingetInstall(appId, officialUrl, result, emit) {
         detectCache = { at: 0, map: null };
         let detected = detectAll(true);
         /* 安装成功的软件可能把路径注册到 App Paths，而不是装进固定目录。
@@ -681,9 +663,123 @@ module.exports = function register(deps) {
             emit({ phase: 'done', message: '安装完成，但没有找到程序路径' });
             return { ok: true, installed: false, needsCheck: true, error: '安装完成，但没有找到程序路径；请重试打开' };
         }
-        const err = result.error || tail.trim().split(/\r?\n/).slice(-3).join('\n') || '安装失败';
+        const err = result.error || result.tail.trim().split(/\r?\n/).slice(-3).join('\n') || '安装失败';
         emit({ phase: 'error', message: err });
-        return { ok: false, fallback: true, officialUrl: app.officialUrl, error: err };
+        return { ok: false, fallback: true, officialUrl, error: err };
+    }
+    async function finishDirectInstall(appId, app, emit) {
+        const spec = AppCatalog.directOf(appId);
+        if (!spec)
+            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这个软件需要从官网下载' };
+        emit({ phase: 'starting', message: '正在准备下载官方安装包…' });
+        const result = await (0, app_installer_1.installFromOfficial)(appId, spec, {
+            emit: (ev) => emit(ev),
+        });
+        const out = {
+            ok: result.ok, cancelled: result.cancelled === true,
+            installerLaunched: result.installerLaunched === true,
+            interactive: result.interactive === true,
+            fileName: result.fileName, version: result.version, size: result.size,
+            error: result.error, appId, officialUrl: app.officialUrl, fallback: false,
+        };
+        if (result.ok) {
+            detectCache = { at: 0, map: null };
+            return out;
+        }
+        emit({ phase: result.cancelled ? 'cancelled' : 'error', message: result.error || '下载失败' });
+        return out;
+    }
+    /* 安装推荐软件。只接受目录里的 appId；winget 优先，没有 winget 时对登记了
+     * 官方安装包的软件走受控直下（固定版本 + SHA-256 校验），其余回退官网。 */
+    handle(CH.SUPER.INSTALL, async (e, appId) => {
+        const app = AppCatalog.get(appId);
+        if (!app)
+            throw new Error('不在推荐软件目录里的应用：' + appId);
+        if (detectAll(false)[appId])
+            return { ok: true, installed: true, already: true };
+        if (installing.has(appId))
+            return { ok: false, busy: true, error: '这个软件正在安装，请稍候' };
+        installing.add(appId);
+        const emit = (data) => emitInstall(appId, data);
+        try {
+            if (app.wingetId) {
+                const winget = await findWinget();
+                if (winget) {
+                    emit({ phase: 'starting', message: '正在准备安装…' });
+                    const result = await runWingetInstall(appId, winget, app.wingetId, emit);
+                    return await finalizeWingetInstall(appId, app.officialUrl || '', result, emit);
+                }
+                if (!app.direct) {
+                    return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这台电脑没有可用的 winget，请从官网下载' };
+                }
+                emit({ phase: 'starting', message: '没有找到 winget，改用官方安装包下载…' });
+            }
+            if (app.direct)
+                return await finishDirectInstall(appId, app, emit);
+            return { ok: false, fallback: true, officialUrl: app.officialUrl, error: '这个软件需要从官网下载' };
+        }
+        finally {
+            installing.delete(appId);
+        }
+    });
+    handle(CH.SUPER.INSTALL_CANCEL, async (e, appId) => {
+        const cancelled = (0, app_installer_1.cancelOfficial)(appId);
+        return { ok: cancelled, cancelled };
+    });
+    function launchDetected(exePath) {
+        return new Promise((resolve, reject) => {
+            let done = false;
+            let child;
+            try {
+                child = (0, child_process_1.spawn)(exePath, [], { detached: true, stdio: 'ignore', windowsHide: false });
+            }
+            catch (err) {
+                reject(err instanceof Error ? err : new Error(String(err)));
+                return;
+            }
+            child.once('error', (err) => {
+                if (done)
+                    return;
+                done = true;
+                reject(err);
+            });
+            child.once('spawn', () => {
+                if (done)
+                    return;
+                done = true;
+                try {
+                    child.unref();
+                }
+                catch (err) { /* ignore */ }
+                resolve();
+            });
+        });
+    }
+    /* 只打开检测到的白名单软件，不接受渲染层传 exe 路径。 */
+    handle(CH.SUPER.OPEN_APP, async (e, appId) => {
+        const app = AppCatalog.get(appId);
+        if (!app)
+            throw new Error('不在推荐软件目录里的应用：' + appId);
+        detectCache = { at: 0, map: null };
+        let exePath = detectAll(false)[appId];
+        if (!exePath && process.platform === 'win32') {
+            /* 刚用安装向导装完就点「打开」时，固定目录可能对不上（装在自定义目录），
+             * 等一次 App Paths 注册表查询落地再判定，避免误报找不到。 */
+            try {
+                await warmRegistry();
+                exePath = detectAll(false)[appId];
+            }
+            catch (err) { /* 注册表不可用时仍按固定路径判断 */ }
+        }
+        if (!exePath)
+            return { ok: false, error: '没有检测到软件安装位置，请确认已经安装后重新检测' };
+        try {
+            await launchDetected(exePath);
+        }
+        catch (err) {
+            throw new Error('打开失败：' + errText(err));
+        }
+        return { ok: true, appId, exePath };
     });
     return { warm: () => warmRegistry().catch(() => { }) };
 };

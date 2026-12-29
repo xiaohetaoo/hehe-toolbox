@@ -27,6 +27,7 @@
 const { t, done, assert, srcText } = require('./lib/harness');
 
 const src = srcText('js/tools/text-codec.js');
+const srcPure = srcText('lib/text-codec-pure.js', { keepT: true });
 
 t('H1 工具描述必须点明 UTF-8（否则用户以为是 GBK）', () => {
   /* 锁的是：名称带 ASCII、实际是 UTF-8，而文案没说 —— 用户按 GBK 理解，
@@ -45,9 +46,9 @@ t('H1 工具描述必须点明 UTF-8（否则用户以为是 GBK）', () => {
 
 t('H2 解码必须用严格模式（fatal: true），不能静默吃坏字节', () => {
   /* 锁的是：默认 TextDecoder 非严格 → 非法字节变 U+FFFD → 界面显示「����」。 */
-  assert.ok(/new TextDecoder\(\s*['"]utf-8['"]\s*,\s*\{\s*fatal:\s*true\s*\}/.test(src),
+  assert.ok(/new TextDecoder\(\s*['"]utf-8['"]\s*,\s*\{\s*fatal:\s*true\s*\}/.test(srcPure),
     '没有找到 fatal:true 的严格解码器 —— 非法 UTF-8 会静默变成 U+FFFD');
-  assert.ok(/function bytesToUtf8Strict/.test(src),
+  assert.ok(/function bytesToUtf8Strict/.test(srcPure),
     '没有 bytesToUtf8Strict 函数');
 });
 
@@ -59,16 +60,12 @@ t('H3 解码失败要给出「可能是 GBK」这种可操作的归因', () => {
    * 文件里注释也提到 GBK，全文匹配会把"归因文案被删掉、只剩注释"这种
    * 情况判成绿（实测确认过：把返回文案里的 GBK 换掉，H3 仍然 PASS）。 */
   /* 锁的是：归因函数被删掉，解码失败又退回原始英文报错。 */
-  assert.ok(/function decodeErrHint/.test(src), '没有 decodeErrHint');
+  assert.ok(/function decodeErrHint/.test(srcPure), '没有 decodeErrHint');
 
   /* 复刻 decodeErrHint 的判断分支，只验"输入是 UTF-8 解码失败"时的输出。
    * 这里必须用真源码里的文案 —— 所以从源码中把 return 的那两个字符串抓出来。 */
-  const fnBlock = /function decodeErrHint[\s\S]*?\n  \}/.exec(src);
-  assert.ok(fnBlock, '抓不到 decodeErrHint 的函数体');
-  /* 【第十八轮：文案改成走 T() 了，抓取要兼容】
-   * 原来返回的是 return '文案'，现在是 return T('文案')。判据关心的仍是
-   * **中文原文**（中文模式下 T 原样返回它，英文表另由 test-tool-i18n 守）。 */
-  const returned = [...fnBlock[0].matchAll(/return\s+(?:T\()?'([^']*)'/g)].map((m) => m[1]);
+  /* 【第十八轮：文案改成走 T() 了，判据关心的仍是中文原文。 */
+  const returned = [...srcPure.matchAll(/return\s+T\('([^']*)'/g)].map((m) => m[1]);
   assert.ok(returned.length >= 1, 'decodeErrHint 里没有 return 文案');
   const utf8FailMsg = returned.find((s) => /UTF-8/.test(s));
   assert.ok(utf8FailMsg, 'decodeErrHint 没有针对"非法 UTF-8"的文案');
@@ -77,7 +74,7 @@ t('H3 解码失败要给出「可能是 GBK」这种可操作的归因', () => {
 
   /* 解码失败路径必须真的调用它，而不是又落回 e.message */
   /* 锁的是：函数还在但解码路径不再调它 —— 等于没修。 */
-  assert.ok(/decodeErrHint\(e\)/.test(src), '解码失败时没有调用 decodeErrHint');
+  assert.ok(/decodeErrHint\(e, T\)/.test(srcPure) && /decodeErrHint\(e, T\)/.test(src), '解码失败时没有调用 decodeErrHint');
 });
 
 t('H3b 归因的判定要认浏览器措辞（真机踩过：只认 Node 措辞等于永不触发）', () => {
@@ -92,13 +89,7 @@ t('H3b 归因的判定要认浏览器措辞（真机踩过：只认 Node 措辞�
    *   报错措辞对不上"，只有把两家真实报错字符串喂进真函数才测得出来；
    *   源码文本里正则写得多漂亮都说明不了它会命中。
    *   判定：H3 只看"文案里有 GBK"，所以旧代码照样绿 —— 那次失败被漏掉了。 */
-  const fnBlock = /function decodeErrHint[\s\S]*?\n  \}/.exec(src);
-  assert.ok(fnBlock, '抓不到 decodeErrHint 的函数体');
-  /* 【第十八轮：函数体里用了 T()，沙箱要给一个桩】
-   * 这里要验的是"哪条分支命中 + 中文归因文案对不对"，所以把 T 桩成
-   * 中文模式的语义（原样返回中文原文）—— 与工具在中文界面下的行为一致。 */
-  const errFor = new Function('e',
-    'const T = (zh) => zh;\n' + fnBlock[0] + '\nreturn decodeErrHint(e);');
+  const errFor = (e) => require('../lib/text-codec-pure').decodeErrHint(e, (zh) => zh);
 
   /* 两家引擎的真实报错文案，逐字录下来（不含自造） */
   const NODE_MSG = 'The encoded data was not valid for encoding utf-8';
@@ -124,7 +115,7 @@ t('H3b 归因的判定要认浏览器措辞（真机踩过：只认 Node 措辞�
 t('H4 行为：GBK 字节不能输出替换字符，必须给出 GBK 提示', () => {
   /* 锁的是：「����」那条静默失败。行为断言：按源码里的实现复刻一遍跑。 */
   /* 从源码里确认严格解码器的构造参数，保证复刻的是实现本身 */
-  assert.ok(/fatal:\s*true/.test(src), '源码里没有 fatal:true');
+  assert.ok(/fatal:\s*true/.test(srcPure), '源码里没有 fatal:true');
 
   const bytesToUtf8Strict = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const decode = (arr) => {
@@ -193,13 +184,13 @@ t('H7 Base64 解码失败必须给中文说明，不能拼浏览器英文原文'
    * 现在要求「这个分支的条件 + 紧随其后的 hint 赋值」成对出现。 */
   /* 锁的是：把「粘错方向」说成笼统的"格式错误"，用户不知道是粘错了。
    * 【第十八轮兼容 T() 包裹】hint 赋值现在是 `hint = T('…')`，判据放行可选的 T(。 */
-  assert.ok(/if \(\/outside of the Latin1 range[\s\S]{0,140}?hint = (?:T\()?'[^']*不是 Base64（里面有中文或表情）/.test(src),
+  assert.ok(/if \(\/outside of the Latin1 range[\s\S]{0,160}?return T\('[^']*不是 Base64（里面有中文或表情）/.test(srcPure),
     'Latin1 分支没有「粘错方向」的归因文案（或条件被短路）');
   /* 锁的是：非法字符与编码方向混为一谈。 */
-  assert.ok(/else if \(\/InvalidCharacterError[\s\S]{0,140}?hint = (?:T\()?'[^']*不属于 Base64 的字符/.test(src),
+  assert.ok(/if \(\/InvalidCharacterError[\s\S]{0,160}?return T\('[^']*不属于 Base64 的字符/.test(srcPure),
     '非法字符分支没有对应归因（或条件被短路）');
   /* 锁的是：认不出的失败什么都不说 —— 那以后遇到新错误没人查得动。 */
-  assert.ok(/原始报错/.test(src), '兜底没有保留原始报错线索');
+  assert.ok(/原始报错/.test(srcPure), '兜底没有保留原始报错线索');
 });
 
 t('H8 三条归因分支各自命中真实的浏览器错误串', () => {
@@ -226,9 +217,9 @@ t('H9 Base64 正常解码路径不受影响（空/换行/JWT 都要能解）', (
   /* 锁的是：为了改错误文案，把解码前的清洗弄丢了。
    * 源码里这三步是有意为之（注释写着邮件/JWT/base64 -w 76 的产物）。 */
   /* 锁的是：去掉了空白清洗 —— 带换行的 Base64 会直接报错。 */
-  assert.ok(/replace\(\/\[\\s\\r\\n\]\+\/g, ''\)/.test(src), '解码前没有剥掉空白');
+  assert.ok(/replace\(\/\[\\s\\r\\n\]\+\/g, ''\)/.test(srcPure), '解码前没有剥掉空白');
   /* 锁的是：去掉了 URL-safe 字符还原 —— JWT 的 - _ 解不出来。 */
-  assert.ok(/replace\(\/-\/g, '\+'\)/.test(src) && /replace\(\/_\/g, '\/'\)/.test(src),
+  assert.ok(/replace\(\/-\/g, '\+'\)/.test(srcPure) && /replace\(\/_\/g, '\/'\)/.test(srcPure),
     '没有把 URL-safe 的 - _ 还原成 + /');
 });
 
@@ -236,11 +227,12 @@ t('H10 「\\x 前缀」在实时输入时也必须生效（编码只有一份实
   /* 锁的是：onConvert 与 fire2 各写一套十六进制拼接，两边的「\x 前缀」
    * 分支不同 —— 选完前缀后再敲一个字符，realtime 监听器改调 onConvert，
    * 输出立刻变成无分隔的大写（与「无分隔」选项一模一样）。 */
-  assert.ok(/const encodeHex = \(t\) =>/.test(src), '没有收成单一的 encodeHex');
+  assert.ok(/const convertHex = \(t\) =>/.test(src), '没有收成单一的 convertHex');
   /* 锁的是：convertLayout 仍在用另一套拼接（前缀会时有时无）。 */
-  assert.ok(/onConvert: \(t\) => encodeHex\(t\)/.test(src), 'realtime 路径没有走 encodeHex');
-  /* 锁的是：encodeHex 里丢了 \x 前缀分支 —— 那就退化成「无分隔」。 */
-  assert.ok(/'\\\\x' \+ b\.toString\(16\)/.test(src), 'encodeHex 里没有 \\x 前缀分支');
+  assert.ok(/onConvert: \(t\) => convertHex\(t\)/.test(src), 'realtime 路径没有走 convertHex');
+  assert.ok(!/function fire2\(\)/.test(src) && !/ta\.addEventListener\('input', fire2\)/.test(src), '仍在用第二个 fire2 输入监听');
+  /* 锁的是：convertHex 里丢了 \x 前缀分支 —— 那就退化成「无分隔」。 */
+  assert.ok(/'\\\\x' \+ b\.toString\(16\)/.test(srcPure), 'encodeHexText 里没有 \\x 前缀分支');
 
   /* 行为：按 encodeHex 的两种分支各跑一遍（粘贴前缀后继续输入的场景） */
   const enc = (mode, s) => {

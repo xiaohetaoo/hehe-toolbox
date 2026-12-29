@@ -18,23 +18,23 @@ const LIBS = readTree('lib');
 
 t('R271-01 便签写盘队列失败后继续执行下一笔', () => {
   /* 锁的是：队列自身吞掉上一轮失败，但本轮结果仍交给调用方判成败。 */
-  assert.ok(/const run = writeChain\.then\(runTask, runTask\);\s+writeChain = run\.then\(\(\) => \{\}, \(\) => \{\}\);\s+return run;/.test(TOOLS),
+  assert.ok(/const run = writeChain\.then\(runTask, runTask\);\s+writeChain = run\.then\(\(\) => \{\s*\}, \(\) => \{\s*\}\);\s+return run;/.test(TOOLS),
     '便签写盘队列仍用 .then(fn, 空函数)，上一次失败会跳过之后的 mutate');
   /* 锁的是：旧的跳过式链式写法必须已删除。 */
   assert.ok(!/writeChain = writeChain\.then\(async \(\) => \{/.test(TOOLS),
     '便签写盘队列还残留旧写法');
   /* 锁的是：写盘失败仍要提示并继续向调用方抛出。 */
-  assert.ok(/if \(alive\(\)\) toast\('便签保存失败：' \+ msg, 'error', 5000\);/.test(TOOLS),
+  assert.ok(/if \(alive\(\)\)\s+toast\('便签保存失败：' \+ msg, 'error', 5000\);/.test(TOOLS),
     '便签写盘失败提示缺失');
 });
 
 t('R271-02 图片混淆停止后可继续操作且不再写当前图', () => {
   /* 锁的是：停止按钮在作废本轮的同时必须立刻解锁选择器并隐藏进度条。 */
-  assert.ok(/try \{ prog\.set\(0\); prog\.hide\(\); picker\.setLocked\(false\); \} catch \(e\) \{\}/.test(MEDIA),
+  assert.ok(/try \{\s+prog\.set\(0\);\s+prog\.hide\(\);\s+picker\.setLocked\(false\);\s*\}\s*catch \(e\) \{\s*\}/.test(MEDIA),
     '图片混淆停止按钮没有复位进度条/选择器');
   /* 锁的是：写盘前（UNIQUE_PATH 返回后）必须按本轮 token 复查，停止或离页后不写当前图。 */
   assert.ok(/async function processOne\(path, img, perm, inverse, outDir, token\)/.test(MEDIA) &&
-    /const outPath = await invoke\(Channels\.CHANNELS\.FS\.UNIQUE_PATH[\s\S]{0,160}?if \(token !== scrambleRunSeq\) return '';/.test(MEDIA),
+    /const outPath = await invoke\(Channels\.CHANNELS\.FS\.UNIQUE_PATH[\s\S]{0,160}?if \(token !== scrambleRunSeq\)\s+return '';/.test(MEDIA),
     '图片混淆 processOne 写盘前缺少停止/离页复查');
   /* 锁的是：调用 processOne 时传入本轮 token。 */
   assert.ok(/await processOne\(files\[i\], img, perm, inverse, outDir(?:\[0\])?, runToken\)/.test(MEDIA),
@@ -50,11 +50,11 @@ t('R271-03 端口占用查询并发与输入快照', () => {
     && /async function query\(\) \{\s+const my = \+\+querySeq;\s+const wantPort = portIn\.value\.trim\(\);/.test(block),
     '端口占用查询缺少序号与端口快照');
   /* 锁的是：netstat 与进程列表两个 await 返回后都检查序号与页面存活。 */
-  assert.ok(/EXEC\.RUN,[\s\S]{0,180}?if \(queryStale\(my\)\) return;/.test(block) &&
-    /PROC\.LIST\)\.catch\(\(\) => \[\]\);\s+if \(queryStale\(my\)\) return null;/.test(block),
+  assert.ok(/EXEC\.RUN,[\s\S]{0,180}?if \(queryStale\(my\)\)\s+return;/.test(block) &&
+    /PROC\.LIST\)\.catch\(\(\) => \[\]\);\s+if \(queryStale\(my\)\)\s+return null;/.test(block),
     '端口占用查询 await 后缺少序号/存活守卫');
   /* 锁的是：过滤条件使用快照端口而不是 await 期间可能被改动的输入框。 */
-  assert.ok(/if \(wantPort && port !== wantPort\) continue;\s+if \(!wantPort && state !== 'LISTENING'\) continue;/.test(block),
+  assert.ok(/if \(wantPort && port !== wantPort\)\s+continue;\s+if \(!wantPort && state !== 'LISTENING'\)\s+continue;/.test(block),
     '端口占用过滤仍在读取实时输入框');
 });
 
@@ -65,8 +65,8 @@ t('R271-04 端口连通测试并发只保留最后一次', () => {
   assert.ok(/let testSeq = 0;\s+async function test\(\) \{\s+const my = \+\+testSeq;\s+const host = hostIn\.value\.trim\(\), port = parseInt\(portIn\.value\);/.test(block),
     '端口测试缺少序号与目标快照');
   /* 锁的是：TCP_TEST 成功与失败返回后都按序号/存活守卫。 */
-  assert.ok(/TCP_TEST, host, port, 5000\);\s+if \(my !== testSeq \|\| page\.isConnected === false\) return;/.test(block) &&
-    /catch \(e\) \{\s+if \(my !== testSeq \|\| page\.isConnected === false\) return;/.test(block),
+  assert.ok(/TCP_TEST, host, port, 5000\);\s+if \(my !== testSeq \|\| page\.isConnected === false\)\s+return;/.test(block) &&
+    /catch \(e\) \{\s+if \(my !== testSeq \|\| page\.isConnected === false\)\s+return;/.test(block),
     '端口测试 await 后缺少序号/存活守卫');
 });
 
@@ -78,10 +78,10 @@ t('R271-05 文件加密保存框离页拦截与输入快照', () => {
   /* 锁的是：canWriteOnPage 抽到 lib/file-tools-util.js（UMD）后仍由 file-tools 取用；
    * 按行为 + 源码双重确认离页返回后不再继续写盘。 */
   /* 锁的是：统一 canWriteOnPage 判定必须是 page.isConnected !== false。 */
-  assert.ok(/out\.canWriteOnPage = \(pg, v\) => v && pg\.isConnected !== false;/.test(LIBS),
+  assert.ok(/(?:out\.canWriteOnPage = \(pg, v\) => v && pg\.isConnected !== false;|function canWriteOnPage\(pg, v\) \{\s*return v && pg\.isConnected !== false;)/.test(LIBS),
     '文件工具助手缺少 canWriteOnPage');
   /* 锁的是：文件加密保存框返回后必须用 canWriteOnPage(page, out) 拦截离页写盘。 */
-  assert.ok(/if \(!canWriteOnPage\(page, out\)\) return; prog\.show\(\);/.test(TOOLS),
+  assert.ok(/if \(!out \|\| !canWriteOnPage\(page, out\)\)\s+return;\s+prog\.show\(\);/.test(TOOLS),
     '文件加密保存框返回后缺少离页拦截');
   /* 锁的是：进度过滤与加密调用都使用快照源路径与密码。 */
   assert.ok(/d\.kind === 'crypt' && d\.file === srcPath/.test(TOOLS) &&
@@ -91,9 +91,9 @@ t('R271-05 文件加密保存框离页拦截与输入快照', () => {
 
 t('R271-06 输入中转站 stat 失败也按代次丢弃旧结果', () => {
   const i = JS.indexOf('const filesOnly = paths.filter');
-  const before = i >= 0 ? JS.slice(Math.max(0, i - 320), i) : '';
+  const before = i >= 0 ? JS.slice(Math.max(0, i - 600), i) : '';
   /* 锁的是：STAT_MULTI 的 catch 之后必须复查 hubGen，弹框关闭期间失败返回不能改写当前输入。 */
-  assert.ok(i >= 0 && before.includes('STAT_MULTI') && /if \(myGen !== hubGen\) return;\s*$/.test(before),
+  assert.ok(i >= 0 && before.includes('STAT_MULTI') && /if \(myGen !== hubGen\)\s+return;\s*$/.test(before),
     '输入中转站 STAT_MULTI 失败路径缺少代次守卫');
 });
 

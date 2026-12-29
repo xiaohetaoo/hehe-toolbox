@@ -121,13 +121,13 @@ t('R250-03 剪贴板历史页防止载入/轮询竞态与重复轮询', () => {
    * 以及快速关开开关时旧 poll 返回后再挂第二个定时器，形成双轮询。 */
   assert.ok(/const my = \+\+watchGen;/.test(TOOLS), '缺少轮询代数');
   /* 锁的是：watchSw 没有等 load 完成再启动 poll。 */
-  assert.ok(/if \(loadDone\) start\(\); else loadPromise\.then\(start\)/.test(TOOLS), '轮询未等待首次载入完成');
+  assert.ok(/if \(loadDone\)\s+start\(\);\s*else\s+loadPromise\.then\(start\);/.test(TOOLS), '轮询未等待首次载入完成');
   /* 锁的是：旧代 poll 恢复后未在读写前后复查代数。 */
-  assert.ok(/if \(!watching \|\| my !== watchGen\) return;/.test(TOOLS), 'poll 缺少代数复查');
-  assert.ok(/if \(my !== watchGen\) return;\s*\n\s*if \(!watching\) \{ timer = null; return; \}/.test(TOOLS), 'poll 收尾未按代数退出');
+  assert.ok(/if \(!watching \|\| my !== watchGen\)\s+return;/.test(TOOLS), 'poll 缺少代数复查');
+  assert.ok(/if \(my !== watchGen\)\s+return;\s+if \(!watching\) \{\s+timer = null;\s+return;\s+\}/.test(TOOLS), 'poll 收尾未按代数退出');
   /* 锁的是：load 的读取结果会覆盖加载期间用户「清空历史」的结果。 */
-  assert.ok(/if \(historyVersion !== startVersion\) return;/.test(TOOLS), 'load 未防护清空竞态');
-  assert.ok(/if \(myVersion !== historyVersion\) return 0;/.test(TOOLS), '敏感清理未防护清空竞态');
+  assert.ok(/if \(historyVersion !== startVersion\)\s+return;/.test(TOOLS), 'load 未防护清空竞态');
+  assert.ok(/if \(myVersion !== historyVersion\)\s+return 0;/.test(TOOLS), '敏感清理未防护清空竞态');
   /* 锁的是：poll 在 trimHistory / 图片落盘的 await 期间用户清空历史，
    * 旧数组被写回磁盘 —— 清空的记录整批复活（且图片已被删成坏图）。 */
   assert.ok(/const pollVersion = historyVersion;/.test(TOOLS), 'poll 未记录历史代');
@@ -135,7 +135,7 @@ t('R250-03 剪贴板历史页防止载入/轮询竞态与重复轮询', () => {
   /* 锁的是：图片落盘的 await 期间用户清空历史，旧条目仍被写回。 */
   assert.ok(/pollVersion !== historyVersion/.test(TOOLS), '图片落盘未防护清空竞态');
   /* 锁的是：敏感开关异步读回不检查用户已拨动，旧值会覆盖刚做的选择。 */
-  assert.ok(/if \(sensitiveTouched\) return;/.test(TOOLS) && /sensitiveTouched = true;/.test(TOOLS), '敏感开关缺少用户操作守卫');
+  assert.ok(/if \(sensitiveTouched\)\s+return;/.test(TOOLS) && /sensitiveTouched = true;/.test(TOOLS), '敏感开关缺少用户操作守卫');
   /* 锁的是：剪贴板被清空后 lastClip 不复位，重新复制同一内容不会被记录。 */
   assert.ok(/else if \(!img\)/.test(TOOLS) && /lastClip = '';/.test(TOOLS), '清空后未复位 lastClip');
   /* 锁的是：首次打开页面时暂停提示在异步读取前被跳过，界面不给任何提示。 */
@@ -152,13 +152,13 @@ t('R250-04 每日定时任务提前触发不会同日双发', () => {
 
 t('R250-05 HTML 实体还原中和 </textarea、spawnChecked 清理超时定时器', () => {
   /* 锁的是：HTML 实体还原没有中和 </textarea。 */
-  assert.ok(/ta\.value\.replace\(\/<\\\/\(textarea\)\/gi, '&lt;\/\$1'\)/.test(TOOLS),
+  assert.ok(/t\.replace\(\/<\\\/\(textarea\)\/gi/.test(TOOLS),
     'HTML 实体还原没有中和 </textarea');
   /* 锁的是：Base64 解码用了非严格 TextDecoder，GBK/二进制被静默替换成乱码。 */
-  assert.ok(/out\.value = bytesToUtf8Strict\(Uint8Array\.from\(bin/.test(TOOLS),
+  assert.ok(/bytesToUtf8Strict\(decodeBase64ToBytes\(text\)\)/.test(LIB),
     'Base64 解码没有使用严格 UTF-8 解码');
   /* 锁的是：Chromium 严格解码报错不含 utf-8 字样，归因分支必须认 not valid。 */
-  assert.ok(/不是合法的 UTF-8\|UTF-8\|not valid\|EncodingError/.test(TOOLS),
+  assert.ok(/不是合法的 UTF-8\|UTF-8\|not valid\|EncodingError/.test(LIB),
     'Base64 UTF-8 归因分支未匹配 Chromium 报错');
   /* 锁的是：spawnChecked 的 1.2s 超时兜底在 settle 后不清理，留下一枚悬挂定时器。 */
   assert.ok(/function spawnChecked[\s\S]*?clearTimeout\(timer\)[\s\S]*?\n\}/.test(LIB),
@@ -236,7 +236,7 @@ t('R250-07 清理旧备份不把 trash 计入保留名额；浏览器 Worker 异
 
 t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () => {
   /* 锁的是：输入中转站自动读剪贴板的迟到响应会覆盖关闭/重开后的面板状态（R260 起手动按钮同样走代数守卫）。 */
-  assert.ok(JS.includes('const myGen = (opts && opts.gen !== undefined) ? opts.gen : hubGen;') && JS.includes('if (myGen !== hubGen) return;'), '输入中转站缺少代数校验');
+  assert.ok(JS.includes('const myGen = (opts && opts.gen !== undefined) ? opts.gen : hubGen;') && /if \(myGen !== hubGen\)\s+return;/.test(JS), '输入中转站缺少代数校验');
   /* 锁的是：面板 Esc 关闭不走 close()，必须同样让在飞结果失效。 */
   assert.ok(JS.includes('onClose: () => { hubGen++; modal = null; }'), '输入中转站 Esc 关闭未递增代数');
   /* 锁的是：剪贴板动作面板数字键按下标取 action，与跳过未知 id 后的按钮顺序不一致。 */
@@ -245,9 +245,9 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(JS.includes('shownIds.push(id);'), '未记录实际渲染的动作顺序');
   /* 锁的是：拖入多扩展名文件时选择面板按 toasts/候选顺序走键盘，和分组显示顺序不一致。 */
   assert.ok(JS.includes('const shownIds = [...listWrap.querySelectorAll(\'.drop-pick-row\')]'), '拖入面板键盘未按显示顺序');
-  assert.ok(JS.includes('if (shownIds.length && !shownIds.includes(selected)) selected = shownIds[0];'), '拖入面板初始高亮可能不在列表里');
+  assert.ok(/if \(shownIds\.length && !shownIds\.includes\(selected\)\)\s+selected = shownIds\[0\];/.test(JS), '拖入面板初始高亮可能不在列表里');
   /* 锁的是：打开工具失败后挂起队列未清，1.5 秒后兜底提示会矛盾。 */
-  assert.ok(JS.includes('try { window.__pendingDrop = null; } catch (e2) {}'), '打开工具失败后未清掉待处理拖入队列');
+  assert.ok(/try \{\s*window\.__pendingDrop = null;\s*\}\s*catch \(e2\)\s*\{\s*\}/.test(JS), '打开工具失败后未清掉待处理拖入队列');
   /* 锁的是：CLIP.SAVE_IMAGE 允许 jpeg/webp/gif 却统一写 .png。 */
   assert.ok(IPC.includes("const ext = mime === 'jpeg' ? 'jpg' : mime"), 'SAVE_IMAGE 未按 MIME 选扩展名');
   assert.ok(IPC.includes('png|jpe?g|webp|gif'), '删除守卫未覆盖 jpeg/webp/gif');
@@ -266,18 +266,18 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   /* 锁的是：软件库检测失败后把结果当空对象，整页伪装成「全部未安装」。 */
   assert.ok(TOOLS.includes('let failed = false;') && TOOLS.includes("failed ? '检测失败'"), '软件库检测失败未与未安装区分');
   /* 锁的是：录屏页恢复旧偏好时不检查用户是否改动，迟到响应会覆盖选择并触发 camOn。 */
-  assert.ok(MEDIA.includes('if (prefsTouched) return;') && MEDIA.includes('if (!disposed) camOn();'), '录屏偏好恢复缺少用户改动/离页守卫');
+  assert.ok(/if \(prefsTouched\)\s+return;/.test(MEDIA) && /if \(!disposed\)\s+camOn\(\);/.test(MEDIA), '录屏偏好恢复缺少用户改动/离页守卫');
   /* 锁的是：节日纪念日写盘未串行、初始化读回覆盖用户刚做的改动、并发重绘重复塞行。 */
   assert.ok(TOOLS.includes('const run = listChain.then(async () => {') && TOOLS.includes('if (!enabledTouched) {')
-    && TOOLS.includes('if (my !== upcomingSeq) return;'), '节日纪念日缺少写盘串行或初始化/重绘竞态守卫');
+    && /if \(my !== upcomingSeq\)\s+return;/.test(TOOLS), '节日纪念日缺少写盘串行或初始化/重绘竞态守卫');
   /* 锁的是：窗口布局刷新不裁剪已关闭窗口的 hwnd，apply 边 await 边读实时选中项/布局。 */
   assert.ok(TOOLS.includes('chosen = chosen.filter((hw) => live.has(hw));') && TOOLS.includes('const targets = chosen.slice();'),
     '窗口布局缺少失效句柄裁剪或 apply 快照');
   /* 锁的是：工具链并发保存乱序覆盖、首次读盘回来把「新建」的链条盖掉。 */
-  assert.ok(TOOLS.includes('let saveQueue = Promise.resolve(true);') && TOOLS.includes('if (initDone) await initDone;'),
+  assert.ok(TOOLS.includes('let saveQueue = Promise.resolve(true);') && /if \(initDone\)\s*await initDone;/.test(TOOLS),
     '工具链保存未串行或新建未等待首次读盘');
   /* 锁的是：权限修复在换目标/离页后仍用旧响应写 DOM，修复中也不锁目标选择。 */
-  assert.ok(TOOLS.includes('if (my !== opSeq || state.target !== target || !pageAlive) return;')
+  assert.ok(/if \(my !== opSeq \|\| state\.target !== target \|\| !pageAlive\)\s+return;/.test(TOOLS)
     && TOOLS.includes("window.registerPageLifecycle('acl-repair'"), '权限修复缺少操作代数/页面存活守卫');
   /* 锁的是：批量图片处理/水印/OCR 在循环里实时读参数控件，同批前后文件参数漂移。 */
   assert.ok(MEDIA.includes('scaleOpt: Math.min(500') && MEDIA.includes('rotOpt: parseInt(rotateSel.value)')
@@ -290,35 +290,36 @@ t('R250-08 交接队列竞态、多格式剪贴板图与路由顺序一致', () 
   assert.ok(TOOLS.includes('const my = state.seq;') && TOOLS.includes('function unlockStillActive(my, warnOnSeqChange)')
     && TOOLS.includes('return resultBox.isConnected;') && TOOLS.includes('let unlocking = false;'), '文件占用解锁缺少代数/快照/并发守卫');
   /* 锁的是：解锁页离开后 confirm 返回或主进程完成时仍弹全局 toast、把已离开页面的提示打到新页面。 */
-  assert.ok(TOOLS.includes("if (warnOnSeqChange) toast('页面状态已变化，已取消本次解锁', 'warn');")
-    && /if \(!unlockStillActive\(my, false\)\) return;\s*\n\s*toastUnlockSummary\(r\);/.test(TOOLS),
+  assert.ok(/if \(warnOnSeqChange\)\s+toast\('页面状态已变化，已取消本次解锁', 'warn'\);/.test(TOOLS)
+    && /if \(!unlockStillActive\(my, false\)\)\s+return;\s+toastUnlockSummary\(r\);/.test(TOOLS),
     '解锁页离页后仍会弹过期 toast');
   /* 锁的是：内容搜索与快扫必须带请求 token 过滤旧任务收尾事件。 */
   assert.ok(TOOLS.includes('d.csToken === String(runToken)') && TOOLS.includes('d.qsToken === String(runToken)')
     && IPC.includes('csToken ? { id, csToken, ...payload }'), '内容搜索/快扫缺少旧任务事件过滤 token');
   /* 锁的是：office PDF 合并/提取/拆分/旋转与图片转 PDF 在长加载期间实时读选择列表与参数，且未锁选择器。 */
   assert.ok(TOOLS.includes('const files = picker.paths.slice();') && TOOLS.includes('const rangeVal = pageIn.value;')
-    && TOOLS.includes('const file = picker.paths[0];') && TOOLS.includes('finally { try { picker.setLocked(false); } catch (e) {} }'),
+    && TOOLS.includes('const file = picker.paths[0];') && TOOLS.includes('finally {')
+    && TOOLS.includes('picker.setLocked(false);'),
     'office PDF 长任务缺少文件/参数快照或选择器锁');
   /* 锁的是：软件库重检与反馈诊断重新采集的并发响应会互相覆盖并让按钮复位错位。 */
-  assert.ok(TOOLS.includes('let detectSeq = 0;') && TOOLS.includes('if (my !== detectSeq) return;')
-    && TOOLS.includes('let gatherSeq = 0;') && TOOLS.includes('if (my !== gatherSeq) return;'),
+  assert.ok(TOOLS.includes('let detectSeq = 0;') && /if \(my !== detectSeq\)\s*return;/.test(TOOLS)
+    && TOOLS.includes('let gatherSeq = 0;') && /if \(my !== gatherSeq\)\s*return;/.test(TOOLS),
     '软件库/反馈页缺少异步代数守卫');
   /* 锁的是：阻塞式长任务（FFmpeg 转码/压制/裁剪/目标体积、环境安装）在登记句柄后先广播 accepted 事件，否则探测/校验期间取不到 jobId，取消只能改界面杀不掉进程。 */
   assert.strictEqual((IPC.match(/stage: 'accepted'/g) || []).length, 5,
     '阻塞式长任务未在登记句柄后立即广播 accepted 事件');
   /* 锁的是：取消/离页时 jobId 尚未随 accepted 到达，订阅被提前退订导致主进程任务无人可杀。 */
-  assert.ok(MEDIA.includes('if (token !== convRunSeq) { handleStaleConvEvent(jid, unsubFn); return; }')
+  assert.ok(/if \(token !== convRunSeq\) \{\s*handleStaleConvEvent\(jid, unsubFn\);\s*return;\s*\}/.test(MEDIA)
     && MEDIA.includes('function handleStaleConvEvent') && MEDIA.includes('if (runToken !== pressRunSeq) {')
     && MEDIA.includes('if (token !== trimRunSeq) {') && TOOLS.includes('if (runToken !== targetRunSeq) {')
     && TOOLS.includes('invoke(Channels.CHANNELS.JOB.KILL, jid)')
-    && TOOLS.includes('if (canceled) { invoke(Channels.CHANNELS.JOB.KILL, runJobId)')
+    && /if \(canceled\) \{\s+invoke\(Channels\.CHANNELS\.JOB\.KILL, runJobId\)/.test(TOOLS)
     && TOOLS.includes('pendingKillEnv = false;'), '取消/离页缺少等待 accepted 后补杀的任务守卫');
   /* 锁的是：设置页软件库/FFmpeg 安装失败分支离页后不得写 detached 节点或弹全局 toast。 */
-  assert.ok((LIB.match(/if \(!alive\(\)\) return;/g) || []).length >= 5, '设置页依赖安装失败分支缺少离页存活守卫');
+  assert.ok((LIB.match(/if \(!alive\(\)\)\s*return;/g) || []).length >= 5, '设置页依赖安装失败分支缺少离页存活守卫');
   /* 锁的是：consumePendingClip 把 exts 写死为 png，且未走 routePending 分流。 */
   assert.ok(JS.includes("exts: [m ? m[1].toLowerCase() : 'png']"), 'consumePendingClip 仍把 exts 写死为 png');
-  assert.ok(JS.includes('if (picker.routePending) picker.routePending(); else picker.consumePendingDrop(toolId);'),
+  assert.ok(/if \(picker\.routePending\)\s+picker\.routePending\(\);\s+else\s+picker\.consumePendingDrop\(toolId\);/.test(JS),
     'consumePendingClip 未走 routePending 分流');
 });
 

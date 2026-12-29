@@ -57,6 +57,7 @@ const SAMPLES = [
   'js/app.js',
   'js/ui-files.js',
   'js/ui.js',
+  'js/ui-pane.js',
   'css/app.css',
   'css/app/01-tokens.css',
   'css/app/02-shell.css',
@@ -92,6 +93,7 @@ const SAMPLES = [
   'index.bundled.html',
   'dist-renderer/core.min.js',
   'dist-renderer/i18n-en.js',
+  'dist-renderer/i18n-zh-extra.js',
   'dist-renderer/app.min.css',
 ];
 
@@ -131,6 +133,7 @@ const MUST_EXIST = [
   'index.bundled.html',
   'dist-renderer/core.min.js',
   'dist-renderer/i18n-en.js',
+  'dist-renderer/i18n-zh-extra.js',
   'dist-renderer/app.min.css',
 ];
 

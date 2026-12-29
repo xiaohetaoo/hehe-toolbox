@@ -1,0 +1,6 @@
+{
+  "_comment": "遗留手写运行时 JS 基线，只允许减少。由 scripts/check-js-legacy-ratchet.js --update 生成。",
+  "totalFiles": 0,
+  "totalLines": 0,
+  "files": {}
+}

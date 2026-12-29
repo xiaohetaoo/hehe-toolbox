@@ -52,6 +52,8 @@ interface AppBridge {
   toggleLang(): Promise<void>;
 }
 
+declare function accentPrimary(): string;
+
 interface Window {
   api: any;
   hehe: HeheBridge;
@@ -80,6 +82,8 @@ interface Window {
   DropOpen: any;
   /* 压缩包工具（js/tools/archive-tools.js）：ZIP 页与 7z 页共用的拖拽分流器。 */
   ArchiveTools: any;
+  OpJournal: any;
+  OpJournalCore: any;
   SuperDrop: any;
   pdfjsLib: any;
   /* 启动快照清洗（js/boot-apply.js）：app.js 只通过它写回状态。 */
@@ -108,6 +112,7 @@ interface Window {
   /* 参数记忆、统一结果操作条与最近目录记忆（js/tool-params.js / result-actions.js / recent-dirs.js）。 */
   ToolParams: any;
   ResultActions: any;
+  A11yEnhance: any;
   RecentDirs: any;
   SettingsFeedback: any;
   /* 剪贴板隐私暂停的全局标记：设置页写，剪贴板历史页读。 */
@@ -153,6 +158,12 @@ interface Window {
    *   · HolidayBanner / Onboarding 是首页横幅与首次引导的入口；
    *   · OnboardingState 只被 onboarding.js 用来读写「看过没有」。 */
   AppSettings: any;
+  /* 软件库与需求词推荐：lib/intent-catalog.js 提供检索，js/intent-ui.js 负责卡片与跳转，
+   * js/tools/app-library.js 暴露 AppLibraryUI 供命令面板/首页搜索定位软件与搜索词。 */
+  SettingsCatalogInstall: any;
+  IntentCatalog: any;
+  IntentUI: any;
+  AppLibraryUI: any;
   Holidays: any;
   AppGroups: any;
   DiagReport: any;
@@ -178,6 +189,7 @@ interface Window {
   __fl?: any;
   __clipActionsBound?: any;
   __drawn?: any;
+  accentPrimary?: () => string;
   __snipTest?: any;
   TabOrder: any;
   /* 标签栏键盘语义（role=tab / roving tabindex / ←→ Home End Delete），见 js/tab-keys.js。 */

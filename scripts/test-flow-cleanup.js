@@ -64,7 +64,7 @@ t('SR9-2 pickRegion 的定时器与订阅都登记到 App.onCleanup', () => {
   /* 锁的是：收到事件后没 clearTimeout —— 定时器继续挂着。 */
   assert.ok(/clearTimeout\(t\)/.test(waiterSeg), '没有 clearTimeout');
   /* 锁的是：重复框选时叠订阅 —— 上一次的监听还在。 */
-  assert.ok(/try \{ unsub\(\); \} catch/.test(waiterSeg), '没有退订');
+  assert.ok(/try \{\s+unsub\(\);\s*\}\s*catch/.test(waiterSeg), '没有退订');
 });
 
 t('SR9-3 pickRegion 收到 null 后按"未选择区域"收尾（不再等超时）', () => {
@@ -73,7 +73,7 @@ t('SR9-3 pickRegion 收到 null 后按"未选择区域"收尾（不再等超时�
   const seg = rec.slice(i, i + 500);
   /* 锁的是：收到 null 时进 else-if (rect) 分支报"区域太小" ——
    * 用户明明是主动取消的，却被告知选小了。 */
-  assert.ok(/else S\.set\(status, 'done', '未选择区域（保持全屏）'\)/.test(seg),
+  assert.ok(/else\s+S\.set\(status, 'done', '未选择区域（保持全屏）'\)/.test(seg),
     'null 没有走"未选择区域"分支');
 });
 

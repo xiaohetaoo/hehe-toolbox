@@ -68,7 +68,7 @@ t('lib/fail-text.js 在 node 与浏览器两种加载方式下导出同一个实
   /* 锁的是：「lib/fail-text.js 在 node 与浏览器两种加载方式下导出同一个实现」这一组回归。
    * 只能用源码断言：要验的是实现的形态（有某个判断 / 没有某种写法），
    * 真实行为需要 Electron、真实设备或竞态才能观察到。 */
-  assert.ok(/root\.FailText\s*=\s*api/.test(src), '浏览器分支没有挂 window.FailText');
+  assert.ok(/root(?:\.FailText|\["FailText"\])\s*=\s*api/.test(src), '浏览器分支没有挂 window.FailText（TS UMD 壳可能写成 root["FailText"]）');
   /* 用 vm 模拟浏览器分支：把 module 藏掉，只留 globalThis */
   const vm = require('vm');
   const sandbox = {};

@@ -199,7 +199,7 @@ module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeThe
             webPreferences: {
                 preload: path.join(appDir, 'preload.bundle.js'),
                 contextIsolation: true, nodeIntegration: false, sandbox: true,
-                additionalArguments: [packagedArg],
+                additionalArguments: [packagedArg, '--hehe-main-window=1'],
                 spellcheck: false,
                 /* 隐藏窗口（冒烟/基准）会被后台定时器节流，逐页 tick 累积到超时；SMOKE 时关闭节流。 */
                 backgroundThrottling: !(process.env.HEHE_SMOKE || process.env.HEHE_BENCH)
@@ -239,19 +239,22 @@ module.exports = function buildWindowShell({ app, BrowserWindow, Menu, nativeThe
                 line = ev.lineNumber;
             }
             console.log(`[renderer:${String(level)}]`, message, `(${String(source)}:${String(line)})`);
-            if (message === '[boot] home-rendered')
-                bootMark('home-rendered');
-            else if (message === '[boot] home-interactive') {
-                bootMark('home-interactive');
-                try {
-                    startupProfiler.monitorAfterInteractive();
+            if (typeof message === 'string' && message.startsWith('[boot] ')) {
+                const bootName = message.slice(7);
+                if (bootName === 'core-eval-end' || bootName === 'dom-content-loaded' || bootName === 'shell-built' || bootName === 'snapshot-resolved' || bootName === 'home-rendered' || bootName === 'home-interactive') {
+                    bootMark(bootName);
+                    if (bootName === 'home-interactive') {
+                        try {
+                            startupProfiler.monitorAfterInteractive();
+                        }
+                        catch (e) { /* 监测失败不影响界面 */ }
+                        try {
+                            if (typeof onHomeInteractive === 'function')
+                                onHomeInteractive();
+                        }
+                        catch (e) { /* 回调失败不影响界面 */ }
+                    }
                 }
-                catch (e) { /* 监测失败不影响界面 */ }
-                try {
-                    if (typeof onHomeInteractive === 'function')
-                        onHomeInteractive();
-                }
-                catch (e) { /* 回调失败不影响界面 */ }
             }
         });
         self.webContents.on('did-start-loading', () => { mainPageReady = false; });

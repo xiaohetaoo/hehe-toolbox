@@ -254,7 +254,7 @@ t('TDZ2 「文件内容搜索」的搜索按钮确实绑到了 guard 包装后�
   /* 锁的是：Enter 那条入口绕过了 guard —— 回车能并发进第二次。
    * 第八轮起条件换成 isEnterCommit(e)（过滤输入法选词的回车），但绑的函数
    * 必须仍是 guarded 的 start，不能借改条件顺手换成裸 startImpl。 */
-  assert.ok(/if \(isEnterCommit\(e\)\) start\(\)/.test(seg), 'Enter 没有走同一个 guarded 函数');
+  assert.ok(/if \(isEnterCommit\(e\)\)\s+start\(\)/.test(seg), 'Enter 没有走同一个 guarded 函数');
 });
 
 t('TDZ3 全部工具文件都没有「声明前读值」（同类问题不会只此一处）', () => {

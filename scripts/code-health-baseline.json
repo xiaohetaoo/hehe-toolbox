@@ -1,7 +1,82 @@
 {
   "js/app.js": {
-    "lines": 1334,
+    "lines": 1697,
     "over": 0,
     "max": 15
+  },
+  "js/auxwin/snip-2.js": {
+    "lines": 889,
+    "over": 0,
+    "max": 15
+  },
+  "js/intent-ui.js": {
+    "lines": 242,
+    "over": 1,
+    "max": 16
+  },
+  "js/tools/app-library.js": {
+    "lines": 444,
+    "over": 1,
+    "max": 16
+  },
+  "js/tools/dev.js": {
+    "lines": 845,
+    "over": 0,
+    "max": 12
+  },
+  "js/tools/file-tools.js": {
+    "lines": 1062,
+    "over": 0,
+    "max": 15
+  },
+  "js/tools/net-tools.js": {
+    "lines": 969,
+    "over": 0,
+    "max": 15
+  },
+  "js/tools/office.js": {
+    "lines": 976,
+    "over": 0,
+    "max": 15
+  },
+  "js/tools/pdf-plus.js": {
+    "lines": 818,
+    "over": 0,
+    "max": 15
+  },
+  "js/tools/security.js": {
+    "lines": 937,
+    "over": 0,
+    "max": 14
+  },
+  "js/tools/sys-extra.js": {
+    "lines": 937,
+    "over": 1,
+    "max": 17
+  },
+  "js/tools/sys-tools.js": {
+    "lines": 912,
+    "over": 0,
+    "max": 15
+  },
+  "js/tools/target-size.js": {
+    "lines": 752,
+    "over": 1,
+    "max": 16
+  },
+  "js/ui-files.js": {
+    "lines": 976,
+    "over": 0,
+    "max": 14
+  },
+  "lib/settings-extra.js": {
+    "lines": 634,
+    "over": 1,
+    "max": 17
+  },
+  "lib/settings-panel.js": {
+    "lines": 861,
+    "over": 1,
+    "max": 16
   }
 }

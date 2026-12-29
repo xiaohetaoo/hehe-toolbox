@@ -34,7 +34,7 @@ t('KA1 filePicker 把消费逻辑暴露成 consumePendingDrop 方法', () => {
   assert.ok(/consumePendingDrop\n?\s*\}/.test(s) || /consumePendingDrop\s*,?\s*\n/.test(s),
     'picker API 应暴露 consumePendingDrop');
   /* 锁的是：render 路径的 setTimeout 接线被删（首次打开不消费了）。 */
-  assert.ok(/setTimeout\(\(\) => \{ try \{ consumePendingDrop\(\); \} catch/.test(s),
+  assert.ok(/setTimeout\(\(\) => \{\s*try \{\s*consumePendingDrop\(\);\s*\}\s*catch/.test(s),
     'render 路径仍应通过 setTimeout 消费（首次打开的场景）');
 });
 
@@ -83,7 +83,7 @@ t('KA5 剪贴板面板的内容交接必须与拖拽同构（保活路径也要�
   assert.ok(/function consumePendingClip\(page, toolId\)/.test(s),
     '剪贴板内容交接应是具名函数 consumePendingClip（供保活路径复用）');
   /* 锁的是：render 路径的接线被删。 */
-  assert.ok(/setTimeout\(\(\) => \{ try \{ consumePendingClip\(page, toolId\); \} catch/.test(s),
+  assert.ok(/setTimeout\(\(\) => \{\s*try \{\s*consumePendingClip\(page, toolId\);\s*\}\s*catch/.test(s),
     'render 路径仍应通过 setTimeout 交接（首次打开的场景）');
   /* 锁的是：保活分支的补挂调用被删 —— 缺陷 #2 复发。 */
   const at = s.indexOf('function finishKeepAliveView');
@@ -195,7 +195,7 @@ t('KA10 takePending / takePendingClip 必须按 toolId 过滤（F6）', () => {
 
   /* 锁的是：不匹配时把队列清空 —— 用户切到 B 之后切回 A 就拿不到了，
    * 等于用"丢数据"换取"不串页"。正确做法是只返回 null、保留队列。 */
-  assert.ok(/p\.toolId && toolId && p\.toolId !== toolId\) return null;/.test(cseg),
+  assert.ok(/p\.toolId && toolId && p\.toolId !== toolId\)\s*return null;/.test(cseg),
     'takePendingClip 不匹配时应只返回 null、不清空队列');
 });
 

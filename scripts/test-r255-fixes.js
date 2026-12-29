@@ -32,10 +32,10 @@ t('R255-01 PDF 工具长任务离页后不写旧状态、不弹跨页 toast', ()
   assert.ok((TOOLS.match(/if \(alive\(\)\) \{/g) || []).length >= 10,
     'PDF 长任务的存活守卫数量不足');
   /* 锁的是：合并失败分支仍会直接弹全局错误 toast / 结果条。 */
-  assert.ok(TOOLS.includes("if (alive()) {\n            toast('合并失败：' + window.api.errText(e), 'error');\n            window.ResultActions?.failure(page, { error: window.api.errText(e) });\n          }"),
+  assert.ok(/if \(alive\(\)\) \{\s+toast\('合并失败：' \+ window\.api\.errText\(e\), 'error'\);\s+window\.ResultActions\?\.failure\(page, \{ error: window\.api\.errText\(e\) \}\);\s+\}/.test(TOOLS),
     '合并失败分支缺少存活守卫');
   /* 锁的是：图片转 PDF 失败分支仍会直接弹全局错误 toast / 结果条。 */
-  assert.ok(TOOLS.includes("if (alive()) {\n            toast('转换失败：' + window.api.errText(e), 'error');\n            window.ResultActions?.failure(page, { error: window.api.errText(e) });\n          }"),
+  assert.ok(/if \(alive\(\)\) \{\s+toast\('转换失败：' \+ window\.api\.errText\(e\), 'error'\);\s+window\.ResultActions\?\.failure\(page, \{ error: window\.api\.errText\(e\) \}\);\s+\}/.test(TOOLS),
     '图片转 PDF 失败分支缺少存活守卫');
 });
 
@@ -44,38 +44,38 @@ t('R255-02 批量改名/加解密/压缩解压离页后不再弹跨页 toast 或
    * R300 把 finishBatchOnPage 抽到 lib/file-tools-util.js，这里合并工具源码与 lib
    * 一起判，并按真实行为验证（离开的页面不调 report / toast）。 */
   /* 锁的是：批量收尾在 lib/file-tools-util.js 离页时要跳过，不弹跨页 toast。 */
-  assert.ok(/out\.finishBatchOnPage = async function \(page, ok, failures, report, toast, T\) \{\s+if \(page\.isConnected === false\) return false;/.test(LIBS),
+  assert.ok(/(?:out\.finishBatchOnPage = async function|async function finishBatchOnPage)\(page, ok, failures, report, toast, T\) \{\s+if \(page\.isConnected === false\)\s+return false;/.test(LIBS),
     '批量操作收尾缺少离页守卫');
   /* 锁的是：两个批量改名回调绕过统一收尾函数各自弹窗/刷新，漏掉离页守卫。 */
   assert.ok(TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能重命名')") &&
     TOOLS.includes("await finishBatchOnPage(page, ok, failures, () => alertBox(buildFailText(ok, failures), '部分文件未能修改')"),
     '批量改名回调未走统一离页收尾');
   /* 锁的是：改后缀预扫描离页后仍遍历目录并写旧预览（R265 起改为 alive() 同时校验离页与轮次，遍历与计划生成都接收 alive）。 */
-  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,500}await collectFiles\(dir, rec, alive\);[\s\S]{0,300}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\) return;/.test(TOOLS),
+  assert.ok(/const alive = \(\) => page\.isConnected !== false && runToken === scanSeq;[\s\S]{0,500}await collectFiles\(dir, rec, alive\);[\s\S]{0,300}const nextPlan = buildRenamePlan\(list, from, to, alive\);\s+if \(!nextPlan\)\s+return;/.test(TOOLS),
     '改后缀目录遍历缺少离页中止');
   /* 锁的是：加解密、分割、合并完成/失败提示与结果条仍会弹到新页面。 */
-  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\(mode === 'encrypt' \? '加密完成' : '解密完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
+  assert.ok(/if \((?:page\.isConnected !== false|pageAlive\(page\))\) \{\s+toast\(mode === 'encrypt' \? '加密完成' : '解密完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
     '加解密完成提示缺少离页守卫');
   /* 锁的是：分割完成提示/结果条离页后仍会弹到新页面。 */
-  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('分割完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outDir\], outputIsDir: true/.test(TOOLS),
+  assert.ok(/if \((?:page\.isConnected !== false|pageAlive\(page\))\) \{\s+toast\('分割完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outDir\], outputIsDir: true/.test(TOOLS),
     '分割完成提示缺少离页守卫');
   /* 锁的是：合并完成提示/结果条离页后仍会弹到新页面。 */
-  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('合并完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
+  assert.ok(/if \((?:page\.isConnected !== false|pageAlive\(page\))\) \{\s+toast\('合并完成', 'success'\);\s+window\.ResultActions\?\.success\(page, \{ outputs: \[r\.outPath\]/.test(TOOLS),
     '合并完成提示缺少离页守卫');
   /* 锁的是：7z 解压完成提示离页后仍会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('已解压到：' + r.outDir, 'success');"),
+  assert.ok(/if \(page\.isConnected !== false\)\s+toast\('已解压到：' \+ r\.outDir, 'success'\);/.test(TOOLS),
     '7z 解压完成提示缺少离页守卫');
   return verifyFinishBatchOffPage();
 });
 
 t('R255-03 ZIP 压缩解压离页后不弹跨页 toast', () => {
   /* 锁的是：ZIP 压缩完成/失败仍无条件 toast，离页后会弹到新页面。 */
-  assert.ok(TOOLS.includes("if (page.isConnected !== false) toast('压缩完成：' + fmtBytes(r.size), 'success');"),
+  assert.ok(/if \(page\.isConnected !== false\)\s+toast\('压缩完成：' \+ fmtBytes\(r\.size\), 'success'\);/.test(TOOLS),
     'ZIP 压缩完成提示缺少离页守卫');
   /* 锁的是：ZIP 解压完成/失败仍无条件 toast，离页后会弹到新页面。 */
-  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('解压完成：' \+ dir, 'success'\);\s+if \(window\.ResultActions\) window\.ResultActions\.success\(page, \{ outputs: \[dir\], outputIsDir: true, onAgain: \(\) => \{ zipUnPicker\.clear\(\); \} \}\);\s+\}/.test(TOOLS),
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\('解压完成：' \+ dir, 'success'\);\s+if \(window\.ResultActions\)\s+window\.ResultActions\.success\(page, \{ outputs: \[dir\], outputIsDir: true, onAgain: \(\) => \{ zipUnPicker\.clear\(\); \} \}\);\s+\}/.test(TOOLS),
     'ZIP 解压完成提示缺少离页守卫');
-  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\(window\.api\.errText\(e\), 'error'\);\s+if \(window\.ResultActions\) window\.ResultActions\.failure\(page, \{ error: window\.api\.errText\(e\), outputDir: dir \}\);\s+\}\s+\}\s+finally \{ unzipDirs\.delete\(dir\); \}/.test(TOOLS),
+  assert.ok(/if \(page\.isConnected !== false\) \{\s+toast\(window\.api\.errText\(e\), 'error'\);\s+if \(window\.ResultActions\)\s+window\.ResultActions\.failure\(page, \{ error: window\.api\.errText\(e\), outputDir: dir \}\);\s+\}\s+\}\s+finally \{\s+unzipDirs\.delete\(dir\);\s+\}/.test(TOOLS),
     'ZIP 解压失败分支缺少离页守卫');
 });
 
@@ -87,9 +87,9 @@ t('R255-04 录屏区域框选离页后主动取消并停止写旧界面', () => 
   assert.ok(MEDIA.includes("SNIP.FINISH, { action: 'cancel' }"),
     '区域框选离页后未取消主进程遮罩');
   /* 锁的是：等待 snip:region 返回后仍写旧状态/弹提示。 */
-  assert.ok(/if \(disposed\) return;\s+applyPickedRegion\(rect\);/.test(MEDIA)
+  assert.ok(/if \(disposed\)\s+return;\s+applyPickedRegion\(rect\);/.test(MEDIA)
     && /function applyPickedRegion\(rect\) \{[\s\S]{0,300}rect\.w >= 64 && rect\.h >= 64/.test(MEDIA)
-    && /catch \(e\) \{ if \(!disposed\) toast\(window\.api\.errText\(e\), 'error'\); \}/.test(MEDIA),
+    && /catch \(e\) \{\s+if \(!disposed\)\s+toast\(window\.api\.errText\(e\), 'error'\);\s+\}/.test(MEDIA),
     '区域框选等待返回后缺少离页守卫');
 });
 

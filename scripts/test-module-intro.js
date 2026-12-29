@@ -78,7 +78,7 @@ t('MI5 modIntro 按语言取值，缺字段时退回 desc', () => {
   assert.ok(/function modIntro/.test(s), '应有 modIntro');
   /* 锁的是：先取出函数体再逐项判 —— 直接对全文判会被别处的
    * i18n.lang 判断误命中，那样"函数体内有回退"就成了假绿。 */
-  const m = s.match(/function modIntro[\s\S]{0,400}?\n  \}/);
+  const m = s.match(/function modIntro[\s\S]{0,400}?\n {2,4}\}/);
   assert.ok(m, 'modIntro 函数体应能取到');
   const body = m[0];
   /* 锁的是：语言判断确实用了 i18n.lang。 */

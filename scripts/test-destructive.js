@@ -1141,9 +1141,11 @@ t('2a app.js：dlId 与 unsub 都在 try 之外声明', () => {
    * 也有一个内联的 try，会被先命中，导致 beforeTry 只取到函数头一小段。
    * 找**行首**的主 try：前面只有空白。 */
   // 锁的是：必须匹配行首的 try（内联 try 会被误命中，导致取错片段）。
-  const mMain = fnBody.match(new RegExp('\\n[ \\t]*try[ \\t]*\\{'));
+  const bdAt = fnBody.indexOf('async function beginUpdateDownload');
+  assert.ok(bdAt > 0, 'checkUpdate 里找不到 beginUpdateDownload');
+  const mMain = fnBody.slice(bdAt).match(new RegExp('\\n[ \\t]*try[ \\t]*\\{'));
   assert.ok(mMain, 'checkUpdate 里找不到主 try');
-  const tryAt = mMain.index;
+  const tryAt = bdAt + mMain.index;
   assert.ok(tryAt > 0, 'checkUpdate 里找不到 try');
   const declBefore = fnBody.slice(0, tryAt);
   /* 锁的是：「2a app.js：dlId 与 unsub 都在 try 之外声明」这一组回归。

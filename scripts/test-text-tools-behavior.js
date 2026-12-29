@@ -76,6 +76,7 @@ function findByText(root, tag, text) {
 
 function loadTextTools() {
   const registered = [];
+  const copied = [];
   let layoutOpts = null;
   let layoutApi = null;
   const ui = {
@@ -91,7 +92,7 @@ function loadTextTools() {
     h: makeEl,
     btn(label, cls, fn) { const b = new FakeEl('button', { class: cls }); b.textContent = label; b.onclick = fn; return b; },
     toast() {},
-    copyText() {},
+    copyText(s) { copied.push(s); },
     fmtNum: (n) => String(n),
     debounce: (fn) => fn,
     promptBox: async () => null,
@@ -125,8 +126,9 @@ function loadTextTools() {
     h: makeEl,
   };
   sb.window = sb;
+  vm.runInNewContext(readText('lib/text-tools-pure.js'), sb, { filename: 'lib/text-tools-pure.js' });
   vm.runInNewContext(readText('js/tools/text-tools.js'), sb, { filename: 'js/tools/text-tools.js' });
-  return { defs: registered, sb, getLayout: () => ({ opts: layoutOpts, api: layoutApi }) };
+  return { defs: registered, sb, copied, getLayout: () => ({ opts: layoutOpts, api: layoutApi }) };
 }
 
 t('TT1 文本批量处理：手动编辑输入后旧结果清空，下一次操作基于新输入', async () => {
@@ -159,6 +161,9 @@ t('TT2 简繁转换：当前方向按钮高亮，切换后重算；空输入与�
   const page = new FakeEl('div');
   def.render(page);
   const { opts, api } = getLayout();
+  assert.strictEqual(opts.toolId, 'zh-convert', '简繁转换应登记 toolId');
+  assert.ok(opts.sample, '简繁转换应提供示例文本');
+  assert.strictEqual(api.input._listeners.input.length, 1, '输入监听只能有 convertLayout 这一条，不能再叠第二个 debounce 监听');
   assert.strictEqual(opts.onConvert(''), '', '空输入必须返回空串，不能显示“正在加载”');
   const b1 = findByText(page, 'button', '简 → 繁');
   const b2 = findByText(page, 'button', '繁 → 简');
@@ -196,6 +201,38 @@ t('TT2 简繁转换：当前方向按钮高亮，切换后重算；空输入与�
   fire(api.input, 'input');
   assert.strictEqual(api.output.value, '');
   assert.strictEqual(opts.onConvert(''), '', '清空按钮调用 onConvert(\'\') 也必须为空');
+});
+
+t('TT3 大小写转换：点按钮出结果、复制可用；手动修改输入或清空结果后旧结果与复制禁用', async () => {
+  const { defs, copied } = loadTextTools();
+  const def = defs.find((d) => d.id === 'case-convert');
+  const page = new FakeEl('div');
+  def.render(page);
+  const tas = page.querySelectorAll('textarea');
+  const ta = tas[0], out = tas[1];
+  const copyBtn = findByText(page, 'button', '复制');
+  assert.ok(copyBtn, '应有复制按钮');
+  assert.strictEqual(copyBtn.disabled, true, '初始无结果时复制应禁用');
+  copyBtn.onclick();
+  assert.strictEqual(copied.length, 0, '禁用时点击不应复制空串');
+  ta.value = 'hello world';
+  fire(ta, 'input');
+  findByText(page, 'button', 'UPPER 全大写').onclick();
+  assert.strictEqual(out.value, 'HELLO WORLD');
+  assert.strictEqual(copyBtn.disabled, false, '有结果后复制应启用');
+  copyBtn.onclick();
+  assert.strictEqual(copied[copied.length - 1], 'HELLO WORLD');
+  ta.value = 'next input';
+  fire(ta, 'input');
+  assert.strictEqual(out.value, '', '手动修改输入后旧结果必须清空');
+  assert.strictEqual(copyBtn.disabled, true, '旧结果清空后复制应重新禁用');
+  copyBtn.onclick();
+  assert.strictEqual(copied[copied.length - 1], 'HELLO WORLD', '清空后点复制不能复制旧结果');
+  ta.value = '';
+  fire(ta, 'input');
+  findByText(page, 'button', 'lower 全小写').onclick();
+  assert.strictEqual(out.value, '');
+  assert.strictEqual(copyBtn.disabled, true, '空输入运算结果为空时复制保持禁用');
 });
 
 done();

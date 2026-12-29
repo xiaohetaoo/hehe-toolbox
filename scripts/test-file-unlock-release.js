@@ -197,7 +197,7 @@ t('UL8 解锁前必须确认，且确认框讲明代价', () => {
    * （那里也有 confirmBox / 拒绝 之类的字样），于是把 unlockOne 里的
    * 确认逻辑删掉、测试照样绿。 */
   const end = src.indexOf('\n      async function ', i + 10);
-  const seg = src.slice(i, end > i ? end : i + 2200);
+  const seg = src.slice(i, end > i ? end : i + 6000);
   /* 锁的是：点了就杀 —— 没有确认，用户误点就丢数据。
    * 判据要**排除 `true ||` 这类短路写法**：那种写法看起来调了 confirmBox，
    * 实际永远直接进下一步（变异实测确认原来的 includes 判据被它骗过）。 */

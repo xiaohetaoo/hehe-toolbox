@@ -9,12 +9,10 @@
  *
  * 【为什么是行为断言】decodeUnicode 是纯函数，直接从源码里取出真实现来跑，
  * 不问源码长什么样，只问输入输出对不对。 */
-const { t, done, srcText, extractFn } = require('./lib/harness');
+const { t, done } = require('./lib/harness');
 
-const src = srcText('js/tools/text-codec.js', { raw: true });
-const fnSrc = extractFn(src, 'function decodeUnicode');
-// 函数声明形态：包一层 return 就能取到它本身
-const decodeUnicode = new Function('return ' + fnSrc)();
+const TC = require('../lib/text-codec-pure');
+const decodeUnicode = TC.decodeUnicode;
 
 /* 与页面里 escOne 相同的编码规则（用于往返断言） */
 function escOne(c) {

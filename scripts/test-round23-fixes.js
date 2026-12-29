@@ -16,7 +16,7 @@ t('S1 快捷启动默认名：文件要去扩展名，URL 要去查询串', () =
   /* 锁的是：S1 快捷启动默认名：文件要去扩展名，URL 要去查询串 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(s.includes("const dot = suggested.lastIndexOf('.')"), '没有按最后一个点取扩展名');
   /* 锁的是：S1 快捷启动默认名：文件要去扩展名，URL 要去查询串 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(s.includes('if (dot > 0) suggested = suggested.slice(0, dot)'), '没有保留点开头文件');
+  assert.ok(/if \(dot > 0\)\s+suggested = suggested\.slice\(0, dot\)/.test(s), '没有保留点开头文件');
   /* 锁的是：S1 快捷启动默认名：文件要去扩展名，URL 要去查询串 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(!s.includes("replace(/\\.\\w+$/, '')"),
     '仍残留旧的「点+反斜杠+w」错误正则');

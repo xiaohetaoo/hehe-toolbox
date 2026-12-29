@@ -88,6 +88,16 @@ t('R341-4 英文词典按语言分片：首屏核心包只带中文，英文分�
   const i18n = readRaw('js/i18n.js');
   /* 锁的是：切语言不再等待英文分片，切到英文时词条尚未到位会整页中文。 */
   assert.ok(/function ensureLang\(/.test(i18n) && /ensureLang/.test(i18n), 'i18n.js 应提供 ensureLang 等待分片');
+  const zhPath = path.join(ROOT, 'dist-renderer/i18n-zh-extra.js');
+  assert.ok(fs.existsSync(zhPath), '缺少 dist-renderer/i18n-zh-extra.js，先运行 npm run build:renderer');
+  const zhExtra = readRaw('dist-renderer/i18n-zh-extra.js');
+  /* 锁的是：中文非首屏词条仍整份进核心包，或拆分后补充分片丢失导致设置页显示键名。 */
+  assert.ok(core.includes('zhSplit'), 'core.min.js 应带中文词典拆分标记');
+  assert.ok(zhExtra.includes('zhComplete') && zhExtra.includes('这个文件是什么'), '中文补充分片不完整');
+  assert.ok(!core.includes('这个文件是什么'), '非首屏中文词条不应留在 core.min.js');
+  assert.ok(/function ensureZh\(/.test(i18n), 'i18n.js 应提供 ensureZh 等待中文补充分片');
+  assert.ok(/if \(window\.i18n && window\.i18n\.lang === 'zh' && typeof window\.i18n\.ensureZh === 'function'\)[\s\S]*?await window\.i18n\.ensureZh\(\)/.test(readRaw('js/lazy-libs.js')), 'LazyLib.ensure 应仅在中文模式先补全中文词典');
+  assert.ok(/ensureZhDict/.test(readRaw('js/tool-loader.js')), 'ToolLoader.ensure 应先补全中文词典');
   const app = readRaw('js/app.js');
   /* 锁的是：英文用户启动未预载分片就建壳，第一帧先闪中文再变英文。 */
   assert.ok(/ensureLangReady\('en'\)/.test(app), 'app.js 首帧前应预载英文分片');
@@ -262,6 +272,52 @@ t('R341-7 屏幕外卡片跳过布局绘制，虚拟占位行不画边框', () =
     '卡片/搜索结果应启用 content-visibility:auto');
   assert.ok(/\.table\s+\.vt-spacer\s+td\s*\{[^}]*padding:\s*0[^}]*border:\s*0/.test(css),
     '虚拟占位行应去掉内边距与边框');
+});
+
+t('R341-8 中文词典补充分片按需加载并合并，重复调用只加载一次', async () => {
+  const i18nSrc = readRaw('js/i18n.js');
+  const extraSrc = readRaw('dist-renderer/i18n-zh-extra.js');
+  const oldGlobal = global.I18N_DICT;
+  delete global.I18N_DICT;
+  let loads = 0;
+  const win = { I18N_DICT: { zh: { 'app.name': '核核工具箱' }, en: { 'app.name': 'HeHe Toolbox' }, zhSplit: true, zhComplete: false } };
+  const doc = {
+    documentElement: { lang: '', dataset: {} },
+    createElement() {
+      return {
+        parentNode: null, _src: '', _load: null, _err: null,
+        set src(v) { this._src = v; }, get src() { return this._src; },
+        set onload(fn) { this._load = fn; }, set onerror(fn) { this._err = fn; },
+      };
+    },
+    head: {
+      appendChild(el) {
+        loads++;
+        setTimeout(() => { new Function('window', extraSrc)(win); el._load(); }, 0);
+      },
+    },
+  };
+  try {
+    new Function('window', 'document', 'navigator', i18nSrc)(win, doc, { language: 'zh-CN' });
+    assert.strictEqual(win.i18n.t('super.title'), 'super.title', '补充分片加载前不应凭空出现非首屏词条');
+    assert.strictEqual(win.i18n.isReady('zh'), false, '中文分片未加载时 isReady(zh) 应为 false');
+    assert.strictEqual(win.i18n.isReady('en'), true, '英文词典完整时 isReady(en) 不应等待中文分片');
+    win.i18n.setLang('en');
+    const r0 = await win.i18n.ensureLang('zh');
+    assert.strictEqual(r0, 'zh');
+    assert.strictEqual(loads, 1, '从英文切回中文前 ensureLang(zh) 应加载中文分片');
+    assert.strictEqual(win.I18N_DICT.zhComplete, true);
+    win.i18n.setLang('zh');
+    assert.strictEqual(win.i18n.t('super.title'), '这个文件是什么？', '补充分片加载后应能取到非首屏中文词条');
+    const r1 = await win.i18n.ensureZh();
+    assert.strictEqual(r1, 'zh');
+    const r2 = await win.i18n.ensureZh();
+    assert.strictEqual(r2, 'zh');
+    assert.strictEqual(loads, 1, '重复调用 ensureZh 不应重复注入脚本');
+  } finally {
+    if (oldGlobal === undefined) delete global.I18N_DICT;
+    else global.I18N_DICT = oldGlobal;
+  }
 });
 
 done();

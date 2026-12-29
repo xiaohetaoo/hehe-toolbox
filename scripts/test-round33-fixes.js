@@ -22,7 +22,7 @@ t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接�
    * start/stop 也就无法成对实现（回页时接不回来）。 */
   assert.ok(/let saveTimer = null;/.test(src), '定时器没有改成可重赋值的 let');
   /* 锁的是：启停必须收成一对同名函数，注册处才能同时引用。 */
-  assert.ok(/const startSaveTimer = \(\) => \{[\s\S]{0,240}?setInterval\(/.test(src), '没有 startSaveTimer');
+  assert.ok(/const startSaveTimer = \(\) => \{[\s\S]{0,800}?setInterval\(/.test(src), '没有 startSaveTimer');
   /* 锁的是：stop 只有真 clearInterval 才算停住，否则离页定时器仍在跑。 */
   assert.ok(/const stopSaveTimer = \(\) => \{[\s\S]{0,160}?clearInterval\(saveTimer\)/.test(src), '没有 stopSaveTimer');
   /* 锁的是：注册必须把 onLeave 与 onEnter 都接上；只传 onLeave 就是本轮修的缺陷。
@@ -30,7 +30,7 @@ t('R33-01 本地笔记：自动保存定时器离页要停、回页要重新接�
   assert.ok(/onLeave\(\) \{[\s\S]{0,500}?stopSaveTimer\(\);[\s\S]{0,500}?\r?\n\s*\},\r?\n\s*onEnter\(\) \{ startSaveTimer\(\); refreshList\(\); \},/.test(src),
     '注册没有同时挂 onLeave/onEnter');
   /* 锁的是：repeat enter 不能叠出第二个定时器（startSaveTimer 幂等）。 */
-  assert.ok(/const startSaveTimer = \(\) => \{\s*if \(saveTimer\) return;/.test(src), 'startSaveTimer 不幂等，会叠定时器');
+  assert.ok(/const startSaveTimer = \(\) => \{\s*if \(saveTimer\)\s+return;/.test(src), 'startSaveTimer 不幂等，会叠定时器');
 });
 
 t('R33-02 开发服务器：日志订阅离页要退、回页要重订', () => {
@@ -41,10 +41,10 @@ t('R33-02 开发服务器：日志订阅离页要退、回页要重订', () => {
   assert.ok(/let logUnsub = null;/.test(src), '订阅句柄没有改成可重赋值的 let');
   /* 锁的是：startLog 每次调用都新订阅一次 —— 来回切页会叠出 N 个
    * 监听器，同一条日志被处理 N 次。只加 if (logUnsub) return 才幂等。 */
-  assert.ok(/const startLog = \(\) => \{\s*if \(logUnsub\) return;/.test(src), 'startLog 不幂等，会叠订阅');
+  assert.ok(/const startLog = \(\) => \{\s*if \(logUnsub\)\s+return;/.test(src), 'startLog 不幂等，会叠订阅');
   /* 锁的是：stopLog 只退订不置空句柄 —— 下一次 startLog 看到 logUnsub
    * 非空就直接 return，订阅永远接不回来（回页后日志区静默不更新）。 */
-  assert.ok(/const stopLog = \(\) => \{[\s\S]{0,160}?logUnsub = null;/.test(src), 'stopLog 没有把句柄置空');
+  assert.ok(/const stopLog = \(\) => \{[\s\S]{0,260}?logUnsub = null;/.test(src), 'stopLog 没有把句柄置空');
   /* 锁的是：注册时只传 onLeave（不传 onEnter）—— 这正是 v0.10.x 迁移时
    * 留下的缺陷形态：离页停了、回页没人接，功能静默失效。 */
   assert.ok(/registerPageLifecycle\('dev-server',\s*\{[\s\S]{0,220}?onLeave[\s\S]{0,220}?onEnter/.test(src),

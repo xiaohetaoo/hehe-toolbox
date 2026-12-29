@@ -1,9 +1,12 @@
 'use strict';
 /* 测试体系分层入口：
+ *   lite（轻量，目标 20 秒内）—— 只跑改动模块对应的 fast unit，不跑静态门禁、不启动 Electron；
  *   quick（默认，目标 3 分钟内）—— 静态门禁 + 类型检查 + IPC 契约 + 改动模块单元测试 + 启动/任务中心定向测试；
- *   full（完整集）—— 并行跑全量回归、覆盖率、性能预算、R341 性能基线与浸泡，结束后串行验证打包一致性
- *   （可复现构建会重写渲染层产物，不能与全量回归并发抢同一批文件）。
+ *   full（完整集）—— 并行跑全量回归、覆盖率、性能预算、R341 性能基线，结束后串行验证打包一致性
+ *   （可复现构建会重写渲染层产物，不能与全量回归并发抢同一批文件）；
+ *   长时间浸泡不再默认随 full 启动：发版浸泡显式传 --soak-minutes <分钟>，或用 npm run test:soak。
  * 用法：
+ *   node scripts/run-test-suite.js lite
  *   node scripts/run-test-suite.js quick
  *   node scripts/run-test-suite.js full [--soak-minutes 480]
  *   node scripts/run-test-suite.js quick --dry-run
@@ -36,6 +39,15 @@ function npmRunTask(id, label, scriptName) {
 
 function tasksFor(mode, opts) {
   const o = opts || {};
+  if (mode === 'lite') {
+    return {
+      parallel: [],
+      serial: [
+        nodeTask('changed-unit', '改动模块轻量单元测试（fast unit）', 'run-tests.js', ['--changed', '--unit', '--fast', '--quick-core']),
+      ],
+      post: [],
+    };
+  }
   if (mode === 'quick') {
     return {
       parallel: [],
@@ -50,25 +62,28 @@ function tasksFor(mode, opts) {
   }
   if (mode === 'full') {
     const soakMinutes = Number.isFinite(Number(o.soakMinutes)) && Number(o.soakMinutes) > 0
-      ? Number(o.soakMinutes) : 480;
+      ? Number(o.soakMinutes) : 0;
+    const parallel = [
+      nodeTask('all-regression', '全量回归', 'run-tests.js', []),
+      nodeTask('coverage', '覆盖率报告与门禁', 'coverage-report.js', []),
+      nodeTask('perf-budget', '性能预算', 'test-perf-budget.js', []),
+      nodeTask('r341-perf', 'R341 性能基线', 'test-r341-perf.js', []),
+    ];
+    if (soakMinutes > 0) {
+      parallel.push(nodeTask('soak', '连续浸泡', 'soak-test.js', [
+        '--minutes', String(soakMinutes),
+        '--out', path.join(ROOT, 'reports', 'soak-last.json'),
+      ]));
+    }
     return {
-      parallel: [
-        nodeTask('all-regression', '全量回归', 'run-tests.js', []),
-        nodeTask('coverage', '覆盖率报告与门禁', 'coverage-report.js', []),
-        nodeTask('perf-budget', '性能预算', 'test-perf-budget.js', []),
-        nodeTask('r341-perf', 'R341 性能基线', 'test-r341-perf.js', []),
-        nodeTask('soak', '连续浸泡', 'soak-test.js', [
-          '--minutes', String(soakMinutes),
-          '--out', path.join(ROOT, 'reports', 'soak-last.json'),
-        ]),
-      ],
+      parallel,
       serial: [],
       post: [
         nodeTask('package-consistency', '打包一致性（可复现构建与 SBOM）', 'verify-reproducible.js', []),
       ],
     };
   }
-  throw new Error('未知测试集：' + mode + '（支持 quick / full）');
+  throw new Error('未知测试集：' + mode + '（支持 lite / quick / full）');
 }
 
 function runTask(task) {
@@ -110,7 +125,7 @@ async function runSuite(mode, opts) {
   await runList(plan.post);
   const failed = results.filter((r) => !r.ok);
   const totalMs = results.reduce((n, r) => n + r.ms, 0);
-  console.log('\n=== ' + (mode === 'quick' ? '快速集' : '完整集') + '汇总 ===');
+  console.log('\n=== ' + (mode === 'lite' ? '轻量集' : mode === 'quick' ? '快速集' : '完整集') + '汇总 ===');
   for (const r of results) {
     console.log('  ' + (r.ok ? 'PASS' : 'FAIL') + '  ' + r.label + '  ' + Math.round(r.ms / 100) / 10 + 's');
   }
@@ -121,7 +136,7 @@ async function runSuite(mode, opts) {
 
 function main() {
   const args = process.argv.slice(2);
-  const mode = args.find((a) => a === 'quick' || a === 'full') || 'quick';
+  const mode = args.find((a) => a === 'lite' || a === 'quick' || a === 'full') || 'quick';
   const dryRun = args.includes('--dry-run');
   const asJson = args.includes('--json');
   const i = args.indexOf('--soak-minutes');

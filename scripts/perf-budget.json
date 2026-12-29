@@ -4,8 +4,9 @@
   "staticBytes": {
     "css/app.css": 176000,
     "dist-renderer/app.min.css": 100000,
-    "dist-renderer/core.min.js": 290000,
+    "dist-renderer/core.min.js": 232000,
     "dist-renderer/i18n-en.js": 56000,
+    "dist-renderer/i18n-zh-extra.js": 48000,
     "preload.bundle.js": 20000,
     "index.bundled.html": 18000,
     "js/tool-manifest.js": 46000
@@ -133,6 +134,71 @@
         "total-to-interactive": 1508
       },
       "note": "2026-12-25 固定本机 10 轮隐藏窗口基线；阶段目标为 total-to-interactive P90 相对 1508ms 降 10% 至 <=1357ms（含 10% 噪声容差判定，即 <=1493ms 才视为未退化），两周复测后再收紧。"
+    },
+    "visibleBaseline": {
+      "version": "0.15.1",
+      "mode": "visible",
+      "runs": 3,
+      "measuredAt": "2026-12-28",
+      "host": "XIAOHETAOO Windows",
+      "note": "R464 可见窗口对照基线，仅作观测与回归对比，不参与 --gate 强制执行；隐藏窗口基线仍为 0.14.9 的 10 轮样本。",
+      "startupP50Ms": {
+        "electron-loaded": 2,
+        "deps-loaded": 53,
+        "app-ready": 128,
+        "store-loaded": 131,
+        "ready-to-show": 1419,
+        "renderer-loaded": 1443,
+        "core-eval-end": 1335,
+        "dom-content-loaded": 1336,
+        "shell-built": 1337,
+        "snapshot-resolved": 1338,
+        "home-rendered": 1387,
+        "home-interactive": 1422,
+        "window-to-ready": 1227,
+        "window-to-core": 1160,
+        "shell-to-snapshot": 1,
+        "snapshot-to-rendered": 46,
+        "total-to-interactive": 1422
+      },
+      "startupP90Ms": {
+        "electron-loaded": 3,
+        "deps-loaded": 65,
+        "app-ready": 152,
+        "store-loaded": 155,
+        "ready-to-show": 1435,
+        "renderer-loaded": 1456,
+        "core-eval-end": 1368,
+        "dom-content-loaded": 1369,
+        "shell-built": 1370,
+        "snapshot-resolved": 1371,
+        "home-rendered": 1412,
+        "home-interactive": 1437,
+        "window-to-ready": 1245,
+        "window-to-core": 1161,
+        "shell-to-snapshot": 1,
+        "snapshot-to-rendered": 49,
+        "total-to-interactive": 1437
+      }
+    },
+    "stageBaseline": {
+      "measuredAt": "2026-12-28",
+      "mode": "hidden",
+      "runs": 5,
+      "note": "R464 启动分段打点：渲染层在预加载阶段提前发起 boot:snapshot，shell 构建后 1ms 即完成快照落地（原约 35ms）；首屏移出 ui-files/result-actions/a11y 三个脚本后 core.min.js 由 280678B 降至约 256KB。",
+      "startupP50Ms": {
+        "window-created": 189,
+        "core-eval-end": 1329,
+        "dom-content-loaded": 1330,
+        "shell-built": 1331,
+        "snapshot-resolved": 1332,
+        "window-to-core": 1140,
+        "core-to-dcl": 1,
+        "dcl-to-shell": 1,
+        "shell-to-snapshot": 1,
+        "snapshot-to-rendered": 40,
+        "total-to-interactive": 1401
+      }
     }
   },
   "startupMsNote": "正常态启动门禁优先使用 baseline.startupP50Ms/P90Ms + noiseTolerancePct（默认 10%）；startupMs 仅作为无基线环境的绝对兜底预算，数值按 R439 实测上调。"

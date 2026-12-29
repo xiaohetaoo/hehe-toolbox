@@ -59,8 +59,8 @@ t('TL3 跨文件依赖由加载器声明：媒体先 shared，归档/正则先 a
   assert.deepStrictEqual([...loader.depsFor('js/tools/target-size.js')], ['js/tools/media/shared.js', 'lib/ts-sniff.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/file-tools.js')], ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js', 'lib/exif.js', 'lib/fail-text.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/file-unlock.js')], ['js/tools/archive-tools.js']);
-  assert.deepStrictEqual([...loader.depsFor('js/tools/json-regex.js')], ['lib/regex-worker.js', 'lib/yaml-codec.js', 'lib/toml-codec.js', 'lib/jsonpath.js', 'lib/csv-table.js']);
-  assert.deepStrictEqual([...loader.depsFor('js/tools/jwt-debug.js')], ['lib/jwt-debug.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/json-regex.js')], ['lib/regex-worker.js', 'lib/yaml-codec.js', 'lib/toml-codec.js', 'lib/jsonpath.js', 'lib/csv-table.js', 'js/ui-pane.js']);
+  assert.deepStrictEqual([...loader.depsFor('js/tools/jwt-debug.js')], ['lib/jwt-debug.js', 'js/ui-pane.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/office.js')], ['lib/time-stamp.js', 'lib/pdf-range.js']);
   assert.deepStrictEqual([...loader.depsFor('js/tools/media/shared.js')], []);
   assert.deepStrictEqual([...loader.depsFor('js/tools/qr.js')], []);
@@ -87,27 +87,27 @@ t('TL4 按需加载顺序正确，同一脚本并发只注入一次', async () =
     loader.ensure('js/tools/media/img-batch.js'),
     loader.ensure('js/tools/media/img-batch.js'),
   ]);
-  assert.deepStrictEqual(appended, ['js/tools/media/shared.js', 'js/tools/media/img-batch.js']);
+  assert.deepStrictEqual(appended, ['lib/ui-table.js', 'js/tools/media/shared.js', 'js/tools/media/img-batch.js']);
   await loader.ensure('js/tools/media/shared.js');
-  assert.deepStrictEqual(appended, ['js/tools/media/shared.js', 'js/tools/media/img-batch.js']);
+  assert.deepStrictEqual(appended, ['lib/ui-table.js', 'js/tools/media/shared.js', 'js/tools/media/img-batch.js']);
 });
 
 t('TL5 加载失败会清掉记录，下一次可以重试', async () => {
   const { loader, appended, fail } = makeLoader();
   fail.add('js/tools/file-tools.js#1');
   await assert.rejects(() => loader.ensure('js/tools/file-tools.js'), /工具脚本加载失败/);
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js', 'lib/exif.js', 'lib/fail-text.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['lib/ui-table.js', 'js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js', 'lib/exif.js', 'lib/fail-text.js', 'js/tools/file-tools.js']);
   await loader.ensure('js/tools/file-tools.js');
-  assert.deepStrictEqual(appended, ['js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js', 'lib/exif.js', 'lib/fail-text.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
+  assert.deepStrictEqual(appended, ['lib/ui-table.js', 'js/tools/archive-tools.js', 'lib/regex-worker.js', 'lib/dedupe-delete.js', 'lib/csv-table.js', 'lib/file-tools-util.js', 'lib/exif.js', 'lib/fail-text.js', 'js/tools/file-tools.js', 'js/tools/file-tools.js']);
 });
 
 t('TL6 英文模式按需加载对应词典，中文模式不加载', async () => {
   const zh = makeLoader('zh');
   await zh.loader.ensure('js/tools/qr.js');
-  assert.deepStrictEqual(zh.appended, ['js/tools/qr.js']);
+  assert.deepStrictEqual(zh.appended, ['lib/ui-table.js', 'js/tools/qr.js']);
   const en = makeLoader('en');
   await en.loader.ensure('js/tools/qr.js');
-  assert.deepStrictEqual(en.appended, ['js/tools/i18n/qr.js', 'js/tools/qr.js']);
+  assert.deepStrictEqual(en.appended, ['lib/ui-table.js', 'js/tools/i18n/qr.js', 'js/tools/qr.js']);
   /* 主脚本已加载后切语言再 ensure：只补词典，不重复注入主脚本。 */
   en.appended.length = 0;
   await en.loader.ensure('js/tools/qr.js');

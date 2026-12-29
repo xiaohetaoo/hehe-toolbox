@@ -1,6 +1,6 @@
 'use strict';
 /* R330：全通道 IPC 参数契约回归。
- * 锁住：216 个 handle 通道都有形状契约；通用守卫对未登记通道也生效；
+ * 锁住：218 个 handle 通道都有形状契约；通用守卫对未登记通道也生效；
  * 类型/元数/可选参数/原型污染键/嵌套深度按约定拦截；显式 schema 仍在其后生效。 */
 const { validateArgs } = require('../lib/ipc-schemas');
 const { ARG_SPECS, specByChannel } = require('../lib/ipc-arg-specs');
@@ -19,8 +19,8 @@ function rejects(channel, args) {
 
 const flat = flatten(CHANNELS);
 const handledPaths = Object.keys(flat).filter((k) => !PUSH_ONLY.includes(k));
-ok('A1 覆盖 216 个非推送通道', Object.keys(specByChannel).length === 216 && handledPaths.every((k) => ARG_SPECS[k] !== undefined));
-ok('A2 ARG_SPECS 无重复通道（键数=216）', Object.keys(ARG_SPECS).length === 216);
+ok('A1 覆盖 218 个非推送通道', Object.keys(specByChannel).length === 218 && handledPaths.every((k) => ARG_SPECS[k] !== undefined));
+ok('A2 ARG_SPECS 无重复通道（键数=218）', Object.keys(ARG_SPECS).length === 218);
 
 ok('B1 合法调用放行', validateArgs('fs:read-text', ['C:/a.txt']).ok === true &&
   validateArgs('app:set-autostart', [true]).ok === true &&

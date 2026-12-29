@@ -211,7 +211,7 @@ t('WL12 布局示意图由真实几何生成（图与行为不分叉）', () => 
 
 t('WL13 render() 首屏就要枚举窗口（否则空状态文案永不出现）', () => {
   const src = read('js/tools/win-layout.js');
-  const m = /\brender\s*\([^)]*\)\s*\{([\s\S]*?)\n    \},/.exec(src);
+  const m = /\brender\s*\([^)]*\)\s*\{([\s\S]*?)\n\s+\},/.exec(src);
   assert.ok(m, '应能在源码里找到 render() 方法体（方法名或缩进变了就更新本条）');
   /* 锁的是：R235b 的事故 —— render() 不调用 loadWindows() 时「窗口」卡里只有
    * 三个按钮和一条横线，空状态文案永不出现。 */

@@ -47,7 +47,7 @@ function applyTaskFeedback(w, opts) {
 }
 module.exports = function registerIpc(ctx) {
     const toolWindows = [];
-    const { app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session, path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender, jobs, nextJobSeq, jobSeqRef, jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget, isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema, assertWritable, storeFile, storeMigrations, flushStore, beginReset, endReset, getStoreDiagnostics, getStoreData, getWin, getUiLang, getLastSessionCrashed, lastProcSnapRef, isQuittingRef, hardenWindow, broadcastUiPrefs, WindowShow, applyHotkey, isWin, isMac, cpuCoreCount, capText, ownFiles, crashLog, crashLogDir, makeCached, downloadLib, bootMarks, bootSnapshot, windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH, DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS, TOOL_DANGEROUS_CAPS, dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached, appDir, PS_PATH_BATCH, psSoft, } = ctx;
+    const { app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session, path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender, jobs, nextJobSeq, jobSeqRef, jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget, isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema, assertWritable, storeFile, storeMigrations, flushStore, beginReset, endReset, getStoreDiagnostics, getStoreData, getWin, getUiLang, getLastSessionCrashed, lastProcSnapRef, isQuittingRef, hardenWindow, broadcastUiPrefs, WindowShow, applyHotkey, isWin, isMac, cpuCoreCount, capText, ownFiles, crashLog, crashLogDir, makeCached, downloadLib, bootMarks, windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH, DANGEROUS_POWER_ACTIONS, dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached, appDir, PS_PATH_BATCH, psSoft, } = ctx;
     /* ================= IPC: app / window / store ================= */
     function senderWindow() {
         const wc = currentSender();
@@ -107,7 +107,6 @@ module.exports = function registerIpc(ctx) {
     handle(CH.STORE.HEALTH, storeHealthReport);
     require('../ipc/app-health')({ handle, app, bootMarks: () => bootMarks.list(), os, screen });
     handle(CH.STORE.GET, (e, key, def) => storeGet(key, def));
-    handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: DANGEROUS_CAPS, isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport }));
     handle(CH.STORE.SET, (e, key, rawVal) => {
         assertWritable(); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
         StoreSchema.writableKeyParts(key);

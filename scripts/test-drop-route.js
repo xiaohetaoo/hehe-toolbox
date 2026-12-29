@@ -128,4 +128,34 @@ t('DR8 路由表的每个工具都至少能被一个扩展名触发', () => {
   assert.deepStrictEqual(dead, [], '死路由：' + dead.join('、'));
 });
 
+t('DR9 扩充格式只路由到安全工具，加密音频不进入可处理工具候选', () => {
+  for (const [p, first] of [
+    ['a.jfif', 'img-compress'], ['a.mpg', 'av-convert'], ['a.aiff', 'audio-cut'],
+    ['a.srt', 'text-stats'], ['a.tsx', 'text-stats'], ['a.tgz', 'archive-7z'],
+  ]) {
+    const r = R.route([p]);
+    assert.strictEqual(r.candidates[0], first, p + ' 第一候选应为 ' + first + '，实际 ' + r.candidates[0]);
+  }
+  for (const p of ['a.qmcflac', 'a.ncm', 'a.kgm', 'a.kwm', 'a.m4p', 'a.qlv']) {
+    const r = R.route([p]);
+    assert.deepStrictEqual(r.candidates, [], p + ' 不应被交给任何会改写它的工具');
+    assert.ok(r.unknown.indexOf(p.slice(2)) >= 0, p + ' 应被列为不处理的未知类型');
+  }
+  assert.strictEqual(R.canHandle('hash-tool', 'a.msi'), true, '安装包应可计算哈希');
+  assert.strictEqual(R.canHandle('hash-tool', 'a.qmcflac'), false, '加密音频不应提供哈希路由');
+});
+
+t('DR10 补齐格式的纯文本与铃声路由保持安全边界', () => {
+  for (const [p, first] of [
+    ['a.gcode', 'text-stats'], ['a.ris', 'text-stats'], ['a.m4r', 'audio-cut'],
+  ]) {
+    const r = R.route([p]);
+    assert.strictEqual(r.candidates[0], first, p + ' 第一候选应为 ' + first + '，实际 ' + r.candidates[0]);
+  }
+  for (const p of ['a.ofd', 'a.caj', 'a.one', 'a.pst', 'a.swf', 'a.cer', 'a.pfx', 'a.bak', 'a.hlp']) {
+    const r = R.route([p]);
+    assert.deepStrictEqual(r.candidates, [], p + ' 不应被交给不兼容的工具改写');
+  }
+});
+
 done();

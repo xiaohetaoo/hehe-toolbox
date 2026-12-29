@@ -40,6 +40,11 @@ t('SD2 常见扩展名映射到正确类型，且说明是中文人话', () => {
     ['a.xlsx', 'spreadsheet'], ['a.pptx', 'slides'], ['a.zip', 'archive'],
     ['a.exe', 'executable'], ['a.msi', 'executable'], ['a.epub', 'ebook'],
     ['a.dwg', 'cad'], ['a.stl', 'model3d'], ['a.woff2', 'font'],
+    ['a.qmcflac', 'qqmusic-audio'], ['a.ncm', 'netease-audio'], ['a.kgm', 'kugou-audio'],
+    ['a.kwm', 'kuwo-audio'], ['a.m4p', 'protected-audio'], ['a.qlv', 'protected-video'],
+    ['a.srt', 'subtitle'], ['a.m3u', 'playlist'], ['a.psd', 'image'],
+    ['a.ai', 'design-file'], ['a.vsdx', 'diagram'], ['a.sqlite', 'data'],
+    ['a.torrent', 'torrent'], ['a.docm', 'word'], ['a.xlsm', 'spreadsheet'],
   ];
   for (const [p, want] of cases) {
     const k = FileKind.kindOf(p);
@@ -92,7 +97,7 @@ t('SD6 SUPER 通道组已登记，安装进度是纯推送', () => {
    * 卡片看着正常、点下去没反应。这里只做表级行为断言，不读源码。 */
   const ch = require('../lib/channels.js');
   const flat = ch.flatten();
-  for (const key of ['INFO', 'DETECT', 'OPEN', 'OPEN_WITH_DIALOG', 'INSTALL', 'INSTALL_PROGRESS']) {
+  for (const key of ['INFO', 'DETECT', 'OPEN', 'OPEN_WITH_DIALOG', 'INSTALL', 'INSTALL_CANCEL', 'INSTALL_PROGRESS', 'OPEN_APP']) {
     assert.strictEqual(flat['SUPER.' + key], 'super:' + key.toLowerCase().replace(/_/g, '-'),
       'SUPER.' + key + ' 通道名不对');
   }
@@ -195,7 +200,7 @@ t('SD15 切换打开方式后要清掉上一次的重新检查模式', () => {
   /* 锁的是：安装失败后 recheckMode=true，用户再从下拉框选另一个未安装
    * 软件时，主按钮仍是「重新检查」，点下去只重新探测、不会安装。
    * makeAppPicker 的成功回调必须把 recheckMode 复位。 */
-  assert.ok(/if \(typeof onSelected === 'function'\) onSelected\(\);/.test(MORE_SRC),
+  assert.ok(/if \(typeof onSelected === 'function'\)\s*onSelected\(\);/.test(MORE_SRC),
     '下拉框切换后没有通知调用方清除重新检查模式');
   /* 锁的是：切换打开方式后 recheckMode 必须复位，否则主按钮会继续
    * 走重新检查而不是安装。 */
@@ -224,6 +229,105 @@ t('SD17 winget 成功但未找到路径时不能谎报安装失败', () => {
   /* 锁的是：winget 成功但路径未命中时必须本地化提示，不能谎报失败。 */
   assert.ok(/super\.installNeedsCheck/.test(MORE_SRC),
     'needsCheck 没有本地化提示');
+});
+
+t('SD18 音乐平台加密音频只做识别引导，不冒充普通音频也不提供解密', () => {
+  const cases = [
+    ['a.qmc0', 'qqmusic-audio', 'qqmusic'],
+    ['a.qmcflac', 'qqmusic-audio', 'qqmusic'],
+    ['a.qmcogg', 'qqmusic-audio', 'qqmusic'],
+    ['a.tkm', 'qqmusic-audio', 'qqmusic'],
+    ['a.mflac', 'qqmusic-audio', 'qqmusic'],
+    ['a.mflac0', 'qqmusic-audio', 'qqmusic'],
+    ['a.mgg', 'qqmusic-audio', 'qqmusic'],
+    ['a.mgg1', 'qqmusic-audio', 'qqmusic'],
+    ['a.ofl_en', 'qqmusic-audio', 'qqmusic'],
+    ['a.ncm', 'netease-audio', 'netease-music'],
+    ['a.uc', 'netease-audio', 'netease-music'],
+    ['a.kgm', 'kugou-audio', 'kugou-music'],
+    ['a.kgma', 'kugou-audio', 'kugou-music'],
+    ['a.kgg', 'kugou-audio', 'kugou-music'],
+    ['a.vpr', 'kugou-audio', 'kugou-music'],
+    ['a.kwm', 'kuwo-audio', 'kuwo-music'],
+    ['a.m4p', 'protected-audio', null],
+    ['a.aax', 'protected-audio', null],
+    ['a.mg3d', 'protected-audio', null],
+    ['a.mmp4', 'protected-video', null],
+  ];
+  for (const [p, id, appId] of cases) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, id, p + ' 应为 ' + id + '，实际 ' + k.id);
+    assert.strictEqual(k.appId, appId, p + ' 推荐软件应为 ' + appId + '，实际 ' + k.appId);
+    assert.strictEqual(k.preview, 'none', p + ' 不能尝试当普通音视频预览');
+    assert.ok(k.descZh.indexOf('不做解密') >= 0, p + ' 的说明必须明确本工具不做解密');
+    assert.strictEqual(FileKind.isDangerous(p), false, p + ' 不应被当成可执行风险文件');
+    assert.strictEqual(FileKind.isUnsafeDefault(p), false, p + ' 不应进入系统默认打开路径');
+  }
+});
+
+t('SD19 新增格式不破坏宏文档与可执行代码的安全标记', () => {
+  for (const [p, id] of [['a.docm', 'word'], ['a.xlsm', 'spreadsheet'], ['a.pptm', 'slides']]) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, id, p + ' 类型应保持 ' + id);
+    assert.strictEqual(k.risk, 'macro', p + ' 必须保留宏风险提醒');
+  }
+  for (const p of ['a.js', 'a.py', 'a.php', 'a.rb']) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, 'code', p + ' 仍归为代码');
+    assert.strictEqual(k.unsafeDefault, true, p + ' 仍禁止走系统默认关联');
+  }
+  for (const p of ['a.cpp', 'a.tsx', 'a.go', 'a.rs']) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, 'code', p + ' 应归为代码');
+    assert.strictEqual(k.unsafeDefault, false, p + ' 不应误标为不可走系统默认');
+  }
+});
+
+t('SD20 可识别扩展名覆盖足够广，且全部小写、无空说明', () => {
+  const exts = FileKind.allExts();
+  assert.ok(exts.length >= 800, '可识别扩展名应达到 800 个以上，实际 ' + exts.length);
+  const bad = exts.filter(e => e !== e.toLowerCase() || /\s/.test(e));
+  assert.deepStrictEqual(bad, [], '扩展名表存在非小写或带空白的键：' + bad.join(','));
+  const noDesc = Object.keys(FileKind.KINDS).filter(id => {
+    const k = FileKind.KINDS[id];
+    return !k.descZh || !k.descEn || !k.labelZh || !k.labelEn || !k.icon;
+  });
+  assert.deepStrictEqual(noDesc, [], '存在缺少中英文说明、标签或图标的类型：' + noDesc.join(','));
+  assert.ok(AppCatalog.appPathsOf('qqmusic').length > 0, 'QQ 音乐应有固定探测路径');
+  assert.ok(AppCatalog.appPathsOf('netease-music').length > 0, '网易云音乐应有固定探测路径');
+});
+
+t('SD21 国产办公、文献、通信与系统杂项格式已补齐', () => {
+  const cases = [
+    ['a.et', 'spreadsheet', 'text'], ['a.ett', 'spreadsheet', 'text'],
+    ['a.wpt', 'word', 'none'], ['a.ofd', 'ofd', 'none'], ['a.uof', 'ofd', 'none'],
+    ['a.caj', 'literature', 'none'], ['a.nh', 'literature', 'none'],
+    ['a.kdh', 'literature', 'none'], ['a.pdg', 'literature', 'none'], ['a.uvz', 'literature', 'none'],
+    ['a.one', 'onenote', 'none'], ['a.onepkg', 'onenote', 'none'],
+    ['a.pub', 'design-file', 'none'],
+    ['a.pst', 'mail', 'none'], ['a.ost', 'mail', 'none'], ['a.msg', 'mail', 'none'],
+    ['a.swf', 'flash', 'none'], ['a.fla', 'flash', 'none'],
+    ['a.gcode', 'gcode', 'text'], ['a.ris', 'text', 'text'],
+    ['a.prt', 'cad', 'none'], ['a.drw', 'cad', 'none'],
+    ['a.z01', 'archive', 'none'], ['a.unitypackage', 'archive', 'none'],
+    ['a.bak', 'backup', 'none'], ['a.hlp', 'help-file', 'none'],
+    ['a.ova', 'disk', 'none'], ['a.ovf', 'disk', 'none'], ['a.vbox', 'disk', 'none'],
+    ['a.m4r', 'audio', 'audio'], ['a.xm', 'audio', 'audio'],
+  ];
+  for (const [p, id, preview] of cases) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, id, p + ' 应为 ' + id + '，实际 ' + k.id);
+    assert.strictEqual(k.preview, preview, p + ' 预览类型应为 ' + preview);
+    assert.ok(k.descZh && k.descEn && k.labelZh && k.labelEn && k.icon, p + ' 字段不完整');
+  }
+  assert.strictEqual(FileKind.kindOf('a.ofd').appId, 'wps', 'OFD 应推荐 WPS');
+  assert.strictEqual(FileKind.kindOf('a.gcode').appId, 'notepad', 'G-code 应可用记事本查看');
+  for (const p of ['a.cer', 'a.crt', 'a.pem', 'a.pfx', 'a.p12', 'a.der', 'a.csr']) {
+    const k = FileKind.kindOf(p);
+    assert.strictEqual(k.id, 'certificate', p + ' 应归为证书/密钥');
+    assert.strictEqual(k.preview, 'none', p + ' 不应尝试预览内容');
+    assert.ok(k.descZh.indexOf('不要随意') >= 0, p + ' 应提醒谨慎处理');
+  }
 });
 
 done();

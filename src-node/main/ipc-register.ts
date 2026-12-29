@@ -210,9 +210,9 @@ export = function registerIpc(ctx: IpcRegisterCtx) {
   storeFile, storeMigrations, flushStore, beginReset, endReset, getStoreDiagnostics, getStoreData, getWin,
   getUiLang, getLastSessionCrashed, lastProcSnapRef, isQuittingRef, hardenWindow, broadcastUiPrefs,
   WindowShow, applyHotkey, isWin, isMac, cpuCoreCount, capText, ownFiles, crashLog, crashLogDir,
-  makeCached, downloadLib, bootMarks, bootSnapshot, windowSecurity, SuperDropPrefs, toolNames, mojibake,
-  RegexWorker, searchLines, CH, DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS,
-  TOOL_DANGEROUS_CAPS, dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached, appDir, PS_PATH_BATCH, psSoft,
+  makeCached, downloadLib, bootMarks, windowSecurity, SuperDropPrefs, toolNames, mojibake,
+  RegexWorker, searchLines, CH, DANGEROUS_POWER_ACTIONS,
+  dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached, appDir, PS_PATH_BATCH, psSoft,
   } = ctx;
 /* ================= IPC: app / window / store ================= */
 function senderWindow(): ToolWin | null {
@@ -260,7 +260,6 @@ const storeHealthReport = () => ({
 handle(CH.STORE.HEALTH, storeHealthReport);
 require('../ipc/app-health')({ handle, app, bootMarks: () => bootMarks.list(), os, screen });
 handle(CH.STORE.GET, (e: unknown, key: unknown, def: unknown) => storeGet(key, def));
-handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({ get: storeGet, capIds: DANGEROUS_CAP_IDS, caps: DANGEROUS_CAPS, isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport }));
 handle(CH.STORE.SET, (e: unknown, key: unknown, rawVal: unknown) => {
   assertWritable(); // 只读态连 IPC 一起拒绝，不能只靠 flushStore 停写
   StoreSchema.writableKeyParts(key);

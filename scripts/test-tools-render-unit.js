@@ -231,8 +231,9 @@ async function makeContext() {
   });
   sandbox.window = sandbox;
   await runFile('js/ui.js');
+  await runFile('js/ui-pane.js');
   // Some helpers attached by UI/other scripts.
-  for (const rel of ['lib/fail-text.js', 'lib/file-tools-util.js', 'lib/path-text.js', 'lib/presets.js', 'lib/pdf-range.js', 'lib/exif.js', 'lib/ocr-guard.js', 'lib/app-catalog.js', 'lib/time-stamp.js', 'lib/app-groups.js', 'lib/clip-analyze.js', 'lib/sensitive.js', 'lib/diag-report.js', 'lib/ts-sniff.js', 'lib/cron-expr.js', 'lib/csv-table.js', 'lib/color-utils.js', 'lib/diff3-align.js', 'lib/jwt-debug.js', 'lib/regex-worker.js', 'lib/subnet-calc.js', 'js/tools/archive-tools.js', 'js/tools/media/shared.js', 'js/op-journal.js', 'js/drop-open.js']) {
+  for (const rel of ['lib/fail-text.js', 'lib/file-tools-util.js', 'lib/path-text.js', 'lib/presets.js', 'lib/pdf-range.js', 'lib/exif.js', 'lib/ocr-guard.js', 'lib/app-catalog.js', 'lib/time-stamp.js', 'lib/app-groups.js', 'lib/clip-analyze.js', 'lib/sensitive.js', 'lib/diag-report.js', 'lib/ts-sniff.js', 'lib/cron-expr.js', 'lib/csv-table.js', 'lib/color-utils.js', 'lib/diff3-align.js', 'lib/jwt-debug.js', 'lib/regex-worker.js', 'lib/subnet-calc.js', 'lib/text-codec-pure.js', 'lib/convert-pure.js', 'lib/text-tools-pure.js', 'js/tools/archive-tools.js', 'js/tools/media/shared.js', 'js/op-journal.js', 'js/drop-open.js']) {
     if (fs.existsSync(path.join(ROOT, rel))) {
       try { await runFile(rel); } catch (e) { /* optional helper */ }
     }

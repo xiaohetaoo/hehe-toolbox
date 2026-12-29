@@ -75,10 +75,16 @@ const runner = [
   "const ROOT = " + JSON.stringify(ROOT) + ";",
   "require(path.join(ROOT, 'main.js'));",
   'app.whenReady().then(async () => {',
-  '  await new Promise(r => setTimeout(r, 2500));',
   '  const { BrowserWindow } = require("electron");',
-  '  const wins = BrowserWindow.getAllWindows();',
-  '  const main = wins.find(w => !w.isDestroyed() && /index(\.bundled)?\.html/.test(String(w.webContents.getURL())));',
+  '  let main = null;',
+  '  let wins = [];',
+  /* 并发跑英文预检时 Electron 启动会变慢：轮询到主窗加载完成，避免固定 2.5 秒误杀。 */
+  '  for (let i = 0; i < 180; i++) {',
+  '    wins = BrowserWindow.getAllWindows();',
+  '    main = wins.find(w => !w.isDestroyed() && /index(\\.bundled)?\\.html/.test(String(w.webContents.getURL())));',
+  '    if (main && main.webContents && !main.webContents.isLoading()) break;',
+  '    await new Promise(r => setTimeout(r, 100));',
+  '  }',
   '  let res = { windows: wins.length, foundMain: !!main };',
   '  if (main) {',
   '    try {',
@@ -148,6 +154,19 @@ const runner = [
   '            out.dangerSection.after = (document.querySelector(".settings-nav-item.active") || {}).dataset ? document.querySelector(".settings-nav-item.active").dataset.sid : "";',
   '          }',
   '        } catch (e) { out.dangerErr = String((e && e.message) || e); }',
+  '        try {',
+  '          const dict = window.i18n && window.i18n.DICT;',
+  '          const origLang = window.i18n ? window.i18n.lang : "zh";',
+  '          out.i18nSplit = { lang: origLang, split: !!(dict && dict.zhSplit), complete: !!(dict && dict.zhComplete), tSuper: window.i18n ? window.i18n.t("super.title") : "" };',
+  '          await window.i18n.ensureLang("zh");',
+  '          window.i18n.setLang("zh");',
+  '          out.i18nZhSwitch = { complete: !!(dict && dict.zhComplete), tSuper: window.i18n.t("super.title") };',
+  '          window.i18n.setLang(origLang);',
+  '        } catch (e) { out.i18nSplitErr = String((e && e.message) || e); }',
+  '        try {',
+  '          for (let i = 0; i < 40; i++) { if (window.JobIndicator && document.querySelector(".tb-right .jt-indicator")) break; await new Promise(r => setTimeout(r, 100)); }',
+  '          out.jobIndicator = { loaded: !!window.JobIndicator, mounted: !!document.querySelector(".tb-right .jt-indicator") };',
+  '        } catch (e) { out.jobIndicatorErr = String((e && e.message) || e); }',
   '        out.pages = Object.keys(window.Registry ? window.Registry._all || {} : {}).length;',
   '        return out;',
   '      })()`;',
@@ -167,6 +186,7 @@ fs.writeFileSync(scriptPath, runner, 'utf8');
 const env = Object.assign({}, process.env);
 delete env.ELECTRON_RUN_AS_NODE;
 env.HEHE_TEST_DATA = path.join(tmp, 'ud');
+env.HEHE_NOSPLASH = '1';
 
 const ELECTRON_EXE = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
 if (!fs.existsSync(ELECTRON_EXE)) { console.log('SKIP 未找到 electron.exe'); process.exit(0); }
@@ -212,6 +232,14 @@ chk(P.dangerErr === undefined, '高危分区刷新探测能执行', P.dangerErr)
 chk(P.dangerSection && P.dangerSection.found === true, '设置侧栏能定位到高危功能');
 chk(P.dangerSection && P.dangerSection.before === 'danger', '点高危功能后分区确实切过去', JSON.stringify(P.dangerSection));
 chk(P.dangerSection && P.dangerSection.after === 'danger', 'refresh 后仍停在高危功能，不弹回通用', JSON.stringify(P.dangerSection));
+chk(P.i18nSplitErr === undefined, '中文词典分片探测能执行', P.i18nSplitErr);
+const zhBoot = P.i18nSplit && P.i18nSplit.lang === 'zh';
+chk(P.i18nSplit && P.i18nSplit.split === true && P.i18nSplit.complete === zhBoot, '中文词典分片仅在中文模式下自动补全', JSON.stringify(P.i18nSplit));
+chk(P.i18nSplit && P.i18nSplit.tSuper === (zhBoot ? '这个文件是什么？' : 'What is this file?'), '当前语言词条按分片状态正确取值', JSON.stringify(P.i18nSplit && P.i18nSplit.tSuper));
+chk(P.i18nZhSwitch && P.i18nZhSwitch.complete === true && P.i18nZhSwitch.tSuper === '这个文件是什么？', 'ensureLang(zh) 能在切换前补全中文词典分片', JSON.stringify(P.i18nZhSwitch));
+chk(P.jobIndicatorErr === undefined, '后台任务指示器探测能执行', P.jobIndicatorErr);
+chk(P.jobIndicator && P.jobIndicator.loaded === true, '首帧后已懒加载后台任务指示器');
+chk(P.jobIndicator && P.jobIndicator.mounted === true, '后台任务指示器已补挂到主窗标题栏');
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');
 try { fs.rmSync(scriptPath, { force: true }); } catch (e) {}

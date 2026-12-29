@@ -162,3 +162,9 @@ scripts/test-zip-extract.js | A=2 | B=0 | e2e-fixture
 scripts/bench-responsiveness.js | A=2 | B=0 | exact:读取性能预算与子进程输出的 JSON 报告，不读取或断言应用源码
 scripts/verify-appx-icons.js | A=3 | B=0 | exact:读解包后的 PNG 前 24 字节取 IHDR 宽高，用来校验图标尺寸。这是二进制检查，与源码无关。
 scripts/version.js | A=3 | B=0 | build-meta
+scripts/test-convert-layout-behavior.js | A=1 | B=0 | exact:Electron runner 读取 js/ui-pane.js 原文注入页面作为运行夹具（该文件已改懒加载），不是源码文本断言
+scripts/test-ipc-media-rec-module.js | A=1 | B=0 | exact:readFileSync 读的是测试自己生成的 out.gif 占位文件，用于验证冲突改名时不破坏原有文件
+scripts/test-main-store-runtime-module.js | A=2 | B=0 | exact:两处 readFileSync 读的是测试在临时 userData 目录写出的 hehe-data.json，用于验证落盘与损坏文件停写
+
+scripts/check-js-legacy-ratchet.js | A=3 | B=0 | exact:统计遗留 JS 文件行数与读取棘轮基线，需逐文件原始行数而非剥注释后的源码
+scripts/gen-tool-manifest.js | A=1 | B=0 | exact:生成工具类型声明后与磁盘旧产物逐字比对，必须读取未剥注释的原文

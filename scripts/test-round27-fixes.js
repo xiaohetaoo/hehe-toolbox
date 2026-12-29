@@ -53,7 +53,7 @@ t('R27-04 截图工具条在语言事件后重建，且保留工具/颜色/线�
   /* 锁的是：没有监听就收不到主窗的二次语言变更。 */
   assert.ok(/addEventListener\('hehe-lang', syncLang\)/.test(src), 'snip-2 未监听 hehe-lang');
   /* 锁的是：只改 EN 不重建 DOM，旧 tooltip/aria 仍留在界面上。 */
-  assert.ok(/if \(bar\.firstChild\) \{ showBar\(\); syncBar\(\); \}/.test(src), 'snip-2 语言事件后没有重建工具条');
+  assert.ok(/if \(bar\.firstChild\) \{\s*showBar\(\);\s*syncBar\(\);\s*\}/.test(src), 'snip-2 语言事件后没有重建工具条');
 });
 
 t('R27-05 上行测速响应也必须流式截断，不能整包读进主进程', () => {
@@ -89,7 +89,7 @@ t('R27-07 局域网扫描进度按本轮 token 过滤，旧一趟不能覆盖新
    * 新页面只按 kind 过滤时，旧进度会覆盖新进度条和状态文字。 */
   assert.ok(/const myToken = 'lan' \+ runToken/.test(ui), 'lan-scan 没有为本轮生成 token');
   /* 锁的是：没有 token 判断，旧事件的 done/total 会直接写进新一趟的进度条。 */
-  assert.ok(/if \(d\.token && d\.token !== myToken\) return;/.test(ui), 'lan-scan 未按 token 丢弃旧进度');
+  assert.ok(/if \(d\.token && d\.token !== myToken\)\s+return;/.test(ui), 'lan-scan 未按 token 丢弃旧进度');
   /* 锁的是：token 必须随 invoke 传给主进程，否则主进程无法把本轮进度标出来。 */
   assert.ok(/token: myToken/.test(ui), 'lan-scan 没有把 token 传给 LAN.SCAN');
   const ipc = srcText('ipc/net-lan.js');
