@@ -45,12 +45,13 @@
     loading.set(key, p);
     return p;
   }
+  /* 重型可选库（OpenCC 1.2MB、jsQR 251KB 等）改为工具首次使用时按需加载；
+   * 不再在窗口 load 后自动预取，避免每次启动都白读、白解析、常驻内存。
+   * prefetch 保留为显式调用接口，不改变 ensure 的缓存与并发合并行为。 */
   function prefetch(): void {
     const run = (): void => { ensure('opencc').catch(() => {}); ensure('jsqr').catch(() => {}); };
     if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(run, { timeout: 4000 });
     else setTimeout(run, 2000);
   }
-  if (document.readyState === 'complete') prefetch();
-  else w.addEventListener('load', prefetch, { once: true });
   w.Vendor = { ensure, prefetch, sources: Object.assign({}, SOURCES) };
 })();

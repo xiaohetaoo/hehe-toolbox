@@ -10,43 +10,59 @@
 ## 快速开始
 
 ```bash
-npm ci                      # 首次
-npm start                   # 跑起来（electron .）
-npm test                    # 全部测试（约 4 分钟）
-npm run test:unit           # 只跑纯逻辑（约 25 秒，改 lib/ 时用这个）
+npm ci                      # 按 lockfile 安装依赖
+node scripts/ensure-electron.js  # 补下载 Electron 二进制（有限重试，不要手跑 install.js）
+npm start                   # 跑起来（prestart 会先编译渲染层 bundle）
+npm test                    # 全部会跑的测试（当前 458 个脚本，本地约 18 分钟）
+npm run test:unit           # 只跑纯逻辑（当前 412 个脚本，本地约 6 分钟）
 npm run lint                # ESLint
 npm run typecheck           # tsc -p jsconfig.json（checkJs，不出产物）
+npm run typecheck:ts        # TS 类型检查（tsconfig.node.json + tsconfig.renderer.json）
+npm run build:ts            # 把 src-node/、src-renderer/ 编回运行路径（改 TS 后必跑）
 ```
 
-CI 会跑：语法检查 → lint → 类型检查 → 版本格式 → 工具数 → 全部测试 →
-断言数守卫 → 冒烟测试。**本地把 `npm test`、`npm run lint`、`npm run typecheck`
-跑绿，CI 基本就绿了。**
+CI 拆成 5 个并行作业：`static`（语法检查 + `release:verify` 全套静态门禁 + 依赖审计 +
+SBOM + 版本格式 + 工具数 + 冒烟测试）、`tests`（全量测试 + 断言数守卫）、`coverage`（覆盖率门禁）、
+`mutation`（1,209 个安全变异体）、`reproducible`（可复现构建）。
+**本地最低限度跑绿 `npm test`、`npm run lint`、`npm run typecheck:ts`、`npm run check:ts-build`；
+发版前按下面「提交与发布」跑 `release:preflight` 与 `release:gate`。**
 
 ---
 
 ## 项目结构
 
+运行时 JS 已全部由 TypeScript 编译生成（`check:js-legacy` 基线 0 个文件 / 0 行），
+**不要直接改生成的 `main.js` / `preload.js` / `lib/*.js` / `ipc/*.js` / `js/**/*.js`**，
+改 `src-node/` 或 `src-renderer/` 后运行 `npm run build:ts`：
+
 ```
-main.js            主进程入口。IPCs 在这里注册，但大部分域已经搬出去了
-preload.js         contextBridge 暴露给渲染层的 API
-ipc/               从 main.js 搬出来的 IPC 域（每个文件一个域）
-  dir-acl-links.js   目录搬家 / 权限修复 / 链接
-  media-ffmpeg.js    ffmpeg / 屏幕录制 / 目标体积
-  fs-ops.js          文件读写 / 哈希 / 加密 / 分割 / 去重 / 压缩
-lib/               纯函数。能单测的都放这里
-js/                渲染层（无打包器，靠 <script> 顺序加载）
-  tools/             每个工具一个文件，通过 register({...}) 自注册
-scripts/           测试与工程脚本
-  lib/               测试共用助手（harness / src-scan / test-fs / ...）
+src-node/          Node 侧 TypeScript 源（编译到仓库根与 lib/ ipc/ main/ cli/）
+  main.ts          主进程入口；IPCs 在这里注册，大部分域已经搬进 ipc/
+  preload.ts       contextBridge 暴露给渲染层的 API
+  ipc/             从 main.ts 搬出来的 IPC 域（每个文件一个域，编译为 ipc/*.js）
+    dir-acl-links.ts   目录搬家 / 权限修复 / 链接
+    media-ffmpeg.ts    ffmpeg / 屏幕录制 / 目标体积
+    fs-ops.ts          文件读写 / 哈希 / 加密 / 分割 / 去重 / 压缩
+  main/            窗口/托盘/热键/生命周期编排（编译为 main/*.js）
+  lib/             纯函数与平台封装（编译为 lib/*.js，能单测的都放这里）
+  cli/             命令行工具
+src-renderer/      渲染层 TypeScript 源（编译到 js/）
+  app.ts / ui.ts   外壳与组件库
+  tools/           每个工具一个 TS 文件，通过 register({...}) 自注册
+  auxwin/          截图/贴图等辅助窗口
+scripts/           测试与工程脚本（458 个会跑测试 + 1 个静态跳过）
+  lib/             测试共用助手（harness / src-scan / test-fs / ...）
+  build-ts.js      TS → 运行路径转译（UMD 清单在 scripts/ts-umd.json）
 docs/decisions/    每个「为什么不这么做」的决策记录
 ```
 
 **判断一段代码该放哪：**
 
-- 不碰 Electron、不碰 IPC、只做数据变换 → `lib/`
-- 是某个域的一组 IPC handler → `ipc/<域>.js`
-- 是渲染层的一个工具页 → `js/tools/`
-- 剩下的（窗口、托盘、生命周期、跨域的胶水）→ `main.js`
+- 不碰 Electron、不碰 IPC、只做数据变换 → `src-node/lib/<模块>.ts`
+- 是某个域的一组 IPC handler → `src-node/ipc/<域>.ts`
+- 是渲染层的一个工具页 → `src-renderer/tools/<工具>.ts`
+- 剩下的（窗口、托盘、生命周期、跨域的胶水）→ `src-node/main/` 或 `src-node/main.ts`
+- 改完 TS 源运行 `npm run build:ts`，并确认 `npm run check:ts-build` 通过
 
 ---
 
@@ -120,11 +136,12 @@ t('用例', () => { ... });   // 永远不会执行，报告里看不出来
 
 ## 加一个 IPC 通道
 
-1. 在 `main.js` 或对应的 `ipc/*.js` 里 `handle('域:动作', async (e, ...args) => {...})`
-2. 渲染层用 `window.api.invoke('域:动作', ...)` 调用
+1. 在 `src-node/main.ts` 或对应的 `src-node/ipc/*.ts` 里 `handle('域:动作', async (e, ...args) => {...})`
+2. 渲染层在 `src-renderer/` 里用 `window.api.invoke('域:动作', ...)` 调用（必要时同步登记通道类型）
 3. 如果它属于高危能力（删文件、改注册表、关机…），**加到 `CAP_GATED_CHANNELS`**
+4. 运行 `npm run build:ts`（或 `node scripts/build-ts.js`），再跑相关 IPC 测试
 
-**关于高危门禁**：判定逻辑在 `main.js` 的 `handle` 包装层里，不在各个 handler 内部。
+**关于高危门禁**：判定逻辑在 `src-node/main.ts` 的 `handle` 包装层里，不在各个 handler 内部。
 搬走的模块用的是**注入进来的 handle**，所以门禁照常生效 ——
 **不要在模块里再实现一遍**，两处判定迟早会分叉。
 
@@ -134,9 +151,12 @@ t('用例', () => { ... });   // 永远不会执行，报告里看不出来
 
 ## 加一个工具页
 
-1. 在 `js/tools/` 下新建文件，写 `register({ id, name, module, icon, desc, keywords, render(page) })`
-2. 在 `index.html` 里加 `<script src="...">`（顺序：在 `js/registry.js` 之后）
-3. 有耗时操作的，用 `window.ui.guard(fn)` 包一层防重入
+1. 在 `src-renderer/tools/` 下新建 `.ts` 文件，写 `register({ id, name, module, icon, desc, keywords, render(page) })`
+2. 运行 `npm run build:ts` 生成 `js/tools/` 下的编译产物
+3. 运行 `node scripts/gen-tool-manifest.js` 重新生成 `src-renderer/tool-manifest.ts`、`js/tool-manifest.js` 与 `types/tool-ids.d.ts`
+4. 在 `src-renderer/registry.ts`（编译为 `js/registry.js`）的 `ORDER` 表登记新工具 id（顺序与工具清单一致）
+5. 有耗时操作的，用 `window.ui.guard(fn)` 包一层防重入
+6. 跑 `node scripts/run-tests.js --feature <对应域>` 或 `npm test`
 
 CI 会统计 `register({` 的数量，少于 90 个直接失败（防批量误删）。
 
@@ -160,24 +180,31 @@ node scripts/version.js --next --write    # 写入 package.json + 同步 lock
 node scripts/version.js --major --approved --write
 
 # 2. 写发布说明
-#    docs/release-notes/vX.Y.Z.md（会作为 Release 正文，≥400 字）
+#    docs/release-notes/vX.Y.Z.md（会作为 Release 正文，文件体积 ≥ 500 字节）
+#    更新 更新历史.md / hehe-toolbox.md，并重跑 node scripts/gen-docs-index.js
 
-# 3. 本地验证并构建
-npm run lint && npm run typecheck && npm test
-npm run dist                # 产物落在 dist/
+# 3. 本地构建产物并跑发版门禁
+npm run dist:retry                       # 便携版 exe + zip → dist/（不要直接 npm run dist）
+npm run dist:installer:local             # NSIS 安装版 → dist/hehe-toolbox-Setup-<版本>.exe
+npm run build:appx                       # 商店 appx（可选；CI 会重建）
+npm run release:preflight                # 静态门禁 + 产物新鲜度 + 商店就绪 + 历史同步
+npm run release:gate -- --with-tests     # 重门禁：preflight/覆盖率/变异并行 + 完整测试 + 可复现构建
+node scripts/release-tag.js --dry-run    # 只检查版本/工作区/tag 状态
 
-# 4. 问过用户后再推送，等 CI 绿，再打 tag
+# 4. 提交并推送 main（需用户授权），再用脚本打 tag 发版
 git push origin main
-git tag -a vX.Y.Z -m "核核工具箱 vX.Y.Z"
-git push origin vX.Y.Z      # 触发 Release 工作流
+npm run release:tag                      # 等同 commit CI success → 打 tag → 推送（失败回退 ssh.github.com:443）→ 等 Release 完成
 ```
+
+- `release:preflight` 只覆盖静态与产物检查；CI 独有的覆盖率/变异/可复现门禁由 `release:gate` 在本地前置，
+  避免像 v0.15.2 那样连续 3 次推送才暴露、每轮白等 20+ 分钟。
+- **顺序很重要：先等 CI 绿再打 tag。** tag 一旦推送就会触发完整的构建+发布，打出去就收不回来了；
+  `release:tag` 会自动轮询同一 commit 的 CI，未通过或超时不会打 tag。
+- 本机 DNS 解析不了 github.com 时，`release:tag` 会自动回退 `ssh://git@ssh.github.com:443/<owner>/<repo>.git` 重试推送 tag。
 
 **版本号规则**：末位 0–9，满 10 向中位进 1（`0.0.9 → 0.1.0`）；中位可 ≥10
 （**`0.9.9 → 0.10.0`**，不是 1.0.0）；最大位只有用户允许才升。
 详见工作区 `hehe-toolbox.md` 与 `scripts/version.js`。
-
-**顺序很重要：先等 CI 绿再打 tag。** tag 一旦推送就会触发完整的构建+发布，
-打出去就收不回来了。
 
 发版前确认 `dist/` 里只有**当前版本**的产物 —— 两份产物校验脚本会读第一个 zip，
 多版本共存时会校验到旧包。

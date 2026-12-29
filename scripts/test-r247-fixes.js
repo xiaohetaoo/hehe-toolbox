@@ -85,7 +85,7 @@ t('R247-08 设置页数据区：阶段名本地化、导出文案与空包导入
   /* 锁的是：启动报告直接显示 main-start / dom-content-loaded 等英文阶段名。 */
   assert.ok(/STAGE_KEYS\[r\.name\]/.test(LIB), '阶段名没有走词条映射');
   /* 锁的是：启动报告分母不能用最后一行（可能为 0）。 */
-  assert.ok(/SR\.totalMs\(marks(?:\s*\|\|\s*\[\])?\)/.test(LIB), '启动报告分母没有改用 totalMs');
+  assert.ok(/SR\.totalMs\((?:marks(?:\s*\|\|\s*\[\])?|list)\)/.test(LIB), '启动报告分母没有改用 totalMs');
   /* 锁的是：导出超限仍复用「拒绝导入」文案。 */
   assert.ok(/migrate\.errExportLarge/.test(LIB) && !/toast\(T\('migrate\.errLarge'\), 'warn'/.test(LIB),
     '导出超限仍复用「拒绝导入」文案');

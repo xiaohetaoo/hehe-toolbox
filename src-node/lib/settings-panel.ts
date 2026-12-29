@@ -1,6 +1,11 @@
 /* 设置页创建、分区导航与关于/更新 UI（TypeScript 源）。 */
 import type { SettingsCtx, SettingsWindow, SettingsSectionsApi, SettingsSectionsDeps, InstallCatalogAppOpts, SwitchHandle, InvokeFn, HFn, DivFn, BtnFn, ToastFn } from './settings-types';
 import type { CatalogInstallFlowDeps, CatalogInstallFlow } from './catalog-install-flow';
+import type { HistoryDeps } from './settings-panel-history';
+
+interface HistoryModule {
+  createHistory: (d: HistoryDeps) => { openUpdateHistory: (versions: Array<Record<string, unknown>>, currentVersion?: string) => void };
+}
 
 interface FeedbackModule {
   createFeedback: (o: { T: SettingsCtx['T']; div: DivFn; btn: BtnFn; toast: ToastFn }) => { flashSaved: (el: HTMLElement) => void; makeResetBtn: (fn: () => Promise<void> | void) => HTMLButtonElement };
@@ -24,6 +29,7 @@ const win = ((typeof window !== 'undefined') ? window : {}) as unknown as Settin
 const sectionsModule = (win.SettingsSections || (typeof require === 'function' ? require('./settings-sections') : null)) as unknown as { createSections: (d: SettingsSectionsDeps) => SettingsSectionsApi };
 const feedbackModule = (win.SettingsFeedback || (typeof require === 'function' ? require('./settings-feedback') : null)) as unknown as FeedbackModule;
 const catalogFlowModule = (win.SettingsCatalogInstall || (typeof require === 'function' ? require('./catalog-install-flow') : null)) as unknown as { createFlow: (d: CatalogInstallFlowDeps) => CatalogInstallFlow };
+const historyModule = (win.SettingsPanelHistory || (typeof require === 'function' ? require('./settings-panel-history') : null)) as unknown as HistoryModule;
 async function ensureMarkdownLib(): Promise<void> { const L = win.LazyLib as unknown as { ensure?: (n: string) => Promise<void> } | undefined; if (L && typeof L.ensure === 'function') await L.ensure('markdown').catch(() => {}); }
 
 function errMsg(e: unknown): string {
@@ -89,6 +95,9 @@ function register(ctx: SettingsCtx): SettingsPanelModuleApi {
   let lang = 'zh';
 
   const { flashSaved, makeResetBtn } = feedbackModule.createFeedback({ T, div, btn, toast });
+  const { openUpdateHistory } = historyModule.createHistory({
+    win: win as unknown as HistoryDeps['win'], T, Channels, invoke, h, div, ensureMarkdownLib,
+  });
   function syncCrossState() {
     settingsSection = settingsSectionGetter();
     currentAccent = currentAccentGetter();
@@ -449,80 +458,6 @@ function register(ctx: SettingsCtx): SettingsPanelModuleApi {
 
 
 
-  function openUpdateHistory(versions: Array<Record<string, unknown>>, currentVersion?: string): void {
-    const hint = div('field-hint', T('about.historyHint', { n: versions.length }));
-    const list = div('release-history-list');
-
-    for (let i = 0; i < versions.length; i++) {
-      const entry = versions[i] || {};
-      const isCurrent = !!currentVersion && String(entry.version) === currentVersion;
-      const item = h<HTMLDetailsElement>('details', {
-        class: 'release-history-item' + (isCurrent ? ' is-current' : ''),
-        open: i === 0,
-      });
-      const summary = h('summary', { class: 'release-history-summary' });
-      summary.appendChild(h('span', { class: 'release-history-version' }, 'v' + String(entry.version)));
-      summary.appendChild(h('span', {
-        class: 'release-history-name',
-        title: String(entry.title || entry.summary || ''),
-      }, String(entry.title || entry.summary || T('about.historyUntitled'))));
-      if (isCurrent) {
-        summary.appendChild(h('span', { class: 'release-history-badge' }, T('about.historyCurrent')));
-      }
-      item.appendChild(summary);
-
-      const content = div('release-history-content');
-      item.appendChild(content);
-      let loaded = false;
-      let loading = false;
-      const fill = async () => {
-        if (loaded || loading) return;
-        if (!content.isConnected) return;
-        loading = true;
-        content.textContent = '';
-        content.appendChild(div('field-hint', T('about.historyLoading')));
-        try {
-          const r = await invoke(Channels.CHANNELS.APP.UPDATE_HISTORY, entry.version);
-          if (!content.isConnected) return; // 弹窗已关，不再改动已丢弃的 DOM
-          content.textContent = '';
-          const md = r && typeof r === 'object' && 'markdown' in r && r.markdown ? String(r.markdown) : '';
-          if (!md) throw new Error(T('about.historyUntitled'));
-          await ensureMarkdownLib(); if (!content.isConnected) return;
-          /* 有 marked + DOMPurify 才渲染 HTML，缺一个退回纯文本，绝不把未净化 HTML 塞进 DOM。 */
-          if (!win.marked || !win.DOMPurify) {
-            content.appendChild(h('pre', { class: 'release-history-raw' }, md));
-          } else {
-            const view = div('md-view release-history-md');
-            view.innerHTML = win.DOMPurify.sanitize(win.marked.parse(md));
-            content.appendChild(view);
-          }
-          loaded = true;
-        } catch (e) {
-          if (!content.isConnected) return;
-          content.textContent = '';
-          content.appendChild(div('field-err', T('about.historyLoadFail', {
-            err: errMsg(e),
-          })));
-        } finally {
-          loading = false;
-        }
-      };
-      const details = item as unknown as HTMLDetailsElement;
-      details.addEventListener('toggle', () => { if (details.open) fill(); });
-      list.appendChild(item);
-      if (details.open) setTimeout(fill, 0);
-    }
-
-    win.ui.modal({
-      title: T('about.historyTitle'),
-      body: (b: HTMLElement) => {
-        b.appendChild(hint);
-        b.appendChild(list);
-      },
-      width: 820,
-    });
-  }
-
   async function drawUpdateHistory(body: HTMLElement, token?: number): Promise<void> {
     /* 浏览器调试模式没有主进程，读不到 docs；整块不显示，不留死按钮。 */
     if (!isDesktop) return;
@@ -678,27 +613,23 @@ function register(ctx: SettingsCtx): SettingsPanelModuleApi {
         const out = info.userData + '/update/' + String(r.assetName || '');
         const pendingEvents: StreamEvent[] = [];
         let dlId: string | null = null;
-        let unsub: (() => void) | null = on('job:stream', (rawD) => {
+        let unsub: (() => void) | null = null;
+        const endStream = (): void => { if (unsub) { unsub(); unsub = null; } };
+        unsub = on('job:stream', (rawD) => {
           const d = rawD as unknown as StreamEvent;
-          if (!stillHere()) {
-            if (unsub) { unsub(); unsub = null; }
-            return;
-          }
+          if (!stillHere()) { endStream(); return; }
           if (!dlId) { pendingEvents.push(d); return; }
           handleStream(d);
         });
         updUnsub = unsub;
         function handleStream(d: StreamEvent) {
-          if (!stillHere()) {
-            if (unsub) { unsub(); unsub = null; }
-            return;
-          }
+          if (!stillHere()) { endStream(); return; }
           if (!d || String(d.id || '') !== dlId) return;
           try {
             const j = JSON.parse(String(d.data || '{}')) as { pct?: number; mb?: number; done?: boolean; ok?: boolean; error?: string };
             if (j.pct != null) updLine.textContent = T('update.downloading', { latest: String(r.latest || ''), pct: (j.pct || 0).toFixed(0), mb: (j.mb || 0).toFixed(1) });
             if (!j.done) return;
-            if (unsub) { unsub(); unsub = null; }
+            endStream();
             if (!j.ok) { updLine.textContent = T('update.downloadFail', { err: (j.error || '') }); return; }
             updLine.textContent = T('update.downloaded', { v: r.latest, path: out });
             toast(T('update.readyToast'), 'success');

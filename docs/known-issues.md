@@ -4,7 +4,8 @@
 
 每条格式：现象 → 为什么现在不改 → 可接受条件 / 验收方式。
 
-> 说明（2026-12-25 R440）：以下 R334 及更早条目保留当时审查数字，不逐条改写；最新门禁、覆盖率与发布口径以 `docs/release-verification-status.md`、`docs/quality-99-plan-status.md` 与 `scripts/coverage-baseline.json` 为准（当前 0 个复杂度超标、3 个超 800 行装配入口在类型限额内、覆盖率 61.9%/43.1%）。
+> 说明（2026-12-29 R488）：以下 R334 及更早条目保留当时审查数字，不逐条改写；最新门禁、覆盖率与发布口径以 `docs/release-verification-status.md`、`docs/quality-99-plan-status.md` 与 `scripts/coverage-baseline.json` 为准。
+> 当前实测（v0.15.3 / R490）：代码健康主口径（TS/手写源码有效代码行）404 个文件 / 79,955 行 / 0 个复杂度 >15 函数 / 7 个超标或观察文件（基线 7）；编译产物第二道门禁 390 个 JS 全部通过（`js/i18n-dict.js` 1826 行豁免、`js/app.js` 1697/上限 1900、`js/tools/file-tools.js` 1062/上限 1200）。巨型文件棘轮跟踪 13 个 TS 源文件（最长 `src-renderer/app.ts` 1191、`src-node/lib/settings-deps.ts` 783、`src-node/ipc/media-ffmpeg.ts` 753、`src-renderer/tools/file-tools.ts` 751、`src-renderer/super-drop.ts` 749、`src-renderer/tools/sys-tools.ts` 714、`src-renderer/tools/sys-extra.ts` 704、`src-renderer/tools/office.ts` 698、`src-node/ipc/env-manager.ts` 649、`src-node/lib/settings-panel.ts` 618、`src-renderer/ui-files.ts` 551、`src-renderer/auxwin/snip-2.ts` 502、`src-node/main.ts` 325）；覆盖率 68.9% 行 / 52.2% 分支（总下限 68.7%，358 个文件、0 个零覆盖，413 个 unit 脚本）；维护性棘轮 sourceAssertions 4 / `cjkSourceAssertions` 404 / `unI18nTools` 0；`app-type` 错误 0；手写遗留 JS 0；TS 卫生 392 个源文件 / 87 条 UMD 映射；临时打包 `app.asar` 27.03 MiB（预算 28 MiB）；`bench-startup --runs=10 --gate` 通过（total P50/P90 1326/1343 ms）。
 
 ## R334 三个超标文件复杂度收敛（0.14.5 周期，无应用版本变化）
 

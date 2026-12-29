@@ -1,5 +1,7 @@
 # 把 GitHub 构建接到微软应用商店（自动化发布）
 
+> **当前状态（2026-12-29 R488）：尚未接入。** `release.yml` 目前只构建并在 Actions artifact 中保留 `appx-for-store`，不自动提交 Partner Center；商店上传与认证仍由开发者手工完成。本文是配置 Entra 租户、密钥与 `msstore` CLI 的操作指南，配好并在独立工作流验证通过前不要直接接进发版主链路。
+>
 > 目标：打一个 tag，CI 自动构建 .appx 并提交到 Partner Center，等待认证。
 >
 > 现状：应用已上架（`核核工具箱`，Product ID `9P3RBH6T8MXL`），免费产品。

@@ -17,6 +17,8 @@
 (function () {
   'use strict';
 
+  interface LibraryGroup { icon: string; zh: string; en: string; descZh: string; descEn: string; apps: string[]; }
+
   const Channels = window.Channels;
   const register = window.Registry!.register;
   const { div, btn, h, icon, toast, modal } = window.ui;
@@ -319,35 +321,45 @@
         return hay.indexOf(queryText) >= 0;
       }
 
+      function searchIntents(rawQuery: string): unknown[] {
+        if (rawQuery.length < 2 || !window.IntentCatalog || !window.IntentCatalog.search) return [];
+        try { return window.IntentCatalog.search(rawQuery, 3); } catch (e) { return []; }
+      }
+
+      function emptyLibraryTip(): string {
+        if (loading) return T('正在检测已安装的软件…');
+        if (failed) return T('检测失败');
+        return T('没有符合条件的软件。');
+      }
+
+      function buildGroupSection(g: LibraryGroup): { el: HTMLElement | null; count: number } {
+        const ids = g.apps.filter(matches);
+        if (!ids.length) return { el: null, count: 0 };
+        const section = div('card dep-section');
+        section.appendChild(div('card-title', icon(g.icon), ' ' + (isEn() ? g.en : g.zh)));
+        section.appendChild(div('set-desc dep-section-desc', isEn() ? g.descEn : g.descZh));
+        const grid = div('dep-grid');
+        for (const id of ids) {
+          const c = makeCard(id, g.icon);
+          if (c) grid.appendChild(c);
+        }
+        section.appendChild(grid);
+        return { el: section, count: ids.length };
+      }
+
       function paint(): void {
         body.innerHTML = '';
         const rawQuery = search.value.trim();
-        let intentMatches: unknown[] = [];
-        if (rawQuery.length >= 2 && window.IntentCatalog && window.IntentCatalog.search) {
-          try { intentMatches = window.IntentCatalog.search(rawQuery, 3); } catch (e) { intentMatches = []; }
-        }
+        const intentMatches = searchIntents(rawQuery);
         if (!rawQuery) renderQuickIntents();
         const intentShown = renderIntentSection(intentMatches);
         let shown = 0;
         for (const g of Groups!.GROUPS) {
-          const ids = g.apps.filter(matches);
-          if (!ids.length) continue;
-          shown += ids.length;
-          const section = div('card dep-section');
-          section.appendChild(div('card-title', icon(g.icon), ' ' + (isEn() ? g.en : g.zh)));
-          section.appendChild(div('set-desc dep-section-desc', isEn() ? g.descEn : g.descZh));
-          const grid = div('dep-grid');
-          for (const id of ids) {
-            const c = makeCard(id, g.icon);
-            if (c) grid.appendChild(c);
-          }
-          section.appendChild(grid);
-          body.appendChild(section);
+          const built = buildGroupSection(g);
+          if (built.el) body.appendChild(built.el);
+          shown += built.count;
         }
-        if (!shown && !intentShown) {
-          body.appendChild(div('empty-tip', loading ? T('正在检测已安装的软件…')
-            : failed ? T('检测失败') : T('没有符合条件的软件。')));
-        }
+        if (!shown && !intentShown) body.appendChild(div('empty-tip', emptyLibraryTip()));
       }
 
       function updateSummary(): void {

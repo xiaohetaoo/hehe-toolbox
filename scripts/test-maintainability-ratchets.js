@@ -21,19 +21,29 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const acorn = require('acorn');
 const { readSrc } = require('./lib/harness');
+const scan = require('./lib/code-health-scan');
 const assertScan = require('./lib/source-assert-scan');
 
 const ROOT = path.join(__dirname, '..');
 const BASE = path.join(__dirname, 'maintainability-baseline.json');
+/* 主口径已切到 TypeScript 源 / 手写源码（有效代码行），这里跟踪源码里最长、
+ * 风险最高的一组文件（行数只许拆短、复杂度只许降）。编译产物另由
+ * scripts/check-code-health.js 的运行时第二道门禁兜底。 */
 const GIANT = [
-  'main.js', 'js/app.js', 'ipc/dir-acl-links.js', 'ipc/media-ffmpeg.js',
-  'ipc/fs-ops.js', 'js/tools/sys-tools.js', 'js/tools/file-tools.js', 'js/ui.js',
-  /* 【lib/settings-panel.js 是补进来的第九个】它 2182 行，是 lib 里最长的一个，
-   * 此前不在名单里 —— 于是「设置页的绘制逻辑」是唯一可以无限增长而无人拦的
-   * 大文件。设置页恰恰是最容易被追加开关的地方，漏掉它等于漏掉最常用的一条。 */
-  'lib/settings-panel.js',
+  'src-node/main.ts',
+  'src-renderer/app.ts',
+  'src-renderer/tools/file-tools.ts',
+  'src-renderer/tools/office.ts',
+  'src-renderer/tools/sys-tools.ts',
+  'src-renderer/tools/sys-extra.ts',
+  'src-renderer/ui-files.ts',
+  'src-renderer/super-drop.ts',
+  'src-renderer/auxwin/snip-2.ts',
+  'src-node/lib/settings-deps.ts',
+  'src-node/lib/settings-panel.ts',
+  'src-node/ipc/media-ffmpeg.ts',
+  'src-node/ipc/env-manager.ts',
 ];
 
 /* 复杂度阈值与计数口径
@@ -49,64 +59,9 @@ const GIANT = [
  * 不计入外层 —— 否则一个包了十个回调的函数会被误判成极复杂。 */
 const COMPLEXITY_LIMIT = 15;
 
-/** 通用 AST 遍历：不依赖 acorn-walk，凡是有 type 字段的对象都当节点访问。 */
-function walkAst(node, visit, parent) {
-  if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) {
-    for (const child of node) walkAst(child, visit, parent);
-    return;
-  }
-  if (typeof node.type === 'string') visit(node, parent);
-  for (const key of Object.keys(node)) {
-    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
-    walkAst(node[key], visit, node);
-  }
-}
-
-const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
-const BRANCH_TYPES = new Set([
-  'IfStatement', 'ConditionalExpression', 'LogicalExpression',
-  'ForStatement', 'ForInStatement', 'ForOfStatement',
-  'WhileStatement', 'DoWhileStatement', 'CatchClause', 'AssignmentPattern',
-]);
-
-/** 算一个源文件的函数复杂度清单：[{ name, line, complexity }]。 */
 function functionComplexities(src, filename) {
-  const ast = acorn.parse(src, { ecmaVersion: 2022, sourceType: 'module', locations: true, allowHashBang: true });
-  const out = [];
-  /* 收集所有函数节点，然后对每个函数单独数它「自己的」分支点：
-   * 遍历它的子树时，遇到函数节点就剪枝（那个函数的分支算它自己的）。 */
-  walkAst(ast, (node) => {
-    if (!FUNCTION_TYPES.has(node.type)) return;
-    let complexity = 1;
-    const visit = (n) => {
-      if (!n || typeof n !== 'object') return;
-      if (Array.isArray(n)) { for (const c of n) visit(c); return; }
-      if (typeof n.type === 'string') {
-        /* 子函数剪枝；但它的参数默认值仍属于本函数，不能一起剪掉。 */
-        if (FUNCTION_TYPES.has(n.type) && n !== node) {
-          for (const p of n.params || []) visit(p);
-          return;
-        }
-        if (BRANCH_TYPES.has(n.type)) complexity++;
-        /* switch 的每个 case 加一次，default 不加（与 ESLint 一致）。 */
-        if (n.type === 'SwitchCase' && n.test) complexity++;
-      }
-      for (const key of Object.keys(n)) {
-        if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
-        visit(n[key]);
-      }
-    };
-    /* 参数默认值先算（AssignmentPattern 在 params 里），再算函数体。 */
-    for (const p of node.params || []) visit(p);
-    visit(node.body);
-    const name = node.id && node.id.name
-      ? node.id.name
-      : (node.parentName || '(匿名)');
-    out.push({ name, line: node.loc ? node.loc.start.line : 0, complexity });
-  });
-  if (!out.length) out.push({ name: '(无函数)', line: 1, complexity: 1 });
-  return out;
+  const out = scan.functionComplexities(src, filename);
+  return out.length ? out : [{ name: '(无函数)', line: 1, complexity: 1 }];
 }
 
 function walk(dir, out) {
@@ -154,7 +109,7 @@ function measure() {
   const complexity = {};
   for (const rel of GIANT) {
     const src = readSrc(rel, { raw: true, fileOnly: true });
-    files[rel] = src.split(/\r?\n/).length;
+    files[rel] = scan.effectiveLineCount(src, rel);
     const list = functionComplexities(src, rel);
     complexity[rel] = {
       over: list.filter((f) => f.complexity > COMPLEXITY_LIMIT).length,

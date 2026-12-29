@@ -69,16 +69,17 @@ const archiveGuard = lazyModule((): typeof import('./lib/archive-guard') => requ
 const ClipThumbs = lazyModule((): typeof import('./lib/clip-thumbs') => require('./lib/clip-thumbs') as typeof import('./lib/clip-thumbs')); // 剪贴板历史缩略图路径/清扫
 const targetSize = lazyModule((): typeof import('./lib/target-size') => require('./lib/target-size') as typeof import('./lib/target-size'));     // 目标体积压缩的多轮逼近算法
 const pathGuard = lazyModule((): typeof import('./lib/path-guard') => require('./lib/path-guard') as typeof import('./lib/path-guard'));       // 破坏性操作的路径安全网（删/写/覆盖）
-const windowSecurity = require('./lib/window-security') as typeof import('./lib/window-security');
+const windowSecurity = lazyModule((): typeof import('./lib/window-security') => require('./lib/window-security') as typeof import('./lib/window-security'));
 const SuperDropPrefs = lazyModule((): typeof import('./lib/super-drop-prefs') => require('./lib/super-drop-prefs') as typeof import('./lib/super-drop-prefs'));
 const fsOps = lazyModule((): typeof import('./lib/fs-ops') => require('./lib/fs-ops') as typeof import('./lib/fs-ops'));               // 唯一名/临时名等文件命名纯逻辑
 const storeMigrations = lazyModule((): typeof import('./lib/store-migrations') => require('./lib/store-migrations') as typeof import('./lib/store-migrations')); // store 版本号与逐版本迁移（纯函数）
 const TrayActions = lazyModule((): typeof import('./lib/tray-actions') => require('./lib/tray-actions') as typeof import('./lib/tray-actions')); // 托盘快捷项清单（主进程/设置页共用）
 const TrayMenu = lazyModule((): typeof import('./lib/tray-menu') => require('./lib/tray-menu') as typeof import('./lib/tray-menu')); // 托盘菜单创建（Electron 依赖由调用方注入）
-const bootSnapshot = require('./lib/boot-snapshot') as typeof import('./lib/boot-snapshot'); // 首帧前一次取回设置/数据/高危状态
+/** @type {typeof import('./lib/boot-snapshot')} */
+const bootSnapshot = lazyModule((): typeof import('./lib/boot-snapshot') => require('./lib/boot-snapshot') as typeof import('./lib/boot-snapshot')); // 首帧前一次取回设置/数据/高危状态
 const WindowShow = require('./lib/window-show') as typeof import('./lib/window-show');      // 主窗/启动窗显示顺序与测试隐藏策略
 const mojibake = lazyModule((): typeof import('./lib/mojibake') => require('./lib/mojibake') as typeof import('./lib/mojibake'));           // 乱码识别与编码探测（纯逻辑）
-const tempNames = require('./lib/temp-names') as typeof import('./lib/temp-names');
+const tempNames = lazyModule((): typeof import('./lib/temp-names') => require('./lib/temp-names') as typeof import('./lib/temp-names'));
 const jobQueue = lazyModule((): typeof import('./lib/job-queue') => require('./lib/job-queue') as typeof import('./lib/job-queue'));
 const crashLog = require('./lib/crash-log') as typeof import('./lib/crash-log');
 const ownFiles = lazyModule((): typeof import('./lib/own-files') => require('./lib/own-files') as typeof import('./lib/own-files'));   // 「本应用自己产出的文件」登记表
@@ -119,9 +120,7 @@ type CapIdT = Parameters<ReturnType<typeof import('./main/danger-gates')>['dange
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 const appDir = __dirname;
-let jobSeq = 0;
-let lastProcSnap: unknown = null;
-let lastSessionCrashed = false;
+let jobSeq = 0, lastProcSnap: unknown = null, lastSessionCrashed = false;
 let currentSenderFn: () => { id?: unknown } | null = () => null;
 const jobs = new OwnerJobMap(() => {
   const s = currentSenderFn();
@@ -195,7 +194,6 @@ function recordCrash(kind: string, payload: { err?: unknown; where?: string; det
     return false;
   }
 }
-
 ipcRuntime = createIpcRuntime({
   ipcMain, windowSecurity, pickSendTarget, CH, appDir,
   getWin: () => (windowShell ? windowShell.getWin() : null),
@@ -241,10 +239,11 @@ const storeHealthReport = () => {
     schemaVersion: /** @type {{ CURRENT_SCHEMA_VERSION: number }} */ (storeMigrations).CURRENT_SCHEMA_VERSION,
   };
 };
-handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({
+let bootSnapshotHandler: ((e: unknown, ...args: unknown[]) => unknown) | null = null;
+handle(CH.BOOT.SNAPSHOT, (e, ...args) => (bootSnapshotHandler || (bootSnapshotHandler = bootSnapshot.handler({
   get: storeGet, capIds: [...DANGEROUS_CAP_IDS], caps: DANGEROUS_CAPS,
   isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport,
-}));
+}) as unknown as (e: unknown, ...args: unknown[]) => unknown))(e, ...args));
 let homeInteractiveSeen = false;
 const homeInteractiveWaiters: Array<() => void> = [];
 const notifyHomeInteractive = (): void => {
@@ -260,7 +259,6 @@ const onHomeInteractiveReady = (fn: () => void): void => {
 };
 const homeInteractiveFallback = setTimeout(notifyHomeInteractive, 3000);
 if (homeInteractiveFallback && typeof homeInteractiveFallback.unref === 'function') homeInteractiveFallback.unref();
-
 windowShell = createWindowShell({
   app, BrowserWindow, Menu, nativeTheme, screen, path, appDir,
   windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr: ipcRuntime.fmtErr, recordCrash,

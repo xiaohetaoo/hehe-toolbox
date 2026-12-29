@@ -266,10 +266,24 @@ async function makeContext() {
   }
   for (const fn of pendingEnters.slice()) { try { fn(); } catch (e) { /* onEnter */ } }
   for (const page of pages) {
+    /* 先填入无害样例再点完所有按钮：让首屏之外的分支也能在伪 DOM 中执行，
+     * 同时仍不触碰真实文件系统（IPC 全为空桩、confirm 恒为 false）。 */
+    for (const el of page.querySelectorAll('input, textarea, select')) {
+      const tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'INPUT') {
+        const type = String(el.getAttribute('type') || 'text').toLowerCase();
+        if (type === 'checkbox' || type === 'radio') el.checked = true;
+        else if (type !== 'file') el.value = '42';
+      } else if (tag === 'SELECT') {
+        const opts = el.options || [];
+        if (opts.length) el.value = opts[0].value;
+      } else el.value = 'hello 42';
+      try { el.dispatchEvent(new FakeEvent('input', { target: el })); el.dispatchEvent(new FakeEvent('change', { target: el })); } catch (e) { /* event */ }
+    }
     const btns = page.querySelectorAll('button');
-    for (const b of btns.slice(0, 3)) { try { b.click(); } catch (e) { /* click */ } }
+    for (const b of btns) { try { b.click(); } catch (e) { /* click */ } }
   }
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 80));
   for (const h of timers) clearTimeout(h);
   return { files: files.length, loaded, tools: Registry.tools.length, rendered, noRender, fileErrors, renderErrors, pagesWithChildren: pages.filter((p) => p.children.length > 0).length };
   })();

@@ -105,6 +105,26 @@ interface PreviewItem { key: string; label?: string; count: number; customApps?:
     return card;
   }
 
+  function startupRowList(SR: StartupReportModule | undefined, marks: StartupMark[] | undefined): Array<{ name: string; ms: number; delta: number }> {
+    const list = marks || [];
+    return SR ? SR.withDeltas(list) : list.map((m: StartupMark) => ({ name: m.name, ms: m.ms, delta: m.ms }));
+  }
+
+  function startupTotalMs(SR: StartupReportModule | undefined, marks: StartupMark[] | undefined, rows: Array<{ ms: number }>): number {
+    const list = marks || [];
+    if (SR && SR.totalMs) return SR.totalMs(list);
+    return rows.reduce((a: number, r: { ms: number }) => Math.max(a, Number(r.ms) || 0), 0);
+  }
+
+  function startupFormat(SR: StartupReportModule | undefined, ms: number): string {
+    return SR ? SR.formatMs(ms) : ms + ' ms';
+  }
+
+  function startupFillWidth(total: number, delta: number): string {
+    if (!(total > 0)) return '0%';
+    return Math.max(2, Math.min(100, (delta / total) * 100)) + '%';
+  }
+
   async function showStartupReport(ctx: SettingsCtx): Promise<void> {
     const { T, div, btn, invoke, toast } = ctx;
     const SR = win.StartupReport as unknown as StartupReportModule | undefined;
@@ -119,28 +139,27 @@ interface PreviewItem { key: string; label?: string; count: number; customApps?:
     body.appendChild(div('field-hint', T('settings.startupHint')));
 
     const section = (title: string, marks: StartupMark[] | undefined, totalLabel: string): void => {
-      const rows = SR ? SR.withDeltas(marks || []) : (marks || []).map((m: StartupMark) => ({ name: m.name, ms: m.ms, delta: m.ms }));
+      const rows = startupRowList(SR, marks);
       if (!rows.length) return;
       body.appendChild(div('startup-section-title', title));
       const slow = SR ? SR.slowest(marks || []) : null;
       /* 分母取最长的累计耗时，不能拿最后一行：最后一行可能是 0（例如页面
        * 还没 load 完时的 page-load），那样所有进度条宽度都会变成 0。 */
-      const total = SR && SR.totalMs ? SR.totalMs(marks || [])
-        : rows.reduce((a: number, r: { ms: number }) => Math.max(a, Number(r.ms) || 0), 0);
+      const total = startupTotalMs(SR, marks, rows);
       for (const r of rows) {
         const row = div('startup-row');
         const stageKey = STAGE_KEYS[r.name];
         row.appendChild(div('startup-name', stageKey ? T(stageKey) : r.name));
         const barWrap = div('startup-bar');
         const fill = div('startup-bar-fill');
-        fill.style.width = (total > 0 ? Math.max(2, Math.min(100, (r.delta / total) * 100)) : 0) + '%';
+        fill.style.width = startupFillWidth(total, r.delta);
         if (slow && slow.name === r.name) fill.classList.add('slow');
         barWrap.appendChild(fill);
         row.appendChild(barWrap);
-        row.appendChild(div('startup-ms', SR ? SR.formatMs(r.delta) : r.delta + ' ms'));
+        row.appendChild(div('startup-ms', startupFormat(SR, r.delta)));
         body.appendChild(row);
       }
-      body.appendChild(div('field-hint', totalLabel.replace('{t}', SR ? SR.formatMs(total) : total + ' ms')));
+      body.appendChild(div('field-hint', totalLabel.replace('{t}', startupFormat(SR, total))));
     };
 
     const mainMarks = (rep && rep.marks) || [];

@@ -4,17 +4,28 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
+# 同一 ref 的新推送取消尚未完成的旧运行，避免旧提交继续占用 runner。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 2026-12-29 R488：把原来串行的单个 check 作业拆成 5 个并行作业。
+# 旧流程在 Windows runner 上实测：全量测试 700s + 覆盖率 181s + 变异 553s
+# 串行 = 约 27 分钟，任何一项失败都要重跑整条。拆开并去掉重复等待后，
+# 墙钟时间由最慢的 tests 作业（约 13 分钟）决定，静态门禁约 2 分钟就能给反馈。
 jobs:
-  check:
+  static:
+    name: static
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          # Electron 45 的依赖要求 Node >= 22.12（33 是 Node 20）。
-          # 用 20 会一堆 EBADENGINE，且 @electron/get 行为不可靠。
+          # Electron 43 与现有依赖要求 Node 22；Node 20 会触发 EBADENGINE
+          # 且 @electron/get 行为不可靠。
           node-version: 22
           cache: npm
 
@@ -22,26 +33,15 @@ jobs:
       #
       # 【为什么需要】electron 的二进制（约 314MB）不在 npm 包里，
       # 由 @electron/get 从 objects.githubusercontent.com 单独下载。
-      # 那个域名在 runner 上反复不可用：
-      #   · v0.6.8 的 CI     —— 120 秒超时
-      #   · v0.6.9 的 Release —— 11 秒快速失败
-      #   · v0.7.0 的 CI      —— 加了 4 次重试仍然 4 次全失败（47 秒）
-      # 说明这不是偶发抖动，而是该 runner 池对这个域名的持续不可达。
+      # 那个域名在 runner 上反复不可用（v0.6.8 / v0.6.9 / v0.7.0 都栽过）。
       # 重试治不了它，只能让"下载过的东西不用再下"。
       #
       # 【缓存键要带 electron 版本】版本变了必须换缓存，
       # 否则会拿到旧版本的二进制、打包出与 package.json 不符的东西。
       # 从 package-lock.json 里取锁定版本，而不是 package.json 的 ^ 范围。
       #
-      # 【路径为什么不写表达式】
-      # 第一版写成 `${{ runner.os == 'Windows' && env.LOCALAPPDATA || '~/.cache' }}/electron/Cache`，
-      # 结果 actions/cache 报 success 但缓存列表里没有这一项 —— save 时路径匹配为空
-      # （env.LOCALAPPDATA 在 workflow 表达式上下文里取不到）。
-      # 改成直接把两个候选路径都列出来，让 actions/cache 自己挑存在的：
-      #   · Windows: %LOCALAPPDATA%\electron\Cache
-      #   · Linux/mac: ~/.cache/electron
-      # env-paths('electron', {suffix:''}).cache 就是这两个位置之一
-      # （见 node_modules/@electron/get/dist/Cache.js）。
+      # 【路径为什么不写表达式】env.LOCALAPPDATA 在 workflow 表达式上下文里取不到；
+      # 直接把两个候选路径都列出来，让 actions/cache 自己挑存在的。
       - name: Cache electron binary
         uses: actions/cache@v4
         with:
@@ -55,17 +55,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # electron 43 的 package.json **没有 postinstall 钩子**（33 有），
+      # electron 43 的 package.json 没有 postinstall 钩子，
       # 所以 npm ci 之后 node_modules/electron/dist/ 是空的、path.txt 也不存在。
       # 打包和冒烟都要用到里面的 electron.exe，必须显式补跑一次下载。
-      #
-      # 【为什么不在这里内联 bash】
-      # 这段逻辑原来 ci.yml 与 release.yml 各写一遍，且**没有重试**。
-      # 实测连续两次发版都栽在下载上（v0.6.8 的 CI 是 120 秒超时、
-      # v0.6.9 的 Release 是 11 秒快速失败），两次都让后续 9~12 个步骤
-      # 全部 skipped —— 代码一行都没被执行到，流水线却红了。
-      # 现在收口到 scripts/ensure-electron.js：有限重试 + 每次重试前清半成品
-      # （install.js 看到残缺的 dist/ 会以为"已下载"直接跳过）。
+      # 收口到 scripts/ensure-electron.js：有限重试 + 每次重试前清半成品。
       - name: Ensure electron binary is downloaded
         run: node scripts/ensure-electron.js
 
@@ -76,29 +69,12 @@ jobs:
           for f in main.js preload.js $(find lib ipc js scripts -name '*.js' -type f); do node --check "$f"; done
           echo "syntax OK"
 
-      # ESLint 静态检查：抓 node --check 抓不到的「写成了但引用错」。
-      # 历史证据（都是语法检查与单元测试都看不见的真 bug）：
-      #   · js/app.js 的 finally 引用 try 块内 let dlId（no-undef）
-      #   · js/tools/life.js 的 countIn 创建后从未被读取（no-unused-vars）
-      #   · js/tools/launch.js 的 pickOne 跨作用域引用（no-undef，导致命令收藏页点添加无反应）
-      #   · js/tools/media.js 的 parseTiff 引用 parseExif 的形参 buf（no-undef，带 EXIF 的照片反而报错）
-      # 存量问题已用行级压制登记在 scripts/lint-baseline.md，
-      # 所以这一步的退出码必须是 0；哪天它红了，说明**新增**了问题（那正是要拦的）。
-      - name: Lint (ESLint)
-        run: npm run lint
-
-      # 【类型检查：ESLint 看不见的那一半】
-      # 本项目没有类型系统，但 jsconfig.json 开了 checkJs，用 tsc 对 lib/ 与
-      # ipc/ 做纯推导式检查（noEmit，不改任何产物）。它抓的是 ESLint 结构上
-      # 抓不到的一类问题：函数收一个参数、JSDoc 里声明了某个字段、代码里却
-      # 从没传/没写。首次接入时报出 95 条，其中真问题是：
-      #   · lib/dir-move.js 的 validateMove 读 x.srcExists，JSDoc 里根本没声明；
-      #   · lib/disk-health.js 的 @returns 写着 totals，实际代码里没有这个字段；
-      #   · lib/acl-repair.js 的 diagnose 两条返回路径字段不一致（一条少
-      #     repairPossible，调用方会拿到 undefined）。
-      # 现在基线是 0 错误，所以这一步退出码必须是 0；哪天红了就是新增问题。
-      - name: Type check (jsconfig + checkJs)
-        run: npm run typecheck
+      # release:verify 是本地与 CI 共用的静态门禁集合：
+      # 模块边界、bundle、lint、jsconfig 类型检查、TS 类型检查、TS 卫生/构建一致性、
+      # 遗留 JS 棘轮、源码断言、维护性棘轮、功能域映射、测试地图、lib 全局、代码健康。
+      # 以前 CI 只跑了其中一部分，TS 迁移与断言类问题只能在本地 release:verify 看到。
+      - name: Release static gates (lint / types / TS build / assertions / ratchets)
+        run: npm run release:verify --silent
 
       # 依赖审计门禁：高危/严重告警必须命中 docs/security/dependency-audit-waivers.json
       # 中未过期且版本匹配的显式豁免；新告警默认失败。
@@ -111,23 +87,11 @@ jobs:
           node scripts/generate-sbom.js
           node -e "const s=require('./dist/sbom.cdx.json'); if(s.bomFormat!=='CycloneDX'||!Array.isArray(s.components)||!s.components.length) process.exit(1); console.log('SBOM components:', s.components.length);"
 
-      # 全仓代码健康棘轮：文件行数与单函数复杂度只降不升。
-      - name: Code health ratchet (file length / complexity)
-        run: node scripts/check-code-health.js
-
-      - name: Module boundary check
-        run: npm run check:boundaries
-
       # 版本号规则：每段 0–9，满 10 进位（0.0.14 不合规，应写 0.1.4）
       - name: Verify version format
         run: npm run version:check
 
-      # 工具数统计：必须**递归**子目录。
-      # 任务 9 把 media.js 拆成了 js/tools/media/*.js（16 个工具进子目录），
-      # 原来的 `-Path js/tools/*.js` 只匹配顶层文件，会数成 84 个 ——
-      # 于是下面 `< 90` 那条判断直接 throw，CI 报「tool count regressed: 84」，
-      # 而实际一个工具都没少。Select-String 的 -Path 不展开通配符递归，
-      # 这里改用 Get-ChildItem -Recurse 显式给文件列表。
+      # 工具数统计：必须**递归**子目录（媒体工具在 js/tools/media/ 下）。
       - name: Verify tool registration count
         shell: pwsh
         run: |
@@ -136,7 +100,64 @@ jobs:
           Write-Host "registered tools: $n  (in $($files.Count) files)"
           if ($n -lt 90) { throw "tool count regressed: $n" }
 
-      - name: Pure-function regression tests
+      # 冒烟测试：真的把 Electron 跑起来，确认 120 个工具页全部能渲染。
+      # 这是唯一能抓住「IPC handler 重复注册导致应用启动即卡死」这类
+      # node --check 与单元测试都看不见的故障的手段（第五轮真踩过）。
+      # Windows runner 有交互式桌面会话，无需 xvfb。
+      - name: Smoke test (boot app, render all tool pages)
+        shell: bash
+        env:
+          HEHE_SMOKE: '1'
+          HEHE_NOSPLASH: '1'
+          HEHE_TEST_DATA: ${{ runner.temp }}\hehe-smoke-data
+        run: |
+          set -e
+          mkdir -p "$HEHE_TEST_DATA"
+          # 关键：ELECTRON_RUN_AS_NODE 一旦存在于环境中（哪怕为空串以外的任何值），
+          # Electron 会退化成纯 Node 跑 main.js —— 表现为
+          #   TypeError: Cannot read properties of undefined (reading 'handle')
+          # 因为 ipcMain 只有 Electron 主进程才提供。必须 unset 而不是赋空。
+          unset ELECTRON_RUN_AS_NODE
+          echo "ELECTRON_RUN_AS_NODE='${ELECTRON_RUN_AS_NODE-<unset>}'"
+          # 冒烟模式由 main.js 内置：渲染全部工具页 → 打印 SMOKE_RESULT → 自行退出
+          timeout 240 node_modules/electron/dist/electron.exe . > smoke.log 2>&1 || true
+          echo "---- smoke.log ----"
+          cat smoke.log
+          if grep -q "SMOKE_RESULT:.*PASS" smoke.log; then
+            echo "smoke PASS"
+          else
+            echo "::error::冒烟测试未通过（未出现 SMOKE_RESULT ... PASS）"
+            exit 1
+          fi
+
+  tests:
+    name: tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache electron binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure electron binary is downloaded
+        run: node scripts/ensure-electron.js
+
+      - name: Full regression tests (all unit + UI)
         shell: bash
         run: |
           # 逐个跑每个测试并记录退出码。npm test 用 && 串联，
@@ -171,8 +192,6 @@ jobs:
           FAILED=""
           # 【把完整输出落盘，供后面的「断言数护栏」直接读】
           # run-tests.js 逐文件打印 @@FILE 标记与全部 PASS 行，正好是护栏需要的格式。
-          # 以前这里只回显末尾 8 行、不落盘，于是护栏那一步只能**再完整跑一遍**
-          # 才拿到可解析的日志（实测 238s，整条 CI 的一多半）。
           mkdir -p reports
           : > reports/test-output.log
           while IFS= read -r C; do
@@ -187,11 +206,11 @@ jobs:
             if [ $RC -ne 0 ]; then
               FAILED="$C (exit $RC)"
               echo "::::: STEP FAILED: $C"
-              # 失败脚本的**完整**输出，不只是末尾 8 行。
+              # 失败脚本的**完整**输出，不只是末尾几行。
               echo "::::: FULL OUTPUT BEGIN"
               echo "$OUT"
               echo "::::: FULL OUTPUT END"
-              # 日志要登录才能看，但annotation 是公开可读的。
+              # 日志要登录才能看，但 annotation 是公开可读的。
               # 把失败断言行塞进 annotation（每行单独一条，避免被截断）。
               echo "$OUT" | grep -E '^(FAIL|SKIP) ' | head -12 | while IFS= read -r L; do
                 echo "::error title=$C::$(echo "$L" | sed 's/%/%25/g' | sed 's/\r//g')"
@@ -216,37 +235,12 @@ jobs:
           fi
           echo "全部测试步骤通过（共 $I 步）"
 
-      # 覆盖率门禁：--unit 全量跑一遍并比对 scripts/coverage-baseline.json；
-      # 任何单测失败或整体/受保护模块覆盖率回退都会让该步失败。
-      - name: Coverage gate (unit, V8)
-        run: node scripts/coverage-report.js --gate
-
-      # 变异测试：7 个安全判定变异体必须全部被现有断言杀死（内存注入，不改磁盘源码）。
-      - name: Mutation smoke (security guards)
-        run: node scripts/mutation-test.js
-
-      # 可复现构建：连续两次渲染层构建与固定时间戳 SBOM 必须逐字节一致。
-      - name: Reproducible build check
-        run: node scripts/verify-reproducible.js
-
       # 【断言总数护栏：防止「悄悄变少」】
-      # 前面每一步都只看「通过的算通过、失败的算失败」——
-      # 但如果在某个测试文件里删掉 50 条用例，剩下的仍然全绿，CI 不会报警。
-      # 这个坑真踩过：test-store-health.js 被自动清理脚本从 81 行删到 25 行，
-      # 86 条断言变成十几条，而 npm test 依然 PASS。
-      # 这里把整套测试再数一遍，与 scripts/assertions-baseline.json 比对：
-      # 任何文件的 PASS 条数比基线少就 FAIL，并列出少了多少条。
-      # 有意删除必须显式重拍基线（那一步会出现在 diff 里，评审看得见）。
+      # 直接复用上一步落盘的 reports/test-output.log，不自己再跑一遍。
       - name: Assertion count guard (no silent test deletion)
         shell: bash
         run: |
           set -e
-          # 【直接复用上一步落盘的日志，不再自己跑一遍】
-          # 历史：这步原来要 `node scripts/run-tests.js > reports/test-output.log`
-          # 自己生成一份，因为上一步的输出只回显、不落盘。那是同一批脚本
-          # 在一条 CI 里完整跑第二次（实测 238s）。
-          # 现在上一步已经把完整输出追加进 reports/test-output.log，
-          # 这里只做解析与比对 —— 同一份数据，不再重复劳动。
           if [ ! -s reports/test-output.log ]; then
             echo "::error::找不到 reports/test-output.log（上一步没落盘，护栏无法校验）"
             exit 1
@@ -254,33 +248,85 @@ jobs:
           node scripts/check-assertion-count.js --no-run
           echo "断言数守卫通过（没有文件比基线少）"
 
-      # 冒烟测试：真的把 Electron 跑起来，确认 93 个工具页全部能渲染。
-      # 这是唯一能抓住「IPC handler 重复注册导致应用启动即卡死」这类
-      # node --check 与单元测试都看不见的故障的手段（第五轮真踩过）。
-      # Windows runner 有交互式桌面会话，无需 xvfb。
-      - name: Smoke test (boot app, render all tool pages)
-        shell: bash
-        env:
-          HEHE_SMOKE: '1'
-          HEHE_NOSPLASH: '1'
-          HEHE_TEST_DATA: ${{ runner.temp }}\hehe-smoke-data
-        run: |
-          set -e
-          mkdir -p "$HEHE_TEST_DATA"
-          # 关键：ELECTRON_RUN_AS_NODE 一旦存在于环境中（哪怕为空串以外的任何值），
-          # Electron 会退化成纯 Node 跑 main.js —— 表现为
-          #   TypeError: Cannot read properties of undefined (reading 'handle')
-          # 因为 ipcMain 只有 Electron 主进程才提供。必须 unset 而不是赋空。
-          unset ELECTRON_RUN_AS_NODE
-          echo "ELECTRON_RUN_AS_NODE='${ELECTRON_RUN_AS_NODE-<unset>}'"
-          # 冒烟模式由 main.js 内置：渲染全部工具页 → 打印 SMOKE_RESULT → 自行退出
-          timeout 240 node_modules/electron/dist/electron.exe . > smoke.log 2>&1 || true
-          echo "---- smoke.log ----"
-          cat smoke.log
-          if grep -q "SMOKE_RESULT:.*PASS" smoke.log; then
-            echo "smoke PASS"
-          else
-            echo "::error::冒烟测试未通过（未出现 SMOKE_RESULT ... PASS）"
-            exit 1
-          fi
+  coverage:
+    name: coverage
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache electron binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure electron binary is downloaded
+        run: node scripts/ensure-electron.js
+
+      # 覆盖率门禁：--unit 全量跑一遍并比对 scripts/coverage-baseline.json；
+      # 任何单测失败或整体/受保护模块覆盖率回退都会让该步失败。
+      # 与 tests 作业并行跑，不再串在 700 秒全量测试之后。
+      - name: Coverage gate (unit, V8)
+        run: node scripts/coverage-report.js --gate
+
+  mutation:
+    name: mutation
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache electron binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure electron binary is downloaded
+        run: node scripts/ensure-electron.js
+
+      # 变异门禁：当前全量 1,209 个安全判定变异体必须全部被现有断言杀死
+      # （内存注入，不改磁盘源码）。与 tests / coverage 并行跑。
+      - name: Mutation gate (security guards)
+        run: node scripts/mutation-test.js
+
+  reproducible:
+    name: reproducible
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 可复现构建：连续两次渲染层构建与固定时间戳 SBOM 必须逐字节一致。
+      - name: Reproducible build check
+        run: node scripts/verify-reproducible.js

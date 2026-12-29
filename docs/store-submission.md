@@ -1,5 +1,8 @@
 # 微软商店提交材料
 
+> **历史版本模板（0.10.2，生成于 2026-11-30）**：文中包名、Submission 记录与版本相关字段属于 0.10.x 时期，仅作字段填写参考；当前应用版本为 **0.15.2**，本版现包大小/SHA-256 与逐项提交提示词请以 [`docs/decisions/store-submit-0.15.2-prompt.md`](decisions/store-submit-0.15.2-prompt.md) 为准（由 `npm run release:preflight -- --write-store-prompt` 生成）。
+> 通用商店提交流程与踩坑另见 [`store-submission-fixes.md`](store-submission-fixes.md)、[`store-automation-setup.md`](store-automation-setup.md)；每次上传前重新跑 `release:preflight` 确认当前版本。
+
 > 版本 `0.10.2` · 生成于 2026-11-30
 > 本文件用于 Partner Center 逐项复制粘贴。所有内容按**实际代码**核实过，不是套模板。
 

@@ -15,7 +15,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # Electron 45 的依赖要求 Node >= 22.12
+          # Electron 43 与现有依赖要求 Node 22（Node 20 会触发 EBADENGINE）
           node-version: 22
           cache: npm
 
@@ -114,7 +114,8 @@ jobs:
           # 1) 找这个 commit 上是否有**成功的 CI workflow run**
           #
           # 【不能用 commits/{sha}/check-runs】
-          #   那个接口返回的 name 是 **job 名**（本仓库是 `check`），
+          #   那个接口返回的 name 是 **job 名**（早期只有单个 check，现已拆成
+          #   static/tests/coverage/mutation/reproducible 五个并行 job），
           #   不是 workflow 名 `CI` —— 用 `select(.name=="CI")` 永远匹配不到，
           #   条件恒为 false，等于每次都白跑全量。v0.9.8 首发实测踩到了。
           #   `actions/runs` 才有真的 workflow 名与 conclusion。

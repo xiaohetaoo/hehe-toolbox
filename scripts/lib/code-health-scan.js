@@ -1,29 +1,35 @@
 'use strict';
-/* 全仓代码健康扫描：文件行数与单函数复杂度（与 test-maintainability-ratchets.js 同口径）。
+/* 全仓代码健康扫描：
+ *   主口径：以 TypeScript 源 / 手写源码（src-node、src-renderer、未迁移 JS、CSS、HTML）为准，
+ *           行数按「有效代码行」计（剥注释、去空行），避免注释排版撑大门禁数字；
+ *   第二道门禁：编译后的运行时 JS 按原始行数 + 复杂度单独校验（防生成产物失控），
+ *           运行时默认上限 1200 行，ipc 入口 1600，渲染入口 1900，纯词典豁免。
  * 只读源码、不执行；供 check-code-health.js 与单测共用。 */
 const fs = require('fs');
 const path = require('path');
 const acorn = require('acorn');
+const ts = require('typescript');
+const { stripComments } = require('../../lib/src-scan');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAX_LINES = 800;
 const COMPLEXITY_LIMIT = 15;
-/* 文件规模按模块类型区分：
- *   · 纯逻辑/库/渲染工具页：800 行；
- *   · IPC 注册入口（ipc/*.js）：多个域共用一个注册器、以分发为主，上限 1600 行；
- *   · 渲染层装配入口（js/app.js）：首屏/启动/事件绑定集中地，上限 1500 行；
- *   · js/i18n-dict.js：纯数据词典（词条不是逻辑），豁免行数上限。
- * 复杂度阈值仍对所有类型统一为 15；类型放宽只针对装配入口，并阻止继续增长。 */
 const TYPE_LIMITS = { default: MAX_LINES, ipcEntry: 1600, rendererEntry: 1500, dataDict: Infinity };
+const RUNTIME_LIMITS = { default: 1200, ipcEntry: 1600, rendererEntry: 1900, dataDict: Infinity };
+
+function isDataDict(rel) { return rel === 'js/i18n-dict.js' || rel === 'src-renderer/i18n-dict.ts'; }
+function isIpcEntry(rel) { return /^ipc\/[^/]+\.js$/.test(rel) || /^src-node\/ipc\/[^/]+\.ts$/.test(rel); }
+function isRendererEntry(rel) { return rel === 'js/app.js' || rel === 'src-renderer/app.ts'; }
 function moduleTypeOf(rel) {
-  if (rel === 'js/i18n-dict.js') return 'dataDict';
-  if (/^ipc\/[^/]+\.js$/.test(rel)) return 'ipcEntry';
-  if (rel === 'js/app.js') return 'rendererEntry';
+  if (isDataDict(rel)) return 'dataDict';
+  if (isIpcEntry(rel)) return 'ipcEntry';
+  if (isRendererEntry(rel)) return 'rendererEntry';
   return 'default';
 }
 function lineLimitFor(rel) { return TYPE_LIMITS[moduleTypeOf(rel)]; }
+function runtimeLimitFor(rel) { return RUNTIME_LIMITS[moduleTypeOf(rel)]; }
 /* 接近类型上限的装配入口先纳入基线（只许降不许升），避免「没超标所以能一直长到上限」。 */
-const WATCH_LINES = 1200;
+const WATCH_LINES = 700;
 function isOverLimit(file) {
   return file.lines > lineLimitFor(file.file) || file.over.length > 0;
 }
@@ -39,6 +45,21 @@ const BRANCH_TYPES = new Set([
   'WhileStatement', 'DoWhileStatement', 'CatchClause', 'AssignmentPattern',
 ]);
 
+/* 编译产物 JS → 对应的 TypeScript 源（存在即视为生成物，不进入主口径重复计数）。 */
+function tsSourceFor(rel) {
+  if (!rel.endsWith('.js')) return null;
+  let candidate = null;
+  if (rel === 'main.js') candidate = 'src-node/main.ts';
+  else if (rel === 'preload.js') candidate = 'src-node/preload.ts';
+  else if (rel.startsWith('lib/') || rel.startsWith('ipc/') || rel.startsWith('main/') || rel.startsWith('cli/')) {
+    candidate = 'src-node/' + rel.replace(/\.js$/, '.ts');
+  } else if (rel.startsWith('js/')) {
+    candidate = 'src-renderer/' + rel.slice(3).replace(/\.js$/, '.ts');
+  }
+  if (!candidate) return null;
+  return fs.existsSync(path.join(ROOT, candidate)) ? candidate : null;
+}
+
 function walkAst(node, visit) {
   if (!node || typeof node !== 'object') return;
   if (Array.isArray(node)) { for (const c of node) walkAst(c, visit); return; }
@@ -49,12 +70,31 @@ function walkAst(node, visit) {
   }
 }
 
+function transpileTs(src, rel) {
+  const out = ts.transpileModule(src, {
+    fileName: rel,
+    reportDiagnostics: false,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      removeComments: true,
+      newLine: ts.NewLineKind.LineFeed,
+    },
+  });
+  return out.outputText;
+}
+
 function functionComplexities(src, rel) {
+  const code = rel.endsWith('.ts') ? transpileTs(src, rel) : src;
   let ast;
   try {
-    ast = acorn.parse(src, { ecmaVersion: 2022, sourceType: 'script', locations: true, allowHashBang: true });
+    ast = acorn.parse(code, { ecmaVersion: 2022, sourceType: 'script', locations: true, allowHashBang: true });
   } catch (e) {
-    throw new Error('解析失败 ' + rel + '：' + e.message);
+    try {
+      ast = acorn.parse(code, { ecmaVersion: 2022, sourceType: 'module', locations: true, allowHashBang: true });
+    } catch (e2) {
+      throw new Error('解析失败 ' + rel + '：' + e.message);
+    }
   }
   const out = [];
   walkAst(ast, (node) => {
@@ -86,10 +126,17 @@ function functionComplexities(src, rel) {
   return out;
 }
 
+function effectiveLineCount(src, rel) {
+  const body = /\.[cm]?[jt]s$/.test(rel) ? stripComments(src) : src;
+  return body.split(/\r?\n/).filter((l) => l.trim()).length;
+}
+
 function listCodeFiles(dir = ROOT, out = []) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.isDirectory()) {
-      if (SKIP_DIRS.has(ent.name)) continue;
+      /* 测试运行时会创建 .tmp-testrun-* 仓库副本；临时目录不是项目源码，
+       * 并发跑发版门禁时若扫描进来会把工具页副本误判为新增超标文件。 */
+      if (SKIP_DIRS.has(ent.name) || /^\.tmp-/.test(ent.name)) continue;
       listCodeFiles(path.join(dir, ent.name), out);
     } else if (/\.(?:js|css|html)$/.test(ent.name)) {
       out.push(path.join(dir, ent.name));
@@ -98,21 +145,86 @@ function listCodeFiles(dir = ROOT, out = []) {
   return out;
 }
 
-function scanAll() {
-  const files = [];
+function listTsFiles(dir = ROOT, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.isDirectory()) {
+      if (SKIP_DIRS.has(ent.name) || /^\.tmp-/.test(ent.name)) continue;
+      listTsFiles(path.join(dir, ent.name), out);
+    } else if (ent.name.endsWith('.ts') && !ent.name.endsWith('.d.ts')) {
+      out.push(path.join(dir, ent.name));
+    }
+  }
+  return out;
+}
+
+/* 主口径文件：全部 TS 源 + 没有 TS 源的手写 JS/CSS/HTML。 */
+function listSourceFiles() {
+  const out = [];
+  for (const abs of listTsFiles()) out.push(path.relative(ROOT, abs).split(path.sep).join('/'));
   for (const abs of listCodeFiles()) {
     const rel = path.relative(ROOT, abs).split(path.sep).join('/');
     if (SKIP_FILES.has(rel)) continue;
-    const src = fs.readFileSync(abs, 'utf8');
-    if (!src.trim()) continue;
-    const lines = src.split(/\r?\n/).length;
-    const fns = abs.endsWith('.js') ? functionComplexities(src, rel) : [];
-    const over = fns.filter((f) => f.complexity > COMPLEXITY_LIMIT)
-      .sort((a, b) => b.complexity - a.complexity);
-    const max = fns.reduce((m, f) => Math.max(m, f.complexity), 0);
-    files.push({ file: rel, lines, over, max });
+    if (rel.endsWith('.js') && tsSourceFor(rel)) continue;
+    out.push(rel);
+  }
+  return out.sort();
+}
+
+/* 编译产物文件：只含由 TS 编译生成的运行时 JS。 */
+function listRuntimeFiles() {
+  const out = [];
+  for (const abs of listCodeFiles()) {
+    const rel = path.relative(ROOT, abs).split(path.sep).join('/');
+    if (SKIP_FILES.has(rel)) continue;
+    if (rel.endsWith('.js') && tsSourceFor(rel)) out.push(rel);
+  }
+  return out.sort();
+}
+
+function scanOne(rel, mode) {
+  const abs = path.join(ROOT, rel);
+  const src = fs.readFileSync(abs, 'utf8');
+  if (!src.trim()) return null;
+  const lines = mode === 'runtime' ? src.split(/\r?\n/).length : effectiveLineCount(src, rel);
+  const isJs = /\.[cm]?[jt]s$/.test(rel);
+  const fns = isJs ? functionComplexities(src, rel) : [];
+  const over = fns.filter((f) => f.complexity > COMPLEXITY_LIMIT)
+    .sort((a, b) => b.complexity - a.complexity);
+  const max = fns.reduce((m, f) => Math.max(m, f.complexity), 0);
+  return { file: rel, lines, over, max };
+}
+
+function scanAll() {
+  const files = [];
+  for (const rel of listSourceFiles()) {
+    const rec = scanOne(rel, 'source');
+    if (rec) files.push(rec);
   }
   return files;
+}
+
+function scanRuntime() {
+  const files = [];
+  for (const rel of listRuntimeFiles()) {
+    const rec = scanOne(rel, 'runtime');
+    if (!rec) continue;
+    rec.limit = runtimeLimitFor(rel);
+    files.push(rec);
+  }
+  return files;
+}
+
+function runtimeFailures(files = scanRuntime()) {
+  const failures = [];
+  for (const f of files) {
+    if (f.lines > f.limit) {
+      failures.push(f.file + ' 编译产物 ' + f.lines + ' 行超出运行时上限 ' + f.limit);
+    }
+    if (f.over.length > 0) {
+      failures.push(f.file + ' 编译产物有 ' + f.over.length + ' 个复杂度>' + COMPLEXITY_LIMIT + ' 的函数（最高 ' + f.max + '）');
+    }
+  }
+  return failures;
 }
 
 function snapshot(files = scanAll()) {
@@ -161,6 +273,8 @@ function compare(files, baseline) {
 }
 
 module.exports = {
-  ROOT, MAX_LINES, COMPLEXITY_LIMIT, TYPE_LIMITS,
-  moduleTypeOf, lineLimitFor, isOverLimit, listCodeFiles, functionComplexities, scanAll, snapshot, compare,
+  ROOT, MAX_LINES, COMPLEXITY_LIMIT, TYPE_LIMITS, RUNTIME_LIMITS,
+  moduleTypeOf, lineLimitFor, runtimeLimitFor, isOverLimit, tsSourceFor,
+  listCodeFiles, listSourceFiles, listRuntimeFiles,
+  effectiveLineCount, functionComplexities, scanAll, scanRuntime, runtimeFailures, snapshot, compare,
 };

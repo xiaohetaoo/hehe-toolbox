@@ -158,6 +158,9 @@ t('BS6 首屏不再同步加载 PDF 库，快照通道与旧回退都在', () =>
   const vendor = read('js/vendor-loader.js');
   assert.ok(/'pdf-lib': 'node_modules\/pdf-lib\/dist\/pdf-lib\.min\.js'/.test(vendor), 'vendor-loader 缺 pdf-lib');
   assert.ok(/pdfjs: 'node_modules\/pdfjs-dist\/build\/pdf\.min\.js'/.test(vendor), 'vendor-loader 缺 pdfjs');
+  /* 锁的是：窗口 load 后自动预取 OpenCC/jsQR，首屏白白多下约 1.4 MB。 */
+  assert.ok(!/w\.addEventListener\(['"]load/.test(vendor), 'vendor-loader 又在窗口 load 后自动预取');
+  assert.ok(/prefetch,\s*sources/.test(vendor), 'Vendor.prefetch 显式接口丢失');
   /* 锁的是：快照通道只写在主进程、渲染层又退回 9 次串行读取；
    * 以及旧主进程没有该通道时没有回退路径，直接白屏。 */
   const app = read('js/app.js');

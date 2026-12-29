@@ -3,52 +3,72 @@
   "unI18nTools": 0,
   "cjkSourceAssertions": 404,
   "giantFiles": {
-    "main.js": 344,
-    "js/app.js": 1697,
-    "ipc/dir-acl-links.js": 693,
-    "ipc/media-ffmpeg.js": 776,
-    "ipc/fs-ops.js": 633,
-    "js/tools/sys-tools.js": 912,
-    "js/tools/file-tools.js": 1062,
-    "js/ui.js": 654,
-    "lib/settings-panel.js": 861
+    "src-node/main.ts": 325,
+    "src-renderer/app.ts": 1191,
+    "src-renderer/tools/file-tools.ts": 751,
+    "src-renderer/tools/office.ts": 698,
+    "src-renderer/tools/sys-tools.ts": 714,
+    "src-renderer/tools/sys-extra.ts": 704,
+    "src-renderer/ui-files.ts": 551,
+    "src-renderer/super-drop.ts": 749,
+    "src-renderer/auxwin/snip-2.ts": 502,
+    "src-node/lib/settings-deps.ts": 783,
+    "src-node/lib/settings-panel.ts": 618,
+    "src-node/ipc/media-ffmpeg.ts": 753,
+    "src-node/ipc/env-manager.ts": 649
   },
   "complexity": {
-    "main.js": {
+    "src-node/main.ts": {
       "over": 0,
       "max": 7
     },
-    "js/app.js": {
+    "src-renderer/app.ts": {
       "over": 0,
       "max": 15
     },
-    "ipc/dir-acl-links.js": {
+    "src-renderer/tools/file-tools.ts": {
       "over": 0,
       "max": 15
     },
-    "ipc/media-ffmpeg.js": {
+    "src-renderer/tools/office.ts": {
       "over": 0,
       "max": 15
     },
-    "ipc/fs-ops.js": {
+    "src-renderer/tools/sys-tools.ts": {
       "over": 0,
       "max": 15
     },
-    "js/tools/sys-tools.js": {
+    "src-renderer/tools/sys-extra.ts": {
       "over": 0,
       "max": 15
     },
-    "js/tools/file-tools.js": {
-      "over": 0,
-      "max": 15
-    },
-    "js/ui.js": {
+    "src-renderer/ui-files.ts": {
       "over": 0,
       "max": 14
     },
-    "lib/settings-panel.js": {
-      "over": 1,
-      "max": 16
+    "src-renderer/super-drop.ts": {
+      "over": 0,
+      "max": 14
+    },
+    "src-renderer/auxwin/snip-2.ts": {
+      "over": 0,
+      "max": 15
+    },
+    "src-node/lib/settings-deps.ts": {
+      "over": 0,
+      "max": 13
+    },
+    "src-node/lib/settings-panel.ts": {
+      "over": 0,
+      "max": 14
+    },
+    "src-node/ipc/media-ffmpeg.ts": {
+      "over": 0,
+      "max": 15
+    },
+    "src-node/ipc/env-manager.ts": {
+      "over": 0,
+      "max": 15
     }
   }
 }

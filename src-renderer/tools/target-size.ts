@@ -505,6 +505,9 @@
           outputDir: outDirBase, onAgain: () => picker.clear(),
         });
       }
+      function mkdirFailText(e: unknown): string {
+        return T('创建输出目录失败：') + (window.api.errText ? window.api.errText(e) : (e as { message?: string }).message || String(e));
+      }
       async function run(): Promise<void> {
         if (running) return;
         if (!files.length) return toast(T('请先选择文件'), 'warn');
@@ -547,7 +550,7 @@
           if (runToken !== targetRunSeq) return;
           unlockUi();
           setTimeout(() => { if (!running) prog.hide(); }, 800);
-          return toast(T('创建输出目录失败：') + (window.api.errText ? window.api.errText(e) : (e as { message?: string }).message || String(e)), 'error');
+          return toast(mkdirFailText(e), 'error');
         }
 
         let okCount = 0, failCount = 0;

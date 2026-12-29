@@ -153,24 +153,29 @@
         }
         return row;
     }
+    function resolveGuide(entry) {
+        const catalog = window.IntentCatalog;
+        return catalog ? catalog.guideOf(entry.guideId || '') : null;
+    }
     function buildGuideEntry(entry, index, options) {
         const en = lang() === 'en';
-        const catalog = window.IntentCatalog;
-        const guide = catalog ? catalog.guideOf(entry.guideId || '') : null;
+        const guide = resolveGuide(entry);
         if (!guide)
             return null;
-        const row = el('div', index === 0 ? 'intent-entry primary' : 'intent-entry alt');
+        const primary = index === 0;
+        const guideId = entry.guideId || '';
+        const row = el('div', primary ? 'intent-entry primary' : 'intent-entry alt');
         const main = el('div', 'intent-entry-main');
         main.appendChild(el('div', 'intent-app-name', en ? guide.nameEn : guide.nameZh));
         main.appendChild(el('div', 'intent-reason', en ? entry.reasonEn : entry.reasonZh));
-        if (index === 0 && !options.compact)
+        if (primary && !options.compact)
             main.appendChild(el('div', 'intent-meta', en ? guide.reqEn : guide.reqZh));
         row.appendChild(main);
-        const label = index === 0
+        const label = primary
             ? (guide.kind === 'website' ? L('打开官网', 'Open website') : L('查看官方仓库', 'View official repo'))
             : (en ? guide.nameEn : guide.nameZh);
-        const cls = index === 0 ? 'btn-primary intent-main-btn' : 'btn-ghost intent-alt-btn';
-        const btn = buildGuideButton(entry.guideId || '', label, cls, options.onGuide);
+        const cls = primary ? 'btn-primary intent-main-btn' : 'btn-ghost intent-alt-btn';
+        const btn = buildGuideButton(guideId, label, cls, options.onGuide);
         if (btn)
             row.appendChild(btn);
         return row;

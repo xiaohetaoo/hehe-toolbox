@@ -105,7 +105,11 @@ function collectRaw() {
     fs.rmSync(RAW_DIR, { recursive: true, force: true });
     fs.mkdirSync(RAW_DIR, { recursive: true });
     console.log('[coverage] 跑 --unit（NODE_V8_COVERAGE 指向 ' + RAW_DIR + '）…');
-    const env = Object.assign({}, process.env, { NODE_V8_COVERAGE: RAW_DIR });
+    /* 覆盖率只统计 Node 可执行源码：固定 CI=1 让 run-tests.js 跳过本地专用的
+     * test-ci-env.js（它会再起 14 个 Electron UI 测试）。否则本机跑覆盖率会顺带
+     * 跑 UI 测试，既拖慢 2–3 倍，又会在并发门禁/沙箱下产生与被测代码无关的波动；
+     * CI 环境本来就带 CI=1，这样本地与 CI 口径一致。 */
+    const env = Object.assign({}, process.env, { NODE_V8_COVERAGE: RAW_DIR, CI: process.env.CI || '1' });
     /* 【测试的样式输出不需要看】--unit 会逐个打印 PASS，几百行；
      * 这里只关心退出码，输出落盘备查。 */
     const r = spawnSync(process.execPath, [path.join(__dirname, 'run-tests.js'), '--unit'], {

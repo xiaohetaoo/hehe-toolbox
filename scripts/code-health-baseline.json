@@ -1,82 +1,37 @@
 {
-  "js/app.js": {
-    "lines": 1697,
+  "src-node/ipc/media-ffmpeg.ts": {
+    "lines": 753,
     "over": 0,
     "max": 15
   },
-  "js/auxwin/snip-2.js": {
-    "lines": 889,
+  "src-node/lib/settings-deps.ts": {
+    "lines": 783,
+    "over": 0,
+    "max": 13
+  },
+  "src-renderer/app.ts": {
+    "lines": 1191,
     "over": 0,
     "max": 15
   },
-  "js/intent-ui.js": {
-    "lines": 242,
-    "over": 1,
-    "max": 16
-  },
-  "js/tools/app-library.js": {
-    "lines": 444,
-    "over": 1,
-    "max": 16
-  },
-  "js/tools/dev.js": {
-    "lines": 845,
-    "over": 0,
-    "max": 12
-  },
-  "js/tools/file-tools.js": {
-    "lines": 1062,
-    "over": 0,
-    "max": 15
-  },
-  "js/tools/net-tools.js": {
-    "lines": 969,
-    "over": 0,
-    "max": 15
-  },
-  "js/tools/office.js": {
-    "lines": 976,
-    "over": 0,
-    "max": 15
-  },
-  "js/tools/pdf-plus.js": {
-    "lines": 818,
-    "over": 0,
-    "max": 15
-  },
-  "js/tools/security.js": {
-    "lines": 937,
+  "src-renderer/super-drop.ts": {
+    "lines": 749,
     "over": 0,
     "max": 14
   },
-  "js/tools/sys-extra.js": {
-    "lines": 937,
-    "over": 1,
-    "max": 17
-  },
-  "js/tools/sys-tools.js": {
-    "lines": 912,
+  "src-renderer/tools/file-tools.ts": {
+    "lines": 751,
     "over": 0,
     "max": 15
   },
-  "js/tools/target-size.js": {
-    "lines": 752,
-    "over": 1,
-    "max": 16
-  },
-  "js/ui-files.js": {
-    "lines": 976,
+  "src-renderer/tools/sys-extra.ts": {
+    "lines": 704,
     "over": 0,
-    "max": 14
+    "max": 15
   },
-  "lib/settings-extra.js": {
-    "lines": 634,
-    "over": 1,
-    "max": 17
-  },
-  "lib/settings-panel.js": {
-    "lines": 861,
-    "over": 1,
-    "max": 16
+  "src-renderer/tools/sys-tools.ts": {
+    "lines": 714,
+    "over": 0,
+    "max": 15
   }
 }

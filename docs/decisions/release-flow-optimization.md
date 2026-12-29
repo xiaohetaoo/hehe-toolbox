@@ -1,4 +1,9 @@
-# 发版流程优化方案
+# 发版流程优化方案（2026-12-08，历史决策）
+
+> **历史说明（2026-12-29 R488 标注）**：本文记录的是 2026-12-08 当时的状态与方案。文中 P0–P3 建议后来均已落地并由后续演进取代：
+> 方案 A（appx 进 `release.yml`）、方案 B（测试隔离 `HEHE_TEST_DATA`）、方案 C（`release:verify` / `release:build`，后拆为 `release:preflight` 等）、方案 D（`check-dist-freshness.js`）。
+> 文中“当前 dist 全是过期的 / 需立即重建 / release.yml 没有 appx / 耗时 17~20 分钟”等属于 12-08 的历史快照，**不要按本文直接操作**。
+> 最新发版流程（五作业并行 CI、`release:gate`、`release:tag`、2026-12-29 v0.15.2 三轮 CI 失败复盘）见 [`release-pipeline-parallel-2026-12-29.md`](release-pipeline-parallel-2026-12-29.md)。
 
 > 生成于 2026-12-08 · 基于对 `release.yml` / `ci.yml` / 本地脚本的实际排查
 > 每一条都标注了「问题证据」，不是泛泛而谈

@@ -7,20 +7,25 @@
 ## 快速开始
 
 ```bash
-npm install        # 首次安装依赖（已配置 npmmirror 镜像）
-npx electron .     # 启动应用
+npm ci                      # 按 package-lock.json 安装依赖（已配置 npmmirror 镜像）
+node scripts/ensure-electron.js   # Electron 43 没有 postinstall 钩子，补下载二进制（有限重试）
+npm start                   # 先编译渲染层 bundle 再启动
 ```
 
-> 若首次安装后提示 "Electron failed to install correctly"，执行：
-> `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node node_modules/electron/install.js`
+> 若提示 "Electron failed to install correctly"，优先执行
+> `node scripts/ensure-electron.js`（带有限重试并会先清半成品）；
+> 需要走镜像时执行
+> `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ node scripts/ensure-electron.js`。
+> 不要手动执行 `node node_modules/electron/install.js`（缺少重试与版本校验）。
 
 ## 功能总览（10 大模块 · 120 个工具）
 
-> 这个数字不是手写的估计值，而是数出来的：`grep -rh "^    id: '" js/tools | wc -l`
-> 得到的就是 `register()` 的工具总数（当前 **120**）。注意要**递归**数：
-> 只写 `js/tools/*.js` 会漏掉 `js/tools/media/` 下 18 个媒体工具。
-> `js/registry.js` 的 `ORDER` 表同样有 120 项，`scripts/test-tool-order.js` 会校验两者一致。
-> 增减工具时请一并更新这个数字。
+> 这个数字不是手写的估计值，而是数出来的：递归扫描 `js/tools/**/*.js` 中
+> `register({` 的出现次数（当前 **120**）。注意必须**递归**数：只写
+> `js/tools/*.js` 会漏掉 `js/tools/media/` 下的 18 个媒体工具。
+> `js/registry.js` 的 `ORDER` 表同样有 120 项，`scripts/test-tool-order.js`
+> 会校验两者一致；工具源码在 `src-renderer/tools/`（TS），改完要
+> `npm run build:ts` 重新编译到 `js/tools/`。增减工具时请一并更新这个数字。
 
 | 模块 | 工具 |
 |---|---|
@@ -45,21 +50,31 @@ npx electron .     # 启动应用
 ## 架构
 
 ```
-main.js            主进程：窗口/托盘/全局热键 + IPC 能力层
-                   （文件系统、哈希/加密、进程、网络、系统信息、静态服务器…）
-preload.js         contextBridge 安全暴露 API
-js/
-  api.js           IPC 封装（浏览器演示模式自动降级）
-  ui.js            组件库（表格/弹窗/Toast/开关/拖拽区/折线图…）
-  registry.js      工具注册表（插件化：新增工具一行注册，自动进导航+搜索）
-  app.js           外壳：路由/标签页/收藏/最近使用/设置页
-  tools/*.js       按模块分组的工具实现
-  tools/media/     多媒体工具（任务 9 从 media.js 拆成 18 个文件，shared.js 必须最先加载）
-ipc/
-  ctx.js           主进程闭包状态的显式上下文（窗口/任务表/任务序号/推送）
-  dir-acl-links.js     目录搬家 + 权限/链接两个 IPC 域（任务 5 从 main.js 搬出）
-  media-ffmpeg.js      FFmpeg 环境与音视频转码 + 屏幕录制两个 IPC 域（任务 6 搬出）
+src-node/          Node 侧 TypeScript 源（已全量迁移，无手写运行时 JS）
+  main.ts          Electron 主进程入口 → 编译为 main.js
+  preload.ts       contextBridge 安全暴露 API → 编译为 preload.js
+  lib/             主进程/渲染层共用的纯逻辑与平台封装 → lib/*.js
+  ipc/             IPC 能力层（文件系统、哈希/加密、进程、网络、媒体、系统…）→ ipc/*.js
+  main/            窗口/托盘/热键/生命周期编排 → main/*.js
+  cli/             命令行工具 → cli/*.js
+src-renderer/      渲染层 TypeScript 源（全部页面与工具）
+  app.ts / ui.ts   外壳（路由/标签页/收藏/最近使用/设置）与组件库
+  registry.ts      工具注册表（插件化：新增工具一行注册，自动进导航+搜索）
+  tools/*.ts       按模块分组的工具实现；tools/media/ 下是 18 个媒体工具（shared.ts 必须先加载）
+  auxwin/          截图/贴图等辅助窗口
+  *.ts             双语、意图、快捷启动、超级拖拽、命令面板等
+scripts/
+  build-ts.js      TS → 运行路径转译（ts.transpileModule；UMD 双用模块见 scripts/ts-umd.json）
+  build-renderer.js 合并渲染层 bundle 到 dist-renderer/ 与 index.bundled.html
+  test-*.js        459 个测试脚本（458 个会跑 + 1 个静态跳过）
 ```
+
+- 类型检查由 `npm run typecheck:ts`（`tsconfig.node.json` + `tsconfig.renderer.json`）负责，
+  `npm run check:ts-build` 校验仓库里的编译产物与 TS 源逐字节一致 ——
+  **改 `src-node/` 或 `src-renderer/` 后必须运行 `npm run build:ts`**，不要直接改生成的 `.js`。
+  `npm run check:js-legacy` 是防回流棘轮（基线 0 个文件 / 0 行）。
+- `dist-renderer/`（`core.min.js` / `app.min.css` / 词典等）和 `index.bundled.html` /
+  `preload.bundle.js` 是提交进仓库的构建产物，由 `npm run check:bundle` 校验新鲜度。
 
 - 配置与数据保存在 `%APPDATA%\核核工具箱\hehe-data.json`（收藏、最近使用、剪贴板历史、便签、快捷项、命令收藏），全部本地存储。
   ⚠️ 目录名是 **`核核工具箱`**（= `package.json` 的 `productName`，Electron 默认按它取 userData），
@@ -69,28 +84,25 @@ ipc/
   每条包含「现象 / 实测方法 / 结论 / 影响到的代码位置」。
   源码里对应的注释末尾会写一行 `详见 docs/decisions/xxx.md`。
   改那附近的代码之前先看一眼——那些结论都是实测出来的，不是推测。
-  目前收录：Restart Manager 拒收目录（整批 ERR 5）、RM 拿不到文件↔进程映射、
-  junction 不需要符号链接特权、PowerShell 换行即语句分隔符、
-  icacls 的 `/Date(...)/` 序列化、Windows rename 会覆盖、
-  剥注释必须识别正则、剥注释必须保留行号、全局 TextDecoder 污染、
-  零用例注册必须判失败、用例必须写在 `done()` 之前、
-  断言数守卫（删掉一半测试也要判红）、源码断言不做批量改写、
-  UI 测试不合并成一个大 Electron、乱码修复遇 U+FFFD 不再二次编码。
+  目前 `docs/decisions/` 已收录 49 个文件（含早期 12-08 的发版决策与其后续演进），
+  完整清单和一句话摘要见 [docs/README.md](docs/README.md)（由脚本生成）。
 
 ## 开发与质量
 
 ```bash
-npm run test:lite  # 日常轻量反馈：只跑改动命中的 fast unit，不跑静态门禁（实测约 14 秒）
-npm run test:quick # 提交前快速集：静态门禁 + IPC 契约 + 改动 fast unit + 启动定向测试（实测约 38 秒）
-npm test           # 全部测试（当前 457 个脚本，不含覆盖率/性能预算/浸泡）
+npm run test:lite  # 日常轻量反馈：只跑改动命中的 fast unit，不跑静态门禁
+npm run test:quick # 提交前快速集：静态门禁 + IPC 契约 + 改动 fast unit + 启动定向测试
+npm test           # 全部会跑的测试（当前 458 个脚本：412 unit + 46 ui；另 1 个 test-ctxmenu.js 静态跳过）
 npm run test:fast  # 纯逻辑快速组（排除最慢的一批 unit）
-npm run test:unit  # 纯 node 组（当前 411 个脚本）
+npm run test:unit  # 纯 node 组（当前 412 个脚本）
 npm run test:ui    # Electron / 外部命令组（当前 46 个脚本）
 npm run test:full  # 完整集：全量回归 + 覆盖率 + 性能预算 + R341；默认不再附带 8 小时浸泡
 npm run test:soak  # 需要发版浸泡时单独执行 8 小时；也可加 -- --soak-minutes <分钟> 自定义
 npm run test:ci-env # 本地强制英文界面，模拟英文 Windows CI（14 个 UI 测试，默认 2 路并发；HEHE_CI_ENV_JOBS=1 退回串行）
 npm run lint       # ESLint 静态检查（退出码 0 = 通过）
 npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0 = 通过）
+npm run typecheck:ts # TS 严格类型检查（tsconfig.node.json + tsconfig.renderer.json）
+npm run check:ts-build # 校验 TS 编译产物与 src-node/、src-renderer/ 一致（改 TS 后先 npm run build:ts）
 ```
 
 > `npm test` 在 `CI` 环境变量存在时会自动跳过 `test-ci-env.js`：CI runner 本身就是英文 Windows，同一批 UI 测试已经在英文下跑过，再跑一遍只是重复。本地仍会跑它；也可以随时 `npm run test:ci-env` 单独验证。
@@ -111,8 +123,8 @@ npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0
 
 - **分道的判断标准**：脚本若 `require(electron)`、启动 electron 二进制，归 `test:ui`；
   其余归 `test:unit`（个别会调 PowerShell 的脚本仍属 unit，因为不起 Electron）。
-  日常改代码跑 `npm run test:fast`（约 1–2 分钟，排除最慢的一批）；只改某个功能域时用
-  `node scripts/run-tests.js --feature <id>`（0.3–15 秒，26 个域，`--list-features` 列全部）；
+  日常改代码跑 `npm run test:fast`（排除最慢的一批 unit）；只改某个功能域时用
+  `node scripts/run-tests.js --feature <id>`（只跑该域相关测试，27 个域，`--list-features` 列全部）；
   提交前跑 `npm test`。
 
 - **测试骨架**：所有测试脚本共用 `scripts/lib/harness.js`（`t(name, fn)` + `done()`），
@@ -171,15 +183,36 @@ npm run typecheck  # tsc -p jsconfig.json（checkJs，不出产物，退出码 0
 
 ```bash
 npm run dist:retry       # 便携版单 exe + 免安装 zip → dist/（推荐）
-npm run dist:installer   # NSIS 安装版 → dist/hehe-toolbox-Setup-<版本>.exe
+npm run dist:installer:local # NSIS 安装版 → dist/hehe-toolbox-Setup-<版本>.exe
+npm run build:appx       # 商店 MSIX/appx → dist/*.appx
 ```
 
-- **两种发布形态**：
+- **发布形态**：
   - `hehe-toolbox-Portable-<版本>.exe` —— 单文件，双击即用；每次启动要先把 Electron 解压到临时目录，冷启动 6~16 秒。
   - `hehe-toolbox-<版本>-win-x64.zip` —— 免安装目录版，解压一次后每次启动约 1.1 秒，在意启动速度就用它。
+  - `hehe-toolbox-Setup-<版本>.exe` —— NSIS 安装版，支持开始菜单与卸载，也是 electron-updater 自动更新唯一可用形态。
+  - `latest.yml`（安装版自动更新元数据）与 `sbom.cdx.json`（CycloneDX 1.5 物料清单）随 Release 一起发布；
+    `appx` 不进 GitHub Release，由 Release 工作流作为 artifact 保留供上传微软商店。
 - 配置与数据保存在 `%APPDATA%\核核工具箱`，与开发版共享，便携版/安装版/开发版数据互通
 - **不要用 `npm run dist` 直接构建**：它会往 `dist/` 写中间产物 `win-unpacked`，而本机文件观察器会长期锁住其中的 `app.asar`（EBUSY）。`dist:retry` 会把中间产物放到工作区外的暂存目录，只把最终产物拷回来。
 - 重新构建需设置镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npm run dist:retry`
+
+### 标准发版流程
+
+```bash
+node scripts/run-tests.js --changed  # 按改动命中的功能域跑定向测试
+npm run release:preflight            # 静态门禁 + 产物/商店就绪 + 历史同步（约 1~2 分钟）
+npm run release:gate -- --with-tests # 本地重门禁：preflight / 覆盖率 / 变异并行 + 完整测试 + 可复现构建
+git add -A && git commit -m "..." && git push origin main
+npm run release:tag                  # 等同 commit CI 全绿 → 打 annotated tag → 推送（失败回退 ssh.github.com:443）→ 等 Release 完成
+```
+
+- `release:gate` 默认（不带 `--with-tests`）并行跑 preflight / 覆盖率 / 变异，再串行跑可复现构建；
+  完整 UI 回归与像素基线不与重门禁并发，避免 CPU 争抢误报。
+- `release:tag --dry-run` 只检查版本、工作区与 tag 状态；`--no-wait-release` 推 tag 后立即返回。
+- CI 拆成 5 个并行作业：`static`（`release:verify` 全套静态门禁 + 依赖审计 + SBOM + 版本/工具数 + Electron 冒烟）、
+  `tests`（458 个全量测试 + 断言数守卫）、`coverage`（单测覆盖率门禁）、`mutation`（1,209 个安全变异体）、
+  `reproducible`（两次渲染层构建逐字节一致）。同一分支新推送会取消旧运行。
 
 ## 高危功能开关
 
@@ -205,7 +238,7 @@ npm run dist:installer   # NSIS 安装版 → dist/hehe-toolbox-Setup-<版本>.e
 
 - **检查更新**：设置页「关于」一键检查。安装版走 electron-updater（NSIS 全量升级）；便携版查询 GitHub Releases 最新版，检测到新版本后内置下载（进度显示），下载完成可点「🚀 重启并替换」自动覆盖程序文件并拉起新版（配置与数据不受影响）；也可手动打开所在目录自行替换。查询带 **ETag 条件请求 + 6 小时本地缓存**，正常使用几乎不消耗 GitHub 匿名限流配额；缓存过期且网络失败时会明确报错并提示已知最新版本。
 - **升级安全**：替换前自动把旧版备份为 `.bak`，并生成 `rollback.ps1` 回滚脚本 —— 新版本若无法启动，运行脚本即可退回。替换失败会自动还原备份。升级成功后自动清理残留下载包（每次升级不再累积 90MB+）。
-- **CI**：push / PR 自动做全量语法检查 + ESLint + 类型检查 + 版本号规则校验 + 工具注册数（≥90）守卫 + 全部测试 + 断言数守卫 + **冒烟测试**（真的启动 Electron 渲染全部工具页）；推送 `v*` 标签后自动在 Windows 构建便携版与 zip、**自动创建 Release 并从 `docs/release-notes/vX.Y.Z.md` 补正文**，最后由 `scripts/verify-release.js` 反查「Release 存在 / 非 draft / 两个资产非 0 字节」判定发布成败。
+- **CI**：push / PR 并行跑 5 个作业 —— `static`（语法检查 + `release:verify` 静态门禁全套 + 依赖审计 + SBOM + 版本号 / 工具数守卫 + **冒烟测试**：真启动 Electron 渲染全部工具页）、`tests`（全部 458 个会跑测试 + 断言数守卫）、`coverage`（单测覆盖率门禁）、`mutation`（1,209 个安全判定变异体）、`reproducible`（可复现构建校验）；同分支新推送自动取消旧运行。推送 `v*` 标签后 Release 工作流复用同 commit 的 CI 结果（没有则兜底重跑全量测试），在 Windows 构建便携版 exe、zip、NSIS 安装版、latest.yml、SBOM 与商店 appx artifact，自动创建非草稿 Release 并从 `docs/release-notes/vX.Y.Z.md` 补正文，最后由 `scripts/verify-release.js` 反查「Release 存在 / 非 draft / exe 与 zip 非 0 字节」判定发布成败。
 - 托盘右键菜单可直达常用工具：截图标注、贴剪贴板图片、记事、OCR 剪贴板图片等。
 
 ## 存储卫生

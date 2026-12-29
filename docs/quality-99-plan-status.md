@@ -1,7 +1,9 @@
-# 综合质量 99 分方案落地状态（2026-12-21，R337）
+# 综合质量 99 分方案落地状态（起源 2026-12-21 R337；最新追加 R488）
 
-> 依据：上一轮给出的 99 分完整方案。本文件只记录事实，防止“做了一部分却被当成全部完成”。
-> R328–R337 均无应用版本变化（应用仍为 0.14.5）。R329/R330/R331 改动了运行时代码（设置页无障碍标签、CSP、IPC 参数校验、工具页无障碍兜底与二维码返回值防御），R332 新增未接线的 `lib/fs-tx.js`。**R338 已重打四产物并入这些改动**（旧 R327 包归档到 `dist/archive/0.14.5-r327/`），详见文末 R338 记录。
+> 依据：上一轮给出的 99 分完整方案。本文件按轮次顺序记录事实，防止“做了一部分却被当成全部完成”。
+> **最新状态摘要（2026-12-29 R489）**：应用版本 **0.15.2**（v0.15.2 已发布为 GitHub Release Latest，CI run `52487228494`、Release run `52492385260`）；R470–R487 完成运行时与数据文件 TypeScript 全链路收口（`check:js-legacy` 基线 0 文件 / 0 行，`check-ts-build` 223 个 Node + 167 个渲染层模块一致）。当前门禁实测：代码健康主口径（TS/手写源码有效代码行）404 文件 / 79,956 行 / 0 个复杂度 >15 函数 / 7 个超标或观察文件（基线 7），运行时编译产物第二道门禁 390 个 JS 通过；巨型文件棘轮 13 个 TS 源文件（最长 `src-renderer/app.ts` 1191）；覆盖率 67.5% 行 / 51.2% 分支（总下限 67.3%，`lib/ocr-guard.js` 98.5%，411 个 unit 脚本）、变异 1,209/1,209 击杀、`app-type` 0 错误、`unI18nTools` 0、源码断言基线 4 / cjk 404；临时打包 `app.asar` 27.03 MiB（预算 28 MiB）。R489 完成轻量化与维护性收口（包体裁剪、`vendor-loader` 取消自动预取、6 个复杂度超标函数清零、`settings-panel-history.ts`/`settings-deps-apps.ts` 拆分、源码健康主口径切换，详见文末 R489 记录）。
+>
+> 下方「已完成并验证 / 尚未完成」正文保留 R328–R337 历史原貌（当时应用 0.14.5，数字已过时）；现行口径以本摘要、`docs/release-verification-status.md`、`docs/known-issues.md` 顶部说明与 `scripts/*-baseline*.json` 为准。R338 已重打四产物并归档旧 R327 包，详见文末 R338 记录。
 
 ## 已完成并验证
 
@@ -73,7 +75,9 @@
 - 新增 `scripts/test-perf-budget.js`（PERF-BUDGET-1–5，5/0）：强制校验静态资产体积、配置加载耗时、分块哈希耗时、长列表首帧渲染耗时与预算表完整性，已登记 `scripts/features.json` 的 core 域并随全量测试运行。
 - `scripts/bench-startup.js` 新增 `--gate`（可配 `--budget=路径`），按同一份启动预算校验各打点 median/p90，超标或轮次失败即退出码 1。验证：`npm run release:verify` 通过（源码断言 2855 条、代码健康 118 项持平）；`node scripts/test-perf-budget.js` 5/0。本机 `bench-startup --gate` 多次隐藏冒烟超时（首轮 1/2 成功、随后 0/3），冷启动门禁尚需排查该环境超时后再作为稳定门禁。
 
-## 尚未完成（如实保留）
+## 尚未完成（2026-12-21 R337 当时快照，历史保留）
+
+> 以下是 R337 当时的未完成清单，数字已过时，仅作历史对照；最新状态请看文首摘要、文末 R470–R488 记录与 `docs/known-issues.md`。
 
 - 结构/复杂度：代码健康基线仍有 118 个超标文件（行数 >800 或复杂度 >15，其中 25 个 JS/CSS 文件 >800 行），235 个复杂度 >15 函数、3104 行 `css/app.css` 尚未批量拆分清理；当前扫描 350 文件 / 86,494 行（R334–R335 共收敛 10 个文件）。
 - 测试质量：源码匹配断言现有 **2856 条**，距 ≤300 目标仍差 2556 条；变异测试已落地首批 7 个安全变异体且 7/7 杀死，但覆盖的模块和变异体数量仍远少于全仓变异测试目标。
@@ -1147,3 +1151,25 @@ node scripts/soak-test.js --seconds 5 --interval 100 --quiet
 - 发布收尾：`package.json`/`package-lock.json` 0.15.1→0.15.2；新增 `docs/release-notes/v0.15.2.md` 与 `docs/decisions/store-submit-0.15.2-prompt.md`；`verify-fixes-in-package.js` 增加 0.15.2 共 9 项包内检查；`test-ui-tool-pixel-baseline.js --update-baseline` 保留目录说明文件并恢复 `scripts/tool-pixel-baseline/说明.md`；补齐 `src-renderer` 及子目录、`src-node/cli` 的 `说明.md`；归档 0.15.1 与 0.11.5 旧产物并完成本地四产物构建与包内校验。
 - 发布门禁修复：`test-ui-display-matrix` 在 `screen.width<1280` 时跳过 DPI 固定物理宽度断言（`fe9bd7f`）；按 TS 编译展开后的计行口径把覆盖率总下限由 69.7% 校准为 67.3%（当前 50,526/74,967=67.4%，分支 3,111/6,116=50.9%，361 文件 0 个零覆盖），补 OCR7 用例把 `lib/ocr-guard.js` 由 95.6% 提到 98.5%（`ac9c726`）；补 `globalThis.OcrGuard` 断言击杀变异体 G200（`7f42dd7`）。
 - 发布结果：最终 CI run `52487228494` 全绿（含变异 1,209/1,209 击杀）；annotated tag `v0.15.2` 指向 `7f42dd7`，Release 工作流 run `52492385260` 成功；GitHub Release id `502161277`，Latest 为 `v0.15.2`，线上附件 Portable/Setup/zip/latest.yml/sbom.cdx.json 与 Actions 工件 `appx-for-store`（id `18132523847`，到期 2027-01-28 09:42:17 UTC）均已核对；微软商店上传与审核未执行。
+
+### R488 发版流程优化与文档对账（2026-12-29）
+
+- 耗时归因：v0.15.2 成功 CI run `52487228494` 总耗时 27 分 04 秒，其中全量测试 700 s、覆盖率 181 s、变异 553 s、语法 55 s、`npm ci` 58 s；另有 3 次失败重跑；Release run `52492385260` 总耗时 7 分 43 秒（Portable 163 s、NSIS 62 s、appx+校验 51 s）。根因是 CI 全部串行且发版靠手工等 CI、手工打 tag、手工核对。
+- 自动化改造：`.github/workflows/ci.yml` 拆成 5 个并行 job（static/tests/coverage/mutation/reproducible）并加 `concurrency` 取消同 ref 旧运行；`.github/workflows/release.yml` 修正 Electron 43 与 job 名注释；新增 `scripts/release-gate.js`（并行 preflight+coverage+mutation，再串行 reproducible，可选 `--with-tests`）与 `scripts/release-tag.js`（等同 commit CI 绿→打 annotated tag→443 SSH 回退→等 Release→`gh release view` 核对 Latest）；新增 `scripts/test-release-flow.js`（RF1–RF11，11/0，含同一 databaseId 轮询快照刷新与 HEAD 已推上游判定回归）并登记 core 域；`scripts/gen-docs-index.js` 修正硬编码路径并递归子目录。
+- 文档对账：重跑 `gen-docs-index.js` 生成 `docs/README.md`；重跑 `gen-lint-audit.js` 更新 `docs/eslint-disable-audit.md`（0 处真指令）；同步 `README.md`、`CONTRIBUTING.md`、`PRIVACY.md`、`docs/说明.md`、`docs/maintainability.md`、`docs/known-issues.md`、`docs/manual-verification.md`、`docs/release-verification-status.md`、`docs/reviews/README.md`、`docs/store-submission.md`、`docs/store-automation-setup.md`（注明尚未接入自动上传）、`docs/todo-test-architecture.md`（旧口径标注）、`docs/decisions/release-flow-optimization.md`（历史横幅）、新增 `docs/decisions/release-pipeline-parallel-2026-12-29.md`；追加本地忽略记录 `更新历史.md` 与 `hehe-toolbox.md`。
+- 验证与遗留：定向测试 `test-release-flow` 11/0、`test-code-health-gate` 4/0、`test-features-map` 10/0、`test-release-infra` 15/0、`test-round24-fixes` 49/0、`test-media-split` 7/0、`test-repro-build` 4/0、`test-auto-update-wiring` 10/0；`test-source-assertions` 7/0；`npm run lint` 通过；`release:verify` 通过；`release:preflight --docs-only` 通过；`release-gate --no-preflight` 3/3 通过（894.0s：覆盖率 227.2s 通过 67.5%/51.2%、变异 893.2s 通过 1,209/1,209、可复现 0.9s 通过）；覆盖率脚本固定 `CI=1` 跳过本地 `test-ci-env.js`，本地与 CI 口径一致。实测修复：`release-tag.js` 同一 Release 运行轮询需每次覆盖最新快照（RF10）、HEAD 未推上游即失败（RF11）；`release-gate.js` 改走 `readText` 过 SA-3 且失败时保留诊断日志；`code-health-scan.js` 跳过 `.tmp-*` 临时目录（CHG-4）。完整 `release-gate` 在当前 HEAD（已发版 docs 提交，0.15.2 tag 指向 `7f42dd7`）会按设计在 tag 一致性检查失败，需 bump 版本后再跑。新版 CI 线上耗时、`release:tag` 真实发版端到端、`release:gate --with-tests` 未实测；未提交、未 push、未改版本号。
+
+### R489 轻量化与维护性收口（2026-12-29）
+
+- 轻量化：`package.json` 的 `build.files` 排除重复构建产物、开发文件与 `canvas` 传递孤儿依赖，保留 OCR 三种 LSTM wasm 变体、pdfjs 资源、OpenCC `umd/full.js`、pdf-lib、7zip 与 Electron 运行时；临时目录重新打包 `app.asar` 27.03 MiB（旧包 30.74 MiB，约 -12.1%）；`scripts/test-packaged-assets.js` 新增裁剪回流、孤儿依赖与 28 MiB 预算检查。`src-renderer/vendor-loader.ts` 移除窗口 `load` 后自动预取 OpenCC/jsQR，保留 `Vendor.prefetch` 显式接口。
+- 维护性：6 个复杂度 >15 函数等价重构（`intent-ui`、`app-library`、`sys-extra`、`target-size`、`settings-extra`、`settings-panel`），全仓 0 个超标；`settings-panel.ts` 拆出 `settings-panel-history.ts`，`settings-deps.ts` 拆出 `settings-deps-apps.ts`，`lazy-libs.ts` 懒加载组、`ts-umd.json` 与 `test-settings-panel` 同步。
+- 指标口径：`code-health-scan.js` 主口径改为 TS/手写源码有效代码行（剥注释去空行），编译产物走 `scanRuntime()` 第二道门禁（默认 1200 行、`ipc/*` 1600 行、`js/app.js` 1900 行、`js/i18n-dict.ts` 豁免，复杂度 >15 仍失败）；`maintainability-baseline.json` 巨型文件清单改为 13 个 TS 源文件、`code-health-baseline.json` 重拍；`docs/maintainability.md`、`docs/known-issues.md`、`docs/decisions/maintainability-metrics-2026-12-29.md` 同步。
+- 验证：`release:verify` 退出码 0、`release:preflight --docs-only` 4/4；代码健康 404 文件 / 79,956 有效行 / 0 个复杂度 >15 / 7 个观察文件（基线 7），运行时 390 个编译 JS 通过；`test-settings-panel` 23/0、`test-code-health-gate` 6/0、`test-maintainability-ratchets` 5/0、`test-startup-boot` 7/0；单元测试 412/412 通过，UI 回归 42 个脚本退出码均为 0、0 条 FAIL（4 项环境 SKIP，另 `test-all-tools-render` 1024×768 探针按设计 SKIP）；临时目录打包与 `test-packaged-assets` 全部通过（27.03 MiB），打包 exe 启动 10 秒存活；开发态真实 Electron 探针确认设置页加载 `SettingsPanelHistory`/`SettingsDepsApps` 并渲染 5 张软件卡；`bench-startup --runs=10` 总耗时 P50 1352/P90 1402 ms 在总预算内，但 `--gate` 因主进程分段与 `home-to-interactive` 略超基线+10% 未通过。未提交、未 push、未改版本号、未重建 `dist`。
+
+### R490 v0.15.3 发版收口（2026-12-29）
+
+- 启动：`src-node/main.ts` 将 `windowSecurity`、`bootSnapshot`、`tempNames` 改为 `lazyModule`，`boot:snapshot` 处理器首次 IPC 请求时创建；`bench-startup --runs=10 --gate` 通过（deps-loaded 43/45 ms、app-ready 110/114 ms、store-loaded 114/118 ms、total-to-interactive 1326/1343 ms）。
+- 测试：新增打包版页面冒烟 `scripts/test-packaged-smoke.js`（8/0）并登记 `features.json`；修复 R489 遗留 4 个失配断言；`test-tools-render-unit.js` 增强控件交互；覆盖率 `--unit` 68.9% 行 / 52.2% 分支（51,158/74,199 行、3,149/6,034 分支、0 个零覆盖文件），`coverage-baseline.json` 总下限 67.3%→68.7%；全量单元 413 脚本（4 项环境跳过）。
+- 发版：版本 0.15.2→0.15.3，新增 `docs/release-notes/v0.15.3.md`、`verify-fixes-in-package.js` 0.15.3 检查项 4 条、`docs/decisions/store-submit-0.15.3-prompt.md`；本地四产物与 SBOM/latest.yml 生成，`release:verify`、`release:check` 11/11、`verify-fixes-in-package` 4/0、`test-packaged-assets`、`test-packaged-smoke` 8/0、`release:preflight --docs-only` 4/4 通过。
+- 遗留：覆盖率 75%/62% 与变异门禁扩容（31 模块 / 1,209 变异体）未达标；巨型 TS 拆分仅维持 R489 的 2 项（`settings-panel-history`、`settings-deps-apps`），`src-renderer/app.ts` 等 13 个文件仍由棘轮冻结；真实商店上传与真机/多显示器/macOS/Linux 验证未执行。
+

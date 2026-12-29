@@ -1,8 +1,8 @@
 # 隐私政策 / Privacy Policy
 
 **核核工具箱（HeHe Toolbox）**
-最后更新：2026-11-30
-适用版本：v0.10.3 及以后
+最后更新：2026-12-29
+适用版本：v0.15.2 及以后
 
 ---
 
@@ -36,8 +36,10 @@
 应用设置、历史记录、参数方案等存放在：
 
 ```
-%APPDATA%\hehe-toolbox\        （Windows 用户数据目录）
+%APPDATA%\核核工具箱\        （Windows 用户数据目录，即 Electron productName 目录）
 ```
+
+> 注意目录名是 **`核核工具箱`**，不是 `hehe-toolbox`；后者只存放 `bin\` 下的 FFmpeg 等引擎二进制。
 
 这些文件**只存在于你的电脑上**，我们无法访问。
 
@@ -47,7 +49,7 @@
 
 ### 卸载后
 
-- **NSIS 安装版**：卸载时**保留** `%APPDATA%\hehe-toolbox\`（避免误删你的历史记录）。如需彻底清除，请手动删除该目录。
+- **NSIS 安装版**：卸载时**保留** `%APPDATA%\核核工具箱\`（避免误删你的历史记录）。如需彻底清除，请手动删除该目录。
 - **微软商店版**：由 Windows 管理，卸载时可选择是否保留应用数据。
 
 ---
@@ -62,7 +64,10 @@
 | **下载更新** | `github.com` | 无 | 你点击下载时 |
 | **测速** | `speed.cloudflare.com` | 无（仅收发测试数据包） | 你使用「网络测速」时 |
 | **查本机公网 IP** | `api.ipify.org` | 无（服务端返回你的 IP） | 你使用「局域网扫描/IP 查询」时 |
-| **下载 FFmpeg** | `registry.npmmirror.com`<br>`www.gyan.dev` | 无 | 你点击「下载 FFmpeg 引擎」时 |
+| **下载 FFmpeg / 开发环境等外部引擎** | `registry.npmmirror.com`、`www.gyan.dev`、python.org、nodejs.org、adoptium.net 等官方源或镜像 | 无（仅下载安装包/压缩包） | 你点击下载或导入对应引擎时 |
+| **翻译** | `api.mymemory.translated.net` | 待翻译文本（仅你主动翻译的段落） | 你点击「翻译」时 |
+| **OCR 语言包** | Tesseract.js 默认 CDN | 无 | 首次使用 OCR 时下载语言包，之后离线可用 |
+| **外部软件推荐 / 目录内安装** | 软件官网、winget 源、GitHub Releases 或目录白名单内的官方直链 | 无（仅下载安装包；不上传你的文件） | 你点击打开官网、查看条目或确认安装时 |
 
 **除此之外，应用不会在后台发起任何网络请求。**
 
@@ -105,7 +110,7 @@
 | 7-Zip | 压缩解压 | LGPL |
 | pdf-lib、pdfjs-dist | PDF 处理 | MIT / Apache-2.0 |
 | Tesseract.js | 文字识别（OCR） | Apache-2.0 |
-| Electron、React 等 | 应用框架 | MIT |
+| Electron、DOMPurify、marked、OpenCC、jsQR、qrcode、solarlunar、electron-updater 等 | 应用框架与各功能库 | MIT / Apache-2.0 / ISC 等（见仓库） |
 
 完整依赖清单见仓库的 `package.json`。各组件的许可证文本见 `docs/copyright/`。
 
@@ -122,7 +127,7 @@
 由于**我们不收集、不存储、不传输任何个人数据**，因此不存在"请求删除数据""导出数据"的场景。
 
 你的全部数据都在你自己电脑上，你可以随时：
-- 直接删除 `%APPDATA%\hehe-toolbox\` 目录
+- 直接删除 `%APPDATA%\核核工具箱\` 目录
 - 卸载应用
 - 查看本应用的全部源代码（开源）
 
@@ -164,7 +169,7 @@
 
 ### 8.4 第三方服务的可用性
 
-应用中涉及的网络功能依赖第三方服务（GitHub、Cloudflare、ipify、npmmirror）。这些服务可能变更、限流或停止，**我们无法保证其持续可用**。
+应用中涉及的网络功能依赖第三方服务（GitHub、Cloudflare、ipify、npmmirror、gyan.dev、MyMemory、Tesseract.js CDN、winget 及各外部软件官网）。这些服务可能变更、限流或停止，**我们无法保证其持续可用**。
 
 ### 8.5 无技术支持义务
 
@@ -211,8 +216,8 @@
   - Checking/downloading updates (GitHub)
   - Network speed test (Cloudflare)
   - Public IP lookup (ipify)
-  - Downloading the FFmpeg engine (npmmirror / gyan.dev)
-- All settings and history are stored locally in `%APPDATA%\hehe-toolbox\`.
+  - Downloading FFmpeg / dev engines / OCR language packs, translation (MyMemory), and external software recommendations or user-confirmed installs (official sites / winget)
+- All settings and history are stored locally in `%APPDATA%\核核工具箱\`.
 - Microsoft Store builds are updated by the Store; in-app self-update is disabled.
 
 **Disclaimer**: This software is provided "AS IS", without warranty of any kind. It includes **file operations and system-level tools that are irreversible**. You are responsible for backing up your data and for verifying operations before executing them. The authors are not liable for any data loss, system instability, or consequential damages arising from use of this software.

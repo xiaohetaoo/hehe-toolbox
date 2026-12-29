@@ -149,12 +149,15 @@ t('SM3-3 main.js 里不再残留旧的冒烟实现', () => {
     'main.js 里还留着 pxNear（旧实现没删干净）');
 });
 
-t('SM3-4 main.js 因此比棘轮基线更短', () => {
+t('SM3-4 main 源码因此比棘轮基线更短', () => {
   /* 锁的是：这次拆分的初衷 —— 不是为了好看，是因为 M3 棘轮卡住了。
-   * 如果 main.js 又涨回基线以上，说明有人在往回加东西。 */
-  const lines = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').split(/\r?\n/).length;
-  const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'maintainability-baseline.json'), 'utf8')).giantFiles['main.js'];
-  assert.ok(lines <= baseline, 'main.js ' + lines + ' 行，超过基线 ' + baseline + ' 行');
+   * 如果 main 源码又涨回基线以上，说明有人在往回加东西。
+   * 基线主口径已切到 TS 源有效代码行（src-node/main.ts），见 check-code-health。 */
+  const scan = require('./lib/code-health-scan');
+  const src = fs.readFileSync(path.join(ROOT, 'src-node', 'main.ts'), 'utf8');
+  const lines = scan.effectiveLineCount(src, 'src-node/main.ts');
+  const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'maintainability-baseline.json'), 'utf8')).giantFiles['src-node/main.ts'];
+  assert.ok(lines <= baseline, 'src-node/main.ts ' + lines + ' 有效代码行，超过基线 ' + baseline + ' 行');
 });
 
 console.log('\n=== SM4 时序与容错 ===\n');

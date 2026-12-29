@@ -61,16 +61,17 @@ const archiveGuard = lazyModule(() => require('./lib/archive-guard'));
 const ClipThumbs = lazyModule(() => require('./lib/clip-thumbs')); // 剪贴板历史缩略图路径/清扫
 const targetSize = lazyModule(() => require('./lib/target-size')); // 目标体积压缩的多轮逼近算法
 const pathGuard = lazyModule(() => require('./lib/path-guard')); // 破坏性操作的路径安全网（删/写/覆盖）
-const windowSecurity = require('./lib/window-security');
+const windowSecurity = lazyModule(() => require('./lib/window-security'));
 const SuperDropPrefs = lazyModule(() => require('./lib/super-drop-prefs'));
 const fsOps = lazyModule(() => require('./lib/fs-ops')); // 唯一名/临时名等文件命名纯逻辑
 const storeMigrations = lazyModule(() => require('./lib/store-migrations')); // store 版本号与逐版本迁移（纯函数）
 const TrayActions = lazyModule(() => require('./lib/tray-actions')); // 托盘快捷项清单（主进程/设置页共用）
 const TrayMenu = lazyModule(() => require('./lib/tray-menu')); // 托盘菜单创建（Electron 依赖由调用方注入）
-const bootSnapshot = require('./lib/boot-snapshot'); // 首帧前一次取回设置/数据/高危状态
+/** @type {typeof import('./lib/boot-snapshot')} */
+const bootSnapshot = lazyModule(() => require('./lib/boot-snapshot')); // 首帧前一次取回设置/数据/高危状态
 const WindowShow = require('./lib/window-show'); // 主窗/启动窗显示顺序与测试隐藏策略
 const mojibake = lazyModule(() => require('./lib/mojibake')); // 乱码识别与编码探测（纯逻辑）
-const tempNames = require('./lib/temp-names');
+const tempNames = lazyModule(() => require('./lib/temp-names'));
 const jobQueue = lazyModule(() => require('./lib/job-queue'));
 const crashLog = require('./lib/crash-log');
 const ownFiles = lazyModule(() => require('./lib/own-files')); // 「本应用自己产出的文件」登记表
@@ -99,9 +100,7 @@ bootMark('deps-loaded');
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 const appDir = __dirname;
-let jobSeq = 0;
-let lastProcSnap = null;
-let lastSessionCrashed = false;
+let jobSeq = 0, lastProcSnap = null, lastSessionCrashed = false;
 let currentSenderFn = () => null;
 const jobs = new OwnerJobMap(() => {
     const s = currentSenderFn();
@@ -221,10 +220,11 @@ const storeHealthReport = () => {
         schemaVersion: /** @type {{ CURRENT_SCHEMA_VERSION: number }} */ (storeMigrations).CURRENT_SCHEMA_VERSION,
     };
 };
-handle(CH.BOOT.SNAPSHOT, bootSnapshot.handler({
+let bootSnapshotHandler = null;
+handle(CH.BOOT.SNAPSHOT, (e, ...args) => (bootSnapshotHandler || (bootSnapshotHandler = bootSnapshot.handler({
     get: storeGet, capIds: [...DANGEROUS_CAP_IDS], caps: DANGEROUS_CAPS,
     isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport,
-}));
+})))(e, ...args));
 let homeInteractiveSeen = false;
 const homeInteractiveWaiters = [];
 const notifyHomeInteractive = () => {

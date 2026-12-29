@@ -44,6 +44,18 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.15.3：R488–R490 发版流程并行化、包体裁剪与按需加载、设置页拆分、启动依赖懒加载。 */
+  '0.15.3': [
+    ['main.js', 'R490 启动依赖 windowSecurity 与 bootSnapshot 改为按需加载',
+      (s2) => /windowSecurity = lazyModule\(/.test(s2) && /bootSnapshot = lazyModule\(/.test(s2)],
+    ['lib/settings-panel-history.js', 'R489 关于页更新历史弹窗拆分为独立模块随包携带',
+      (s2) => /SettingsPanelHistory/.test(s2) && /openUpdateHistory/.test(s2)],
+    ['lib/settings-deps-apps.js', 'R489 超级拖拽格式卡固定/备选软件行拆分为独立模块随包携带',
+      (s2) => /SettingsDepsApps/.test(s2) && /appendFixedApps/.test(s2) && /appendArchiveApps/.test(s2)],
+    ['js/vendor-loader.js', 'R489 OpenCC/jsQR 不再在窗口 load 后自动预取，保留显式 prefetch',
+      (s2) => /prefetch/.test(s2) && /w\.Vendor = \{ ensure, prefetch/.test(s2) && !/addEventListener\('load'/.test(s2)],
+  ],
+
   /* v0.15.2：R462–R486 体验细节、超级拖拽 41 类 916 扩展名、需求词推荐与安装闭环、运行时 TS 全链路收口。 */
   '0.15.2': [
     ['js/tool-manifest.js', 'R486 工具清单 120 项由 TS 源编译且保持紧凑格式',

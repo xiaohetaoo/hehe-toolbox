@@ -655,6 +655,9 @@
                     outputDir: outDirBase, onAgain: () => picker.clear(),
                 });
             }
+            function mkdirFailText(e) {
+                return T('创建输出目录失败：') + (window.api.errText ? window.api.errText(e) : e.message || String(e));
+            }
             async function run() {
                 if (running)
                     return;
@@ -706,7 +709,7 @@
                     unlockUi();
                     setTimeout(() => { if (!running)
                         prog.hide(); }, 800);
-                    return toast(T('创建输出目录失败：') + (window.api.errText ? window.api.errText(e) : e.message || String(e)), 'error');
+                    return toast(mkdirFailText(e), 'error');
                 }
                 let okCount = 0, failCount = 0;
                 const failures = [];

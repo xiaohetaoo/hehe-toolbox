@@ -222,6 +222,41 @@ for (const [name, dir] of devLeft) {
 const maps = entries.filter((f) => f.endsWith('.map'));
 chk(maps.length === 0, '没有 .map 文件进包' + (maps.length ? '（仍有 ' + maps.length + ' 个）' : ''));
 
+/* ---- 8. 轻量化收口：重复构建产物、开发文件与 canvas 传递依赖不得回流 ---- */
+const trimmedLeft = [
+  ['dompurify 非压缩构建', '/node_modules/dompurify/dist/purify.js'],
+  ['dompurify CJS 构建', '/node_modules/dompurify/dist/purify.cjs.js'],
+  ['dompurify ESM 构建', '/node_modules/dompurify/dist/purify.es.mjs'],
+  ['dompurify 覆盖率构建', '/node_modules/dompurify/dist/purify.cov.cjs.js'],
+  ['dompurify 源码', '/node_modules/dompurify/src/'],
+  ['marked 库源码', '/node_modules/marked/lib/'],
+  ['marked 命令行', '/node_modules/marked/bin/'],
+  ['marked 手册', '/node_modules/marked/man/'],
+  ['js-yaml dist 副本', '/node_modules/js-yaml/dist/'],
+  ['js-yaml 命令行', '/node_modules/js-yaml/bin/'],
+  ['pngjs 浏览器包', '/node_modules/pngjs/browser.js'],
+  ['pngjs 覆盖率报告', '/node_modules/pngjs/coverage/'],
+  ['tesseract ESM 包', '/node_modules/tesseract.js/dist/tesseract.esm.min.js'],
+  ['qrcode 命令行', '/node_modules/qrcode/bin/'],
+  ['qrcode 辅助脚本', '/node_modules/qrcode/helper/'],
+];
+const trimmedPacked = trimmedLeft.filter(([, p]) => (p.endsWith('/') ? countUnder(p) > 0 : has(p)));
+chk(trimmedPacked.length === 0,
+    '重复构建产物与开发文件没有进包' + (trimmedPacked.length ? ' -> 仍在包里：' + trimmedPacked.map(([n]) => n).join(', ') : ''));
+
+const orphanDirs = [
+  '/node_modules/@mapbox/', '/node_modules/nan/', '/node_modules/tar/',
+  '/node_modules/argparse/', '/node_modules/readable-stream/', '/node_modules/glob/',
+  '/node_modules/minimatch/', '/node_modules/gauge/', '/node_modules/make-dir/',
+  '/node_modules/detect-libc/'
+];
+const orphanPacked = orphanDirs.filter((p) => countUnder(p) > 0);
+chk(orphanPacked.length === 0,
+    'canvas 传递依赖等孤儿包没有进包' + (orphanPacked.length ? ' -> 仍在包里：' + orphanPacked.join(', ') : ''));
+
+const asarMB = fs.statSync(asarPath).size / (1024 * 1024);
+chk(asarMB <= 28, 'app.asar 体积不超过 28 MiB（当前 ' + asarMB.toFixed(2) + ' MiB）');
+
 /* 清理临时解包目录 */
 if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {} }
 

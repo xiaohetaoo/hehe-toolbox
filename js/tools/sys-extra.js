@@ -873,6 +873,9 @@
             const rEvery = h('input', { type: 'number', class: 'input input-sm', value: '60', min: '1', style: { width: '70px' } });
             const rMsg = h('input', { class: 'input input-sm', placeholder: T('提醒时显示的文字（选择「提醒」时必填）'), style: { flex: '1' } });
             const rList = div('');
+            const recurringDesc = (s) => s.type === 'daily' ? T('每天 {v0} 提醒：{v1}', { v0: s.hhmm || '', v1: s.message || '' }) : s.type === 'loop' ? T('每 {v0} 分钟提醒：{v1}', { v0: s.everyMin || 0, v1: s.message || T('（循环提醒）') }) : s.type === 'backup' ? T('每天 {v0} 自动备份：{v1} → {v2}', { v0: s.hhmm || '', v1: s.srcDir || '', v2: s.destDir || '' }) : T('每天 {v0} 自动清理本应用临时文件', { v0: s.hhmm || '' });
+            const recurringTagClass = (s) => s.type === 'clean' ? 'tag-green' : 'tag-blue';
+            const recurringLabel = (s) => s.type === 'clean' ? T('清理') : s.type === 'backup' ? T('备份') : T('提醒');
             async function loadRecurring() {
                 const list = await invoke(Channels.CHANNELS.SCHED.LIST).catch(() => []);
                 rList.innerHTML = '';
@@ -881,11 +884,8 @@
                     return;
                 }
                 for (const s of list) {
-                    const desc = s.type === 'daily' ? T('每天 {v0} 提醒：{v1}', { v0: s.hhmm || '', v1: s.message || '' })
-                        : s.type === 'loop' ? T('每 {v0} 分钟提醒：{v1}', { v0: s.everyMin || 0, v1: s.message || T('（循环提醒）') })
-                            : s.type === 'backup' ? T('每天 {v0} 自动备份：{v1} → {v2}', { v0: s.hhmm || '', v1: s.srcDir || '', v2: s.destDir || '' })
-                                : T('每天 {v0} 自动清理本应用临时文件', { v0: s.hhmm || '' });
-                    rList.appendChild(div('form-row', h('span', { class: 'tag ' + (s.type === 'clean' ? 'tag-green' : 'tag-blue'), style: { width: '48px', justifyContent: 'center' } }, s.type === 'clean' ? T('清理') : s.type === 'backup' ? T('备份') : T('提醒')), h('span', { style: { flex: '1', fontSize: '12px' } }, desc), btn(T('删除'), 'btn-sm btn-text', async () => {
+                    const desc = recurringDesc(s);
+                    rList.appendChild(div('form-row', h('span', { class: 'tag ' + recurringTagClass(s), style: { width: '48px', justifyContent: 'center' } }, recurringLabel(s)), h('span', { style: { flex: '1', fontSize: '12px' } }, desc), btn(T('删除'), 'btn-sm btn-text', async () => {
                         if (!(await confirmBox({ title: T('删除周期任务'), message: T('删除「{v0}」？删除后需要重新添加。', { v0: desc }), danger: true, okText: T('删除') })))
                             return;
                         await invoke(Channels.CHANNELS.SCHED.REMOVE, s.id);

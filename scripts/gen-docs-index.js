@@ -5,7 +5,7 @@
  * docs/ 有 100+ 个文件、三类子目录，但没有任何索引。
  * 找东西只能靠文件名猜：
  *   · "为什么当初这么设计" → 在 decisions/ 还是 review-round2x.md 里？
- *   · "这个版本改了什么" → release-notes/ 里有 46 个文件
+ *   · "这个版本改了什么" → release-notes/ 里每个版本一个文件
  *   · "某个库的许可证在哪" → copyright/
  *
  * 这个索引按**问题**组织，而不是按文件名首字母 ——
@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = 'D:/zcode/hehe';
+const ROOT = path.resolve(__dirname, '..');
 const DOCS = path.join(ROOT, 'docs');
 const OUT = path.join(DOCS, 'README.md');
 
@@ -22,6 +22,21 @@ const OUT = path.join(DOCS, 'README.md');
 function list(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((n) => !n.startsWith('.')).sort();
+}
+
+/* 递归列出目录内全部文件（相对 dir 的 posix 路径），
+ * 兼容 copyright/ 这类带截图子目录的结构，避免把目录本身当文件列入索引。 */
+function listFilesRecursive(dir, base) {
+  const b = base || '';
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b2) => a.name.localeCompare(b2.name))) {
+    if (e.name.startsWith('.')) continue;
+    const rel = b ? b + '/' + e.name : e.name;
+    if (e.isDirectory()) out.push(...listFilesRecursive(path.join(dir, e.name), rel));
+    else out.push(rel);
+  }
+  return out;
 }
 
 const rootFiles = list(DOCS).filter((n) => n.endsWith('.md') && n !== 'README.md' && n !== '说明.md');
@@ -39,7 +54,7 @@ function countFiles(dir) {
 const subdirs = {};
 for (const d of list(DOCS)) {
   const abs = path.join(DOCS, d);
-  if (fs.statSync(abs).isDirectory()) subdirs[d] = list(abs);
+  if (fs.statSync(abs).isDirectory()) subdirs[d] = listFilesRecursive(abs);
 }
 
 /* ---- 分类 ---- */
