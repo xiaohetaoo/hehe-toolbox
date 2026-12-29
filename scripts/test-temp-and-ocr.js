@@ -314,6 +314,16 @@ t('OCR7 释放空路径、invoke 拒绝、默认延迟、空定时器与离页�
   g.__ocrPendingOwner = null;
   ctl.drop(true);
   assert.strictEqual(g.__ocrPendingPath, 'no-owner');
+  /* 定时器触发时页面失联，且槽位归属已换成别的 token：旧图必须直接清理，不能放回槽位。 */
+  gone = false; connected = true; deleted.length = 0; opened.length = 0;
+  g.__ocrPendingPath = 'owner-changed';
+  ctl.consume(10);
+  await new Promise((r) => setTimeout(r, 5));
+  g.__ocrPendingOwner = 'new-owner';
+  connected = false;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(deleted.includes('owner-changed'), '归属 token 改变后失联归还必须清理旧图');
+  assert.strictEqual(g.__ocrPendingPath, null, '旧图不能覆盖新归属的槽位');
   g.__ocrPendingPath = null; g.__ocrPendingOwner = null;
 });
 

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "scope": "主进程与 Node 侧可执行源码（scripts/run-tests.js --unit，V8 内置 coverage；口径以 coverage-report.js 为准）",
-  "updated": "2026-12-26",
-  "overallMinPct": 69.7,
+  "updated": "2026-12-29",
+  "overallMinPct": 67.3,
   "maxUncoveredFiles": 0,
   "protected": {
     "lib/archive-guard.js": 99.5,
@@ -67,5 +67,5 @@
     "ipc/window-manager.js": 94,
     "ipc/env-manager.js": 96
   },
-  "note": "2026-12-26 R455：为 ipc/env-manager.js 新增专属行为测试 test-env-manager-module.js（ENV1–ENV15，15 项，使用真实临时目录与注入 envCatalog.findRuntime/child_process.spawn/7zip-bin/AdmZip/fsp 故障缝，覆盖 manifest 目录归属校验、applied 归一与并发 APPLY 串行锁、活动安装包/分片保护、用户环境读写 PowerShell BOM/超时/错误摘要、备份类型保持与平铺旧备份兼容、apply/unapply/remove/clean 状态机与故障回滚、7z/tar.gz 安全清单与对齐、zip 越界/设备名/条目数限制、落盘替换回滚、残留清扫、四类运行时探测与 60 秒缓存、安装校验/取消/暂存清理、OPEN_TERMINAL 脚本净化/PATH/定时清理）；新增 196 个行为变异体并纳入核心模块门禁（核心 30→31 模块、变异体 1013→1209，全量重跑 1209 killed / 0 survived / 0 error）；干净 --gate 重跑 395 脚本 4319 条通过、3 项环境跳过（469.0 秒），整体行覆盖 43035/61587=69.9%、分支 2932/5799=50.6%，350 文件 0 个未覆盖；ipc/env-manager.js 行覆盖 98.81%（664/672）、分支 98.15%（53/54），新增核心行保护 97 与分支保护 96，总体下限 69.1%→69.7%。"
+  "note": "2026-12-29 R487：v0.15.2 的 R462–R486 TypeScript 全链路迁移把运行时 .js 改为编译器生成的展开输出，同一批行为对应的计行分母从 R455 的 350 文件 / 61587 行增至 361 文件 / 74967 行（分支 5799→6116），并非测试实际退步；按新口径重跑 --unit 411 脚本、4435 条通过、3 项环境跳过（约 356.9 秒），整体行覆盖 50526/74967=67.4%、分支 3111/6116=50.9%、361 文件 0 个零覆盖，故将总下限由 69.7% 校准为 67.3%（保留 0.1 个百分点余量）。同时在 test-temp-and-ocr.js OCR7 补充「失联归还时归属 token 已变」用例，lib/ocr-guard.js 行覆盖由 130/136=95.6% 提至 134/136=98.5%（分支 9/10=90%），受保护下限 96% 与分支下限 85% 保持不变。原 R455 记录（ipc/env-manager 新增 15 项行为测试、196 变异体、394 脚本 4319 条通过、线覆盖 69.9%、分支 50.6%、350 文件、总下限 69.1→69.7）保留为历史基线依据。"
 }
