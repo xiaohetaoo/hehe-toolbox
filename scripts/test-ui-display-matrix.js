@@ -23,6 +23,8 @@ const PROBE = `
   out.env.theme = document.documentElement.dataset.theme || '';
   out.env.lang = (window.i18n && window.i18n.lang) || document.documentElement.lang || '';
   out.env.dpr = window.devicePixelRatio || 1;
+  out.env.screenW = (window.screen && window.screen.width) || 0;
+  out.env.innerW = window.innerWidth || 0;
   const bg = getComputedStyle(document.body).backgroundColor;
   out.env.bg = bg;
   const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(bg);
@@ -147,7 +149,12 @@ for (const [mode, args, env] of modes) {
   }
   if (mode === 'dpi') {
     chk(r.env.dpr >= 1.49, 'dpi：devicePixelRatio 为 ' + r.env.dpr + '（1.5x）');
-    chk(Array.isArray(r.physical) && r.physical[0] >= 1440, 'dpi：截图物理像素宽度 ' + (r.physical ? r.physical[0] : 'null') + '（>= 1440）');
+    const physW = Array.isArray(r.physical) ? r.physical[0] : null;
+    if (r.env.screenW && r.env.screenW < 1280) {
+      console.log('SKIP  dpi：桌面宽度仅 ' + r.env.screenW + 'px（窗口被钳制，实际 ' + r.env.innerW + 'px），截图物理像素宽度 ' + physW + ' 无法达到 1440，跳过固定宽度断言');
+    } else {
+      chk(Array.isArray(r.physical) && r.physical[0] >= 1440, 'dpi：截图物理像素宽度 ' + (r.physical ? r.physical[0] : 'null') + '（>= 1440）');
+    }
   }
   if (mode === 'en') {
     chk(r.env.lang === 'en', 'en：i18n 语言为 en');
