@@ -8,6 +8,7 @@ shot-*.png
 # 一起忽略会让它在打包/克隆时消失，反馈页只剩「诊断模块没有加载成功」。
 diag-*
 !/lib/diag-*
+!/src-node/lib/diag-*
 _seg*
 # asar extract-file 会把文件解到当前目录，防止误提交
 /app.js

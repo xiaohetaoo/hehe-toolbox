@@ -118,6 +118,7 @@ function collectRaw() {
       encoding: 'utf8',
       timeout: 20 * 60 * 1000,
     });
+    fs.mkdirSync(path.join(ROOT, 'reports'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'reports', 'coverage-unit-run.log'),
       String(r.stdout || '') + String(r.stderr || ''), 'utf8');
     if (r.status !== 0) {
