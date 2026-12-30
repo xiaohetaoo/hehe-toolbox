@@ -149,4 +149,15 @@ t('CS6 扩展名过滤：只匹配指定后缀，过滤掉的不读也不计数'
   assert.strictEqual(d.walked, 3);
 });
 
+t('CS7 walkDir 根目录读取失败时回传 done.error 并清理任务', async () => {
+  const ctx = build({
+    walkDir: async () => { throw new Error('ENOENT: 根目录不存在'); },
+    readFile: async () => Buffer.from(''),
+  });
+  ctx.handler({}, { root: 'R', q: 'needle', useRegex: false, ci: false, exts: '', limit: 100 });
+  const done = await waitDone(ctx.messages);
+  assert.ok(/ENOENT|根目录不存在/.test(String(done.error || '')), '应把根目录错误回传给界面：' + JSON.stringify(done));
+  assert.strictEqual(ctx.jobs.size, 0, '出错后任务必须从 jobs 清理');
+});
+
 done();

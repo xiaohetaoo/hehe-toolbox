@@ -43,6 +43,7 @@ const GLOBAL_SWEEP = [
   ['sevenStagingDir', T.sevenStagingDir('D:/out', { now: NOW, hex: HEX })],
   ['updateLogName', T.updateLogName('20260101-010101')],
   ['rollbackLogName', T.rollbackLogName('20260101-010101')],
+  ['installerTempDir', 'hehe-installer-uvr5-Ab12Cd'],
 ];
 
 /* B 类：带本应用标记的中间产物 —— 也必须在白名单里（崩溃残留要能被扫到） */
@@ -139,6 +140,7 @@ t('10d 不该被误判成我们的临时产物', () => {
     'hehe-data.json',          // 本应用的数据文件，不是临时产物
     'hehe-toolbox-Portable.exe', // 打包产物名，不该被清理
     'document.part-1',          // 别人的下载残留（没有 ts-hex 形态）
+    'hehe-installer-',          // 前缀本身没有 appId/随机后缀，不是合法目录名
   ];
   const wrong = strangers.filter((n) => T.isOwnTempName(n));
   assert.deepStrictEqual(wrong, [], '这些普通文件被误判成临时产物（清理会误删）：' + wrong.join(', '));

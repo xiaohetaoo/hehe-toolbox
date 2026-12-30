@@ -65,6 +65,7 @@ interface AppViewsRoot { AppViews?: unknown }
     searchResultRow: (t: ToolItem, q: string) => HTMLElement;
     renderBreadcrumb: () => void;
     renderHome: (page: HTMLElement) => void;
+    consumePendingClip: (page: HTMLElement, toolId: string) => void;
   } {
     const { window, document, T, R, state, Prefs, div, h, icon, iconLg, makeButtonLike, toolVisible,
       openTool, showView, MD, MN, MI, TN, TD, isDangerTool, isDangerEnabled, highlightHit: _highlightHit,
@@ -255,8 +256,21 @@ interface AppViewsRoot { AppViews?: unknown }
       const browse = div('home-browse');
       const guideSlot = div('home-guide-slot');
       browse.appendChild(guideSlot);
-      const HomeGuide = (window as unknown as { HomeGuide?: { mount: (slot: HTMLElement) => void } }).HomeGuide;
-      if (HomeGuide) HomeGuide.mount(guideSlot);
+      type HomeGuideApi = { mount: (slot: HTMLElement) => void };
+      type LazyLibApi = { ensure?: (name: string) => Promise<unknown> };
+      const mountGuide = (): boolean => {
+        const HomeGuide = (window as unknown as { HomeGuide?: HomeGuideApi }).HomeGuide;
+        if (!HomeGuide || typeof HomeGuide.mount !== 'function') return false;
+        if (guideSlot.isConnected === false) return true;
+        HomeGuide.mount(guideSlot);
+        return true;
+      };
+      if (!mountGuide()) {
+        const LazyLib = (window as unknown as { LazyLib?: LazyLibApi }).LazyLib;
+        if (LazyLib && typeof LazyLib.ensure === 'function') {
+          Promise.resolve(LazyLib.ensure('homeGuide')).then(() => { mountGuide(); }).catch(() => {});
+        }
+      }
 
       let hlIndex = -1;
       let current: ToolItem[] = [];
@@ -501,7 +515,46 @@ interface AppViewsRoot { AppViews?: unknown }
       renderResults();
     }
 
-    return { changeTheme, searchResultRow, renderBreadcrumb, renderHome };
+    function fillPendingClipText(page: HTMLElement, text: string): void {
+      const ta = (page.querySelector('textarea:not(.readonly)') || page.querySelector('textarea')) as HTMLTextAreaElement | null;
+      if (!ta) return;
+      ta.value = text;
+      try { ta.dispatchEvent(new Event('input', { bubbles: false })); } catch (e) {}
+      ta.focus();
+      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
+    }
+
+    function routePendingClipImage(page: HTMLElement, toolId: string, dataUrl: string): void {
+      const api = window.api;
+      const Ch = window.Channels && window.Channels.CHANNELS;
+      if (!api || !Ch || !Ch.CLIP || !Ch.CLIP.SAVE_IMAGE) return;
+      api.invoke<{ path?: string }>(Ch.CLIP.SAVE_IMAGE, dataUrl).then((r) => {
+        if (!r || !r.path) return;
+        const el = page.querySelector('.picker') as (HTMLElement & { __picker?: { consumePendingDrop?: (toolId: string) => unknown; routePending?: () => unknown } }) | null, picker = el && el.__picker;
+        if (!picker || !picker.consumePendingDrop) {
+          try { api.invoke(Ch.CLIP.REMOVE_IMAGES, [r.path]).catch(() => {}); } catch (e) {}
+          return;
+        }
+        const m = /\.([a-z0-9]+)$/i.exec(String(r.path));
+        window.__pendingDrop = { paths: [r.path], exts: [m ? m[1].toLowerCase() : 'png'], at: Date.now() };
+        setTimeout(() => {
+          try { if (picker.routePending) picker.routePending(); else picker.consumePendingDrop!(toolId); }
+          catch (e) { /* 交接失败不影响主功能 */ }
+        }, 0);
+      }).catch(() => { /* 落盘失败走不到工具页；不弹错，动作本身是增强 */ });
+    }
+
+    function consumePendingClip(page: HTMLElement, toolId: string): void {
+      try {
+        const p = window.ClipActions && window.ClipActions.takePendingClip
+          ? window.ClipActions.takePendingClip!(toolId, 30000) : null;
+        if (!p) return;
+        if (p.text) fillPendingClipText(page, p.text);
+        if (p.dataUrl) routePendingClipImage(page, toolId, p.dataUrl);
+      } catch (e) { /* 交接失败不影响工具主功能 */ }
+    }
+
+    return { changeTheme, searchResultRow, renderBreadcrumb, renderHome, consumePendingClip };
   }
   root.AppViews = { create: createAppViews };
 })((typeof window !== 'undefined' ? window : globalThis) as unknown as AppViewsRoot);

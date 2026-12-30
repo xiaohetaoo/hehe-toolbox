@@ -4,6 +4,7 @@
  * 导致 1970-01-01 元旦被重复 31 行，今天/明天/还有 N 天全部指向同一天。 */
 const assert = require('assert');
 const vm = require('vm');
+const path = require('path');
 const { t, done, readText } = require('./lib/harness');
 const H = require('../lib/holidays');
 
@@ -98,7 +99,7 @@ function loadFestival(invoke) {
     Holidays: Object.assign({}, H, { today: () => ({ y: 2026, m: 12, d: 27 }) }),
   };
   sb.window = sb;
-  vm.runInNewContext(readText('js/tools/festival.js'), sb, { filename: 'js/tools/festival.js' });
+  vm.runInNewContext(readText('js/tools/festival.js'), sb, { filename: path.join(__dirname, '..', 'js', 'tools', 'festival.js') });
   return registered[0];
 }
 

@@ -32,7 +32,7 @@ function makeSandbox(withLib) {
   if (withLib) {
     vm.runInContext(fs.readFileSync(LIB, 'utf8'), ctx, { filename: 'lib/page-lifecycle.js' });
   }
-  vm.runInContext(fs.readFileSync(BOOT, 'utf8'), ctx, { filename: 'js/page-lifecycle-boot.js' });
+  vm.runInContext(fs.readFileSync(BOOT, 'utf8'), ctx, { filename: path.join(__dirname, '..', 'js', 'page-lifecycle-boot.js') });
   return sandbox;
 }
 

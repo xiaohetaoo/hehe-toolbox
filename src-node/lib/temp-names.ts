@@ -132,6 +132,9 @@ export const OWN_TEMP_PATTERNS: RegExp[] = [
   /^hehe-snip-\d+(-[0-9a-f]+)?\.png$/i,
   /^hehe-.*\.part-\d+-[0-9a-f]+$/i,
   /^hehe-rec-\d+(-[0-9a-f]+)?$/i,
+  /* app-installer 的下载暂存目录：%TEMP%\hehe-installer-<appId>-<mkdtemp 后缀>；
+   * 成功安装后也保留 24h，需要纳入启动清扫和垃圾扫描，否则大安装包会长期占空间。 */
+  /^hehe-installer-[A-Za-z0-9_-]+$/i,
   /^hehe-ffmpeg-.*\.zip$/i,
   /^hehe-ffmpeg-win.*\.gz$/i,
   /^hehe-update-.*\.log$/i,

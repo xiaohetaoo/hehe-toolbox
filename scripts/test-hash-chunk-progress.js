@@ -12,6 +12,7 @@
  *   · 移出再拖回同一路径时，旧响应（旧序号）不能覆盖新结果，也不能清掉新进度。
  */
 const vm = require('vm');
+const path = require('path');
 const { t, done, assert, readText } = require('./lib/harness');
 
 /* ---------------- 最小 DOM：只实现 hash.js + ui 帮助函数用到的那几个方法 ---------------- */
@@ -239,7 +240,7 @@ function loadHash(initialBatch) {
   sandbox.window.document = sandbox.document;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(readText('js/tools/hash.js'), sandbox, { filename: 'js/tools/hash.js' });
+  vm.runInContext(readText('js/tools/hash.js'), sandbox, { filename: path.join(__dirname, '..', 'js', 'tools', 'hash.js') });
   assert.ok(captured && captured.id === 'hash-tool', 'js/tools/hash.js 没有注册 hash-tool');
   const page = makeEl('div');
   sandbox.__page = page;

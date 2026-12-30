@@ -45,6 +45,8 @@ t('7Z2 STATUS 暴露内置/系统引擎；COMPRESS 校验输入、扩展名、�
   const existing = path.join(root, 'exists.7z'); fs.writeFileSync(existing, 'old');
   await assert.rejects(() => compress(null, { files: [existing], out: existing }), /输出文件已存在/);
   await assert.rejects(() => compress(null, { files: [existing], out: path.join(root, 'v.7z'), volumeMB: -3 }), /分卷大小无效/);
+  await assert.rejects(() => compress(null, { files: [existing], out: path.join(root, 'v2.7z'), volumeMB: 'abc' }), /分卷大小无效/);
+  await assert.rejects(() => compress(null, { files: [existing], out: path.join(root, 'v3.7z'), volumeMB: Infinity }), /分卷大小无效/);
 });
 
 t('7Z3 COMPRESS 自动补 .7z、附加密码与加密头、分卷参数与文件列表，返回结果路径', async () => {
@@ -102,6 +104,38 @@ t('7Z5 LIST 解析 -slt 输出的多行条目、统计 total；非零退出取�
 
   const { handlers: h2 } = makeCtx(async () => ({ code: 1, stdout: 'ignored', stderr: 'first\nwrong password\n' }));
   await assert.rejects(() => h2.get(CH.SEVEN.LIST)(null, { archive: 'x.zip', password: 'bad' }), /读取压缩包失败：.*wrong password/);
+});
+
+t('7Z6 COMPRESS 分卷同名文件预检拒绝；失败/超时会清掉本次生成的半成品归档与分卷', async () => {
+  const { handlers } = makeCtx(async (_bin, args) => {
+    const out = args.find((x) => x.endsWith('.7z'));
+    if (args.includes('-v5m')) {
+      fs.writeFileSync(out + '.001', 'part1');
+      fs.writeFileSync(out + '.002', 'part2');
+      return { code: 2, stdout: '', stderr: 'disk full' };
+    }
+    if (args.some((x) => String(x).includes('timeout-pack'))) {
+      fs.writeFileSync(out, 'half');
+      throw Object.assign(new Error('cmd timeout'), { code: 'CMD_TIMEOUT' });
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  });
+  const compress = handlers.get(CH.SEVEN.COMPRESS);
+  const f = path.join(root, 'seven6.txt'); fs.writeFileSync(f, 'x');
+
+  const pre = path.join(root, 'seven6-existing');
+  fs.writeFileSync(pre + '.7z.001', 'old-part');
+  await assert.rejects(() => compress(null, { files: [f], out: pre, volumeMB: 5 }), /分卷文件已存在/);
+
+  const bad = path.join(root, 'seven6-bad');
+  await assert.rejects(() => compress(null, { files: [f], out: bad, volumeMB: 5 }), /压缩失败：disk full/);
+  assert.strictEqual(fs.existsSync(bad + '.7z'), false);
+  assert.strictEqual(fs.existsSync(bad + '.7z.001'), false);
+  assert.strictEqual(fs.existsSync(bad + '.7z.002'), false);
+
+  const tout = path.join(root, 'timeout-pack');
+  await assert.rejects(() => compress(null, { files: [f], out: tout }), (e) => e.code === 'CMD_TIMEOUT');
+  assert.strictEqual(fs.existsSync(tout + '.7z'), false, '超时失败后不能留下半成品归档');
 });
 
 done();

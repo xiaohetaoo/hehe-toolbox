@@ -199,7 +199,7 @@ t('S12 剪贴板面板：空态与路径属性弹窗关闭后必须清掉 modalE
 });
 
 t('S13 剪贴板图片：先 SAVE_IMAGE 落盘，不能把 dataUrl 塞进 paths:[] 队列', () => {
-  const src = srcText('js/app.js');
+  const src = srcText('js/app.js') + '\n' + srcText('js/app-views.js');
   /* 锁的是：DropOpen.takePending 只返回 paths/exts，旧写法
    * { paths: [], dataUrl } 会让图片内容在交接时静默丢失。 */
   has(src, /Ch\.CLIP\.SAVE_IMAGE/, '没有调用 clip:save-image 落盘');

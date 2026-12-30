@@ -18,6 +18,7 @@
         '请先选择视频': 'Choose a video first',
         '未安装 FFmpeg': 'FFmpeg is not installed',
         '宽度必须是正整数（留空 = 原尺寸）': 'Width must be a positive integer (leave blank for original size)',
+        '宽度需在 16–8192 之间（留空 = 原尺寸）': 'Width must be between 16 and 8192 (leave blank for original size)',
         '✗ 打开目录选择框失败：{e}': '✗ Failed to open the directory picker: {e}',
         '打开目录选择框失败': 'Failed to open the directory picker',
         '处理中…': 'Processing…',

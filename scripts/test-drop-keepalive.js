@@ -77,7 +77,7 @@ t('KA4 takePending 取完即清空且有过期时间（不串页、不残留）'
 });
 
 t('KA5 剪贴板面板的内容交接必须与拖拽同构（保活路径也要接）', () => {
-  const s = srcText('js/app.js');
+  const s = srcText('js/app.js') + '\n' + srcText('js/app-views.js');
   /* 锁的是：consumePendingClip 被内联回 renderToolPage 的 setTimeout ——
    * 那正是缺陷 #2 的形态：保活复用路径接不到，内容静默蒸发。 */
   assert.ok(/function consumePendingClip\(page, toolId\)/.test(s),
@@ -101,7 +101,7 @@ t('KA6 takePendingClip 同样取完即清空（与拖拽同构）', () => {
 });
 
 t('KA7 面板送的图片先落盘成路径，再走 __pendingDrop 通道并立即通知消费', () => {
-  const s = srcText('js/app.js');
+  const s = srcText('js/app.js') + '\n' + srcText('js/app-views.js');
   const at = s.indexOf('function routePendingClipImage');
   const seg = s.slice(at, at + 2200);
   /* 锁的是：又把 dataUrl 直接塞进 paths: []。
@@ -200,7 +200,7 @@ t('KA10 takePending / takePendingClip 必须按 toolId 过滤（F6）', () => {
 });
 
 t('KA11 保活复用必须显式传 v.toolId（第四轮审查：拿错 id 会静默丢文件）', () => {
-  const app = srcText('js/app.js');
+  const app = srcText('js/app.js') + '\n' + srcText('js/app-views.js');
   const ui = srcText('js/ui.js');
   const at = app.indexOf('function finishKeepAliveView');
   assert.ok(at >= 0, '找不到保活复用分支');

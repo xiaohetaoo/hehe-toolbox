@@ -22,6 +22,7 @@
  * 断言两张卡片各自的 display 跟着变。行为断言，不匹配源码文本。
  */
 const vm = require('vm');
+const path = require('path');
 const { t, done, assert, srcText } = require('./lib/harness');
 
 /* ---- 最小 DOM 桩：只实现 hash.js 用到的那几个方法和属性 ---- */
@@ -132,7 +133,7 @@ sandbox.window.document = sandbox.document;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 try {
-  vm.runInContext(src, sandbox, { filename: 'js/tools/hash.js' });
+  vm.runInContext(src, sandbox, { filename: path.join(__dirname, '..', 'js', 'tools', 'hash.js') });
 } catch (e) {
   /* 顶层代码若依赖更多环境，把原因留在下面第一条断言里，不要静默 */
   sandbox.__loadError = e;

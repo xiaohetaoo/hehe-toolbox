@@ -104,7 +104,12 @@
                 if (!Number.isFinite(wv) || wv <= 0) {
                     return { error: T('宽度必须是正整数（留空 = 原尺寸）') };
                 }
-                return { value: Math.min(7680, Math.max(8, wv)) };
+                /* 必须与主进程 FFMPEG.FRAMES 的 16–8192 一致：原来这里下限写 8、上限写 7680，
+                 * 8–15 界面放行但主进程拒绝；>7680 又被悄悄改小，用户不知道参数变了。 */
+                if (wv < 16 || wv > 8192) {
+                    return { error: T('宽度需在 16–8192 之间（留空 = 原尺寸）') };
+                }
+                return { value: wv };
             }
             async function pickFrameDir(runToken) {
                 /* 【用户点「取消」必须真的取消，不能当成"用默认目录"】

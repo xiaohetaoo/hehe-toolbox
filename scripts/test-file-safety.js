@@ -248,4 +248,23 @@ t('zip:extract 大压缩包自动交给 worker 线程并保持返回结构', () 
   assert.strictEqual(fs.statSync(path.join(dest, 'big.bin')).size, size);
 }));
 
+t('walkDir 根目录不存在时抛错（不能把错误吞成 0 结果），子目录读失败仍跳过', () => temporary(async root => {
+  const out = {};
+  let seq = 0;
+  const api = require('../ipc/fs-ops')({ nextJobSeq: () => ++seq }, {
+    handle: (ch, fn) => { out[ch] = fn; }, send: () => {}, jobs: new Map(), fmtErr: String,
+    setLatestCancelable: () => {}, fs, fsp: fs.promises, path, os, crypto, shell: {}, AdmZip, pathGuard,
+    tempNames: require('../lib/temp-names'), fsOps: require('../lib/fs-ops'),
+    archiveGuard: require('../lib/archive-guard'), uniqueTarget, isOwnTempName: () => false,
+    zipLarge: require('../lib/zip-large'),
+  });
+  const missing = path.join(root, 'no-such-dir');
+  await assert.rejects(() => api.walkDir(missing, {}), (e) => !!e && (e.code === 'ENOENT' || /ENOENT|no such file/i.test(String(e.message))));
+  await assert.rejects(() => out[CH.FS.DEDUPE]({}, missing, { mode: 'name' }), (e) => !!e && (e.code === 'ENOENT' || /ENOENT|no such file/i.test(String(e.message))));
+  fs.mkdirSync(path.join(root, 'ok'));
+  fs.writeFileSync(path.join(root, 'ok', 'a.txt'), 'A');
+  const r = await api.walkDir(path.join(root, 'ok'), {});
+  assert.strictEqual(r.files, 1);
+}));
+
 done();

@@ -75,8 +75,12 @@ for (const f of rootFiles) {
 cat.decisions = subdirs['decisions'] || [];
 cat.releases = subdirs['release-notes'] || [];
 cat.copyright = subdirs['copyright'] || [];
+const archivedReviews = (subdirs['archive'] || [])
+  .filter((f) => /^reviews\/review-round.*\.md$/.test(f))
+  .map((f) => 'archive/' + f);
+for (const f of archivedReviews) cat.review.push(f);
 for (const [d, files] of Object.entries(subdirs)) {
-  if (['decisions', 'release-notes', 'copyright'].includes(d)) continue;
+  if (['decisions', 'release-notes', 'copyright', 'archive'].includes(d)) continue;
   for (const f of files) cat.other.push(d + '/' + f);
 }
 
@@ -126,7 +130,7 @@ p('| 问题 | 去哪看 |');
 p('|---|---|');
 p('| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（' + cat.releases.length + ' 个文件） |');
 p('| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（' + cat.decisions.length + ' 个文件） |');
-p('| 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（' + cat.review.length + ' 个文件） |');
+p('| 某次深查发现了什么 bug？ | [`archive/reviews/`](#历次深查-review-round)（' + cat.review.length + ' 个文件） |');
 p('| 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（' + cat.copyright.length + ' 个文件） |');
 p('| 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |');
 p('| 还有多少 eslint-disable、为什么留着？ | [`eslint-disable-audit.md`](eslint-disable-audit.md) |');
@@ -176,16 +180,17 @@ if (cat.decisions.length) {
 
 /* ---- 历次深查 ---- */
 if (cat.review.length) {
-  p('## 历次深查（review-round*.md）');
+  p('## 历次深查（archive/reviews/）');
   p('');
   p('每一轮针对一个主题做深度审查，记录发现的问题与修法。');
   p('**这些文件是"为什么代码长这样"的证据链** —— 改动相关逻辑前值得一读。');
+  p('归档目录另有逐篇摘要索引：[`archive/reviews/README.md`](archive/reviews/README.md)。');
   p('');
   const revs = cat.review.map((f) => ({
     f,
     n: Number((f.match(/\d+/) || [0])[0]),
     meta: reviewMeta(f),
-    first: summarize(DOCS, f),
+    first: summarize(path.dirname(path.join(DOCS, f)), path.basename(f)),
   })).sort((a, b) => b.n - a.n);
 
   p('| 轮次 | 文件 | 主题 |');
@@ -194,7 +199,7 @@ if (cat.review.length) {
     /* 【这里原来多写了一个反斜杠】生成的是 (\review-round35.md) ——
      * Markdown 会把反斜杠当成转义字符，链接直接失效（27 个全坏）。
      * 正确的相对路径就是文件名本身。 */
-    p('| ' + r.n + ' | [`' + r.f + '`](' + encodeURI(r.f) + ') | ' + (r.first || '—') + ' |');
+    p('| ' + r.n + ' | [`' + path.basename(r.f) + '`](' + encodeURI(r.f) + ') | ' + (r.first || '—') + ' |');
   }
   p('');
 }

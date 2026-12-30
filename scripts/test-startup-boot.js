@@ -197,4 +197,35 @@ t('BS7 快照携带语言与存储健康摘要，并清洗非法形状', () => {
   assert.deepStrictEqual(objHandler().health, { ok: true }, 'health 对象应原样带出');
 });
 
+t('BS8 延迟装配协调器按到达顺序执行且回调异常不阻断', () => {
+  const { createStartupDefer } = require('../main/startup-defer.js');
+  const d = createStartupDefer();
+  assert.strictEqual(d.begin(), true, '首次 begin 应成功');
+  assert.strictEqual(d.begin(), false, '重复 begin 应被拒绝');
+  const order = [];
+  d.run(() => order.push('a'));
+  d.run(() => { throw new Error('boom'); });
+  d.run(() => order.push('b'));
+  assert.deepStrictEqual(order, [], '就绪前不应同步执行回调');
+  d.markReady();
+  assert.deepStrictEqual(order, ['a', 'b'], '就绪后应按到达顺序执行且异常不影响后续');
+  d.run(() => order.push('c'));
+  assert.deepStrictEqual(order, ['a', 'b', 'c'], '就绪后回调应立即执行');
+});
+
+t('BS9 首页可交互门闩只放行一次并支持就绪后立即回调', () => {
+  const { createHomeInteractiveGate } = require('../main/startup-defer.js');
+  const g = createHomeInteractiveGate();
+  const order = [];
+  g.onReady(() => order.push('a'));
+  g.onReady(() => { throw new Error('boom'); });
+  g.onReady(() => order.push('b'));
+  assert.deepStrictEqual(order, [], '未就绪前不应执行');
+  g.notify();
+  g.notify();
+  assert.deepStrictEqual(order, ['a', 'b'], '只应通知一次且异常隔离');
+  g.onReady(() => order.push('c'));
+  assert.deepStrictEqual(order, ['a', 'b', 'c'], '已就绪后注册应立即执行');
+});
+
 done();

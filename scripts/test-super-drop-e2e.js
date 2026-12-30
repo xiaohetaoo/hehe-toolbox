@@ -13,16 +13,16 @@
  * 预览和「用核核工具箱处理」回调。
  */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const AdmZip = require('adm-zip');
 
 const ROOT = path.resolve(__dirname, '..');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'superdrop-e2e-'));
-/* ZIP 产物放在项目内：本机 Electron 子进程对「测试进程在 %TEMP% 新建的
- * 目录」没有 mkdir 权限（实测 EPERM，而 PowerShell 同路径可以），这不是
- * 应用的正常用户路径。把压缩包放到项目里的可写目录，才能验证真实解压。 */
+/* 全部测试夹具（含 TXT/PNG 预览文件）都放项目内可写目录：本机 Electron 子进程对
+ * 「测试进程在 %TEMP% 新建的目录」偶发没有读取/创建权限（实测 EPERM，而 PowerShell
+ * 同路径可以）。这不是应用的正常用户路径；放项目内也能避免整机清理/杀软扫描干扰
+ * 真机测试的稳定性。 */
+const tmp = fs.mkdtempSync(path.join(ROOT, '.tmp-superdrop-fixture-'));
 const zipDir = fs.mkdtempSync(path.join(ROOT, '.tmp-superdrop-zip-'));
 const txt = path.join(tmp, '说明.txt');
 const txt2 = path.join(tmp, '第二份.txt');
@@ -546,10 +546,16 @@ const runner = [
   "const ROOT = " + JSON.stringify(ROOT) + ";",
   "require(path.join(ROOT, 'main.js'));",
   'app.whenReady().then(async () => {',
-  '  await new Promise(r => setTimeout(r, 2500));',
+  '  await new Promise(r => setTimeout(r, 1200));',
   '  const { BrowserWindow } = require("electron");',
-  '  const wins = BrowserWindow.getAllWindows();',
-  '  const main = wins.find(w => !w.isDestroyed() && /index(\.bundled)?\.html/.test(String(w.webContents.getURL())));',
+  '  const deadline = Date.now() + 20000;',
+  '  let wins = [], main;',
+  '  do {',
+  '    wins = BrowserWindow.getAllWindows();',
+  '    main = wins.find(w => !w.isDestroyed() && /index(?:\\.bundled)?\\.html/.test(String(w.webContents.getURL())));',
+  '    if (main) break;',
+  '    await new Promise(r => setTimeout(r, 150));',
+  '  } while (Date.now() < deadline);',
   '  let res = { windows: wins.length, foundMain: !!main };',
   '  if (main) { try { res.probe = await main.webContents.executeJavaScript(' + JSON.stringify(probe) + '); } catch (e) { res.probeErr = String((e && e.message) || e); } }',
   "  console.log('SUPERDROP ' + JSON.stringify(res));",

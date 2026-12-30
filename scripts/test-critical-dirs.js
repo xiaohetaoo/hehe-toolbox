@@ -20,6 +20,7 @@
  * 整张安全网对系统目录完全失效（能直接删 D:\Windows\System32 里的文件）。
  */
 const pg = require('../lib/path-guard');
+const path = require('path');
 const { srcText } = require('./lib/harness');
 const B = String.fromCharCode(92);
 const p = (s) => s.split('/').join(B);
@@ -153,6 +154,77 @@ t('\\\\?\\ 扩展长度前缀不能绕过关键目录闸门（realpath 失败时
   assert.ok(ow && ow.code === 'CRITICAL', '带前缀的 hosts 覆盖也必须拦');
   /* 对照：前缀不改变「关键目录本身」的判定 */
   assert.strictEqual(pg.checkDeletable(p('//?/' + sys.replace(/[\\/]+/g, '/'))).code, 'CRITICAL');
+});
+
+/* ============ 输出目录 / 覆盖保护：家目录直接子目录不能被误伤 ============ */
+t('输出目录闸门放行自己家目录下的 Desktop/Documents/Downloads', () => {
+  const os = require('os');
+  const home = os.homedir();
+  for (const sub of ['Desktop', 'Documents', 'Downloads']) {
+    const dir = path.join(home, sub);
+    const r = pg.isProtectedOutputDir(dir);
+    assert.strictEqual(r.protected, false, sub + ' 作为输出目录不应被拦：' + JSON.stringify(r));
+  }
+  /* 对照：家目录本身、Users 根、系统目录、卷根、回收站仍必须拦住 */
+  const mustBlock = [
+    home,
+    path.dirname(home),
+    path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32'),
+    path.parse(home).root,
+  ];
+  for (const p of mustBlock) {
+    assert.strictEqual(pg.isProtectedOutputDir(p).protected, true, p + ' 作为输出目录必须被拦');
+  }
+  const sysRoot = path.parse(path.resolve(process.env.SystemRoot || process.env.windir || 'C:\\Windows')).root;
+  for (const name of ['$Recycle.Bin', 'System Volume Information', 'Boot', 'Recovery']) {
+    const p = path.join(sysRoot, name);
+    assert.strictEqual(pg.isProtectedForModify(p).protected, true, p + ' 不能通过修改/输出闸门');
+    assert.strictEqual(pg.isProtectedOutputDir(p).protected, true, p + ' 不能作为输出目录');
+  }
+});
+
+t('覆盖保护不再拦自己家目录直接子项（Desktop/Documents 与家目录根下的文件）', () => {
+  const os = require('os');
+  const home = os.homedir();
+  assert.strictEqual(pg.isCriticalForOverwrite(path.join(home, 'Desktop')), false);
+  assert.strictEqual(pg.isCriticalForOverwrite(path.join(home, 'Documents')), false);
+  assert.strictEqual(pg.isCriticalForOverwrite(path.join(home, 'note.txt')), false);
+  assert.strictEqual(pg.checkOverwritable(path.join(home, 'note.txt')), null);
+  assert.strictEqual(pg.isCriticalForOverwrite(home), true, '家目录本身仍要拦');
+  assert.ok(pg.checkOverwritable(home), '家目录本身不能被当成文件覆盖');
+  const usersRoot = path.dirname(home);
+  assert.ok(pg.checkOverwritable(path.join(usersRoot, '__hehe_other_user__')), '别人的家目录仍要拦');
+});
+
+t('输出目录闸门：家目录边界不可用时关键目录回退到 CRITICAL_DIR 拦截', () => {
+  const os = require('os');
+  const home = os.homedir();
+  pg.resetCriticalDirs();
+  pg.criticalDirs();
+  const orig = os.homedir;
+  os.homedir = () => path.join('Z:\\', 'OtherUser');
+  try {
+    const r = pg.isProtectedOutputDir(path.join(home, 'Desktop'));
+    assert.strictEqual(r.protected, true, '无法确认自己家目录时不能放行关键目录');
+    assert.strictEqual(r.kind, 'CRITICAL_DIR');
+  } finally { os.homedir = orig; pg.resetCriticalDirs(); }
+});
+
+t('覆盖闸门：家目录读取异常时仍按关键目录规则拦截', () => {
+  const os = require('os');
+  const home = os.homedir();
+  const orig = os.homedir;
+  os.homedir = () => { throw new Error('no home'); };
+  try {
+    pg.resetCriticalDirs();
+    assert.ok(Array.isArray(pg.criticalDirs()), '家目录不可读时关键目录表仍可构建');
+    assert.strictEqual(pg.isProtectedForModify(path.join(home, 'Documents', 'deep', 'x.txt')).protected, false);
+  } finally { os.homedir = orig; pg.resetCriticalDirs(); pg.criticalDirs(); }
+  os.homedir = () => { throw new Error('no home'); };
+  try {
+    const r = pg.isCriticalForOverwrite(path.join(home, 'Documents', 'deep', 'x.txt'));
+    assert.strictEqual(r, true, '读不到家目录时不能放弃关键目录保护');
+  } finally { os.homedir = orig; pg.resetCriticalDirs(); }
 });
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

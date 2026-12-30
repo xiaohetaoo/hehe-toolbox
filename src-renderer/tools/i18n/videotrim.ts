@@ -59,5 +59,6 @@
       '（比请求的 ': ' (than requested ',
       '（超出片尾，将截到视频结束）': ' (beyond the end; will cut to the end of the video)',
       '检测到 TypeScript 源代码（.ts），不是视频，已忽略': 'TypeScript source file (.ts) detected — not a video, ignored',
+      '硬件编码失败，已自动改用 CPU，文件仍会正常完成': 'Hardware encoding failed; switched to CPU automatically — files will still complete',
   });
 })((typeof window !== 'undefined' ? window : globalThis) as unknown as ToolI18nChunkRoot);

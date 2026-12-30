@@ -134,4 +134,17 @@ t('R6 TRIM 的 jobs.set 必须在第一个 await 之前（否则取消按钮失�
     'jobs.set 在第一个 await 之后，同样会让取消失效');
 });
 
+t('R7 TRIM 编码模式也必须走 runEncodeWithFallback（硬件失败可回退 CPU）', () => {
+  const start = SRC.indexOf('handle(CH.FFMPEG.TRIM');
+  const end = SRC.indexOf('handle(CH.', start + 10);
+  const body = SRC.slice(start, end > 0 ? end : start + 9000);
+  /* 锁的是：TRIM 编码路径漏接硬件回退（行为回退由 MET5b 覆盖，这里锁 handler 接线形态）。 */
+  assert.ok(/runEncodeWithFallback\s*\(/.test(body), 'TRIM 编码没有走 runEncodeWithFallback，硬件失败会直接失败');
+  /* 锁的是：TRIM CPU 回退漏音频/进度参数（行为由 MET5b 覆盖，这里锁复用 buildEncodeTrimArgs 的关系）。 */
+  assert.ok(/rebuildCpu:\s*\(\)\s*=>\s*buildEncodeTrimArgs\(/.test(body),
+    'TRIM 的 CPU 回退没有复用 buildEncodeTrimArgs（可能漏音频/进度参数）');
+  /* 锁的是：取消后仍回退 CPU（并发取消时难稳定构造行为断言，这里锁取消判断接线）。 */
+  assert.ok(/isCancelled:\s*\(\)\s*=>\s*state\.cancel/.test(body), 'TRIM 没接取消判断，取消后仍可能回退 CPU');
+});
+
 done();

@@ -1,133 +1,9 @@
 /* 设计说明与历史注记见 docs/dev-notes/ipc-media-ffmpeg.md */
 
 import type { ChildProcess, ChildProcessWithoutNullStreams, SpawnOptionsWithoutStdio } from 'child_process';
-
-type Rec = Record<string, unknown>;
-interface RunResult { code: number | null; stdout: string; stderr: string }
-interface RunOpts { timeout?: number; allowNonZero?: boolean; throwOnNonZero?: boolean }
-type RunCmd = (cmd: string, args: string[], opts?: RunOpts) => Promise<RunResult>;
-interface RunOnceResult { code: number | null; errOut: string }
-
-interface DialogLike {
-  showOpenDialog(win: unknown, opts: Rec): Promise<{ canceled: boolean; filePaths: string[] }>;
-}
-interface HwCandidate { [k: string]: unknown }
-interface HwProbe { available: boolean; family: string | null; name: string | null; encoders: Record<string, unknown>; probed?: unknown[] }
-interface HwPick { hw: boolean; name: string; family: string | null }
-interface HwEncodeLike {
-  listCandidates(stdout: string): HwCandidate[];
-  detectEncoder(ffmpeg: string, cands: HwCandidate[]): Promise<HwProbe>;
-  pickVideoEncoder(o: { enabled: boolean; probe: { available: boolean; encoders: Record<string, unknown> }; codec: string }): HwPick;
-  hwQualityArgs(family: string | null, crf: unknown): string[];
-}
-interface EncodeArgs { args: string[]; hw: boolean; encoder: string; family: string | null }
-interface EncodeFallbackOpts {
-  args: string[];
-  out: string;
-  hw: boolean;
-  isCancelled?: () => boolean;
-  onProc?: (proc: ChildProcess) => void;
-  onLine?: (line: string) => void;
-  rebuildCpu?: () => string[] | null;
-  notify?: () => void;
-}
-interface MediaLocatorLike {
-  findFfmpeg: () => string | null | undefined;
-  findFfprobe: () => string | null | undefined;
-  invalidate: () => void;
-  cachedStatus: () => Rec | null | undefined;
-  rememberStatus: (data: Rec) => void;
-}
-interface MediaDetectLike {
-  makeProgressGate: () => (pct: number) => boolean;
-  makeMediaLocator: (o: { storeGet: (k: string, d?: unknown) => unknown; binDir: () => string; fs: typeof import('fs'); spawnSync: unknown }) => MediaLocatorLike;
-}
-interface PathProblem { code: string; reason: string }
-interface PathGuardLike {
-  isProtectedForModify(dir: string): { protected: boolean; reason?: string };
-  isCriticalPath(dir: string): boolean;
-  canonical(p: string): string;
-  checkOverwritable(p: unknown): PathProblem | null;
-  err(code: string, reason: string, advice?: string): Error;
-}
-interface TempNamesLike {
-  writeTmp(dest: string, tag: string): string;
-  tempPathFor(p: string, tag: string): string;
-  tgtTmpDir(o: { tempDir: string }): string;
-  recSegDir(o: { tempDir: string }): string;
-}
-interface ZipEntry { entryName?: string; [k: string]: unknown }
-interface AdmZipInstance {
-  getEntries(): ZipEntry[];
-  extractEntryTo(entry: ZipEntry, target: string, maintainEntryPath: boolean, overwrite: boolean): unknown;
-}
-type AdmZipCtor = new (p?: string) => AdmZipInstance;
-interface TargetPlan { ok: boolean; videoKbps: number; audioKbps: number; reason: string }
-interface RoundVerdict { ok: boolean; done?: boolean; reason: string }
-interface TargetSizeLike {
-  MAX_ROUNDS: number;
-  tierTargetBytes(srcSize: number, ratio: unknown): number;
-  planBitrates(o: { targetBytes: number; durationSec: number; hasAudio: boolean; round: number }): TargetPlan;
-  buildPass1Args(o: { input: string; videoKbps: number; passlogFile: string }): string[];
-  buildPass2Args(o: { input: string; output: string; videoKbps: number; audioKbps: number; hasAudio: boolean; passlogFile: string }): string[];
-  buildSinglePassArgs(o: { input: string; output: string; videoKbps: number; audioKbps: number; hasAudio: boolean }): string[];
-  evaluateRound(o: { outBytes: number; targetBytes: number; round: number }): RoundVerdict;
-  planImageQuality(round: number): { quality: number; scale: number };
-}
-interface FfmpegIntegrityLike {
-  verifyDownloadedSha256(file: string, sha256: string, label: string): Promise<unknown>;
-  collectZipTargets(entries: ZipEntry[]): ZipEntry[];
-}
-interface SpawnDetachedLike { spawnDetached(cmd: string, args: string[], opts?: Rec): unknown }
-type Group = Record<string, string>;
-interface ChannelsLike { FFMPEG: Group; TARGET: Group; REC: Group }
-interface MediaCtx {
-  win?: unknown;
-  jobs: Map<string, { cancel?: () => void }>;
-  isWin: boolean;
-  nextJobSeq(): number;
-}
-interface MediaDeps {
-  handle: (channel: string, listener: (...args: never[]) => unknown) => void;
-  send: (channel: string, data?: unknown) => void;
-  runCmd: RunCmd;
-  pathExists: (p: string) => Promise<boolean>;
-  fmtErr: (e: unknown) => string;
-  shortErr?: unknown;
-  storeGet: (key: string, def?: unknown) => unknown;
-  storeSet: (key: string, val: unknown) => void;
-  moveFile: (from: string, to: string) => Promise<unknown>;
-  uniqueTarget: (dir: string, name: string) => Promise<string>;
-  setLatestCancelable: (fn: () => void) => void;
-  tempDir: () => string;
-  userDataDir: () => string;
-  pathGuard: PathGuardLike;
-  tempNames: TempNamesLike;
-  targetSize: TargetSizeLike;
-  AdmZip?: AdmZipCtor;
-  downloadToFile: (url: string, dest: string, id: string, ctrl: AbortController, label: string) => Promise<unknown>;
-}
-interface FfmpegFileItem { url: string; exe: string; sha256: string }
-interface FfmpegSource { name: string; type: string; url?: string; sha256?: string; items?: FfmpegFileItem[] }
-interface MediaInfo { duration: number; hasAudio: boolean; width: number; height: number }
-interface ConvertOpts {
-  ss?: unknown; to?: unknown; fps?: unknown; gifWidth?: unknown;
-  format?: string; mute?: unknown; acodec?: string; vcodec?: string;
-  crf?: unknown; scale?: unknown;
-  [k: string]: unknown;
-}
-interface PressOpts {
-  fps?: unknown; vcodec?: string; crf?: unknown; preset?: string;
-  scale?: unknown; stripMeta?: unknown; audio?: string;
-  [k: string]: unknown;
-}
-interface RectLike { x: number; y: number; w: number; h: number; [k: string]: unknown }
-interface RecOpts { fps: number; rect: { x: number; y: number; w: number; h: number } | null; audio: string | null; camera: string | null; camPos: string; camScale: number }
-interface RecDeath { code: number | null; signal: string | null; seg: string | null; forced?: boolean }
-interface RecStartPayload {
-  outPath: unknown; fps?: unknown; rect?: RectLike | null; audio?: unknown; camera?: unknown;
-  camPos?: unknown; camScale?: unknown; overwrite?: unknown;
-}
+import type {
+  Rec, RunResult, RunOpts, RunCmd, RunOnceResult, DialogLike, HwCandidate, HwProbe, HwPick, HwEncodeLike, EncodeArgs, EncodeFallbackOpts, MediaLocatorLike, MediaDetectLike, PathProblem, PathGuardLike, TempNamesLike, ZipEntry, AdmZipInstance, AdmZipCtor, TargetPlan, RoundVerdict, TargetSizeLike, FfmpegIntegrityLike, SpawnDetachedLike, Group, ChannelsLike, MediaCtx, MediaDeps, FfmpegFileItem, FfmpegSource, MediaInfo, ConvertOpts, PressOpts, RectLike, RecOpts, RecDeath, RecStartPayload,
+} from './media-ffmpeg-types';
 
 const lazyRequire = require('../lib/lazy-require') as (name: string) => AdmZipCtor;
 const fs = require('fs') as typeof import('fs');
@@ -146,6 +22,7 @@ const CH = require('../lib/channels').CHANNELS as ChannelsLike;   // IPC 通道�
 const hwEncode = require('../lib/hw-encode') as HwEncodeLike;
 /* concat 清单行的转义（单引号路径）：纯函数，与测试共享同一份。 */
 const { concatFileLine } = require('../lib/fs-ops') as { concatFileLine: (p: string) => string };
+const { createConvertArgs } = require('./media-convert-args') as typeof import('./media-convert-args');
 
 const DECIMAL_RE = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 function parseTimeSpec(v: unknown, label: string): number {
@@ -178,8 +55,8 @@ export = function register(ctx: MediaCtx, deps: MediaDeps) {
 
   function assertOutDir(dir: unknown, label = '输出目录'): string {
     if (typeof dir !== 'string' || !dir.trim()) throw new Error(label + '不能为空');
-    const prot = pathGuard.isProtectedForModify(dir);
-    if (prot.protected || pathGuard.isCriticalPath(dir)) {
+    const prot = pathGuard.isProtectedOutputDir(dir);
+    if (prot.protected) {
       throw new Error(label + '位于受保护位置，已拒绝：' + (prot.reason || dir));
     }
     return dir;
@@ -236,6 +113,7 @@ export = function register(ctx: MediaCtx, deps: MediaDeps) {
     const name = want === 'hevc' ? 'libx265' : 'libx264';
     return { args: ['-c:v', name, '-crf', String(crfOrDefault(o.crf, 23)), '-preset', String(o.preset || 'veryfast')], hw: false, encoder: name, family: null };
   }
+  const { normalizeConvertOpts, buildConvertArgs } = createConvertArgs({ parseTimeSpec, crfOrDefault, videoEncodeArgs });
 
   async function runEncodeWithFallback(o: EncodeFallbackOpts): Promise<RunOnceResult & { usedHw: boolean; fellBack: boolean }> {
     const once = (args: string[]) => new Promise<RunOnceResult>((resolve) => {
@@ -722,60 +600,7 @@ handle(CH.FFMPEG.CONVERT, async (e: unknown, { items, outDir, opts }: { items: u
   return { id, results, canceled: state.cancel };
 });
 
-function normalizeConvertOpts(opts: ConvertOpts): ConvertOpts {
-  const ssRaw = parseTimeSpec(opts.ss, '开始时间');
-  const toRaw = parseTimeSpec(opts.to, '时长');
-  const fpsRaw = (opts.fps == null || String(opts.fps).trim() === '') ? 0 : Number(opts.fps);
-  if (!Number.isFinite(fpsRaw) || fpsRaw < 0 || fpsRaw > 120) throw new Error('帧率必须在 0–120 之间');
-  const gifWidthRaw = (opts.gifWidth == null || String(opts.gifWidth).trim() === '') ? 480 : Number(opts.gifWidth);
-  if (!Number.isFinite(gifWidthRaw) || gifWidthRaw < 16 || gifWidthRaw > 8192) throw new Error('GIF 宽度必须是 16–8192 之间的数字');
-  return Object.assign({}, opts, { ss: ssRaw, to: toRaw, fps: Math.round(fpsRaw), gifWidth: Math.round(gifWidthRaw) });
-}
-function appendConvertAudio(args: string[], opts: ConvertOpts, isAudioOut: boolean): void {
-  if (isAudioOut) args.push('-vn');
-  if (opts.mute && !isAudioOut) { args.push('-an'); }
-  else {
-    // 音频编码按容器选择：wav→PCM、flac→无损 flac（aac 进这两个容器会被拒绝/非标）
-    const ac = opts.acodec || (opts.format === 'webm' ? 'libopus' : opts.format === 'mp3' ? 'libmp3lame' : opts.format === 'wav' ? 'pcm_s16le' : opts.format === 'flac' ? 'flac' : 'aac');
-    args.push('-c:a', ac);
-    if (ac === 'aac') args.push('-b:a', '160k');
-    if (ac === 'libmp3lame') args.push('-q:a', '2');
-    if (ac === 'libopus') args.push('-b:a', '128k');
-  }
-}
-async function appendConvertVideoArgs(args: string[], opts: ConvertOpts, isAudioOut: boolean): Promise<EncodeArgs | null> {
-  let enc: EncodeArgs | null = null;
-  if (!isAudioOut) {
-    if (opts.vcodec === 'copy') args.push('-c:v', 'copy');
-    else if (opts.format === 'webm') { args.push('-c:v', 'libvpx-vp9', '-crf', String(crfOrDefault(opts.crf, 34)), '-b:v', '0', '-row-mt', '1'); }
-    else if (opts.format === 'gif') { args.push('-an', '-vf', `fps=${opts.fps || 12},scale=${opts.gifWidth}:-2:flags=lanczos`); }
-    else {
-      enc = await videoEncodeArgs({ vcodec: opts.vcodec, crf: opts.crf, preset: 'veryfast' });
-      args.push(...enc.args);
-      if (opts.scale) {
-        const t = Number(opts.scale);
-        if (Number.isFinite(t) && t > 0) {
-          args.push('-vf', `scale=w='min(${t},iw)':h='min(${t},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`);
-        }
-      }
-      if (opts.fps) args.push('-r', String(opts.fps));
-      if (opts.format === 'mp4') args.push('-movflags', '+faststart');
-    }
-  }
-  return enc;
-}
-async function buildConvertArgs(input: string, out: string, opts: ConvertOpts): Promise<{ args: string[]; enc: EncodeArgs | null }> {
-  const args = ['-hide_banner', '-y', '-nostats'];
-  if (opts.ss) args.push('-ss', String(opts.ss));
-  args.push('-i', input);
-  if (opts.to) args.push('-t', String(opts.to));
-  const isAudioOut = ['mp3', 'm4a', 'wav', 'flac'].includes(opts.format as string);
-  appendConvertAudio(args, opts, isAudioOut);
-  const enc = await appendConvertVideoArgs(args, opts, isAudioOut);
-  args.push('-progress', 'pipe:1', out);
-  return { args, enc };
-}
-  const { registerEncodeTools } = require('./media-encode-tools') as { registerEncodeTools: (api: import('./media-encode-tools').EncodeToolsApi) => void };
+const { registerEncodeTools } = require('./media-encode-tools') as { registerEncodeTools: (api: import('./media-encode-tools').EncodeToolsApi) => void };
   registerEncodeTools({
     handle, CH, ctx, findFfmpeg, killFfmpegTree, assertOutDir, send, setLatestCancelable, parseTimeSpec, probeDurationSec, makeProgressGate, crfOrDefault, videoEncodeArgs, runEncodeWithFallback, pathExists, pathGuard, runCmd, spawn, fsp, path,
   });

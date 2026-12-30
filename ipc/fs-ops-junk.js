@@ -22,17 +22,20 @@ function registerFsJunk(api) {
                     continue; // 白名单：绝不动别人的东西
                 const full = path.join(c.path, n);
                 const lst = await fsp.lstat(full).catch(() => null);
-                const r = !lst ? { size: 0, files: 0, truncated: false } : lst.isSymbolicLink() ? { size: 0, files: 1, truncated: false } : await dirSizeFast(full);
+                if (!lst)
+                    continue;
+                const r = lst.isSymbolicLink() ? { size: 0, files: 1, truncated: false } : await dirSizeFast(full);
                 size += r.size;
                 files += r.files;
                 truncated = !!r.truncated || truncated;
                 targets.push(full);
             }
-            return files > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated } : null;
+            /* 空的 hehe-* 目录也要能被扫到并清掉，否则会一直留在 %TEMP%；files > 0 只用于非空展示统计。 */
+            return targets.length > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: truncated } : null;
         }
         async function scanDeepTargets(c, filePattern) {
             let size = 0, files = 0;
-            const targets = [];
+            const candidates = [];
             const maxDepth = Math.min(3, Math.max(1, Number(c.depth) || 2));
             const stack = [{ p: c.path, d: 0 }];
             while (stack.length) {
@@ -47,20 +50,22 @@ function registerFsJunk(api) {
                             stack.push({ p: full, d: d + 1 });
                     }
                     else if (ent.isFile() && filePattern.test(ent.name))
-                        targets.push(full);
+                        candidates.push(full);
                 }
             }
-            for (const t of targets) {
+            const targets = [];
+            for (const t of candidates) {
                 const st = await fsp.stat(t).catch(() => null);
-                if (st) {
-                    size += st.size;
-                    files++;
-                }
+                if (!st)
+                    continue; // 扫描期间消失的路径不应进入清理目标
+                targets.push(t);
+                size += st.size;
+                files++;
             }
             return files > 0 ? { id: c.id, label: c.label, path: c.path, size, files, targets, sizeTruncated: false } : null;
         }
         async function scanPatternJunk(c, pattern) {
-            // aggregate matching subdirs
+            // aggregate matching subdirs；只按目录名匹配，绝不能把普通文件（如扩展目录里名叫 Cache 的配置）当缓存删掉
             let size = 0, files = 0, truncated = false;
             const stack = [c.path];
             const targets = [];
@@ -77,8 +82,6 @@ function registerFsJunk(api) {
                         else
                             stack.push(full);
                     }
-                    else if (pattern.test(d.name))
-                        targets.push(full);
                 }
             }
             for (const t of targets) {
@@ -104,7 +107,7 @@ function registerFsJunk(api) {
             { id: 'temp', label: '本应用临时文件', path: os.tmpdir(), ownOnly: true },
             { id: 'chrome', label: 'Chrome 浏览器缓存', path: path.join(local, 'Google', 'Chrome', 'User Data'), pattern: /Cache|Code Cache|GPUCache/ },
             { id: 'edge', label: 'Edge 浏览器缓存', path: path.join(local, 'Microsoft', 'Edge', 'User Data'), pattern: /Cache|Code Cache|GPUCache/ },
-            { id: 'thumb', label: '缩略图缓存', path: path.join(local, 'Microsoft', 'Windows', 'Explorer'), pattern: /thumbcache|thumbcache_.*\.db/i },
+            { id: 'thumb', label: '缩略图缓存', path: path.join(local, 'Microsoft', 'Windows', 'Explorer'), filePattern: /^thumbcache.*\.db$/i, depth: 1 },
             { id: 'installers', label: '下载目录里的安装包', path: path.join(os.homedir(), 'Downloads'),
                 filePattern: /\.(exe|msi|msix|appx|iso|zip|7z|rar)$/i, depth: 2, defaultOff: true,
                 hint: '可能是你还要用的安装包，默认不勾选' },
@@ -171,7 +174,7 @@ function registerFsJunk(api) {
                 return { error: `${t}: 路径不存在` };
             if (inTmp && isOwnTempName(path.basename(abs)) && Date.now() - lst.mtimeMs <= 86400000)
                 return { error: `${t}: 24 小时内使用过，暂不清理` };
-            return { abs, absKey, tmpKey, lst };
+            return { abs, absKey, tmpKey, inTmp, lst };
         }
         async function cleanOneJunk(t) {
             try {
@@ -191,20 +194,43 @@ function registerFsJunk(api) {
                 stats.sizeTruncated = !!beforeR.truncated || stats.sizeTruncated;
                 if (lst.isFile()) {
                     await fsp.rm(abs, { force: true });
+                    stats.cleaned++;
+                    stats.bytes += before;
+                    return;
                 }
-                else if (!keepRoot) {
+                if (!keepRoot) {
                     errors.push(`${t}: 不支持删除根目录本身（只清理其中的内容）`);
                     return;
                 }
+                if (v.inTmp && isOwnTempName(path.basename(abs))) {
+                    /* %TEMP% 下本应用自己的临时目录是叶子产物；整目录删掉，避免清空内容后留空壳反复出现在扫描里。 */
+                    await fsp.rm(abs, { recursive: true, force: true });
+                    stats.cleaned++;
+                    stats.bytes += before;
+                    return;
+                }
+                let targetErrs = 0;
+                const entries = await fsp.readdir(abs);
+                for (const n of entries) {
+                    const child = path.join(abs, n);
+                    await fsp.rm(child, { recursive: true, force: true }).catch((e2) => { targetErrs++; errors.push(`${child}: ${fmtErr(e2)}`); });
+                }
+                if (targetErrs === 0) {
+                    stats.cleaned++;
+                    stats.bytes += before;
+                }
                 else {
-                    const entries = await fsp.readdir(abs);
-                    for (const n of entries) {
-                        const child = path.join(abs, n);
-                        await fsp.rm(child, { recursive: true, force: true }).catch((e2) => errors.push(`${child}: ${fmtErr(e2)}`));
+                    /* 部分子项被占用/失败：只能把真正清掉的那部分算进 bytes，不能整目录照报成功。 */
+                    try {
+                        const remainR = await dirSizeFast(abs);
+                        stats.bytes += Math.max(0, before - Math.max(0, remainR.size));
+                        if (remainR.truncated)
+                            stats.sizeTruncated = true;
+                    }
+                    catch {
+                        /* 复查剩余体积也失败时宁可少计 released 字节，不能把整目录算成已释放 */
                     }
                 }
-                stats.cleaned++;
-                stats.bytes += before;
             }
             catch (err) {
                 errors.push(`${t}: ${fmtErr(err)}`);

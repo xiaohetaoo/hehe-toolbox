@@ -174,7 +174,7 @@ function makeResultSandbox() {
     copyText(text) { copied.push(text); return Promise.resolve(true); },
     toast(msg, type) { toasts.push([msg, type]); },
   };
-  vm.runInNewContext(read('js/result-actions.js'), sb, { filename: 'js/result-actions.js' });
+  vm.runInNewContext(read('js/result-actions.js'), sb, { filename: path.join(__dirname, '..', 'js', 'result-actions.js') });
   return { sb, RA: sb.ResultActions, copied, toasts, opened };
 }
 function barButtons(bar) {
@@ -258,7 +258,7 @@ function makeParamsSandbox(saved, storeCalls) {
     btn(label, cls, fn) { const b = new FakeEl('button', { class: cls }); b.textContent = label; b.onclick = fn; return b; },
     toast(msg, type) { toasts.push([msg, type]); },
   };
-  vm.runInNewContext(read('js/tool-params.js'), sb, { filename: 'js/tool-params.js' });
+  vm.runInNewContext(read('js/tool-params.js'), sb, { filename: path.join(__dirname, '..', 'js', 'tool-params.js') });
   return { sb, toasts };
 }
 t('UX4 参数记忆：回填、可见提示、重置还原默认值', async () => {

@@ -173,7 +173,7 @@ t('W2 send() 用的是三档判据，而不是"发不出去就回退"', () => {
   assert.ok(/丢弃推送/.test(sendFn), '丢弃分支没有留下可排查的日志（要求不静默）');
   /* 丢弃分支必须**在**回退之前：写在后面等于永远走不到。 */
   const iDrop = sendFn.indexOf('丢弃推送');
-  const iFallback = sendFn.indexOf('ipcCtx.send(');
+  const iFallback = sendFn.search(/ipcCtx(?:\(\))?\.send\(/);
   assert.ok(iDrop > 0 && iFallback > iDrop, '丢弃分支没有排在回退之前（写反了等于没写）');
 });
 

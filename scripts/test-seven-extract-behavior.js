@@ -101,7 +101,7 @@ t('SX3 列表失败、解压失败、清理阶段异常与密码脱敏', async (
   try {
   const ef = makeCtx({ extractFail: 'crc error' });
   await assert.rejects(() => ef.get(CH.SEVEN.EXTRACT)(null, { archive, outDir: path.join(root, 'o-ef') }), /解压失败：crc error/);
-  assert.ok(!fs.existsSync(path.join(root, 'o-ef')) || fs.readdirSync(path.join(root, 'o-ef')).length === 0, '失败回滚不能留下半成品');
+  assert.strictEqual(fs.existsSync(path.join(root, 'o-ef')), false, '失败回滚必须把本次新建的空输出目录也回收掉');
   } finally { restore(); }
   const h = new Map();
   register({ handle: (c, f) => h.set(c, f), runCmd: async () => { throw Object.assign(new Error('spawn -- -pLeak123'), { code: 'EACCES' }); } });
@@ -133,6 +133,26 @@ t('SX4 预检回滚：大小不一致与符号链接都必须拒绝且不污染�
   const outSym = path.join(root, 'o-sym');
   assert.ok(!fs.existsSync(outSym) || fs.readdirSync(outSym).length === 0);
   } finally { restoreSym(); }
+});
+
+t('SX6 已存在的输出目录：成功保留复用，失败回滚不删用户原有目录', async () => {
+  const archive = await newArchive('exist.7z');
+  const out = path.join(root, 'o-exist');
+  fs.mkdirSync(out, { recursive: true });
+  let restore = stubExtract((s) => { fs.mkdirSync(path.join(s, 'dir'), { recursive: true }); fs.writeFileSync(path.join(s, 'dir', 'a.txt'), 'abc'); });
+  try {
+    const h = makeCtx({ listing: listing([['dir', 0, true], ['dir/a.txt', 3]]) });
+    const r = await h.get(CH.SEVEN.EXTRACT)(null, { archive, outDir: out });
+    assert.strictEqual(r.outDir, out);
+    assert.strictEqual(await fs.promises.readFile(path.join(out, 'dir', 'a.txt'), 'utf8'), 'abc');
+    restore();
+    const out2 = path.join(root, 'o-exist-fail');
+    fs.mkdirSync(out2, { recursive: true });
+    restore = stubExtract(null, 'crc boom');
+    await assert.rejects(() => h.get(CH.SEVEN.EXTRACT)(null, { archive, outDir: out2 }), /解压失败：crc boom/);
+    assert.strictEqual(fs.existsSync(out2), true, '用户原有目录失败时不能被回滚删除');
+    assert.deepStrictEqual(fs.readdirSync(out2), []);
+  } finally { restore(); }
 });
 
 t('SX5 合并中途失败：已搬出文件搬回、占位清理、新建目录回收与回滚异常兜底', async () => {

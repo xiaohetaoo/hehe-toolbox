@@ -204,6 +204,33 @@ t('MET5 TRIM 复制模式成功与校验失败', async () => {
   } finally { cleanup(root); }
 });
 
+t('MET5b TRIM 编码模式走 runEncodeWithFallback，CPU 回退参数保留音频与进度输出', async () => {
+  const root = makeTmp();
+  try {
+    const input = path.join(root, 'clip2.mp4');
+    fs.writeFileSync(input, 'src');
+    const out = path.join(root, 'trim-enc.mp4');
+    const fx = makeFixture({
+      encode: (o) => {
+        assert.ok(o.args.includes('-progress') && o.args.includes('pipe:1'), '编码裁剪应保留进度输出');
+        assert.ok(o.args.includes('-c:a') && o.args.includes('aac'), '编码裁剪应保留音频参数');
+        assert.strictEqual(o.hw, false);
+        assert.strictEqual(typeof o.rebuildCpu, 'function', '必须提供 CPU 回退参数构造器');
+        const cpu = o.rebuildCpu();
+        assert.ok(cpu.includes('libx264') && cpu.includes('-crf'), 'CPU 回退必须显式指定 libx264');
+        assert.ok(cpu.includes('-c:a') && cpu.includes('-progress'), 'CPU 回退不能漏掉音频/进度参数');
+        fs.writeFileSync(o.out, 'encoded');
+        return { code: 0, errOut: '', usedHw: false, fellBack: false };
+      },
+    });
+    const r = await fx.handlers[CH.FFMPEG.TRIM]({}, { input, out, start: 1, duration: 2, mode: 'encode' });
+    assert.strictEqual(r.mode, 'encode');
+    assert.strictEqual(r.out, out);
+    assert.ok(fs.existsSync(out));
+    assert.strictEqual(fx.jobs.size, 0, '任务完成后应清理 jobs');
+  } finally { cleanup(root); }
+});
+
 t('MET6 PRESS 成功：回退/进度/体积统计与缺失参数', async () => {
   const root = makeTmp();
   try {

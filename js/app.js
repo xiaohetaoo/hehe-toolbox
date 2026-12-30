@@ -206,10 +206,7 @@
             },
         });
         if (ok) {
-            bootSnapshotMeta = {
-                lang: (snap && typeof snap.lang === 'string' && snap.lang) ? snap.lang : null,
-                health: (snap && snap.health && typeof snap.health === 'object' && !Array.isArray(snap.health)) ? snap.health : null,
-            };
+            bootSnapshotMeta = { lang: (snap && typeof snap.lang === 'string' && snap.lang) ? snap.lang : (snap && Object.prototype.hasOwnProperty.call(snap, 'lang') ? null : undefined), health: (snap && snap.health && typeof snap.health === 'object' && !Array.isArray(snap.health)) ? snap.health : null };
         }
         return ok;
     }
@@ -1059,11 +1056,14 @@
             window.PageHotkeys.clear();
         if (pageKey && restoreKeepAliveView(v, pageKey))
             return;
-        contentEl.innerHTML = '';
-        contentEl.scrollTop = 0;
         const page = div('page');
         if (!firstPaintDone)
             page.classList.add('page-enter');
+        else {
+            // 先把旧内容滚回顶部再清空，避免清空后写 scrollTop 同步触发整页样式与布局计算。
+            contentEl.scrollTop = 0;
+            contentEl.innerHTML = '';
+        }
         firstPaintDone = true;
         renderViewPage(page, v);
         contentEl.appendChild(page);
@@ -1157,10 +1157,7 @@
         isEnterCommit: window.isEnterCommit || window.ui.isEnterCommit, invoke, Channels, isDesktop,
         setThemeAttr, prefsFromBroadcast, toast, IS_STANDALONE, bootParams, getBreadcrumbEl: () => breadcrumbEl,
     });
-    const searchResultRow = AppViews.searchResultRow;
-    const changeTheme = AppViews.changeTheme;
-    const renderBreadcrumb = AppViews.renderBreadcrumb;
-    const renderHome = AppViews.renderHome;
+    const { searchResultRow, changeTheme, renderBreadcrumb, renderHome, consumePendingClip } = AppViews;
     /* 收藏批量管理：逻辑与批量态都在 lib/fav-batch-ui.js（见该文件头）。 */
     function renderFavPage(page) {
         if (window.LazyLib)
@@ -1314,63 +1311,6 @@
             consumePendingClip(page, toolId);
         }
         catch (e) { } }, 0);
-    }
-    function fillPendingClipText(page, text) {
-        const ta = (page.querySelector('textarea:not(.readonly)') || page.querySelector('textarea'));
-        if (!ta)
-            return;
-        ta.value = text;
-        try {
-            ta.dispatchEvent(new Event('input', { bubbles: false }));
-        }
-        catch (e) { }
-        ta.focus();
-        try {
-            ta.setSelectionRange(ta.value.length, ta.value.length);
-        }
-        catch (e) { }
-    }
-    function routePendingClipImage(page, toolId, dataUrl) {
-        const api = window.api;
-        const Ch = window.Channels && window.Channels.CHANNELS;
-        if (!api || !Ch || !Ch.CLIP || !Ch.CLIP.SAVE_IMAGE)
-            return;
-        api.invoke(Ch.CLIP.SAVE_IMAGE, dataUrl).then((r) => {
-            if (!r || !r.path)
-                return;
-            const el = page.querySelector('.picker'), picker = el && el.__picker;
-            if (!picker || !picker.consumePendingDrop) {
-                try {
-                    api.invoke(Ch.CLIP.REMOVE_IMAGES, [r.path]).catch(() => { });
-                }
-                catch (e) { }
-                return;
-            }
-            const m = /\.([a-z0-9]+)$/i.exec(String(r.path));
-            window.__pendingDrop = { paths: [r.path], exts: [m ? m[1].toLowerCase() : 'png'], at: Date.now() };
-            setTimeout(() => {
-                try {
-                    if (picker.routePending)
-                        picker.routePending();
-                    else
-                        picker.consumePendingDrop(toolId);
-                }
-                catch (e) { /* 交接失败不影响主功能 */ }
-            }, 0);
-        }).catch(() => { });
-    }
-    function consumePendingClip(page, toolId) {
-        try {
-            const p = window.ClipActions && window.ClipActions.takePendingClip
-                ? window.ClipActions.takePendingClip(toolId, 30000) : null;
-            if (!p)
-                return;
-            if (p.text)
-                fillPendingClipText(page, p.text);
-            if (p.dataUrl)
-                routePendingClipImage(page, toolId, p.dataUrl);
-        }
-        catch (e) { /* 交接失败不影响工具主功能 */ }
     }
     function dangerCapRow(capId, info) {
         const row = div('set-row', { style: { padding: '8px 0', borderTop: '1px solid var(--border)' } });
@@ -1657,9 +1597,10 @@
             applyStoreHealth(meta.health);
         else
             await reportStoreHealth();
-        if (meta && meta.lang !== null)
+        /* 新主进程的快照必带 lang 字段：为 null 表示用户从未显式保存语言（按当前检测语言走），不需要再补一次 store:get 串行 IPC；仅旧主进程缺少该字段时才回退。 */
+        if (meta && meta.lang)
             await applySavedLanguage(meta.lang);
-        else
+        else if (!meta || meta.lang === undefined)
             await syncSavedLanguage();
         markBoot('home-interactive');
         postBoot.schedule();

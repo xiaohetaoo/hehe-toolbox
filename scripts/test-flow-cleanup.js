@@ -113,10 +113,14 @@ t('SP10-2 后置的校验与写清单包在 try/catch 里，失败逐片清理',
 t('SP10-3 只清理"本次确实创建成功"的分片（不误删别人已有的）', () => {
   const i = fso.indexOf('handle(CH.FS.SPLIT_FILE');
   const seg = fso.slice(i, i + 3400);
-  /* 锁的是：在 createWriteStream 之后立刻 push ——
-   * EEXIST 时那个**别人已有的**同名分片会被当成"本次产出"删掉。 */
-  assert.ok(/ws\.on\('open', \(\) => \{ if \(!settled\)\s*madePaths\.push\(partPath\); \}\)/.test(seg),
-    '分片路径不是在 open 事件里登记的');
+  /* 锁的是：EEXIST 时那个**别人已有的**同名分片会被当成"本次产出"删掉 ——
+   * 必须先排他 open 成功，才能把路径登记进 madePaths。 */
+  const openPos = seg.indexOf("fs.openSync(partPath, 'wx')");
+  const pushPos = seg.indexOf('madePaths.push(partPath)');
+  assert.ok(openPos >= 0 && pushPos > openPos, '分片路径不是在排他创建成功后才登记');
+  const between = seg.slice(openPos, pushPos);
+  /* 锁的是：EEXIST 分支在登记前退出、避免误删他人已有分片（行为测试 13b 已覆盖，这里锁分支形态防回退）。 */
+  assert.ok(/EEXIST[\s\S]{0,160}return;/.test(between), 'EEXIST 分支没有在登记前退出');
 });
 
 t('SP10-4 行为：写清单失败时输出目录不留 .part 文件', async () => {

@@ -111,10 +111,12 @@ t('main.js 的 send 仍然走 ipcCtx，且 ipcCtx 在 send 之前声明', () => 
   const body = code.slice(open, end);
   // 锁的是：send 必须仍有 ipcCtx.send 这条兜底 —— 少了它，ctx.send 就成了
   // 没人验证过的死代码，而无调用者的分支不会在任何测试里失败。
-  assert.ok(/ipcCtx\.send/.test(body), 'send 没有走 ipcCtx.send —— ctx.send 就成了没人验证过的死代码');
+  assert.ok(/ipcCtx(?:\(\))?\.send/.test(body), 'send 没有走 ipcCtx.send —— ctx.send 就成了没人验证过的死代码');
 
-  const ctxDecl = code.indexOf('const ipcCtx = require');
-  assert.ok(ctxDecl > 0, '找不到 ipcCtx 的构造');
+  const ctxDecl = Math.min(
+    ...[code.indexOf('const ipcCtx = require'), code.indexOf('function ipcCtx()')].filter((n) => n > 0)
+  );
+  assert.ok(Number.isFinite(ctxDecl) && ctxDecl > 0, 'ipcCtx factory not found');
   // 锁的是：ipcCtx 必须在 send 之前声明（const 暂时性死区）。
   assert.ok(ctxDecl < sendAt, 'ipcCtx 声明在 send 之后 —— 首次调用 send 必然 ReferenceError');
 });

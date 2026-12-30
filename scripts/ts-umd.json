@@ -48,7 +48,6 @@
   "lib/settings-deps.ts": "SettingsDeps",
   "lib/settings-sections.ts": "SettingsSections",
   "lib/settings-deps-apps.ts": "SettingsDepsApps",
-  "lib/settings-deps.ts": "SettingsDeps",
   "lib/settings-extra.ts": "SettingsExtra",
   "lib/settings-panel-history.ts": "SettingsPanelHistory",
   "lib/settings-panel.ts": "SettingsPanel",
@@ -86,5 +85,7 @@
   "lib/sort-tools.ts": "SortTools",
   "lib/ui-table.ts": "UiTable",
   "lib/card-menu.ts": "CardMenu",
-  "lib/fav-batch-ui.ts": "FavBatchUI"
+  "lib/fav-batch-ui.ts": "FavBatchUI",
+  "lib/settings-deps-helpers.ts": "SettingsDepsHelpers",
+  "lib/super-drop-state.ts": "SuperDropState"
 }

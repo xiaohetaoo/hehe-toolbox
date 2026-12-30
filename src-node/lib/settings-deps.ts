@@ -1,217 +1,19 @@
 /* 设置页「超级拖拽」与「依赖安装」两个分区（TypeScript 源）。 */
-import type { SettingsCtx, SettingsWindow, InstallCatalogAppOpts, InvokeFn, HFn, DivFn, BtnFn, ToastFn } from './settings-types';
-import type { FixedEnv, ArchiveEnv, KindLike } from './settings-deps-apps';
+import type { SettingsCtx, SettingsWindow, InstallCatalogAppOpts, InvokeFn, ToastFn } from './settings-types';
+import type { FixedEnv, ArchiveEnv } from './settings-deps-apps';
+import type { AppsModule, FileKindDef, FileKindLike, AppEntryLike, PrefModule, PrefsMap, AppStateLike, CatalogLike, SelectLike, SdBindBag, DepItem, ProgressLike, SdHealthOpts, SdCardEnv, SdEnv, SdExtra } from './settings-deps-types';
 
-interface AppsModule {
-  appendFixedApps: (apps: HTMLElement, env: FixedEnv, kind: KindLike, appIds: string[]) => void;
-  appendArchiveApps: (apps: HTMLElement, env: ArchiveEnv, kind: KindLike, appIds: string[]) => void;
-  kindData: (FK: FileKindLike) => { extsByKind: Record<string, string[]>; kinds: string[] };
-}
-const appsModule = ((typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>)['SettingsDepsApps'] : null)
-  || (typeof require === 'function' ? require('./settings-deps-apps') : null)) as unknown as AppsModule;
+const appsModule = ((typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>)['SettingsDepsApps'] : null) || (typeof require === 'function' ? require('./settings-deps-apps') : null)) as unknown as AppsModule;
+const helpersModule = ((typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>)['SettingsDepsHelpers'] : null) || (typeof require === 'function' ? require('./settings-deps-helpers') : null)) as unknown as typeof import('./settings-deps-helpers');
 
-interface FileKindDef {
-  id?: string;
-  appId: string;
-  altApps?: string[];
-  risk?: string;
-  icon?: string;
-  labelZh: string;
-  labelEn: string;
-  [key: string]: unknown;
-}
-
-interface FileKindLike {
-  KINDS: Record<string, FileKindDef>;
-  EXT_KIND: Record<string, string>;
-}
-
-interface AppEntryLike {
-  nameZh?: string;
-  nameEn?: string;
-  noteZh?: string;
-  noteEn?: string;
-  sizeZh?: string;
-  sizeEn?: string;
-  wingetId?: string | null;
-  officialUrl?: string;
-  builtin?: boolean;
-  alwaysAvailable?: boolean;
-  [key: string]: unknown;
-}
-
-interface PrefModule {
-  KEY?: string;
-  SYSTEM: string;
-  CUSTOM: string;
-  appIds: (kind: FileKindDef) => string[];
-  isCustom: (v: unknown) => v is { type?: string; path: string; name: string };
-  custom: (file: string) => { type: string; path: string; name: string };
-  set: (map: PrefsMap, id: string, stored: unknown, recommended: string) => PrefsMap;
-  isValidFor: (kind: Record<string, unknown>, val: unknown) => boolean;
-  canChoose: (kind: Record<string, unknown>) => boolean;
-  normalize: (raw: unknown) => PrefsMap;
-}
-
-type PrefsMap = Record<string, unknown>;
-
-interface AppStateLike {
-  installed: boolean;
-  text: string;
-}
-
-interface CatalogLike {
-  nameOf: (id: string, lang?: string) => string;
-  get: (id: string) => AppEntryLike | null;
-}
-
-interface SelectLike extends HTMLSelectElement {
-  dataset: DOMStringMap;
-}
-
-interface SdBindBag {
-  T: SettingsCtx['T'];
-  invoke: InvokeFn;
-  Channels: SettingsCtx['Channels'];
-  toast: ToastFn;
-  P: PrefModule | null | undefined;
-  id: string;
-  kind: FileKindDef;
-  sel: HTMLSelectElement;
-  customOpt: HTMLOptionElement;
-  customValue: string;
-  refreshDownload: () => void;
-  getPreferred: () => PrefsMap;
-  setPreferred: (v: PrefsMap) => void;
-  pickCustomApp: () => Promise<string | null>;
-  selected: string;
-}
-
-interface DepItem {
-  id: string;
-  kind: string;
-  appId?: string;
-  required?: boolean;
-  nameZh?: string;
-  nameEn?: string;
-  sizeZh?: string;
-  sizeEn?: string;
-  noteZh?: string;
-  noteEn?: string;
-  icon?: string;
-  officialUrl?: string;
-  [key: string]: unknown;
-}
-
-interface ProgressLike {
-  el: HTMLElement;
-  show: () => void;
-  hide: () => void;
-  set: (n: number) => void;
-}
-
-interface SdHealthOpts {
-  label: (item: DepItem, zhKey: string, enKey: string) => string;
-  appName: (id: string) => string;
-  isReady: (item: DepItem) => boolean;
-  items: DepItem[];
-  envPath: unknown;
-  isDesktop: boolean;
-  installFfmpegEngine: (item: DepItem, stateEl: HTMLElement, tagEl: HTMLElement | null, buttonEl: HTMLButtonElement | null | undefined, progress: ProgressLike | null | undefined, onReady?: () => void) => Promise<void>;
-  installCatalogApp: InstallCatalogAppOpts['installCatalogApp'];
-  render: () => void;
-}
-
-interface SdCardEnv {
-  win: SettingsWindow;
-  T: SettingsCtx['T'];
-  div: DivFn;
-  h: HFn;
-  btn: BtnFn;
-  icon: SettingsCtx['icon'];
-  invoke: InvokeFn;
-  Channels: SettingsCtx['Channels'];
-  toast: ToastFn;
-  lang: string;
-  appName: (id: string) => string;
-  appMeta: (id: string) => AppEntryLike | null;
-  label: (item: DepItem, zhKey: string, enKey: string) => string;
-  isReady: (item: DepItem) => boolean;
-  office: { office?: boolean; soffice?: string | null } | null;
-  isDesktop: boolean;
-  installFfmpegEngine: (item: DepItem, stateEl: HTMLElement, tagEl: HTMLElement | null, buttonEl: HTMLButtonElement | null | undefined, progress: ProgressLike | null | undefined, onReady?: () => void) => Promise<void>;
-  installCatalogApp: InstallCatalogAppOpts['installCatalogApp'];
-  onCoreReady: () => void;
-}
-
-function errMsg(e: unknown): string {
-  if (e && typeof e === 'object' && 'message' in e) return String((e as { message?: unknown }).message || '');
-  return String(e);
-}
-
-interface SdEnv {
-  win: SettingsWindow;
-  T: SettingsCtx['T'];
-  h: HFn;
-  div: DivFn;
-  btn: BtnFn;
-  icon: SettingsCtx['icon'];
-  invoke: InvokeFn;
-  Channels: SettingsCtx['Channels'];
-  toast: ToastFn;
-  isDesktop: boolean;
-  lang: string;
-  FK: FileKindLike;
-  render: () => void;
-  confirmBox: SettingsCtx['confirmBox'];
-  detected: Record<string, boolean>;
-  detectOk: boolean;
-  prefReadOk: boolean;
-  extsByKind: Record<string, string[]>;
-  appName: (id: string) => string;
-  appMeta: (id: string) => AppEntryLike | null;
-  stateOf: (appId: string, app: AppEntryLike | null | undefined) => AppStateLike;
-  installCatalogApp: InstallCatalogAppOpts['installCatalogApp'];
-  getPreferred: () => PrefsMap;
-  setPreferred: (v: PrefsMap) => void;
-}
-
-interface SdExtra {
-  getToken: () => number;
-  installCatalogApp: InstallCatalogAppOpts['installCatalogApp'];
-}
-
-  function sdKindData(FK: FileKindLike): { extsByKind: Record<string, string[]>; kinds: string[] } {
-    return appsModule.kindData(FK);
-  }
-
-  function sdAppIds(P: PrefModule | null | undefined, kind: FileKindDef, id: string): string[] {
-    const raw = P ? P.appIds(kind) : [kind.appId].concat(kind.altApps || [])
-      .filter((appId, i, arr) => appId && arr.indexOf(appId) === i);
-    return raw.filter((appId) => !(id === 'archive' && appId === 'explorer'));
-  }
-
-  function sdAppState(T: SettingsCtx['T'], isDesktop: boolean, detected: Record<string, boolean> | null | undefined, appId: string, app: AppEntryLike | null | undefined): AppStateLike {
-    if (isDesktop && detected && detected[appId]) return { installed: true, text: T('settings.superDropDetected') };
-    if (isDesktop && app && app.alwaysAvailable) return { installed: true, text: T('settings.superDropBuiltin') };
-    if (app && !app.builtin) return { installed: false, text: T('settings.superDropNotDetected') };
-    if (app && app.builtin) return { installed: false, text: T('settings.superDropNotDetected') };
-    return { installed: false, text: '' };
-  }
-
-  function sdAppLabel(T: SettingsCtx['T'], appId: string, kind: FileKindDef, appState: AppStateLike, appName: (id: string) => string): string {
-    const role = appId === kind.appId
-      ? T('settings.superDropRecommended')
-      : T('settings.superDropAlternative');
-    return role + ' · ' + appName(appId) + (appState.text ? ' · ' + appState.text : '');
-  }
+  function errMsg(e: unknown): string { return e && typeof e === 'object' && 'message' in e ? String((e as { message?: unknown }).message || '') : String(e); }
 
   function sdFillSelect(sel: HTMLSelectElement, env: SdEnv, kind: FileKindDef, appIds: string[], selected: string, savedVal: unknown, P: PrefModule | null | undefined): { systemValue: string; customValue: string; customOpt: HTMLOptionElement } {
     const { T, h, appMeta, appName, stateOf } = env;
     for (const appId of appIds) {
       const app = appMeta(appId);
       const appState = stateOf(appId, app);
-      const text = sdAppLabel(T, appId, kind, appState, appName);
+      const text = helpersModule.sdAppLabel(T, appId, kind, appState, appName);
       sel.appendChild(h<HTMLOptionElement>('option', {
         value: appId,
         title: text,
@@ -315,19 +117,12 @@ interface SdExtra {
     });
   }
 
-  function sdSelectedValue(P: PrefModule | null | undefined, savedValid: boolean, savedVal: unknown, appIds: string[], kind: FileKindDef): string {
-    if (savedValid) {
-      return typeof savedVal === 'string' ? savedVal : (P ? P.CUSTOM : '__custom__');
-    }
-    return appIds.indexOf(kind.appId) !== -1 ? kind.appId : (P ? P.SYSTEM : '__system__');
-  }
-
   function sdAppendPicker(apps: HTMLElement, env: SdEnv, P: PrefModule | null | undefined, id: string, kind: FileKindDef, appIds: string[]): void {
     const { T, div, h } = env;
     const savedVal = env.getPreferred()[id];
     const kindForPref = Object.assign({}, kind, { id });
     const savedValid = P ? P.isValidFor(kindForPref, savedVal) : false;
-    const selected = sdSelectedValue(P, savedValid, savedVal, appIds, kind);
+    const selected = helpersModule.sdSelectedValue(P, savedValid, savedVal, appIds, kind);
     const pick = div('sdg-pick');
     const sel = h<HTMLSelectElement>('select', {
       class: 'select sdg-app-select',
@@ -395,7 +190,7 @@ interface SdExtra {
     card.appendChild(div('sdg-exts', ...extNodes));
     const apps = div('sdg-apps');
     const P = env.win.SuperDropPrefs ? env.win.SuperDropPrefs as unknown as PrefModule : undefined;
-    const appIds = sdAppIds(P, kind, id);
+    const appIds = helpersModule.sdAppIds(P, kind, id);
     sdAppendApps(apps, env, P, id, kind, appIds);
     card.appendChild(apps);
     return card;
@@ -536,8 +331,8 @@ interface SdExtra {
     const catalog = win.AppCatalog as unknown as CatalogLike | undefined;
     const appName = (id: string): string => (catalog && catalog.nameOf ? catalog.nameOf(id, lang) : id);
     const appMeta = (id: string): AppEntryLike | null => (catalog && catalog.get ? catalog.get(id) : null);
-    const { extsByKind, kinds } = sdKindData(FK);
-    const stateOf = (appId: string, app: AppEntryLike | null | undefined): AppStateLike => sdAppState(T, isDesktop, st.detected, appId, app);
+    const { extsByKind, kinds } = helpersModule.sdKindData(appsModule, FK);
+    const stateOf = (appId: string, app: AppEntryLike | null | undefined): AppStateLike => helpersModule.sdAppState(T, isDesktop, st.detected, appId, app);
     let preferred = st.preferred;
     const env = {
       win, T, h, div, btn, icon, invoke, Channels, toast, isDesktop, lang, FK, render, confirmBox,

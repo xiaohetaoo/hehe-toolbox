@@ -247,11 +247,6 @@ handle(CH.FFMPEG.TRIM, async (e: unknown, { input, out, start, duration, mode }:
   const { st, du } = parseAndGuardTrim(input, out, start, duration);
 
   const encode = mode !== 'copy';
-  const args = ['-hide_banner', '-y', '-nostats'];
-  args.push('-ss', st.toFixed(3));
-  args.push('-i', input);
-  args.push('-t', du.toFixed(3));
-
   const id = 'vtr' + (ctx.nextJobSeq());
   const state: { cancel: boolean; proc: ChildProcess | null } = { cancel: false, proc: null };
   const killProc = () => killFfmpegTree(state.proc);
@@ -259,45 +254,58 @@ handle(CH.FFMPEG.TRIM, async (e: unknown, { input, out, start, duration, mode }:
   setLatestCancelable(() => { state.cancel = true; killProc(); });
   /* 编码器探测期间也要能取消。 */ send('job:stream', { id, data: JSON.stringify({ stage: 'accepted' }) });
 
+  let trimEnc: EncodeArgs | null = null;
   if (encode) {
     if (state.cancel) { jobs.delete(id); throw new Error('已取消'); }
-    const trimEnc = await videoEncodeArgs({ vcodec: 'libx264', crf: 20, preset: 'veryfast' })
+    trimEnc = await videoEncodeArgs({ vcodec: 'libx264', crf: 20, preset: 'veryfast' })
       .catch((err: unknown) => { jobs.delete(id); throw err; });
-    args.push(...trimEnc.args);
-    args.push('-pix_fmt', 'yuv420p');
-    args.push('-c:a', 'aac', '-b:a', '160k');
-    args.push('-movflags', '+faststart');
-  } else {
-    args.push('-c', 'copy');
-    args.push('-avoid_negative_ts', 'make_zero');
   }
-  args.push('-stats_period', '0.2');
-  args.push('-progress', 'pipe:1');
-  args.push(out);
+  const head = ['-hide_banner', '-y', '-nostats', '-ss', st.toFixed(3), '-i', input, '-t', du.toFixed(3)];
+  const buildEncodeTrimArgs = (videoArgs: string[]): string[] => [
+    ...head, ...videoArgs, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
+    '-movflags', '+faststart', '-stats_period', '0.2', '-progress', 'pipe:1', out,
+  ];
+  const copyArgs = [...head, '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-stats_period', '0.2', '-progress', 'pipe:1', out];
 
   if (state.cancel) { jobs.delete(id); throw new Error('已取消'); }
+  const allowProgress = makeProgressGate();
+  const onProgressLine = (line: string): void => {
+    const m = line.match(/out_time_us=(\d+)/);
+    if (m && du > 0) {
+      const pct = Math.min(99, parseInt(m[1], 10) / 1e6 / du * 100);
+      if (allowProgress(pct)) send('job:stream', { id, data: JSON.stringify({ pct }) });
+    }
+  };
   try {
-    const r = await new Promise<RunOnceResult>((resolve) => {
-      const proc = spawn(ffmpeg, args, { windowsHide: true });
-      state.proc = proc;
-      let errOut = '', progBuf = '';
-      const allowProgress = makeProgressGate();
-      proc.stdout.on('data', (d) => {
-        progBuf += String(d);
-        const lines = progBuf.split('\n');
-        progBuf = lines.pop() || '';
-        for (const line of lines) {
-          const m = line.match(/out_time_us=(\d+)/);
-          if (m && du > 0) {
-            const pct = Math.min(99, parseInt(m[1], 10) / 1e6 / du * 100);
-            if (allowProgress(pct)) send('job:stream', { id, data: JSON.stringify({ pct }) });
-          }
-        }
+    let r: RunOnceResult;
+    if (encode) {
+      const enc = trimEnc as EncodeArgs;
+      r = await runEncodeWithFallback({
+        args: buildEncodeTrimArgs(enc.args),
+        out,
+        hw: enc.hw,
+        isCancelled: () => state.cancel,
+        onProc: (proc) => { state.proc = proc; },
+        onLine: onProgressLine,
+        rebuildCpu: () => buildEncodeTrimArgs(['-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast']),
+        notify: () => send('job:stream', { id, data: JSON.stringify({ notice: 'hw-fallback' }) }),
       });
-      proc.stderr.on('data', (d) => { errOut += String(d); if (errOut.length > 20000) errOut = errOut.slice(-8000); });
-      proc.on('exit', (code) => resolve({ code, errOut }));
-      proc.on('error', (err) => resolve({ code: -1, errOut: err.message }));
-    });
+    } else {
+      r = await new Promise<RunOnceResult>((resolve) => {
+        const proc = spawn(ffmpeg, copyArgs, { windowsHide: true });
+        state.proc = proc;
+        let errOut = '', progBuf = '';
+        proc.stdout.on('data', (d) => {
+          progBuf += String(d);
+          const lines = progBuf.split('\n');
+          progBuf = lines.pop() || '';
+          for (const line of lines) onProgressLine(line);
+        });
+        proc.stderr.on('data', (d) => { errOut += String(d); if (errOut.length > 20000) errOut = errOut.slice(-8000); });
+        proc.on('exit', (code) => resolve({ code, errOut }));
+        proc.on('error', (err) => resolve({ code: -1, errOut: err.message }));
+      });
+    }
 
     if (state.cancel) {
       try { await fsp.rm(out, { force: true }); } catch (err) {}

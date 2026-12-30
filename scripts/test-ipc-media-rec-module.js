@@ -143,6 +143,25 @@ t('media-rec：成功后参数包含摄像头画中画与音频映射，暂停/�
   } finally { global.setTimeout = origSetTimeout; cleanup(dir); }
 });
 
+t('media-rec：仅录麦克风（无摄像头）时音频映射使用音频输入自己的索引', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-recrec-'));
+  const out = path.join(dir, 'mic.mp4');
+  const h = setup({ dir });
+  const origSetTimeout = global.setTimeout;
+  global.setTimeout = (fn, ms, ...args) => origSetTimeout(fn, ms === 1200 || ms === 300 ? 0 : ms, ...args);
+  try {
+    const e = { sender: { id: 1 } };
+    await h.handlers[CH.REC.START](e, { outPath: out, fps: 24, audio: 'Mic' });
+    const args = h.getArgs();
+    const mapAt = args.indexOf('-map');
+    assert.ok(mapAt >= 0, '有音频时必须显式 map 音频流：' + JSON.stringify(args));
+    assert.strictEqual(args[mapAt + 1], '1:a',
+      '桌面输入占 0，麦克风输入是 1，不能映射到 0:a：' + JSON.stringify(args));
+    assert.ok(!args.includes('-filter_complex'), '无摄像头时不需要画中画滤镜');
+    await h.handlers[CH.REC.STOP](e, false);
+  } finally { global.setTimeout = origSetTimeout; cleanup(dir); }
+});
+
 t('media-rec：单段停止开启 GIF 时冲突自动改名；空分段停止直接清理', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-recrec-'));
   const out = path.join(dir, 'out.mp4');

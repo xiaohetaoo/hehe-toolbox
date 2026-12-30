@@ -168,10 +168,11 @@ t('S6b TTS 导出：UI 传 volume 且遵守 5000 字上限', () => {
 t('S7 7z：非数字分卷大小不能拼进 -v 参数', () => {
   const src = MAIN_ALL_SRC;
   const blk = seg(src, 'handle(CH.SEVEN.COMPRESS', 'handle(CH.SEVEN.EXTRACT');
+  const parse = seg(src, 'function parseVolumeMode', 'async function assertNoExistingVolumes');
   /* 锁的是：`if (volumeMB) -v + Math.max(1, "abc")` 拼出 -vNaNm，7z 直接失败，
    * 界面只剩看不懂的参数错误。非法值应在拼参数前拒绝。 */
-  has(blk, /Number\.isFinite\(volume\)/, '分卷大小没有做有限数校验');
-  has(blk, /const split = hasVolume && volume > 0;/, '分卷判据没有归一');
+  has(parse, /Number\.isFinite\(volume\)/, '分卷大小没有做有限数校验');
+  has(parse, /split: hasVolume && volume > 0/, '分卷判据没有归一');
   hasNot(blk, /'-v' \+ Math\.max\(1, volumeMB\)/, '又用原始 volumeMB 拼 -v');
 });
 

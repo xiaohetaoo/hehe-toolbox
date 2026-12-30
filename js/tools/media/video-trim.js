@@ -346,6 +346,8 @@
                     pageUnsub = window.JobPrefix.subscribe('vtr', (d) => {
                         try {
                             const j = JSON.parse(d.data || '{}');
+                            if (j.notice === 'hw-fallback')
+                                S.set(status, 'running', T('硬件编码失败，已自动改用 CPU，文件仍会正常完成'));
                             if (j.pct != null) {
                                 prog.set(j.pct);
                                 S.set(status, 'running', T('后台裁剪中：') + Math.round(j.pct || 0) + '%');
@@ -573,6 +575,10 @@
                         return;
                     try {
                         const j = JSON.parse(d.data || '{}');
+                        if (j.notice === 'hw-fallback') {
+                            S.set(status, 'running', T('硬件编码失败，已自动改用 CPU，文件仍会正常完成'));
+                            return;
+                        }
                         if (j.pct != null)
                             prog.set(j.pct);
                     }

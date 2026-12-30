@@ -330,4 +330,73 @@ t('SD21 国产办公、文献、通信与系统杂项格式已补齐', () => {
   }
 });
 
+t('SD22 纯状态模块：候选去重、应用切换、状态/主按钮文案与元信息', () => {
+  const { createSuperDropState: createState } = require('../lib/super-drop-state.js');
+  const prefs = {
+    KEY: 'settings.superDropApps', SYSTEM: '__system__', CUSTOM: '__custom__',
+    custom: (path, name) => ({ type: 'custom', path, name: name || '程序' }),
+    isCustom: (x) => !!(x && typeof x.path === 'string'),
+    normalize: () => ({}),
+  };
+  const st = createState({
+    T: (key, fallback, vars) => String(fallback || key).replace(/\{(\w+)\}/g, (_m, k) => String((vars || {})[k] || '')),
+    lang: () => 'zh', prefs, catalogNameOf: (id) => '目录:' + id,
+  });
+  const kind = { id: 'video', labelZh: '视频', labelEn: 'Video', descZh: '视频文件', descEn: 'Video file', risk: undefined };
+  const rec = { id: 'rec', nameZh: '推荐工具', installed: undefined, canInstall: true, sizeZh: '10 MB' };
+  const alt = { id: 'alt', nameZh: '备选工具', installed: true, builtin: true };
+  const info = { path: 'a.mp4', kind, recommended: rec, alternatives: [alt, { id: 'rec', installed: true }], installed: false };
+  const pool = st.appPool(info);
+  assert.deepStrictEqual(pool.map((x) => x.id), ['rec', 'alt'], '候选应按 id 去重');
+  assert.strictEqual(pool[0].installed, true, '同 id 后出现带 installed 的条目应补全');
+  assert.strictEqual(st.appById(info, 'alt').nameZh, '备选工具');
+  assert.strictEqual(st.applyApp(info, 'missing'), false);
+  assert.strictEqual(st.applyApp(info, 'alt'), true);
+  assert.strictEqual(info.primary.id, 'alt');
+  assert.strictEqual(info.installed, true);
+  assert.strictEqual(info.system, false);
+  assert.strictEqual(st.appStateText(info.primary), '已找到');
+  assert.strictEqual(st.appStateText({ id: 'x', alwaysAvailable: true }), '系统自带');
+  assert.strictEqual(st.appStateText(null), '未找到');
+  assert.strictEqual(st.appRoleText(info, rec), '推荐');
+  assert.strictEqual(st.appRoleText(info, alt), '备选');
+  st.applySystem(info);
+  assert.strictEqual(info.primary, null);
+  assert.strictEqual(info.system, true);
+  assert.strictEqual(info.selectedAppId, '__system__');
+  assert.ok(st.statusFor(info).text.indexOf('默认关联程序') >= 0, '系统打开状态');
+  assert.strictEqual(st.primaryLabel(info), '打开');
+  st.applyCustom(info, { path: 'D:\\Apps\\Tool.exe', name: '我的工具' });
+  assert.strictEqual(info.primary.id, '__custom__');
+  assert.ok(st.isCustomApp(info.primary), '自定义程序判定');
+  assert.ok(st.statusFor(info).text.indexOf('我的工具') >= 0, '自定义状态文案应含程序名');
+  info.customMissing = true;
+  assert.strictEqual(st.primaryLabel(info), '选择其他程序…');
+  assert.ok(st.statusFor(info).text.indexOf('已经不在了') >= 0);
+  const archive = { path: 'a.zip', kind: { id: 'archive', labelZh: '压缩包', labelEn: 'Archive', descZh: '压缩包', descEn: 'Archive' }, alternatives: [] };
+  assert.strictEqual(st.primaryLabel(archive), '解压到旁边文件夹');
+  const script = { path: 'a.bat', kind: { id: 'script', labelZh: '脚本', labelEn: 'Script', descZh: '脚本', descEn: 'Script', risk: 'script' }, recommended: { id: 'notepad', nameZh: '记事本', installed: true }, installed: true };
+  assert.strictEqual(st.primaryLabel(script), '用记事本打开');
+  assert.strictEqual(st.statusFor(script).kind, 'warn');
+  const exe = { path: 'a.exe', kind: { id: 'executable', labelZh: '程序', labelEn: 'App', descZh: '程序', descEn: 'App', risk: 'executable' }, alternatives: [] };
+  assert.strictEqual(st.isIntroOnly(exe), true);
+  assert.strictEqual(st.statusFor(exe).kind, 'danger');
+  assert.strictEqual(st.kindLabel(kind), '视频');
+  assert.strictEqual(st.kindDesc(kind), '视频文件');
+  assert.strictEqual(st.metaLine({ path: 'a.mp4', kind, isDir: true }), '文件夹');
+  assert.strictEqual(st.metaLine({ path: 'a.mp4', kind, size: 2048, mtime: 0 }), '视频 · 2048');
+  assert.strictEqual(st.validCustomPref('D:\\x.exe', 'X').path, 'D:\\x.exe');
+  assert.strictEqual(st.appName('abc'), '目录:abc');
+  assert.strictEqual(st.appDisplayName({ id: 'abc', nameZh: '中文名' }), '中文名');
+});
+
+t('SD23 风险键只认自有属性，原型链键不会误判为风险类型', () => {
+  const { createSuperDropState } = require('../lib/super-drop-state.js');
+  const st = createSuperDropState({ T: (key, fallback) => String(fallback || key), lang: () => 'zh' });
+  const info = { path: 'a.bin', kind: { id: 'unknown', labelZh: '文件', labelEn: 'File', descZh: '未知', descEn: 'Unknown', risk: 'toString' }, alternatives: [] };
+  const s = st.statusFor(info);
+  assert.strictEqual(s.kind, 'warn');
+  assert.ok(s.text.indexOf('没有找到合适的软件') >= 0, '应回退到普通无可用软件提示，实际：' + s.text);
+});
+
 done();

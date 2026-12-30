@@ -5,6 +5,7 @@
 'use strict';
 const assert = require('assert');
 const vm = require('vm');
+const path = require('path');
 const { t, done, readText } = require('./lib/harness');
 const { FLOW_SPECS, createFlow, withFlow, transitionMap } = require('../lib/flow-state.js');
 const { createStateMachine } = require('../lib/state-machine.js');
@@ -39,7 +40,7 @@ t('FSM1 卡片拖拽：合法拖放/取消路径收敛，重复 press 与空闲 
 t('FSM2 js/card-drag.js 真实状态机与 lib 规格一致，并实际拒绝乱序事件', () => {
   const src = readText('js/card-drag.js');
   const box = { console, setTimeout, clearTimeout, Math, Date };
-  vm.runInNewContext(src, box, { filename: 'js/card-drag.js' });
+  vm.runInNewContext(src, box, { filename: path.join(__dirname, '..', 'js', 'card-drag.js') });
   assert.ok(box.CardDrag && typeof box.CardDrag.createDragFlow === 'function', 'CardDrag 应导出 createDragFlow');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(box.CardDrag.DRAG_FLOW)), FLOW_SPECS['card-drag'], '内联拖拽表与 lib 规格漂移');
   const logs = [];

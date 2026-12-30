@@ -3,19 +3,19 @@
   "unI18nTools": 0,
   "cjkSourceAssertions": 404,
   "giantFiles": {
-    "src-node/main.ts": 325,
-    "src-renderer/app.ts": 1191,
+    "src-node/main.ts": 317,
+    "src-renderer/app.ts": 1152,
     "src-renderer/tools/file-tools.ts": 751,
     "src-renderer/tools/office.ts": 698,
     "src-renderer/tools/sys-tools.ts": 714,
     "src-renderer/tools/sys-extra.ts": 704,
     "src-renderer/ui-files.ts": 551,
-    "src-renderer/super-drop.ts": 749,
+    "src-renderer/super-drop.ts": 589,
     "src-renderer/auxwin/snip-2.ts": 502,
-    "src-node/lib/settings-deps.ts": 783,
-    "src-node/lib/settings-panel.ts": 618,
-    "src-node/ipc/media-ffmpeg.ts": 753,
-    "src-node/ipc/env-manager.ts": 649
+    "src-node/lib/settings-deps.ts": 598,
+    "src-node/lib/settings-panel.ts": 574,
+    "src-node/ipc/media-ffmpeg.ts": 581,
+    "src-node/ipc/env-manager.ts": 592
   },
   "complexity": {
     "src-node/main.ts": {

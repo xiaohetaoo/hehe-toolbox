@@ -93,8 +93,8 @@ export = function register(ctx: OfficeCtx) {
     if (!Array.isArray(files) || !files.length) throw new Error('请选择要转换的文件');
     if (typeof outDir !== 'string' || !outDir.trim()) throw new Error('缺少输出目录');
     /* 与 fs:mkdir 同口径：转换输出目录也要过系统保护位置检查（R24-13）。 */
-    const outProt = pathGuard.isProtectedForModify(outDir);
-    if (outProt.protected || pathGuard.isCriticalPath(outDir)) {
+    const outProt = pathGuard.isProtectedOutputDir(outDir);
+    if (outProt.protected) {
       throw new Error('输出目录受系统保护：' + (outProt.reason || outDir));
     }
     /* target 会拼进输出文件名与 soffice 参数；只允许纯扩展名，避免路径穿越与选项注入。 */

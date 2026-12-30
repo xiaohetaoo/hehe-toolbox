@@ -1,5 +1,5 @@
 'use strict';
-/* 自动收集并串行运行 tests/*.js，替代 package.json 里那两行 4000 字符的 && 链。
+/* 自动收集并并行（默认最多 4 路，可用 --jobs 调整）运行 scripts/test-*.js，替代 package.json 里那两行 4000 字符的 && 链。
  *
  * ============ 为什么需要它 ============
  * 原来的 test:unit / test:ui 是手写的 `node a.js && node b.js && …` 长串：
@@ -15,15 +15,16 @@
  *   2) 是否登记在 SKIP / NEEDS_ENV 表里
  *      → 需要真实改注册表、真实剪贴板等，默认不跑
  *
- * ============ 为什么串行 ============
- * 这些测试有共享副作用（临时目录、系统剪贴板、注册表）。并行会引入
- * 偶发失败，而偶发失败比跑得慢糟糕得多 —— 人一旦习惯"重跑一次就好"，
- * 真正的回归也会被重跑掩盖。
+ * ============ 默认并行、单路可退 ============
+ * 每个测试子进程分配独立 TEMP/TMP，UI 测试另有 electron-launch 的独立 user-data-dir；
+ * 默认最多 4 路（24 核机器实测可把全量 18 分钟压到约 5–8 分钟）。若怀疑共享系统资源
+ * （剪贴板、全局快捷键、桌面焦点）造成偶发失败，用 `--jobs 1` 串行复现；CI 可显式固定路数。
  *
  * 用法：
- *   node scripts/run-tests.js            # 全部
+ *   node scripts/run-tests.js            # 全部（默认并行）
  *   node scripts/run-tests.js --unit     # 只跑不需要 Electron 的
  *   node scripts/run-tests.js --ui       # 只跑需要 Electron 的
+ *   node scripts/run-tests.js --jobs 2   # 指定并行路数（--jobs 1 为串行）
  *   node scripts/run-tests.js --list     # 只列出分组，不执行
  *   node scripts/run-tests.js --fast     # 快速反馈：unit 里排除掉慢的那批
  *   node scripts/run-tests.js --ci-env   # 在 CI 中也强制包含 test-ci-env（排查语言差异时用）
@@ -34,8 +35,9 @@
  * 【它不是验收标准】发版前仍要跑全量 —— --fast 只做红灯预警。
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SCRIPTS = path.join(ROOT, 'scripts');
@@ -172,27 +174,72 @@ function collect() {
  * 第二次仍失败就按失败上报，并保留第二次的完整输出。 */
 const RETRY_ONCE = new Set(['test-download-entity.js']);
 
-function runOne(file) {
+/* 计时敏感的性能断言必须独占运行：并行窗口里其他测试占满 CPU 时，
+ * setTimeout/子进程回收可能被拖慢到数倍，导致响应性预算假红。
+ * 这些脚本仍按原列表顺序输出，只是等并行队列跑完后串行执行。 */
+const SERIAL_ONLY = new Set(['test-responsiveness-budget.js']);
+
+function execFileAsync(cmd, args, opts) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, opts, (err, stdout, stderr) => {
+      if (err) {
+        err.stdout = String(stdout || '');
+        err.stderr = String(stderr || '');
+        reject(err);
+        return;
+      }
+      resolve(String(stdout || ''));
+    });
+  });
+}
+
+let jobSeq = 0;
+async function runOne(file) {
   const t0 = Date.now();
+  const seq = ++jobSeq;
+  const jobTmp = path.join(TEST_TMP, 'case-' + process.pid + '-' + seq);
+  let tmpReady = false;
+  try { fs.mkdirSync(jobTmp, { recursive: true }); tmpReady = true; } catch (e) { tmpReady = false; }
+  const env = Object.assign({}, process.env);
+  if (tmpReady) { env.TEMP = jobTmp; env.TMP = jobTmp; }
   let ok = true;
   let out = '';
   const attempts = RETRY_ONCE.has(file) ? 2 : 1;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      out = execFileSync(process.execPath, [path.join(SCRIPTS, file)], {
-        encoding: 'utf8', timeout: 300000, stdio: 'pipe', cwd: ROOT,
-      });
-      ok = true;
-      break;
-    } catch (e) {
-      ok = false;
-      out = String(e.stdout || '') + String(e.stderr || '');
-      if (i + 1 < attempts) {
-        console.log('RETRY ' + file + '（第 1 次失败，按已知偶发项重试一次）');
+  try {
+    for (let i = 0; i < attempts; i++) {
+      try {
+        out = await execFileAsync(process.execPath, [path.join(SCRIPTS, file)], {
+          encoding: 'utf8', timeout: 300000, maxBuffer: 64 * 1024 * 1024, cwd: ROOT, env, windowsHide: true,
+        });
+        ok = true;
+        break;
+      } catch (e) {
+        ok = false;
+        out = String(e.stdout || '') + String(e.stderr || '');
+        if (i + 1 < attempts) {
+          console.log('RETRY ' + file + '（第 1 次失败，按已知偶发项重试一次）');
+        }
       }
     }
+  } finally {
+    if (tmpReady) { try { fs.rmSync(jobTmp, { recursive: true, force: true }); } catch (e) {} }
   }
   return { file, ok, ms: Date.now() - t0, out };
+}
+
+function parseJobs(args) {
+  let raw = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--jobs' && args[i + 1] != null) raw = args[i + 1];
+    else if (/^--jobs=/.test(args[i])) raw = args[i].slice(7);
+  }
+  if (raw == null && process.env.HEHE_TEST_JOBS) raw = process.env.HEHE_TEST_JOBS;
+  if (raw != null) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 1) return Math.max(1, Math.min(16, Math.floor(n)));
+  }
+  const cpus = (os.cpus() || []).length;
+  return Math.max(1, Math.min(4, Math.max(1, cpus - 1)));
 }
 
 function main() {
@@ -394,7 +441,7 @@ function pickFast(unit) {
  * 跑一批测试并打印汇总。抽成函数是为了让 --changed / --feature 与全量
  * 共用同一段执行与统计逻辑 —— 三处各写一遍必然出现"某个模式少算一条"。
  */
-function runList(list, groups) {
+async function runList(list, groups) {
   if (!list.length) { console.log('没有要跑的测试（分组为空）'); return 1; }
 
   /* 【不跳过 Electron 就直说】
@@ -410,46 +457,90 @@ function runList(list, groups) {
   const skipped = [];
   let passCount = 0;
   const t0 = Date.now();
-
+  const jobs = parseJobs(process.argv.slice(2));
+  const results = new Array(list.length);
+  const parallelQueue = [];
+  const serialQueue = [];
   for (let i = 0; i < list.length; i++) {
-    const f = list[i];
-    const r = runOne(f);
-    /* 【先打一行 @@FILE 标记，再透传脚本输出】
-     * check-assertion-count.js 的 --no-run 靠「标记行 + 数其后的 PASS」来
-     * 归集「每个文件多少条断言」。原来这里**从来不打这个标记**，
-     * 于是 --no-run 读任何日志都解析成「0 个脚本 / 0 条」，
-     * 它会把每个文件都报成「基线 N → 现在 0（少 N 条）」而全红。
-     * 也就是说问题 16(c) 里指出的「CI 会跑两遍测试」这个绕法根本走不通 ——
-     * 不是慢，是完全不可用。这里补上标记之后，CI 才能真正复用同一份日志。 */
-    process.stdout.write('@@FILE ' + 'scripts/' + f + '\n');
-    // 把每个脚本的输出原样透传（CI 日志要靠这些 PASS/FAIL 行）
-    if (r.out) process.stdout.write(r.out);
-    if (!r.ok) {
-      failed.push({ file: f, out: r.out });
-    } else if (/^SKIP /m.test(r.out)) {
-      skipped.push(f);
-    }
-    const n = (r.out.match(/^PASS /gm) || []).length;
-    passCount += n;
-    /* 【进度行与汇总的条数要包含「只靠退出码判定的脚本」】
-     * check-assertion-count.js 里有一张 EXIT_ONLY_FILES 表
-     * （目前是 test-target-e2e.js）：这类脚本全程只打自己的可读输出、
-     * 不打印 PASS 行，结尾 process.exit(ok?0:1)。守卫对它们按
-     * 「成功记 1、失败记 0」来算，否则它们在基线里永远是 0，
-     * 看起来像「一个测试都没跑」。
-     *
-     * 【为什么这里也要跟着算】原来 run-tests 只数 ^PASS 行，于是同一个
-     * 仓库两处报出不同总数（run-tests 2118 / 基线 2119），差值恰好是
-     * 这类脚本的 1 条。两个数字对不上时，最容易被当成"有人改了测试"，
-     * 实际只是口径不同 —— 反过来也可能掩盖真的少了一条。
-     * 现在两边用同一张表、同一套规则。 */
-    const exitOnly = EXIT_ONLY_TESTS.has(f);
-    if (exitOnly && r.ok && n === 0) passCount += 1;
-    const shown = (exitOnly && r.ok && n === 0) ? 1 : n;
-    // 进度行：脚本多的时候能看出跑到哪了
-    process.stdout.write('[' + (i + 1) + '/' + list.length + '] ' + f + '  ' +
-      (r.ok ? 'ok' : 'FAIL') + '  ' + (r.ms / 1000).toFixed(1) + 's  ' + shown + ' 条\n');
+    if (SERIAL_ONLY.has(list[i])) serialQueue.push({ i, file: list[i] });
+    else parallelQueue.push({ i, file: list[i] });
   }
+  let nextRun = 0;
+  let nextEmit = 0;
+  if (jobs > 1 && parallelQueue.length) console.log('并行 ' + Math.min(jobs, parallelQueue.length) + ' 路（每个测试独立 TEMP/TMP）');
+
+  /* 输出按 list 原顺序落盘：@@FILE 标记与后续 PASS 行必须连续，
+   * check-assertion-count.js 才能逐文件统计；并行只改变执行时机，不改变日志格式。 */
+  function emitReady() {
+    while (nextEmit < list.length && results[nextEmit]) {
+      const i = nextEmit;
+      const r = results[i];
+      nextEmit += 1;
+      const f = r.file;
+      /* 【先打一行 @@FILE 标记，再透传脚本输出】
+       * check-assertion-count.js 的 --no-run 靠「标记行 + 数其后的 PASS」来
+       * 归集「每个文件多少条断言」。原来这里**从来不打这个标记**，
+       * 于是 --no-run 读任何日志都解析成「0 个脚本 / 0 条」，
+       * 它会把每个文件都报成「基线 N → 现在 0（少 N 条）」而全红。
+       * 也就是说问题 16(c) 里指出的「CI 会跑两遍测试」这个绕法根本走不通 ——
+       * 不是慢，是完全不可用。这里补上标记之后，CI 才能真正复用同一份日志。 */
+      process.stdout.write('@@FILE ' + 'scripts/' + f + '\n');
+      // 把每个脚本的输出原样透传（CI 日志要靠这些 PASS/FAIL 行）
+      if (r.out) {
+        process.stdout.write(r.out);
+        if (r.out.charCodeAt(r.out.length - 1) !== 10) process.stdout.write('\n');
+      }
+      if (!r.ok) {
+        failed.push({ file: f, out: r.out });
+      } else if (/^SKIP /m.test(r.out)) {
+        skipped.push(f);
+      }
+      const n = (r.out.match(/^PASS /gm) || []).length;
+      passCount += n;
+      /* 【进度行与汇总的条数要包含「只靠退出码判定的脚本」】
+       * check-assertion-count.js 里有一张 EXIT_ONLY_FILES 表
+       * （目前是 test-target-e2e.js）：这类脚本全程只打自己的可读输出、
+       * 不打印 PASS 行，结尾 process.exit(ok?0:1)。守卫对它们按
+       * 「成功记 1、失败记 0」来算，否则它们在基线里永远是 0，
+       * 看起来像「一个测试都没跑」。
+       *
+       * 【为什么这里也要跟着算】原来 run-tests 只数 ^PASS 行，于是同一个
+       * 仓库两处报出不同总数（run-tests 2118 / 基线 2119），差值恰好是
+       * 这类脚本的 1 条。两个数字对不上时，最容易被当成"有人改了测试"，
+       * 实际只是口径不同 —— 反过来也可能掩盖真的少了一条。
+       * 现在两边用同一张表、同一套规则。 */
+      const exitOnly = EXIT_ONLY_TESTS.has(f);
+      if (exitOnly && r.ok && n === 0) passCount += 1;
+      const shown = (exitOnly && r.ok && n === 0) ? 1 : n;
+      // 进度行：脚本多的时候能看出跑到哪了
+      process.stdout.write('[' + (i + 1) + '/' + list.length + '] ' + f + '  ' +
+        (r.ok ? 'ok' : 'FAIL') + '  ' + (r.ms / 1000).toFixed(1) + 's  ' + shown + ' 条\n');
+    }
+  }
+
+  async function worker() {
+    while (true) {
+      if (nextRun >= parallelQueue.length) return;
+      const job = parallelQueue[nextRun];
+      nextRun += 1;
+      results[job.i] = await runOne(job.file);
+      emitReady();
+    }
+  }
+  if (jobs === 1) {
+    /* 串行模式保持原顺序：单一队列里按 list 顺序跑完所有脚本。 */
+    for (let i = 0; i < list.length; i++) {
+      results[i] = await runOne(list[i]);
+      emitReady();
+    }
+  } else {
+    await Promise.all(Array.from({ length: Math.min(jobs, parallelQueue.length) }, () => worker()));
+    for (const job of serialQueue) {
+      results[job.i] = await runOne(job.file);
+      emitReady();
+    }
+  }
+  emitReady();
 
   const total = ((Date.now() - t0) / 1000).toFixed(1);
   console.log('\n================================');
@@ -464,4 +555,9 @@ function runList(list, groups) {
   return 0;
 }
 
-process.exit(main());
+Promise.resolve().then(main).then((code) => {
+  process.exit(code == null ? 0 : code);
+}).catch((e) => {
+  console.error(e && e.stack ? e.stack : e);
+  process.exit(1);
+});

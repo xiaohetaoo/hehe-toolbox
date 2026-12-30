@@ -66,20 +66,31 @@ function registerFsSplit(api) {
             // 用户重复分割同一个文件时，旧分片被静默覆盖，合并结果就是新旧混合。
             const openPart = () => {
                 const partPath = path.join(outDir, `${base}.part${String(idx).padStart(pad, '0')}`);
-                ws = fs.createWriteStream(partPath, { flags: 'wx' });
-                partBytes = 0;
-                ws.on('open', () => { if (!settled)
-                    madePaths.push(partPath); });
-                ws.on('error', (e) => {
+                /* 先同步排他建文件并立刻登记 madePaths，再交给 WriteStream 写。
+                 * 原来是等异步 'open' 事件才 push —— 刚创建完文件就取消/出错时
+                 * 清理清单里没有它，会在磁盘留下空分片。 */
+                let fd;
+                try {
+                    fd = fs.openSync(partPath, 'wx');
+                }
+                catch (e) {
                     if (e && e.code === 'EEXIST') {
                         fail(new Error('目标目录已存在同名分片：' + path.basename(partPath) + '（为避免覆盖已中止，请换个输出目录或先清理旧分片）'));
                         return;
                     }
-                    fail(e); // 磁盘满/权限错误也让 Promise 落定，并清掉半截分片
-                });
+                    fail(e); // 磁盘满/权限错误也让 Promise 落定
+                    return;
+                }
+                madePaths.push(partPath);
+                partBytes = 0;
+                ws = fs.createWriteStream(partPath, { fd, autoClose: true });
+                ws.on('error', (e) => fail(e));
                 realParts = idx;
             };
+            rs.on('error', fail);
             openPart();
+            if (settled)
+                return;
             rs.on('data', (chunk) => {
                 if (settled)
                     return;
@@ -89,6 +100,8 @@ function registerFsSplit(api) {
                         ws.end();
                         idx++;
                         openPart();
+                        if (settled)
+                            return;
                         if (pausedFor && pausedFor !== ws) {
                             pausedFor = null;
                             rs.resume();
@@ -124,11 +137,11 @@ function registerFsSplit(api) {
                 if (cancelRef.canceled)
                     fail(new Error('已取消'));
             });
-            rs.on('end', () => { ws.end(); ws.on('finish', () => { if (!settled) {
+            rs.on('end', () => { if (settled)
+                return; ws.end(); ws.on('finish', () => { if (!settled) {
                 settled = true;
                 resolve();
             } }); });
-            rs.on('error', (e) => fail(e));
         });
         try {
             /* 收尾补 100%：节流后可能停在 97%；空文件 st.size=0 时用 1/1 防 0/0 产生 NaN 进度 */

@@ -27,7 +27,7 @@ const stripComments = require('../lib/src-scan').stripComments;
 
 const mainSrc = readMain({ raw: true });
 /* 媒体域拆成主文件与两个按需注册子模块后，handler 的书写顺序需按主文件→编码工具→录制拼接，避免全局按文件名排序把 ffmpeg:frames 排到 ffmpeg:convert 之前。 */
-const mediaSrc = ['ipc/media-ffmpeg.js', 'ipc/media-encode-tools.js', 'ipc/media-rec.js']
+const mediaSrc = ['ipc/media-ffmpeg.js', 'ipc/media-convert-args.js', 'ipc/media-encode-tools.js', 'ipc/media-rec.js']
   .map((f) => srcText(f, { raw: true })).join('\n');
 
 /* ---------------- 以下助手随 round13 的用例一起迁来 ----------------

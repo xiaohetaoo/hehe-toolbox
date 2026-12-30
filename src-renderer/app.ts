@@ -176,7 +176,7 @@ type AppTabbar = UiEl & { __heheOverflowBound?: boolean };
     applyUserData(fav, rec, hotkeys, toolOrder);
     try { const pin = await invoke<unknown>(Channels.CHANNELS.STORE.GET, 'recentsPinned', []); state.recentsPinned = Array.isArray(pin) ? pin.filter((x) => typeof x === 'string') : []; } catch (e) { state.recentsPinned = []; }
   }
-  let bootSnapshotMeta: { lang: string | null; health: AppStoreHealth | null } | null = null;
+  let bootSnapshotMeta: { lang: string | null | undefined; health: AppStoreHealth | null } | null = null;
   function applyBootSnapshot(snap: { lang?: unknown; health?: unknown } | null | undefined): boolean {
     const ok = window.BootApply.snapshot(snap, {
       keepAlive: applyKeepAliveLimit,
@@ -190,10 +190,7 @@ type AppTabbar = UiEl & { __heheOverflowBound?: boolean };
       },
     });
     if (ok) {
-      bootSnapshotMeta = {
-        lang: (snap && typeof snap.lang === 'string' && snap.lang) ? snap.lang : null,
-        health: (snap && snap.health && typeof snap.health === 'object' && !Array.isArray(snap.health)) ? snap.health as AppStoreHealth : null,
-      };
+      bootSnapshotMeta = { lang: (snap && typeof snap.lang === 'string' && snap.lang) ? snap.lang : (snap && Object.prototype.hasOwnProperty.call(snap, 'lang') ? null : undefined), health: (snap && snap.health && typeof snap.health === 'object' && !Array.isArray(snap.health)) ? snap.health as AppStoreHealth : null };
     }
     return ok;
   }
@@ -864,10 +861,13 @@ type AppTabbar = UiEl & { __heheOverflowBound?: boolean };
     if (isSamePageRerender && pageKey) keepAlive.delete(pageKey);
     if (window.PageHotkeys) window.PageHotkeys.clear();
     if (pageKey && restoreKeepAliveView(v, pageKey)) return;
-    contentEl.innerHTML = '';
-    contentEl.scrollTop = 0;
     const page = div('page');
     if (!firstPaintDone) page.classList.add('page-enter');
+    else {
+      // 先把旧内容滚回顶部再清空，避免清空后写 scrollTop 同步触发整页样式与布局计算。
+      contentEl.scrollTop = 0;
+      contentEl.innerHTML = '';
+    }
     firstPaintDone = true;
     renderViewPage(page, v);
     contentEl.appendChild(page);
@@ -950,10 +950,7 @@ type AppTabbar = UiEl & { __heheOverflowBound?: boolean };
     isEnterCommit: window.isEnterCommit || window.ui.isEnterCommit, invoke, Channels, isDesktop,
     setThemeAttr, prefsFromBroadcast, toast, IS_STANDALONE, bootParams, getBreadcrumbEl: () => breadcrumbEl,
   });
-  const searchResultRow = AppViews.searchResultRow;
-  const changeTheme = AppViews.changeTheme;
-  const renderBreadcrumb = AppViews.renderBreadcrumb;
-  const renderHome = AppViews.renderHome;
+  const { searchResultRow, changeTheme, renderBreadcrumb, renderHome, consumePendingClip } = AppViews;
   /* 收藏批量管理：逻辑与批量态都在 lib/fav-batch-ui.js（见该文件头）。 */
   function renderFavPage(page: HTMLElement): void {
     if (window.LazyLib) return window.LazyLib.renderFavPage(page, { toolCard, render: rerenderKeepScroll, T, div });
@@ -1084,45 +1081,6 @@ function renderModulePage(page: HTMLElement, moduleId: string): void {
     // 渲染成功后恢复上次用过的参数（见 rememberToolParams 的说明）
     window.ToolParams?.remember(toolId, page); try { const a = window.A11yEnhance; if (a) a(page); } catch (e) { console.warn('a11y enhance', e); } window.ui.focusToolInput?.(page, toolId);
     setTimeout(() => { try { consumePendingClip(page, toolId); } catch (e) {} }, 0);
-  }
-
-  function fillPendingClipText(page: HTMLElement, text: string): void {
-    const ta = (page.querySelector('textarea:not(.readonly)') || page.querySelector('textarea')) as HTMLTextAreaElement | null;
-    if (!ta) return;
-    ta.value = text;
-    try { ta.dispatchEvent(new Event('input', { bubbles: false })); } catch (e) {}
-    ta.focus();
-    try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
-  }
-
-  function routePendingClipImage(page: HTMLElement, toolId: string, dataUrl: string): void {
-    const api = window.api;
-    const Ch = window.Channels && window.Channels.CHANNELS;
-    if (!api || !Ch || !Ch.CLIP || !Ch.CLIP.SAVE_IMAGE) return;
-    api.invoke<{ path?: string }>(Ch.CLIP.SAVE_IMAGE, dataUrl).then((r) => {
-      if (!r || !r.path) return;
-      const el = page.querySelector('.picker') as (HTMLElement & { __picker?: { consumePendingDrop?: (toolId: string) => unknown; routePending?: () => unknown } }) | null, picker = el && el.__picker;
-      if (!picker || !picker.consumePendingDrop) {
-        try { api.invoke(Ch.CLIP.REMOVE_IMAGES, [r.path]).catch(() => {}); } catch (e) {}
-        return;
-      }
-      const m = /\.([a-z0-9]+)$/i.exec(String(r.path));
-      window.__pendingDrop = { paths: [r.path], exts: [m ? m[1].toLowerCase() : 'png'], at: Date.now() };
-      setTimeout(() => {
-        try { if (picker.routePending) picker.routePending(); else picker.consumePendingDrop!(toolId); }
-        catch (e) { /* 交接失败不影响主功能 */ }
-      }, 0);
-    }).catch(() => { /* 落盘失败走不到工具页；不弹错，动作本身是增强 */ });
-  }
-
-  function consumePendingClip(page: HTMLElement, toolId: string): void {
-    try {
-      const p = window.ClipActions && window.ClipActions.takePendingClip
-        ? window.ClipActions.takePendingClip!(toolId, 30000) : null;
-      if (!p) return;
-      if (p.text) fillPendingClipText(page, p.text);
-      if (p.dataUrl) routePendingClipImage(page, toolId, p.dataUrl);
-    } catch (e) { /* 交接失败不影响工具主功能 */ }
   }
 
   function dangerCapRow(capId: string, info: AppBootCapInfo): HTMLElement {
@@ -1350,7 +1308,9 @@ function renderModulePage(page: HTMLElement, moduleId: string): void {
     /* health 与语言随 boot:snapshot 带回，省两次串行 IPC；旧主进程缺字段时走原通道。 */
     const meta = bootSnapshotMeta; bootSnapshotMeta = null;
     if (meta && meta.health) applyStoreHealth(meta.health); else await reportStoreHealth();
-    if (meta && meta.lang !== null) await applySavedLanguage(meta.lang); else await syncSavedLanguage();
+    /* 新主进程的快照必带 lang 字段：为 null 表示用户从未显式保存语言（按当前检测语言走），不需要再补一次 store:get 串行 IPC；仅旧主进程缺少该字段时才回退。 */
+    if (meta && meta.lang) await applySavedLanguage(meta.lang);
+    else if (!meta || meta.lang === undefined) await syncSavedLanguage();
     markBoot('home-interactive'); postBoot.schedule();
   }
   let earlyBootSnapshot: Promise<unknown> | null = null; function kickEarlyBootSnapshot(): void { const Ch = Channels.CHANNELS; const native = /** @type {{ bootSnapshot?: () => Promise<unknown> } | undefined} */ (window.hehe); if (isDesktop && Ch.BOOT && Ch.BOOT.SNAPSHOT) earlyBootSnapshot = (native && typeof native.bootSnapshot === 'function' ? native.bootSnapshot() : invoke(Ch.BOOT.SNAPSHOT)).catch(() => null); } kickEarlyBootSnapshot(); markBoot('core-eval-end'); document.addEventListener('DOMContentLoaded', async () => {

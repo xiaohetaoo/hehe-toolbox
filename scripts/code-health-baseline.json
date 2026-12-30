@@ -1,23 +1,8 @@
 {
-  "src-node/ipc/media-ffmpeg.ts": {
-    "lines": 753,
-    "over": 0,
-    "max": 15
-  },
-  "src-node/lib/settings-deps.ts": {
-    "lines": 783,
-    "over": 0,
-    "max": 13
-  },
   "src-renderer/app.ts": {
-    "lines": 1191,
+    "lines": 1152,
     "over": 0,
     "max": 15
-  },
-  "src-renderer/super-drop.ts": {
-    "lines": 749,
-    "over": 0,
-    "max": 14
   },
   "src-renderer/tools/file-tools.ts": {
     "lines": 751,

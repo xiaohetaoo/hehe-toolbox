@@ -103,7 +103,8 @@ const createDesktop = require('./main/desktop') as unknown as (opts: Record<stri
 let registerIpc: ((opts: Record<string, unknown>) => ReturnType<typeof import('./main/ipc-register')>) | null = null;
 const createSweeps = require('./main/sweeps') as unknown as (opts: Record<string, unknown>) => ReturnType<typeof import('./main/sweeps')>;
 const startLifecycle = require('./main/lifecycle') as unknown as (opts: Record<string, unknown>) => ReturnType<typeof import('./main/lifecycle')>;
-const { runCmd, ps, psSoft, pathExists, uniqueTarget, moveFile, isOwnTempName, PS_PATH_BATCH } = require('./main/system-helpers') as typeof import('./main/system-helpers');
+const { createStartupDefer, createHomeInteractiveGate } = require('./main/startup-defer') as typeof import('./main/startup-defer');
+const systemHelpers = /** @type {typeof import('./main/system-helpers')} */ (lazyModule((): typeof import('./main/system-helpers') => require('./main/system-helpers') as typeof import('./main/system-helpers')));
 bootMark('deps-loaded');
 
 interface DesktopApi {
@@ -214,7 +215,7 @@ ipcRuntime = createIpcRuntime({
 });
 bootMark('ipc-runtime-ready');
 currentSenderFn = ipcRuntime.currentSender;
-const { handle, als, currentSender, ipcCtx, fmtErr, broadcastUiPrefs } = ipcRuntime;
+const { handle, als, currentSender, fmtErr, broadcastUiPrefs } = ipcRuntime;
 
 dangerGates = createDangerGates({
   handle, CH, storeGet, storeSet,
@@ -244,21 +245,8 @@ handle(CH.BOOT.SNAPSHOT, (e, ...args) => (bootSnapshotHandler || (bootSnapshotHa
   get: storeGet, capIds: [...DANGEROUS_CAP_IDS], caps: DANGEROUS_CAPS,
   isEnabled: dangerousEnabled, toolCaps: TOOL_DANGEROUS_CAPS, health: storeHealthReport,
 }) as unknown as (e: unknown, ...args: unknown[]) => unknown))(e, ...args));
-let homeInteractiveSeen = false;
-const homeInteractiveWaiters: Array<() => void> = [];
-const notifyHomeInteractive = (): void => {
-  if (homeInteractiveSeen) return;
-  homeInteractiveSeen = true;
-  for (const fn of homeInteractiveWaiters.splice(0)) {
-    try { fn(); } catch (e) { /* 单个延后任务失败不能影响首屏 */ }
-  }
-};
-const onHomeInteractiveReady = (fn: () => void): void => {
-  if (homeInteractiveSeen) { try { fn(); } catch (e) {} return; }
-  homeInteractiveWaiters.push(fn);
-};
-const homeInteractiveFallback = setTimeout(notifyHomeInteractive, 3000);
-if (homeInteractiveFallback && typeof homeInteractiveFallback.unref === 'function') homeInteractiveFallback.unref();
+const homeInteractive = createHomeInteractiveGate();
+homeInteractive.armFallback(3000);
 windowShell = createWindowShell({
   app, BrowserWindow, Menu, nativeTheme, screen, path, appDir,
   windowSecurity, WindowShow, crashLog, bootMark, send, fmtErr: ipcRuntime.fmtErr, recordCrash,
@@ -266,8 +254,8 @@ windowShell = createWindowShell({
   getTray: () => (desktop ? (desktop as DesktopApi).getTray() : null),
   getQuitting: () => (desktop ? (desktop as DesktopApi).getQuitting() : false),
   getUiLang: () => (desktop ? (desktop as DesktopApi).getUiLang() : 'zh'),
-  warmUpNow: () => warmUpRun(),
-  onHomeInteractive: notifyHomeInteractive,
+  warmUpNow: () => startupDefer.run(() => warmUpRun()),
+  onHomeInteractive: homeInteractive.notify,
 });
 const { createSplash, destroySplash, splashSend, hardenWindow, createWindow, showMainWindow, getWin } = windowShell;
 
@@ -283,24 +271,27 @@ desktop = createDesktop({
 
 bootMark('desktop-ready');
 let sweeps: ReturnType<typeof import('./main/sweeps')> | null = null;
-let mainSetupDone = false;
+const startupDefer = createStartupDefer();
 /* 主窗创建后立刻调用：此时渲染进程已在独立进程里启动，这里同步注册剩余 IPC 与清扫/预热，
  * 与渲染进程启动并行，避免把 100ms+ 的装配挡在 whenReady→建窗之前。 */
 function finishMainSetup(): void {
-  if (mainSetupDone) return;
-  mainSetupDone = true;
+  if (!startupDefer.begin()) return;
+  /* 建窗后预热 IPC 校验/契约/错误目录与上下文装配：与渲染进程启动并行，不占建窗前关键路径。 */
+  ipcRuntime!.warm();
+  bootMark('ipc-runtime-warm');
   registerIpc = require('./main/ipc-register') as unknown as (opts: Record<string, unknown>) => ReturnType<typeof import('./main/ipc-register')>;
+  bootMark('ipc-register-required');
   /* 系统主题变化时广播到渲染端（跟随系统模式下同步深浅色） */
   nativeTheme.on('updated', () => {
     send('settings.theme-changed', nativeTheme.shouldUseDarkColors);
   });
   ipcReg = registerIpc!({
     app, BrowserWindow, dialog, shell, clipboard, nativeImage, screen, nativeTheme, desktopCapturer, session,
-    path, fs, fsp, os, crypto, spawn, runCmd, ps, fmtErr, send, handle, ipcCtx, als, currentSender,
+    path, fs, fsp, os, crypto, spawn, runCmd: systemHelpers.runCmd, ps: systemHelpers.ps, fmtErr, send, handle, ipcCtx: ipcRuntime!.getIpcCtx(), als, currentSender,
     jobs, nextJobSeq: () => ++jobSeq,
     jobSeqRef: { get: () => jobSeq, inc: () => ++jobSeq },
-    jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget,
-    isOwnTempName, pathExists, moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema,
+    jobQueue, OwnerJobMap, pathGuard, tempNames, fsOps, archiveGuard, uniqueTarget: systemHelpers.uniqueTarget,
+    isOwnTempName: systemHelpers.isOwnTempName, pathExists: systemHelpers.pathExists, moveFile: systemHelpers.moveFile, targetSize, prefsGet, storeGet, storeSet, StoreSchema,
     assertWritable: () => storeRuntime.assertWritable(),
     storeFile, storeMigrations, flushStore, beginReset: beginFactoryReset, endReset: endFactoryReset,
     getStoreDiagnostics: () => storeRuntime.diagnostics(), getStoreData: () => storeRuntime.getStoreData(),
@@ -313,19 +304,22 @@ function finishMainSetup(): void {
     windowSecurity, SuperDropPrefs, toolNames, mojibake, RegexWorker, searchLines, CH,
     DANGEROUS_CAP_IDS, DANGEROUS_CAPS, DANGEROUS_POWER_ACTIONS, TOOL_DANGEROUS_CAPS,
     dangerousEnabled, dangerousDenied, GATE_TEXT, spawnDetached: require('./lib/spawn-detached').spawnDetached,
-    appDir, PS_PATH_BATCH, psSoft,
+    appDir, PS_PATH_BATCH: systemHelpers.PS_PATH_BATCH, psSoft: systemHelpers.psSoft,
   });
+  bootMark('ipc-handlers-ready');
   sweeps = createSweeps({
-    app, fsp, path, ClipThumbs, isOwnTempName, storeGet,
+    app, fsp, path, ClipThumbs, isOwnTempName: systemHelpers.isOwnTempName, storeGet,
     isStoreLoadFailed: () => storeRuntime.diagnostics().loadFailed,
   });
   sweeps.scheduleStartupSweeps();
+  bootMark('sweeps-scheduled');
   warmUpRun = require('./lib/warmup')({
     storeGet, warmUp,
     sysInfoIpc: ipcReg.sysInfoIpc, fileSearchIpc: ipcReg.fileSearchIpc,
     windowManagerIpc: ipcReg.windowManagerIpc, systemToolsIpc: ipcReg.systemToolsIpc,
     fileActionsIpc: ipcReg.fileActionsIpc,
   });
+  startupDefer.markReady();
   bootMark('ipc-registered');
 }
 
@@ -336,8 +330,8 @@ startLifecycle({
   createSplash, splashSend, createWindow, destroySplash, hardenWindow,
   scheduleStartupSweeps: () => { if (sweeps) sweeps.scheduleStartupSweeps(); },
   createTray: (desktop as DesktopApi).createTray, applyHotkey: (desktop as DesktopApi).applyHotkey,
-  armAllSchedules: () => { if (ipcReg) (ipcReg as IpcRegApi).armAllSchedules(); },
-  armOnceAll: () => { if (ipcReg) (ipcReg as IpcRegApi).armOnceAll(); },
+  armAllSchedules: () => startupDefer.run(() => { if (ipcReg) ipcReg.armAllSchedules(); }),
+  armOnceAll: () => startupDefer.run(() => { if (ipcReg) ipcReg.armOnceAll(); }),
   recoverPendingTx: () => (ipcReg ? (ipcReg as IpcRegApi).recoverPendingTx() : Promise.resolve({ ok: true, restored: 0 })),
   updateCheckImpl: (...a: unknown[]) => (ipcReg ? (ipcReg as IpcRegApi).updateCheckImpl(...(a as Parameters<IpcRegApi['updateCheckImpl']>)) : Promise.resolve(null)),
   autoUpdateMaybeDownload: (...a: unknown[]) => (ipcReg ? (ipcReg as IpcRegApi).autoUpdateMaybeDownload(...(a as Parameters<IpcRegApi['autoUpdateMaybeDownload']>)) : Promise.resolve(null)),
@@ -345,7 +339,7 @@ startLifecycle({
   jobs, showMainWindow, send, getWin,
   setLastSessionCrashed: (v: boolean) => { lastSessionCrashed = v; },
   setQuitting: (desktop as DesktopApi).setQuitting, fmtErr,
-  onHomeInteractiveReady,
+  onHomeInteractiveReady: homeInteractive.onReady,
 });
 bootMark('lifecycle-registered');
 

@@ -79,20 +79,23 @@ function registerRec(api) {
         args.push('-i', 'desktop');
         let nextIdx = 1;
         let camIdx = -1;
+        let audioIdx = -1;
         if (o.camera) {
             args.push('-f', 'dshow', '-rtbufsize', '64M', '-i', `video=${o.camera}`);
             camIdx = nextIdx++;
         }
-        if (o.audio)
+        if (o.audio) {
             args.push('-f', 'dshow', '-rtbufsize', '64M', '-i', `audio=${o.audio}`);
+            audioIdx = nextIdx++;
+        }
         const fps = o.fps || 30;
         if (camIdx >= 0) {
             const scale = Math.min(Math.max(o.camScale || 0.25, 0.1), 0.5);
             const pos = pipPosition(o.camPos || 'rb');
             args.push('-filter_complex', `[${camIdx}:v]fps=${fps}[camf];[camf][0:v]scale2ref=w=trunc(main_w*${scale}/2)*2:h=-2[cams][basem];[basem][cams]overlay=${pos}:format=auto[vout]`, '-map', '[vout]');
-            if (o.audio)
-                args.push('-map', `${camIdx + 1}:a`);
         }
+        if (audioIdx >= 0)
+            args.push('-map', `${audioIdx}:a`);
         args.push('-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p');
         if (o.audio)
             args.push('-c:a', 'aac', '-b:a', '128k');

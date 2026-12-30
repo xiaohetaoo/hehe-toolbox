@@ -171,7 +171,7 @@ export = function register(ctx: FileSearchDeps) {
       }
     }
   }
-  '@
+'@
   Add-Type -TypeDefinition $src
   [HeheUsn.Enumerator]::Run('${drive}')`], { windowsHide: true });
     /* 【在 spawn 的同一个同步块里就挂上 error 监听】 */

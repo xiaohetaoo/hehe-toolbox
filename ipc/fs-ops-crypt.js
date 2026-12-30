@@ -91,14 +91,26 @@ function registerFsCrypt(api) {
         }
         const id = 'crypt' + ctx.nextJobSeq();
         const cancelRef = { canceled: false };
-        jobs.set(id, { cancel: () => { cancelRef.canceled = true; }, label: (decrypt ? '解密文件：' : '加密文件：') + path.basename(p) });
-        setLatestCancelable(() => { cancelRef.canceled = true; });
+        const cancel = () => { cancelRef.canceled = true; };
+        jobs.set(id, { cancel, label: (decrypt ? '解密文件：' : '加密文件：') + path.basename(p) });
+        setLatestCancelable(cancel);
         const rs = srcEnd < srcStart ? require('stream').Readable.from([]) : fs.createReadStream(p, { highWaterMark: 1 << 20, start: srcStart, end: srcEnd });
         /* 先写同目录临时文件，成功后才改名到 outPath；失败时只清自己的临时文件，不碰目标原文件。 */
         const cryptTmp = tempNames.cryptTmp(outPath);
-        const ws = fs.createWriteStream(cryptTmp, { flags: 'wx' });
+        let ws;
         let cryptOwned = false;
-        ws.once('open', () => { cryptOwned = true; });
+        try {
+            /* 同步排他建好临时文件再交给 WriteStream：若等异步 open 事件才标 cryptOwned，
+             * 刚建好就失败时不会清理，会在用户目录留下孤儿加密临时文件。 */
+            const fd = fs.openSync(cryptTmp, 'wx');
+            cryptOwned = true;
+            ws = fs.createWriteStream(cryptTmp, { fd, autoClose: true });
+        }
+        catch (err) {
+            rs.destroy();
+            jobs.delete(id);
+            throw err;
+        }
         if (header)
             ws.write(header);
         let done = 0, lastCryptEmit = 0;

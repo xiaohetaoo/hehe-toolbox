@@ -1,7 +1,7 @@
 {
   "name": "hehe-toolbox",
   "productName": "核核工具箱",
-  "version": "0.15.3",
+  "version": "0.15.4",
   "description": "核核工具箱 —— 本地优先、轻量聚合的桌面效率工具箱",
   "main": "main.js",
   "author": "小核桃",
@@ -40,6 +40,7 @@
     "test:quick": "node scripts/run-test-suite.js quick",
     "test:lite": "node scripts/run-test-suite.js lite",
     "test:soak": "node scripts/soak-test.js --minutes 480",
+    "bench:stress": "node scripts/bench-stress.js",
     "test:full": "node scripts/run-test-suite.js full",
     "release:check": "node scripts/check-release-ready.js",
     "release:preflight": "node scripts/release-preflight.js",

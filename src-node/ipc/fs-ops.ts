@@ -7,7 +7,7 @@ interface Cancellable { canceled: boolean }
 interface JobLike { cancel: () => void; label?: string }
 interface PathGuardLike {
   isProtectedForModify(p: string): { protected: boolean; reason?: string };
-  isCriticalPath(p: string): boolean;
+  isProtectedOutputDir(p: unknown): { protected: boolean; reason?: string };
   isDriveRelativePath(p: string): boolean;
   err(code: string, reason: string, hint?: string): Error;
   checkFileName(name: string): { code: string; reason: string } | null;
@@ -242,8 +242,8 @@ handle(CH.FS.LIST, async (e: unknown, p: string) => {
 });
 handle(CH.FS.MKDIR, async (e: unknown, p: unknown) => {
   if (typeof p !== 'string' || !p.trim()) throw new Error('缺少目录路径');
-  const prot = pathGuard.isProtectedForModify(p);
-  if (prot.protected || pathGuard.isCriticalPath(p)) {
+  const prot = pathGuard.isProtectedOutputDir(p);
+  if (prot.protected) {
     throw new Error('该位置受系统保护，不能创建目录：' + (prot.reason || p));
   }
   await fsp.mkdir(p, { recursive: true });
@@ -328,11 +328,17 @@ async function walkDir(root: string, opts: WalkOpts | null | undefined, onItem?:
   const maxDepth = Number.isFinite(maxDepthRaw) ? Math.max(0, Math.floor(maxDepthRaw)) : 64;
   let dirs = 0, files = 0, total = 0;
   const canceled = () => (cancel ? cancel.canceled : false);
-  async function rec(dir: string, depth: number): Promise<void> {
+  async function rec(dir: string, depth: number, isRoot: boolean): Promise<void> {
     if (canceled()) return;
     if (depth > maxDepth) return;
     let entries: import('fs').Dirent[];
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch (err) { return; }
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
+    catch (err) {
+      /* 子目录读不了可以跳过；根目录不存在/无权读取必须抛给调用方，
+       * 否则内容搜索与查重会把「路径打错/盘拔了」当成「扫完了，0 结果」。 */
+      if (isRoot) throw err;
+      return;
+    }
     const sizes = await statSizes(fsp, entries.filter((d) => !d.isSymbolicLink() && d.isFile()).map((d) => path.join(dir, d.name)), undefined, canceled);
     if (canceled()) return;
     for (const d of entries) {
@@ -342,7 +348,7 @@ async function walkDir(root: string, opts: WalkOpts | null | undefined, onItem?:
       if (d.isDirectory()) {
         dirs++;
         if (onItem) await onItem({ type: 'dir', path: full, depth });
-        await rec(full, depth + 1);
+        await rec(full, depth + 1, false);
       } else if (d.isFile()) {
         const size = sizes.get(full) || 0;
         files++; total += size;
@@ -350,7 +356,7 @@ async function walkDir(root: string, opts: WalkOpts | null | undefined, onItem?:
       }
     }
   }
-  await rec(root, 0);
+  await rec(root, 0, true);
   return { dirs, files, total };
 }
 

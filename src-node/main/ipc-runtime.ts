@@ -66,9 +66,25 @@ interface IpcErrorsLike {
 }
 
 type IpcResult<T> = { ok: true; data: T } | IpcFailurePayload;
-const { validateArgs } = require('../lib/ipc-schemas') as IpcSchemasLike;
-const IpcErrors = require('../lib/ipc-errors') as IpcErrorsLike;
-const IpcContract = require('../lib/ipc-contract') as IpcContractLike;
+/* 校验/契约/错误目录只在首次处理 IPC 时用到：原先在模块顶层 require 会占掉
+ * 建窗前约 8ms 的主线程时间；改为首次使用时加载，并在建窗后的 finishMainSetup
+ * 里预热，与渲染进程启动并行。 */
+let validateArgsRef: IpcSchemasLike['validateArgs'] | null = null;
+let ipcErrorsRef: IpcErrorsLike | null = null;
+let ipcContractRef: IpcContractLike | null = null;
+function warmIpcValidationDeps(): void {
+  if (!validateArgsRef) validateArgsRef = (require('../lib/ipc-schemas') as IpcSchemasLike).validateArgs;
+  if (!ipcErrorsRef) ipcErrorsRef = require('../lib/ipc-errors') as IpcErrorsLike;
+  if (!ipcContractRef) ipcContractRef = require('../lib/ipc-contract') as IpcContractLike;
+}
+function validationDeps(): { validateArgs: IpcSchemasLike['validateArgs']; errors: IpcErrorsLike; contract: IpcContractLike } {
+  warmIpcValidationDeps();
+  return {
+    validateArgs: validateArgsRef as IpcSchemasLike['validateArgs'],
+    errors: ipcErrorsRef as IpcErrorsLike,
+    contract: ipcContractRef as IpcContractLike,
+  };
+}
 
 function messageOf(err: unknown): string {
   if (err && typeof err === 'object' && 'message' in err) {
@@ -91,15 +107,23 @@ export = function createIpcRuntime({
     const st = als.getStore();
     return (st && st.sender) || null;
   }
-  const ipcCtx = require('../ipc/ctx').createIpcCtx({
-    getWin,
-    getJobs,
-    nextJobSeq,
-    getIsWin,
-    getIsMac,
-  }) as IpcCtxLike;
+  /* ipcCtx 只在 send 或 handler 内需要发送时用到；首次 send 前延迟加载。 */
+  let ipcCtxRef: IpcCtxLike | null = null;
+  function ipcCtx(): IpcCtxLike {
+    if (!ipcCtxRef) {
+      ipcCtxRef = require('../ipc/ctx').createIpcCtx({
+        getWin,
+        getJobs,
+        nextJobSeq,
+        getIsWin,
+        getIsMac,
+      }) as IpcCtxLike;
+    }
+    return ipcCtxRef;
+  }
   function send(ev: string, data?: unknown): void {
-    const payloadCheck = IpcContract.validateEventPayload(ev, data);
+    const { contract } = validationDeps();
+    const payloadCheck = contract.validateEventPayload(ev, data);
     if (!payloadCheck.ok) {
       console.warn('[ipc] 推送载荷不符合契约，已丢弃 ' + String(ev));
       return;
@@ -121,7 +145,7 @@ export = function createIpcRuntime({
       default:
         break;
     }
-    ipcCtx.send(ev, data);
+    ipcCtx().send(ev, data);
   }
   function broadcastUiPrefs(): void {
     const uiLang = getUiLang();
@@ -145,6 +169,7 @@ export = function createIpcRuntime({
   });
   const handle = (ch: string, fn: (e: unknown, ...args: unknown[]) => unknown): void => {
     ipcMain.handle(ch, async (e: unknown, ...args: unknown[]) => {
+      const { validateArgs, errors: IpcErrors, contract: IpcContract } = validationDeps();
       const lang: IpcLang = getUiLang() === 'en' ? 'en' : 'zh';
       if (!windowSecurity.isTrustedSender(e, appDir)) {
         return IpcErrors.makeFailure('UNTRUSTED_SENDER', lang);
@@ -185,5 +210,5 @@ export = function createIpcRuntime({
       });
     });
   };
-  return { als, currentSender, ipcCtx, send, broadcastUiPrefs, fmtErr, handle };
+  return { als, currentSender, getIpcCtx: ipcCtx, send, broadcastUiPrefs, fmtErr, handle, warm: warmIpcValidationDeps };
 };

@@ -5,6 +5,7 @@
  * 改成时间戳，两个复制按钮复制到对方卡片的内容。 */
 const assert = require('assert');
 const vm = require('vm');
+const path = require('path');
 const { t, done, readText } = require('./lib/harness');
 
 class FakeEl {
@@ -113,7 +114,7 @@ function loadConvert(opts) {
   }
   sb.window = sb;
   vm.runInNewContext(readText('lib/convert-pure.js'), sb, { filename: 'lib/convert-pure.js' });
-  vm.runInNewContext(readText('js/tools/convert.js'), sb, { filename: 'js/tools/convert.js' });
+  vm.runInNewContext(readText('js/tools/convert.js'), sb, { filename: path.join(__dirname, '..', 'js', 'tools', 'convert.js') });
   return { def: registered.find((r) => r.id === 'timestamp'), defs: registered, copied, toasts };
 }
 function flush() { return new Promise((r) => setTimeout(r, 0)); }

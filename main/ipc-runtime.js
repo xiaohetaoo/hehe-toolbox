@@ -1,9 +1,28 @@
 "use strict";
 /* 主进程 IPC 运行时：AsyncLocalStorage 上下文、send 路由、偏好广播与 handle 统一包装。 */
 const async_hooks_1 = require("async_hooks");
-const { validateArgs } = require('../lib/ipc-schemas');
-const IpcErrors = require('../lib/ipc-errors');
-const IpcContract = require('../lib/ipc-contract');
+/* 校验/契约/错误目录只在首次处理 IPC 时用到：原先在模块顶层 require 会占掉
+ * 建窗前约 8ms 的主线程时间；改为首次使用时加载，并在建窗后的 finishMainSetup
+ * 里预热，与渲染进程启动并行。 */
+let validateArgsRef = null;
+let ipcErrorsRef = null;
+let ipcContractRef = null;
+function warmIpcValidationDeps() {
+    if (!validateArgsRef)
+        validateArgsRef = require('../lib/ipc-schemas').validateArgs;
+    if (!ipcErrorsRef)
+        ipcErrorsRef = require('../lib/ipc-errors');
+    if (!ipcContractRef)
+        ipcContractRef = require('../lib/ipc-contract');
+}
+function validationDeps() {
+    warmIpcValidationDeps();
+    return {
+        validateArgs: validateArgsRef,
+        errors: ipcErrorsRef,
+        contract: ipcContractRef,
+    };
+}
 function messageOf(err) {
     if (err && typeof err === 'object' && 'message' in err) {
         const msg = err.message;
@@ -19,15 +38,23 @@ module.exports = function createIpcRuntime({ ipcMain, windowSecurity, pickSendTa
         const st = als.getStore();
         return (st && st.sender) || null;
     }
-    const ipcCtx = require('../ipc/ctx').createIpcCtx({
-        getWin,
-        getJobs,
-        nextJobSeq,
-        getIsWin,
-        getIsMac,
-    });
+    /* ipcCtx 只在 send 或 handler 内需要发送时用到；首次 send 前延迟加载。 */
+    let ipcCtxRef = null;
+    function ipcCtx() {
+        if (!ipcCtxRef) {
+            ipcCtxRef = require('../ipc/ctx').createIpcCtx({
+                getWin,
+                getJobs,
+                nextJobSeq,
+                getIsWin,
+                getIsMac,
+            });
+        }
+        return ipcCtxRef;
+    }
     function send(ev, data) {
-        const payloadCheck = IpcContract.validateEventPayload(ev, data);
+        const { contract } = validationDeps();
+        const payloadCheck = contract.validateEventPayload(ev, data);
         if (!payloadCheck.ok) {
             console.warn('[ipc] 推送载荷不符合契约，已丢弃 ' + String(ev));
             return;
@@ -53,7 +80,7 @@ module.exports = function createIpcRuntime({ ipcMain, windowSecurity, pickSendTa
             default:
                 break;
         }
-        ipcCtx.send(ev, data);
+        ipcCtx().send(ev, data);
     }
     function broadcastUiPrefs() {
         const uiLang = getUiLang();
@@ -81,6 +108,7 @@ module.exports = function createIpcRuntime({ ipcMain, windowSecurity, pickSendTa
     });
     const handle = (ch, fn) => {
         ipcMain.handle(ch, async (e, ...args) => {
+            const { validateArgs, errors: IpcErrors, contract: IpcContract } = validationDeps();
             const lang = getUiLang() === 'en' ? 'en' : 'zh';
             if (!windowSecurity.isTrustedSender(e, appDir)) {
                 return IpcErrors.makeFailure('UNTRUSTED_SENDER', lang);
@@ -122,5 +150,5 @@ module.exports = function createIpcRuntime({ ipcMain, windowSecurity, pickSendTa
             });
         });
     };
-    return { als, currentSender, ipcCtx, send, broadcastUiPrefs, fmtErr, handle };
+    return { als, currentSender, getIpcCtx: ipcCtx, send, broadcastUiPrefs, fmtErr, handle, warm: warmIpcValidationDeps };
 };

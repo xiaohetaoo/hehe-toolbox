@@ -154,6 +154,17 @@ export = function register(ctx: SevenDeps) {
     args.push(out, ...files);
     return args;
   }
+  function volumeParts(out: string): Promise<string[]> {
+    const dir = path.dirname(out), base = path.basename(out);
+    const re = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.\\d{3,}$', 'i');
+    return fsp.readdir(dir).then((names) => names.filter((n) => re.test(n)).map((n) => path.join(dir, n))).catch(() => []);
+  }
+  async function removeFailedCompressOutputs(out: string, split: boolean): Promise<void> {
+    const targets: string[] = [];
+    if (fs.existsSync(out)) targets.push(out);
+    if (split) for (const p of await volumeParts(out)) targets.push(p);
+    for (const p of targets) { try { await fsp.rm(p, { force: true }); } catch (e) {} }
+  }
   async function compressResult(out: string, split: boolean): Promise<{ out: string; size: number }> {
     const first = split ? out + '.001' : out;
     let size = 0; try { size = (await fsp.stat(first)).size; } catch (e) {}
@@ -200,6 +211,16 @@ export = function register(ctx: SevenDeps) {
   function isUnsetVolume(volumeMB: unknown, volume: number): boolean {
     return volumeMB == null || volumeMB === '' || volume === 0;
   }
+  function parseVolumeMode(volumeMB: unknown): { split: boolean; volume: number } {
+    const volume = Number(volumeMB);
+    const hasVolume = !isUnsetVolume(volumeMB, volume);
+    if (hasVolume && (!Number.isFinite(volume) || volume < 0)) throw new Error('分卷大小无效：' + String(volumeMB));
+    return { split: hasVolume && volume > 0, volume };
+  }
+  async function assertNoExistingVolumes(out: string): Promise<void> {
+    const oldParts = await volumeParts(out);
+    if (oldParts.length) throw new Error('分卷文件已存在，为避免覆盖已拒绝：' + oldParts[0]);
+  }
 
   /* 生成不覆盖的目标路径（定义在文件上部，此处不再重复） */
 
@@ -213,22 +234,22 @@ export = function register(ctx: SevenDeps) {
     if (fs.existsSync(out)) throw new Error('输出文件已存在，为避免覆盖已拒绝：' + out);
     const badOut = pathGuard.checkOverwritable(out);
     if (badOut) throw pathGuard.err(badOut.code, badOut.reason);
-    const volume = Number(volumeMB);
-    const hasVolume = !isUnsetVolume(volumeMB, volume);
-    if (hasVolume && (!Number.isFinite(volume) || volume < 0)) {
-      throw new Error('分卷大小无效：' + String(volumeMB));
-    }
-    const split = hasVolume && volume > 0;
+    const { split, volume } = parseVolumeMode(volumeMB);
+    if (split) await assertNoExistingVolumes(out);
     const args = buildCompressArgs(files, out, password, split, volume);
     let r: CmdResult;
     try {
       r = await runCmd(bin, args, { timeout: 600000, allowNonZero: true });
     } catch (err) {
+      await removeFailedCompressOutputs(out, split);
       /* 超时/进程被杀时 err.message 是完整命令行，必须走 scrubPwd；code 也要带走 */
       const code = ((err as CodedError) && (err as CodedError).code) || 'SEVEN_COMPRESS_FAILED';
       throw Object.assign(new Error(scrubPwd(err, password) || '压缩失败'), { code });
     }
-    if (r.code !== 0) throw new Error('压缩失败：' + sevenLastLines(r.stderr || r.stdout));
+    if (r.code !== 0) {
+      await removeFailedCompressOutputs(out, split);
+      throw new Error('压缩失败：' + sevenLastLines(r.stderr || r.stdout));
+    }
     return compressResult(out, split);
   });
   handle(CH.SEVEN.EXTRACT, async (e, opts: { archive?: string; password?: unknown; outDir?: string; uniqueOutDir?: boolean } | undefined) => {
@@ -327,6 +348,9 @@ export = function register(ctx: SevenDeps) {
     const declared = archiveGuard.inspectSevenListing(listing.stdout as string, (await fsp.stat(archivePath)).size);
     const outDirExisted = fs.existsSync(outDir);
     await fsp.mkdir(outDir, { recursive: true });
+    /* 新建的 outDir 从 mkdir 成功那一刻就记入回滚清单；若等到校验/合并前才 push，
+     * 中途失败会留下空目录。 */
+    const createdDirs: string[] = outDirExisted ? [] : [path.resolve(outDir)];
 
     /* 先解到任务专属临时目录，全部成功后再合并到 outDir。
        原实现直接 -o<outDir>：中途出错（缺卷、CRC 错、磁盘满）会在目标目录
@@ -338,7 +362,6 @@ export = function register(ctx: SevenDeps) {
        等于「解压到非 C 盘」100% 失败。放在 outDir 下的隐藏目录即可同卷。 */
     const staging = tempNames.sevenStagingDir(outDir);
     const movedTo: string[] = [];   // 已搬到 outDir 的目标路径，用于失败回滚
-    const createdDirs: string[] = []; // 本次为合并新建的目录（catch 里要访问，必须声明在 try 外）
     try {
       await fsp.mkdir(staging, { recursive: true });
       flow.dispatch('extract');
@@ -347,7 +370,6 @@ export = function register(ctx: SevenDeps) {
       if (r.code !== 0) throw new Error('解压失败：' + (r.stderr || r.stdout).split(/\r?\n/).filter(l => l.trim()).slice(-2).join(' '));
       flow.dispatch('verify');
       const verdict = await verifyExtracted(staging, declared);
-      if (!outDirExisted) createdDirs.push(path.resolve(outDir));
       const moved = await placeExtractEntries(verdict.entries, staging, outDir, createdDirs, movedTo);
       flow.dispatch('complete');
       return { outDir, entries: moved };

@@ -3,28 +3,7 @@ import type { SettingsCtx, SettingsWindow, SettingsSectionsApi, SettingsSections
 import type { CatalogInstallFlowDeps, CatalogInstallFlow } from './catalog-install-flow';
 import type { HistoryDeps } from './settings-panel-history';
 
-interface HistoryModule {
-  createHistory: (d: HistoryDeps) => { openUpdateHistory: (versions: Array<Record<string, unknown>>, currentVersion?: string) => void };
-}
-
-interface FeedbackModule {
-  createFeedback: (o: { T: SettingsCtx['T']; div: DivFn; btn: BtnFn; toast: ToastFn }) => { flashSaved: (el: HTMLElement) => void; makeResetBtn: (fn: () => Promise<void> | void) => HTMLButtonElement };
-  createHotkeyApplier: (o: { T: SettingsCtx['T']; invoke: InvokeFn; Channels: SettingsCtx['Channels']; hkInput: HTMLElement & { value: string }; toast: ToastFn; getPrev: () => string; setPrev: (v: string) => void; onApplied: () => void }) => (v: string) => Promise<void> | void;
-}
-
-interface I18nLike { normalize: (s: string) => string; detect: () => string }
-interface WinExtra {
-  SettingsFormat: SettingsFormatModule;
-  i18n: I18nLike;
-  Hotkey: HotkeyModule;
-  ui: { modal: (o: { title: string; body: (b: HTMLElement) => void; width?: number }) => void; kvGrid: (rows: unknown[][]) => HTMLElement };
-  api: { errText: (e: unknown) => string; invoke: InvokeFn; on: (event: string, cb: (...args: unknown[]) => void) => () => void };
-  AppExtras?: { ensureLangReady?: (v: string) => Promise<void> | void };
-}
-interface AppInfo { appVersion: string; electron: string; chrome: string; username: string; hostname: string; userData: string }
-interface UpdateCheckResult { throttled?: boolean; retryAfter?: number; hasUpdate?: boolean; latest?: string; current?: string; assetUrl?: string; assetName?: string; htmlUrl?: string }
-interface AutoUpdateState { state?: string; readyToInstall?: boolean; text?: string }
-interface StreamEvent { id?: string; data?: string }
+import type { HistoryModule, FeedbackModule, WinExtra, AppInfo, UpdateCheckResult, AutoUpdateState, StreamEvent, SettingsSpecModule, HotkeyModule, SettingsFormatModule, SettingsPanelModuleApi } from './settings-panel-types';
 const win = ((typeof window !== 'undefined') ? window : {}) as unknown as SettingsWindow & WinExtra;
 const sectionsModule = (win.SettingsSections || (typeof require === 'function' ? require('./settings-sections') : null)) as unknown as { createSections: (d: SettingsSectionsDeps) => SettingsSectionsApi };
 const feedbackModule = (win.SettingsFeedback || (typeof require === 'function' ? require('./settings-feedback') : null)) as unknown as FeedbackModule;
@@ -35,32 +14,6 @@ async function ensureMarkdownLib(): Promise<void> { const L = win.LazyLib as unk
 function errMsg(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) return String((e as { message?: unknown }).message || '');
   return String(e);
-}
-
-interface SettingsSpecModule {
-  sections: (T: SettingsCtx['T']) => Array<{ id: string; name: string; icon: string }>;
-  prefGroups: (T: SettingsCtx['T']) => Array<{ title: string; keys: string[] }>;
-}
-interface HotkeyModule {
-  normalize: (e: KeyboardEvent) => string;
-  validate: (map: Record<string, string>) => { ok: boolean; errors: unknown[] };
-  display: (combo: string) => string;
-}
-interface SettingsFormatModule {
-  hotkeyErrorText: (errors: unknown[], T: SettingsCtx['T']) => string;
-}
-interface SettingsPanelModuleApi {
-  openSettings: (section?: string, capId?: string | null) => void;
-  renderSettings: (page: HTMLElement) => void;
-  redrawSection: () => boolean;
-  drawGeneral: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawDefaults: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawAppearance: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawDanger: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawData: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawCrashSection: (body: HTMLElement, token?: number) => void | Promise<void>;
-  drawAbout: (body: HTMLElement, token?: number) => void | Promise<void>;
-  installCatalogApp: InstallCatalogAppOpts['installCatalogApp'];
 }
 
 function register(ctx: SettingsCtx): SettingsPanelModuleApi {

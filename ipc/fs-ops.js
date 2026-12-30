@@ -153,8 +153,8 @@ module.exports = function register(ctx, deps) {
     handle(CH.FS.MKDIR, async (e, p) => {
         if (typeof p !== 'string' || !p.trim())
             throw new Error('缺少目录路径');
-        const prot = pathGuard.isProtectedForModify(p);
-        if (prot.protected || pathGuard.isCriticalPath(p)) {
+        const prot = pathGuard.isProtectedOutputDir(p);
+        if (prot.protected) {
             throw new Error('该位置受系统保护，不能创建目录：' + (prot.reason || p));
         }
         await fsp.mkdir(p, { recursive: true });
@@ -255,7 +255,7 @@ module.exports = function register(ctx, deps) {
         const maxDepth = Number.isFinite(maxDepthRaw) ? Math.max(0, Math.floor(maxDepthRaw)) : 64;
         let dirs = 0, files = 0, total = 0;
         const canceled = () => (cancel ? cancel.canceled : false);
-        async function rec(dir, depth) {
+        async function rec(dir, depth, isRoot) {
             if (canceled())
                 return;
             if (depth > maxDepth)
@@ -265,6 +265,10 @@ module.exports = function register(ctx, deps) {
                 entries = await fsp.readdir(dir, { withFileTypes: true });
             }
             catch (err) {
+                /* 子目录读不了可以跳过；根目录不存在/无权读取必须抛给调用方，
+                 * 否则内容搜索与查重会把「路径打错/盘拔了」当成「扫完了，0 结果」。 */
+                if (isRoot)
+                    throw err;
                 return;
             }
             const sizes = await statSizes(fsp, entries.filter((d) => !d.isSymbolicLink() && d.isFile()).map((d) => path.join(dir, d.name)), undefined, canceled);
@@ -280,7 +284,7 @@ module.exports = function register(ctx, deps) {
                     dirs++;
                     if (onItem)
                         await onItem({ type: 'dir', path: full, depth });
-                    await rec(full, depth + 1);
+                    await rec(full, depth + 1, false);
                 }
                 else if (d.isFile()) {
                     const size = sizes.get(full) || 0;
@@ -291,7 +295,7 @@ module.exports = function register(ctx, deps) {
                 }
             }
         }
-        await rec(root, 0);
+        await rec(root, 0, true);
         return { dirs, files, total };
     }
     /* disk/tree analysis job */

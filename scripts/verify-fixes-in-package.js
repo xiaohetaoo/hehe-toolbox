@@ -44,6 +44,20 @@ if (!fs.existsSync(ZIP)) {
 /* 每个版本的检查项：[文件, 说明, 判据]。
  * 判据一律是「某段代码形态是否存在」—— 这是唯一能从产物里验证的东西。 */
 const CHECKS_BY_VERSION = {
+  /* v0.15.4：R491–R494 文件安全修复、启动装配协调、Node 巨型模块拆分、超级拖拽状态抽离与覆盖率口径修正。 */
+  '0.15.4': [
+    ['main.js', 'R493 启动装配队列与首页可交互门闩随包携带',
+      (s2) => /createStartupDefer/.test(s2) && /createHomeInteractiveGate/.test(s2) && /require\('\.\/main\/startup-defer'\)/.test(s2)],
+    ['lib/path-guard.js', 'R491 盘符根目录保护与家目录子项放行修复随包携带',
+      (s2) => /function volumeRootProtected\(p\)/.test(s2) && /VOLUME_ROOT/.test(s2)],
+    ['lib/super-drop-state.js', 'R494 超级拖拽纯状态模块与风险类型自有属性校验随包携带',
+      (s2) => /function createSuperDropState\(deps\)/.test(s2) && /hasOwnProperty\.call\(riskMap, risk\)/.test(s2)],
+    ['lib/settings-deps-helpers.js', 'R493 设置依赖纯函数拆分模块随包携带',
+      (s2) => /SettingsDepsHelpers/.test(s2) && /function sdKindData\(/.test(s2)],
+    ['ipc/media-convert-args.js', 'R491/R492 转码参数拆分与 MP4 faststart 随包携带',
+      (s2) => /exports\.createConvertArgs = createConvertArgs/.test(s2) && /\+faststart/.test(s2)],
+  ],
+
   /* v0.15.3：R488–R490 发版流程并行化、包体裁剪与按需加载、设置页拆分、启动依赖懒加载。 */
   '0.15.3': [
     ['main.js', 'R490 启动依赖 windowSecurity 与 bootSnapshot 改为按需加载',

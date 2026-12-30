@@ -430,6 +430,7 @@ interface AppViewsLike {
     changeTheme: (mode: string, origin?: { x: number; y: number }) => Promise<void>;
     renderBreadcrumb: () => void;
     renderHome: (page: HTMLElement) => void;
+    consumePendingClip: (page: HTMLElement, toolId: string) => void;
   };
 }
 interface AppTabDragDeps extends Record<string, unknown> { onBound: (fn: (el: HTMLElement) => (() => void) | null) => void }

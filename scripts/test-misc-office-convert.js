@@ -70,7 +70,7 @@ const t = (name, fn) => {
   require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true,
     exports: {
       isProtectedForModify: () => ({ protected: state.protected, reason: '系统目录' }),
-      isCriticalPath: () => state.critical,
+      isProtectedOutputDir: () => ({ protected: state.protected || state.critical, reason: '系统目录' }),
     } };
   require.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true,
     exports: { app: { getPath: (k) => k === 'temp' ? state.tempRoot : '' } } };

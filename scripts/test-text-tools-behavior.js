@@ -4,6 +4,7 @@
  * 2) 简繁转换：当前方向按钮有选中态，空输入（含清空按钮）不会把“正在加载/加载失败”写进结果框。 */
 const assert = require('assert');
 const vm = require('vm');
+const path = require('path');
 const { t, done, readText } = require('./lib/harness');
 
 class FakeEl {
@@ -127,7 +128,7 @@ function loadTextTools() {
   };
   sb.window = sb;
   vm.runInNewContext(readText('lib/text-tools-pure.js'), sb, { filename: 'lib/text-tools-pure.js' });
-  vm.runInNewContext(readText('js/tools/text-tools.js'), sb, { filename: 'js/tools/text-tools.js' });
+  vm.runInNewContext(readText('js/tools/text-tools.js'), sb, { filename: path.join(__dirname, '..', 'js', 'tools', 'text-tools.js') });
   return { defs: registered, sb, copied, getLayout: () => ({ opts: layoutOpts, api: layoutApi }) };
 }
 

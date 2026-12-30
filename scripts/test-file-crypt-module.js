@@ -109,7 +109,7 @@ t('CRYPT3 解密拒绝过短文件、错误魔数、截断文件头与缺失认�
             const n = pos === 0 ? Math.min(headLen, len) : Math.min(tagLen, len);
             return { bytesRead: n };
           },
-          close: async () => {},
+          close: async () => { throw new Error('close failed'); },
         }),
       });
       return fsp;
@@ -127,7 +127,7 @@ t('CRYPT3 解密拒绝过短文件、错误魔数、截断文件头与缺失认�
           }
           return { bytesRead: 5 };
         },
-        close: async () => {},
+        close: async () => { throw new Error('close failed'); },
       }),
     });
     await assert.rejects(() => makeCrypt({ fsp: fakeTagOpen }).handlers.get(CH.FS.DECRYPT_FILE)({}, badMagic, out, 'pw'), /缺少认证标签/);
@@ -200,6 +200,23 @@ t('CRYPT5 任务取消会中止读写、清理临时文件且不提交目标文�
     assert.strictEqual(fs.existsSync(out), false);
     assert.deepStrictEqual(tmpLeft(root), []);
     assert.strictEqual(fx.jobs.size, 0);
+  } finally { cleanup(root); }
+});
+
+t('CRYPT6 临时文件排他创建失败时清理任务并销毁读流', async () => {
+  const root = makeTmp();
+  try {
+    const src = path.join(root, 'plain.bin');
+    const out = path.join(root, 'out.bin');
+    fs.writeFileSync(src, 'payload');
+    const fakeFs = Object.assign({}, fs, {
+      openSync: () => { throw Object.assign(new Error('temp exists'), { code: 'EEXIST' }); },
+    });
+    const fx = makeCrypt({ fs: fakeFs });
+    await assert.rejects(() => fx.handlers.get(CH.FS.ENCRYPT_FILE)({}, src, out, 'pw'), /temp exists/);
+    assert.strictEqual(fx.jobs.size, 0);
+    assert.strictEqual(fs.existsSync(out), false);
+    assert.deepStrictEqual(tmpLeft(root), []);
   } finally { cleanup(root); }
 });
 

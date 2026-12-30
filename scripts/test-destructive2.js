@@ -319,7 +319,7 @@ t('P1 fs:split-file 分片用排他创建防覆盖', () => {
    * killProcessChecked 同一类，按函数名取。 */
   const fn = fnBody(main, 'splitFileImpl');
   /* 锁的是：P1 fs:split-file 分片用排他创建防覆盖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
-  assert.ok(fn.includes("flags: 'wx'"), '没有用排他创建');
+  assert.ok(fn.includes("fs.openSync(partPath, 'wx')"), '没有用排他创建');
   /* 锁的是：P1 fs:split-file 分片用排他创建防覆盖 —— 存量源码断言，锁定该回归的实现形态；行为测试覆盖前保留。 */
   assert.ok(fn.includes('EEXIST'), '没有处理已存在');
 });

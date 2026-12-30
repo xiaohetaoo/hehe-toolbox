@@ -6,6 +6,7 @@
  * 3) 错误归因、空输入、示例与拖拽 setInput 行为保持一致。 */
 const assert = require('assert');
 const vm = require('vm');
+const path = require('path');
 const { t, done, readText } = require('./lib/harness');
 
 function decodeBasic(s) {
@@ -153,7 +154,7 @@ function loadCodec() {
   };
   sb.window = sb;
   vm.runInNewContext(readText('lib/text-codec-pure.js'), sb, { filename: 'lib/text-codec-pure.js' });
-  vm.runInNewContext(readText('js/tools/text-codec.js'), sb, { filename: 'js/tools/text-codec.js' });
+  vm.runInNewContext(readText('js/tools/text-codec.js'), sb, { filename: path.join(__dirname, '..', 'js', 'tools', 'text-codec.js') });
   function open(id) {
     const def = registered.find((d) => d.id === id);
     const page = new FakeEl('div');

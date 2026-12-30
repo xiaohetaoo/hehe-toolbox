@@ -223,13 +223,26 @@ register({ i18n: true,
       const AUDIO_FMTS = ['mp3', 'm4a', 'wav', 'flac'];
       function refreshFmt(): void {
         const isAudio = AUDIO_FMTS.indexOf(fmtSel.value) >= 0;
+        const isGif = fmtSel.value === 'gif';
+        const isWebm = fmtSel.value === 'webm';
         for (const el of [vcodecSel, crfIn, scaleSel, fpsIn, muteChk]) { try { el.disabled = isAudio; } catch (e) {} }
+        if (!isAudio) {
+          /* GIF 固定走 GIF 编码器，WebM 固定走 VP9；直接复制不重编码，改分辨率/帧率/CRF 不会生效，
+           * 与其让用户调了没变化，不如明确灰掉。 */
+          try { vcodecSel.disabled = isGif || isWebm; } catch (e) {}
+          try { crfIn.disabled = isGif; } catch (e) {}
+          const copy = vcodecSel.value === 'copy';
+          try { scaleSel.disabled = isGif || copy; } catch (e) {}
+          try { fpsIn.disabled = copy; } catch (e) {}
+          try { muteChk.disabled = isGif; } catch (e) {}
+        }
         /* 纯音频容器再「移除音频」就什么都不剩；切到 MP3/WAV 等时强制取消，
          * 否则用户会得到一个 0 流/打不开的文件。 */
         if (isAudio) { try { muteChk.checked = false; } catch (e) {} }
         try { gifWIn.disabled = fmtSel.value !== 'gif'; } catch (e) {}
       }
       fmtSel.addEventListener('change', () => { refreshFmt(); picker.list.refresh(); });
+      vcodecSel.addEventListener('change', refreshFmt);
       refreshFmt();
       async function run(): Promise<void> {
         if (!picker.count) return toast(T('请先选择文件'), 'warn');

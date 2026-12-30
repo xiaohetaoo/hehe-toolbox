@@ -1,6 +1,6 @@
 # docs 索引
 
-> 本目录共 **219 个文件**（含本索引）。
+> 本目录共 **224 个文件**（含本索引）。
 > 按**问题**组织，不按文件名 —— 读者是带着问题来的。
 >
 > 目录规矩（哪些能放、怎么命名）见 [`说明.md`](%E8%AF%B4%E6%98%8E.md)。
@@ -9,9 +9,9 @@
 
 | 问题 | 去哪看 |
 |---|---|
-| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（87 个文件） |
-| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（51 个文件） |
-| 某次深查发现了什么 bug？ | [`review-round*.md`](#历次深查-review-round)（29 个文件） |
+| 这个版本改了什么？ | [`release-notes/`](#发行说明-release-notes)（89 个文件） |
+| 为什么当初这么设计？ | [`decisions/`](#设计决策-decisions)（53 个文件） |
+| 某次深查发现了什么 bug？ | [`archive/reviews/`](#历次深查-review-round)（29 个文件） |
 | 某个第三方库的许可证？ | [`copyright/`](#第三方许可证-copyright)（16 个文件） |
 | 加密格式是什么？ | [`encryption-format.md`](encryption-format.md) |
 | 还有多少 eslint-disable、为什么留着？ | [`eslint-disable-audit.md`](eslint-disable-audit.md) |
@@ -23,6 +23,8 @@
 
 | 版本 | 文件 |
 |---|---|
+| 0.15.4 | [`v0.15.4.md`](release-notes/v0.15.4.md) |
+| 0.15.3 | [`v0.15.3.md`](release-notes/v0.15.3.md) |
 | 0.15.2 | [`v0.15.2.md`](release-notes/v0.15.2.md) |
 | 0.15.1 | [`v0.15.1.md`](release-notes/v0.15.1.md) |
 | 0.15.0 | [`v0.15.0.md`](release-notes/v0.15.0.md) |
@@ -36,10 +38,8 @@
 | 0.14.2 | [`v0.14.2.md`](release-notes/v0.14.2.md) |
 | 0.14.1 | [`v0.14.1.md`](release-notes/v0.14.1.md) |
 | 0.14.0 | [`v0.14.0.md`](release-notes/v0.14.0.md) |
-| 0.13.0 | [`v0.13.0.md`](release-notes/v0.13.0.md) |
-| 0.12.9 | [`v0.12.9.md`](release-notes/v0.12.9.md) |
 
-（更早的 72 个文件见目录）
+（更早的 74 个文件见目录）
 
 ## 设计决策（decisions/）
 
@@ -90,6 +90,8 @@
 | [`store-submit-0.15.0-prompt.md`](decisions/store-submit-0.15.0-prompt.md) | 开发者把这份任务交给你，就是要你完成：上传 0.15.0 安装包 → 把中英双语「此版本的新增功能」更新为 0.15.0 文案 → 核对后点 |
 | [`store-submit-0.15.1-prompt.md`](decisions/store-submit-0.15.1-prompt.md) | 开发者把这份任务交给你，就是要你完成：上传 0.15.1 安装包 → 把中英双语「此版本的新增功能」更新为 0.15.1 文案 → 核对后点 |
 | [`store-submit-0.15.2-prompt.md`](decisions/store-submit-0.15.2-prompt.md) | | 项 | 值 | |
+| [`store-submit-0.15.3-prompt.md`](decisions/store-submit-0.15.3-prompt.md) | | 项 | 值 | |
+| [`store-submit-0.15.4-prompt.md`](decisions/store-submit-0.15.4-prompt.md) | | 项 | 值 | |
 | [`store-trailer-upload.md`](decisions/store-trailer-upload.md) | 微软商店的预告片需要三样，缺一不可： |
 | [`store-upload-0.10.5-prompt.md`](decisions/store-upload-0.10.5-prompt.md) | 从微软商店下载的 0.10.4，进入「设置 → 关于」会显示： |
 | [`strip-comments-must-keep-line-numbers.md`](decisions/strip-comments-must-keep-line-numbers.md) | stripComments 早先把整段块注释替换成一个空格，块注释内部的换行 |
@@ -99,42 +101,43 @@
 | [`windows-rename-overwrites.md`](decisions/windows-rename-overwrites.md) | POSIX 的 rename(2) 在目标存在时覆盖目标；Windows 的 |
 | [`zero-tests-registered-must-fail.md`](decisions/zero-tests-registered-must-fail.md) | 有脚本的前置探针失败时走 done(); return;（例如 test-tool-i18n-e2e |
 
-## 历次深查（review-round*.md）
+## 历次深查（archive/reviews/）
 
 每一轮针对一个主题做深度审查，记录发现的问题与修法。
 **这些文件是"为什么代码长这样"的证据链** —— 改动相关逻辑前值得一读。
+归档目录另有逐篇摘要索引：[`archive/reviews/README.md`](archive/reviews/README.md)。
 
 | 轮次 | 文件 | 主题 |
 |---|---|---|
-| 45 | [`review-round45.md`](review-round45.md) | 本轮以「全量代码审查 + 按收益降序修复」为目标，覆盖： |
-| 36 | [`review-round36.md`](review-round36.md) | 本轮继续按「只读代码、纯逻辑验证、不启动实机界面」的方式审查，重点覆盖启动快照、超级拖拽、依赖安装页、设置页更新历史、常见格式打开检查，以及 |
-| 35 | [`review-round35.md`](review-round35.md) | 用户的要求是「至少 5 小时的深度代码审查，查完没到时间就再查一轮，bug 与可优化项按收益降序修复，同时检查 UI 界面一致性与页面布局」 |
-| 33 | [`review-round33.md`](review-round33.md) | 第 32 轮修的是「迁移把逻辑落进了死分支」。本轮换了个角度问同一个问题：v0.10.x 把 35 个页面的 App.onCleanup 换 |
-| 32 | [`review-round32.md`](review-round32.md) | 上一轮记录停在 v0.9.8。本轮开始复核时项目已经走到 b055382 / v0.10.1，工作区干净：v0.10.0 与 v0.10.1 |
-| 31 | [`review-round31.md`](review-round31.md) | 第 30 轮已修完上一轮报告的 7 类问题。本轮继续静态补查同一片区域：页面保活后旧轮写回、批量工具收尾状态、同前缀任务抢 id。仍不派子代 |
-| 30 | [`review-round30.md`](review-round30.md) | 0.9.8 已提交，工作区干净。本轮从 23:06 起继续做至少 5 小时静态审查，只查代码、不手工跑实机、不派子代理。重点转向多媒体工具： |
-| 29 | [`review-round29.md`](review-round29.md) | 第 28 轮收口后，用户要求继续深查并工作到 06:00。本轮仍只做静态审查与自动化验证，不手工启动应用，不派子代理。 |
-| 28 | [`review-round28.md`](review-round28.md) | 本轮从 2026-11-27 23:12 起，目标至少 5 小时；只做静态代码审查与自动化门禁，不手工启动应用做实机验收，不派子代理。所有改 |
-| 27 | [`review-round27.md`](review-round27.md) | 日期：2026-11-27 凌晨（未提交、未 push） |
-| 26 | [`review-round26.md`](review-round26.md) | 时间：2026-11-27 凌晨（用户要求连续审查到 06:00） |
-| 25 | [`review-round25.md`](review-round25.md) | 日期：2026-11-26 |
-| 24 | [`review-round24.md`](review-round24.md) | 审计对象：D:\zcode\hehe，审查时版本 0.9.6，HEAD 18bb3c7（含 R22/R23 未提交改动）；修复落地时版本 0 |
-| 23 | [`review-round23.md`](review-round23.md) | 版本 0.9.6，起点为包含 R22 未提交改动的工作区。本轮继续扫路径/PATH 语义、归档预检、磁盘健康数据质量、快捷启动旧数据，共修复 |
-| 22 | [`review-round22.md`](review-round22.md) | 版本：0.9.6，审查起点 HEAD 18bb3c7。本轮在 0.9.6 已收口的 R18~R21 基础上继续扫纯逻辑、边界条件与视觉布局， |
-| 21 | [`review-round21.md`](review-round21.md) | 范围：js/tools/ 与 js/tools/media/ 的输出目录推导、js/ui.js 文件列表、main.js 的 TTS 长度上 |
-| 20 | [`review-round20.md`](review-round20.md) | 范围：main.js 的定时 / TTS / 7z / 贴图窗口路径，js/tools/text-tools.js 本地笔记，js/clip |
-| 19 | [`review-round19.md`](review-round19.md) | | 收益 | 问题 | 位置 | 处理 | |
-| 18 | [`review-round18.md`](review-round18.md) | | 收益 | 问题 | 位置 | 处理 | |
-| 17 | [`review-round17.md`](review-round17.md) | | # | 级别 | 位置 | 问题 | 修复 | |
-| 12 | [`review-round12.md`](review-round12.md) | 位置：js/tools/dev.js http-client |
-| 11 | [`review-round11.md`](review-round11.md) | 位置：js/tools/net-tools.js safeNameFromUrl |
-| 10 | [`review-round10.md`](review-round10.md) | 位置：js/tools/file-tools.js（批量重命名两阶段执行）+ lib/temp-names.js |
-| 9 | [`review-round9.md`](review-round9.md) | | 组件 | 核验点 | 结论 | |
-| 8 | [`review-round8.md`](review-round8.md) | 位置：css/app.css:886 |
-| 7 | [`review-round7.md`](review-round7.md) | 位置：main.js handle(CH.SYS.RESTORE_DELETE) |
-| 6 | [`review-round6.md`](review-round6.md) | 位置：lib/power-gate.js textHasDanger()（修复前） |
-| 5 | [`review-round5.md`](review-round5.md) | 位置：ipc/env-manager.js:117-118 readUserEnv() |
-| 2 | [`review-round2-fixes.md`](review-round2-fixes.md) | 本记录对应第二轮审查的 F01–F10。第一轮目录搬家、解压路径、认证加密与临时文件保护的改动继续保留。 |
+| 45 | [`review-round45.md`](archive/reviews/review-round45.md) | 本轮以「全量代码审查 + 按收益降序修复」为目标，覆盖： |
+| 36 | [`review-round36.md`](archive/reviews/review-round36.md) | 本轮继续按「只读代码、纯逻辑验证、不启动实机界面」的方式审查，重点覆盖启动快照、超级拖拽、依赖安装页、设置页更新历史、常见格式打开检查，以及 |
+| 35 | [`review-round35.md`](archive/reviews/review-round35.md) | 用户的要求是「至少 5 小时的深度代码审查，查完没到时间就再查一轮，bug 与可优化项按收益降序修复，同时检查 UI 界面一致性与页面布局」 |
+| 33 | [`review-round33.md`](archive/reviews/review-round33.md) | 第 32 轮修的是「迁移把逻辑落进了死分支」。本轮换了个角度问同一个问题：v0.10.x 把 35 个页面的 App.onCleanup 换 |
+| 32 | [`review-round32.md`](archive/reviews/review-round32.md) | 上一轮记录停在 v0.9.8。本轮开始复核时项目已经走到 b055382 / v0.10.1，工作区干净：v0.10.0 与 v0.10.1 |
+| 31 | [`review-round31.md`](archive/reviews/review-round31.md) | 第 30 轮已修完上一轮报告的 7 类问题。本轮继续静态补查同一片区域：页面保活后旧轮写回、批量工具收尾状态、同前缀任务抢 id。仍不派子代 |
+| 30 | [`review-round30.md`](archive/reviews/review-round30.md) | 0.9.8 已提交，工作区干净。本轮从 23:06 起继续做至少 5 小时静态审查，只查代码、不手工跑实机、不派子代理。重点转向多媒体工具： |
+| 29 | [`review-round29.md`](archive/reviews/review-round29.md) | 第 28 轮收口后，用户要求继续深查并工作到 06:00。本轮仍只做静态审查与自动化验证，不手工启动应用，不派子代理。 |
+| 28 | [`review-round28.md`](archive/reviews/review-round28.md) | 本轮从 2026-11-27 23:12 起，目标至少 5 小时；只做静态代码审查与自动化门禁，不手工启动应用做实机验收，不派子代理。所有改 |
+| 27 | [`review-round27.md`](archive/reviews/review-round27.md) | 日期：2026-11-27 凌晨（未提交、未 push） |
+| 26 | [`review-round26.md`](archive/reviews/review-round26.md) | 时间：2026-11-27 凌晨（用户要求连续审查到 06:00） |
+| 25 | [`review-round25.md`](archive/reviews/review-round25.md) | 日期：2026-11-26 |
+| 24 | [`review-round24.md`](archive/reviews/review-round24.md) | 审计对象：D:\zcode\hehe，审查时版本 0.9.6，HEAD 18bb3c7（含 R22/R23 未提交改动）；修复落地时版本 0 |
+| 23 | [`review-round23.md`](archive/reviews/review-round23.md) | 版本 0.9.6，起点为包含 R22 未提交改动的工作区。本轮继续扫路径/PATH 语义、归档预检、磁盘健康数据质量、快捷启动旧数据，共修复 |
+| 22 | [`review-round22.md`](archive/reviews/review-round22.md) | 版本：0.9.6，审查起点 HEAD 18bb3c7。本轮在 0.9.6 已收口的 R18~R21 基础上继续扫纯逻辑、边界条件与视觉布局， |
+| 21 | [`review-round21.md`](archive/reviews/review-round21.md) | 范围：js/tools/ 与 js/tools/media/ 的输出目录推导、js/ui.js 文件列表、main.js 的 TTS 长度上 |
+| 20 | [`review-round20.md`](archive/reviews/review-round20.md) | 范围：main.js 的定时 / TTS / 7z / 贴图窗口路径，js/tools/text-tools.js 本地笔记，js/clip |
+| 19 | [`review-round19.md`](archive/reviews/review-round19.md) | | 收益 | 问题 | 位置 | 处理 | |
+| 18 | [`review-round18.md`](archive/reviews/review-round18.md) | | 收益 | 问题 | 位置 | 处理 | |
+| 17 | [`review-round17.md`](archive/reviews/review-round17.md) | | # | 级别 | 位置 | 问题 | 修复 | |
+| 12 | [`review-round12.md`](archive/reviews/review-round12.md) | 位置：js/tools/dev.js http-client |
+| 11 | [`review-round11.md`](archive/reviews/review-round11.md) | 位置：js/tools/net-tools.js safeNameFromUrl |
+| 10 | [`review-round10.md`](archive/reviews/review-round10.md) | 位置：js/tools/file-tools.js（批量重命名两阶段执行）+ lib/temp-names.js |
+| 9 | [`review-round9.md`](archive/reviews/review-round9.md) | | 组件 | 核验点 | 结论 | |
+| 8 | [`review-round8.md`](archive/reviews/review-round8.md) | 位置：css/app.css:886 |
+| 7 | [`review-round7.md`](archive/reviews/review-round7.md) | 位置：main.js handle(CH.SYS.RESTORE_DELETE) |
+| 6 | [`review-round6.md`](archive/reviews/review-round6.md) | 位置：lib/power-gate.js textHasDanger()（修复前） |
+| 5 | [`review-round5.md`](archive/reviews/review-round5.md) | 位置：ipc/env-manager.js:117-118 readUserEnv() |
+| 2 | [`review-round2-fixes.md`](archive/reviews/review-round2-fixes.md) | 本记录对应第二轮审查的 F01–F10。第一轮目录搬家、解压路径、认证加密与临时文件保护的改动继续保留。 |
 
 ## 主题文档
 

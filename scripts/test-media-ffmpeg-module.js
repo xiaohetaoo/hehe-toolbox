@@ -24,6 +24,28 @@ const TARGET_FILE = require.resolve('../ipc/media-ffmpeg');
 
 function loadFreshMain(fx) {
   delete require.cache[TARGET_FILE];
+  // 打开捕获模式时：register(ctx, deps) 内部才 require('./media-encode-tools')，
+  // 因此钩子必须一直挂到 freshRegister 执行完 register() 之后再恢复（finally 只包住 require 会过早还原）。
+  if (fx.captureEncodeApi) {
+    const ModuleLoad = Module._load;
+    Module._load = function patchedLoad(request, parent, isMain) {
+      const fromMain = parent && parent.filename === MAIN_FILE;
+      if (fromMain && request === 'electron') return { dialog: fx.dialog };
+      if (fromMain && request === 'child_process') return Object.assign({}, realChild, { spawn: fx.spawn, spawnSync: fx.spawnSync });
+      if (fromMain && request === '../lib/spawn-detached') return { spawnDetached: fx.spawnDetached };
+      if (fromMain && request === '../lib/ffmpeg-integrity') return fx.integrity;
+      if (fromMain && request === '../lib/hw-encode') return fx.hw;
+      if (fromMain && request === './media-encode-tools') {
+        const realExports = ModuleLoad.apply(this, arguments);
+        return Object.assign({}, realExports, {
+          registerEncodeTools: (api) => { fx.capturedEncodeApi = api; return realExports.registerEncodeTools(api); },
+        });
+      }
+      return ModuleLoad.apply(this, arguments);
+    };
+    fx.restoreModuleLoad = () => { Module._load = ModuleLoad; };
+    return require('../ipc/media-ffmpeg');
+  }
   const origLoad = Module._load;
   Module._load = function patchedLoad(request, parent, isMain) {
     const fromMain = parent && parent.filename === MAIN_FILE;
@@ -68,6 +90,7 @@ function events(fx) {
 }
 
 function makeFixture(o = {}) {
+  const opts = o || {};
   const root = o.root || fs.mkdtempSync(path.join(os.tmpdir(), 'hehe-media-core-'));
   const tmpDir = o.tempDir || path.join(root, 'tmp');
   fs.mkdirSync(tmpDir, { recursive: true });
@@ -198,13 +221,18 @@ function makeFixture(o = {}) {
     state, cleanup: () => rmDir(root),
   };
   state.fx = fx;
+  state.captureEncodeApi = !!opts.captureEncodeApi;
   freshRegister(fx, ctx, deps);
   return fx;
 }
 
 function freshRegister(fx, ctx, deps) {
   const register = loadFreshMain(fx.state);
-  register(ctx, deps);
+  try {
+    register(ctx, deps);
+  } finally {
+    if (typeof fx.restoreModuleLoad === 'function') { fx.restoreModuleLoad(); delete fx.restoreModuleLoad; }
+  }
 }
 
 function withFixture(o, fn) {
@@ -393,7 +421,7 @@ t('MFM12 CONVERT 输出目录校验受保护位置与空值', () => withFixture(
   await assert.rejects(() => h({}, { items: [input], outDir: '', opts: {} }), /输出目录不能为空/);
   await assert.rejects(() => h({}, { items: [input], outDir: '   ', opts: {} }), /输出目录不能为空/);
   fx.cleanup();
-  const fakeGuard = { isProtectedForModify: () => ({ protected: true, reason: '系统目录' }), isCriticalPath: () => false };
+  const fakeGuard = { isProtectedForModify: () => ({ protected: true, reason: '系统目录' }), isProtectedOutputDir: () => ({ protected: true, reason: '系统目录' }) };
   return withFixture({ pathGuard: fakeGuard }, async (fx2) => {
     const input2 = path.join(fx2.root, 'clip.mp4');
     fs.writeFileSync(input2, 'src');
@@ -431,6 +459,8 @@ t('MFM13 CONVERT 成功（CPU 软编码 + 进度跨块 + 输出命名冲突）',
   assert.strictEqual(args[args.indexOf('-c:v') + 1], 'copy');
   assert.ok(args.includes('-c:a'));
   assert.strictEqual(args[args.indexOf('-c:a') + 1], 'aac');
+  assert.ok(args.includes('-movflags') && args.includes('+faststart'), 'copy 模式 mp4 也要启用 faststart');
+  assert.ok(!args.includes('-vf') && !args.includes('-r'), 'copy 模式不重编码，不应追加 scale/fps');
   assert.ok(args.includes('-progress'));
   const evs = events(fx);
   assert.ok(evs.some((e) => e.stage === 'start' && e.encoder === 'copy' && e.hw === false));
@@ -464,6 +494,9 @@ t('MFM14 CONVERT 音频格式编码器选择与静音/纯音频流处理', () =>
   assert.ok(find('m4a').join(' ').includes('-c:a aac -b:a 160k'));
   assert.ok(find('webm').join(' ').includes('-c:v libvpx-vp9 -crf 21 -b:v 0 -row-mt 1'));
   assert.ok(find('webm').join(' ').includes('-c:a libopus -b:a 128k'));
+  assert.ok(find('webm').includes('-r') && find('webm').includes('30'), 'webm 必须应用帧率选项');
+  assert.ok(find('webm').join(' ').includes("scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"),
+    'webm 必须应用分辨率选项');
   assert.ok(find('mp4').includes('-movflags') && find('mp4').includes('+faststart'));
   assert.ok(find('mp4').includes('-r') && find('mp4').includes('30'));
   assert.ok(find('mp4').join(' ').includes("scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"));
@@ -846,7 +879,7 @@ t('MFM22 DOWNLOAD 失败分支：非 MZ、坏 gzip、校验失败、AbortError�
     assert.strictEqual(fx.jobs.size, 0);
   });
   await runGz({
-    pathGuard: { isProtectedForModify: () => ({ protected: true, reason: '受保护' }), isCriticalPath: () => false },
+    pathGuard: { isProtectedForModify: () => ({ protected: true, reason: '受保护' }), isProtectedOutputDir: () => ({ protected: true, reason: '受保护' }) },
   }, async (fx) => {
     await assert.rejects(() => fx.handlers.get(CH.FFMPEG.DOWNLOAD)({}, 'npmmirror', '6'), /安装目录位于受保护位置.*受保护/);
     assert.strictEqual(fx.jobs.size, 0);
@@ -890,7 +923,7 @@ t('MFM23 TARGET.COMPRESS_AV 入口校验、缺源、已达标另存、保存失�
   await withFixture({
     pathGuard: {
       isProtectedForModify: (d) => (String(d).includes('blocked') ? { protected: true, reason: '系统目录' } : { protected: false }),
-      isCriticalPath: () => false,
+      isProtectedOutputDir: (d) => (String(d).includes('blocked') ? { protected: true, reason: '系统目录' } : { protected: false }),
     },
     uniqueTarget: async (dir, name) => {
       if (failUnique) throw new Error('disk full');
@@ -1408,5 +1441,78 @@ t('MFM31 DOWNLOAD gz 写入目标失败：清理半成品临时 exe 与下载临
   assert.deepStrictEqual(await fsp.readdir(fx.tmpDir), []);
   assert.strictEqual(fx.jobs.size, 0);
 }));
+
+t('MFM32 runEncodeWithFallback 未提供 rebuildCpu 时硬件失败不做 CPU 回退', async () => {
+  await withFixture({
+    captureEncodeApi: true,
+    spawn: (bin, args, opts, state) => {
+      const proc = makeProc();
+      const n = state.spawns.length;
+      setImmediate(() => {
+        if (n === 1) {
+          proc.stderr.emit('data', 'hw failed\n');
+          proc.exitCode = 1;
+        } else {
+          proc.exitCode = 0;
+        }
+        proc.emit('exit', proc.exitCode);
+      });
+      return proc;
+    },
+  }, async (fx) => {
+    const encApi = fx.state.capturedEncodeApi;
+    assert.ok(encApi && typeof encApi.runEncodeWithFallback === 'function', '捕获到真实的 runEncodeWithFallback');
+    const out = path.join(fx.root, 'partial.mp4');
+    fs.writeFileSync(out, 'partial');
+    const beforeSpawns = fx.spawns.length;
+    const r = await encApi.runEncodeWithFallback({ args: ['-i', 'in.mp4', out], out, hw: true });
+    assert.strictEqual(r.code, 1, '返回硬件首跑的非零退出码');
+    assert.strictEqual(r.usedHw, true);
+    assert.strictEqual(r.fellBack, false, '无 rebuildCpu 时不回退 CPU');
+    assert.ok(!fs.existsSync(out), '首跑半成品已清理');
+    assert.strictEqual(fx.spawns.length, beforeSpawns + 1, '只跑了一次硬件编码，没有再启动 CPU 进程');
+  });
+});
+
+t('MFM33 COMPRESS_AV 第一遍分析期间被取消时，runRounds 入口直接按已取消结束', async () => {
+  await withFixture({
+    runCmd: async (bin, args) => (args.includes('-show_format')
+      ? { code: 0, stdout: JSON.stringify({ format: { duration: '2' }, streams: [{ codec_type: 'video', duration: '2' }, { codec_type: 'audio' }] }), stderr: '' }
+      : { code: 0, stdout: '', stderr: '' }),
+    spawn: (bin, args, opts, state) => {
+      const proc = makeProc();
+      setImmediate(() => {
+        const passIdx = args.indexOf('-pass');
+        if (passIdx >= 0 && args[passIdx + 1] === '1') {
+          const log = args[args.indexOf('-passlogfile') + 1];
+          fs.writeFileSync(log + '-0.log', 'stats');
+          proc.exitCode = 0;
+          // 在第一遍分析 exit 的同步派发里取消：runRounds 启动时 state.cancel 即为 true
+          state.latest.fn();
+          proc.emit('exit', 0);
+          return;
+        }
+        proc.exitCode = 0;
+        proc.emit('exit', 0);
+      });
+      return proc;
+    },
+  }, async (fx) => {
+    const input = path.join(fx.root, 'clip.mp4');
+    fs.writeFileSync(input, Buffer.alloc(200000, 1));
+    const outDir = path.join(fx.root, 'out');
+    const r = await fx.handlers.get(CH.TARGET.COMPRESS_AV)({}, { items: [input], outDir, targetBytes: 120000, mode: 'bytes' });
+    assert.strictEqual(r.canceled, true);
+    assert.strictEqual(r.results.length, 1);
+    assert.strictEqual(r.results[0].ok, false);
+    assert.strictEqual(r.results[0].canceled, true);
+    assert.strictEqual(r.results[0].err, '已取消');
+    assert.strictEqual(r.results[0].rounds, 1);
+    assert.strictEqual(r.results[0].out, null);
+    assert.strictEqual(fx.spawns.length, 1, '第一遍分析后已取消，runRounds 不应再启动压缩轮次');
+    assert.strictEqual(fx.jobs.size, 0);
+    assert.deepStrictEqual(await fsp.readdir(fx.tmpDir), []);
+  });
+});
 
 done();

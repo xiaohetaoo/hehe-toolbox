@@ -158,6 +158,7 @@
        操作记录 op-journal、开机建议 startup-advice/autostart-extra、网络体检 net-diagnose、
        新手引导状态/入口、去重删除 dedupe-delete、环境体检 env-health、启动报告 startup-report
        已按使用场景懒加载：设置组、节日横幅组或对应工具的依赖（见 js/lazy-libs.js、js/tool-loader.js）。 -->
+  <!-- 首页新手引导卡按首帧后懒加载（homeGuide 组），不再参与首屏核心包解析。 -->
 
   <!-- 工具模块：启动时只加载元数据清单（首页/搜索/模块页用）。各工具脚本由
        js/tool-loader.js 在首次打开对应工具页时按需加载；media/shared、archive-tools 与

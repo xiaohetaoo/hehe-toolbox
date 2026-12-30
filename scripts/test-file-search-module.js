@@ -271,6 +271,8 @@ t('FSRCH3 SEARCH.BUILD 协议：F/P/D/E 行解析、流式中文、取消杀进�
   assert.strictEqual(state.spawnCalls.length, 1);
   assert.strictEqual(state.spawnCalls[0].opts.windowsHide, true);
   assert.ok(state.spawnCalls[0].args.join(' ').includes("[HeheUsn.Enumerator]::Run('D:')"));
+  assert.ok(/\n'@\n/.test(state.spawnCalls[0].args[state.spawnCalls[0].args.length - 1]),
+    'PowerShell here-string 结束符必须位于行首（不能带缩进）');
   assert.strictEqual(typeof latestCancelable, 'function');
   latestCancelable();
   assert.deepStrictEqual(state.spawnDetachedCalls[0], ['taskkill', ['/pid', '7788', '/t', '/f']]);

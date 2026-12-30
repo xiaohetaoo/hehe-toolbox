@@ -191,6 +191,14 @@ function reset(extra) {
   if (extra) Object.assign(state, extra);
 }
 function tick(ms) { return new Promise((r) => setTimeout(r, ms || 0)); }
+async function waitUntil(fn, ms) {
+  const deadline = Date.now() + (ms || 3000);
+  while (Date.now() < deadline) {
+    if (fn()) return true;
+    await tick(5);
+  }
+  return fn();
+}
 function lastEvent(ch) {
   for (let i = events.length - 1; i >= 0; i--) if (events[i].ch === ch) return events[i];
   return null;
@@ -237,7 +245,7 @@ t('SNIPM1 启动区域截图：窗口安全选项、屏幕坐标映射、临时�
     },
   });
   win.close();
-  await tick(10);
+  await waitUntil(() => snipWinRef.get() === null && snipSrcFileRef.get() === null && !fs.existsSync(file));
   assert.strictEqual(snipWinRef.get(), null);
   assert.strictEqual(snipSrcFileRef.get(), null);
   assert.strictEqual(fs.existsSync(file), false);
@@ -281,7 +289,7 @@ t('SNIPM2 启动并发闸、旧窗关闭、非 region 模式归一与加载失�
   assert.strictEqual(snipSrcFileRef.get(), fileB);
   assert.strictEqual(fs.existsSync(fileB), true);
   winB.close();
-  await tick(10);
+  await waitUntil(() => !fs.existsSync(fileA));
   assert.strictEqual(fs.existsSync(fileA), false);
 
   reset();
